@@ -74,15 +74,16 @@ async fn send(
         },
         |attempt, observation| {
             let (reply, frame) = &observation.reply;
-            if busy(reply) {
+            if reply.status == CommandStatus::Rejected {
                 use std::fmt::Write;
                 let mut hex = String::new();
                 for byte in frame {
                     let _ = write!(hex, "{byte:02x}");
                 }
+                let kind = if busy(reply) { "G22_BUSY" } else { "G22_REFUSAL" };
                 evidence(&format!(
-                    "G22_BUSY command={command} attempt={attempt} command_id={} server_sequence={} frame={hex}",
-                    reply.command_id, reply.server_sequence
+                    "{kind} command={command} attempt={attempt} command_id={} server_sequence={} status={:?} payload={:02x?} frame={hex}",
+                    reply.command_id, reply.server_sequence, reply.status, reply.payload
                 ));
             }
         },

@@ -300,10 +300,17 @@ pub(super) async fn execute(
             let page = match browse::execute(owner, admitted, &query, recent).await {
                 Ok(page) => page,
                 // All work above this point is read-only. The reconciliation below can write.
-                Err(browse::BrowseError::Busy) => return (
-                    CommandStatus::Rejected,
-                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
-                ),
+                Err(browse::BrowseError::Busy(phase)) => {
+                    super::operator_event(&format!(
+                        "event=store_browse_holder_busy command_id={command_id} sort={} continuation={} phase={phase}",
+                        query.sort,
+                        !query.cursor.is_empty(),
+                    ));
+                    return (
+                        CommandStatus::Rejected,
+                        oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                    );
+                }
                 Err(browse::BrowseError::Rejected) => return REJECTED,
             };
             if !recent && query.cursor.is_empty() && let Some(active) = CATALOGUE.as_ref() {
@@ -926,7 +933,9 @@ async fn purchase_retained_or_new(
                     world_id: uuid_text(&purchase_world),
                     quantity: 1,
                     currency: platform_currency.into(),
-                }, unit_kind).await)?
+                }, unit_kind).await.inspect_err(|error| {
+                    super::operator_event(&format!("event=store_delivery_refused phase=platform-purchase error={error:?}"));
+                }))?
             } else {
                 PurchaseResult::OfferUnavailable
             };
@@ -946,6 +955,9 @@ async fn purchase_retained_or_new(
             owner.root
                 .record_store_answer_with_history(journal.clone(), bytes, history)
                 .await
+                .inspect_err(|error| {
+                    super::operator_event(&format!("event=store_delivery_refused phase=answer-journal error={error:?}"));
+                })
                 .ok()?
         }
     };
@@ -993,10 +1005,15 @@ async fn deliver(
     world_id: [u8; 16],
 ) -> Option<()> {
     let operation_id = uuid_bytes(operation)?;
-    if owner.root.has_store_restore_conflict(operation_id).await.ok()? {
+    if owner.root.has_store_restore_conflict(operation_id).await.inspect_err(|error| {
+        super::operator_event(&format!("event=store_delivery_refused phase=restore-conflict error={error:?}"));
+    }).ok()? {
+        super::operator_event("event=store_delivery_refused phase=restore-conflict found=true");
         return None;
     }
-    let intent = platform.lock().await.read_intent(crate::native_admission_source::store::OperationKind::Deliver, operation).await.ok()?;
+    let intent = platform.lock().await.read_intent(crate::native_admission_source::store::OperationKind::Deliver, operation).await.inspect_err(|error| {
+        super::operator_event(&format!("event=store_delivery_refused phase=platform-intent error={error:?}"));
+    }).ok()?;
     let account = *binding.account_id.as_bytes();
     let character_id = *binding.character_id.as_bytes();
     if intent.quantity != Some(1)
@@ -1004,6 +1021,7 @@ async fn deliver(
         || intent.offer_key.as_deref() != Some(binding.offer_key.as_str())
         || intent.catalog_revision.as_deref() != Some(binding.catalog_revision.as_str())
     {
+        super::operator_event("event=store_delivery_refused phase=intent-binding");
         return None;
     }
     if let Some(purchase)=purchase.filter(|p|!matches!(p.action,HirelingStoreAction::Hire {..})) {
@@ -1081,7 +1099,10 @@ async fn deliver(
     } else {
         generation_item_facts(native, &definition).ok()?
     };
-    let fence = gameplay_fence(owner, admitted).await?;
+    let Some(fence) = gameplay_fence(owner, admitted).await else {
+        super::operator_event("event=store_delivery_refused phase=delivery-fence");
+        return None;
+    };
     let plan = DeliveryPlan {
         account_id: account,
         character_id,
@@ -1110,7 +1131,9 @@ async fn deliver(
     let receipt=if let Some(purchase)=purchase {
         owner.root.apply_store_hireling_delivery(owner.character,owner.holder,operation_id,plan,fence,purchase.clone()).await.ok()?
     } else {
-        owner.root.apply_store_delivery(owner.character,owner.holder,operation_id,plan,fence).await.ok()?
+        owner.root.apply_store_delivery(owner.character,owner.holder,operation_id,plan,fence).await.inspect_err(|error| {
+            super::operator_event(&format!("event=store_delivery_refused phase=mint error={error:?}"));
+        }).ok()?
     };
     publish(owner,platform,operation_id,&intent,&receipt).await
 }
@@ -1140,6 +1163,9 @@ async fn gameplay_fence(
     let (current, _) = FreshAdmissionStore::from_root(owner.root.clone())
         .current_session_at(admitted.game_session_id)
         .await
+        .inspect_err(|error| {
+            super::operator_event(&format!("event=store_fence_refused phase=session error={error:?}"));
+        })
         .ok()?;
     if current.session_state() != super::GameSessionState::Active
         || super::item_fence_of(current) != Some(expected)
@@ -1150,6 +1176,9 @@ async fn gameplay_fence(
         .root
         .read_current_character(owner.character, expected.character_id)
         .await
+        .inspect_err(|error| {
+            super::operator_event(&format!("event=store_fence_refused phase=character error={error:?}"));
+        })
         .ok()?
         .revision;
     Some(CurrentCharacterGameplayFence {

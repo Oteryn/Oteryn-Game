@@ -1,21 +1,23 @@
 //! Full-catalogue search/sort and server-resolved artwork; quotes stay with their owner.
 use super::*;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::durability::DurabilityError;
 use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::store::StoreDurabilityError;
 use std::collections::{BTreeMap, BTreeSet};
 use wire::browse::{Artwork, Category, Page, Product, Query};
 
 pub(super) enum BrowseError {
-    Busy,
+    Busy(&'static str),
     Rejected,
 }
 
-impl From<crate::durability::DurabilityError> for BrowseError {
-    fn from(error: crate::durability::DurabilityError) -> Self {
-        use crate::durability::DurabilityError;
+impl BrowseError {
+    fn read_error(phase: &'static str, error: DurabilityError) -> Self {
         match error {
-            DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded => Self::Busy,
+            DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded => {
+                Self::Busy(phase)
+            }
             _ => Self::Rejected,
         }
     }
@@ -51,7 +53,9 @@ pub(super) async fn execute(
     recent: bool,
 ) -> Result<Page, BrowseError> {
     use BrowseError::Rejected;
-    observe_active_session(owner, admitted).await?;
+    observe_active_session(owner, admitted)
+        .await
+        .map_err(|error| BrowseError::read_error("before-projection", error))?;
     {
         let runtime = owner.runtime.lock().await;
         runtime
@@ -105,7 +109,9 @@ pub(super) async fn execute(
             .store_popularity(products.iter().map(|p| p.offer.offer_key.clone()).collect())
             .await
             .map_err(|error| match error {
-                StoreDurabilityError::Unavailable(error) => error.into(),
+                StoreDurabilityError::Unavailable(error) => {
+                    BrowseError::read_error("popularity", error)
+                }
                 _ => Rejected,
             })?
     };
@@ -129,7 +135,15 @@ pub(super) async fn execute(
     page.transferable = 0;
     page.transferable_known = false;
     drop(client);
-    observe_active_session(owner, admitted).await?;
+    // Platform I/O can let a scheduled pass take the holder. Wait for that
+    // holder through the foreground read budget and re-prove the same fence.
+    let holder =
+        crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(owner.root)
+            .map_err(|error| BrowseError::read_error("after-balance", error))?;
+    holder
+        .retry_command_guard(async || observe_active_session(owner, admitted).await)
+        .await
+        .map_err(|error| BrowseError::read_error("after-balance", error))?;
     {
         let runtime = owner.runtime.lock().await;
         runtime
@@ -142,19 +156,22 @@ pub(super) async fn execute(
 async fn observe_active_session(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
-) -> Result<(), BrowseError> {
-    use BrowseError::Rejected;
-    let expected = admitted.item_fence.ok_or(Rejected)?;
+) -> Result<(), DurabilityError> {
+    let expected = admitted
+        .item_fence
+        .ok_or(DurabilityError::InvalidStoredState)?;
     let current = owner
         .root
         .observe_current_gameplay_fence(owner.character, admitted.game_session_id, false)
         .await
         .map_err(|error| match error {
-            CharacterAuthorityError::Unavailable(error) => error.into(),
-            _ => Rejected,
+            CharacterAuthorityError::Unavailable(error) => error,
+            _ => DurabilityError::InvalidStoredState,
         })?
-        .ok_or(Rejected)?;
-    (current.item_fence() == expected).then_some(()).ok_or(Rejected)
+        .ok_or(DurabilityError::InvalidStoredState)?;
+    (current.item_fence() == expected)
+        .then_some(())
+        .ok_or(DurabilityError::InvalidStoredState)
 }
 
 fn artwork(

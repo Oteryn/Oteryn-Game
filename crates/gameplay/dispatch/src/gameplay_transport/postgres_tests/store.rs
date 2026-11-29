@@ -11,13 +11,20 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::CommandStatus;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
-    ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority, SessionContinuity,
+    AdmittedSession, ControllerBinding, FirstEntryOutcome, FreshAdmissionAuthority, SessionContinuity,
 };
 
-use crate::native_admission_source::store::StoreClient;
+use crate::durability::DurabilityError;
+use crate::gameplay_transport::ComposedFreshAdmission;
+use crate::native_admission_source::descriptor::Operation;
+use crate::native_admission_source::store::{StoreClient, StoreTransport, TransportFailure};
 use oteryn_protocol_oteryn::store as wire;
 
+use std::future::Future;
+use std::pin::Pin;
 use std::sync::{Arc, Mutex as SyncMutex};
+use std::time::Duration;
+use tokio::sync::oneshot;
 
 const SWORD: &str = "store:exercise-sword";
 const SWORD_ITEM: &str = "oteryn:item.tibia.i28552";
@@ -108,6 +115,144 @@ enum Case {
     InterruptedMint,
     LostAnswer,
     CrossCharacter,
+    DeliveryContention,
+}
+
+#[test]
+fn store_purchase_keeps_foreground_priority_through_delivery() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("store-delivery-contention", || {
+        scenario_with_answer(Case::DeliveryContention)
+    })
+}
+
+struct PausedDelivery {
+    platform: FakePlatform,
+    barrier: Option<(oneshot::Sender<()>, oneshot::Receiver<()>)>,
+}
+
+impl StoreTransport for PausedDelivery {
+    fn exchange<'a>(
+        &'a mut self,
+        operation: Operation,
+        body: &'a str,
+    ) -> Pin<Box<dyn Future<Output = Result<Vec<u8>, TransportFailure>> + Send + 'a>> {
+        let response = self.platform.exchange(operation, body);
+        let pause = if operation == Operation::ReadStoreOperationIntentV1 {
+            self.barrier.take()
+        } else {
+            None
+        };
+        Box::pin(async move {
+            if let Some((reached, resume)) = pause {
+                reached.send(()).map_err(|_| TransportFailure::Unavailable)?;
+                resume.await.map_err(|_| TransportFailure::Unavailable)?;
+            }
+            response.await
+        })
+    }
+}
+
+async fn verify_foreground_delivery(
+    harness: &Harness,
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    ledger: Arc<SyncMutex<Ledger>>,
+) -> TestResult {
+    let (reached, journaled) = oneshot::channel();
+    let (resume, delivery) = oneshot::channel();
+    let (finished, release_holder) = oneshot::channel();
+    owner.store = Some(Arc::new(tokio::sync::Mutex::new(StoreClient::new(
+        Box::new(PausedDelivery {
+            platform: FakePlatform(ledger.clone()),
+            barrier: Some((reached, delivery)),
+        }),
+        "oteryn-game/store-consumer".into(),
+    ))));
+    let (command_type, payload) = purchase_request(80, SWORD, 25)?;
+    let buy = async {
+        let reply = owner
+            .store_command(
+                admitted,
+                admitted.continuity.next_command_id,
+                command_type,
+                payload,
+            )
+            .await;
+        let _ = finished.send(());
+        reply
+    };
+    let contender = async {
+        // Read the committed journal on the fixture pool while the purchase is
+        // paused at its first delivery intent request. No delivery exists yet.
+        tokio::time::timeout(Duration::from_secs(10), journaled).await??;
+        assert_eq!(
+            count(
+                harness,
+                "SELECT count(*) FROM store_purchase_requests WHERE state=2"
+            )
+            .await?,
+            1
+        );
+        assert_eq!(
+            count(harness, "SELECT count(*) FROM game_store_purchase_history").await?,
+            1
+        );
+        assert_eq!(
+            count(harness, "SELECT count(*) FROM store_delivery_receipts").await?,
+            0
+        );
+        assert!(
+            harness.root.is_ready(),
+            "holder must be idle before the background attempt"
+        );
+        let checkout = match harness.root.try_issue_background_semantic_pass() {
+            Ok(pass) => {
+                pass.run(move |holder, _| {
+                    Box::pin(async move {
+                        sqlx::query("SELECT 1").execute(&mut **holder).await?;
+                        resume.send(()).map_err(|_| DurabilityError::RootTaskFailed)?;
+                        release_holder.await.map_err(|_| DurabilityError::RootTaskFailed)
+                    })
+                })
+                .await?;
+                "acquired"
+            }
+            Err(DurabilityError::RootUnavailable) => {
+                assert!(
+                    harness.root.is_ready(),
+                    "foreground preference must leave the holder idle"
+                );
+                resume
+                    .send(())
+                    .map_err(|_| "purchase dropped its delivery intent")?;
+                "deferred"
+            }
+            Err(error) => return Err(error.into()),
+        };
+        Ok::<_, Box<dyn std::error::Error>>(checkout)
+    };
+    let (reply, checkout) = tokio::join!(buy, contender);
+    let checkout = checkout?;
+    if reply.0 != CommandStatus::Accepted {
+        return Err(format!(
+            "store-delivery-contention journal=answered background={checkout} expected typed StorePurchaseResult, got {reply:?}"
+        )
+        .into());
+    }
+    let result = wire::decode_purchase_result(&reply.1).map_err(debug)?;
+    assert_eq!(result.code, wire::StorePurchaseCode::Accepted);
+    assert!(result.order_id.is_some() && result.operation_id.is_some());
+    assert_eq!(checkout, "deferred");
+    assert_eq!(swords(harness).await?, 1);
+    assert_eq!(ledger.lock().expect("ledger").debits, [25]);
+    eprintln!(
+        "store-delivery-contention journal=answered background={checkout} result={:?}",
+        result.code
+    );
+    Ok(())
 }
 
 #[test]
@@ -448,6 +593,15 @@ fn scenario_with_answer(case: Case) -> TestResult {
             &[wire::CAPABILITY_STORE_V1],
         )
         .ok_or("selection")?;
+
+        if matches!(case, Case::DeliveryContention) {
+            let result = verify_foreground_delivery(&harness, &mut owner, admitted, ledger).await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            harness.cleanup().await?;
+            return result;
+        }
 
         if matches!(case, Case::LastSlot) {
             ledger.lock().expect("ledger").balance = 2_000;
