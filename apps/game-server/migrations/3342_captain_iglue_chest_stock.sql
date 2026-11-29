@@ -46,10 +46,9 @@ BEGIN
     FOR SHARE OF s,c,a;
 
     INSERT INTO game_captain_iglue_chest_stock AS stock(world_id, channel_id, collected_at)
-    VALUES (stock_world, stock_channel, NEW.values_after[1])
+    VALUES (stock_world, stock_channel, greatest(NEW.values_after[1], 1))
     ON CONFLICT (world_id, channel_id) DO UPDATE SET collected_at=EXCLUDED.collected_at
-      WHERE ((to_timestamp(stock.collected_at) AT TIME ZONE 'Europe/Berlin') - interval '6 hours')::date
-          < ((to_timestamp(EXCLUDED.collected_at) AT TIME ZONE 'Europe/Berlin') - interval '6 hours')::date;
+      WHERE stock.collected_at = 0;
     IF NOT FOUND THEN
         RAISE EXCEPTION 'Captain Iglue chest already collected' USING ERRCODE='23514',
             CONSTRAINT='game_captain_iglue_stock_available';
@@ -63,3 +62,19 @@ REVOKE ALL ON FUNCTION game_captain_iglue_collect_stock() FROM PUBLIC;
 CREATE TRIGGER game_captain_iglue_collect_stock AFTER INSERT ON game_character_quest_receipts
 FOR EACH ROW WHEN (NEW.transition_key='oteryn:quest-callback/captain-iglues-left-chest')
 EXECUTE FUNCTION game_captain_iglue_collect_stock();
+
+-- Restock within the transaction that first activates the epoch.
+CREATE FUNCTION game_captain_iglue_reset_stock() RETURNS trigger
+LANGUAGE plpgsql SECURITY DEFINER AS $$
+BEGIN
+    UPDATE game_captain_iglue_chest_stock SET collected_at=0
+    WHERE world_id=NEW.world_id AND collected_at<>0;
+    RETURN NEW;
+END $$;
+DO $$ BEGIN
+    EXECUTE format('ALTER FUNCTION game_captain_iglue_reset_stock() SET search_path=pg_catalog,%I,pg_temp', current_schema());
+END $$;
+REVOKE ALL ON FUNCTION game_captain_iglue_reset_stock() FROM PUBLIC;
+CREATE TRIGGER game_captain_iglue_reset_stock AFTER UPDATE OF phase ON game_world_reset_jobs
+FOR EACH ROW WHEN (OLD.phase <> 'ACTIVATED' AND NEW.phase = 'ACTIVATED')
+EXECUTE FUNCTION game_captain_iglue_reset_stock();
