@@ -475,8 +475,16 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     None => return None,
                 }
             }
+            // Plain USE on a published spatial item belongs to the object opener below.
             Ok(intent) if transport::rune_use_bridge::routes(
                 &intent, &admitted.continuity.selected_capabilities,
+            ) && !matches!(
+                &intent,
+                UseIntent { target: UseTarget::Item(handle), use_with: None, use_with_position: None, .. }
+                    if matches!(
+                        item_view.as_ref().and_then(|view| view.resolve(*handle)),
+                        Some(ItemKey::Entity(_))
+                    )
             ) => match transport::rune_use_bridge::dispatch(
                 authority, actor,
                 UseCommand {
