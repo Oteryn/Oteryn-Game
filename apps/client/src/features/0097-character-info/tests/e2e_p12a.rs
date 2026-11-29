@@ -8,6 +8,7 @@ type Error = Box<dyn std::error::Error>;
 struct Captured {
     query: Vec<u8>,
     after: Vec<u8>,
+    refused: Vec<u8>,
     expected: String,
 }
 
@@ -30,6 +31,7 @@ fn fixture() -> Captured {
     Captured {
         after: query.clone(),
         query,
+        refused: wire::encode_ineligible_title(wire::CharacterTitle::Globetrotter).to_vec(),
         expected: "values=37,120500,4,6,12,3,1,0\ndeaths=1\nkills=0\nearned=1,2\nselected=2\nrefused_title=3\nrefused_status=Rejected\n".into(),
     }
 }
@@ -39,9 +41,15 @@ fn captured() -> Result<Captured, Error> {
         return Ok(fixture());
     };
     let path = std::path::Path::new(&path);
+    let refused = match std::fs::read(path.join("p12a-refused.bin")) {
+        Ok(payload) => payload,
+        Err(error) if error.kind() == std::io::ErrorKind::NotFound => Vec::new(),
+        Err(error) => return Err(error.into()),
+    };
     Ok(Captured {
         query: std::fs::read(path.join("p12a-query.bin"))?,
         after: std::fs::read(path.join("p12a-query-after.bin"))?,
+        refused,
         expected: std::fs::read_to_string(path.join("p12a-expected.txt"))?,
     })
 }
@@ -98,6 +106,7 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     let e = captured.expected.as_str();
     let mut panel = Panel {
         selected: true,
+        title_refusal_selected: true,
         ..Panel::default()
     };
 
@@ -113,10 +122,36 @@ fn e2e_p12a_replays_titles_and_refused_unearned_select() -> Result<(), Error> {
     let select = pend(&mut panel, Intent::Select)?;
     assert_eq!(select.payload, [3, value(e, "refused_title")?.parse()?]);
     assert_eq!(value(e, "refused_status")?, "Rejected");
+    apply(
+        &mut panel,
+        &select,
+        &result(CommandStatus::Rejected, &captured.refused),
+    );
+    assert_eq!(
+        panel.feedback,
+        if captured.refused.is_empty() {
+            "The server refused the request"
+        } else {
+            "Locked or ineligible"
+        }
+    );
+    assert_eq!(panel.summary, confirmed);
+    assert!(!panel.pending);
+
+    let select = pend(&mut panel, Intent::Select)?;
     apply(&mut panel, &select, &result(CommandStatus::Rejected, &[]));
     assert_eq!(panel.feedback, "The server refused the request");
     assert_eq!(panel.summary, confirmed);
-    assert!(!panel.pending);
+
+    panel.title_refusal_selected = false;
+    let select = pend(&mut panel, Intent::Select)?;
+    apply(
+        &mut panel,
+        &select,
+        &result(CommandStatus::Rejected, &captured.refused),
+    );
+    assert_eq!(panel.feedback, "The server refused the request");
+    assert_eq!(panel.summary, confirmed);
 
     // The follow-up query shows the same earned set and selected title.
     let query = pend(&mut panel, Intent::Query)?;

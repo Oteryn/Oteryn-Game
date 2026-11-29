@@ -1396,6 +1396,31 @@ fn operator_event(line: &str) {
     operator_event_with_trace(line, connection::diagnostic_connection_trace());
 }
 
+fn transport_diagnostic(detail: &str) {
+    use oteryn_error_codes::{Level, Line};
+    let trace = connection::diagnostic_connection_trace().map(format_connection_trace);
+    let mut line =
+        Line::new(Level::Warn, "gameplay_transport", "transport_diagnostic").detail(detail);
+    if let Some(trace) = trace.as_deref() {
+        line = line.trace(trace);
+    }
+    oteryn_error_codes::emit("oteryn-game-server", &line);
+}
+
+fn protection_window(
+    kind: &'static str,
+    started_owner_us: u64,
+    started_unix_ms: u64,
+    duration_us: u64,
+) {
+    log_monster_target_protection_start(kind, started_owner_us);
+    let expires_owner_us = started_owner_us.saturating_add(duration_us);
+    let expires_unix_ms = started_unix_ms.saturating_add(duration_us / 1000);
+    transport_diagnostic(&format!(
+        "monster_target_protection kind={kind} started_owner_us={started_owner_us} expires_owner_us={expires_owner_us} started_unix_ms={started_unix_ms} expires_unix_ms={expires_unix_ms}"
+    ));
+}
+
 fn log_monster_target_protection_start(kind: &'static str, started_owner_us: u64) {
     use oteryn_error_codes::{FieldValue, Level, Line};
     let Some(trace) = connection::diagnostic_connection_trace() else {

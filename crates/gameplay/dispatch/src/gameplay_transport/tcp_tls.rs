@@ -65,6 +65,13 @@ impl FrameReader {
             ..Self::default()
         }
     }
+    pub(super) fn read_progress(&self) -> (&'static str, usize, usize) {
+        match &self.body {
+            Some(body) => ("body", self.body_filled, body.len()),
+            None => ("prefix", self.prefix_filled, self.prefix.len()),
+        }
+    }
+
     pub(super) async fn next<R: AsyncRead + Unpin>(
         &mut self,
         reader: &mut R,

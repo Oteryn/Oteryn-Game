@@ -1,0 +1,7 @@
+{
+  "mechanic": "0668-title-selection-refusal",
+  "kind": "panels",
+  "id": "0668-title-selection-refusal-feedback",
+  "status": "supported",
+  "entry": "protocol.rs::refusal_feedback"
+}

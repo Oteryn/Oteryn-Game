@@ -17,7 +17,6 @@ async fn talk(
     npc: EntityRef,
     text: &str,
     domain: u32,
-    capture_name: &str,
 ) -> TestResult<Vec<u8>> {
     tokio::time::sleep(Duration::from_millis(260)).await;
     let disposition = oteryn_dev_client::client_runtime::npc_shop::talk(
@@ -32,7 +31,6 @@ async fn talk(
         return Err(format!("talk {text} refused: {disposition:?}").into());
     }
     let delta = client.session_mut().read_gated_delta(domain, 1).await?;
-    capture(capture_name, &delta.payload);
     Ok(delta.payload)
 }
 
@@ -57,7 +55,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         actor,
         "hi",
         service::STATE_DOMAIN_NPC_CONVERSATION,
-        "w05c-conversation.bin",
     )
     .await?;
     let conversation = service::decode_npc_conversation(&conversation_bytes)
@@ -70,14 +67,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         actor,
         "trade",
         service::STATE_DOMAIN_NPC_TRADE_WINDOW,
-        "w05c-window.bin",
     )
     .await?;
-    let window = service::decode_npc_trade_window(&window_bytes)
-        .map_err(|error| format!("trade window payload: {error:?}"))?;
-    if window.open.map(|open| open.0) != Some(actor) || window.offers.is_empty() {
-        return Err("W05c client capture: Rashid trade window empty".into());
-    }
+    let window =
+        super::full_row_w05c::rashid_window(client.selected_capabilities(), &window_bytes, actor)?;
+    // The replay panel consumes the legacy payload. Keep the validated rows and
+    // catalogue revision from the live frame when dropping the optional metadata.
+    let replay_window = service::encode_npc_trade_window(&window)
+        .map_err(|error| format!("Rashid replay payload: {error:?}"))?;
+    capture("w05c-conversation.bin", &conversation_bytes);
+    capture("w05c-window.bin", &replay_window);
     let expected = format!(
         "conversation_open={}\nconversation_lines={}\noffers={}\n",
         conversation.open.is_some(),
