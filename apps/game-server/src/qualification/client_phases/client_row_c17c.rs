@@ -108,7 +108,7 @@ async fn prepared_stats<S: SessionStream>(client: &mut Session<S>) -> TestResult
         .gated_command(wire::CAPABILITY_CYCLOPEDIA_CHARACTER_V1, 388, &request)
         .await?;
     if result.status != CommandStatus::Accepted {
-        return Err("C17c GeneralStats refused".into());
+        return Err(format!("C17c GeneralStats refused: {result:?}").into());
     }
     let vocation = general_stats::validate(
         &result.payload,
@@ -116,7 +116,13 @@ async fn prepared_stats<S: SessionStream>(client: &mut Session<S>) -> TestResult
             .selected_capabilities()
             .contains(&wire::CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1),
     )?;
-    let level = u32::from_le_bytes(result.payload[9..13].try_into()?);
+    let level = u32::from_le_bytes(
+        result
+            .payload
+            .get(9..13)
+            .ok_or("C17c GeneralStats omitted level")?
+            .try_into()?,
+    );
     if level != 23 || vocation != wire::vocation_id("sorcerer") {
         return Err(
             format!("C17c seeded stats differ: level={level} vocation={vocation:?}").into(),
@@ -595,7 +601,8 @@ async fn assert_committed_cast(scope: &SeamClients<'_>, cast: &CastEvidence) -> 
     let [group, spell] = cooldowns.as_slice() else {
         return Err(format!("C17c expected exactly two cooldowns: {cooldowns:?}").into());
     };
-    if group[0] != "group:support"
+    if cost["cooldowns_before"] != serde_json::json!([])
+        || group[0] != "group:support"
         || group[1].as_u64() != Some(due)
         || !spell[0]
             .as_str()
@@ -620,6 +627,7 @@ async fn assert_committed_cast(scope: &SeamClients<'_>, cast: &CastEvidence) -> 
         .as_u64()
         .ok_or("C17c outfit age absent")?;
     if condition["definition"]["key"] != "spell.temporary.outfit"
+        || condition["definition"]["values"]["Outfit"]["look_type"] != 21
         || remaining.checked_add(elapsed) != Some(180_000_000)
     {
         return Err(format!("C17c incorrect committed illusion: {condition}").into());

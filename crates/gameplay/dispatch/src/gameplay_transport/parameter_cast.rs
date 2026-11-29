@@ -1287,7 +1287,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             if let Some(now) = attempt.batch.now_us {
                 eprintln!(
                     "SEAM_EVIDENCE parameter_cast_committed session={} command={} cast_us={}",
-                    super::format_connection_trace(*session.as_bytes()), command.command_id().get(), now.get()
+                    crate::gameplay_transport::format_connection_trace(*session.as_bytes()), command.command_id().get(), now.get()
                 );
             }
             if let Some(mut installation)=attempt.installation{
