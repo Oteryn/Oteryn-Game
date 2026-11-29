@@ -189,6 +189,25 @@ async fn paced_probe(
     Ok(outcome.step_wait_ms)
 }
 
+async fn assert_outside_pace(
+    client: &mut CheckedClient,
+    outbound: StepDirection,
+    inbound: StepDirection,
+    neighbour: ActorPosition,
+    origin: ActorPosition,
+    baseline_wait: u32,
+) -> Result<(), Box<Failure>> {
+    let actual = paced_probe(client, outbound, neighbour, 7).await?;
+    if actual != baseline_wait {
+        return Err(Failure::new(
+            7,
+            format!("outside pacing={actual}; baseline={baseline_wait}"),
+        ));
+    }
+    paced_probe(client, inbound, origin, 7).await?;
+    Ok(())
+}
+
 #[derive(Debug, PartialEq, Eq)]
 struct Wallet {
     coins: u64,
@@ -521,6 +540,31 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         paced_probe(&mut client, step, basis.position(at), 7).await?;
     }
     paced_probe(&mut client, StepDirection::West, basis.position(exit), 7).await?;
+    let ground_speed = |at: TilePos| world.base().ground_speed(at.x, at.y, at.floor);
+    let (outbound, inbound, outside_neighbour) = [
+        (StepDirection::North, StepDirection::South),
+        (StepDirection::East, StepDirection::West),
+        (StepDirection::South, StepDirection::North),
+        (StepDirection::West, StepDirection::East),
+    ]
+    .into_iter()
+    .find_map(|(outbound, inbound)| {
+        let next = destination(world, exit, outbound)?;
+        (membership(world, next) == Some((355, 394))
+            && ground_speed(next) == ground_speed(neighbour)
+            && destination(world, next, inbound) == Some(exit))
+        .then_some((outbound, inbound, next))
+    })
+    .ok_or_else(|| Failure::new(7, "no comparable outside pacing probe"))?;
+    assert_outside_pace(
+        &mut client,
+        outbound,
+        inbound,
+        basis.position(outside_neighbour),
+        basis.position(exit),
+        baseline_wait,
+    )
+    .await?;
     let saved_position = client.world_spatial().actor_position;
     let outside_speed = discovery_speed(&mut client, 7).await?;
     evidence(&format!(
@@ -563,27 +607,48 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
             ),
         ));
     }
-    // QUERY scopes the wire result to the player's new region. Confirm the
-    // previously observed Boss Lairs pool by its exact durable World key.
-    let mut db = sqlx::PgConnection::connect(clients.url)
-        .await
-        .map_err(|error| Failure::new(7, error.to_string()))?;
-    let saved_pool: i64 = sqlx::query_scalar(
-        "SELECT pool FROM game_world_cyclopedia
-         WHERE world_id=encode($1,'hex')::uuid AND bundle_digest=$2 AND area_id=$3",
+    let fresh_basis =
+        spatial_basis::current(&mut fresh).map_err(|error| Failure::new(7, error.to_string()))?;
+    assert_outside_pace(
+        &mut fresh,
+        outbound,
+        inbound,
+        fresh_basis.position(outside_neighbour),
+        fresh_basis.position(exit),
+        baseline_wait,
     )
-    .bind(clients.world.as_slice())
-    .bind(world.base().digest().as_slice())
-    .bind(i64::from(area))
-    .fetch_one(&mut db)
-    .await
-    .map_err(|error| Failure::new(7, error.to_string()))?;
-    if u64::try_from(saved_pool).ok() != Some(goal.pool) {
+    .await?;
+    let return_path = route_avoiding(
+        world,
+        exit,
+        |at| at == approach,
+        |at| {
+            matches!(membership(world, at), Some((355, 394)))
+                || membership(world, at) == Some((area, subarea))
+        },
+    )
+    .ok_or_else(|| Failure::new(7, "no route back into Boss Lairs after relog"))?;
+    let mut at = exit;
+    for step in return_path {
+        at = destination(world, at, step)
+            .ok_or_else(|| Failure::new(7, "relog readback route has no landing"))?;
+        paced_probe(&mut fresh, step, fresh_basis.position(at), 7).await?;
+    }
+    let fresh_map = query(&mut fresh, 7).await?;
+    if fresh_map.code != 0 || !stable(&goal, &fresh_map) || fresh_map.visible != goal.visible {
         return Err(Failure::new(
             7,
-            format!("durable pool={saved_pool};expected={}", goal.pool),
+            format!("Boss Lairs relog reply changed: expected={goal:?}; actual={fresh_map:?}"),
         ));
     }
+    let saved_pool = fresh_map.pool;
+    paced_probe(
+        &mut fresh,
+        StepDirection::West,
+        fresh_basis.position(exit),
+        7,
+    )
+    .await?;
     logout(&mut fresh, clients, 7).await?;
     evidence(&format!(
         "W12_SPEED initial={initial_speed} completed={speed} after_donation={donated_speed} outside={outside_speed} relog={fresh_speed} step_wait_ms_initial={baseline_wait} step_wait_ms_completed={completed_wait} step_wait_ms_after_donation={donated_wait} durable_pool={saved_pool}"

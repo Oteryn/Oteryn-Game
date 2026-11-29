@@ -13,6 +13,7 @@ struct Replies {
     start: GatedCommandResult,
     refused: GatedCommandResult,
     relog: GatedCommandResult,
+    relog_speed: GatedCommandResult,
     notice: Vec<u8>,
     expected: String,
 }
@@ -24,7 +25,10 @@ fn replies() -> Result<Replies, Error> {
             let frame = std::fs::read(root.join(name))?;
             let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
             envelope.validate(oteryn_protocol_oteryn::Direction::ServerToClient, true)?;
-            assert_eq!(envelope.message_type(), oteryn_protocol_oteryn::MessageType::CommandResult);
+            assert_eq!(
+                envelope.message_type(),
+                oteryn_protocol_oteryn::MessageType::CommandResult
+            );
             let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
             Ok(GatedCommandResult {
                 command_id: result.command_id,
@@ -38,6 +42,7 @@ fn replies() -> Result<Replies, Error> {
             progress: read("w12-progress.bin")?,
             complete: read("w12-complete.bin")?,
             relog: read("w12-relog.bin")?,
+            relog_speed: read("w12-relog-speed.bin")?,
             find: read("w12-find.bin")?,
             start: read("w12-start.bin")?,
             refused: read("w12-refused.bin")?,
@@ -49,6 +54,7 @@ fn replies() -> Result<Replies, Error> {
         for (field, sequence) in [
             ("sequence", replies.refused.server_sequence),
             ("relog_sequence", replies.relog.server_sequence),
+            ("relog_speed_sequence", replies.relog_speed.server_sequence),
         ] {
             assert!(
                 binding
@@ -66,6 +72,8 @@ fn replies() -> Result<Replies, Error> {
             assert!(after.command_id > before.command_id);
             assert!(after.server_sequence > before.server_sequence);
         }
+        assert_eq!(replies.relog_speed.command_id, replies.relog.command_id + 1);
+        assert!(replies.relog_speed.server_sequence > replies.relog.server_sequence);
         return Ok(replies);
     }
     Err("W12 live capture directory is required".into())
@@ -99,6 +107,7 @@ fn control_replies() -> Result<Replies, Error> {
         start: encode("start", 3, 11, 7, true, 25)?,
         refused: result(CommandStatus::Rejected, &[]),
         relog: encode("relog", 0, 12, 7, true, 25)?,
+        relog_speed: result(CommandStatus::Accepted, &[0, 0]),
         notice: Vec::new(),
         expected,
     })
@@ -160,14 +169,20 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
         sequence > replies.progress.server_sequence && sequence <= replies.complete.server_sequence
     );
     let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?;
-    assert_eq!(delta.domain_id, tutorial_notices::STATE_DOMAIN_TUTORIAL_NOTICES);
+    assert_eq!(
+        delta.domain_id,
+        tutorial_notices::STATE_DOMAIN_TUTORIAL_NOTICES
+    );
     assert_eq!(delta.base_revision.checked_add(1), Some(delta.new_revision));
     let notice = tutorial_notices::decode_tutorial_notice(delta.payload)
         .map_err(|error| format!("invalid discovery notice: {error:?}"))?;
-    assert_eq!(notice, tutorial_notices::TutorialNotice::StatusText(DISCOVERY_NOTICE.into()));
+    assert_eq!(
+        notice,
+        tutorial_notices::TutorialNotice::StatusText(DISCOVERY_NOTICE.into())
+    );
     let (link, _, _) = play_channel();
     let mut mailbox = lock(&link.mailbox);
-    mailbox.cyclopedia_discovery_events(&[oteryn_session::SessionEvent::TutorialNotice(
+    mailbox.push_events(vec![oteryn_session::SessionEvent::TutorialNotice(
         oteryn_session::AppliedDelta {
             server_sequence: sequence,
             base_revision: delta.base_revision,
@@ -180,7 +195,7 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
         Some(sequence)
     );
 
-    let query = queued_request(Intent::Query)?;
+    let (query, speed_request) = queued_requests(Intent::Query)?;
     assert_eq!((query.capability, query.kind), (57, 72));
     assert!(query.payload.is_empty());
     let find = queued_request(Intent::Find)?;
@@ -258,12 +273,23 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
         &confirmed,
     );
 
+    assert_map_reply_guards(&query, &replies.complete, partial, &partial_summary);
+
     let mut fresh_panel = pending(72);
     assert!(fresh_panel.map.is_none());
     apply(&mut fresh_panel, &query, &replies.relog);
     assert!(!fresh_panel.pending);
     assert_eq!(fresh_panel.feedback, "Cyclopedia map updated");
     assert_eq!(fresh_panel.summary, summary(expected, "relog")?);
+    assert_eq!(fresh_panel.map.as_ref(), Some(&fresh_state));
+    assert_eq!(fresh_state.area_percent, 3);
+    assert_eq!(replies.relog_speed.status, CommandStatus::Accepted);
+    assert_eq!(replies.relog_speed.payload, [0, 0]);
+    fresh_panel.speed_pending = true;
+    fresh_panel.speed_bonus = 100;
+    apply(&mut fresh_panel, &speed_request, &replies.relog_speed);
+    assert!(!fresh_panel.speed_pending);
+    assert_eq!(fresh_panel.speed_bonus, 0);
     assert_eq!(fresh_panel.map.as_ref(), Some(&fresh_state));
     Ok(())
 }
@@ -303,6 +329,10 @@ fn assert_preserved_reply(
 }
 
 fn queued_request(intent: Intent) -> Result<FeatureCommand, Error> {
+    Ok(queued_requests(intent)?.0)
+}
+
+fn queued_requests(intent: Intent) -> Result<(FeatureCommand, FeatureCommand), Error> {
     use crate::{
         combat_input::PlayCommand,
         play::{mailbox::lock, play_channel},
@@ -323,7 +353,7 @@ fn queued_request(intent: Intent) -> Result<FeatureCommand, Error> {
     );
     assert!(speed.payload.is_empty());
     assert!(queue.try_recv().is_err());
-    Ok(request)
+    Ok((request, speed))
 }
 
 fn decode(reply: &GatedCommandResult) -> Result<wire::MapResult, Error> {
@@ -394,35 +424,44 @@ fn w12_audit_rejects_stationary_frames_and_relog_reset() -> Result<(), Error> {
         &partial,
         &partial_summary,
     );
+    assert_map_reply_guards(&request, &fixture.complete, &partial, &partial_summary);
+    let mut reset = relog;
+    reset.discovered = false;
+    reset.found = 0;
+    assert!(discovery_transition(&initial, &partial, &complete, &reset).is_err());
+    Ok(())
+}
+
+fn assert_map_reply_guards(
+    request: &FeatureCommand,
+    completion: &GatedCommandResult,
+    partial: &wire::MapResult,
+    partial_summary: &str,
+) {
     let responses = [
         (
             result(
                 CommandStatus::Accepted,
-                &fixture.complete.payload[..fixture.complete.payload.len() - 1],
+                &completion.payload[..completion.payload.len() - 1],
             ),
             "Invalid cyclopedia map reply",
         ),
         (
-            result(CommandStatus::Rejected, &fixture.complete.payload),
+            result(CommandStatus::Rejected, &completion.payload),
             "The server refused the request",
         ),
     ];
     for (response, feedback) in responses {
         let mut panel = pending(request.kind);
         panel.map = Some(partial.clone());
-        panel.summary = partial_summary.clone();
+        panel.summary = partial_summary.to_owned();
         assert_preserved_reply(
             &mut panel,
-            &request,
+            request,
             &response,
             feedback,
-            &partial,
-            &partial_summary,
+            partial,
+            partial_summary,
         );
     }
-    let mut reset = relog;
-    reset.discovered = false;
-    reset.found = 0;
-    assert!(discovery_transition(&initial, &partial, &complete, &reset).is_err());
-    Ok(())
 }

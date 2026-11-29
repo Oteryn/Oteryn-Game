@@ -2,6 +2,34 @@
 
 use super::*;
 
+#[cfg(feature = "qualification-cast-evidence")]
+static QUALIFICATION_INVENTORY: std::sync::Mutex<Option<GameSessionId>> =
+    std::sync::Mutex::new(None);
+
+/// Notify the live inventory publisher after an out-of-band qualification grant commits.
+#[cfg(feature = "qualification-cast-evidence")]
+pub fn publish_qualification_inventory(session: GameSessionId) -> bool {
+    let Ok(mut pending) = QUALIFICATION_INVENTORY.lock() else {
+        return false;
+    };
+    if pending.is_some_and(|id| id != session) {
+        return false;
+    }
+    *pending = Some(session);
+    true
+}
+
+fn take_qualification_inventory(_session: GameSessionId) -> bool {
+    #[cfg(feature = "qualification-cast-evidence")]
+    if let Ok(mut pending) = QUALIFICATION_INVENTORY.lock()
+        && *pending == Some(_session)
+    {
+        *pending = None;
+        return true;
+    }
+    false
+}
+
 pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     stream: &mut S,
     authority: &A,
@@ -59,7 +87,8 @@ pub(in crate::gameplay_transport) async fn refresh_newhaven_inventory<
     views: Option<&mut ContainerViewState>,
     sequence: &mut u64,
 ) -> Option<()> {
-    if authority.take_newhaven_inventory_changed(admitted.game_session_id)
+    if (authority.take_newhaven_inventory_changed(admitted.game_session_id)
+        | take_qualification_inventory(admitted.game_session_id))
         && let Some(view) = view
     {
         refresh(stream, authority, actor, admitted, view, views, sequence).await?;

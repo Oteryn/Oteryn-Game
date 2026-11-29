@@ -246,10 +246,9 @@ pub(super) async fn staged_character(
         initial
             .expect_committed_capacity(&scope, "fixture-gold")
             .await?;
-        require_logout(&mut initial, &scope).await?;
-        if let Some(after) = take_inventory_frame(&mut initial)? {
-            check_funding_inventory(&before, &after)?;
-        }
+        let after = observe_inventory_change(&mut initial).await?;
+        check_funding_inventory(&before, &after)?;
+        logout_once(&mut initial, &scope).await?;
         check_funding_custody(&committed_before, &funding_custody(&scope).await?)?;
         evidence("FIXTURE row=W12 profile=w12-donation crystal_stacks=10 stack_size=100");
     } else {
@@ -916,10 +915,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         );
     }
     capture_reply(&mut fresh, &root, "w12-relog.bin", &after_reply)?;
+    let kind = wire::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY;
+    log_command_send(&mut fresh, kind);
+    let speed = fresh
+        .session_mut()
+        .gated_command(wire::CAPABILITY_CYCLOPEDIA_MAP_V1, kind, &[])
+        .await?;
+    if after.area_percent != 3 || speed.status != CommandStatus::Accepted || speed.payload != [0, 0]
+    {
+        return Err(format!(
+            "W12 expected zero earned speed at 3% after relog: {after:?}; {speed:?}"
+        )
+        .into());
+    }
+    capture_reply(&mut fresh, &root, "w12-relog-speed.bin", &speed)?;
+
     logout_once(&mut fresh, clients).await?;
     let binding = format!(
-        "session={session:?} sequence={} relog_session={fresh_session:?} relog_sequence={}",
-        refused.server_sequence, after_reply.server_sequence
+        "session={session:?} sequence={} relog_session={fresh_session:?} relog_sequence={} relog_speed_sequence={}",
+        refused.server_sequence, after_reply.server_sequence, speed.server_sequence
     );
     let expected = format!(
         "binding={binding}\n{}{}{}{}{}{}",

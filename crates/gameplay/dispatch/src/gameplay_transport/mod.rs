@@ -54,6 +54,8 @@ pub mod composed_test_owner;
 mod condition_persistence;
 mod condition_snapshots;
 mod connection;
+#[cfg(feature = "qualification-cast-evidence")]
+pub use connection::publish_qualification_inventory;
 mod consume_transform_use;
 mod container_view;
 mod control_loss;

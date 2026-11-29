@@ -170,7 +170,16 @@ pub(super) async fn prepare(
     )))
     .await
     {
-        Ok(()) => "qualified",
+        Ok(()) => {
+            #[cfg(feature = "qualification-spawn")]
+            if profile == "w12-donation"
+                && !crate::foundation::GameSessionId::decode(&session)
+                    .is_ok_and(crate::gameplay_transport::publish_qualification_inventory)
+            {
+                return "rejected";
+            }
+            "qualified"
+        }
         Err(error) => {
             emit(PROCESS, &refusal_warning(&session, profile, error.as_ref()));
             "rejected"

@@ -77,6 +77,8 @@ use crate::foundation::{
     encode_server_accepted_with_trace, encode_server_resume_accepted,
 };
 mod item_use_view_refresh;
+#[cfg(feature = "qualification-cast-evidence")]
+pub use item_use_view_refresh::publish_qualification_inventory;
 pub(in crate::gameplay_transport) use item_use_view_refresh::refresh_newhaven_inventory;
 
 use appearance_change::SessionAppearance;
