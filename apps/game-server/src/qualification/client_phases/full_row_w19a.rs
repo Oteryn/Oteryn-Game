@@ -286,6 +286,46 @@ async fn acquire(
     Ok(previous_sequence)
 }
 
+// Global: https://tibia.fandom.com/wiki/Red_Christmas_Bundle
+// The two Christmas Branch IDs represent its lit and unlit forms. The award is unlit.
+const GLOBAL_REWARDS: [(u32, u32); 11] = [
+    (6569, 15), (3598, 20), (3599, 10), (3586, 10), (3585, 5), (6500, 1),
+    (6501, 1), (6489, 1), (6503, 1), (6387, 1), (6505, 1),
+];
+const RED_PRESENT: u32 = 6505;
+pub(super) const GLOBAL_PICKS: usize = 7;
+
+pub(super) struct GlobalRewards {
+    quantities: BTreeMap<u32, (u32, u32)>,
+    present: u32,
+}
+
+impl GlobalRewards {
+    pub(super) fn resolve() -> TestResult<Self> {
+        let index = provisioning::item_index()?;
+        let quantities = GLOBAL_REWARDS
+            .into_iter()
+            .map(|(id, count)| {
+                provisioning::item_reference(&index, id)
+                    .map(|reference| (reference.get(), (count, count)))
+            })
+            .collect::<TestResult<_>>()?;
+        let present = provisioning::item_reference(&index, RED_PRESENT)?.get();
+        Ok(Self { quantities, present })
+    }
+
+    pub(super) fn matches(
+        &self,
+        consumed: &BTreeMap<u32, u64>,
+        observed: &BTreeMap<u32, u64>,
+    ) -> bool {
+        let prior_present = consumed.get(&self.present).copied().unwrap_or(0);
+        let bonus = observed.get(&self.present).copied() == Some(prior_present + 1);
+        random_outcome_matches(consumed, observed, &self.quantities, GLOBAL_PICKS)
+            || (bonus && random_outcome_matches(consumed, observed, &self.quantities, GLOBAL_PICKS + 1))
+    }
+}
+
 pub(super) fn random_outcome_matches(
     consumed: &BTreeMap<u32, u64>,
     observed: &BTreeMap<u32, u64>,
@@ -341,6 +381,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
     let mut client = connect_world(clients, 0xa9).await?;
     let source_sequence = acquire_bundles(&mut client, clients).await?;
+    let rewards = GlobalRewards::resolve()?;
     let before_refusal = quantities(&client)?;
     let position = client.world_spatial().actor_position;
     let source = bag_handle(&client)?;
@@ -368,21 +409,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let rules = oteryn_gameplay_items::reward_bag::event_containers::event_container_rules()
-        .ok_or("step 4: event outcome catalogue absent")?;
-    let rule = rules
-        .iter()
-        .find(|rule| rule.item_id == BAG_ID)
-        .ok_or("step 4: red Christmas bundle rule absent")?;
-    let index = provisioning::item_index()?;
-    let rewards: BTreeMap<u32, (u32, u32)> = rule
-        .rewards
-        .iter()
-        .map(|reward| {
-            provisioning::item_reference(&index, reward.item_id)
-                .map(|reference| (reference.get(), (reward.minimum, reward.maximum)))
-        })
-        .collect::<TestResult<_>>()?;
     client.take_events();
     let committed = client.use_item(bag_handle(&client)?).await?;
     if committed.status != CommandStatus::Accepted
@@ -400,7 +426,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let saved = loop {
         let observed = quantities(&client)?;
-        if random_outcome_matches(&after, &observed, &rewards, rule.picks) {
+        if rewards.matches(&after, &observed) {
             break observed;
         }
         if tokio::time::Instant::now() >= deadline {
@@ -430,7 +456,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     evidence(&format!(
         "W19A_CHECK source_sequence={source_sequence} purchased=true refusal_sequence={} committed_sequence={} durable_outcomes={}",
-        refused.2, committed.result_server_sequence, rule.picks
+        refused.2, committed.result_server_sequence, GLOBAL_PICKS
     ));
     Ok(())
 }
@@ -504,6 +530,29 @@ mod tests {
         observed.extend((1..=7).map(|key| (key, 1)));
         assert!(random_outcome_matches(&consumed, &observed, &rewards, 7));
         assert!(!random_outcome_matches(&consumed, &observed, &rewards, 6));
+    }
+
+    #[test]
+    fn eighth_bundle_reward_requires_exactly_one_red_present() {
+        let oracle = GlobalRewards {
+            quantities: BTreeMap::from_iter(
+                GLOBAL_REWARDS.into_iter().map(|(id, count)| (id, (count, count))),
+            ),
+            present: RED_PRESENT,
+        };
+        let consumed = BTreeMap::from([(BAG_ID, 1)]);
+        let mut observed = consumed.clone();
+        observed.extend(
+            GLOBAL_REWARDS.into_iter().take(GLOBAL_PICKS).map(|(id, count)| (id, u64::from(count))),
+        );
+        assert!(oracle.matches(&consumed, &observed));
+        observed.insert(6489, 1);
+        assert!(!oracle.matches(&consumed, &observed));
+        observed.remove(&6489);
+        observed.insert(RED_PRESENT, 1);
+        assert!(oracle.matches(&consumed, &observed));
+        observed.insert(RED_PRESENT, 2);
+        assert!(!oracle.matches(&consumed, &observed));
     }
 
 }

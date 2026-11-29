@@ -9,7 +9,7 @@ use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::{item_view, world_object as use_wire};
 use std::collections::BTreeMap;
 
-use super::full_row_w19a::{BAG_ID, random_outcome_matches};
+use super::full_row_w19a::{BAG_ID, GLOBAL_PICKS, GlobalRewards};
 
 fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
     use std::io::Write as _;
@@ -69,20 +69,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = connect_character(clients, 0x8f, 0).await?;
     let index = provisioning::item_index()?;
     let bag_ref = provisioning::item_reference(&index, BAG_ID)?;
-    let rules = oteryn_gameplay_items::reward_bag::event_containers::event_container_rules()
-        .ok_or("step=rules event outcome catalogue absent")?;
-    let rule = rules
-        .iter()
-        .find(|rule| rule.item_id == BAG_ID)
-        .ok_or("step=rules red Christmas bundle rule absent")?;
-    let rewards = rule
-        .rewards
-        .iter()
-        .map(|reward| {
-            provisioning::item_reference(&index, reward.item_id)
-                .map(|reference| (reference.get(), (reward.minimum, reward.maximum)))
-        })
-        .collect::<TestResult<BTreeMap<_, _>>>()?;
+    let rewards = GlobalRewards::resolve()?;
     let mut expected = units(client.inventory().ok_or("step=seed inventory absent")?);
     *expected.entry(bag_ref.get()).or_default() += 2;
     character_prep::declare_seeded(
@@ -167,9 +154,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         consumed.remove(&id);
     }
     if held_after == held_before
-        || !random_outcome_matches(&consumed, &held_after, &rewards, rule.picks)
+        || !rewards.matches(&consumed, &held_after)
     {
-        return Err(format!("step=outcome before={held_before:?} after={held_after:?} need={} distinct admitted rewards", rule.picks).into());
+        return Err(format!("step=outcome before={held_before:?} after={held_after:?} need={} distinct admitted rewards", GLOBAL_PICKS).into());
     }
     let after_payload = item_view::encode_character_inventory_with_equip_drop(&after, true)
         .map_err(|error| format!("inventory encode: {error:?}"))?;
@@ -194,7 +181,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     Ok(format!(
         "bundle={} rewards={} session={used_session:?} sequence={}",
         bag_ref.get(),
-        rule.picks,
+        GLOBAL_PICKS,
         reply.result_server_sequence,
     ))
 }
