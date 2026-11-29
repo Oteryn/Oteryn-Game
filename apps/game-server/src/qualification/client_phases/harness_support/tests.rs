@@ -4,7 +4,7 @@ use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
 use oteryn_protocol_oteryn::{
-    COMMAND_BUSY_REFUSAL, encode_command_result, encode_state_delta, logout,
+    encode_command_result, encode_state_delta, logout,
 };
 
 #[tokio::test]
@@ -44,6 +44,12 @@ async fn mechanic_logout_observes_exactly_one_reply() -> TestResult {
     Ok(())
 }
 
+const BUSY_FIXTURE: &[u8] = b"test typed busy";
+
+fn is_fixture_busy(payload: &[u8]) -> bool {
+    payload == BUSY_FIXTURE
+}
+
 #[tokio::test]
 async fn busy_retry_uses_fresh_ids_and_retains_every_attempt() -> TestResult {
     let mut ids = Vec::new();
@@ -52,6 +58,7 @@ async fn busy_retry_uses_fresh_ids_and_retains_every_attempt() -> TestResult {
         "cast",
         100,
         14,
+        is_fixture_busy,
         async |id| {
             ids.push(id);
             Ok(RetryAttempt {
@@ -60,7 +67,7 @@ async fn busy_retry_uses_fresh_ids_and_retains_every_attempt() -> TestResult {
                     id + 10,
                     id,
                     CommandStatus::Rejected,
-                    COMMAND_BUSY_REFUSAL,
+                    BUSY_FIXTURE,
                 )?,
                 state_unchanged: true,
                 server_ts: id + 100,
@@ -90,20 +97,20 @@ async fn busy_retry_stops_on_logout_collateral_or_nonbusy() -> TestResult {
         (
             logout::COMMAND_TYPE_LOGOUT_INTENT,
             CommandStatus::Rejected,
-            COMMAND_BUSY_REFUSAL,
+            BUSY_FIXTURE,
             true,
         ),
-        (100, CommandStatus::Rejected, COMMAND_BUSY_REFUSAL, false),
+        (100, CommandStatus::Rejected, BUSY_FIXTURE, false),
         (100, CommandStatus::Rejected, &[][..], true),
         (
             100,
             CommandStatus::DuplicateReplay,
-            COMMAND_BUSY_REFUSAL,
+            BUSY_FIXTURE,
             true,
         ),
         (100, CommandStatus::Accepted, &[][..], true),
     ] {
-        let attempts = retry_busy("move", kind, 14, async |id| {
+        let attempts = retry_busy("move", kind, 14, is_fixture_busy, async |id| {
             assert_eq!(id, 14);
             Ok(RetryAttempt {
                 frame: encode_command_result(1, 27, id, status, payload)?,
@@ -119,9 +126,9 @@ async fn busy_retry_stops_on_logout_collateral_or_nonbusy() -> TestResult {
 
 #[tokio::test]
 async fn busy_retry_rejects_a_reply_reusing_the_previous_id() -> TestResult {
-    let result = retry_busy("cast", 100, 14, async |_| {
+    let result = retry_busy("cast", 100, 14, is_fixture_busy, async |_| {
         Ok(RetryAttempt {
-            frame: encode_command_result(1, 27, 14, CommandStatus::Rejected, COMMAND_BUSY_REFUSAL)?,
+            frame: encode_command_result(1, 27, 14, CommandStatus::Rejected, BUSY_FIXTURE)?,
             state_unchanged: true,
             server_ts: 200,
         })
@@ -443,28 +450,14 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 }
 
 #[test]
-fn migrated_rows_keep_shared_logout_and_route_assertions() {
-    for (source, expected) in [
-        (include_str!("../full_row_g01.rs"), 2),
-        (include_str!("../full_row_g07.rs"), 1),
-        (include_str!("../full_row_g17.rs"), 1),
-        (include_str!("../full_row_g27.rs"), 2),
-        (include_str!("../client_row_w10.rs"), 1),
-    ] {
-        assert_eq!(
-            source.matches("harness_support::asserted_logout(").count(),
-            expected
-        );
-        assert!(!source.contains(".logout().await"));
-    }
-    let world = include_str!("../world.rs");
-    let walk = world
-        .split("async fn walk_with_landing_budget(")
-        .nth(1)
-        .and_then(|body| body.split("async fn ").next())
-        .unwrap_or_default();
-    assert!(walk.contains("harness_support::route_occupant("));
-    assert!(!walk.contains("step_retrying("));
+fn p04_rows_keep_shared_logout_and_route_assertions() {
+    let client = include_str!("../client_row_p04.rs");
+    assert!(client.contains("harness_support::asserted_logout_with("));
+    assert!(client.contains("harness_support::route_step("));
+    assert!(!client.contains(".logout().await"));
+    let full = include_str!("../full_row_p04.rs");
+    assert!(full.contains("harness_support::asserted_logout("));
+    assert!(!full.contains(".logout().await"));
 }
 
 #[tokio::test]

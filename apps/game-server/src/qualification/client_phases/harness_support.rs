@@ -128,15 +128,17 @@ pub(in crate::qualification) struct RetryAttempt {
     pub server_ts: u64,
 }
 
-/// The sender must use the supplied command ID. The returned attempts are in wire order.
+/// The sender must use the supplied command ID. The caller supplies its command's typed Busy
+/// decoder. The returned attempts are in wire order.
 #[allow(dead_code)] // Row migrations are separate from the shared harness lane.
 pub(in crate::qualification) async fn retry_busy(
     step: &str,
     command_type: u32,
     first_command_id: u64,
+    is_busy: impl Fn(&[u8]) -> bool,
     send: impl AsyncFnMut(u64) -> TestResult<RetryAttempt>,
 ) -> TestResult<Vec<RetryAttempt>> {
-    retry_busy_observed(step, command_type, first_command_id, send, |line| {
+    retry_busy_observed(step, command_type, first_command_id, is_busy, send, |line| {
         println!("{line}")
     })
     .await
@@ -146,6 +148,7 @@ async fn retry_busy_observed(
     step: &str,
     command_type: u32,
     first_command_id: u64,
+    is_busy: impl Fn(&[u8]) -> bool,
     mut send: impl AsyncFnMut(u64) -> TestResult<RetryAttempt>,
     mut log: impl FnMut(&str),
 ) -> TestResult<Vec<RetryAttempt>> {
@@ -180,7 +183,8 @@ async fn retry_busy_observed(
         }
         let retry = command_type != oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
             && result.status == CommandStatus::Rejected
-            && result.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
+            && !result.payload.is_empty()
+            && is_busy(result.payload)
             && attempt.state_unchanged;
         attempts.push(attempt);
         if !retry || attempts.len() == MAX_ATTEMPTS {
@@ -517,6 +521,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
