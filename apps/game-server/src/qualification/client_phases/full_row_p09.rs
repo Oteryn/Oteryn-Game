@@ -377,10 +377,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("P09 claim receipt missing")?;
     let claimed = wall(&mut client).await?;
     let after_cards = prey_state(&mut client).await?.wildcard_balance;
+    let next_lane_day = 1 + initial.lane_day % 7;
     if !claimed.claimed
         || claimed.claim_enabled
         || claimed.streak != initial.streak + 1
-        || claimed.lane_day != initial.lane_day
+        || claimed.lane_day != next_lane_day
         || claimed.jokers != initial.jokers
         || before_cards.checked_add(prey_wildcards) != Some(after_cards)
     {
