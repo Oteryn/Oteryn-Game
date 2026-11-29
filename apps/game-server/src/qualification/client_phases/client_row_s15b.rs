@@ -9,6 +9,7 @@ use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::logout::LogoutResult;
 
 pub(super) async fn walk_s15b(
+    collateral: &mut Collateral,
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
@@ -27,7 +28,7 @@ pub(super) async fn walk_s15b(
             .into());
         }
         verdict::Harness::global().progress("walk");
-        take_checked_events(client)?;
+        collateral.take_checked_events(client)?;
         if outcome.step_wait_ms != 0 {
             client
                 .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
@@ -46,6 +47,7 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
+    let mut collateral = Collateral::default();
     let mut client = connect_character(clients, 0x64, 1).await?;
     let mut durability = tokio::time::timeout(
         Duration::from_secs(3),
@@ -66,7 +68,7 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
             .is_some_and(|tile| !tile.protection_zone())
     })
     .ok_or("step=setup need=walkable-unprotected-tile")?;
-    walk_s15b(&mut client, world, &path).await?;
+    walk_s15b(&mut collateral, &mut client, world, &path).await?;
     if !client
         .session_mut()
         .combat_state()
@@ -116,7 +118,7 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
         |at| at != rat,
     )
     .ok_or("step=attack no cardinal, unprotected approach to the Rat")?;
-    walk_s15b(&mut client, world, &approach).await?;
+    walk_s15b(&mut collateral, &mut client, world, &approach).await?;
     let current = client
         .world_entities()
         .and_then(|view| view.get(&target.entity))
@@ -203,7 +205,7 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
             .is_some_and(|tile| tile.protection_zone() && !tile.no_logout())
     })
     .ok_or("step=logout-cleanup no walkable protection tile outside Rat aggro")?;
-    walk_s15b(&mut client, world, &shelter).await?;
+    walk_s15b(&mut collateral, &mut client, world, &shelter).await?;
     let saved_position = client.world_spatial().actor_position;
     if saved_position == initial_position {
         return Err("step=logout-cleanup saved position equals the admission position".into());
@@ -229,7 +231,7 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     if accepted.result != Some(LogoutResult::Accepted) {
         return Err(format!("step=logout-in-protection-zone observed {accepted:?}").into());
     }
-    take_checked_events(&mut client)?;
+    collateral.take_checked_events(&mut client)?;
     if client.inventory() != Some(&inventory) {
         return Err("step=logout changed inventory".into());
     }
@@ -272,7 +274,7 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     if cleanup.result != Some(LogoutResult::Accepted) {
         return Err(format!("step=relog-cleanup observed {cleanup:?}").into());
     }
-    take_checked_events(&mut fresh)?;
+    collateral.take_checked_events(&mut fresh)?;
     fresh
         .session_mut()
         .expect_logout_transport_end(Duration::from_secs(3))
@@ -374,24 +376,73 @@ fn same_inventory(
                 .map(|entry| (entry.slot, contents(&entry.item))))
 }
 
-pub(super) fn take_checked_events(
-    client: &mut oteryn_dev_client::DevClientSession,
-) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
-    use oteryn_dev_client::SessionEvent;
-    let events = client.take_events();
-    for event in &events {
+#[derive(Default)]
+pub(super) struct Collateral {
+    capacity: Option<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity>,
+}
+
+impl Collateral {
+    pub(super) fn take_checked_events(
+        &mut self,
+        client: &mut oteryn_dev_client::DevClientSession,
+    ) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
+        let events = client.take_events();
+        for event in &events {
+            self.check(event)?;
+        }
+        Ok(events)
+    }
+
+    fn check(&mut self, event: &oteryn_dev_client::SessionEvent) -> TestResult {
+        use oteryn_dev_client::SessionEvent;
+
+        if let SessionEvent::InventoryCapacity(delta) = event {
+            // Capacity is an advisory sidecar first sent after admission. Keep the
+            // first reading across transport replacement and fresh admission.
+            let baseline = self.capacity.get_or_insert(delta.value);
+            if *baseline != delta.value {
+                return Err(format!(
+                    "unexpected capacity change during S15b: baseline={baseline:?} observed={delta:?}"
+                ).into());
+            }
+        }
         if matches!(
             event,
             SessionEvent::Inventory(_)
-                | SessionEvent::InventoryCapacity(_)
                 | SessionEvent::ContainerViews(_)
                 | SessionEvent::OpenContainer(_)
                 | SessionEvent::AchievementEarned(_)
         ) {
             return Err(format!("unexpected collateral change during S15b: {event:?}").into());
         }
+        Ok(())
     }
-    Ok(events)
+}
+
+#[cfg(test)]
+mod collateral_tests {
+    use super::*;
+
+    #[test]
+    fn initial_capacity_is_observed_and_subsequent_change_is_rejected() {
+        use oteryn_dev_client::SessionEvent;
+        use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+        let sample = |sequence, free| {
+            SessionEvent::InventoryCapacity(oteryn_dev_client::AppliedDelta {
+                server_sequence: sequence,
+                base_revision: sequence - 1,
+                new_revision: sequence,
+                value: InventoryCapacity {
+                    capacity: 60_000,
+                    free,
+                },
+            })
+        };
+        let mut collateral = Collateral::default();
+        assert!(collateral.check(&sample(1, 37_730)).is_ok());
+        assert!(collateral.check(&sample(2, 37_730)).is_ok());
+        assert!(collateral.check(&sample(3, 37_729)).is_err());
+    }
 }
 
 pub(super) fn require_exact_logout_lock(session_id: &[u8; 16], retry_after_ms: u32) -> TestResult {

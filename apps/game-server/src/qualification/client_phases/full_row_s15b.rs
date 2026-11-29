@@ -18,7 +18,7 @@
 //!    expiry. This re-check proves that logout did not durably retain or extend the reconnect
 //!    epoch; only the separately owned fresh-admission window applies.
 use super::*;
-use client_row_s15b::{take_checked_events, walk_s15b};
+use client_row_s15b::{Collateral, walk_s15b};
 use oteryn_dev_client::{DevClientSession, EntityRef, SessionEvent};
 use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightMode, FightModes};
 
@@ -97,18 +97,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     stow_equipment(&mut client).await?;
     // Establish the baseline after the deliberate setup moves.
     client.take_events();
+    let mut collateral = Collateral::default();
     let mut durability = tokio::time::timeout(
         Duration::from_secs(3),
         sqlx::PgConnection::connect(clients.url),
     )
     .await??;
     let durable_before = client_row_s15b::durable_inventory(&mut durability, clients).await?;
-    let (monster, approach) = approach_rat(&mut client, world).await?;
+    let (monster, approach) = approach_rat(&mut collateral, &mut client, world).await?;
     require_attribution(&client)?;
     client
         .service_liveness(fresh_quiet_budget(Duration::ZERO))
         .await?;
     require_damage(
+        &mut collateral,
         &mut client,
         monster,
         Duration::from_secs(20),
@@ -117,6 +119,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
     evidence("S15B_CHECK step=1 baseline-monster-target PASS");
 
+    collateral.take_checked_events(&mut client)?;
     let (recovered, resume_joined) = client_disconnect_resume::recover_idle(client, clients)
         .await
         .map_err(|error| {
@@ -138,13 +141,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
 
     let deadline = resume_joined + reconnect_quiet_window() + EXPIRY_OBSERVATION;
-    let (actor, target) =
-        tokio::time::timeout_at(deadline, approach_exact_rat(&mut client, world, monster))
-            .await??;
+    let (actor, target) = tokio::time::timeout_at(
+        deadline,
+        approach_exact_rat(&mut collateral, &mut client, world, monster),
+    )
+    .await??;
     evidence(&format!(
         "S15B_TARGET step=4 reentry-expiry actor={actor:?} rat={target:?} distance=1"
     ));
     require_damage(
+        &mut collateral,
         &mut client,
         monster,
         deadline.saturating_duration_since(tokio::time::Instant::now()),
@@ -167,7 +173,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         client.join_snapshot().game_session_id.as_bytes(),
         retry_after_ms,
     )?;
-    retreat_and_logout(&mut client, world).await?;
+    retreat_and_logout(&mut collateral, &mut client, world).await?;
     evidence("S15B_CHECK step=4 expiry-damage-and-logout-refusal PASS");
     drop(client);
 
@@ -195,7 +201,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         );
     }
     require_attribution(&fresh)?;
-    walk_during_fresh_protection(&mut fresh, world, approach, admission_started).await?;
+    walk_during_fresh_protection(
+        &mut collateral,
+        &mut fresh,
+        world,
+        approach,
+        admission_started,
+    )
+    .await?;
     let remaining = fresh_quiet_budget(admission_started.elapsed());
     if remaining.is_zero() {
         return Err(
@@ -203,6 +216,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         );
     }
     require_quiet(
+        &mut collateral,
         &mut fresh,
         monster,
         remaining,
@@ -210,6 +224,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     require_expiry_damage(
+        &mut collateral,
         &mut fresh,
         world,
         monster,
@@ -225,7 +240,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         true,
     )?;
     evidence("S15B_CHECK step=5 fresh-admission-window-not-reentry-epoch PASS");
-    retreat_and_logout(&mut fresh, world).await
+    retreat_and_logout(&mut collateral, &mut fresh, world).await
 }
 
 fn require_owner_protection_evidence(
@@ -319,6 +334,7 @@ async fn stow_equipment(client: &mut DevClientSession) -> TestResult {
 }
 
 async fn approach_rat(
+    collateral: &mut Collateral,
     client: &mut DevClientSession,
     world: &BundleWorld,
 ) -> TestResult<(EntityRef, TilePos)> {
@@ -327,7 +343,7 @@ async fn approach_rat(
         unprotected(world, at)
     })
     .ok_or("step=setup need=walkable-unprotected-tile")?;
-    walk_s15b(client, world, &path).await?;
+    walk_s15b(collateral, client, world, &path).await?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let spawn = request_spawn(session, "oteryn:creature.rat".into())
         .await
@@ -343,7 +359,7 @@ async fn approach_rat(
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     }
-    let (here, target) = approach_exact_rat(client, world, rat).await?;
+    let (here, target) = approach_exact_rat(collateral, client, world, rat).await?;
     evidence(&format!(
         "S15B_TARGET actor={here:?} rat={target:?} distance=1 approach_seconds={:.3}",
         started.elapsed().as_secs_f64()
@@ -352,6 +368,7 @@ async fn approach_rat(
 }
 
 async fn approach_exact_rat(
+    collateral: &mut Collateral,
     client: &mut DevClientSession,
     world: &BundleWorld,
     rat: EntityRef,
@@ -373,12 +390,13 @@ async fn approach_exact_rat(
         let Some(direction) = path.first() else {
             return Ok((here, target));
         };
-        walk_s15b(client, world, &[*direction]).await?;
+        walk_s15b(collateral, client, world, &[*direction]).await?;
     }
     Err("S15b rat moved away from every cardinal approach".into())
 }
 
 async fn require_expiry_damage(
+    collateral: &mut Collateral,
     client: &mut DevClientSession,
     world: &BundleWorld,
     rat: EntityRef,
@@ -389,15 +407,17 @@ async fn require_expiry_damage(
     client
         .service_liveness(latest_expiry.saturating_duration_since(tokio::time::Instant::now()))
         .await?;
-    take_checked_events(client)?;
+    collateral.take_checked_events(client)?;
     // Recheck adjacency to the same live Rat within the damage deadline.
-    let (actor, target) = tokio::time::timeout_at(deadline, approach_exact_rat(client, world, rat))
-        .await
-        .map_err(|_| format!("{step} need=cardinal-rat-approach-before-damage-deadline"))??;
+    let (actor, target) =
+        tokio::time::timeout_at(deadline, approach_exact_rat(collateral, client, world, rat))
+            .await
+            .map_err(|_| format!("{step} need=cardinal-rat-approach-before-damage-deadline"))??;
     evidence(&format!(
         "S15B_TARGET step={step} actor={actor:?} rat={target:?} distance=1"
     ));
     require_damage(
+        collateral,
         client,
         rat,
         deadline.saturating_duration_since(tokio::time::Instant::now()),
@@ -418,6 +438,7 @@ fn unprotected(world: &BundleWorld, at: TilePos) -> bool {
 }
 
 async fn walk_during_fresh_protection(
+    collateral: &mut Collateral,
     client: &mut DevClientSession,
     world: &BundleWorld,
     approach: TilePos,
@@ -447,7 +468,8 @@ async fn walk_during_fresh_protection(
             .into());
         }
         let lost_health = health(client)? < before;
-        let saw_damage = take_checked_events(client)?
+        let saw_damage = collateral
+            .take_checked_events(client)?
             .iter()
             .any(|event| incoming_damage(event, None) > 0);
         if lost_health || saw_damage {
@@ -462,7 +484,11 @@ async fn walk_during_fresh_protection(
     Ok(())
 }
 
-async fn retreat_and_logout(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
+async fn retreat_and_logout(
+    collateral: &mut Collateral,
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
     let refuge = route(world, from, |at| {
         world
@@ -471,8 +497,8 @@ async fn retreat_and_logout(client: &mut DevClientSession, world: &BundleWorld) 
             .is_some_and(|tile| tile.protection_zone())
     })
     .ok_or("step=logout-lock need=walkable-protection-zone-to-break-rat-aggro")?;
-    walk_s15b(client, world, &refuge).await?;
-    logout_after_combat(client).await
+    walk_s15b(collateral, client, world, &refuge).await?;
+    logout_after_combat(collateral, client).await
 }
 
 fn require_attribution(client: &DevClientSession) -> TestResult {
@@ -587,6 +613,7 @@ fn health(client: &DevClientSession) -> TestResult<u32> {
 }
 
 async fn require_quiet(
+    collateral: &mut Collateral,
     client: &mut DevClientSession,
     monster: EntityRef,
     duration: Duration,
@@ -596,7 +623,8 @@ async fn require_quiet(
     let deadline = tokio::time::Instant::now() + duration;
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     loop {
-        if take_checked_events(client)?
+        if collateral
+            .take_checked_events(client)?
             .iter()
             .any(|event| incoming_damage(event, Some(monster)) > 0)
             || health(client)? < before
@@ -618,6 +646,7 @@ fn exact_health_loss(before: u32, after: u32, attributed_damage: u64) -> bool {
 }
 
 async fn require_damage(
+    collateral: &mut Collateral,
     client: &mut DevClientSession,
     monster: EntityRef,
     duration: Duration,
@@ -625,7 +654,8 @@ async fn require_damage(
 ) -> TestResult {
     // Movement or liveness before this observation can already have applied
     // damage to the client HP and left its corresponding facts in the queue.
-    let prior_damage = take_checked_events(client)?
+    let prior_damage = collateral
+        .take_checked_events(client)?
         .iter()
         .map(|event| incoming_damage(event, Some(monster)))
         .sum::<u64>();
@@ -638,7 +668,8 @@ async fn require_damage(
     let mut attributed_damage = 0;
     while tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(25)).await?;
-        attributed_damage += take_checked_events(client)?
+        attributed_damage += collateral
+            .take_checked_events(client)?
             .iter()
             .map(|event| incoming_damage(event, Some(monster)))
             .sum::<u64>();
@@ -652,7 +683,10 @@ async fn require_damage(
     ).into())
 }
 
-async fn logout_after_combat(client: &mut DevClientSession) -> TestResult {
+async fn logout_after_combat(
+    collateral: &mut Collateral,
+    client: &mut DevClientSession,
+) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
     while !client
         .session_mut()
@@ -673,7 +707,7 @@ async fn logout_after_combat(client: &mut DevClientSession) -> TestResult {
             format!("step=logout observed={reply:?} need=Accepted after combat expiry").into(),
         );
     }
-    take_checked_events(client)?;
+    collateral.take_checked_events(client)?;
     client
         .session_mut()
         .expect_logout_transport_end(Duration::from_secs(3))
