@@ -146,7 +146,8 @@ pub async fn check_ground_cell_root_insert_in_transaction(
     ground: &GroundPlacement,
     item_instance_id: &[u8; 16],
 ) -> Result<(), GroundCellAdmissionError> {
-    check_ground_cell_root_insert_or_keep(tx, authority, ground, item_instance_id, false).await
+    check_ground_cell_root_insert_or_keep(tx, authority, ground, Some(item_instance_id), false)
+        .await
 }
 
 /// A fenced relocation can retain its verified source root without increasing occupancy.
@@ -154,7 +155,7 @@ pub(super) async fn check_ground_cell_root_insert_or_keep(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemScopeAuthority,
     ground: &GroundPlacement,
-    item_instance_id: &[u8; 16],
+    item_instance_id: Option<&[u8; 16]>,
     keep_existing: bool,
 ) -> Result<(), GroundCellAdmissionError> {
     let target = SpellGroundTarget {
@@ -166,9 +167,8 @@ pub(super) async fn check_ground_cell_root_insert_or_keep(
     };
     let remaining =
         check_ground_cell_root_admission_in_transaction(tx, authority, &target, &[]).await?;
-    let present = remaining
-        .iter()
-        .any(|item| &item.item_instance_id == item_instance_id);
+    let present = item_instance_id
+        .is_some_and(|id| remaining.iter().any(|item| &item.item_instance_id == id));
     if keep_existing && present {
         return Ok(());
     }

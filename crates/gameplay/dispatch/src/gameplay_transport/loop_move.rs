@@ -1194,7 +1194,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
         (Some(_), _) => return LoopMoveResult::TooFar,
         (None, _) => None,
     };
-    let mut teleport_hops = Vec::new();
+    let mut teleport_hops = None;
     let destination = match request.target {
         LoopTarget::MainBackpack => LoopDestination::MainBackpack,
         LoopTarget::Container(ItemKey::Instance(container)) => {
@@ -1232,9 +1232,8 @@ pub(super) async fn move_loop_item_with_house_capacity(
                 Ok(hops) => hops,
                 Err(result) => return result,
             };
-            if !teleport_hops.is_empty() {
-                if !ground_teleport::current(admission, actor, fence, *at, to, &teleport_hops).await
-                {
+            if let Some(hops) = teleport_hops.as_deref() {
+                if !ground_teleport::current(admission, actor, fence, *at, to, hops).await {
                     return refused(LoopMoveRefusal::Stale);
                 }
             } else if !rat_corpse
@@ -1265,7 +1264,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
     };
     let command_ref = CommandRef::new(command.game_session_id, command_id);
     // Native tile teleports take precedence over the entry tile's AddItem scripts.
-    let (ring_target, seed_target, assembly_target) = if !teleport_hops.is_empty() {
+    let (ring_target, seed_target, assembly_target) = if teleport_hops.is_some() {
         (None, None, None)
     } else {
         (ring_target, seed_target, assembly_target)
@@ -1293,7 +1292,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
     } else {
         None
     };
-    let elemental_result = if teleport_hops.is_empty() {
+    let elemental_result = if teleport_hops.is_none() {
         admission
             .commit_elemental_arrival(
                 &mut permit,
@@ -1376,7 +1375,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                 )
                 .await
         }
-        Ok(None) if !teleport_hops.is_empty() => {
+        Ok(None) if teleport_hops.is_some() => {
             ground_teleport::commit(
                 admission,
                 &permit,
@@ -1385,7 +1384,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                 &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
                 loop_request,
                 request.slot,
-                &teleport_hops,
+                teleport_hops.as_deref().unwrap_or_default(),
             )
             .await
         }
@@ -1464,7 +1463,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
         _ => None,
     };
     if touches_ground
-        && matches!(&committed, Ok(Ok(receipt)) if teleport_hops.is_empty() || !receipt.replayed)
+        && matches!(&committed, Ok(Ok(receipt)) if teleport_hops.is_none() || !receipt.replayed)
     {
         admission
             .states

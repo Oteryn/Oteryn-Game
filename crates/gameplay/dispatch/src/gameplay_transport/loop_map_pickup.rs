@@ -1,6 +1,6 @@
 //! MAP-PICKUP-1: command 9 joins the existing exact eligibility, map MINT and item loop owners.
-//! The spell permit spans both transactions. A MINT receipt without a move receipt resumes
-//! that same item; a different command against its hidden origin is stale without a write.
+//! Ground drops compose MINT and move in one transaction. Container pickups can resume
+//! an existing MINT receipt for the exact command under the same spell permit.
 
 use super::*;
 use crate::durability::map_item_mint::{
@@ -50,7 +50,7 @@ pub(super) async fn move_map_item(
         return refused(LoopMoveRefusal::NotSupported);
     };
     let actor_at = (at.at.x, at.at.y, at.at.floor);
-    let mut teleport_hops = Vec::new();
+    let mut teleport_hops = None;
     let destination = match request.target {
         LoopTarget::MainBackpack => LoopDestination::MainBackpack,
         LoopTarget::Container(ItemKey::Instance(id)) => LoopDestination::Container(id),
@@ -157,6 +157,7 @@ pub(super) async fn move_map_item(
     match admission
         .root
         .preflight_map_item_loop_pickup(
+            permit,
             admission.character,
             admission.holder,
             &fence,
@@ -191,8 +192,8 @@ pub(super) async fn move_map_item(
         return refused(LoopMoveRefusal::NoRoom);
     }
     if let LoopTarget::Ground(entry) = request.target
-        && !teleport_hops.is_empty()
-        && !ground_teleport::current(admission, actor, fence, actor_at, entry, &teleport_hops).await
+        && let Some(hops) = teleport_hops.as_deref()
+        && !ground_teleport::current(admission, actor, fence, actor_at, entry, hops).await
     {
         return stale;
     }
@@ -209,6 +210,53 @@ pub(super) async fn move_map_item(
             return mint_error(error);
         }
     };
+    if matches!(destination, LoopDestination::Ground(_)) {
+        let hops: Vec<_> = teleport_hops
+            .unwrap_or_default()
+            .into_iter()
+            .map(|at| ground_cell(at.x, at.y, at.floor))
+            .collect();
+        let pickup = LoopMoveRequest {
+            item: *candidate.item_instance_id(),
+            count: None,
+            pickup_cell: Some(ground_cell(
+                i32::from(pos.x),
+                i32::from(pos.y),
+                i16::from(pos.floor),
+            )),
+            destination,
+        };
+        let result = admission
+            .root
+            .commit_map_item_loop_drop(
+                permit,
+                admission.character,
+                admission.holder,
+                &fence,
+                &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                &mut candidate,
+                pickup,
+                request.slot,
+                &hops,
+            )
+            .await;
+        if !matches!(&result, Err(MapItemMintError::Unavailable(_))) {
+            pending_origin(ground_cache, placement_key, None);
+        }
+        return match result {
+            Ok(Ok(_)) => {
+                admission
+                    .states
+                    .attack
+                    .lock()
+                    .await
+                    .forget_weapon(actor, command.game_session_id);
+                LoopMoveResult::Committed
+            }
+            Ok(Err(reason)) => refused(reason),
+            Err(error) => mint_error(error),
+        };
+    }
     let committed = if hidden {
         admission
             .root
@@ -302,28 +350,9 @@ pub(super) async fn move_map_item(
         )),
         destination,
     };
-    if let LoopTarget::Ground(entry) = request.target
-        && !teleport_hops.is_empty()
-        && !ground_teleport::current(admission, actor, fence, actor_at, entry, &teleport_hops).await
-    {
-        return stale;
-    }
     let weights = NativeItemWeights(native).with_wheel(admission.premium_coordinator);
     // Capability 510: the picked-up entry takes the requested container slot.
     let result = match request.slot {
-        slot if !teleport_hops.is_empty() => {
-            ground_teleport::commit(
-                admission,
-                permit,
-                &fence,
-                candidate.request().command,
-                &weights,
-                pickup,
-                slot,
-                &teleport_hops,
-            )
-            .await
-        }
         Some(slot) => {
             admission
                 .root

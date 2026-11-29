@@ -48,6 +48,9 @@ fn map_pickup_dispatch_to_main_backpack_resends_its_tile() -> TestResult {
 enum Teleport {
     Chain,
     Full,
+    FullEntry,
+    Cycle,
+    StaleLanding,
     Blocked,
 }
 
@@ -64,6 +67,21 @@ fn item_teleport_full_landing_keeps_the_entry() -> TestResult {
 #[test]
 fn item_teleport_blocked_landing_writes_nothing() -> TestResult {
     scenario(false, false, 0, Some(Teleport::Blocked))
+}
+
+#[test]
+fn item_teleport_full_entry_preserves_the_map_source() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::FullEntry))
+}
+
+#[test]
+fn item_teleport_cycle_keeps_the_entry() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::Cycle))
+}
+
+#[test]
+fn item_teleport_unreconciled_landing_refuses_the_move() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::StaleLanding))
 }
 
 fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> TestResult {
@@ -164,7 +182,8 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                 .clone();
             plain.items.truncate(1);
             tiles.retain(|tile| tile.x != 6);
-            for (x, to) in [(6, Some(11)), (8, Some(9)), (9, Some(10)), (10, None)] {
+            let last_hop = (teleport == Some(Teleport::Cycle)).then_some(8);
+            for (x, to) in [(6, Some(11)), (8, Some(9)), (9, Some(10)), (10, last_hop)] {
                 let mut tile = plain.clone();
                 tile.x = x;
                 if let Some(to) = to {
@@ -218,6 +237,16 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
+        if teleport == Some(Teleport::Cycle) {
+            use crate::content::LogicalCell;
+            for (x, target) in [(8, 9), (9, 10), (10, 8)] {
+                let from = LogicalCell { x, y: 0, z: 7 };
+                assert_eq!(
+                    crate::map::floor::resolve_teleport_arrival(&cells, from).map_err(debug)?,
+                    LogicalCell { x: target, ..from },
+                );
+            }
+        }
         if epoch != 0 {
             // An already activated pointer models boot after step 4. This is
             // map-consumer qualification, not evidence for the activation writer.
@@ -427,7 +456,22 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
         };
         if let Some(teleport) = teleport {
             use crate::durability::map_item_mint_audit::map_item_spatial_position as cell;
-            if teleport == Teleport::Full {
+            if matches!(
+                teleport,
+                Teleport::Full | Teleport::FullEntry | Teleport::StaleLanding
+            ) {
+                let cell_x = if teleport == Teleport::FullEntry {
+                    8
+                } else {
+                    9
+                };
+                let stale = teleport == Teleport::StaleLanding;
+                let roots = if stale {
+                    1
+                } else {
+                    crate::durability::ground_cell_limit::GROUND_CELL_ROOT_LIMIT
+                };
+                let generation = if stale { 2_i32 } else { 1 };
                 let revision = format!(
                     "sha256:{}",
                     native
@@ -445,27 +489,33 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                     SELECT game_character_uuid_v7(),encode($1,'hex')::uuid,'Item',$2,'definition-r1',1,1,game_character_uuid_v7()
                     FROM generate_series(1,$3) RETURNING item_instance_id,world_id
                 ) INSERT INTO game_item_ground_locations(item_instance_id,world_id,channel_id,runtime_scope_ownership_generation,spatial_position,corpse_ref,map_revision,content_revision,native_room_placement_context,stack_ordinal)
-                  SELECT item_instance_id,world_id,encode($4,'hex')::uuid,1,$5,convert_to('fixture','UTF8'),$6,$7,$8,nextval('game_item_ground_stack_ordinal_seq') FROM roots")
+                  SELECT item_instance_id,world_id,encode($4,'hex')::uuid,$9,$5,convert_to('fixture','UTF8'),$6,$7,$8,nextval('game_item_ground_stack_ordinal_seq') FROM roots")
                     .bind(id(42).as_slice()).bind(&coin_definition.production_key)
-                    .bind(i32::try_from(crate::durability::ground_cell_limit::GROUND_CELL_ROOT_LIMIT)?)
-                    .bind(id(43).as_slice()).bind(cell(9,0,-7)).bind(world.map_revision())
-                    .bind(revision).bind(activated_pin.frame_binding().digest().as_slice()).execute(&mut *tx).await?;
+                    .bind(i32::try_from(roots)?)
+                    .bind(id(43).as_slice()).bind(cell(cell_x,0,-7)).bind(world.map_revision())
+                    .bind(revision).bind(activated_pin.frame_binding().digest().as_slice())
+                    .bind(generation).execute(&mut *tx).await?;
                 tx.commit().await?;
             }
             let before = footprint(&harness.pool).await?;
+            eprintln!("POSTGRES_DATABASE_READY item_teleport");
             for (command_id, source) in [
                 (20, ItemKey::Instance(carried.ok_or("carried bag")?)),
                 (21, key),
             ] {
+                if teleport == Teleport::FullEntry && source != key {
+                    continue;
+                }
                 let command = UseCommand {
                     game_session_id: session,
                     command_id,
                     item_fence: Some(fence),
                 };
                 let x = if teleport == Teleport::Blocked { 6 } else { 8 };
+                let handle = items.table().handle(&source).ok_or("source handle")?;
                 let payload = encode_item_move_intent_for(
                     &ItemMoveIntent {
-                        source: items.table().handle(&source).ok_or("source handle")?,
+                        source: handle,
                         destination: ItemMoveDestination::Ground(WorldTilePosition {
                             x,
                             y: 0,
@@ -482,6 +532,25 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                         &owner, deps.actor, command, &payload, SELECTION, false, view,
                     )
                     .await;
+                    if matches!(teleport, Teleport::FullEntry | Teleport::StaleLanding) {
+                        let outcome = if teleport == Teleport::FullEntry {
+                            ItemMoveOutcome::NoRoom
+                        } else {
+                            ItemMoveOutcome::Blocked
+                        };
+                        assert_eq!(result, ItemMoveStep::Result(outcome, vec![]));
+                        let after = footprint(&harness.pool).await?;
+                        if teleport == Teleport::StaleLanding && source == key {
+                            // The reserved work is charged, but the MINT and move roll back.
+                            assert_eq!(after[0], before[0]);
+                            assert_eq!(after[1..3], [before[1] + 1, before[2] + 1]);
+                            assert_eq!(after[3..], before[3..]);
+                        } else {
+                            assert_eq!(after, before);
+                        }
+                        assert_eq!(view.resolve(handle), Some(source));
+                        break;
+                    }
                     if teleport == Teleport::Blocked {
                         assert!(
                             matches!(
@@ -506,7 +575,15 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                     ).bind(i64::try_from(command_id)?).fetch_all(&harness.pool).await?;
                     assert_eq!(
                         positions,
-                        [cell(if teleport == Teleport::Full { 8 } else { 10 }, 0, -7)]
+                        [cell(
+                            if matches!(teleport, Teleport::Full | Teleport::Cycle) {
+                                8
+                            } else {
+                                10
+                            },
+                            0,
+                            -7
+                        )]
                     );
                 }
             }

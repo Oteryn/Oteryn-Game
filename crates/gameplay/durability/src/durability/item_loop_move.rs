@@ -62,6 +62,7 @@ use super::item_transfer::{
     ItemDefinitionFacts, ItemWeightLookup, ItemWeightRefused, load_entries, load_slot,
     read_derived_transfer_capacity_centi_oz, scope_of, stack_maximum,
 };
+use super::map_item_mint::{MapItemMintCandidate, MapItemMintError, commit_reserved_map_item_mint};
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::spell_item_transaction::SpellItemError;
 use super::spell_owner_commit::SpellLanePermit;
@@ -376,6 +377,22 @@ pub(super) async fn lock_loop_command(
 fn intent_bytes(character: CharacterId, request: &LoopMoveRequest) -> LoopResult<Vec<u8>> {
     serde_json::to_vec(&json!({"character": character.as_bytes(), "request": request}))
         .map_err(|_| LoopError::Durability(DurabilityError::InvalidStoredState))
+}
+
+fn move_intent(
+    character: CharacterId,
+    request: &LoopMoveRequest,
+    slot: Option<u32>,
+    hops: &[Vec<u8>],
+) -> LoopResult<Vec<u8>> {
+    let intent = if !hops.is_empty() {
+        json!({"character": character.as_bytes(), "request": request, "slot": slot, "teleport_hops": hops})
+    } else if let Some(slot) = slot {
+        json!({"character": character.as_bytes(), "request": request, "slot": slot})
+    } else {
+        return intent_bytes(character, request);
+    };
+    serde_json::to_vec(&intent).map_err(|_| DurabilityError::InvalidStoredState.into())
 }
 
 /// The loop receipt of `command` under its lock: `None` when absent, the replayed receipt when
@@ -1535,9 +1552,15 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             .await
             .map_err(|error| ground_error(GroundCellAdmissionError::Source(error)))?;
             let keep = source == SourceKind::Ground && !hops.is_empty();
-            check_ground_cell_root_insert_or_keep(tx, &authority, &ground, &placed_item, keep)
-                .await
-                .map_err(ground_error)?;
+            check_ground_cell_root_insert_or_keep(
+                tx,
+                &authority,
+                &ground,
+                Some(&placed_item),
+                keep,
+            )
+            .await
+            .map_err(ground_error)?;
             for hop in hops {
                 let previous = std::mem::replace(&mut ground.spatial_position, hop.clone());
                 floor_axis(&mut ground.spatial_position)?;
@@ -1545,18 +1568,17 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
                     tx,
                     &authority,
                     &ground,
-                    &placed_item,
+                    Some(&placed_item),
                     keep,
                 )
                 .await
-                .map_err(ground_error)
                 {
                     Ok(()) => {}
-                    Err(LoopError::Refused(LoopMoveRefusal::NoRoom | LoopMoveRefusal::Blocked)) => {
+                    Err(GroundCellAdmissionError::Limit(GroundCellLimitError::NotEnoughRoom)) => {
                         ground.spatial_position = previous;
                         break;
                     }
-                    Err(error) => return Err(error),
+                    Err(error) => return Err(ground_error(error)),
                 }
             }
             if !hops.is_empty() {
@@ -1906,8 +1928,13 @@ pub fn plan_map_item_loop_mint(
 impl DurabilityRoot {
     /// MAP-PICKUP-1: read-only destination/weight admission before reserving a MINT.
     /// Reuses the live loop's planner; the move rechecks everything under its own fence.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "check Ground with the caller's scope lane"
+    )]
     pub async fn preflight_map_item_loop_pickup<C: ItemLoopContent>(
         &self,
+        permit: &SpellLanePermit,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         fence: &CurrentCharacterItemFence,
@@ -1920,11 +1947,11 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let fence = *fence;
-        let mut context = (content, mint, destination);
+        let mut context = (permit, content, mint, destination);
         self.try_issue_semantic_pass()?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
-                    let (content, mint, destination) = *context;
+                    let (permit, content, mint, destination) = *context;
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                     let checked: LoopResult<()> = async {
                         assert_current_equipment_in_transaction(
@@ -1945,7 +1972,7 @@ impl DurabilityRoot {
                         if let Err(reason) = plan_map_item_loop_mint(mint, facts.as_ref()) {
                             return refuse(reason);
                         }
-                        plan_loop_destination(
+                        let planned = plan_loop_destination(
                             &mut tx,
                             content,
                             LoopPlan {
@@ -1965,6 +1992,15 @@ impl DurabilityRoot {
                             None,
                         )
                         .await?;
+                        if let Target::Ground(ground) = planned.target {
+                            let authority = super::spell_item_transaction::assert_spell_item_scope_with_recovery(
+                                &mut tx, permit, &record, &node, fence.runtime_scope,
+                                fence.scope_ownership_generation.get(),
+                            ).await.map_err(|error| ground_error(GroundCellAdmissionError::Source(error)))?;
+                            check_ground_cell_root_insert_or_keep(
+                                &mut tx, &authority, &ground, None, false,
+                            ).await.map_err(ground_error)?;
+                        }
                         Ok(())
                     }
                     .await;
@@ -2040,6 +2076,93 @@ impl DurabilityRoot {
             &[],
         )
         .await
+    }
+
+    /// Commit a reserved map source and its Ground move together under the same item fence.
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "compose the fenced map MINT and Ground move"
+    )]
+    pub async fn commit_map_item_loop_drop<C: ItemLoopContent>(
+        &self,
+        permit: &SpellLanePermit,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: &CurrentCharacterItemFence,
+        content: &C,
+        candidate: &mut MapItemMintCandidate,
+        request: LoopMoveRequest,
+        slot: Option<u32>,
+        hops: &[Vec<u8>],
+    ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, MapItemMintError> {
+        if !matches!(request.destination, LoopDestination::Ground(_))
+            || request.item != *candidate.item_instance_id()
+            || request.count.is_some()
+            || !request.pickup_cell.as_deref().is_some_and(|cell| {
+                super::map_item_mint_audit::position_names_placement(
+                    cell,
+                    candidate.request().placement_key,
+                )
+            })
+        {
+            return Err(MapItemMintError::InvalidInput);
+        }
+        permit.check_scope(fence.runtime_scope)?;
+        let record = recovery
+            .record_for(self)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        self.charge_map_item_mint_work_unit(record.clone(), candidate)
+            .await?;
+        let command = candidate.request().command;
+        let node = node.clone();
+        let fence = *fence;
+        let mut context = (permit, content, &*candidate, hops);
+        self.try_issue_semantic_pass()?
+            .run_with_context(&mut context, move |holder, deadline, context| {
+                Box::pin(async move {
+                    let (permit, content, candidate, hops) = *context;
+                    let mut tx = super::db::begin_type2_transaction(holder, deadline).await?;
+                    if let Err(error) = commit_reserved_map_item_mint(
+                        &mut tx, permit, &record, &node, &fence, candidate,
+                    )
+                    .await
+                    {
+                        return Ok(Err(error));
+                    }
+                    let moved: LoopResult<LoopMoveReceipt> = async {
+                        // Prove the MINT location before the move changes it.
+                        sqlx::query("SET CONSTRAINTS ALL IMMEDIATE")
+                            .execute(&mut **tx)
+                            .await?;
+                        sqlx::query("SET CONSTRAINTS ALL DEFERRED")
+                            .execute(&mut **tx)
+                            .await?;
+                        let intent = move_intent(fence.character_id, &request, slot, hops)?;
+                        lock_loop_command(&mut tx, command).await?;
+                        if let Some(replay) =
+                            committed_loop_move(&mut tx, command, fence.character_id, &intent)
+                                .await?
+                        {
+                            return replay.map_err(LoopError::Refused);
+                        }
+                        apply_loop_move_with_source_policy(
+                            &mut tx, permit, &record, &node, &fence, command, content, &request,
+                            &intent, None, None, None, None, false, hops,
+                        )
+                        .await
+                    }
+                    .await;
+                    match moved {
+                        Ok(receipt) => {
+                            tx.commit(deadline).await?;
+                            Ok(Ok(Ok(receipt)))
+                        }
+                        // A move refusal rolls back its MINT as well.
+                        Err(error) => loop_error(error).map(|reason| Ok(Err(reason))),
+                    }
+                })
+            })
+            .await?
     }
 
     /// Commit a qualified Ground route and its last admissible position in one transaction.
@@ -2126,14 +2249,7 @@ impl DurabilityRoot {
                                     }
                                     serde_json::to_vec(&intent).map_err(|_| DurabilityError::InvalidStoredState)?
                                 }
-                                None if !hops.is_empty() => serde_json::to_vec(
-                                    &json!({"character": fence.character_id.as_bytes(), "request": request, "slot": slot, "teleport_hops": hops})
-                                ).map_err(|_| DurabilityError::InvalidStoredState)?,
-                                None => match slot {
-                                    Some(slot) => serde_json::to_vec(&json!({"character": fence.character_id.as_bytes(), "request": request, "slot": slot}))
-                                        .map_err(|_| DurabilityError::InvalidStoredState)?,
-                                    None => intent_bytes(fence.character_id, &request)?,
-                                },
+                                None => move_intent(fence.character_id, &request, slot, hops)?,
                             }};
                             lock_loop_command(&mut tx, command).await?;
                             if let Some(replay) =

@@ -13,7 +13,7 @@ pub(super) fn drop_position(
     cells: &NativeEntryMovementCells,
     actor: (i32, i32, i16),
     to: WorldTilePosition,
-) -> Result<Vec<WorldTilePosition>, LoopMoveResult> {
+) -> Result<Option<Vec<WorldTilePosition>>, LoopMoveResult> {
     drop_cell(base, actor, to)?;
     route(cells, to)
 }
@@ -21,7 +21,7 @@ pub(super) fn drop_position(
 pub(super) fn route(
     cells: &NativeEntryMovementCells,
     entry: WorldTilePosition,
-) -> Result<Vec<WorldTilePosition>, LoopMoveResult> {
+) -> Result<Option<Vec<WorldTilePosition>>, LoopMoveResult> {
     let mut hops = Vec::new();
     let mut from = entry;
     for _ in 0..MAX_TELEPORT_HOPS {
@@ -29,12 +29,13 @@ pub(super) fn route(
             break;
         };
         if to == entry || hops.contains(&to) {
-            break;
+            // Retain teleport precedence while dropping on the entry.
+            return Ok(Some(Vec::new()));
         }
         hops.push(to);
         from = to;
     }
-    Ok(hops)
+    Ok((!hops.is_empty()).then_some(hops))
 }
 
 fn landing(
@@ -96,7 +97,8 @@ pub(super) async fn current(
             .is_ok_and(|facts| facts.control_loss.is_none())
         && super::super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)
             .is_some_and(|at| (at.at.x, at.at.y, at.at.floor) == origin)
-        && route(admission.movement_cells(), entry).is_ok_and(|route| route == hops)
+        && route(admission.movement_cells(), entry)
+            .is_ok_and(|route| route.as_deref() == Some(hops))
 }
 
 #[allow(
@@ -157,13 +159,13 @@ fn ground_teleport_drop_uses_landing_without_extending_reach() -> Result<(), Str
 
     assert_eq!(
         drop_position(base, &cells, (0, 0, -8), at(0)),
-        Ok(vec![at(5)])
+        Ok(Some(vec![at(5)]))
     );
     assert_eq!(
         drop_position(base, &cells, (0, 0, -8), at(3)),
         Err(LoopMoveResult::TooFar)
     );
-    assert_eq!(drop_position(base, &cells, (5, 1, -8), at(5)), Ok(vec![]));
+    assert_eq!(drop_position(base, &cells, (5, 1, -8), at(5)), Ok(None));
     for x in [3, 4] {
         assert_eq!(
             drop_position(base, &cells, (x, 1, -8), at(x)),
