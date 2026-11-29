@@ -11,7 +11,7 @@ use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use crate::content::native_gameplay::NativeCosmeticsView;
 use crate::domain::CharacterId;
-use oteryn_protocol_oteryn::character_info::PageRequest;
+use oteryn_protocol_oteryn::character_info::{HISTORY_WINDOW_MS, PVP_KILL_HISTORY_WINDOW_MS, PageRequest};
 use oteryn_protocol_oteryn::character_info::{
     CharacterTitle, TRACKED_CREATURES, TitleFacts, TitleLifetime, newly_eligible,
     qualified_selection, qualify, valid_at,
@@ -28,6 +28,24 @@ mod cosmetics;
 mod enhancements;
 #[path = "character_title/exploration.rs"]
 mod exploration;
+
+#[derive(Debug)]
+pub enum CharacterInfoReadError {
+    AuthorizationDenied,
+    Authority(CharacterAuthorityError),
+}
+
+impl From<CharacterAuthorityError> for CharacterInfoReadError {
+    fn from(error: CharacterAuthorityError) -> Self {
+        Self::Authority(error)
+    }
+}
+
+impl From<super::DurabilityError> for CharacterInfoReadError {
+    fn from(error: super::DurabilityError) -> Self {
+        CharacterAuthorityError::from(error).into()
+    }
+}
 
 struct Sources {
     charm: Option<&'static charm::Source>,
@@ -305,7 +323,7 @@ impl DurabilityRoot {
         target: CharacterId,
         page: PageRequest,
         now_unix_ms: i64,
-    ) -> Result<Vec<u8>, CharacterAuthorityError> {
+    ) -> Result<Vec<u8>, CharacterInfoReadError> {
         let catalogue = info_catalogue()?;
         let recovery = authority.record_for(self)?;
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
@@ -313,10 +331,10 @@ impl DurabilityRoot {
             assert_recovery_fence(&mut tx, &recovery).await?;
             let allowed: bool = sqlx::query_scalar(CHARACTER_INFO_VISIBLE_SQL)
                 .bind(viewer.as_bytes().as_slice()).bind(target.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-            if !allowed { return Ok(Err(CharacterAuthorityError::Rejected)); }
+            if !allowed { return Ok(Err(CharacterInfoReadError::AuthorizationDenied)); }
             let row = read_info_summary(&mut tx, target, catalogue).await?;
             let deaths = sqlx::query("SELECT committed_at FROM game_character_death_receipts WHERE character_id=encode($1,'hex')::uuid AND committed_at BETWEEN $2 AND $3 ORDER BY committed_at DESC OFFSET $4 LIMIT $5")
-                .bind(target.as_bytes().as_slice()).bind(now_unix_ms.saturating_sub(oteryn_protocol_oteryn::character_info::HISTORY_WINDOW_MS)).bind(now_unix_ms).bind(i64::from(page.offset)).bind(i64::from(page.limit)).fetch_all(&mut *tx).await?;
+                .bind(target.as_bytes().as_slice()).bind(now_unix_ms.saturating_sub(HISTORY_WINDOW_MS)).bind(now_unix_ms).bind(i64::from(page.offset)).bind(i64::from(page.limit)).fetch_all(&mut *tx).await?;
             // Include native credits and retained legacy evidence, once per death.
             let kills = sqlx::query("SELECT max(at) AS committed_at FROM (
                 SELECT death_occurrence_id, committed_at AS at FROM game_character_player_kill_credits
@@ -329,7 +347,7 @@ impl DurabilityRoot {
                 SELECT death_occurrence_id, occurred_at FROM game_guild_war_frags
                 WHERE killer_character_id=encode($1,'hex')::uuid AND occurred_at BETWEEN $2 AND $3
             ) history GROUP BY death_occurrence_id ORDER BY committed_at DESC, death_occurrence_id DESC OFFSET $4 LIMIT $5")
-                .bind(target.as_bytes().as_slice()).bind(now_unix_ms.saturating_sub(oteryn_protocol_oteryn::character_info::HISTORY_WINDOW_MS)).bind(now_unix_ms).bind(i64::from(page.offset)).bind(i64::from(page.limit)).fetch_all(&mut *tx).await?;
+                .bind(target.as_bytes().as_slice()).bind(now_unix_ms.saturating_sub(PVP_KILL_HISTORY_WINDOW_MS)).bind(now_unix_ms).bind(i64::from(page.offset)).bind(i64::from(page.limit)).fetch_all(&mut *tx).await?;
             use oteryn_protocol_oteryn::character_info::{CharacterInfoPage, CharacterSummary, HistoryEntry, ItemSummary};
             let count = |field: &str| -> Result<u32, sqlx::Error> {
                 u32::try_from(row.try_get::<i64, _>(field)?)
@@ -358,7 +376,7 @@ impl DurabilityRoot {
                 earned_titles: Vec::new(), selected_title: None, next_offset: None,
             };
             if projection.bounded(page, now_unix_ms).is_none() {
-                return Ok(Err(CharacterAuthorityError::Rejected));
+                return Ok(Err(CharacterAuthorityError::Rejected.into()));
             }
             let mut bytes = vec![0];
             bytes.extend_from_slice(&row.try_get::<i64,_>("level")?.to_le_bytes());
@@ -385,7 +403,7 @@ impl DurabilityRoot {
         now_unix_ms: i64,
         cosmetics: Option<NativeCosmeticsView>,
         discovery: Option<&oteryn_world_bundle::subarea::Table>,
-    ) -> Result<CharacterTitleState, CharacterAuthorityError> {
+    ) -> Result<CharacterTitleState, CharacterInfoReadError> {
         let requalify_self = character == fence.character_id;
         let recovery = authority.record_for(self)?;
         let node = node.clone();
@@ -400,14 +418,14 @@ impl DurabilityRoot {
                 super::character_progression::observe_session_fence(&mut tx, &fence, &node).await?
             };
             if session.is_err() {
-                return Ok(Err(CharacterAuthorityError::Rejected));
+                return Ok(Err(CharacterAuthorityError::Rejected.into()));
             }
             if !requalify_self {
                 let visible: bool = sqlx::query_scalar(CHARACTER_INFO_VISIBLE_SQL)
                     .bind(fence.character_id.as_bytes().as_slice())
                     .bind(character.as_bytes().as_slice())
                     .fetch_one(&mut *tx).await?;
-                if !visible { return Ok(Err(CharacterAuthorityError::Rejected)); }
+                if !visible { return Ok(Err(CharacterInfoReadError::AuthorizationDenied)); }
             }
             let facts = read_title_facts(&mut tx, character, now_unix_ms, &sources, requalify_self).await?;
             let rows_sql = "SELECT title,expires_at_unix_ms FROM game_character_titles WHERE character_id=encode($1,'hex')::uuid AND (expires_at_unix_ms IS NULL OR expires_at_unix_ms>$2) ORDER BY title FOR UPDATE";
@@ -416,7 +434,7 @@ impl DurabilityRoot {
             let revoked = revoked_conditional_titles(facts);
             let mut earned = Vec::with_capacity(rows.len());
             for row in rows {
-                let title = match decode_title(row.try_get("title")?) { Ok(title) => title, Err(error) => return Ok(Err(error)) };
+                let title = match decode_title(row.try_get("title")?) { Ok(title) => title, Err(error) => return Ok(Err(error.into())) };
                 if !revoked.contains(&i16::from(title.id())) {
                     earned.push((title, row.try_get("expires_at_unix_ms")?));
                 }
@@ -426,8 +444,8 @@ impl DurabilityRoot {
                 .bind(character.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
             let (selected, mut revision) = match selection {
                 Some(row) => {
-                    let selected = match row.try_get::<Option<i16>, _>("title")? { Some(raw) => match decode_title(raw) { Ok(title) => Some(title), Err(error) => return Ok(Err(error)) }, None => None };
-                    let revision = match u64::try_from(row.try_get::<i64, _>("revision")?) { Ok(value) => value, Err(_) => return Ok(Err(CharacterAuthorityError::Rejected)) };
+                    let selected = match row.try_get::<Option<i16>, _>("title")? { Some(raw) => match decode_title(raw) { Ok(title) => Some(title), Err(error) => return Ok(Err(error.into())) }, None => None };
+                    let revision = match u64::try_from(row.try_get::<i64, _>("revision")?) { Ok(value) => value, Err(_) => return Ok(Err(CharacterAuthorityError::Rejected.into())) };
                     (selected, revision)
                 }
                 None => (None, 0),
@@ -441,7 +459,7 @@ impl DurabilityRoot {
             if selected.is_some() && qualified.is_none() {
                 let next: i64 = sqlx::query_scalar("UPDATE game_character_title_selection SET title=NULL,revision=revision+1 WHERE character_id=encode($1,'hex')::uuid RETURNING revision")
                     .bind(character.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
-                revision = match u64::try_from(next) { Ok(value) => value, Err(_) => return Ok(Err(CharacterAuthorityError::Rejected)) };
+                revision = match u64::try_from(next) { Ok(value) => value, Err(_) => return Ok(Err(CharacterAuthorityError::Rejected.into())) };
             }
             // The selected reference is cleared first, then conditional earned state
             // is revoked in the same locked transaction (Global's manage(false)).

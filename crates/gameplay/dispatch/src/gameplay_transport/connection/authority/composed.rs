@@ -1713,6 +1713,23 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.observe_actor_vitals(actor, game_session_id).await
     }
 
+    async fn vitals_publication_current(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> bool {
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
+        runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+            && states.current_cooldown_transport(
+                actor,
+                admitted.game_session_id,
+                admitted.continuity.connection_generation,
+            )
+    }
+
     async fn observe_join_vitals(
         &self,
         actor: ExactActorRef,
@@ -1871,16 +1888,18 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     }
 
     /// The periodic 1000 ms Serene evaluation of the admitted actor (SPELL-D8 §8.2), under the
-    /// same runtime lock as a cast. DEATH-2: a dead actor is respawned on this cadence instead
-    /// ([`Self::respawn_after_death`]), and its respawn vitals are the published delta.
+    /// same runtime lock as a cast. DEATH-2: this cadence publishes lethal vitals before
+    /// a subsequent tick places and refills the dead actor.
     async fn tick_vitals(
         &self,
         actor: ExactActorRef,
         game_session_id: GameSessionId,
+        continuity: &SessionContinuity,
     ) -> Option<(u64, actor_spell::ActorVitals)> {
         self.expire_house_furniture_on_tick(actor, game_session_id, None)
             .await;
-        self.tick_actor_vitals(actor, game_session_id).await
+        self.tick_actor_vitals(actor, game_session_id, continuity)
+            .await
     }
 
     async fn tick_house_vitals(
