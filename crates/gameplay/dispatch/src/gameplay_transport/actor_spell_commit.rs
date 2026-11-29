@@ -6,6 +6,7 @@
 use super::{ChannelSpellStates, SpellCastDisposition};
 use crate::foundation::StagedSpellBatch;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::gameplay_transport::monster_reflection;
 use crate::spell::cast::PlayerSpellState;
 use crate::spell::combat_batch::{CombatBatchReceipt, Error, OwnerCombatBatch, OwnerCombatChange};
 use oteryn_protocol_oteryn::damage_element::DamageElement;
@@ -540,7 +541,7 @@ pub fn stage_player_batch_with_magnitude(
         None,
         &splits,
     )?;
-    prepared.stage_soul_war_reflection(runtime, states, &splits)?;
+    prepared.stage_monster_reflection(runtime, states, &splits)?;
     Ok(prepared)
 }
 
@@ -565,7 +566,7 @@ pub fn stage_player_batch_with_attack(
         Some(attack),
         &[],
     )?;
-    prepared.stage_soul_war_reflection(runtime, states, &[])?;
+    prepared.stage_monster_reflection(runtime, states, &[])?;
     Ok(prepared)
 }
 
@@ -573,7 +574,7 @@ impl PlayerBatchPreflight {
     /// Reflection joins the same paid cast/attack successor. Only the sealed
     /// magnitude or attack owners call this after proving final source elements;
     /// a plain batch cannot infer a physical element from presentation metadata.
-    fn stage_soul_war_reflection(
+    fn stage_monster_reflection(
         &mut self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
@@ -602,11 +603,12 @@ impl PlayerBatchPreflight {
                 _ => continue,
             };
             let observed = splits.iter().find(|split| split.0 == effect.sub_ordinal);
-            if (magnitude <= 0 && observed.is_none())
-                || !runtime.contains_live_creature(effect.target)
-            {
+            if magnitude <= 0 && observed.is_none() {
                 continue;
             }
+            let Ok(definition) = runtime.current_live_creature_identity(effect.target) else {
+                continue;
+            };
             let mut lua_reflected = Vec::new();
             let parts = if let Some((_, split)) = observed {
                 [
@@ -652,15 +654,20 @@ impl PlayerBatchPreflight {
                 let Some(element) = key.filter(|_| !healing) else {
                     continue;
                 };
-                let percent = runtime
+                let encounter_percent = runtime
                     .soul_war_reflection(effect.target, element)
                     .map_err(|_| SpellCastDisposition::Rejected)?;
+                let type_percent = if player_caster && observed.is_some() {
+                    monster_reflection::percent(definition, element)
+                } else {
+                    0
+                };
+                let percent = encounter_percent
+                    .checked_add(type_percent)
+                    .ok_or(SpellCastDisposition::Rejected)?;
                 if percent == 0 || amount == 0 {
                     continue;
                 }
-                // Crystal game.cpp:7296-7318,7351-7373: post-block damage,
-                // before HP clamping, capped independently per component at 1%
-                // of the attacker's maximum HP. Negative ceil is positive floor.
                 let caster = states
                     .get(
                         runtime,
@@ -668,13 +675,9 @@ impl PlayerBatchPreflight {
                         self.batch.command.game_session_id(),
                     )
                     .ok_or(SpellCastDisposition::Rejected)?;
-                let cap = u64::from(caster.vitals().max_health).div_ceil(100);
-                let amount = amount
-                    .checked_mul(u64::from(percent))
-                    .ok_or(SpellCastDisposition::Rejected)?
-                    / 100;
                 let amount =
-                    u32::try_from(amount.min(cap)).map_err(|_| SpellCastDisposition::Rejected)?;
+                    monster_reflection::damage(amount, percent, caster.vitals().max_health)
+                        .ok_or(SpellCastDisposition::Rejected)?;
                 if amount == 0 {
                     continue;
                 }

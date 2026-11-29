@@ -135,6 +135,7 @@ mod monster_profile_cycle;
     reason = "Private source-qualified monster owner ABI is native-tested; shipping gameplay loop activation remains a separate integration gate"
 )]
 mod monster_quest_death;
+mod monster_reflection;
 mod mount_taming;
 mod native_activity;
 mod native_activity_return;
