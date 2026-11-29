@@ -995,6 +995,9 @@ class CloudRunSummaryTests(unittest.TestCase):
                 f"SEAM_EVIDENCE I07_LIVE_CAPTURE session={first} relog={relog} final={final}\n"
                 "SEAM_EVIDENCE e2e_all scenario=I07.client status=PASS\n"
             )
+            marker = root / ".stage-start"
+            marker.touch()
+            os.utime(marker, ns=(1, 1))
             envelopes = {}
             for key in [*range(1, 21), 24, 26, 27, 28, 29]:
                 envelopes[key] = json.dumps({
