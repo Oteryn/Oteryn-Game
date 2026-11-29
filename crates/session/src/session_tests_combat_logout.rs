@@ -295,7 +295,8 @@ fn logout_drain_requires_eof_without_trailing_bytes() -> Result<(), BoxError> {
             let mut admission = admission()?;
             admission.supported_capabilities = &[logout::CAPABILITY_LOGOUT_V1];
             let mut session = Session::admit(client, admission).await?;
-            let result = session.drain_through_logout().await;
+            let outcome = session.logout().await.unwrap();
+            let result = session.drain_through_logout(outcome).await;
             server.await??;
             if trailing.is_empty() {
                 assert_eq!(result?.result, Some(LogoutResult::Accepted));

@@ -8,6 +8,9 @@ use std::path::Path;
 #[path = "full_e2ef3.rs"]
 mod full_e2ef3;
 
+#[path = "harness_support.rs"]
+mod harness_support;
+
 #[path = "general_stats.rs"]
 mod general_stats;
 
@@ -1097,7 +1100,12 @@ pub(super) async fn journeys(
         )
         .into());
     }
-    let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
+    let (result, logout, attempts, busy_timed_out) =
+        if std::env::var_os("OTERYN_QUALIFICATION_COMMAND_SEND").is_some() {
+            harness_support::asserted_logout(&mut client, clients.url).await?
+        } else {
+            logout_retrying_busy(&mut client).await?
+        };
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("first town entry logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }

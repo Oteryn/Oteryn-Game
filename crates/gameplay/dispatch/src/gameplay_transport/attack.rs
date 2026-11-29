@@ -904,7 +904,20 @@ impl ChannelAttackStates {
             return;
         };
         if let Some(entry) = self.entry(runtime, actor, session) {
-            entry.state.record_hit(now, constants.in_fight_micros());
+            entry.record_pve_aggression(now, constants.in_fight_micros(), "damage_taken");
+        }
+    }
+}
+
+impl ActorAttack {
+    fn record_pve_aggression(&mut self, at: SemanticTimeMicros, duration: u64, kind: &str) {
+        self.state.record_hit(at, duration);
+        if crate::gameplay_transport::qualification_combat_evidence_enabled() {
+            eprintln!(
+                "QUALIFICATION_COMBAT_AGGRESSION session={} at_us={} kind={kind}",
+                crate::gameplay_transport::format_connection_trace(*self.session.as_bytes()),
+                at.get(),
+            );
         }
     }
 }

@@ -1879,6 +1879,10 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    fn qualification_combat_time(&self) -> Option<u64> {
+        None
+    }
+
     /// ATTACK-1b: run the Channel's due auto-attack swings, every [`COMBAT_REFRESH`] while the
     /// session has domain 10, and return the actor's current combat state.
     fn tick_combat(

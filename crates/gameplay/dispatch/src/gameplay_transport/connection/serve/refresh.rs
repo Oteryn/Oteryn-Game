@@ -462,6 +462,7 @@ where
         let now = tokio::time::Instant::now();
         session.chase_due = Some(session.pacer.wait_until(now).unwrap_or(now));
     }
+    let in_fight = state.in_fight;
     let Some(change) =
         session
             .admitted
@@ -471,13 +472,25 @@ where
     else {
         return Err(ServeEnd::Disconnected);
     };
-    let Some((delta_sequence, frame)) = change else {
-        return Ok(());
-    };
-    session.sequence = delta_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
-    if write_frame(stream, &frame).await.is_err() {
-        return Err(ServeEnd::Disconnected);
+    let published = change.is_some();
+    if let Some((delta_sequence, frame)) = change {
+        session.sequence = delta_sequence;
+        session.admitted.continuity.server_sequence = session.sequence;
+        if write_frame(stream, &frame).await.is_err() {
+            return Err(ServeEnd::Disconnected);
+        }
+    }
+    if (in_fight || published) && let Some(at_us) = authority.qualification_combat_time() {
+        let trace = super::super::diagnostic_connection_trace()
+            .map(crate::gameplay_transport::format_connection_trace)
+            .unwrap_or_default();
+        eprintln!(
+            "QUALIFICATION_COMBAT_PUBLICATION session={} at_us={at_us} in_fight={in_fight} published={published} server_sequence={} trace={trace} source={}:{}",
+            crate::gameplay_transport::format_connection_trace(*session.admitted.game_session_id.as_bytes()),
+            session.sequence,
+            file!(),
+            line!(),
+        );
     }
     Ok(())
 }

@@ -1922,6 +1922,11 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    fn qualification_combat_time(&self) -> Option<u64> {
+        crate::gameplay_transport::qualification_combat_evidence_enabled()
+            .then(|| self.owner_now().get())
+    }
+
     /// ATTACK-1b: every 250 ms while a session has domain 10, so a 2000 ms swing is late by at
     /// most one refresh; the Serene cadence drains as well.
     async fn tick_combat(

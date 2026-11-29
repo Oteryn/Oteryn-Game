@@ -108,32 +108,98 @@ pub(super) fn quantity(client: &DevClientSession, definition: u32) -> TestResult
         .sum())
 }
 
-pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    verdict::Harness::global().bounded_wait(deadline, "logout-combat-lock");
-    loop {
-        let combat = client
-            .session_mut()
-            .combat_state()
-            .ok_or("step-6-missing-combat-state-before-logout")?;
-        if !combat.in_fight {
+fn combat_log_field<'a>(line: &'a str, field: &str) -> Option<&'a str> {
+    line.split_whitespace().find_map(|word| word.strip_prefix(field))
+}
+
+fn last_aggression(log: &str, session: &str) -> Option<u64> {
+    log.lines()
+        .filter(|line| line.starts_with("QUALIFICATION_COMBAT_AGGRESSION "))
+        .filter(|line| combat_log_field(line, "session=") == Some(session))
+        .filter_map(|line| combat_log_field(line, "at_us=")?.parse().ok())
+        .max()
+}
+
+pub(super) async fn assert_combat_lock_expiry(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult {
+    let position = client.world_spatial().actor_position;
+    let here = tile(position)?;
+    let nearby_creature = client.world_entities().is_some_and(|entities| entities.iter().any(|entry| {
+        entry.kind == EntityKind::Creature
+            && entry.position.floor == position.floor
+            && entry.position.x.abs_diff(position.x).max(entry.position.y.abs_diff(position.y)) <= 2
+    }));
+    if nearby_creature && !is_logout_rest_tile(world, here) {
+        let path = route(world, here, |at| is_logout_rest_tile(world, at))
+            .ok_or("Rat hunter has no reachable safe tile before idle")?;
+        walk_rat_route(client, world, &path).await?;
+        let safe = tile(client.world_spatial().actor_position)?;
+        if !is_logout_rest_tile(world, safe) {
+            return Err(format!("Rat hunter did not reach a safe idle tile: {safe:?}").into());
+        }
+        evidence(&format!("W22A_SAFE_IDLE tile={safe:?} server_sequence={}", client.last_server_sequence()));
+    }
+    let path = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG")
+        .ok_or("missing live node log for combat deadline assertion")?;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let beginning = tokio::fs::read_to_string(&path).await?;
+    let aggression = last_aggression(&beginning, &session)
+        .ok_or("missing server-timestamped aggression for Rat hunter")?;
+    let expected = aggression + 60_000_000;
+    let position = client.world_spatial().actor_position;
+    let mut health = client.actor_vitals().ok_or("missing Rat hunter health before idle")?.health;
+    let timeout = tokio::time::Instant::now() + Duration::from_secs(60);
+    verdict::Harness::global().bounded_wait(timeout, "logout-combat-lock");
+    while tokio::time::Instant::now() < timeout {
+        let state = client.session_mut().combat_state().ok_or("missing idle combat state")?;
+        if state.target.is_some() || client.world_spatial().actor_position != position {
+            return Err("Rat hunter had a target or moved during the idle combat check".into());
+        }
+        for event in client.take_events() {
+            if let Some(vitals) = event.actor_vitals() {
+                if vitals.value.health < health {
+                    return Err(format!("Rat hunter took damage during idle at sequence {}", vitals.server_sequence).into());
+                }
+                health = vitals.value.health;
+            }
+        }
+        if !client.session_mut().combat_state().ok_or("missing idle combat state")?.in_fight {
             break;
         }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!(
-                "step-6-combat-lock-did-not-expire last_server_sequence={}",
-                client.last_server_sequence()
-            )
-            .into());
-        }
         client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
     }
+    let log = tokio::fs::read_to_string(path).await?;
+    if last_aggression(&log, &session) != Some(aggression) {
+        return Err("Rat hunter had another server aggression event during idle".into());
+    }
+    let mut latest = None;
+    for line in log.lines().filter(|line| line.starts_with("QUALIFICATION_COMBAT_PUBLICATION ")) {
+        if combat_log_field(line, "session=") != Some(session.as_str()) {
+            continue;
+        }
+        let at = combat_log_field(line, "at_us=").ok_or("missing combat timestamp")?.parse::<u64>()?;
+        if at < aggression {
+            continue;
+        }
+        latest = Some(line);
+        let in_fight = combat_log_field(line, "in_fight=");
+        if in_fight == Some("false") || at >= expected {
+            if in_fight == Some("false") && at == expected {
+                evidence(&format!("W22A_COMBAT_EXPIRY last_aggression_us={aggression} expected_us={expected} {line}"));
+                return Ok(());
+            }
+            evidence(&format!("W22A_COMBAT_DEADLINE_FAILURE last_aggression_us={aggression} expected_us={expected} {line}"));
+            return Err(format!("BLOCKER-SERVER combat-lock deadline last_aggression_us={aggression} expected_us={expected} {line}").into());
+        }
+    }
+    Err(format!("combat deadline lacks a server observation last_aggression_us={aggression} expected_us={expected} last_server_sequence={} latest={latest:?}", client.last_server_sequence()).into())
+}
+
+pub(super) async fn logout(client: &mut DevClientSession, url: &str) -> TestResult {
     client.take_events();
-    let reply = client.session_mut().drain_through_logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step-6-logout-refused-observed={reply:?}").into());
-    }
+    super::harness_support::asserted_logout(client, url).await?;
     if let Some(event) = client.take_events().into_iter().find(|event| {
         matches!(
             event,
@@ -145,10 +211,6 @@ pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
     }) {
         return Err(format!("step-6-unexpected-logout-delta={event:?}").into());
     }
-    evidence(&format!(
-        "W22A_LOGOUT command_id={} server_sequence={} tls_close=verified",
-        reply.command_id, reply.result_server_sequence
-    ));
     Ok(())
 }
 
@@ -169,29 +231,27 @@ pub(super) async fn prepare_rat_hunter(clients: &SeamClients<'_>) -> TestResult<
     evidence("W22A_FIXTURE account=q_w22a purpose=kill-input item=3270 count=1");
     // Observe the asserted fixture grant before the logout tail begins.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let mut capacity_pending = client.session_mut().selected_capabilities().contains(
-        &oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1,
-    );
-    while quantity(&client, reference.get())? != 1 || capacity_pending {
+    loop {
         if tokio::time::Instant::now() >= deadline {
-            return Err("Rat hunter fixture publication missing before logout".into());
+            return Err("Rat hunter sword inventory frame missing before logout".into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
-        for event in client.take_events() {
-            if let SessionEvent::InventoryCapacity(delta) = event {
-                if !capacity_pending {
-                    return Err(format!("duplicate sword fixture capacity publication: {delta:?}").into());
-                }
-                capacity_pending = false;
-                evidence(&format!(
-                    "W22A_FIXTURE purpose=sword-capacity-publication server_sequence={} value={:?}",
-                    delta.server_sequence, delta.value
-                ));
+        let publication = client.take_events().into_iter().find_map(|event| match event {
+            SessionEvent::Inventory(delta) if delta.value.entries.iter()
+                .filter(|entry| entry.item_definition_ref == reference)
+                .map(|entry| u64::from(entry.count.get()))
+                .sum::<u64>() == 1 => {
+                Some(delta.server_sequence)
             }
+            _ => None,
+        });
+        if let Some(sequence) = publication {
+            evidence(&format!("W22A_FIXTURE purpose=sword-inventory-publication server_sequence={sequence}"));
+            break;
         }
     }
     let session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    logout(&mut client, clients.url).await?;
     drop(client);
 
     let mut client = connect_character(clients, 0xb2, 0).await?;
@@ -506,30 +566,37 @@ pub(super) async fn walk_rat_route(
             let occupant = client.world_entities().and_then(|entities| {
                 entities.iter().find(|entry| entry.kind == EntityKind::Creature && tile(entry.position).ok() == Some(expected))
             }).copied();
-            let Some(occupant) = occupant else {
-                return Err(format!("BLOCKER-SERVER rat-route blocked with no creature frame from={from:?} to={expected:?} result={outcome:?}").into());
-            };
+            let occupant_id = super::harness_support::route_occupant(
+                client.world_spatial().actor_position == before,
+                occupant.iter().map(|entry| entry.entity),
+            ).map_err(|error| format!("{error}: from={from:?} to={expected:?} reply={outcome:?}"))?;
+            evidence(&format!("W22A_MOVE_BLOCKED creature={occupant_id:?} tile={expected:?} reply={outcome:?}"));
             if detours >= 4 {
                 return Err("rat route exhausted its four tracked-occupant detours".into());
             }
             detours += 1;
-            client.service_liveness(Duration::from_millis(100)).await?;
-            let current = client.world_entities().and_then(|entities| entities.get(&occupant.entity)).map(|entry| entry.position);
-            evidence(&format!("W22A_MOVE_BLOCKED creature={:?} before={:?} current={current:?} reply={outcome:?}", occupant.entity, occupant.position));
-            if current != Some(occupant.position) {
-                remaining.push_front(direction);
-                continue;
-            }
-            remaining = route_around_occupant(
+            if let Some(detour) = route_around_occupant(
                 from,
                 from,
                 expected,
                 &remaining,
                 |at| client.world_entities().is_some_and(|entities| entities.iter().all(|entry| tile(entry.position).ok() != Some(at))),
                 |at, step| destination(world, at, step),
-            )
-            .ok_or("rat route has no detour around the tracked creature")?
-            .into();
+            ) {
+                remaining = detour.into();
+            } else {
+                let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+                while client.world_entities().is_some_and(|entities| entities.iter().any(|entry| {
+                    entry.kind == EntityKind::Creature && tile(entry.position).ok() == Some(expected)
+                })) {
+                    if tokio::time::Instant::now() >= deadline {
+                        return Err(format!("rat route wait expired creature={occupant_id:?} tile={expected:?}").into());
+                    }
+                    client.service_liveness(Duration::from_millis(100)).await?;
+                }
+                evidence(&format!("W22A_MOVE_TILE_CLEARED creature={occupant_id:?} tile={expected:?} server_sequence={}", client.last_server_sequence()));
+                remaining.push_front(direction);
+            }
             continue;
         }
         if outcome.disposition != StepDisposition::Moved
@@ -735,10 +802,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         "stale-move-refusal",
         format!("outcome={:?}", refused.outcome),
     );
+    assert_combat_lock_expiry(&mut client, world).await?;
     let saved_position = client.world_spatial().actor_position;
     let old_session = client.join_snapshot().game_session_id;
     let saved_quantity = quantity(&client, definition)?;
-    logout(&mut client).await?;
+    logout(&mut client, clients.url).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0xb3, 0).await?;
     if fresh.join_snapshot().game_session_id == old_session
@@ -748,7 +816,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step-6-fresh-admission-observed-session-position-or-loot-mismatch".into());
     }
     row.pass("fresh-admission", format!("definition={definition} durable-count={saved_quantity}"));
-    logout(&mut fresh).await
+    logout(&mut fresh, clients.url).await
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {

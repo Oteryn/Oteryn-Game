@@ -890,6 +890,10 @@ start_pg_sampler
 
 ops() { "${as_operator[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-ops" --config "$BASE/ops/ops.toml" "$@"; }
 launch_node() { # PID variable, config, log
+  local qualification_env=()
+  case "${OTERYN_E2E_ROW_BATCH:-}" in
+    20:1|219:1) qualification_env+=("OTERYN_QUALIFICATION_COMBAT_EVIDENCE=1") ;;
+  esac
   # Detached from the stage's output pipe, so the stage ends while it serves.
   (
     if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
@@ -900,7 +904,7 @@ launch_node() { # PID variable, config, log
       read -ra fields <<< "${proc_stat##*) }"
       printf '%s\n' "${fields[19]}" > "$WORK/node-pids/$pid"
     fi
-    exec "${as_service[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-server" \
+    exec "${as_service[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "${qualification_env[@]}" "$BASE/bin/oteryn-game-server" \
       serve --config "$2" "${NODE_NPC_ARGS[@]}"
   ) < /dev/null > /dev/null 2> "$3" &
   printf -v "$1" '%s' "$!"

@@ -222,7 +222,8 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
         return Err("step=capture expected two live open-container deltas".into());
     };
     let session = client.join_snapshot().game_session_id;
-    super::full_row_w22a::logout(&mut client).await?;
+    super::full_row_w22a::assert_combat_lock_expiry(&mut client, world).await?;
+    super::full_row_w22a::logout(&mut client, clients.url).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0x99, 0).await?;
     if fresh.join_snapshot().game_session_id == session
@@ -230,7 +231,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     {
         return Err("step=relog picked loot did not persist under fresh admission".into());
     }
-    super::full_row_w22a::logout(&mut fresh).await?;
+    super::full_row_w22a::logout(&mut fresh, clients.url).await?;
     let root = std::path::PathBuf::from(required("W22A_CAPTURE_DIR")?);
     let table = ranges
         .iter()

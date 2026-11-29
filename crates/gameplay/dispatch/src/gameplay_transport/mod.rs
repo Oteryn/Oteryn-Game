@@ -1391,6 +1391,11 @@ fn record_join_progress(phase: &str, first_entry: connection::FirstEntryOutcome)
 
 /// One structured stderr event line for the operator, as the node's own events are written
 /// (OPS-NODE-BOOT-01 D6).
+fn qualification_combat_evidence_enabled() -> bool {
+    static ENABLED: std::sync::OnceLock<bool> = std::sync::OnceLock::new();
+    *ENABLED.get_or_init(|| std::env::var_os("OTERYN_QUALIFICATION_COMBAT_EVIDENCE").is_some())
+}
+
 fn operator_event(line: &str) {
     operator_event_with_trace(line, connection::diagnostic_connection_trace());
 }
