@@ -158,12 +158,6 @@ async fn exercise(h: &Harness, is_owner: bool) -> TestResult {
                 wire::decode_house_transfer_refusal(&payload),
                 Some(wire::HouseTransferRefusal::NoAccess)
             );
-            assert!(
-                h.root
-                    .house_transfer_recovery(admitted.game_session_id)
-                    .await?
-                    .is_none()
-            );
             let position = owner
                 .runtime
                 .lock()
@@ -185,6 +179,17 @@ async fn exercise(h: &Harness, is_owner: bool) -> TestResult {
         tokio::try_join!(serving, commands)
     })
     .await??;
+    if !is_owner {
+        // The live connection can still use the sole durability holder after
+        // writing NoAccess. Verify the durable result after it has shut down.
+        h.root.await_ready().await?;
+        assert!(
+            h.root
+                .house_transfer_recovery(admitted.game_session_id)
+                .await?
+                .is_none()
+        );
+    }
     eprintln!("HOUSE_FIRST_ENTRY_POSTGRES_COMPLETED owner={is_owner}");
     Ok(())
 }

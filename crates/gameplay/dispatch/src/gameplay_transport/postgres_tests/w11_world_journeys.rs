@@ -186,7 +186,9 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
         let player = admitted.runtime_actor.ok_or("current World player")?;
         relocate(&owner, player, admitted.game_session_id, lever(key)?).await?;
         let (_, reply, barrier) =
-            super::boss_activity_fixtures::exchange(&owner, &mut admitted, key, true).await?;
+            super::boss_activity_fixtures::exchange(&owner, &mut admitted, key, true)
+                .await
+                .map_err(|error| format!("{key}: lever entry: {error}"))?;
         assert!(matches!(reply, wire::BossActivityReply::Accepted { .. }));
         assert!(barrier.is_some(), "{key}: in-instance snapshot");
         let fence = admitted.item_fence.ok_or("current Instance fence")?;
@@ -235,7 +237,8 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
             true,
             wire::COMMAND_TYPE_BOSS_DEFEATED,
         )
-        .await?;
+        .await
+        .map_err(|error| format!("{key}: defeated return: {error}"))?;
         drop(return_clock);
         assert!(matches!(reply, wire::BossActivityReply::Accepted { .. }));
         assert!(barrier.is_some(), "{key}: return snapshot");
@@ -371,6 +374,7 @@ async fn open_megalomania(view: &ComposedFreshAdmission<'_, '_, '_>) -> TestResu
     // are killed, Goshnar's Megalomania becomes vulnerable for 70 seconds".
     for ordinal in 0_u8..4 {
         let actor = await_creature(view, ASPECT).await?;
+        super::srx3_activity_source_fixture::drive_native_cycle(view).await?;
         let now = view.owner_now();
         {
             let mut runtime = view.runtime.lock().await;
@@ -397,7 +401,7 @@ async fn open_megalomania(view: &ComposedFreshAdmission<'_, '_, '_>) -> TestResu
                 .project_committed_lethal(receipt)
                 .map_err(debug)?;
         }
-        drain_death(view, actor, now).await?;
+        settle_aspect_death(view, actor, now).await?;
     }
     Ok(())
 }
@@ -409,6 +413,7 @@ async fn defeat(
 ) -> TestResult {
     use crate::gameplay_transport::kill_reward::{DrainOutcome, KillSink, record_creature_kill};
     let boss = await_creature(view, key).await?;
+    super::srx3_activity_source_fixture::drive_native_cycle(view).await?;
     let native = view
         .active_generation
         .and_then(|active| active.native_gameplay())
@@ -465,42 +470,86 @@ async fn defeat(
             "{key}: actual lethal reward entry"
         );
     }
-    drain_death(view, boss, now).await?;
+    if let Some(head) = view
+        .runtime
+        .lock()
+        .await
+        .next_source_creature_death()
+        .map_err(debug)?
+    {
+        assert_eq!(
+            head.actor(),
+            boss,
+            "only this boss should have a queued death"
+        );
+    }
+    // The production reward drain owns the credited death, including the
+    // copied callbacks it must finish before taking the queued reward.
     view.root.await_ready().await?;
     assert_eq!(
-        view.drain_kill_rewards(session).await,
+        tokio::time::timeout(
+            super::srx3_native_source_cast_fixtures::NATIVE_TURN_TIMEOUT,
+            view.drain_kill_rewards(session),
+        )
+        .await
+        .map_err(|_| format!("{key}: credited source death and reward settlement"))?,
         DrainOutcome::Drained,
         "{key}"
+    );
+    {
+        let runtime = view.runtime.lock().await;
+        assert!(!runtime.has_pending_source_creature_deaths(), "{key}");
+        assert!(
+            !runtime.corpse_projection_pinned(boss),
+            "{key}: the reward drain must acknowledge the exact corpse"
+        );
+    }
+    assert!(
+        view.states.spell_states.lock().await.source_death_corpse.is_none(),
+        "{key}: no uncredited corpse may remain"
     );
     Ok(())
 }
 
-async fn drain_death(
+async fn settle_aspect_death(
     view: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     now: oteryn_simulation_determinism::SemanticTimeMicros,
 ) -> TestResult {
-    use super::srx3_native_source_cast_fixtures::{NATIVE_TURN_TIMEOUT, drain_ready_monster_melee_at};
+    use super::srx3_native_source_cast_fixtures::{NATIVE_TURN_TIMEOUT, NativeOwnerClock};
 
-    // A live boss room can have older source work ahead of the copied death
-    // events. Drain those turns at the same instant and wait for the corpse ACK.
+    let clock = NativeOwnerClock::new(view);
+    clock.set(now.get());
     tokio::time::timeout(NATIVE_TURN_TIMEOUT, async {
-        loop {
-            {
-                let runtime = view.runtime.lock().await;
-                let states = view.states.spell_states.lock().await;
-                if let Some(head) = runtime.next_source_creature_death().map_err(debug)? {
-                    assert_eq!(head.actor(), actor, "only the exact retained death may be drained");
-                } else if states.source_death_corpse.is_none() {
-                    return Ok(());
-                }
-            }
-            drain_ready_monster_melee_at(view, now.get()).await?;
+        let head = view
+            .runtime
+            .lock()
+            .await
+            .next_source_creature_death()
+            .map_err(debug)?
+            .ok_or("copied Aspect death")?;
+        assert_eq!(head.actor(), actor);
+        view.root.await_ready().await?;
+        assert!(
+            view.drive_head_source_death().await,
+            "the native owner must acknowledge the copied Aspect death"
+        );
+        assert!(!view.runtime.lock().await.has_pending_source_creature_deaths());
+        // The uncredited writer releases this exact pin after its terminal ACK.
+        while view.runtime.lock().await.corpse_projection_pinned(actor) {
+            view.root.await_ready().await?;
+            let permit = view.try_spell_lane_permit().await?;
+            assert!(view.drain_uncredited_source_corpse(&permit).await);
             tokio::task::yield_now().await;
         }
+        assert!(
+            view.states.spell_states.lock().await.source_death_corpse.is_none(),
+            "the uncredited corpse writer must clear its retained work"
+        );
+        Ok(())
     })
     .await
-    .map_err(|_| "copied source death and corpse ACK did not settle at the lethal instant")?
+    .map_err(|_| "the native Aspect corpse writer did not acknowledge its projection")?
 }
 
 async fn check_taints(

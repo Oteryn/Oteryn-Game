@@ -155,6 +155,10 @@ pub(super) async fn exchange_command_capture(
                 break;
             }
         }
+        // The snapshot can finish after an advisory read has dropped the
+        // fixture's sole holder. Observe readiness before starting the handoff.
+        stage = "source durability ready";
+        owner.root.await_ready().await?;
         stage = "write boss command";
         write_frame(
             &mut client,
