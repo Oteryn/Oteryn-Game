@@ -2697,6 +2697,8 @@ pub(super) async fn journeys(
         }
         if groups.runs("f5") {
             full_e2ef5::run(clients, world).await;
+        } else if groups.runs("c17d") {
+            full_e2ef5::run_challenge(clients, world).await;
         }
         for index in 0..clients.accounts.len() {
             wait_character_released(clients, index).await?;

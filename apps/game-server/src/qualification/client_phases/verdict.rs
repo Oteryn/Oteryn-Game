@@ -763,6 +763,7 @@ impl Row {
 /// state it starts from. No group currently consumes another group's state:
 /// each row owns its admissions and cleanup.
 const GROUPS: &[(&str, &[&str])] = &[
+    ("c17d", &[]),
     ("c19a", &[]),
     ("core", &[]),
     ("creature_sweep", &[]),
@@ -1219,6 +1220,10 @@ mod verdict_tests {
         let rows = Groups::parse(Some("rows"), GROUPS)?;
         assert!(rows.runs("rows") && !rows.runs("core") && !rows.runs("f6"));
         assert!(!some.runs("rows"));
+        let challenge = Groups::parse(Some("c17d"), GROUPS)?;
+        assert!(challenge.runs("c17d"));
+        assert!(!challenge.runs("f5"));
+        assert!(!challenge.runs("rows"));
         let starter = Groups::parse(Some("c19a"), GROUPS)?;
         assert!(starter.runs("c19a") && !starter.runs("f6") && !starter.runs("core"));
         assert!(all.runs("c19a") && some.runs("c19a"));

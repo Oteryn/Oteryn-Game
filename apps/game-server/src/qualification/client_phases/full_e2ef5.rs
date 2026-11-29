@@ -161,7 +161,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
         row.finish(result);
     }
     rune_rows(clients, world).await;
-    combat_rows(clients, world).await;
+    combat_rows(clients, world, false).await;
     companion_rows(clients, world).await;
     tile_item_row(clients, world).await;
 }
@@ -2061,11 +2061,18 @@ const CHALLENGE_ACTIONS: &[&str] = &[
     "fresh-admission-spell-access",
 ];
 
-async fn combat_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
+pub(super) async fn run_challenge(clients: &SeamClients<'_>, world: &BundleWorld) {
+    combat_rows(clients, world, true).await;
+}
+
+async fn combat_rows(clients: &SeamClients<'_>, world: &BundleWorld, challenge_only: bool) {
     for (id, actions, tag) in [
         ("C18a", AIM_ACTIONS, 0xc0),
         ("C17d", CHALLENGE_ACTIONS, 0xc4),
     ] {
+        if challenge_only && id != "C17d" {
+            continue;
+        }
         let mut row = Row::new(id, actions);
         let watch = row.0.watch();
         let result: TestResult = async {
