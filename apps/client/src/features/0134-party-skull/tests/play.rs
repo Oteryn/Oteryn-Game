@@ -18,6 +18,7 @@ struct Script {
 }
 struct Peer {
     exchanges: Arc<Script>,
+    sequence: u64,
 }
 impl Stepper for Peer {
     fn feature_selected(&self, capability: u32) -> bool {
@@ -44,9 +45,10 @@ impl Stepper for Peer {
         assert_eq!(command.capability, 134);
         assert_eq!(command.kind, kind);
         assert_eq!(command.payload, payload);
+        self.sequence += 1;
         Ok(GatedCommandResult {
-            command_id: 1,
-            server_sequence: 1,
+            command_id: self.sequence,
+            server_sequence: self.sequence,
             status,
             payload: reply,
         })
@@ -132,6 +134,7 @@ fn pc06_party_skull_scenario() -> Result<(), Error> {
                     let task = tokio::spawn(run_session(
                         Peer {
                             exchanges: Arc::clone(&exchanges),
+                            sequence: 0,
                         },
                         incoming,
                         outbox.clone(),
@@ -262,6 +265,7 @@ fn pc06_party_skull_scenario() -> Result<(), Error> {
                     let reconnect = tokio::spawn(run_session(
                         Peer {
                             exchanges: Arc::clone(&exchanges),
+                            sequence: 0,
                         },
                         receiver,
                         outbox,

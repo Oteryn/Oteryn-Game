@@ -37,9 +37,14 @@ pub(in crate::play) fn apply(
         panel.feedback = tr!("Invalid party icons reply").into();
         return;
     };
-    show_icons(panel, &icons);
+    show_icons(panel, result.server_sequence, &icons);
 }
-fn show_icons(panel: &mut Panel, icons: &[wire::PartyIcon]) {
+fn show_icons(panel: &mut Panel, sequence: u64, icons: &[wire::PartyIcon]) {
+    // Replies and queued visibility events can reach the mailbox in a different order.
+    if sequence <= panel.icon_sequence {
+        return;
+    }
+    panel.icon_sequence = sequence;
     panel.icons = icons.to_vec();
     panel.summary = if icons.is_empty() {
         tr!("No visible party icons").into()
@@ -94,18 +99,20 @@ pub(in crate::play) fn reduce(panel: &mut Panel, events: &[oteryn_session::Sessi
     }
     for event in events {
         match event {
-            oteryn_session::SessionEvent::PartyIcons(delta) => show_icons(panel, &delta.value),
+            oteryn_session::SessionEvent::PartyIcons(delta) => {
+                show_icons(panel, delta.server_sequence, &delta.value)
+            }
             oteryn_session::SessionEvent::WorldSpatialEntities(delta)
                 if !delta.value.leave.is_empty() =>
             {
                 let mut icons = panel.icons.clone();
                 icons.retain(|icon| !delta.value.leave.contains(&icon.entity));
-                show_icons(panel, &icons);
+                show_icons(panel, delta.server_sequence, &icons);
             }
             oteryn_session::SessionEvent::GatedSnapshotReplaced(delta)
                 if delta.value.domain_id == 1 =>
             {
-                show_icons(panel, &[])
+                show_icons(panel, delta.server_sequence, &[])
             }
             _ => {}
         }

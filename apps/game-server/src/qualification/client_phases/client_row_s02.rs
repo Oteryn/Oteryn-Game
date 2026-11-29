@@ -6,7 +6,7 @@ use oteryn_protocol_oteryn::{CommandStatus, party_skull};
 use runtime::party::PartyIntent;
 use sha2::{Digest, Sha256};
 
-const CAPTURES: [&str; 9] = [
+const CAPTURES: [&str; 11] = [
     "s02-invited.bin",
     "s02-member.bin",
     "s02-leader.bin",
@@ -16,6 +16,8 @@ const CAPTURES: [&str; 9] = [
     "s02-relog_leader.bin",
     "s02-relog_peer.bin",
     "s02-expected.txt",
+    "s02-inviter_pending_push.bin",
+    "s02-invitee_pending_push.bin",
 ];
 const REPLAY: &str =
     "play::feature_0134_party_skull::protocol::e2e_s02::e2e_s02_replays_party_shields_and_skulls";
@@ -336,13 +338,13 @@ fn icon_capture(
 }
 
 /// The original sidecar must arrive on the idle transport, before any roster or icon query.
-async fn joined_push(
+async fn shield_push(
     client: &mut DevClientSession,
     target: EntityRef,
     view: &str,
     past_sequence: u64,
-    pending: [(EntityRef, u8); 2],
-    joined: [(EntityRef, u8); 2],
+    previous: [(EntityRef, u8); 2],
+    expected: [(EntityRef, u8); 2],
 ) -> TestResult<(Vec<u8>, u8, u8, String, String)> {
     use oteryn_protocol_oteryn::{
         decode_state_delta, decode_wire_envelope, world_spatial_entities::*,
@@ -367,10 +369,10 @@ async fn joined_push(
                     format!("S02 stale automatic {view} update sequence={sequence}").into(),
                 );
             }
-            if capture.is_none() && check_icons(&icons, pending).is_ok() {
+            if capture.is_none() && check_icons(&icons, previous).is_ok() {
                 continue;
             }
-            check_icons(&icons, joined)?;
+            check_icons(&icons, expected)?;
             if capture.is_some() {
                 return Err(format!("S02 duplicate automatic {view} update").into());
             }
@@ -386,7 +388,7 @@ async fn joined_push(
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "S02 missing automatic joined icons for {view} after sequence {past_sequence}"
+                "S02 missing automatic shield update for {view} after sequence {past_sequence}"
             )
             .into());
         }
@@ -477,7 +479,34 @@ async fn journey(clients: &SeamClients<'_>, captures: &mut CaptureDirectory) -> 
         [(leader_ref, 0), (peer_ref, 0)],
     )
     .await?;
+    let leader_before_invite = leader.session_mut().last_server_sequence();
+    let peer_before_invite = peer.session_mut().last_server_sequence();
+    leader.session_mut().begin_party_icon_capture();
+    peer.session_mut().begin_party_icon_capture();
     party(&mut leader, Some(PartyIntent::Invite(peer_ref))).await?;
+    let neutral = [(leader_ref, 0), (peer_ref, 0)];
+    let (inviter_pending, invitee_pending) = tokio::join!(
+        shield_push(
+            &mut leader,
+            peer_ref,
+            "inviter_pending_push",
+            leader_before_invite,
+            neutral,
+            [(leader_ref, 4), (peer_ref, 2)]
+        ),
+        shield_push(
+            &mut peer,
+            leader_ref,
+            "invitee_pending_push",
+            peer_before_invite,
+            neutral,
+            [(leader_ref, 1), (peer_ref, 0)]
+        ),
+    );
+    let (inviter_pending_bytes, _, _, _, inviter_pending_receipt) = inviter_pending?;
+    let (invitee_pending_bytes, _, _, _, invitee_pending_receipt) = invitee_pending?;
+    captures.write("s02-inviter_pending_push.bin", inviter_pending_bytes)?;
+    captures.write("s02-invitee_pending_push.bin", invitee_pending_bytes)?;
     let (invitee_bytes, _, _, invitee_rows, invitee_receipt) = icon(
         &mut peer,
         leader_ref,
@@ -507,7 +536,7 @@ async fn journey(clients: &SeamClients<'_>, captures: &mut CaptureDirectory) -> 
     peer.session_mut().begin_party_icon_capture();
     party(&mut peer, Some(PartyIntent::Accept(handle))).await?;
     let (member_push, leader_push) = tokio::join!(
-        joined_push(
+        shield_push(
             &mut leader,
             peer_ref,
             "member_push",
@@ -515,7 +544,7 @@ async fn journey(clients: &SeamClients<'_>, captures: &mut CaptureDirectory) -> 
             [(leader_ref, 4), (peer_ref, 2)],
             [(leader_ref, 4), (peer_ref, 3)]
         ),
-        joined_push(
+        shield_push(
             &mut peer,
             leader_ref,
             "leader_push",
@@ -526,8 +555,13 @@ async fn journey(clients: &SeamClients<'_>, captures: &mut CaptureDirectory) -> 
     );
     let (member_push_bytes, _, _, member_push_rows, member_push_receipt) = member_push?;
     let (leader_push_bytes, _, _, leader_push_rows, leader_push_receipt) = leader_push?;
-    let joined = party(&mut peer, None).await?;
-    require_joined_roster(&joined, (leader_ref, &leader_name), (peer_ref, &peer_name))?;
+    for observer in [&mut leader, &mut peer] {
+        require_joined_roster(
+            &party(observer, None).await?,
+            (leader_ref, &leader_name),
+            (peer_ref, &peer_name),
+        )?;
+    }
     let (member_bytes, peer_shield, peer_skull, member_rows, member_receipt) = icon(
         &mut leader,
         peer_ref,
@@ -551,7 +585,7 @@ async fn journey(clients: &SeamClients<'_>, captures: &mut CaptureDirectory) -> 
     captures.write(CAPTURES[1], member_bytes)?;
     captures.write(CAPTURES[2], leader_bytes)?;
     let expected = format!(
-        "peer_identity={}\npeer_generation={}\nleader_identity={}\nleader_generation={}\ninvited_shield={invited_shield}\ninvited_skull={invited_skull}\nmember_shield={peer_shield}\nmember_skull={peer_skull}\nleader_shield={leader_shield}\nleader_skull={leader_skull}\n{invited_receipt}{member_receipt}{leader_receipt}{invitee_receipt}{member_push_receipt}{leader_push_receipt}",
+        "peer_identity={}\npeer_generation={}\nleader_identity={}\nleader_generation={}\ninvited_shield={invited_shield}\ninvited_skull={invited_skull}\nmember_shield={peer_shield}\nmember_skull={peer_skull}\nleader_shield={leader_shield}\nleader_skull={leader_skull}\n{invited_receipt}{member_receipt}{leader_receipt}{invitee_receipt}{member_push_receipt}{leader_push_receipt}{inviter_pending_receipt}{invitee_pending_receipt}",
         hex(&peer_ref.identity),
         peer_ref.generation,
         hex(&leader_ref.identity),
@@ -561,7 +595,15 @@ async fn journey(clients: &SeamClients<'_>, captures: &mut CaptureDirectory) -> 
         leader.join_snapshot().game_session_id,
         peer.join_snapshot().game_session_id,
     ];
-    logout(&mut leader, clients.url).await?;
+    service_peer_during(&mut peer, logout(&mut leader, clients.url)).await?;
+    require_unpartied(&party(&mut peer, None).await?)?;
+    check_pending_events(&mut peer)?;
+    super::full_row_s02::require_durable_unpartied(clients).await?;
+    if inventory_contents(&peer)? != peer_inventory
+        || carried_tree(clients).await? != durable_inventory
+    {
+        return Err("S02 peer inventory changed after the inviter logged out".into());
+    }
     logout(&mut peer, clients.url).await?;
     drop((leader, peer));
     let mut leader = connect_character(clients, 0x4b, 0).await?;

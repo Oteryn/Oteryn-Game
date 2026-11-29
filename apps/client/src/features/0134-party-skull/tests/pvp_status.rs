@@ -15,6 +15,7 @@ fn own_pvp_status_crosses_session_caller_and_rejects_bad_replies() -> Result<(),
                     let task = tokio::spawn(run_session(
                         Peer {
                             exchanges: Arc::clone(&exchanges),
+                            sequence: 0,
                         },
                         incoming,
                         outbox,
@@ -96,6 +97,7 @@ fn frag_limits_and_open_situations_cross_caller_and_clear_on_refusal() -> Result
                     let task = tokio::spawn(run_session(
                         Peer {
                             exchanges: Arc::clone(&exchanges),
+                            sequence: 0,
                         },
                         incoming,
                         outbox,

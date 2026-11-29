@@ -48,7 +48,7 @@ fn icon(entity: ([u8; 16], u64), shield: u8, skull: u8) -> wire::PartyIcon {
     }
 }
 
-const CAPTURE_FILES: [&str; 9] = [
+const CAPTURE_FILES: [&str; 11] = [
     "s02-invited.bin",
     "s02-member.bin",
     "s02-leader.bin",
@@ -58,6 +58,8 @@ const CAPTURE_FILES: [&str; 9] = [
     "s02-relog_leader.bin",
     "s02-relog_peer.bin",
     "s02-expected.txt",
+    "s02-inviter_pending_push.bin",
+    "s02-invitee_pending_push.bin",
 ];
 
 fn capture_digest(bytes: &[u8]) -> String {
@@ -90,6 +92,8 @@ fn load_capture(root: &Path, digests: &str) -> Result<Replay, Error> {
         relog_leader,
         relog_peer,
         expected,
+        inviter_pending,
+        invitee_pending,
     ] = CAPTURE_FILES
         .into_iter()
         .zip(digests)
@@ -108,6 +112,8 @@ fn load_capture(root: &Path, digests: &str) -> Result<Replay, Error> {
             ("leader_push", leader_push),
             ("relog_leader", relog_leader),
             ("relog_peer", relog_peer),
+            ("inviter_pending_push", inviter_pending),
+            ("invitee_pending_push", invitee_pending),
         ]),
     })
 }
@@ -426,6 +432,20 @@ fn replay_party_shields_and_skulls(replay: &Replay, live: bool) -> Result<(), Er
         };
         Outbox(mailbox.clone()).properties_result(&query, &result);
         check_panel(mailbox, view, expected)?;
+        if live && matches!(view, "member" | "leader") {
+            // The session can publish a command reply before delivering a queued older event.
+            let (pending_push, pending_query) = if view == "member" {
+                ("inviter_pending_push", invited)
+            } else {
+                ("invitee_pending_push", receipt("invitee")?)
+            };
+            let pending = receipt(pending_push)?;
+            assert_eq!(pending.0, session);
+            assert_eq!(pending.1, 0);
+            assert!(pending.2 < pending_query.2 && pending_query.2 < server_sequence);
+            replay_push(mailbox, &replay.extra[pending_push], pending.2)?;
+            check_panel(mailbox, view, expected)?;
+        }
         if live {
             check_rendered_shields(mailbox, expected)?;
         }
@@ -532,6 +552,60 @@ fn invitation_shields_render_the_observer_relative_colors() -> Result<(), Error>
     Ok(())
 }
 
+#[test]
+fn delayed_pending_push_cannot_overwrite_joined_reply_for_either_observer() -> Result<(), Error> {
+    let leader = ([1; 16], 1);
+    let peer = ([2; 16], 1);
+    for pending in [
+        vec![icon(leader, 4, 0), icon(peer, 2, 0)],
+        vec![icon(leader, 1, 0), icon(peer, 0, 0)],
+    ] {
+        let mailbox = SharedMailbox::default();
+        let outbox = Outbox(mailbox.clone());
+        let (commands, mut requests) = tokio::sync::mpsc::unbounded_channel();
+        {
+            let mut shared = lock(&mailbox);
+            shared.properties.party_skull.selected = true;
+            input::submit(&mut shared, &commands, Intent::Query);
+        }
+        let PlayCommand::Feature(query) = requests.try_recv()? else {
+            return Err("S02 expected an icon query".into());
+        };
+        let joined = vec![icon(leader, 4, 0), icon(peer, 3, 0)];
+        outbox.properties_result(
+            &query,
+            &GatedCommandResult {
+                command_id: 3,
+                server_sequence: 12,
+                status: CommandStatus::Accepted,
+                payload: wire::encode_party_icons(&joined).map_err(|error| format!("{error:?}"))?,
+            },
+        );
+        deliver_icon_event(&outbox, 11, 1, 2, pending.clone());
+        assert_eq!(lock(&mailbox).properties.party_skull.icons, joined);
+        deliver_icon_event(&outbox, 13, 2, 3, pending.clone());
+        assert_eq!(lock(&mailbox).properties.party_skull.icons, pending);
+    }
+    Ok(())
+}
+
+fn deliver_icon_event(
+    outbox: &Outbox,
+    sequence: u64,
+    base: u64,
+    new: u64,
+    icons: Vec<wire::PartyIcon>,
+) {
+    outbox.push(vec![oteryn_session::SessionEvent::PartyIcons(
+        oteryn_session::AppliedDelta {
+            server_sequence: sequence,
+            base_revision: base,
+            new_revision: new,
+            value: icons,
+        },
+    )]);
+}
+
 fn replay_push(mailbox: &SharedMailbox, bytes: &[u8], sequence: u64) -> Result<(), Error> {
     use oteryn_protocol_oteryn::{
         Direction, MessageType, decode_state_delta, decode_wire_envelope,
@@ -559,14 +633,13 @@ fn replay_push(mailbox: &SharedMailbox, bytes: &[u8], sequence: u64) -> Result<(
         EntityFields::selected(&[wire::CAPABILITY_PARTY_SKULL_V1]),
     )
     .map_err(|error| format!("S02 invalid visibility delta: {error:?}"))?;
-    Outbox(mailbox.clone()).push(vec![oteryn_session::SessionEvent::PartyIcons(
-        oteryn_session::AppliedDelta {
-            server_sequence: sequence,
-            base_revision: delta.base_revision,
-            new_revision: delta.new_revision,
-            value: icons.ok_or("S02 missing party icon sidecar")?,
-        },
-    )]);
+    deliver_icon_event(
+        &Outbox(mailbox.clone()),
+        sequence,
+        delta.base_revision,
+        delta.new_revision,
+        icons.ok_or("S02 missing party icon sidecar")?,
+    );
     Ok(())
 }
 

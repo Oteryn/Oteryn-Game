@@ -19,6 +19,8 @@ pub struct Panel {
     pub skull_timer: Option<SkullTimer>,
     pub status_received_at: Option<std::time::Instant>,
     pub black_limits_milli: Option<[u64; 3]>,
+    /// Latest server sequence applied to the icon view in this session.
+    pub icon_sequence: u64,
     pub icons: Vec<oteryn_client_runtime::party_skull::PartyIcon>,
 }
 impl Panel {
