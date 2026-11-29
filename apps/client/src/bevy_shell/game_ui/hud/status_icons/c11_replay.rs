@@ -50,16 +50,20 @@ fn decode_reply(bytes: &[u8]) -> Result<(u64, GatedCommandResult), Error> {
     ))
 }
 
+fn capture_digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
 fn validated_capture(
     bytes: &[u8],
     expected: &str,
     run: &str,
 ) -> Result<VecDeque<GatedCommandResult>, Error> {
     let capture: Capture = serde_json::from_slice(bytes)?;
-    let digest = Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
+    let digest = capture_digest(bytes);
     let (generation, four) = decode_reply(&capture.four)?;
     let (five_generation, five) = decode_reply(&capture.five)?;
     let (recovered_generation, recovered) = decode_reply(&capture.recovered)?;
@@ -104,8 +108,8 @@ fn c11_capture_rejects_swapped_runs_and_mutated_bytes() -> Result<(), Error> {
         "five": frame(5, 2, &[2])?,
         "recovered": frame(6, 3, &[2])?,
     }))?;
-    let digest = Sha256::digest(&bytes);
-    let binding = format!("run=one session=fixture sequences=4,5,6 digest={digest:x}");
+    let digest = capture_digest(&bytes);
+    let binding = format!("run=one session=fixture sequences=4,5,6 digest={digest}");
     assert_eq!(validated_capture(&bytes, &binding, "one")?.len(), 3);
     assert!(validated_capture(&bytes, &binding, "two").is_err());
     assert!(validated_capture(&bytes, &binding.replace("4,5,6", "4,5,7"), "one").is_err());
