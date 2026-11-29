@@ -4511,9 +4511,17 @@ pub(super) async fn tile_item_client_capture(
             .ok_or("C16d fixture quantity overflow")?;
         evidence(&format!("FIXTURE row={scenario} item={id} quantity=2"));
         character_prep::grant_item(&client, id, 2).await?;
+        let sequence = inventory_quantity(&mut client, reference, *expected_quantity).await?;
+        evidence(&format!("FIXTURE row={scenario} item={id} published_sequence={sequence}"));
     }
+    let blank = provisioning::item_reference(&index, 3147)?;
+    let expected_blanks = rune_quantity(&client, blank)?
+        .checked_add(8)
+        .ok_or("C16d blank rune fixture quantity overflow")?;
     evidence(&format!("FIXTURE row={scenario} item=3147 quantity=8"));
     character_prep::grant_item(&client, 3147, 8).await?;
+    let sequence = inventory_quantity(&mut client, blank, expected_blanks).await?;
+    evidence(&format!("FIXTURE row={scenario} item=3147 published_sequence={sequence}"));
     c16d_logout(&mut client, scope.url).await?;
     client = admit_row(&scope, 0xe4, 0).await?;
     let stats = general_stats_payload(&mut client).await?;
@@ -4531,7 +4539,6 @@ pub(super) async fn tile_item_client_capture(
     let book = native_spell_book()?;
     let words = "adevo mas grav vis";
     let training = book.spoken(words).ok_or("C16d Energy Wall conjure missing")?.spell;
-    let blank = provisioning::item_reference(&index, 3147)?;
     let product = provisioning::item_reference(&index, 3166)?;
     let blanks = rune_quantity(&client, blank)?.checked_sub(8).ok_or("C16d training needs eight carried blank runes")?;
     let products = rune_quantity(&client, product)?.checked_add(32).ok_or("C16d training item overflow")?;
