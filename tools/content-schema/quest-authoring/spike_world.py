@@ -40,7 +40,14 @@ def dialogue(add, storage, callbacks, offers, declare, elapsed, stamp, fame):
         source=SOURCE,
     )
     callbacks[-1].update(
-        minimum_level=50, maximum_level=79, state_ops=[elapsed(clock, 72000)]
+        minimum_level=50,
+        maximum_level=79,
+        state_ops=[elapsed(clock, 72000)],
+        reply=[
+            "Gnometastic! Don't forget to step into the transformer before you go out "
+            "and destroy five monster nests. If your transformation runs out, return "
+            "to the transformer to get another illusion."
+        ],
     )
     add(
         "l12-spike-nests-report",
@@ -156,7 +163,7 @@ def mounds(pos, ordinal, shard):
         else:
             row["effects"] = {
                 "encounter": {
-                    "minimum_level": 25,
+                    "minimum_level": 1,
                     "players": [],
                     "monsters": [
                         {"position": pos, "creature": "oteryn:creature." + outcome}
