@@ -147,6 +147,16 @@ def inspect_forge(socket_path, session):
     return census
 
 
+def arm_taming_draw(socket_path, session, command):
+    identifier = uuid.UUID(session)
+    if identifier.version != 7 or str(identifier) != session or not 0 < command < 2**64:
+        raise ValueError("invalid qualification taming draw request")
+    answer = bytes(_request(socket_path, f"qualify-taming-draw {session} {command}\n", 64))
+    if answer != b"armed\n":
+        raise RuntimeError(f"node refused qualification taming draw: {answer[:64]!r}")
+    return "armed"
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socket", required=True)
@@ -155,6 +165,7 @@ if __name__ == "__main__":
     group.add_argument("--profile")
     group.add_argument("--spawn", metavar="CREATURE_KEY")
     group.add_argument("--spawn-forge", metavar='"KEY X Y FLOOR {influenced STACKS|fiendish}"')
+    group.add_argument("--taming-draw", type=int, metavar="COMMAND_ID")
     group.add_argument("--inspect-damage", metavar="TARGET")
     group.add_argument("--inspect-forge", action="store_true")
     args = parser.parse_args()
@@ -162,6 +173,8 @@ if __name__ == "__main__":
         print(spawn(args.socket, args.session, args.spawn))
     elif args.spawn_forge is not None:
         print(spawn_forge(args.socket, args.session, args.spawn_forge))
+    elif args.taming_draw is not None:
+        print(arm_taming_draw(args.socket, args.session, args.taming_draw))
     elif args.inspect_damage is not None:
         print(inspect_damage(args.socket, args.session, args.inspect_damage))
     elif args.inspect_forge:
