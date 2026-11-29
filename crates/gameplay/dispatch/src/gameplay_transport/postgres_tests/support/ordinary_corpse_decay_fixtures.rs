@@ -99,7 +99,7 @@ pub(super) async fn exercise_drag(
     )
     .await?;
     let actor = admitted.runtime_actor.ok_or("actor")?;
-    let (at, before) = {
+    let (at, before, native_map_digest) = {
         let runtime = owner.runtime.lock().await;
         let at = runtime
             .read_actor_position(actor)
@@ -108,7 +108,7 @@ pub(super) async fn exercise_drag(
         let corpse = runtime
             .bound_corpse(death.corpse_identity())
             .ok_or("bound corpse")?;
-        (at, corpse)
+        (at, corpse, runtime.content_pin().map_revision_digest())
     };
     assert_ne!(before.position, at);
     let (map_revision, content_revision, placement_context) =
@@ -225,7 +225,7 @@ pub(super) async fn exercise_drag(
                 .await
                 .map_err(debug)?;
         assert_eq!(corpse.item_instance_id, before.item.item_instance_id);
-        let cell = corpse.cell()?;
+        let cell = corpse.cell(&native_map_digest)?;
         assert_eq!((cell.x, cell.y, cell.z), (at.x, at.y, i32::from(at.floor)));
         let tile = item_tx::read_spell_tile_in_transaction(&mut tx, &authority, &target)
             .await

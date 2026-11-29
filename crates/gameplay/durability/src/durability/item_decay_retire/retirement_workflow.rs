@@ -509,6 +509,7 @@ impl DurabilityRoot {
                     .await?;
                     let mut rows = sqlx::query(
                             "SELECT g.item_instance_id::text, r.materialized_at, game_corpse_retirement_deadline(g.item_instance_id) AS deadline, i.definition_family, i.definition_production_key, i.definition_revision_ref, \
+                                    game_item_loop_native_corpse_source(g.item_instance_id) AS native_corpse_custody, \
                                     CASE WHEN game_item_loop_drop_ref(g.corpse_ref) THEN g.spatial_position END AS loop_ground_spatial_position \
                                FROM game_item_ground_locations g \
                                JOIN game_item_mint_receipts r ON r.item_instance_id = g.item_instance_id \
@@ -545,6 +546,7 @@ impl DurabilityRoot {
                             materialized_at_unix_ms: row.try_get("materialized_at")?,
                             decay_at_unix_ms: row.try_get("deadline")?,
                             loop_ground_spatial_position: row.try_get("loop_ground_spatial_position")?,
+                            native_corpse_custody: row.try_get("native_corpse_custody")?,
                         });
                     }
                     corpses.sort_by_key(|row| (row.materialized_at_unix_ms, row.corpse_item_instance_id));
