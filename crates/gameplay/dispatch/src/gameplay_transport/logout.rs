@@ -328,54 +328,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             store
         };
         let release = TerminalRelease::Logout(controller.transport);
-<<<<<<< ours
-        // Nothing is fenced yet when no transition id can be minted.
-        let token = {
-            let mut runtime = self.runtime.lock().await;
-            if channel_switch
-                && let Some(lock) = self.switch_encounter_lock(&runtime, actor, session)
-            {
-                return Err(lock);
-            }
-            let Ok(token) = release.fence(&mut runtime) else {
-                operator_event("event=logout_busy stage=release_fence");
-                return Ok(LogoutReply::Result(LogoutResult::Busy));
-||||||| base
-        if !self.settle_paid_quest_callbacks(session).await {
-            return Ok(LogoutReply::Result(LogoutResult::Busy));
-        }
-        // Nothing is fenced yet when no transition id can be minted.
-        let token = {
-            let mut runtime = self.runtime.lock().await;
-            if self.has_pending_paid_quest_callback(session) {
-                return Ok(LogoutReply::Result(LogoutResult::Busy));
-            }
-            if channel_switch
-                && let Some(lock) = self.switch_encounter_lock(&runtime, actor, session)
-            {
-                return Err(lock);
-            }
-            let Ok(token) = release.fence(&mut runtime) else {
-                operator_event("event=logout_busy stage=release_fence");
-                return Ok(LogoutReply::Result(LogoutResult::Busy));
-=======
         let started = tokio::time::Instant::now();
         let mut budget = AdmissionRetryBudget::for_command(self.root);
         let mut wait = LogoutFenceWait::for_budget("logout_release", &budget);
         let mut attempts = 0;
         let mut settled_death = None;
         loop {
-            if !self.settle_paid_quest_callbacks(session).await {
-                return Ok(LogoutReply::Result(LogoutResult::Busy));
-            }
             // Nothing is fenced yet when no transition id can be minted.
             let token = {
                 let mut runtime = self.runtime.lock().await;
                 if attempts > 0 && budget.check_deadline().is_err() {
                     break;
-                }
-                if self.has_pending_paid_quest_callback(session) {
-                    return Ok(LogoutReply::Result(LogoutResult::Busy));
                 }
                 if channel_switch
                     && let Some(lock) = self.switch_encounter_lock(&runtime, actor, session)
@@ -387,23 +350,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Ok(LogoutReply::Result(LogoutResult::Busy));
                 };
                 token
->>>>>>> incoming
             };
             let mut hold = FenceHold::new(session, token);
             let mut kills = None;
             attempts += 1;
-            let step = LogoutFenceWait::attempt(
-                &mut wait,
-                self.release_attempt(
-                    &admitted,
-                    &store,
-                    release,
-                    &mut hold,
-                    &mut settled_death,
-                    &mut kills,
-                ),
-            )
-            .await;
+            // The release future contains the full sequence of actor-end saves.
+            // Keep it out of the nested checkout-observation future's stack frame.
+            let attempt = Box::pin(self.release_attempt(
+                &admitted,
+                &store,
+                release,
+                &mut hold,
+                &mut settled_death,
+                &mut kills,
+            ));
+            let step = LogoutFenceWait::attempt(&mut wait, attempt).await;
             return Ok(match step {
                 ReleaseAttempt::Done(GraceExpiryResult::Released) => {
                     LogoutFenceWait::recovered(wait);
