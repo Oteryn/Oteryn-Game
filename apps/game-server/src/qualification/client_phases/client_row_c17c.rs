@@ -45,6 +45,7 @@ struct ExpiryEvidence {
     mapping_sequence: u64,
     expires_us: u64,
     observed_us: u64,
+    rebase_us: u64,
 }
 
 fn capture_file(root: &std::path::Path, name: &str, bytes: &[u8]) -> TestResult {
@@ -241,7 +242,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             let due = restored
                 .checked_add(remaining_us)
                 .ok_or("C17c expiry overflow")?;
-            let expiry = observe_expiry(fresh.session_mut(), &cast, due).await?;
+            let expiry = observe_expiry(fresh.session_mut(), &cast, restored, due).await?;
             harness_support::asserted_logout(&mut fresh, scope.url).await?;
             Ok::<_, Box<dyn std::error::Error>>(expiry)
         })
@@ -278,6 +279,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         VitalsAudit::Idle {
             mana: cast.mana,
             soul: cast.soul,
+            regeneration: Some((expiry.session, expiry.rebase_us)),
         },
     )
     .await?;
@@ -321,6 +323,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         VitalsAudit::Idle {
             mana: final_mana,
             soul: cast.soul,
+            regeneration: None,
         },
     )
     .await?;
@@ -426,6 +429,7 @@ fn check_player<S: SessionStream>(
 async fn observe_expiry<S: SessionStream>(
     client: &mut Session<S>,
     cast: &CastEvidence,
+    rebase_us: u64,
     expires_us: u64,
 ) -> TestResult<ExpiryEvidence> {
     let admission_sequence = client.last_server_sequence();
@@ -493,6 +497,7 @@ async fn observe_expiry<S: SessionStream>(
                     mapping_sequence: delta.server_sequence,
                     expires_us,
                     observed_us: binding.owner_time_us,
+                    rebase_us,
                 });
             }
             // A root/condition revision may be republished while the same rat remains
@@ -806,7 +811,11 @@ fn carried_weight(custody: &Custody) -> TestResult<u64> {
 
 enum VitalsAudit<'a> {
     Cast(&'a CastEvidence),
-    Idle { mana: u32, soul: u32 },
+    Idle {
+        mana: u32,
+        soul: u32,
+        regeneration: Option<([u8; 16], u64)>,
+    },
 }
 
 /// Inspect every original application frame, including those consumed inside logout.
@@ -831,9 +840,18 @@ async fn audit_frames(
         carried,
         admission + 1,
     )?;
-    let (cast, mut mana, soul) = match phase {
-        VitalsAudit::Cast(cast) => (Some(cast), cast.mana, cast.soul),
-        VitalsAudit::Idle { mana, soul } => (None, mana, soul),
+    let (cast, mut mana, soul, regeneration) = match phase {
+        VitalsAudit::Cast(cast) => (Some(cast), cast.mana, cast.soul, None),
+        VitalsAudit::Idle {
+            mana,
+            soul,
+            regeneration,
+        } => (None, mana, soul, regeneration),
+    };
+    let mut last_credit_us = regeneration.map(|(_, rebase_us)| rebase_us);
+    let mut credits = match regeneration {
+        Some((session, _)) => periodic_mana(&server_lines()?, &session)?,
+        None => Default::default(),
     };
     let mut snapshot_committed = false;
     let mut debit = None;
@@ -873,16 +891,17 @@ async fn audit_frames(
                             }
                             mana
                         } else {
-                            // An idle relog may regenerate while the three-minute timer runs.
-                            // Global's Sorcerer base credit is 2 mana per published pulse
-                            // (Tibia Fandom Calculator/Mana Per Second, rev 2025-03-26;
-                            // always-on regeneration in Tibia news 8541/8543).
-                            // Expiration also advances the actor revision. A repeated value
-                            // carries no credit and must still match every other vitals field.
-                            if vitals.mana == mana {
-                                mana
-                            } else {
-                                (mana + 2).min(540)
+                            match (vitals.mana == mana, credits.remove(&delta.new_revision)) {
+                                (true, None) => mana,
+                                (false, Some(sample)) => {
+                                    let previous = last_credit_us.ok_or("C17c missing regeneration anchor")?;
+                                    let expected = due_mana_credit(mana, previous, sample)?;
+                                    last_credit_us = Some(sample.owner_us);
+                                    expected
+                                }
+                                _ => return Err(format!(
+                                    "C17c mana change and owner evidence disagree at {sequence}: {vitals:?}"
+                                ).into()),
                             }
                         };
                         if (
@@ -933,7 +952,75 @@ async fn audit_frames(
     {
         return Err(format!("C17c incorrect transcript: snapshot={snapshot_committed} debit={debit:?} results={results:?} mappings={mappings:?}").into());
     }
+    if !credits.is_empty() {
+        return Err(format!("C17c unpublished periodic mana revisions: {credits:?}").into());
+    }
     Ok(mana)
+}
+
+#[derive(Clone, Copy, Debug)]
+struct ManaCredit {
+    owner_us: u64,
+    food_ms: u64,
+    mana_phase_ms: u64,
+}
+
+fn periodic_mana(
+    log: &str,
+    session: &[u8; 16],
+) -> TestResult<std::collections::BTreeMap<u64, ManaCredit>> {
+    let prefix = format!(
+        "SEAM_EVIDENCE periodic_mana session={} revision=",
+        uuid_text(session)
+    );
+    let mut result = std::collections::BTreeMap::new();
+    for line in log.lines().filter_map(|line| line.strip_prefix(&prefix)) {
+        let (revision, values) = line
+            .split_once(" owner_us=")
+            .ok_or("C17c missing mana owner time")?;
+        let (owner_us, values) = values
+            .split_once(" food_ms=")
+            .ok_or("C17c missing mana food phase")?;
+        let (food_ms, mana_phase_ms) = values
+            .split_once(" mana_phase_ms=")
+            .ok_or("C17c missing mana clock phase")?;
+        let sample = ManaCredit {
+            owner_us: owner_us.parse()?,
+            food_ms: food_ms.parse()?,
+            mana_phase_ms: mana_phase_ms.parse()?,
+        };
+        if result.insert(revision.parse()?, sample).is_some() {
+            return Err(format!("C17c duplicate mana revision {revision}").into());
+        }
+    }
+    Ok(result)
+}
+
+fn due_mana_credit(mana: u32, previous_us: u64, sample: ManaCredit) -> TestResult<u32> {
+    // Global unfed Sorcerer: 2 mana per six seconds.
+    // Tibia Fandom Calculator/Mana Per Second and Tibia news 8541/8543.
+    if sample.food_ms != 0
+        || sample.mana_phase_ms != 5_000
+        || sample
+            .owner_us
+            .checked_sub(previous_us)
+            .is_none_or(|elapsed| elapsed < 6_000_000)
+        || mana >= 540
+    {
+        return Err(format!(
+            "C17c mana credit was not due: previous_us={previous_us}, sample={sample:?}"
+        )
+        .into());
+    }
+    Ok((mana + 2).min(540))
+}
+
+fn exact_outfit_checkpoint(cast_us: u64, checkpoint_us: u64, elapsed: u64, remaining: u64) -> bool {
+    // Spell application starts on the millisecond boundary of the cast owner turn.
+    let started_us = cast_us / 1_000 * 1_000;
+    checkpoint_us.checked_sub(started_us) == Some(elapsed)
+        && DURATION_US.checked_sub(elapsed) == Some(remaining)
+        && remaining > 0
 }
 
 fn server_lines() -> TestResult<String> {
@@ -1076,11 +1163,43 @@ async fn assert_committed_cast(scope: &SeamClients<'_>, cast: &CastEvidence) -> 
     let elapsed = condition["elapsed_before_start"]
         .as_u64()
         .ok_or("C17c outfit age absent")?;
+    let checkpoint_us = server_time(&format!(
+        "SEAM_EVIDENCE condition_outfit_checkpoint session={session} checkpoint_us="
+    ))?;
     if condition["definition"]["key"] != "spell.temporary.outfit"
         || condition["definition"]["values"]["Outfit"]["look_type"] != 21
-        || remaining.checked_add(elapsed) != Some(DURATION_US)
+        || condition["definition"]["values"]["Outfit"]["duration_ms"].as_u64()
+            != Some(DURATION_US / 1_000)
+        || !exact_outfit_checkpoint(cast_us, checkpoint_us, elapsed, remaining)
     {
         return Err(format!("C17c incorrect committed illusion: {condition}").into());
     }
     Ok(remaining)
+}
+
+#[test]
+fn c17c_rejects_early_expiry_and_unearned_mana() {
+    assert!(exact_outfit_checkpoint(
+        1_000_999,
+        2_000_000,
+        1_000_000,
+        179_000_000
+    ));
+    assert!(!exact_outfit_checkpoint(
+        1_000_999,
+        2_000_000,
+        31_000_000,
+        149_000_000
+    ));
+    let mut sample = ManaCredit {
+        owner_us: 6_999_999,
+        food_ms: 0,
+        mana_phase_ms: 5_000,
+    };
+    assert!(due_mana_credit(440, 1_000_000, sample).is_err());
+    sample.owner_us += 1;
+    assert_eq!(due_mana_credit(440, 1_000_000, sample).unwrap(), 442);
+    assert!(due_mana_credit(442, sample.owner_us, sample).is_err());
+    sample.mana_phase_ms = 4_000;
+    assert!(due_mana_credit(440, 1_000_000, sample).is_err());
 }

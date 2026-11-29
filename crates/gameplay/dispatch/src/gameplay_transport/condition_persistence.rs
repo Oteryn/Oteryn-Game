@@ -97,6 +97,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = item_fence_of(current) else {
             return false;
         };
+        #[cfg(feature = "qualification-cast-evidence")]
+        let outfit_checkpoint_us;
         let saved = {
             let runtime = self.runtime.lock().await;
             let valid = match fence.runtime_scope {
@@ -163,6 +165,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return false;
             };
+            #[cfg(feature = "qualification-cast-evidence")]
+            {
+                outfit_checkpoint_us = live.outfit_at(now).map(|_| now);
+            }
             CharacterConditionSnapshot {
                 lease_generation: fence.character_lease_generation,
                 content_digest: runtime.content_pin().server_artifact_digest(),
@@ -182,7 +188,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         {
-            Ok(()) | Err(ItemUseError::AuthorityRejected) => true,
+            Ok(()) => {
+                #[cfg(feature = "qualification-cast-evidence")]
+                if let Some(checkpoint_us) = outfit_checkpoint_us {
+                    eprintln!(
+                        "SEAM_EVIDENCE condition_outfit_checkpoint session={} checkpoint_us={checkpoint_us}",
+                        crate::gameplay_transport::format_connection_trace(*session.as_bytes())
+                    );
+                }
+                true
+            }
+            Err(ItemUseError::AuthorityRejected) => true,
             Err(_) => false,
         }
     }

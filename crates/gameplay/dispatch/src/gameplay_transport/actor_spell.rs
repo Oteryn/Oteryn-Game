@@ -896,6 +896,16 @@ impl ChannelSpellStates {
             return None;
         }
         let publish = cycle.publish_vitals;
+        #[cfg(feature = "qualification-cast-evidence")]
+        if cycle.next.vitals().mana != state.vitals().mana {
+            let [_, food_ms, _, mana_phase_ms] = state.bed_rest_snapshot(now.get());
+            eprintln!(
+                "SEAM_EVIDENCE periodic_mana session={} revision={} owner_us={} food_ms={food_ms} mana_phase_ms={mana_phase_ms}",
+                crate::gameplay_transport::format_connection_trace(*session.as_bytes()),
+                cycle.next.revision(),
+                now.get()
+            );
+        }
         *state = cycle.next;
         publish.then(|| (state.revision(), state.vitals()))
     }
