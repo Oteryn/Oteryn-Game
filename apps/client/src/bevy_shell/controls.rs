@@ -210,6 +210,7 @@ impl HostOwner {
             || play.link.notices_input(&routed)
             || play.link.npc_dialogue_input(&routed, &play.view)
             || Controls::discovery(&play.link, &routed)
+            || play.link.battle_instinct_status_input(&routed)
             || self.controls.container(&play.link, &routed, generation)
             || play.link.player_trade_input(&routed)
             || play.link.item_forge_input(&routed)

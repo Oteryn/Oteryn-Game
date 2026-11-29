@@ -30,6 +30,9 @@ pub(super) struct StatusRow(Vec<Icon>);
 #[derive(Component)]
 pub(super) struct HudConditions;
 
+#[derive(Component)]
+pub(super) struct BattleInstinctPanel;
+
 /// The size of one condition icon.
 const ICON: f32 = 9.;
 /// The cell of a condition in the Tibia `player-state-flags` strip, by its player-state bit
@@ -76,7 +79,7 @@ fn slot_key(key: &str) -> String {
     format!("condition-{}", slug.trim_matches('-'))
 }
 
-pub(super) fn setup(commands: &mut Commands, vitals: Entity, world: Entity) {
+pub(super) fn setup(commands: &mut Commands, vitals: Entity, world: Entity, skins: &Skins) {
     let row = commands
         .spawn((
             Name::new("Status icons"),
@@ -96,6 +99,19 @@ pub(super) fn setup(commands: &mut Commands, vitals: Entity, world: Entity) {
         ))
         .id();
     commands.entity(vitals).add_child(row);
+    let battle_panel = commands
+        .spawn((
+            Name::new("Battle Instinct panel"),
+            BattleInstinctPanel,
+            source::text(String::new(), source::font(skins.font.clone(), false)),
+            Node {
+                display: Display::None,
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .id();
+    commands.entity(vitals).add_child(battle_panel);
     let hud = commands
         .spawn((
             Name::new("HUD condition icons"),
@@ -122,14 +138,24 @@ pub(super) fn project(
     skins: Res<Skins>,
     time: Res<Time<Real>>,
     mut refreshed: Local<Option<(u64, Duration)>>,
-    mut rows: Query<(Entity, &mut StatusRow, &mut Node, Has<HudConditions>)>,
+    mut rows: Query<
+        (Entity, &mut StatusRow, &mut Node, Has<HudConditions>),
+        Without<BattleInstinctPanel>,
+    >,
+    mut battle_panels: Query<(&mut Text, &mut Node), With<BattleInstinctPanel>>,
 ) {
     let mut next = Vec::new();
+    let mut battle_text = None;
     if let Some(play) = &owner.play {
         let conditions = play.link.condition_status_panel();
         let rest = play.link.rest_status_panel();
         let battle = play.link.battle_instinct_status_panel();
         let mechanics = play.link.mechanics_status_panel();
+        if battle.open {
+            battle_text = Some(oteryn_client_ui::battle_instinct_status::panel_text(
+                &battle,
+            ));
+        }
         let now = time.elapsed();
         if (conditions.selected || rest.selected || battle.selected || mechanics.selected)
             && refreshed.is_none_or(|(generation, last)| {
@@ -246,6 +272,15 @@ pub(super) fn project(
         }
     } else {
         *refreshed = None;
+    }
+    for (mut text, mut node) in &mut battle_panels {
+        if let Some(content) = &battle_text {
+            node.display = Display::Flex;
+            text.0.clone_from(content);
+        } else {
+            node.display = Display::None;
+            text.0.clear();
+        }
     }
     for (entity, mut shown, mut node, hud) in &mut rows {
         let visible: Vec<_> = next
