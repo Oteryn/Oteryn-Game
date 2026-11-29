@@ -307,7 +307,22 @@ fn unique_eligible<'a>(
             .iter()
             .any(|member| actor_at == Some(local(member.from)))
     });
-    Some(if at_staging { orchid } else { door })
+    if at_staging
+        && let Some(now) = super::unix_seconds()
+        && orchid.operations().all(|operation| {
+            use oteryn_gameplay_quests::quest::reward_callbacks::StateCondition;
+            match operation.from {
+                StateCondition::ElapsedAtLeast { seconds } => tracks
+                    .get(&operation.track)
+                    .is_some_and(|last| now.saturating_sub(*last) >= i64::from(seconds)),
+                _ => true,
+            }
+        })
+    {
+        Some(orchid)
+    } else {
+        Some(door)
+    }
 }
 
 fn ape_city_route_pair<'a>(
@@ -2458,6 +2473,39 @@ pub(in crate::gameplay_transport) fn prepare_bak_public_reset(
 #[cfg(test)]
 mod native_selector_tests {
     use super::*;
+
+    #[test]
+    fn orchid_cooldown_leaves_the_staging_door_usable() -> Result<(), String> {
+        let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("asura")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = world_callbacks::load_for(loaded.catalogue())?;
+        let find = |suffix: &str| {
+            let key = format!("oteryn:quest-callback/engenc/asura/{suffix}");
+            callbacks
+                .iter()
+                .find(|callback| callback.key == key)
+                .ok_or(key)
+        };
+        let door = find("s3/door")?;
+        let orchid = find("orchid/entry")?;
+        let encounter = orchid.effects.encounter.as_ref().ok_or("encounter")?;
+        let staging = Some(local(encounter.players.first().ok_or("staging tile")?.from));
+        let mut tracks: std::collections::BTreeMap<_, _> = door
+            .storage
+            .iter()
+            .chain(&orchid.storage)
+            .map(|gate| (gate.track.clone(), gate.minimum))
+            .collect();
+        let clock = &orchid.operations().next().ok_or("Orchid cooldown")?.track;
+        let now = super::super::unix_seconds().ok_or("clock")?;
+        for (last_kill, expected) in [(now, door), (0, orchid)] {
+            tracks.insert(clock.clone(), last_kill);
+            for pair in [[door, orchid], [orchid, door]] {
+                assert_eq!(unique_eligible(pair, &tracks, staging), Some(expected));
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn unread_lion_sign_selects_one_milestone_in_either_order() -> Result<(), String> {
