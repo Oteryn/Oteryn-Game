@@ -192,12 +192,30 @@ fn rashid_wander_area(at: TilePos, target: TilePos) -> bool {
     at.floor == target.floor && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= 3
 }
 
-fn rashid_at(entity: &WorldSpatialEntity, target: TilePos) -> bool {
+fn named_rashid(entity: &WorldSpatialEntity) -> bool {
     entity.kind == EntityKind::Npc
-        && tile(entity.position).is_ok_and(|at| rashid_wander_area(at, target))
         && entity
             .display_name
             .is_some_and(|name| name.as_str() == Ok("Rashid"))
+}
+
+fn exact_rashid<'a>(
+    entities: impl Iterator<Item = &'a WorldSpatialEntity>,
+    id: EntityRef,
+    target: TilePos,
+) -> TestResult<WorldSpatialEntity> {
+    let mut matches = entities.filter(|entry| entry.entity == id);
+    let actor = matches
+        .next()
+        .copied()
+        .ok_or("exact Rashid actor missing")?;
+    if matches.next().is_some()
+        || !named_rashid(&actor)
+        || !rashid_wander_area(tile(actor.position)?, target)
+    {
+        return Err(format!("invalid Rashid actor {id:?} for weekday anchor {target:?}").into());
+    }
+    Ok(actor)
 }
 
 /// Select the staging tile from the authored graph before any live movement.
@@ -268,17 +286,41 @@ pub(super) async fn admit_weekday(
 
     let mut initial = connect_character(clients, tag, 0).await?;
     let before = tile(initial.world_spatial().actor_position)?;
+    let before_inventory = initial.inventory().cloned();
+    let before_open = initial.open_container().cloned();
+    let before_views = initial.session_mut().container_views().cloned();
+    let before_items = durable_items(clients).await?;
     let reply = initial.session_mut().logout().await?;
     match (reply.status, reply.result) {
-        (CommandStatus::Accepted, Some(LogoutResult::Accepted)) => {}
+        (CommandStatus::Accepted, Some(LogoutResult::Accepted)) => check_events(&mut initial, None)?,
         (CommandStatus::Rejected, Some(LogoutResult::Busy)) => {
+            let mut db = sqlx::PgConnection::connect(clients.url).await?;
+            let observed_us: i64 = sqlx::query_scalar(
+                "SELECT (extract(epoch from clock_timestamp()) * 1000000)::bigint",
+            )
+            .fetch_one(&mut db)
+            .await?;
             evidence(&format!(
-                "W05c_FIXTURE step=preparation-logout first_frame={reply:?}"
+                "W05c_FIXTURE step=preparation-logout attempt=1 db_observed_us={observed_us} first_frame={reply:?}"
             ));
             initial.service_liveness(Duration::from_secs(1)).await?;
-            if tile(initial.world_spatial().actor_position)? != before {
-                return Err("W05c preparation logout Busy changed position".into());
+            check_events(&mut initial, None)?;
+            if tile(initial.world_spatial().actor_position)? != before
+                || initial.inventory() != before_inventory.as_ref()
+                || initial.open_container() != before_open.as_ref()
+                || initial.session_mut().container_views() != before_views.as_ref()
+                || durable_items(clients).await? != before_items
+            {
+                return Err("W05c preparation logout Busy changed actor or item state".into());
             }
+            let retry_us: i64 = sqlx::query_scalar(
+                "SELECT (extract(epoch from clock_timestamp()) * 1000000)::bigint",
+            )
+            .fetch_one(&mut db)
+            .await?;
+            evidence(&format!(
+                "RETRY step=W05c-preparation-logout attempt=2 db_observed_us={retry_us}"
+            ));
             logout(&mut initial).await?;
         }
         _ => {
@@ -343,20 +385,22 @@ pub(super) async fn approach(
     walk_once(client, world, &path).await.map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!(
             "step=walk-weekday-destination observed={error} need=accepted-STEP-and-spatial-delta"
         ), error) })?;
+    let entities = client
+        .world_entities()
+        .ok_or("step=observe-weekday-spawn observed=missing-world-entities")?;
+    let mut named = entities.iter().filter(|entry| named_rashid(entry));
+    let id = named
+        .next()
+        .ok_or("step=observe-weekday-spawn observed=Rashid-not-visible")?
+        .entity;
+    if named.next().is_some() {
+        return Err("step=observe-weekday-spawn observed=duplicate-Rashid-actors".into());
+    }
     for _ in 0..8 {
-        let actor = {
-            let entities = client
-                .world_entities()
-                .ok_or("step=observe-weekday-spawn observed=missing-world-entities")?;
-            let mut matches = entities.iter().filter(|entry| rashid_at(entry, target));
-            let actor = matches.next().copied().ok_or_else(|| {
-                format!("step=observe-weekday-spawn observed=Rashid-not-visible within-three-tiles-of={target:?}")
-            })?;
-            if matches.next().is_some() {
-                return Err("step=observe-weekday-spawn observed=duplicate-Rashid-actors".into());
-            }
-            actor
-        };
+        let entities = client
+            .world_entities()
+            .ok_or("step=approach-Rashid observed=missing-world-entities")?;
+        let actor = exact_rashid(entities.iter(), id, target)?;
         let here = tile(client.world_spatial().actor_position)?;
         let at = tile(actor.position)?;
         if rashid_wander_area(here, at) {
@@ -410,7 +454,9 @@ pub(super) async fn open_trade(client: &mut DevClientSession, actor: EntityRef) 
         .await?;
     let conversation = npc::decode_npc_conversation(&delta.payload)
         .map_err(|error| format!("conversation delta: {error:?}"))?;
-    if delta.server_sequence <= greeting || conversation.open.map(|open| open.0) != Some(actor) {
+    if delta.server_sequence <= greeting || conversation.open.map(|open| open.0) != Some(actor)
+        || conversation.lines.is_empty()
+    {
         return Err(format!(
             "step=talk-hi observed=conversation:{conversation:?} need=new-open-conversation-delta"
         )
@@ -435,7 +481,7 @@ pub(super) async fn open_trade(client: &mut DevClientSession, actor: EntityRef) 
         )
         .into());
     }
-    Ok(())
+    check_events(client, Some(delta.server_sequence))
 }
 
 fn outside_rashid_range(at: TilePos, anchor: TilePos) -> bool {
@@ -463,7 +509,7 @@ async fn refusal(
     .ok_or("step=leave-range observed=no-route need=walkable-tile-beyond-NPC-range")?;
     walk_once(client, world, &path).await?;
     let refused_at = tile(client.world_spatial().actor_position)?;
-    client.take_events();
+    check_events(client, None)?;
     let payload = npc::encode_npc_talk_intent(&npc::NpcTalkIntent {
         npc_actor: actor,
         text: "trade".into(),
@@ -483,44 +529,113 @@ async fn refusal(
         return Err(format!("step=out-of-range-refusal observed=status:{:?},reply:{disposition:?} need=Accepted/NotInRange", reply.status).into());
     }
     client.service_liveness(Duration::from_millis(250)).await?;
-    for event in client.take_events() {
-        if matches!(event, SessionEvent::NpcTradeWindow(_) | SessionEvent::NpcConversation(_)) {
-            return Err(format!(
-                "step=out-of-range-refusal observed=NPC-state-delta {event:?} result-sequence={}",
-                reply.server_sequence
-            ).into());
-        }
-    }
+    check_events(client, None)?;
     if tile(client.world_spatial().actor_position)? != refused_at {
         return Err("step=out-of-range-refusal observed=position-changed".into());
     }
     Ok(())
 }
 
+/// The native session queues pushed state while waiting for its correlated command result.
+pub(super) fn check_events(client: &mut DevClientSession, after: Option<u64>) -> TestResult {
+    checked_events(client, after).map(|_| ())
+}
+
+fn checked_events(client: &mut DevClientSession, after: Option<u64>) -> TestResult<Vec<SessionEvent>> {
+    let duplicates = client.session_mut().take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("W05c unexpected duplicate outcomes {duplicates:?}").into());
+    }
+    let events = client.take_events();
+    let mut conversation_seen = false;
+    for event in &events {
+        let unexpected = match event {
+            SessionEvent::Inventory(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::AchievementEarned(_)
+            | SessionEvent::QuestLog(_)
+            | SessionEvent::NpcTradeWindow(_) => true,
+            SessionEvent::NpcConversation(delta) => {
+                let duplicate = std::mem::replace(&mut conversation_seen, true);
+                duplicate || after.is_none_or(|sequence| delta.server_sequence > sequence)
+            }
+            _ => false,
+        };
+        if unexpected {
+            return Err(format!("W05c unexpected pushed state {event:?}").into());
+        }
+    }
+    Ok(events)
+}
+
 pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
     let reply = client.session_mut().logout().await?;
-    if reply.status != CommandStatus::Accepted || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+    if reply.status != CommandStatus::Accepted
+        || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    {
         return Err(format!("step=logout observed={reply:?} need=Accepted").into());
     }
-    Ok(())
+    check_events(client, None)
+}
+
+/// Compare durable placement and item facts, including descendants of closed bags.
+pub(super) async fn durable_items(clients: &SeamClients<'_>) -> TestResult<Vec<String>> {
+    use sqlx::Connection as _;
+
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let items = sqlx::query_scalar(
+        "WITH RECURSIVE items(id, placement) AS (
+             SELECT item_instance_id, to_jsonb(slot)
+             FROM game_character_equipment_slots AS slot
+             WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+             UNION
+             SELECT item_instance_id, to_jsonb(slot)
+             FROM game_item_container_slots AS slot
+             WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+             UNION
+             SELECT item_instance_id, to_jsonb(entry)
+             FROM game_item_container_entries AS entry
+             WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+             UNION
+             SELECT child.item_instance_id, to_jsonb(child)
+             FROM items JOIN game_item_nested_entries AS child ON child.parent_item_instance_id=items.id
+             WHERE child.world_id=encode($2,'hex')::uuid
+         )
+         SELECT jsonb_build_array(items.placement, to_jsonb(instance))::text AS facts
+         FROM items JOIN game_item_instances AS instance ON instance.item_instance_id=items.id
+         ORDER BY facts",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_all(&mut db)
+    .await?;
+    Ok(items)
 }
 
 pub(super) async fn recognized_trader(clients: &SeamClients<'_>) -> TestResult<bool> {
+    use oteryn_gameplay_content::content::npc_catalogue::quest_access;
     use sqlx::Connection as _;
 
+    let rule = quest_access::rule(oteryn_gameplay_entities::rashid_schedule::RASHID_NPC_KEY)?
+        .ok_or("W05c Rashid has no native service access rule")?;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let recognized = sqlx::query_scalar(
         "SELECT EXISTS (
             SELECT 1 FROM game_character_quest_states AS quest
-            JOIN game_character_quest_tracks AS track USING (character_id)
+            JOIN game_character_quest_tracks AS track USING (character_id, quest_key)
             WHERE quest.character_id=encode($1,'hex')::uuid
-              AND quest.quest_key='oteryn:quest.the_travelling_trader_quest'
+              AND quest.quest_key=$2
               AND quest.completed_character_revision IS NOT NULL
-              AND track.track_key='oteryn:quest-progress/chosen/travelling-trader/stage'
-              AND track.value=13
+              AND track.track_key=$3
+              AND track.value BETWEEN $4 AND $5
         )",
     )
     .bind(clients.characters[0].as_slice())
+    .bind(&rule.quest)
+    .bind(&rule.track)
+    .bind(rule.minimum)
+    .bind(rule.maximum)
     .fetch_one(&mut db)
     .await?;
     Ok(recognized)
@@ -645,13 +760,13 @@ async fn observe_day_night_transition(
         return Err(format!("step={DAY_NIGHT_ACTION} observed=missing-world-clock-or-entity-name-capability source={DAY_NIGHT_OWNER}").into());
     }
 
-    client.take_events();
+    check_events(client, None)?;
     let mut residents: BTreeMap<_, _> = client
         .world_entities()
         .ok_or("day-night observation has no spatial entities")?
         .iter()
         .filter(|entity| named_fitzmaurice(entity))
-        .map(|entity| (entity.entity.identity, *entity))
+        .map(|entity| (entity.entity, *entity))
         .collect();
     let mut transitions = NightTransitions { previous: None, sunrise: false, sunset: false };
     // The clock publishes a delta at least once per Tibian hour (150 real seconds).
@@ -670,26 +785,28 @@ async fn observe_day_night_transition(
             next_activity = tokio::time::Instant::now() + activity_interval;
         }
         client.service_liveness(Duration::from_secs(1)).await?;
-        for event in client.take_events() {
+        let mut complete = false;
+        for event in checked_events(client, None)? {
             match event {
                 SessionEvent::WorldSpatialEntities(delta) => {
                     for entity in delta.value.leave {
-                        residents.remove(&entity.identity);
+                        residents.remove(&entity);
                     }
                     for entity in delta.value.enter.into_iter().chain(delta.value.update) {
                         if named_fitzmaurice(&entity) {
-                            residents.insert(entity.entity.identity, entity);
+                            residents.insert(entity.entity, entity);
                         }
                     }
                 }
                 SessionEvent::WorldClock(delta) => {
                     let observed = fitzmaurice_at(residents.values().copied())?;
-                    if transitions.observe(u32::from(delta.value.tibian_minute), observed)? {
-                        return Ok(());
-                    }
+                    complete |= transitions.observe(u32::from(delta.value.tibian_minute), observed)?;
                 }
                 _ => {}
             }
+        }
+        if complete {
+            return Ok(());
         }
     }
     Err(format!(
@@ -705,6 +822,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let mut client = admit_weekday(clients, world, target, 0xe5).await?;
     let first_session = client.join_snapshot().game_session_id;
     let admitted_tile = tile(client.world_spatial().actor_position)?;
+    let items = durable_items(clients).await?;
     let actor = approach(&mut client, world, target).await?;
     row.pass("walk-weekday-destination");
     require_recognition(clients, &mut client, actor).await?;
@@ -718,6 +836,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     logout(&mut client).await?;
     drop(client);
+    wait_character_released(clients, 0).await?;
 
     let mut fresh = connect_character(clients, 0xe6, 0).await?;
     if fresh.join_snapshot().game_session_id == first_session {
@@ -730,6 +849,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
+    if durable_items(clients).await? != items {
+        return Err("step=fresh-admission observed=durable-item-or-placement-change".into());
+    }
     let fresh_target = weekday_tile(clients).await?;
     let actor = approach(&mut fresh, world, fresh_target).await?;
     if !recognized_trader(clients).await? {
@@ -741,7 +863,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let cleanup = logout(&mut fresh).await;
     timed?;
     row.pass(DAY_NIGHT_ACTION);
-    cleanup
+    cleanup?;
+    wait_character_released(clients, 0).await?;
+    if durable_items(clients).await? != items {
+        return Err("step=final-logout observed=durable-item-or-placement-change".into());
+    }
+    Ok(())
 }
 
 #[cfg(test)]

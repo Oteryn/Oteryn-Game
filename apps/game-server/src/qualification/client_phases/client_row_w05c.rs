@@ -29,13 +29,20 @@ async fn talk(
         return Err(format!("W05c {text}: delta did not follow fresh result {result}").into());
     }
     capture(capture_root, capture_name, &delta.payload)?;
+    capture(
+        capture_root,
+        &format!("{capture_name}.json"),
+        &serde_json::to_vec(&(result, delta.server_sequence, delta.base_revision, delta.new_revision))?,
+    )?;
     Ok((delta.server_sequence, delta.payload))
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let capture_root = std::env::var_os("E2E_ALL_CAPTURE_DIR")
         .ok_or("W05c client capture: E2E_ALL_CAPTURE_DIR is missing")?;
-    let capture_root = Path::new(&capture_root);
+    let capture_root = Path::new(&capture_root).join("w05c");
+    std::fs::create_dir(&capture_root)?;
+    let capture_root = capture_root.as_path();
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -56,6 +63,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W05C_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
     let mut client = super::full_row_w05c::admit_weekday(clients, world, target, 0x08).await?;
+    let items = super::full_row_w05c::durable_items(clients).await?;
     let actor = super::full_row_w05c::approach(&mut client, world, target).await?;
     super::full_row_w05c::require_recognition(clients, &mut client, actor).await?;
     let (conversation_sequence, conversation_bytes) = talk(
@@ -69,7 +77,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await?;
     let conversation = service::decode_npc_conversation(&conversation_bytes)
         .map_err(|error| format!("conversation payload: {error:?}"))?;
-    if conversation.open.map(|open| open.0) != Some(actor) {
+    if conversation.open.map(|open| open.0) != Some(actor) || conversation.lines.is_empty() {
         return Err("W05c client capture: conversation not open for Rashid".into());
     }
     let (window_sequence, window_bytes) = talk(
@@ -92,6 +100,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if window.open.map(|open| open.0) != Some(actor) || window.offers.is_empty() {
         return Err("W05c client capture: Rashid trade window empty".into());
     }
+    super::full_row_w05c::check_events(&mut client, Some(window_sequence))?;
     let first_session = client.join_snapshot().game_session_id;
     let saved = tile(client.world_spatial().actor_position)?;
     super::full_row_w05c::logout(&mut client).await?;
@@ -101,12 +110,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if fresh.join_snapshot().game_session_id == first_session
         || tile(fresh.world_spatial().actor_position)? != saved
         || !super::full_row_w05c::recognized_trader(clients).await?
+        || super::full_row_w05c::durable_items(clients).await? != items
     {
-        return Err("W05c client: relog did not preserve position and trader recognition".into());
+        return Err("W05c client: relog changed position, trader recognition, or durable items".into());
     }
     let actor = super::full_row_w05c::approach(&mut fresh, world, target).await?;
     super::full_row_w05c::open_trade(&mut fresh, actor).await?;
     super::full_row_w05c::logout(&mut fresh).await?;
+    wait_character_released(clients, 0).await?;
+    if super::full_row_w05c::durable_items(clients).await? != items {
+        return Err("W05c client: final logout changed durable items".into());
+    }
     let expected = format!("trade_details={trade_details}\n");
     capture(capture_root, "w05c-expected.txt", expected.as_bytes())?;
     Ok(format!(

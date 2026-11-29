@@ -599,3 +599,6 @@ fn on_session_test_thread(test: fn() -> Result<(), String>) -> Result<(), String
         .join()
         .map_err(|_| "session regression thread failed".to_owned())?
 }
+
+#[path = "../features/0081-npc-shop/tests/e2e_w05c.rs"]
+mod e2e_w05c;
