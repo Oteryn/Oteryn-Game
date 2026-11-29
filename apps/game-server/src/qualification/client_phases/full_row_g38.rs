@@ -1,7 +1,6 @@
 //! G38: Windows touch joystick and action hotbar (#3074, O035 and O056).
 //! Require live client library touch assertions and served World STEP and USE receipts.
 use super::*;
-use crate::map::door::AuthoredClosedDoor;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::world_map::{MapOrigin, MapTile};
@@ -9,8 +8,6 @@ use oteryn_protocol_oteryn::world_object::UseDisposition;
 use oteryn_protocol_oteryn::world_spatial::{
     CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1,
 };
-
-const TOUCH_REPORT: &str = "client_tests:verified-touch";
 
 const TOUCH_TESTS: [&str; 5] = [
     "touch_overlay_is_hidden_until_touch_and_highlights_the_selected_mode",
@@ -54,10 +51,8 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             .await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
-            "PASS",
-            format!(
-                "paced-cardinal-and-diagonal-step-receipts;hotbar-use-open-close;{TOUCH_REPORT}"
-            ),
+            "FAIL",
+            "step=client-replay;observed=live-production-touch-capture-missing".to_owned(),
         ),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
         Err(_) => ("FAIL", "step=journey;observed=timeout".to_owned()),
@@ -72,11 +67,31 @@ fn token(value: &str) -> String {
     value.split_whitespace().collect::<Vec<_>>().join("-")
 }
 
+fn fixed_landing(at: TilePos, direction: StepDirection) -> TilePos {
+    use StepDirection::*;
+    let (dx, dy) = match direction {
+        North => (0, -1),
+        NorthEast => (1, -1),
+        East => (1, 0),
+        SouthEast => (1, 1),
+        South => (0, 1),
+        SouthWest => (-1, 1),
+        West => (-1, 0),
+        NorthWest => (-1, -1),
+    };
+    TilePos {
+        x: at.x.checked_add_signed(dx).expect("fixed G38 x"),
+        y: at.y.checked_add_signed(dy).expect("fixed G38 y"),
+        ..at
+    }
+}
+
 async fn step_receipt(
     client: &mut DevClientSession,
     direction: StepDirection,
     expected: TilePos,
 ) -> TestResult {
+    let before = client.world_spatial().actor_position;
     let outcome = client.step(direction).await?;
     evidence(&format!(
         "G38_STEP command_id={} server_sequence={} direction={direction:?} target={expected:?} status={:?} disposition={:?} wait_ms={}",
@@ -86,6 +101,26 @@ async fn step_receipt(
         outcome.disposition,
         outcome.step_wait_ms
     ));
+    if outcome.disposition == StepDisposition::Blocked {
+        let occupants = client.world_entities().into_iter().flat_map(|entities| {
+            entities.iter().filter_map(|entity| {
+                (entity.entity.identity != *entities.own_identity()
+                    && tile(entity.position).ok() == Some(expected)
+                    && matches!(
+                        entity.kind,
+                        oteryn_dev_client::EntityKind::Creature
+                            | oteryn_dev_client::EntityKind::Npc
+                            | oteryn_dev_client::EntityKind::Player
+                    ))
+                .then_some(entity.entity)
+            })
+        });
+        let occupant = harness_support::route_occupant(
+            client.world_spatial().actor_position == before,
+            occupants,
+        )?;
+        return Err(format!("fixed G38 route blocked by {occupant:?} at {expected:?}").into());
+    }
     if outcome.status != CommandStatus::Accepted
         || outcome.disposition != StepDisposition::Moved
         || outcome.step_wait_ms == 0
@@ -110,7 +145,6 @@ async fn hotbar_use(
     revision: u64,
     appearance: u16,
 ) -> TestResult<u64> {
-    client.take_events();
     let outcome = client.use_object(placement, revision).await?;
     evidence(&format!(
         "G38_USE command_id={} server_sequence={} position={position:?} ordinal={ordinal} revision={revision} status={:?} disposition={:?}",
@@ -133,6 +167,9 @@ async fn hotbar_use(
                 SessionEvent::WorldMap(delta)
                     if delta.server_sequence > outcome.result_server_sequence =>
                 {
+                    if !placement.starts_with(&delta.value.header.bundle_digest) {
+                        return Err("step=hotbar-map;observed=wrong-bundle-digest".into());
+                    }
                     if delta.value.cleared.contains(&position) {
                         return Err("step=hotbar-map;observed=door-tile-cleared".into());
                     }
@@ -231,96 +268,52 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             return Err(format!("step=admit;needed=capability-{capability}").into());
         }
     }
-    let start = tile(client.world_spatial().actor_position)?;
-    for (directions, diagonal) in [
-        (
-            [(North, South), (East, West), (South, North), (West, East)],
-            false,
-        ),
-        (
-            [
-                (NorthEast, SouthWest),
-                (SouthEast, NorthWest),
-                (SouthWest, NorthEast),
-                (NorthWest, SouthEast),
-            ],
-            true,
-        ),
-    ] {
-        let (out, back, end) = directions
-            .into_iter()
-            .find_map(|(out, back)| {
-                let end = destination_with_teleports(world, start, out, false)?;
-                let dx = end.x.abs_diff(start.x);
-                let dy = end.y.abs_diff(start.y);
-                (end.floor == start.floor
-                    && dx + dy == if diagonal { 2 } else { 1 }
-                    && dx <= 1
-                    && dy <= 1
-                    && destination_with_teleports(world, end, back, false) == Some(start))
-                .then_some((out, back, end))
-            })
-            .ok_or_else(|| format!("step=route;needed=reversible-step;diagonal={diagonal}"))?;
-        step_receipt(&mut client, out, end).await?;
-        step_receipt(&mut client, back, start).await?;
+    // Fixed Newhaven start, approach and return. A map or collision change must
+    // fail the prescribed journey instead of finding another door or detour.
+    let start = TilePos {
+        x: 32369,
+        y: 32238,
+        floor: -7,
+    };
+    if tile(client.world_spatial().actor_position)? != start {
+        return Err("step=admit;observed=unexpected-start-tile".into());
     }
-
-    let doors = world.facts().doors();
-    let mut approaches = BTreeMap::new();
-    for key in doors
-        .keys()
-        .filter(|&key| doors.authored_closed(key) == Some(AuthoredClosedDoor::Plain))
-    {
-        let Some((door, ordinal)) = crate::map::view::placement_of(key) else {
-            continue;
-        };
-        if door.floor != start.floor {
-            continue;
-        }
-        let Some(closed) = world
-            .base()
-            .tile(door.x, door.y, door.floor)
-            .and_then(|cell| cell.appearance(ordinal))
-        else {
-            continue;
-        };
-        let Some(open) =
-            crate::map::door::open_of(u32::from(closed)).and_then(|id| u16::try_from(id).ok())
-        else {
-            continue;
-        };
-        for (dx, dy) in [(0, -1), (1, 0), (0, 1), (-1, 0)] {
-            if let Some((x, y)) = door
-                .x
-                .checked_add_signed(dx)
-                .zip(door.y.checked_add_signed(dy))
-            {
-                approaches
-                    .entry(TilePos {
-                        x,
-                        y,
-                        floor: door.floor,
-                    })
-                    .or_insert((door, key, ordinal, closed, open));
-            }
-        }
-    }
-    let path = route(world, start, |at| approaches.contains_key(&at))
-        .ok_or("step=hotbar-route;needed=reachable-plain-door")?;
-    evidence(&format!(
-        "G38_CHECK step=hotbar-approach planned_steps={}",
-        path.len()
-    ));
-    let approach_sequence = client.last_server_sequence();
     let mut at = start;
-    for direction in path {
-        at = destination(world, at, direction)
-            .ok_or("step=hotbar-route;observed=missing-landing")?;
-        step_receipt(&mut client, direction, at).await?;
+    let approach_sequence = client.last_server_sequence();
+    for (direction, count) in [
+        (North, 1),
+        (South, 1),
+        (NorthEast, 1),
+        (SouthWest, 1),
+        (North, 22),
+        (East, 17),
+        (South, 7),
+        (East, 7),
+        (South, 3),
+        (East, 1),
+        (South, 9),
+        (East, 7),
+    ] {
+        for _ in 0..count {
+            at = fixed_landing(at, direction);
+            step_receipt(&mut client, direction, at).await?;
+        }
     }
-    let &(door, key, ordinal, closed, open) = approaches
-        .get(&at)
-        .ok_or("step=hotbar-route;observed=not-adjacent")?;
+    let door = TilePos {
+        x: 32402,
+        y: 32235,
+        floor: -7,
+    };
+    let ordinal = 2;
+    let key = crate::map::view::placement_key(door, ordinal).ok_or("invalid G38 placement")?;
+    let closed = world
+        .base()
+        .tile(door.x, door.y, door.floor)
+        .and_then(|cell| cell.appearance(ordinal))
+        .ok_or("missing authored G38 door")?;
+    let open = crate::map::door::open_of(u32::from(closed))
+        .and_then(|id| u16::try_from(id).ok())
+        .ok_or("missing open G38 door appearance")?;
     let position = ActorPosition {
         x: door.x.into(),
         y: door.y.into(),
@@ -333,21 +326,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let (bundle_digest, observed) =
         observed.ok_or("step=hotbar-route;needed=fresh-served-door-tile")?;
-    let revision = observed
-        .items
-        .into_iter()
-        .find_map(|item| match item.origin {
-            MapOrigin::BaseOrdinal {
-                ordinal: seen,
-                object_revision,
-            } if seen == ordinal && item.appearance_id == closed => Some(object_revision),
-            _ => None,
-        })
+    let mut doors = observed.items.iter().filter(|item| {
+        matches!(item.origin, MapOrigin::BaseOrdinal { ordinal: seen, .. } if seen == ordinal)
+    });
+    let closed_origin = MapOrigin::BaseOrdinal {
+        ordinal,
+        object_revision: 0,
+    };
+    let initial_door = doors
+        .next()
         .ok_or("step=hotbar-route;needed=served-closed-door")?;
+    if initial_door.origin != closed_origin
+        || initial_door.appearance_id != closed
+        || doors.next().is_some()
+    {
+        return Err(format!("step=hotbar-route;observed={initial_door:?};needed={closed_origin:?}/appearance-{closed}").into());
+    }
     let mut placement = bundle_digest.to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
-    let open_revision =
-        hotbar_use(&mut client, &placement, position, ordinal, revision, open).await?;
+    let open_revision = hotbar_use(&mut client, &placement, position, ordinal, 0, open).await?;
     hotbar_use(
         &mut client,
         &placement,
@@ -359,14 +356,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
 
     evidence("G38_CHECK step=hotbar-use open-and-close=PASS");
-    let at = tile(client.world_spatial().actor_position)?;
-    let path =
-        route(world, at, |at| at == start).ok_or("step=restore-position;needed=route-to-start")?;
-    let mut at = at;
-    for direction in path {
-        at = destination(world, at, direction)
-            .ok_or("step=restore-position;observed=missing-landing")?;
-        step_receipt(&mut client, direction, at).await?;
+    for (direction, count) in [
+        (West, 7),
+        (North, 9),
+        (West, 1),
+        (North, 3),
+        (West, 7),
+        (North, 7),
+        (West, 12),
+        (South, 13),
+        (West, 3),
+        (South, 9),
+        (West, 2),
+    ] {
+        for _ in 0..count {
+            at = fixed_landing(at, direction);
+            step_receipt(&mut client, direction, at).await?;
+        }
     }
     if tile(client.world_spatial().actor_position)? != start {
         return Err("step=restore-position;observed=not-at-start".into());
@@ -444,7 +450,6 @@ mod tests {
 
     #[test]
     fn source_token_has_no_spaces() {
-        assert!(TOUCH_REPORT.starts_with("client_tests:") && !TOUCH_REPORT.contains(' '));
         assert_eq!(
             token(
                 "a
