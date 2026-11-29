@@ -3055,13 +3055,68 @@ mod tests {
             );
         }
         assert_eq!(detector.clue(&player, 0, 1, x, y, 8), None);
-        assert!((1..=16).any(|n| detector.clue(&player, n * 72_001, 0, x, y, 8).is_some()));
-        for row in ghost {
-            let detector = row.survey.as_ref().ok_or("detector")?;
-            // This character draws a different reachable site on each floor at renewal.
-            let player = [9; 16];
+        const PROGRESS: &str = "oteryn:quest-progress/spike/tracking/progress";
+        const REPORTED_AT: &str = "oteryn:quest-progress/spike/tracking/reported_at";
+        const REPORT_TIME: i64 = 72_001;
+        const RENEWAL_TIME: i64 = REPORT_TIME + 72_001;
+        let catalogue = loaded.catalogue();
+        let mut tracks = BTreeMap::from([(PROGRESS.to_owned(), 4)]);
+        let apply = |key: &str, tracks: &mut BTreeMap<String, i64>, now| -> Result<(), String> {
+            let transition = catalogue.transition(key).ok_or(key)?;
+            for change in catalogue
+                .evaluate(transition, tracks, now)
+                .map_err(|e| format!("{key}: {e:?}"))?
+            {
+                tracks.insert(change.track, change.after);
+            }
+            Ok(())
+        };
+        apply(
+            "oteryn:quest-reward/l12-spike-tracking-report",
+            &mut tracks,
+            REPORT_TIME,
+        )?;
+        // Targets are derived from the report clock and only active at their survey stage.
+        assert_eq!(tracks.get(PROGRESS), Some(&0));
+        assert_eq!(tracks.get(REPORTED_AT), Some(&REPORT_TIME));
+        for row in &ghost {
+            let transition = catalogue.transition(&row.key).ok_or("survey transition")?;
+            assert_eq!(
+                catalogue.evaluate(transition, &tracks, REPORT_TIME),
+                Err(super::super::QuestRefusal::StageMismatch)
+            );
+        }
+        apply(
+            "oteryn:quest-reward/l12-spike-tracking-accept",
+            &mut tracks,
+            RENEWAL_TIME,
+        )?;
+        let player = [7; 16];
+        for (phase, sites) in [
+            (
+                1,
+                &[(32197, 32527, 8), (32327, 32572, 8), (32217, 32661, 8)][..],
+            ),
+            (2, &[(32277, 32586, 9), (32171, 32669, 9)][..]),
+            (3, &[(32280, 32582, 10), (32305, 32527, 10)][..]),
+        ] {
+            let key = format!("oteryn:quest-reward/l12-spike-tracking-survey-{phase}");
+            let detector = ghost
+                .iter()
+                .find(|row| row.key == key)
+                .and_then(|row| row.survey.as_ref())
+                .ok_or("detector")?;
+            let reported_at = *tracks.get(REPORTED_AT).ok_or("report clock")?;
+            let renewed = detector
+                .presence(&player, reported_at)
+                .ok_or("renewed presence")?;
+            assert!(sites.contains(&renewed), "{key}: {renewed:?}");
+            assert_eq!(
+                detector.clue(&player, reported_at, 0, renewed.0, renewed.1, renewed.2),
+                None
+            );
+            apply(&key, &mut tracks, RENEWAL_TIME)?;
             let (x, y, z) = detector.presence(&player, 0).ok_or("presence")?;
-            assert_ne!(detector.presence(&player, 72001), Some((x, y, z)));
             assert!(detector.clue(&player, 0, 0, x + 4, y + 4, z).is_none());
             for (distance, expected) in [
                 (10, "to the east"),
