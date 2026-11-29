@@ -93,6 +93,7 @@ include!("client_row_e03_mount.rs");
 include!("client_row_e05_mount.rs");
 include!("client_row_e06_mount.rs");
 include!("client_row_e07_mount.rs");
+mod harness_support;
 include!("client_row_e08_mount.rs");
 include!("client_row_e09_mount.rs");
 include!("client_row_e10_mount.rs");
