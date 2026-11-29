@@ -208,7 +208,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let capture = capture.into_bytes()?;
         verify_capacity(&capture.0, baseline).await?;
         if let Some(boundary) = open_boundary {
-            super::client_row_c19b::write_capture(character, capture, boundary)?;
+            super::client_row_c19b::write_capture(character, prior.as_bytes(), capture, boundary)?;
         }
         let custody = durable_custody(&mut database, character).await?;
         assert_durable_custody(&custody, &grants)?;

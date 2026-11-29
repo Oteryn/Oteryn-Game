@@ -18,6 +18,7 @@ fn capture_directory() -> TestResult<std::path::PathBuf> {
 
 pub(super) fn write_capture(
     character: &[u8; 16],
+    game_session: &[u8; 16],
     capture: (Vec<u8>, Vec<u8>),
     [frames, sequence]: [u64; 2],
 ) -> TestResult {
@@ -29,7 +30,7 @@ pub(super) fn write_capture(
     if server.is_empty() || commands.is_empty() {
         return Err("C19b missing live wire evidence".into());
     }
-    let boundary = format!("{frames} {sequence}");
+    let boundary = format!("{} {frames} {sequence}", uuid_text(game_session));
     for (name, bytes) in [
         ("character.bin", character.as_slice()),
         ("server.bin", server.as_slice()),
@@ -59,6 +60,9 @@ fn e2e_c19b_native_starter_replay() -> TestResult {
     let commands = std::fs::read(directory.join("commands.bin"))?;
     let character = CharacterId::decode(&std::fs::read(directory.join("character.bin"))?)?;
     let boundary = std::fs::read_to_string(directory.join("open-boundary.txt"))?;
+    let (game_session, boundary) = boundary
+        .split_once(' ')
+        .ok_or("C19b missing capture session")?;
     let (frames, sequence) = boundary
         .split_once(' ')
         .ok_or("C19b missing open boundary")?;
@@ -83,6 +87,9 @@ fn e2e_c19b_native_starter_replay() -> TestResult {
                 deadline: Duration::from_secs(5),
             },
             async |session| {
+                if uuid_text(session.join_snapshot().game_session_id.as_bytes()) != game_session {
+                    return Err("C19b replay admission belongs to a different session".into());
+                }
                 let snapshot_sequence = session.last_server_sequence();
                 if frames == 0 || sequence <= snapshot_sequence {
                     return Err("C19b empty replay admission boundary".into());
