@@ -4,6 +4,7 @@ use super::TestResult;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::native_session::{LogoutOutcome, SessionError, read_frame};
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use oteryn_protocol_oteryn::item_view::{
     STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER,
 };
@@ -12,10 +13,14 @@ use oteryn_protocol_oteryn::npc_service::{
     STATE_DOMAIN_NPC_CONVERSATION, STATE_DOMAIN_NPC_TRADE_WINDOW,
 };
 use oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG;
-use oteryn_protocol_oteryn::world_spatial_entities::{EntityKind, EntityRef, WorldSpatialEntity};
+use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+use oteryn_protocol_oteryn::world_spatial_entities::{
+    DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields, EntityKind, EntityRef,
+    WorldSpatialEntity, decode_world_spatial_entities_delta_with_sidecar,
+};
 use oteryn_protocol_oteryn::{
-    CommandStatus, Direction, MessageType, decode_command_result, decode_state_delta,
-    decode_wire_envelope,
+    CommandStatus, Direction, MessageType, StateDeltaView, decode_command_result,
+    decode_state_delta, decode_wire_envelope,
 };
 use std::time::Duration;
 use tokio::io::AsyncRead;
@@ -306,6 +311,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(in crate::qualification) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {

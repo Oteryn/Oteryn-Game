@@ -233,22 +233,22 @@ pub(super) async fn walk_ranged_route(
         let step = client.step(direction).await?;
         let arrived = tile(client.world_spatial().actor_position)?;
         if step.disposition == StepDisposition::Blocked {
-            if arrived != from || step.world_spatial_delta.is_some() {
-                return Err(format!(
-                    "C02 blocked step changed position: from={from:?} actual={arrived:?} reply={step:?}"
-                ).into());
-            }
             let occupied = expected.ok_or("C02 blocked step has no compiled destination")?;
             let entities = client.world_entities().ok_or("C02 occupancy view absent")?;
-            let occupant = entities.iter()
-                .find(|entity| {
-                    matches!(entity.kind, EntityKind::Creature | EntityKind::Npc | EntityKind::Player)
-                        && &entity.entity.identity != entities.own_identity()
+            let occupants = entities
+                .iter()
+                .filter(|entity| {
+                    matches!(
+                        entity.kind,
+                        EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                    ) && &entity.entity.identity != entities.own_identity()
                         && tile(entity.position).ok() == Some(occupied)
                 })
-                .ok_or_else(|| format!(
-                    "BLOCKER-SERVER C02 blocked tile has no occupant: from={from:?} tile={occupied:?} reply={step:?}"
-                ))?.entity;
+                .map(|entity| entity.entity);
+            let occupant = harness_support::route_occupant(
+                arrived == from && step.world_spatial_delta.is_none(),
+                occupants,
+            ).map_err(|error| format!("C02 blocked route step: from={from:?} tile={occupied:?} reply={step:?}: {error}"))?;
             evidence(&format!(
                 "C02_WALK_BLOCKED occupant={occupant:?} tile={occupied:?} reply={step:?}"
             ));
@@ -302,8 +302,32 @@ pub(super) async fn approach_rat(
     spawns: &oteryn_world_bundle::spawn::Table,
     range: u16,
 ) -> TestResult {
+    if target(client).is_ok() {
+        return Ok(());
+    }
     let from = tile(client.world_spatial().actor_position)?;
-    let path = rat_approach(world, spawns, from, range)?;
+    let visible = client.world_entities().ok_or("C02 Rat visibility absent")?;
+    let rats: Vec<_> = visible
+        .iter()
+        .filter(|entity| {
+            entity.kind == EntityKind::Creature
+                && entity.display_name.is_some_and(|name| {
+                    name.as_str()
+                        .is_ok_and(|name| name.eq_ignore_ascii_case("rat"))
+                })
+        })
+        .filter_map(|entity| tile(entity.position).ok())
+        .collect();
+    let path = route(world, from, |at| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|cell| !cell.protection_zone())
+            && rats.iter().any(|rat| {
+                at.floor == rat.floor && at.x.abs_diff(rat.x).max(at.y.abs_diff(rat.y)) <= range
+            })
+    })
+    .map_or_else(|| rat_approach(world, spawns, from, range, true), Ok)?;
     walk_ranged_route(client, world, &path).await
 }
 
@@ -312,6 +336,7 @@ fn rat_approach(
     spawns: &oteryn_world_bundle::spawn::Table,
     from: TilePos,
     range: u16,
+    exclude_origin_spawn: bool,
 ) -> TestResult<Vec<StepDirection>> {
     let rat_points: Vec<_> = spawns
         .sources
@@ -330,7 +355,11 @@ fn rat_approach(
             .tile(at.x, at.y, at.floor)
             .is_some_and(|cell| !cell.protection_zone())
             && rat_points.iter().any(|(floor, point)| {
-                at.floor == *floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= range
+                (!exclude_origin_spawn
+                    || from.floor != *floor
+                    || from.x.abs_diff(point.x).max(from.y.abs_diff(point.y)) > range)
+                    && at.floor == *floor
+                    && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= range
             })
     })
     .ok_or_else(|| "C02 no reachable native firing position for an authored Rat spawn".into())
@@ -883,6 +912,23 @@ async fn bow_shot(client: &mut DevClientSession, arrows: NonZeroU32) -> TestResu
         if let Some(kill) = kill_sequence
             && unmatched_damage.is_none()
         {
+            use harness_support::{
+                DamageKey, DamageValue, ServerDamageEvidence, server_damage_oracle,
+            };
+            let key = DamageKey {
+                target: victim,
+                command_id: reply.command_id,
+                server_sequence: damage_sequence,
+            };
+            let hp_loss = before_health * RAT_HP / 100;
+            server_damage_oracle(
+                key,
+                DamageValue::Hit(RAT_HP - health),
+                &[ServerDamageEvidence {
+                    key,
+                    value: DamageValue::Hit(hp_loss),
+                }],
+            )?;
             return Ok((damage_sequence, kill));
         }
         if tokio::time::Instant::now() >= deadline {
@@ -1028,7 +1074,7 @@ pub(super) async fn prepare_ranged_character<'a>(
     evidence(&format!(
         "C02_FIXTURE_OBSERVED row={row} item=3035 server_sequence={sequence}"
     ));
-    logout(&mut client).await?;
+    logout(&mut client, clients.url).await?;
     drop(client);
     if fixture_tile != origin {
         place_position_fixture(clients, origin, fixture_tile).await?;
@@ -1086,7 +1132,7 @@ async fn readmit_at_fixture(
         .inventory()
         .ok_or("C02 inventory absent before placement")?
         .clone();
-    logout(&mut client).await?;
+    logout(&mut client, clients.url).await?;
     drop(client);
     place_position_fixture(clients, origin, fixture_tile).await?;
     let fresh = connect_character(clients, 0xc2, 0).await?;
@@ -1160,7 +1206,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .map_err(|error| format!("purchase-item-{ARROW}: {error}"))?;
     row.pass(1, (wand_purchase, bow_purchase, arrow_purchase));
     let origin = tile(client.world_spatial().actor_position)?;
-    let mut first_rat_approach = rat_approach(world, &metadata.spawns, origin, 1)?;
+    let mut first_rat_approach = rat_approach(world, &metadata.spawns, origin, 1, false)?;
     let fixture_tile = fixture_route_start(world, origin, &mut first_rat_approach)?;
     if fixture_tile != origin {
         client = readmit_at_fixture(client, &sorcerer_clients, origin, fixture_tile).await?;
@@ -1255,7 +1301,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass(3, (wand_hit, wand_xp));
     retreat_from_combat(&mut client, world).await?;
     let old = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    logout(&mut client, clients.url).await?;
     let expected_mana = client.actor_vitals().ok_or("logout-vitals-absent")?.mana;
     drop(client);
     let mut fresh = connect_character(&sorcerer_clients, 0xc3, 0).await?;
@@ -1272,7 +1318,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             format!("fresh-admission-durable-state-mismatch:xp={wand_xp}->{admitted_xp}").into(),
         );
     }
-    logout(&mut fresh).await?;
+    logout(&mut fresh, clients.url).await?;
     drop(fresh);
 
     // The rod leg uses a distinct character and proves its own purchase and XP.
@@ -1319,7 +1365,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass(4, (rod_hit, rod_xp));
     retreat_from_combat(&mut client, world).await?;
     let old = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    logout(&mut client, clients.url).await?;
     let expected_mana = client
         .actor_vitals()
         .ok_or("rod-logout-vitals-absent")?
@@ -1338,7 +1384,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     row.pass(5, (wand_xp, rod_xp, admitted_xp));
-    logout(&mut fresh).await
+    logout(&mut fresh, clients.url).await
 }
 
 async fn general_stats(client: &mut DevClientSession) -> TestResult<(Vec<u8>, u64)> {
@@ -1433,7 +1479,7 @@ pub(super) async fn retreat_from_combat(
     walk_ranged_route(client, world, &path).await
 }
 
-pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn logout(client: &mut DevClientSession, url: &str) -> TestResult {
     use oteryn_protocol_oteryn::logout::{LogoutResult, MAX_LOGOUT_RETRY_AFTER_MS};
     let duration = Duration::from_millis(u64::from(MAX_LOGOUT_RETRY_AFTER_MS));
     let deadline = tokio::time::Instant::now() + duration;
@@ -1450,12 +1496,11 @@ pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
         client.service_liveness(Duration::from_millis(25)).await?;
     }
     client.take_events();
-    let (result, detail, attempts, _) = logout_once(client).await?;
+    let (result, detail, attempts, _) = harness_support::asserted_logout(client, url).await?;
     if result != Some(LogoutResult::Accepted) || attempts != 1 {
         return Err(format!("logout-reply={detail}").into());
     }
     harness_support::validate_session_logout_tail(client)?;
-    client.session_mut().require_clean_logout_close().await?;
     Ok(())
 }
 

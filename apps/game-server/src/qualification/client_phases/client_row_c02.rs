@@ -428,7 +428,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("C02 shipped stop handler refused".into());
     }
     retreat_from_combat(&mut client, world).await?;
-    logout(&mut client).await?;
+    logout(&mut client, clients.url).await?;
     if client.inventory() != Some(&expected)
         || client.session_mut().inventory_store_revisions()
             != (
@@ -441,19 +441,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         || !client.session_mut().take_duplicate_outcomes().is_empty()
     {
         return Err("C02 observed late or collateral item changes through logout".into());
-    }
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let released: bool = sqlx::query_scalar(
-        "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions
-         WHERE world_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid
-         AND session_state=3)",
-    )
-    .bind(clients.world.as_slice())
-    .bind(equipped_session.as_bytes().as_slice())
-    .fetch_one(&mut db)
-    .await?;
-    if !released {
-        return Err("C02 logout release missing on immediate readback".into());
     }
     drop(client);
     let mut fresh = connect_character(&clients, 0xc3, 0).await?;
@@ -472,12 +459,34 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let capacity = observe_capacity(&mut fresh).await?;
     // TibiaWiki lists an Arrow at 0.70 oz. Removing one arrow frees exactly 70 centi-oz.
-    if capacity.capacity != capacity_before_debit.capacity
-        || capacity_before_debit.free.checked_add(70) != Some(capacity.free)
-    {
-        return Err(format!("C02 first admission capacity mismatch: before={capacity_before_debit:?} after={capacity:?}").into());
-    }
-    logout(&mut fresh).await?;
+    let expected_capacity = oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity {
+        capacity: capacity_before_debit.capacity,
+        free: capacity_before_debit
+            .free
+            .checked_add(70)
+            .ok_or("C02 capacity overflow")?,
+    };
+    let committed_carried = expected_capacity
+        .capacity
+        .checked_sub(expected_capacity.free)
+        .ok_or("C02 expected free capacity exceeds total")?;
+    let snapshot = fresh.session_mut().admission_snapshot_sequence();
+    let sequence = fresh
+        .session_mut()
+        .inventory_capacity_observations()
+        .ok_or("C02 readmission capacity missing")?
+        .0
+        .server_sequence;
+    let mut baseline = harness_support::CapacityAssertions::new(
+        fresh.selected_capabilities(),
+        expected_capacity,
+        u64::from(committed_carried),
+        snapshot
+            .checked_add(1)
+            .ok_or("C02 capacity sequence overflow")?,
+    )?;
+    baseline.observe_capacity(capacity, sequence, &mut None)?;
+    logout(&mut fresh, clients.url).await?;
     run_replay(&root, &binding)?;
     evidence("C02_CLIENT_CHECK attack=Ok equipped_ammo=2->1 readmission_ammo=1");
     Ok(())
