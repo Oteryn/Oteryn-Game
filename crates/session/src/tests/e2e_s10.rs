@@ -9,10 +9,16 @@ use oteryn_protocol_oteryn::npc_service;
 const NPC: [u8; 16] = [0x10; 16];
 
 #[test]
+#[ignore = "requires a fresh S10 node boot capture"]
 fn e2e_s10_rashid_shop_conversation_and_window_replay() -> Result<(), BoxError> {
-    if let Some(dir) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        return replay_native(std::path::Path::new(&dir));
-    }
+    let dir = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .filter(|dir| !dir.is_empty())
+        .ok_or("S10 live replay requires E2E_ALL_CAPTURE_DIR")?;
+    replay_native(std::path::Path::new(&dir))
+}
+
+#[test]
+fn s10_rashid_shop_conversation_and_window_protocol_fixture() -> Result<(), BoxError> {
     let frames = {
         let open = Some((NPC, 2));
         let window = npc_service::NpcTradeWindow {

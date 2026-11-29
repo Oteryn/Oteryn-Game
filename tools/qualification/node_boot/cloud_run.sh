@@ -140,10 +140,10 @@ for group in "${groups[@]}"; do
   child_pid=$!
   wait "$child_pid" || status=$?
   child_pid=
-  if [[ "$group" == rows && "${OTERYN_E2E_ROW_BATCH:-}" == 208:1 && "$status" == 0 ]]; then
+  if [[ "$group" == rows && "${OTERYN_E2E_ROW_BATCH:-}" == 208:1 ]]; then
     replay_log="$work_dir/$index-s10-replay.log"
-    if [[ "$(grep -c '^SEAM_EVIDENCE e2e_all scenario=S10.client status=CAPTURED ' "$log")" == 1 ]] &&
-      cargo test --locked -p oteryn-session --lib --features test-support tests::e2e_s10::e2e_s10_rashid_shop_conversation_and_window_replay -- --exact > "$replay_log" 2>&1 &&
+    if [[ "$status" == 0 && "$(grep -c '^SEAM_EVIDENCE e2e_all scenario=S10.client status=CAPTURED ' "$log")" == 1 ]] &&
+      cargo test --locked -p oteryn-session --lib --features test-support tests::e2e_s10::e2e_s10_rashid_shop_conversation_and_window_replay -- --exact --ignored > "$replay_log" 2>&1 &&
       grep -Fxq 'test tests::e2e_s10::e2e_s10_rashid_shop_conversation_and_window_replay ... ok' "$replay_log" &&
       grep -Eq '^test result: ok[.] 1 passed; 0 failed; 0 ignored; 0 measured;' "$replay_log"; then
       printf 'SEAM_EVIDENCE e2e_all scenario=S10.client status=PASS evidence=live_capture_replayed\n' >> "$log"
