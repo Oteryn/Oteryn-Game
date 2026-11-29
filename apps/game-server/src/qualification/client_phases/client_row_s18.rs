@@ -1210,47 +1210,9 @@ async fn full_speech(
         "one uppercase echo and one attributed delivery beyond say range",
     );
 
-    // Tibia's chat manual defines the first spam mute as five seconds.
     let mut speaker_expected = expected.to_vec();
-    for index in 0..32 {
-        let text = format!("s18 flood {index}");
-        let submitted = speaker
-            .chat(&ChatIntent::Say {
-                mode: ChatSpeechMode::Say,
-                text: text.clone(),
-            })
-            .await?;
-        match (
-            submitted.status,
-            submitted.disposition,
-            submitted.wait_seconds,
-        ) {
-            (CommandStatus::Accepted, ChatDisposition::Ok, 0) => {
-                speaker_expected.push(ChatLine::Local {
-                    speaker: attribution,
-                    speaker_name: "Packet Two".into(),
-                    mode: ChatSpeechMode::Say,
-                    text,
-                    position,
-                })
-            }
-            (CommandStatus::Accepted, ChatDisposition::Muted, 5) => {
-                evidence(&format!(
-                    "S18_MUTE trace={} {submitted:?}",
-                    uuid_text(&capture.trace)
-                ));
-                row.pass("mute", "first spam mute: five seconds");
-                break;
-            }
-            _ => {
-                return Err(format!(
-                    "S18 unexpected spam reply: trace={} {submitted:?}",
-                    uuid_text(&capture.trace)
-                )
-                .into());
-            }
-        }
-    }
+    assert_spam_mute(&mut speaker, &capture, 5, &mut speaker_expected).await?;
+    row.pass("mute", "first spam mute: five seconds");
     service_while(
         &mut peer,
         harness_support::asserted_logout(&mut speaker, clients.url, capture.trace),
@@ -1291,14 +1253,89 @@ async fn full_speech(
         position,
         fresh.world_spatial().actor_position,
     )?;
-    harness_support::asserted_logout(&mut fresh, clients.url, fresh_capture.trace).await?;
+    // Let the first mute expire while keeping the fresh connection alive. The
+    // next flood must exercise a new offence, not the remaining first mute.
+    fresh.service_liveness(Duration::from_secs(5)).await?;
     reject_unexpected_chat(&mut fresh)?;
-    check_log(&fresh, &[], "S18 full fresh speaker through logout")?;
+    check_log(&fresh, &[], "S18 full before post-relog flood")?;
+    let mut fresh_expected = Vec::new();
+    // Tibia's chat manual: a spam mute lasts five seconds times the square
+    // of the offence count. The second offence therefore lasts 20 seconds.
+    assert_spam_mute(&mut fresh, &fresh_capture, 20, &mut fresh_expected).await?;
+    harness_support::asserted_logout(&mut fresh, clients.url, fresh_capture.trace).await?;
+    check_log(
+        &fresh,
+        &fresh_expected,
+        "S18 full fresh speaker through logout",
+    )?;
     row.pass(
         "fresh-login",
-        "new session at saved position with no prior speech",
+        "fresh session at saved position with empty chat and second-offence mute of twenty seconds",
     );
     Ok(())
+}
+
+async fn assert_spam_mute(
+    speaker: &mut RecordedSession,
+    capture: &WireCapture,
+    expected_seconds: u32,
+    speaker_expected: &mut Vec<ChatLine>,
+) -> TestResult {
+    let position = speaker.world_spatial().actor_position;
+    let entities = speaker
+        .world_entities()
+        .ok_or("S18 speaker entities absent")?;
+    let actor = entities
+        .iter()
+        .find(|entity| &entity.entity.identity == entities.own_identity())
+        .ok_or("S18 speaker actor absent")?
+        .entity;
+    let attribution = chat::ChatSpeaker {
+        identity: actor.identity,
+        generation: std::num::NonZeroU64::new(actor.generation)
+            .ok_or("S18 speaker generation is zero")?,
+    };
+    for index in 0..32 {
+        let text = format!("s18 flood {index}");
+        let submitted = speaker
+            .chat(&ChatIntent::Say {
+                mode: ChatSpeechMode::Say,
+                text: text.clone(),
+            })
+            .await?;
+        match (
+            submitted.status,
+            submitted.disposition,
+            submitted.wait_seconds,
+        ) {
+            (CommandStatus::Accepted, ChatDisposition::Ok, 0) => {
+                speaker_expected.push(ChatLine::Local {
+                    speaker: attribution,
+                    speaker_name: "Packet Two".into(),
+                    mode: ChatSpeechMode::Say,
+                    text,
+                    position,
+                })
+            }
+            (CommandStatus::Accepted, ChatDisposition::Muted, seconds)
+                if seconds == expected_seconds =>
+            {
+                evidence(&format!(
+                    "S18_MUTE trace={} {submitted:?}",
+                    uuid_text(&capture.trace)
+                ));
+                return Ok(());
+            }
+            _ => {
+                return Err(format!(
+                    "S18 expected spam mute of {expected_seconds}s: trace={} {submitted:?}",
+                    uuid_text(&capture.trace)
+                )
+                .into());
+            }
+        }
+    }
+    Err(format!("S18 no {expected_seconds}s spam mute after 32 lines").into())
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
