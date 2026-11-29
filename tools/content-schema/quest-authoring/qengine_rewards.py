@@ -3651,7 +3651,12 @@ def build():
             callbacks[-1]["requires_addons"] = [
                 {"outfit": "oteryn:outfit.rift_warrior", "addons": 1}
             ]
-    source_offer("cledwyn", ["addon"], 0, 3, [])
+    for topic in (0, 1):
+        source_offer("cledwyn", ["addon"], topic, 3, [])
+        offers[-1].update(
+            reply=["Ah, very good. Now choose your addon: {first} or {second}."],
+            msg_contains=True,
+        )
     questl2_ready.append(add, storage, callbacks, offers, inputs, PIN)
     ready_callbacks = [
         c

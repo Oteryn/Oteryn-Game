@@ -85,7 +85,10 @@
           "maximum": 1
         }
       ],
-      "msg_contains": true
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
+      ]
     },
     {
       "key": "oteryn:quest-reward/l2-efreet-lamp-issue",
@@ -160,7 +163,10 @@
           "maximum": 3
         }
       ],
-      "msg_contains": true
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
+      ]
     },
     {
       "key": "oteryn:quest-reward/l2-efreet-supplies",
@@ -470,7 +476,10 @@
           "maximum": 1
         }
       ],
-      "msg_contains": true
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
+      ]
     },
     {
       "key": "oteryn:quest-reward/l2-marid-lamp-issue",
@@ -545,7 +554,10 @@
           "maximum": 2
         }
       ],
-      "msg_contains": true
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
+      ]
     },
     {
       "key": "oteryn:quest-reward/l2-marid-spy-mission",

@@ -3190,7 +3190,8 @@
       "reply": [
         "Think carefully, human, for this mission will bring you into real danger. Are you prepared to do us that final favour?"
       ],
-      "msg_contains": true
+      "msg_contains": true,
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.gabel",
@@ -3212,7 +3213,8 @@
       "reply": [
         "Have you found Fa'hradin's lamp and placed it in Malor's personal chambers?"
       ],
-      "msg_contains": true
+      "msg_contains": true,
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.gnomadness",
@@ -5292,6 +5294,8 @@
         "legs",
         "crown legs"
       ],
+      "msg_contains": true,
+      "any_topic": true,
       "topic": 0,
       "next_topic": 5,
       "storage": [
@@ -5304,8 +5308,7 @@
       ],
       "reply": [
         "Is it your true wish to sacrifice this to Zathroth?"
-      ],
-      "msg_contains": true
+      ]
     },
     {
       "npc": "oteryn:npc.lugri",
@@ -5313,6 +5316,8 @@
         "mail",
         "dragon scale mail"
       ],
+      "msg_contains": true,
+      "any_topic": true,
       "topic": 0,
       "next_topic": 4,
       "storage": [
@@ -5325,8 +5330,7 @@
       ],
       "reply": [
         "Is it your true wish to sacrifice this to Zathroth?"
-      ],
-      "msg_contains": true
+      ]
     },
     {
       "npc": "oteryn:npc.lugri",
@@ -5334,6 +5338,8 @@
         "outfit",
         "addon"
       ],
+      "msg_contains": true,
+      "any_topic": true,
       "topic": 0,
       "next_topic": 1,
       "storage": [
@@ -5352,8 +5358,7 @@
       ],
       "reply": [
         "Are you willing to prove your loyalty through these sacrifices?"
-      ],
-      "msg_contains": true
+      ]
     },
     {
       "npc": "oteryn:npc.lugri",
@@ -5361,6 +5366,8 @@
         "ring",
         "ring of the sky"
       ],
+      "msg_contains": true,
+      "any_topic": true,
       "topic": 0,
       "next_topic": 6,
       "storage": [
@@ -5373,8 +5380,7 @@
       ],
       "reply": [
         "Is it your true wish to sacrifice this to Zathroth?"
-      ],
-      "msg_contains": true
+      ]
     },
     {
       "npc": "oteryn:npc.lugri",
@@ -5382,6 +5388,8 @@
         "shield",
         "medusa shield"
       ],
+      "msg_contains": true,
+      "any_topic": true,
       "topic": 0,
       "next_topic": 3,
       "storage": [
@@ -5394,14 +5402,15 @@
       ],
       "reply": [
         "Is it your true wish to sacrifice this to Zathroth?"
-      ],
-      "msg_contains": true
+      ]
     },
     {
       "npc": "oteryn:npc.lugri",
       "keywords": [
         "yes"
       ],
+      "msg_contains": true,
+      "any_topic": false,
       "topic": 1,
       "next_topic": 2,
       "storage": [
@@ -5583,7 +5592,8 @@
       "reply": [
         "But think carefully, human, for this mission will bring you close to certain death. Are you prepared to embark on this mission?"
       ],
-      "msg_contains": true
+      "msg_contains": true,
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.malor",
@@ -5605,7 +5615,8 @@
       "reply": [
         "Have you found Fa'hradin's lamp and placed it in Malor's personal chambers?"
       ],
-      "msg_contains": true
+      "msg_contains": true,
+      "any_topic": true
     },
     {
       "npc": "oteryn:npc.miraia",
@@ -7974,6 +7985,8 @@
       "keywords": [
         "addon"
       ],
+      "msg_contains": true,
+      "any_topic": true,
       "topic": 0,
       "next_topic": 9,
       "storage": [
@@ -7994,6 +8007,8 @@
         "orchid",
         "holy orchid"
       ],
+      "msg_contains": true,
+      "any_topic": true,
       "topic": 0,
       "next_topic": 11,
       "storage": [
@@ -8013,6 +8028,8 @@
       "keywords": [
         "yes"
       ],
+      "msg_contains": true,
+      "any_topic": false,
       "topic": 9,
       "next_topic": 10,
       "storage": [

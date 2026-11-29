@@ -398,7 +398,7 @@ def append(add, callbacks, offers):
             topic,
             [(token, cost)],
             "Thank you for your help.",
-            f"You don't have enough {currency} crystal tokens.",
+            f"Sorry, you don't have enough {currency} tokens with you.",
         )
 
     for topic in range(101, 106 + len(GNOMALLY)):

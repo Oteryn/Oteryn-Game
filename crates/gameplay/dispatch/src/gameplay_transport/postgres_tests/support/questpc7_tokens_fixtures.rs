@@ -109,18 +109,6 @@ pub(super) async fn exercise(
         "completion cannot bypass the exchange"
     );
 
-    for (menu, name, item) in [
-        (6050, "love elixir", 49272),
-        (6053, "chaos critical dice", 49273),
-    ] {
-        mint(owner, admitted, 20, menu).await?;
-        assert_eq!(talk(owner, admitted, jorge, menu + 1, "souvenir").await?, NpcIntentDisposition::Ok);
-        assert_eq!(talk(owner, admitted, jorge, menu + 2, name).await?, NpcIntentDisposition::Ok);
-        assert_eq!(count(h, 19083).await?, 0);
-        assert_eq!(count(h, item).await?, 1);
-    }
-    assert_eq!(talk(owner, admitted, jorge, 6056, "souvenir").await?, NpcIntentDisposition::Ok);
-
     mint(owner, admitted, 19, 6000).await?;
     assert_eq!(
         talk(owner, admitted, jorge, 6013, "abacus").await?,
@@ -192,6 +180,21 @@ pub(super) async fn exercise(
     let grants: i64 = sqlx::query_scalar("SELECT count(*) FROM game_quest_reward_sources WHERE character_id=encode($1,'hex')::uuid AND transition_key='oteryn:quest-reward/questpc7-tokens-abacus-replica'")
         .bind(id(41).as_slice()).fetch_one(&h.pool).await?;
     assert_eq!(grants, 1, "replay preserves one Abacus source receipt");
+    assert_eq!(progress(owner, admitted).await?, 2);
+
+    // The Love Elixir purchase uses the four tokens left after the Assassin Dolls.
+    for (menu, name, item, tokens_to_mint) in [
+        (6050, "love elixir", 49272, 16),
+        (6053, "chaos critical dice", 49273, 20),
+    ] {
+        mint(owner, admitted, tokens_to_mint, menu).await?;
+        assert_eq!(count(h, 19083).await?, 20);
+        assert_eq!(talk(owner, admitted, jorge, menu + 1, "souvenir").await?, NpcIntentDisposition::Ok);
+        assert_eq!(talk(owner, admitted, jorge, menu + 2, name).await?, NpcIntentDisposition::Ok);
+        assert_eq!(count(h, 19083).await?, 0);
+        assert_eq!(count(h, item).await?, 1);
+    }
+    assert_eq!(talk(owner, admitted, jorge, 6056, "souvenir").await?, NpcIntentDisposition::Ok);
     assert_eq!(progress(owner, admitted).await?, 2);
     Ok(())
 }
