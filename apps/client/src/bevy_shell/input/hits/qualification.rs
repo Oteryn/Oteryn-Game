@@ -269,11 +269,8 @@ pub(in crate::bevy_shell) fn qualification_input(
     Ok((app, commands, outbox))
 }
 
-#[cfg(feature = "qualification-i09")]
-pub(in crate::bevy_shell) fn qualification_right_click(
-    app: &mut App,
-    tile: oteryn_renderer::TileCoord,
-) -> TestResult {
+#[cfg(all(test, feature = "qualification-i09"))]
+fn qualification_right_click(app: &mut App, tile: oteryn_renderer::TileCoord) -> TestResult {
     let view = &app
         .world()
         .non_send::<HostOwner>()

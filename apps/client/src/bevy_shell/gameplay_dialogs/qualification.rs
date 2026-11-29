@@ -98,24 +98,29 @@ pub async fn rotate_live_chair<S: SessionStream + Send>(
         .ok_or("I09 chair tile missing")?
         .items;
     let textures = ChairTextures::load(target, ordinal, stack)?;
-    let (mut app, commands, outbox) =
-        crate::bevy_shell::input::hits::qualification_input(view, Some(frame::add_plugins))?;
-    super::install(&mut app);
-    let ui_assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("installer/ui-assets");
-    super::super::ui::install_font_fallback(&mut app, &ui_assets);
-    let skins = super::super::ui::load_skins(
-        app.world().resource::<AssetServer>(),
-        app.world().contains_resource::<super::super::BuiltInFont>(),
-    );
-    app.insert_resource(skins);
-    super::super::game_ui::install_qualification_projection(&mut app);
-    super::super::scene::install_qualification(&mut app);
-    frame::install(&mut app)?;
+    let (ready_tx, ready_rx) = tokio::sync::oneshot::channel();
+    let (result_tx, result_rx) = tokio::sync::oneshot::channel();
+    std::thread::Builder::new()
+        .name("i09-winit".into())
+        .spawn(move || {
+            let result = run_native_rotation(view, session_id, target, ordinal, textures, ready_tx);
+            let _ = result_tx.send(result.map_err(|error| error.to_string()));
+        })?;
+    let (commands, outbox) = match ready_rx.await {
+        Ok(channels) => channels,
+        Err(_) => {
+            return Err(result_rx
+                .await?
+                .err()
+                .unwrap_or_else(|| "I09 Winit setup did not return channels".into())
+                .into());
+        }
+    };
     let (session, observed, trace) = TRACE
         .scope(RefCell::new(Trace::default()), async move {
             let (session, observed) = tokio::join!(
                 crate::play::qualification_run_session(session, commands, outbox),
-                observe_rotation(app, session_id, target, ordinal, textures),
+                async { result_rx.await?.map_err(Box::<dyn std::error::Error>::from) },
             );
             (session, observed, TRACE.with(|trace| trace.take()))
         })
@@ -242,34 +247,117 @@ fn describe_failed_rotate_reply(command_id: u64) -> Result<String> {
     Err("matching command result missing".into())
 }
 
-async fn observe_rotation(
-    mut app: App,
+fn run_native_rotation(
+    view: PlayView,
     session_id: [u8; 16],
     target: ActorPosition,
     ordinal: u8,
     textures: ChairTextures,
+    ready: tokio::sync::oneshot::Sender<(
+        tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>,
+        crate::play::Outbox,
+    )>,
 ) -> Result<Instant> {
-    let tile = TileCoord::new(target.x, target.y);
-    // The row deadline also bounds the native renderer. The map deadline is
-    // checked separately against the exchange and its received map event.
-    let mut feedback_seen = false;
-    let mut feedback_at = None;
-    let mut clicked = false;
-    let mut original_menu = None;
-    let mut original_ready_at = None;
-    loop {
-        let ui_started = Instant::now();
-        app.update();
-        let ui_elapsed = ui_started.elapsed();
+    let (mut app, commands, outbox) =
+        crate::bevy_shell::input::hits::qualification_input(view, Some(frame::add_plugins))?;
+    super::install(&mut app);
+    let ui_assets = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("installer/ui-assets");
+    super::super::ui::install_font_fallback(&mut app, &ui_assets);
+    let skins = super::super::ui::load_skins(
+        app.world().resource::<AssetServer>(),
+        app.world().contains_resource::<super::super::BuiltInFont>(),
+    );
+    app.insert_resource(skins);
+    super::super::game_ui::install_qualification_projection(&mut app);
+    super::super::scene::install_qualification(&mut app);
+    frame::install(&mut app)?;
+    let mut state = NativeRotation {
+        session_id,
+        target,
+        ordinal,
+        textures,
+        feedback_seen: false,
+        feedback_at: None,
+        original_menu: None,
+        clicked: false,
+        original_ready_at: None,
+        opened_at: None,
+        clicked_at: None,
+        started_at: Instant::now(),
+    };
+    let result = std::sync::Arc::new(std::sync::Mutex::new(None));
+    let recorded = result.clone();
+    app.add_systems(Last, move |world: &mut World| {
+        let result = match state.advance(world) {
+            Ok(None) => return,
+            Ok(Some(instant)) => Ok(instant),
+            Err(error) => Err(error.to_string()),
+        };
+        if let Ok(mut saved) = recorded.lock() {
+            *saved = Some(result);
+        }
+        world.write_message(AppExit::Success);
+    });
+    ready
+        .send((commands, outbox))
+        .map_err(|_| "I09 session driver exited before window setup")?;
+    app.run();
+    result
+        .lock()
+        .map_err(|_| "I09 Winit result lock")?
+        .take()
+        .ok_or("I09 Winit runner exited without a rotation result")?
+        .map_err(Into::into)
+}
+
+struct NativeRotation {
+    session_id: [u8; 16],
+    target: ActorPosition,
+    ordinal: u8,
+    textures: ChairTextures,
+    feedback_seen: bool,
+    feedback_at: Option<Instant>,
+    original_menu: Option<Menu>,
+    clicked: bool,
+    original_ready_at: Option<Instant>,
+    opened_at: Option<Instant>,
+    clicked_at: Option<Instant>,
+    started_at: Instant,
+}
+
+impl NativeRotation {
+    fn advance(&mut self, world: &mut World) -> Result<Option<Instant>> {
+        let Self {
+            session_id,
+            target,
+            ordinal,
+            textures,
+            feedback_seen,
+            feedback_at,
+            original_menu,
+            clicked,
+            original_ready_at,
+            opened_at,
+            clicked_at,
+            started_at,
+        } = self;
+        let (session_id, target, ordinal) = (*session_id, *target, *ordinal);
+        let tile = TileCoord::new(target.x, target.y);
+        if started_at.elapsed() >= Duration::from_secs(45) {
+            return Err("I09 Winit runner timed out waiting for a frame".into());
+        }
+        if clicked_at.is_some_and(|at| at.elapsed() >= Duration::from_secs(5)) && !*feedback_seen {
+            return Err("I09 Winit Rotate click did not produce feedback".into());
+        }
         let mut rotated = None;
         let mut original = None;
         let ready_to_click = {
-            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            let mut owner = world.non_send_mut::<HostOwner>();
             let play = owner.play.as_mut().ok_or("I09 native play missing")?;
             let feedback = play.link.world_context_feedback();
-            if clicked {
-                observe_rotate_feedback(&mut feedback_seen, feedback.as_deref())?;
-                if feedback_seen {
+            if *clicked {
+                observe_rotate_feedback(feedback_seen, feedback.as_deref())?;
+                if *feedback_seen {
                     feedback_at.get_or_insert_with(Instant::now);
                 }
             }
@@ -278,17 +366,16 @@ async fn observe_rotation(
                 .tick(&play.link)
                 .map_err(|error| format!("I09 native play ended: {error:?}"))?;
             let orientation = displayed_chair(&play.view, tile, ordinal);
-            if clicked {
-                if let Some(start) = feedback_at {
+            if *clicked {
+                if let Some(start) = *feedback_at {
                     require_display_window(start, Instant::now()).map_err(|error| {
                         format!(
-                            "{error} [chair={orientation:?} ui_update_ms={} play_tick_ms={}]",
-                            ui_elapsed.as_millis(),
+                            "{error} [chair={orientation:?} play_tick_ms={}]",
                             tick_started.elapsed().as_millis(),
                         )
                     })?;
                 }
-                if rotate_presented(feedback_seen, orientation) {
+                if rotate_presented(*feedback_seen, orientation) {
                     rotated = Some(textures.check(&play.view, target, true)?);
                 }
                 false
@@ -306,35 +393,37 @@ async fn observe_rotation(
         };
         let mut rendered = None;
         if let Some(index) = rotated
-            && super::super::scene::qualification_quad_is_projected(app.world_mut(), index)
-            && visible_terminal_feedback(&mut app)
+            && super::super::scene::qualification_quad_is_projected(world, index)
+            && visible_terminal_feedback(world)
         {
-            rendered = frame::observe(&mut app, index, &textures.rotated, &textures.original)?;
+            rendered = frame::observe(world, index, &textures.rotated, &textures.original)?;
         }
         if let Some(displayed_at) = rendered {
             require_display_window(
                 feedback_at.ok_or("I09 feedback timestamp missing")?,
                 displayed_at,
             )?;
-            let frame = app.world().resource::<bevy::diagnostic::FrameCount>().0;
+            let frame = world.resource::<bevy::diagnostic::FrameCount>().0;
             let captured_unix_ms = std::time::SystemTime::now()
                 .duration_since(std::time::UNIX_EPOCH)?
                 .as_millis();
             println!(
                 "I09_WINDOW_ASSERTION presented-chair=2359 source=x11-desktop frame={frame} captured_unix_ms={captured_unix_ms}"
             );
-            let owner = app.world().non_send::<HostOwner>();
+            let owner = world.non_send::<HostOwner>();
             let play = owner.play.as_ref().ok_or("I09 native play missing")?;
-            let menu = original_menu.ok_or("I09 original native Rotate menu missing")?;
+            let menu = original_menu
+                .as_ref()
+                .ok_or("I09 original native Rotate menu missing")?;
             if play
                 .view
-                .world_context_choose(&play.link, &menu, Action::Use)
+                .world_context_choose(&play.link, menu, Action::Use)
                 || play.link.world_context_feedback().as_deref() != Some("Target changed")
             {
                 return Err("I09 old Rotate menu did not reject the changed target".into());
             }
             println!("I09_MENU_ASSERTION old-rotate-selection=Target-changed no-command-sent");
-            return Ok(displayed_at);
+            return Ok(Some(displayed_at));
         }
         if ready_to_click {
             let start = *original_ready_at.get_or_insert_with(Instant::now);
@@ -342,37 +431,61 @@ async fn observe_rotation(
                 return Err("I09 original chair never reached the shipped projection".into());
             }
         }
-        if let Some(index) = original
-            && super::super::scene::qualification_quad_is_projected(app.world_mut(), index)
-            && frame::observe(&mut app, index, &textures.original, &textures.rotated)?.is_some()
-        {
-            crate::bevy_shell::input::hits::qualification_right_click(&mut app, tile)?;
-            let owner = app.world().non_send::<HostOwner>();
-            let Some(Request {
-                content:
-                    Content::Context {
-                        menu: Some(menu), ..
-                    },
-                ..
-            }) = owner.dialogs.pending.as_ref()
-            else {
-                return Err("I09 original native Rotate menu unavailable".into());
-            };
-            original_menu = Some(menu.as_ref().clone());
-            click_rotate(&mut app)?;
-            clicked = true;
+        if *clicked {
+            return Ok(None);
         }
-        tokio::time::sleep(Duration::from_millis(20)).await;
+        if let Some(opened) = *opened_at {
+            if opened.elapsed() >= Duration::from_secs(5) {
+                return Err("I09 Winit right click did not open the Rotate menu".into());
+            }
+            let menu = {
+                let owner = world.non_send::<HostOwner>();
+                match owner.dialogs.pending.as_ref() {
+                    Some(Request {
+                        content:
+                            Content::Context {
+                                menu: Some(menu), ..
+                            },
+                        ..
+                    }) => Some(menu.as_ref().clone()),
+                    _ => None,
+                }
+            };
+            if let Some(menu) = menu
+                && let Some(button) = choice_entity(world, "Rotate")
+            {
+                click_rotate(world, button)?;
+                *original_menu = Some(menu);
+                *clicked = true;
+                *clicked_at = Some(Instant::now());
+            }
+            return Ok(None);
+        }
+        if let Some(index) = original
+            && super::super::scene::qualification_quad_is_projected(world, index)
+            && frame::observe(world, index, &textures.original, &textures.rotated)?.is_some()
+        {
+            let owner = world.non_send::<HostOwner>();
+            let view = &owner.play.as_ref().ok_or("I09 native play missing")?.view;
+            let [x, y] = view.scene().view().tile_to_screen(tile);
+            let (width, height) = view.scene().view().viewport_px();
+            let viewport = *world.resource::<super::super::game_ui::viewport::WorldViewport>();
+            let point = viewport.origin.as_vec2()
+                + viewport.scene_offset(UVec2::new(width, height))
+                + Vec2::new(x + 1., y + 1.);
+            frame::click(world, point, "3")?;
+            *opened_at = Some(Instant::now());
+        }
+        Ok(None)
     }
 }
 
-fn visible_terminal_feedback(app: &mut App) -> bool {
+fn visible_terminal_feedback(world: &mut World) -> bool {
     use bevy::{
         text::TextLayoutInfo,
         ui::{CalculatedClip, UiGlobalTransform},
         window::PrimaryWindow,
     };
-    let world = app.world_mut();
     let Ok(window) = world
         .query_filtered::<&Window, With<PrimaryWindow>>()
         .single(world)
@@ -708,64 +821,38 @@ fn i09_rejects_overlapping_sprite_displaced_from_placement() {
     ));
 }
 
-fn choice_entity(app: &mut App, caption: &str) -> Option<Entity> {
-    app.world_mut()
+fn choice_entity(world: &mut World, caption: &str) -> Option<Entity> {
+    world
         .query::<(Entity, &Reply, &Children)>()
-        .iter(app.world())
+        .iter(world)
         .find(|(_, _, children)| {
             children.iter().any(|child| {
-                app.world()
+                world
                     .get::<Text>(child)
                     .is_some_and(|text| text.0 == caption)
             })
         })
         .map(|(entity, _, _)| entity)
 }
-fn click_rotate(app: &mut App) -> Result {
-    use bevy::{
-        camera::RenderTarget,
-        picking::pointer::{Location, PointerAction, PointerButton, PointerId, PointerInput},
-        ui::UiGlobalTransform,
-        window::PrimaryWindow,
-    };
-    // Run layout and visibility before locating the actual button geometry.
-    app.update();
-    let button = choice_entity(app, "Rotate").ok_or("missing choice: Rotate")?;
-    if !app
-        .world()
+
+fn click_rotate(world: &mut World, button: Entity) -> Result {
+    if !world
         .get::<InheritedVisibility>(button)
         .is_some_and(|visibility| visibility.get())
     {
         return Err("I09 production Rotate button is hidden".into());
     }
-    let position = app
-        .world()
-        .get::<UiGlobalTransform>(button)
+    let position = world
+        .get::<bevy::ui::UiGlobalTransform>(button)
         .ok_or("Rotate geometry")?
         .translation;
-    let window = app
-        .world_mut()
-        .query_filtered::<Entity, With<PrimaryWindow>>()
-        .single(app.world())?;
-    let location = Location {
-        target: RenderTarget::default()
-            .normalize(Some(window))
-            .ok_or("I09 window target")?,
-        position,
-    };
-    for action in [
-        PointerAction::Move { delta: Vec2::ZERO },
-        PointerAction::Press(PointerButton::Primary),
-        PointerAction::Release(PointerButton::Primary),
-    ] {
-        app.world_mut().write_message(PointerInput::new(
-            PointerId::Mouse,
-            location.clone(),
-            action,
-        ));
-        app.update();
+    if world
+        .get::<ComputedNode>(button)
+        .is_none_or(|node| node.size() == Vec2::ZERO)
+    {
+        return Err("I09 production Rotate button has no layout".into());
     }
-    Ok(())
+    frame::click(world, position, "1")
 }
 
 #[cfg(test)]
@@ -785,7 +872,7 @@ fn i09_hidden_rotate_stops_before_pointer_dispatch() {
         .id();
     app.world_mut().entity_mut(button).add_child(label);
     assert!(matches!(
-        click_rotate(&mut app),
+        click_rotate(app.world_mut(), button),
         Err(error) if error.to_string() == "I09 production Rotate button is hidden"
     ));
 }

@@ -4,41 +4,14 @@ use crate::bevy_shell::game_ui::viewport::{self, WorldCamera, WorldViewport};
 use bevy::{
     camera::{ClearColorConfig, RenderTarget, visibility::RenderLayers},
     render::{RenderPlugin, view::Tonemapping},
-    window::{RawHandleWrapper, WindowWrapper},
 };
-use winit::{event_loop::EventLoop, platform::x11::EventLoopBuilderExtX11};
-
-#[derive(Resource)]
-struct NativeWindow(WindowWrapper<winit::window::Window>);
-
-thread_local! {
-    static EVENT_LOOP: std::cell::OnceCell<EventLoop<()>> = const { std::cell::OnceCell::new() };
-}
-
-fn open_window(size: UVec2) -> Result<NativeWindow> {
-    EVENT_LOOP.with(|slot| {
-        if slot.get().is_none() {
-            let event_loop = EventLoop::builder()
-                .with_x11()
-                .with_any_thread(true)
-                .build()?;
-            slot.set(event_loop)
-                .map_err(|_| "I09 event loop already initialized")?;
-        }
-        #[expect(deprecated, reason = "the qualification driver manually advances Bevy")]
-        let window = slot.get().ok_or("I09 event loop missing")?.create_window(
-            winit::window::Window::default_attributes()
-                .with_title("Oteryn I09 qualification")
-                .with_decorations(false)
-                .with_position(winit::dpi::PhysicalPosition::new(0, 0))
-                .with_inner_size(winit::dpi::PhysicalSize::new(size.x, size.y)),
-        )?;
-        Ok(NativeWindow(WindowWrapper::new(window)))
-    })
-}
 
 pub(super) fn add_plugins(app: &mut App) {
     app.add_plugins((
+        bevy::a11y::AccessibilityPlugin,
+        bevy::winit::WinitPlugin {
+            run_on_any_thread: true,
+        },
         RenderPlugin {
             synchronous_pipeline_compilation: true,
             ..default()
@@ -51,28 +24,12 @@ pub(super) fn add_plugins(app: &mut App) {
 }
 
 pub(super) fn install(app: &mut App) -> Result {
-    let started = Instant::now();
-    while app.plugins_state() == bevy::app::PluginsState::Adding {
-        if started.elapsed() >= Duration::from_secs(45) {
-            return Err("I09 renderer initialization timed out".into());
-        }
-        bevy::tasks::tick_global_task_pools_on_main_thread();
-        std::thread::yield_now();
-    }
-    app.finish();
-    app.cleanup();
     let world = app.world_mut();
-    let mut windows =
-        world.query_filtered::<(Entity, &Window), With<bevy::window::PrimaryWindow>>();
-    let (window_entity, window) = windows.single(world)?;
-    let native = open_window(UVec2::new(
-        window.physical_width(),
-        window.physical_height(),
-    ))?;
-    world
-        .entity_mut(window_entity)
-        .insert(RawHandleWrapper::new(&native.0)?);
-    world.insert_resource(native);
+    let mut windows = world.query_filtered::<&mut Window, With<bevy::window::PrimaryWindow>>();
+    let mut window = windows.single_mut(world)?;
+    window.position = bevy::window::WindowPosition::At(IVec2::ZERO);
+    window.decorations = false;
+    window.resizable = false;
     let mut ui = world.query_filtered::<Entity, With<bevy::ui::IsDefaultUiCamera>>();
     let ui = ui.single(world)?;
     world.entity_mut(ui).insert((
@@ -83,7 +40,8 @@ pub(super) fn install(app: &mut App) -> Result {
         },
         Tonemapping::None,
     ));
-    app.init_resource::<WorldViewport>()
+    app.insert_resource(bevy::winit::WinitSettings::continuous())
+        .init_resource::<WorldViewport>()
         .add_systems(Startup, (viewport::setup, set_world_tonemapping).chain())
         .add_systems(
             PostUpdate,
@@ -125,9 +83,9 @@ type Pixel = (UVec2, [u8; 3]);
 
 // Read the visible X11 desktop. An unmapped window or an unpresented swapchain
 // cannot supply matching pixels through the desktop, even if Bevy rendered them.
-fn desktop_pixels(window: &NativeWindow) -> Result<(UVec2, Vec<u8>)> {
-    let position = window.0.inner_position()?;
-    let size = window.0.inner_size();
+fn desktop_pixels(window: &winit::window::Window) -> Result<(UVec2, Vec<u8>)> {
+    let position = window.inner_position()?;
+    let size = window.inner_size();
     let geometry = format!(
         "{}x{}{:+}{:+}",
         size.width, size.height, position.x, position.y
@@ -156,18 +114,60 @@ fn read_pixel(size: UVec2, rgba: &[u8], point: UVec2) -> Option<[u8; 4]> {
     rgba.get(offset..offset + 4)?.try_into().ok()
 }
 
+fn with_window<T>(
+    world: &mut World,
+    action: impl FnOnce(&winit::window::Window) -> Result<T>,
+) -> Result<Option<T>> {
+    let entity = world
+        .query_filtered::<Entity, With<bevy::window::PrimaryWindow>>()
+        .single(world)?;
+    bevy::winit::WINIT_WINDOWS.with(|windows| {
+        let windows = windows.borrow();
+        windows
+            .get_window(entity)
+            .map(|window| action(window))
+            .transpose()
+    })
+}
+
+pub(super) fn click(world: &mut World, point: Vec2, button: &str) -> Result {
+    with_window(world, |window| {
+        let origin = window.inner_position()?;
+        let x = (origin.x + point.x.round() as i32).to_string();
+        let y = (origin.y + point.y.round() as i32).to_string();
+        let status = std::process::Command::new("timeout")
+            .args([
+                "1s",
+                "xdotool",
+                "mousemove",
+                "--sync",
+                &x,
+                &y,
+                "click",
+                button,
+            ])
+            .status()?;
+        if !status.success() {
+            return Err("I09 native X11 input injection failed".into());
+        }
+        Ok(())
+    })?
+    .ok_or_else(|| "I09 Winit window is not available for input".into())
+}
+
 pub(super) fn observe(
-    app: &mut App,
+    world: &mut World,
     index: usize,
     expected: &ChairTexture,
     alternate: &ChairTexture,
 ) -> Result<Option<Instant>> {
-    let world = app.world_mut();
     if !active_world_camera(world) {
         return Ok(None);
     }
     let samples = chair_samples(world, index, expected, alternate)?;
-    let (size, rgba) = desktop_pixels(world.resource::<NativeWindow>())?;
+    let Some((size, rgba)) = with_window(world, desktop_pixels)? else {
+        return Ok(None);
+    };
     Ok(matches_samples(&samples, |point| read_pixel(size, &rgba, point)).then(Instant::now))
 }
 
@@ -396,33 +396,78 @@ mod tests {
             Transform::from_xyz(0., 0., 1.),
             RenderLayers::layer(1),
         ));
-        let start = Instant::now();
-        while start.elapsed() < Duration::from_secs(5) {
-            app.update();
-            if !active_world_camera(app.world_mut()) {
-                continue;
-            }
-            let viewport = *app.world().resource::<WorldViewport>();
-            let center = viewport.origin + viewport.size / 2;
-            let window = app.world().resource::<NativeWindow>();
-            let (size, rgba) = desktop_pixels(window)?;
-            if matches_pixel([144, 30, 55], read_pixel(size, &rgba, center)) {
-                crate::bevy_shell::input::hits::qualification_right_click(
-                    &mut app,
-                    TileCoord::new(100, 100),
-                )?;
-                let window = app.world().resource::<NativeWindow>();
-                window.0.set_visible(false);
-                let (size, rgba) = desktop_pixels(window)?;
-                assert!(
-                    !matches_pixel([144, 30, 55], read_pixel(size, &rgba, center)),
-                    "I09 accepted pixels from an unmapped window"
-                );
-                return Ok(());
-            }
-            std::thread::sleep(Duration::from_millis(20));
+        #[derive(Resource, Default)]
+        struct NativeClick(bool);
+
+        fn record_click(
+            mut events: MessageReader<bevy::winit::RawWinitWindowEvent>,
+            mut received: ResMut<NativeClick>,
+        ) {
+            received.0 |= events.read().any(|event| {
+                matches!(
+                    event.event,
+                    winit::event::WindowEvent::MouseInput {
+                        state: winit::event::ElementState::Pressed,
+                        button: winit::event::MouseButton::Left,
+                        ..
+                    }
+                )
+            });
         }
-        Err("I09 fixture compositor never presented the expected pixel".into())
+        app.init_resource::<NativeClick>()
+            .add_systems(Update, record_click);
+        let start = Instant::now();
+        let mut hidden = false;
+        let mut sent_click = false;
+        let result = std::sync::Arc::new(std::sync::Mutex::new(None));
+        let output = result.clone();
+        app.add_systems(Last, move |world: &mut World| {
+            let check = (|| -> Result<Option<()>> {
+                if start.elapsed() >= Duration::from_secs(5) {
+                    return Err("I09 Winit desktop regression reached its deadline".into());
+                }
+                if !active_world_camera(world) {
+                    return Ok(None);
+                }
+                let viewport = *world.resource::<WorldViewport>();
+                let center = viewport.origin + viewport.size / 2;
+                let Some((size, rgba)) = with_window(world, desktop_pixels)? else {
+                    return Ok(None);
+                };
+                let matches = matches_pixel([144, 30, 55], read_pixel(size, &rgba, center));
+                if hidden && !matches {
+                    return Ok(Some(()));
+                }
+                if !sent_click && matches {
+                    click(world, center.as_vec2(), "1")?;
+                    sent_click = true;
+                }
+                if !hidden && matches && world.resource::<NativeClick>().0 {
+                    with_window(world, |window| {
+                        window.set_visible(false);
+                        Ok(())
+                    })?;
+                    hidden = true;
+                }
+                Ok(None)
+            })();
+            match check {
+                Ok(None) => {}
+                result => {
+                    if let Ok(mut output) = output.lock() {
+                        *output = Some(result.map(|_| ()).map_err(|error| error.to_string()));
+                    }
+                    world.write_message(AppExit::Success);
+                }
+            }
+        });
+        app.run();
+        result
+            .lock()
+            .map_err(|_| "I09 result lock")?
+            .take()
+            .ok_or("I09 Winit runner exited without a result")?
+            .map_err(Into::into)
     }
 
     #[test]
