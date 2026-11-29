@@ -2320,9 +2320,49 @@ async fn exercise_quiver(
         "I07_FULL_QUIVER unequip=moved unarmed_ammo=slot_mismatch re_equip=moved slot=shield_hand",
     );
 
+    quick_loot_reply_barrier(client).await?;
+    let mut expected_inventory = client
+        .inventory()
+        .ok_or("I07 inventory missing before equipping bolts")?
+        .clone();
+    let previous_len = expected_inventory.entries.len();
+    expected_inventory
+        .entries
+        .retain(|entry| entry.item_definition_ref != definition || entry.count.get() != 7);
+    if expected_inventory.entries.len() + 1 != previous_len {
+        return Err("I07 expected one exact seven-bolt stack before equip".into());
+    }
+    let _ = client.take_events();
+
     let reply = equip_definition(client.session_mut(), definition).await?;
     if reply != ItemMoveOutcome::Moved {
         return Err(format!("I07 equip bolts into the worn quiver: {reply:?}").into());
+    }
+    let reply_sequence = client.session_mut().last_server_sequence();
+    quick_loot_reply_barrier(client).await?;
+    let mut inventory_seen = false;
+    for event in client.take_events() {
+        use oteryn_dev_client::SessionEvent;
+        match event {
+            SessionEvent::Inventory(delta)
+                if !inventory_seen
+                    && delta.server_sequence > reply_sequence
+                    && delta.value == expected_inventory =>
+            {
+                inventory_seen = true;
+            }
+            SessionEvent::Inventory(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::ContainerViews(_) => {
+                return Err(
+                    format!("I07 unexpected custody update after bolt equip: {event:?}").into(),
+                );
+            }
+            _ => {}
+        }
+    }
+    if !inventory_seen {
+        return Err("I07 bolt equip omitted the exact backpack debit publication".into());
     }
     let mut credited = (*bolts).clone();
     credited.slot = 3;
