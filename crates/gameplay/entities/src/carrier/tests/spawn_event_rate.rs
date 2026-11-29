@@ -3,7 +3,7 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_gameplay_content::content::daily_boost::DailyBoostSelection;
     use oteryn_gameplay_content::content::native_gameplay::callback_native_policy_fixture_at;
-    use oteryn_gameplay_foundation::scheduled_events::{content_schedule, test_clock};
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, content_schedule, test_clock};
 
     const RAT: &str = "canary:creature/rat";
     const BOSS: &str = "oteryn:creature.morgaroth";
@@ -13,6 +13,12 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
     const END: i64 = 1_786_334_400;
     // Tibia news 9068, at Oteryn's December opening server save.
     const DECEMBER_START: i64 = 1_796_360_400;
+    const LEGACY_START: i64 = 1_893_456_000;
+    let legacy = Schedule::parse(
+        r#"{"events":[{"name":"Rapid Respawn Weekend","startdate":"01/01/2030",
+            "enddate":"01/02/2030","ingame":{"spawnrate":500}}]}"#,
+    )
+    .map_err(|err| format!("{err:?}"))?;
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../content/spells.manifest.json");
     let spawns: serde_json::Value = serde_json::from_str(&std::fs::read_to_string(
@@ -45,8 +51,18 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
         (END, RAT, true, true, 4),
         (DECEMBER_START, MUGLEX, false, false, 5),
         (DECEMBER_START, MUGLEX, true, false, 7),
+        (LEGACY_START, RAT, true, false, 7),
+        (LEGACY_START, RAT, false, true, 7),
+        (LEGACY_START, RAT, true, true, 9),
+        (LEGACY_START, BOSS, false, false, 1),
     ] {
-        let _clock = test_clock::set(content_schedule().clone(), now);
+        let schedule = if now == LEGACY_START {
+            &legacy
+        } else {
+            content_schedule()
+        };
+        let _clock = test_clock::set(schedule.clone(), now);
+        let blocked_retry = now == LEGACY_START && improved && boosted;
         let world = WorldId::decode(&uuid_v7(20))?;
         let pin = ChannelContentPin::from_activation(
             world,
@@ -75,14 +91,10 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
         } else {
             ((DEN.x, DEN.y, DEN.floor), SPAWN_DELAY)
         };
-        runtime.realize_spawn_definitions(vec![SpawnDefinition::new(
-            vec![position],
-            1,
-            delay,
-            SPAWN_RETRY,
-            key.into(),
-            health,
-        )?])?;
+        runtime.realize_spawn_definitions(vec![
+            SpawnDefinition::new(vec![position], 1, delay, SPAWN_RETRY, key.into(), health)?
+                .with_blockable(blocked_retry),
+        ])?;
         if boosted {
             runtime.install_daily_boost(DailyBoostSelection {
                 reset_epoch: 0,
@@ -99,6 +111,23 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
             Some(delay / factor),
             "{now} {key} improved={improved} boosted={boosted}"
         );
+        if blocked_retry {
+            place_player(
+                &mut runtime,
+                40,
+                MovementLocalPosition {
+                    x: 0,
+                    y: 0,
+                    floor: DEN.floor,
+                },
+            );
+            let due = delay / factor;
+            assert_eq!(runtime.drive_spawn_respawns(due, reference_view)?.blocked, 1);
+            assert_eq!(
+                runtime.pending_respawn(point).map(|p| p.due_micros),
+                Some(due + delay / factor)
+            );
+        }
     }
     Ok(())
 }

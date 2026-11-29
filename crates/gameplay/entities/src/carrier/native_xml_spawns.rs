@@ -129,9 +129,37 @@ mod tests {
     -> Result<(), Box<dyn std::error::Error>> {
         exercise_empty_instance(true)
     }
-    fn exercise_empty_instance(
-        check_warning_phases: bool,
-    ) -> Result<(), Box<dyn std::error::Error>> {
+    #[test]
+    fn legacy_rapid_respawn_stacks_at_xml_registration() -> Result<(), Box<dyn std::error::Error>> {
+        use oteryn_gameplay_content::content::daily_boost::DailyBoostSelection;
+        use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+
+        let schedule = Schedule::parse(
+            r#"{"events":[{"name":"Rapid Respawn Weekend","startdate":"01/01/2030",
+                "enddate":"01/02/2030","ingame":{"spawnrate":500}}]}"#,
+        )
+        .map_err(|err| format!("{err:?}"))?;
+        let _clock = test_clock::set(schedule, 1_893_456_000);
+        let (mut runtime, policy) = empty_instance_fixture()?;
+        let (_, delay_ms, _, creature, _) = policy.sources().first().ok_or("source spawn")?;
+        runtime.install_daily_boost(DailyBoostSelection {
+            reset_epoch: 0,
+            creature: creature.clone(),
+            boss: "oteryn:creature.goshnar_s_spite".into(),
+        })?;
+        runtime.register_empty_ambient_xml_spawns(&policy, 0)?;
+        let (point, _, _) = runtime.spawn_point_creatures()[0];
+        assert_eq!(
+            runtime
+                .pending_respawn(point)
+                .map(|pending| pending.due_micros),
+            Some(delay_ms * 1_000 / 7)
+        );
+        Ok(())
+    }
+
+    fn empty_instance_fixture()
+    -> Result<(ChannelRuntimeV1, QualifiedAmbientXmlSpawns), Box<dyn std::error::Error>> {
         let world = WorldId::decode(&id(81)).map_err(|e| format!("{e:?}"))?;
         let (controller, pin) = activated_with_loot_tables(world, None);
         let active = controller.active().ok_or("actual Content activation")?;
@@ -173,6 +201,13 @@ mod tests {
                 .policies()
                 .clone(),
         )?;
+        Ok((runtime, policy))
+    }
+
+    fn exercise_empty_instance(
+        check_warning_phases: bool,
+    ) -> Result<(), Box<dyn std::error::Error>> {
+        let (mut runtime, policy) = empty_instance_fixture()?;
         assert!(runtime.spawn_point_creatures().is_empty());
         let registered = runtime
             .register_empty_ambient_xml_spawns(&policy, 5_000_000)

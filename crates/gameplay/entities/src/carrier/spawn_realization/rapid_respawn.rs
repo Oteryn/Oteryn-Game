@@ -1,8 +1,8 @@
 use super::*;
-use oteryn_gameplay_foundation::scheduled_events::{current_rates, scale_respawn_delay_micros};
+use oteryn_gameplay_foundation::scheduled_events::{
+    RAPID_RESPAWN_RATE, current_rates, scale_respawn_delay_micros,
+};
 
-// Tibia news 8881 and TibiaWiki Rapid Respawn Events (revision 1199249).
-const RAPID_RESPAWN_RATE: u32 = 500;
 const IMPROVED_AREA_RATE: u32 = 200;
 // Crystal 201189f8, spawn_monster.cpp:444–448.
 const BOOSTED_CREATURE_RATE: u32 = 200;

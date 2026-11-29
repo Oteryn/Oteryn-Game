@@ -24,6 +24,8 @@ use std::sync::OnceLock;
 const SCHEDULE: &str = include_str!("../../../../content/encounters/event-schedule/schedule.json");
 /// `data/global.lua:69-73`: the neutral rate of every schedule.
 pub const NEUTRAL_RATE: u32 = 100;
+/// Tibia news 8881 and TibiaWiki Rapid Respawn Events (revision 1199249).
+pub const RAPID_RESPAWN_RATE: u32 = 500;
 /// `spawn_monster.cpp:35-36`: an event-scaled respawn interval stays within 1 s and one day.
 const MIN_RESPAWN_MICROS: u64 = 1_000_000;
 const MAX_RESPAWN_MICROS: u64 = 86_400_000_000;
@@ -178,6 +180,8 @@ impl Schedule {
                 return Err(ScheduleError::EndBeforeStart(event.name));
             }
             let rate = |rate: Option<u32>| rate.unwrap_or(NEUTRAL_RATE);
+            // Recognize the legacy event before unrelated spawn rates are compounded.
+            let legacy_rapid_respawn = event.ingame.spawnrate == Some(RAPID_RESPAWN_RATE);
             events.push(ScheduledEvent {
                 start_unix,
                 end_unix,
@@ -185,9 +189,13 @@ impl Schedule {
                     experience: rate(event.ingame.exprate),
                     loot: rate(event.ingame.lootrate),
                     boss_loot: rate(event.ingame.bosslootrate),
-                    spawn: rate(event.ingame.spawnrate),
+                    spawn: if legacy_rapid_respawn {
+                        NEUTRAL_RATE
+                    } else {
+                        rate(event.ingame.spawnrate)
+                    },
                     skill: rate(event.ingame.skillrate),
-                    rapid_respawn: event.ingame.rapid_respawn,
+                    rapid_respawn: event.ingame.rapid_respawn || legacy_rapid_respawn,
                 },
             });
         }
@@ -398,6 +406,25 @@ pub mod test_clock {
 #[allow(clippy::expect_used, reason = "test fixtures")]
 mod tests {
     use super::*;
+
+    #[test]
+    fn legacy_rapid_respawn_is_normalized_before_compounding() -> Result<(), ScheduleError> {
+        let schedule = Schedule::parse(
+            r#"{"events":[
+                {"name":"rapid","startdate":"01/01/2030","enddate":"01/01/2030",
+                    "ingame":{"spawnrate":500,"rapid_respawn":true}},
+                {"name":"double","startdate":"01/01/2030","enddate":"01/02/2030",
+                    "ingame":{"spawnrate":200}},
+                {"name":"other","startdate":"01/02/2030","enddate":"01/02/2030",
+                    "ingame":{"spawnrate":250}}
+            ]}"#,
+        )?;
+        let rapid = schedule.rates_at(1_893_456_000);
+        assert_eq!((rapid.rapid_respawn, rapid.spawn), (true, 200));
+        let generic = schedule.rates_at(1_893_542_400);
+        assert_eq!((generic.rapid_respawn, generic.spawn), (false, 500));
+        Ok(())
+    }
 
     #[test]
     fn w05d_annual_calendar_retains_holiday_sources_for_production() -> Result<(), ScheduleError> {
