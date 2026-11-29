@@ -87,21 +87,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P12a capture directory absent")?;
     let root = Path::new(&root);
     character_prep::declare_seeded("P12a.client", "level-100", "exercise both level titles");
-    let mut preparation = connect_world(clients, 0x30).await?;
-    let preparation_session = preparation.join_snapshot().game_session_id;
-    request_fixture_control_at(
-        "NODE_BOOT_CONTROL_SOCKET",
-        uuid_text(preparation_session.as_bytes()),
-        "--profile",
-        "p12a-level".into(),
-    )
-    .await?;
-    full_row_p12a::logout_once(&mut preparation, "fixture").await?;
-    drop(preparation);
-    let mut client = connect_world(clients, 0x32).await?;
-    if client.join_snapshot().game_session_id == preparation_session {
-        return Err("P12a preparation reused the old session".into());
-    }
+    let mut client = full_row_p12a::prepare_level_fixture(clients, 0x30, 0x32).await?;
     let session = *client.join_snapshot().game_session_id.as_bytes();
     let page = info::PageRequest::new(0, 50).ok_or("page")?;
     let character = clients.characters.get(1).ok_or("P12a character absent")?;

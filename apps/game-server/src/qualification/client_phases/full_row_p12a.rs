@@ -123,8 +123,16 @@ async fn query(client: &mut DevClientSession) -> TestResult<Titles> {
 // The session drains and validates wire frames while awaiting the one correlated
 // logout reply. Check the collected deltas and duplicate receipts across the journey.
 pub(super) async fn logout_once(client: &mut DevClientSession, step: &str) -> TestResult {
+    logout_and_check(client, step, false).await
+}
+
+async fn logout_and_check(
+    client: &mut DevClientSession,
+    step: &str,
+    allow_level_capacity: bool,
+) -> TestResult {
     let reply = client.session_mut().logout().await?;
-    check_queued_frames(client, step)?;
+    check_queued_frames(client, step, allow_level_capacity)?;
     if reply.status != CommandStatus::Accepted
         || reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
@@ -133,12 +141,21 @@ pub(super) async fn logout_once(client: &mut DevClientSession, step: &str) -> Te
     Ok(())
 }
 
-fn check_queued_frames(client: &mut DevClientSession, step: &str) -> TestResult {
+fn check_queued_frames(
+    client: &mut DevClientSession,
+    step: &str,
+    mut allow_level_capacity: bool,
+) -> TestResult {
     let duplicates = client.take_duplicate_outcomes();
     if !duplicates.is_empty() {
         return Err(format!("P12a {step} duplicate command replies: {duplicates:?}").into());
     }
     for event in client.take_events() {
+        if matches!(event, SessionEvent::InventoryCapacity(_))
+            && std::mem::take(&mut allow_level_capacity)
+        {
+            continue;
+        }
         if matches!(
             event,
             SessionEvent::Inventory(_)
@@ -172,18 +189,37 @@ fn inert_refusal(
         && before == after
 }
 
+pub(super) async fn prepare_level_fixture(
+    clients: &SeamClients<'_>,
+    preparation_tag: u8,
+    fresh_tag: u8,
+) -> TestResult<DevClientSession> {
+    let mut preparation = connect_world(clients, preparation_tag).await?;
+    let preparation_session = preparation.join_snapshot().game_session_id;
+    request_fixture_control_at(
+        "NODE_BOOT_CONTROL_SOCKET",
+        uuid_text(preparation_session.as_bytes()),
+        "--profile",
+        "p12a-level".into(),
+    )
+    .await?;
+    // The level gain can publish a new carrying capacity before fixture logout.
+    logout_and_check(&mut preparation, "level fixture", true).await?;
+    drop(preparation);
+    let client = connect_world(clients, fresh_tag).await?;
+    if client.join_snapshot().game_session_id == preparation_session {
+        return Err("P12a preparation reused the old session".into());
+    }
+    Ok(client)
+}
+
 async fn prepare_title_inputs(clients: &SeamClients<'_>) -> TestResult<DevClientSession> {
     character_prep::declare_seeded(
         "P12a.full",
         "level-100,preceding-drome-rank-1",
         "ordinary title qualification and a completed rotation exceed the live row budget",
     );
-    let client = character_prep::Seeded {
-        profile: "explorer",
-        reason: "drive ordinary title selection at level 100",
-    }
-    .connect(clients, 0xc1, 1)
-    .await?;
+    let client = prepare_level_fixture(clients, 0xc0, 0xc1).await?;
     let character = clients.characters.get(1).ok_or("P12a character absent")?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let mut transaction = database.begin().await?;
@@ -389,7 +425,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .into());
         }
         fresh.service_liveness(Duration::from_secs(1)).await?;
-        check_queued_frames(&mut fresh, "rotation wait")?;
+        check_queued_frames(&mut fresh, "rotation wait", false)?;
         let next = rotation_boundary(&mut fresh).await?;
         if next > boundary {
             evidence(&format!(
