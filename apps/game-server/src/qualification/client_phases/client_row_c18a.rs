@@ -2171,35 +2171,20 @@ async fn inspect_container(
     handle: items::ItemHandle,
 ) -> TestResult<oteryn_protocol_oteryn::container_tree::ContainerViewOutcome> {
     use oteryn_protocol_oteryn::container_tree::{ContainerViewIntent, ContainerViewOutcome};
-    const MAX_ATTEMPTS: u8 = 2;
     let session = client.join_snapshot().game_session_id;
-    let mut refusals = Vec::new();
-    for attempt in 1..=MAX_ATTEMPTS {
-        let inventory = client.inventory().cloned();
-        let views = client.session_mut().container_views().cloned();
-        let command = client.next_command_id();
-        let outcome = client.session_mut().container_view(ContainerViewIntent::Open {
-            handle,
-            replace_view: None,
-        }).await?;
-        if let Some(outcome @ (ContainerViewOutcome::Opened | ContainerViewOutcome::NotAContainer)) = outcome {
-            return Ok(outcome);
-        }
-        let sequence = client.last_server_sequence();
-        let server_ms = server_elapsed(&server_frame_timestamps(session)?, sequence, 0)?;
-        let refusal = format!("attempt={attempt} handle={handle} command={command} server_sequence={sequence} server_ms={server_ms} outcome={outcome:?}");
-        evidence(&format!("C18a nested inspection refusal {refusal}"));
-        refusals.push(refusal);
-        if outcome != Some(ContainerViewOutcome::Stale)
-            || client.inventory() != inventory.as_ref()
-            || client.session_mut().container_views() != views.as_ref()
-            || attempt == MAX_ATTEMPTS
-        {
-            break;
-        }
-        evidence(&format!("C18a Retry nested inspection command={command} server_sequence={sequence} server_ms={server_ms}"));
+    let command = client.next_command_id();
+    let outcome = client.session_mut().container_view(ContainerViewIntent::Open {
+        handle,
+        replace_view: None,
+    }).await?;
+    if let Some(outcome @ (ContainerViewOutcome::Opened | ContainerViewOutcome::NotAContainer)) = outcome {
+        return Ok(outcome);
     }
-    Err(format!("C18a nested inspection failed: {}", refusals.join(" | ")).into())
+    let sequence = client.last_server_sequence();
+    let server_ms = server_elapsed(&server_frame_timestamps(session)?, sequence, 0);
+    let refusal = format!("handle={handle} command={command} server_sequence={sequence} server_ms={server_ms:?} outcome={outcome:?}");
+    evidence(&format!("C18a nested inspection refusal {refusal}"));
+    Err(format!("C18a nested inspection failed: {refusal}").into())
 }
 
 async fn verify_conjure_inventory(
