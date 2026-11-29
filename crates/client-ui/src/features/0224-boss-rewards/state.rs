@@ -8,6 +8,21 @@ pub struct BossRewardsPanel {
     pub after_ordinal: u16,
     pub selected_ordinal: u16,
     pub browse: Option<boss_rewards::BrowseReply>,
+    pub partial_collection: Option<boss_rewards::CollectReply>,
     pub pending: bool,
     pub feedback: Option<&'static str>,
+}
+
+impl BossRewardsPanel {
+    #[must_use]
+    pub fn next_ordinal(&self) -> Option<u16> {
+        let page = self.browse.as_ref()?;
+        if page.death != self.death
+            || page.status != boss_rewards::BossRewardStatus::Ok
+            || !page.more
+        {
+            return None;
+        }
+        page.rows.last().map(|row| row.ordinal)
+    }
 }
