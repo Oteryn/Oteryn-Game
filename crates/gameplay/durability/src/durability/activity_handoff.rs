@@ -110,6 +110,8 @@ pub struct ActivityEnterRequest {
     pub handoff_id: [u8; 16],
     pub command_id: u64,
     pub initiating_character_id: CharacterId,
+    /// Live source Channel activation used when a Bakragore lever is validated.
+    pub source_activation_sequence: Option<u64>,
     pub activity_key: String,
     pub template_revision: String,
     pub content_revision: String,

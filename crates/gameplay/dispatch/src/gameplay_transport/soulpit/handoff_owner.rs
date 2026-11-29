@@ -598,6 +598,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 fence.character_id.as_bytes(),
             )
             .map_err(|_| ())?,
+            source_activation_sequence: None,
             activity_key: SOULPIT_ACTIVITY_KEY.into(),
             template_revision: template.template_revision().into(),
             content_revision: template.content_revision().into(),

@@ -91,11 +91,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if hotkey.is_none() && !matches!(source, Some(ItemKey::Instance(_))) {
             return Ok(None);
         }
-        let inventory = self
+        let inventory = match self
             .root
             .read_item_use_inventory(self.character, self.holder, fence)
             .await
-            .map_err(|_| ())?;
+        {
+            Ok(inventory) => inventory,
+            // The skinning receipt is absent. Let the remaining owners check their receipts.
+            Err(ItemUseError::AuthorityRejected) => return Ok(None),
+            Err(_) => return Err(()),
+        };
         let entry = inventory
             .backpack
             .iter()
