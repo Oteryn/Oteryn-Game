@@ -129,9 +129,9 @@ fn scenario_with_quiver(
 #[test]
 fn ammunition_minimum_level_is_enforced() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("ammunition-minimum-level", || {
-        for (level, fires) in [(149, false), (150, true)] {
+        for (level, spent) in [(149, None), (150, Some(71))] {
             ranged_scenario(
-                3350, 3, true, 100, false, false, None, (35901, false), Some((level, fires)),
+                3350, 3, true, 100, false, false, None, (35901, false), Some((level, spent)),
             )?;
         }
         Ok(())
@@ -142,7 +142,25 @@ fn ammunition_minimum_level_is_enforced() -> TestResult {
 fn ammunition_without_level_requirement_fires() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("ammunition-without-level", || {
         ranged_scenario(
-            3350, 3, true, 100, false, false, None, (3447, false), Some((149, true)),
+            3350, 3, true, 100, false, false, None, (3447, false), Some((149, Some(71))),
+        )
+    })
+}
+
+#[test]
+fn ammunition_level_skips_diamond_arrow_for_shield_quiver_arrow() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ammunition-next-quiver", || {
+        ranged_scenario(
+            3350, 3, true, 100, false, false, Some(10), (35901, false), Some((149, Some(76))),
+        )
+    })
+}
+
+#[test]
+fn ammunition_level_skips_spectral_bolt_for_legacy_slot_bolt() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ammunition-legacy-slot", || {
+        ranged_scenario(
+            3349, 3, true, 100, false, false, Some(6), (35902, false), Some((149, Some(73))),
         )
     })
 }
@@ -183,9 +201,11 @@ fn ranged_scenario(
     reconcile: bool,
     quiver_slot: Option<i16>,
     (projectile, black): (u32, bool),
-    ammunition_check: Option<(u32, bool)>,
+    ammunition_check: Option<(u32, Option<u8>)>,
 ) -> TestResult {
-    let scripted = projectile != 3447;
+    // The crossbow fixture puts its ordinary bolt in the legacy Extra slot.
+    let legacy_bolt = weapon == 3349 && quiver_slot == Some(6);
+    let scripted = matches!(projectile, 3448 | 3449 | 35901);
     let level = ammunition_check.map(|(level, _)| level).unwrap_or(if scripted {
         150
     } else {
@@ -280,7 +300,11 @@ fn ranged_scenario(
                     ))
                     .execute(&mut *tx)
                     .await?;
-                    sqlx::query("INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,2,encode($1,'hex')::uuid)").bind(id(73).as_slice()).bind(id(42).as_slice()).bind(id(72).as_slice()).execute(&mut *tx).await?;
+                    if legacy_bolt {
+                        sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,10,encode($3,'hex')::uuid,encode($3,'hex')::uuid)").bind(id(41).as_slice()).bind(id(42).as_slice()).bind(id(73).as_slice()).execute(&mut *tx).await?;
+                    } else {
+                        sqlx::query("INSERT INTO game_item_nested_entries(item_instance_id,world_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,2,encode($1,'hex')::uuid)").bind(id(73).as_slice()).bind(id(42).as_slice()).bind(id(72).as_slice()).execute(&mut *tx).await?;
+                    }
                 }
             }
             for (seed, item, count, slot) in [
@@ -703,27 +727,35 @@ fn ranged_scenario(
             assert_eq!(
                 entries.len(),
                 if ammo {
-                    if quiver_slot == Some(10) { 3 } else { 2 }
+                    if quiver_slot == Some(10) {
+                        3
+                    } else if legacy_bolt {
+                        1
+                    } else {
+                        2
+                    }
                 } else {
                     0
                 },
                 "direct quiver entries"
             );
         }
-        if let Some((_, fires)) = ammunition_check {
+        if let Some((_, spent)) = ammunition_check {
             owner.refresh_attack_weapon(actor, session).await;
             owner.drain_auto_attacks().await;
-            let quantity: i64 = sqlx::query_scalar(
-                "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
-            )
-            .bind(id(71).as_slice())
-            .fetch_one(&harness.pool)
-            .await?;
-            assert_eq!(
-                quantity,
-                i64::from(initial_ammo) - i64::from(fires),
-                "ammunition {projectile} at level {level} should spend one projectile only when eligible"
-            );
+            for seed in std::iter::once(71).chain(spent.filter(|&seed| seed != 71)) {
+                let quantity: i64 = sqlx::query_scalar(
+                    "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+                )
+                .bind(id(seed).as_slice())
+                .fetch_one(&harness.pool)
+                .await?;
+                assert_eq!(
+                    quantity,
+                    i64::from(initial_ammo) - i64::from(spent == Some(seed)),
+                    "ammunition {projectile} at level {level}: remaining quantity for stack {seed}"
+                );
+            }
             drop(owner);
             drop(authority);
             drop(seal);

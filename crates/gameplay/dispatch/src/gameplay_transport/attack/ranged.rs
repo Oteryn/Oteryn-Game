@@ -281,6 +281,7 @@ pub(super) fn loadout(
     content: &NativeGameplayState,
     equipment: &EquipmentSnapshot,
     quiver_entries: &[EquippedItem],
+    level: u32,
 ) -> Option<Option<Arc<RangedLoadout>>> {
     for slot in [6, 5] {
         let Some(weapon) = equipment.items.iter().find(|item| item.slot == slot) else {
@@ -299,29 +300,34 @@ pub(super) fn loadout(
                     ammunition,
                     ..
                 } => {
-                    // Extra quiver precedes Shield; a quiver's empty/incompatible entries do
-                    // not mask a later compatible stack. Legacy direct slot ammunition remains valid.
+                    // Search Extra quiver, Shield quiver, then the legacy direct slot.
+                    // Skip stacks the actor cannot use at their current level.
                     let candidates: Vec<_> = quiver_entries
                         .iter()
                         .chain(equipment.items.iter().filter(|i| i.slot == 10))
                         .filter_map(|item| {
-                            let profile = content
+                            let record = content
                                 .item_policy(
                                     &item.definition.production_key,
                                     &item.definition.revision_ref,
                                 )?
-                                .record()
-                                .authoring
-                                .ranged
-                                .as_ref()?;
+                                .record();
+                            let profile = record.authoring.ranged.as_ref()?;
                             match profile {
                                 ProjectV2RangedWeapon::Ammunition {
                                     ammunition: kind, ..
-                                } => Some(oteryn_gameplay_items::quick_loot::Ammunition {
-                                    key: item,
-                                    kind,
-                                    quantity: item.quantity,
-                                }),
+                                } => ammunition_minimum_level(
+                                    &item.definition.production_key,
+                                    &record.semantics,
+                                )
+                                .is_none_or(|minimum| level >= u32::from(minimum))
+                                .then_some(
+                                    oteryn_gameplay_items::quick_loot::Ammunition {
+                                        key: item,
+                                        kind,
+                                        quantity: item.quantity,
+                                    },
+                                ),
                                 _ => None,
                             }
                         })
@@ -1660,7 +1666,8 @@ mod tests {
                 item(10, "oteryn:item.tibia.i763"),
             ],
         };
-        let mut shot = loadout(&native, &equipment, &[])
+        let level = 200;
+        let mut shot = loadout(&native, &equipment, &[], level)
             .flatten()
             .ok_or("Crypt Spine and flaming arrow loadout")?;
         let RangedDamage::Distance { attack, .. } = &mut Arc::make_mut(&mut shot).damage else {
@@ -1671,7 +1678,7 @@ mod tests {
         assert_eq!(shot.split(100), Some((53, 46, Element::Fire)));
         let (formula, attack_value, _) = shot.formula().ok_or("distance formula")?;
         let inputs = crate::spell::formula::FormulaInputs {
-            level: 200,
+            level,
             magic_level: 0,
             base_power: None,
             attack_skill: 100,
@@ -1691,7 +1698,7 @@ mod tests {
         );
 
         equipment.items = vec![item(5, "oteryn:item.tibia.i25735")];
-        let throwing = loadout(&native, &equipment, &[])
+        let throwing = loadout(&native, &equipment, &[], level)
             .flatten()
             .ok_or("leaf star loadout")?;
         let RangedDamage::Distance { attack, .. } = throwing.damage else {
