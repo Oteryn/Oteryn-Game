@@ -205,6 +205,7 @@ async fn observe_spawn(client: &DevClientSession) -> TestResult<SpawnObservation
         source,
         point,
         interval,
+        effective,
         window,
         identity,
         generation,
@@ -212,6 +213,9 @@ async fn observe_spawn(client: &DevClientSession) -> TestResult<SpawnObservation
         due,
         attempt,
         successor,
+        scheduled,
+        fired,
+        admitted,
         trace,
     ] = fields.as_slice()
     else {
