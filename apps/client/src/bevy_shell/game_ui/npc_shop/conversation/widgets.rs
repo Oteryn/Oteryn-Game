@@ -13,6 +13,7 @@ pub(in crate::bevy_shell::game_ui::npc_shop) struct Widgets {
     pub progress: Entity,
     pub send: Entity,
     pub trade: Entity,
+    pub repair: Entity,
     pub chat_mode: Entity,
 }
 pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
@@ -124,6 +125,19 @@ pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
         "Trade",
         70.,
     );
+    let repair = button(
+        commands,
+        skin,
+        actions,
+        Control {
+            generation,
+            target: None,
+            kind: Kind::Repair,
+            lines: Vec::new(),
+        },
+        "Repair…",
+        70.,
+    );
     let chat_mode = button(
         commands,
         skin,
@@ -150,6 +164,7 @@ pub(in crate::bevy_shell::game_ui::npc_shop) fn build(
         chat_mode,
         send,
         trade,
+        repair,
     }
 }
 pub(super) fn keywords(

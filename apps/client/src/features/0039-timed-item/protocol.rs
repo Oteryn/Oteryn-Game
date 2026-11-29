@@ -1,26 +1,22 @@
 use crate::play::feature_0115_mail::protocol::accepted;
-use crate::play::feature_0115_mail::protocol::{handle, uuid};
+use crate::play::feature_0115_mail::protocol::handle;
 use oteryn_client_runtime::{
     raw_feature::{FeatureCommand, GatedCommandResult},
     timed_item as wire,
 };
 use oteryn_client_ui::timed_item::{Intent, Panel};
-pub(in crate::play) fn command(panel: &Panel, intent: Intent) -> Result<FeatureCommand, String> {
-    let action = match intent {
-        Intent::Inspect => wire::TimedAction::Inspect,
-        Intent::Use => wire::TimedAction::Use,
-        Intent::Repair => wire::TimedAction::Repair,
-    };
-    let npc = if intent == Intent::Repair {
-        Some(oteryn_session::EntityRef {
-            identity: uuid(&panel.fields[2])?,
-            generation: panel.fields[3]
-                .trim()
-                .parse()
-                .map_err(|_| tr!("Enter Aldo's current generation"))?,
-        })
-    } else {
-        None
+pub(in crate::play) fn command(
+    panel: &Panel,
+    intent: Intent,
+    repair_npc: Option<oteryn_session::EntityRef>,
+) -> Result<FeatureCommand, String> {
+    let (action, npc) = match intent {
+        Intent::Inspect => (wire::TimedAction::Inspect, None),
+        Intent::Use => (wire::TimedAction::Use, None),
+        Intent::Repair => (
+            wire::TimedAction::Repair,
+            Some(repair_npc.ok_or("Talk to Aldo to repair worn soft boots")?),
+        ),
     };
     let payload = wire::encode_timed_item_intent(wire::TimedItemIntent {
         action,
@@ -84,7 +80,7 @@ mod revision_tests {
         panel.fields[0] = "7".into();
         panel.fields[1] = "0".into();
         for revision in [2, 3] {
-            let request = command(&panel, Intent::Inspect)?;
+            let request = command(&panel, Intent::Inspect, None)?;
             panel.pending = true;
             panel.pending_kind = request.kind;
             apply(&mut panel, &request, &GatedCommandResult {
@@ -95,7 +91,7 @@ mod revision_tests {
                     charges: Some(8), remaining_ms: None, retired: false, fee_gold: 0,
                 }).map_err(|e| format!("{e:?}"))?,
             });
-            let next = command(&panel, Intent::Use)?;
+            let next = command(&panel, Intent::Use, None)?;
             assert_eq!(wire::decode_timed_item_intent(&next.payload).map_err(|e| format!("{e:?}"))?.expected_revision, revision);
         }
         Ok(())
