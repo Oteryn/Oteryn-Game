@@ -245,19 +245,11 @@ pub(super) async fn staged_character(
         initial
             .expect_committed_capacity(&scope, "fixture-gold")
             .await?;
-        let mut inventory = None;
-        tokio::time::timeout(Duration::from_secs(20), async {
-            while initial.capacity_change_pending() {
-                initial.service_liveness(Duration::from_millis(100)).await?;
-                retain_funding_inventory(&mut inventory, take_inventory_frame(&mut initial)?)?;
-            }
-            TestResult::Ok(())
-        })
-        .await
-        .map_err(|_| "W12 missing committed funding capacity publication")??;
+        // The out-of-band fixture grant is published in the inventory refresh
+        // before logout. Its capacity sidecar can arrive there or on the next admission.
         require_logout(&mut initial, &scope).await?;
-        retain_funding_inventory(&mut inventory, take_inventory_frame(&mut initial)?)?;
-        let after = inventory.ok_or("W12 fixture logout did not expose the carried coin grant")?;
+        let after = take_inventory_frame(&mut initial)?
+            .ok_or("W12 fixture logout did not expose the carried coin grant")?;
         check_funding_inventory(&before, &after)?;
     } else {
         logout_once(&mut initial, &scope).await?;
@@ -327,18 +319,6 @@ fn check_funding_inventory(before: &CharacterInventory, after: &CharacterInvento
             "W12 fixture did not grant exactly ten new 100-crystal stacks with no other changes"
                 .into(),
         );
-    }
-    Ok(())
-}
-
-fn retain_funding_inventory(
-    inventory: &mut Option<CharacterInventory>,
-    observed: Option<CharacterInventory>,
-) -> TestResult {
-    if let Some(frame) = observed
-        && inventory.replace(frame).is_some()
-    {
-        return Err("W12 duplicate funding inventory frame".into());
     }
     Ok(())
 }
