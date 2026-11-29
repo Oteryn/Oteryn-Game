@@ -34,6 +34,7 @@ pub(super) async fn permitted(
         direction,
         request.unit_price,
         request.offer_count,
+        request.full_charges,
     ) {
         Ok(Some(rule)) => rule,
         _ => return Ok(false),

@@ -416,7 +416,7 @@
       "outfit": null,
       "achievement": "oteryn:achievement/recognised_trader",
       "reply": [
-        "Your trading mission is recorded."
+        "Ah, right. <ahem> I hereby declare you - one of my recognised traders! Feel free to offer me your wares, just ask me for a trade!"
       ],
       "sources": [
         "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/rashid.lua",

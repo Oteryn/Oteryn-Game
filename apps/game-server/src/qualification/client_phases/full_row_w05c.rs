@@ -283,52 +283,11 @@ pub(super) async fn admit_weekday(
     target: TilePos,
     tag: u8,
 ) -> TestResult<DevClientSession> {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-
     let mut initial = connect_character(clients, tag, 0).await?;
-    let before = tile(initial.world_spatial().actor_position)?;
-    let before_inventory = initial.inventory().cloned();
-    let before_open = initial.open_container().cloned();
-    let before_views = initial.session_mut().container_views().cloned();
-    let before_items = durable_items(clients).await?;
-    let reply = initial.session_mut().logout().await?;
-    match (reply.status, reply.result) {
-        (CommandStatus::Accepted, Some(LogoutResult::Accepted)) => check_events(&mut initial, None)?,
-        (CommandStatus::Rejected, Some(LogoutResult::Busy)) => {
-            let mut db = sqlx::PgConnection::connect(clients.url).await?;
-            let observed_us: i64 = sqlx::query_scalar(
-                "SELECT (extract(epoch from clock_timestamp()) * 1000000)::bigint",
-            )
-            .fetch_one(&mut db)
-            .await?;
-            evidence(&format!(
-                "W05c_FIXTURE step=preparation-logout attempt=1 db_observed_us={observed_us} first_frame={reply:?}"
-            ));
-            initial.service_liveness(Duration::from_secs(1)).await?;
-            check_events(&mut initial, None)?;
-            if tile(initial.world_spatial().actor_position)? != before
-                || initial.inventory() != before_inventory.as_ref()
-                || initial.open_container() != before_open.as_ref()
-                || initial.session_mut().container_views() != before_views.as_ref()
-                || durable_items(clients).await? != before_items
-            {
-                return Err("W05c preparation logout Busy changed actor or item state".into());
-            }
-            let retry_us: i64 = sqlx::query_scalar(
-                "SELECT (extract(epoch from clock_timestamp()) * 1000000)::bigint",
-            )
-            .fetch_one(&mut db)
-            .await?;
-            evidence(&format!(
-                "RETRY step=W05c-preparation-logout attempt=2 db_observed_us={retry_us}"
-            ));
-            logout(&mut initial).await?;
-        }
-        _ => {
-            return Err(format!("step=preparation-logout observed={reply:?} need=Accepted").into());
-        }
-    }
+    character_prep::grant_premium(&initial).await?;
+    logout(&mut initial).await?;
     drop(initial);
+    seed_trader_final_mission_precondition(clients).await?;
     admit_staged(clients, staging_tile(world, target)?, target, tag).await
 }
 
@@ -383,6 +342,22 @@ fn live_occupied(client: &DevClientSession) -> TestResult<std::collections::BTre
         .collect())
 }
 
+fn report_detour(
+    world: &BundleWorld,
+    step: &str,
+    from: TilePos,
+    occupied: &std::collections::BTreeSet<TilePos>,
+    unrestricted: Option<StepDirection>,
+    chosen: StepDirection,
+) {
+    if let Some(blocked) = unrestricted.and_then(|step| destination(world, from, step))
+        && occupied.contains(&blocked)
+        && let Some(landing) = destination(world, from, chosen)
+    {
+        evidence(&format!("W05c_DETOUR step={step} from={from:?} occupied={blocked:?} planned={landing:?}"));
+    }
+}
+
 async fn walk_to_anchor(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -398,14 +373,15 @@ async fn walk_to_anchor(
             return Err(format!("W05c approach exhausted the route to {target:?}").into());
         }
         let occupied = live_occupied(client)?;
-        let direction = route_avoiding(
-            world,
-            here,
-            |at| rashid_wander_area(at, target),
-            |at| !visited.contains(&at) && !occupied.contains(&at),
-        )
+        let goal = |at| rashid_wander_area(at, target);
+        let direct = route_avoiding(world, here, goal, |at| !visited.contains(&at))
+            .and_then(|path| path.first().copied());
+        let direction = route_avoiding(world, here, goal, |at| {
+            !visited.contains(&at) && !occupied.contains(&at)
+        })
         .and_then(|path| path.first().copied())
         .ok_or_else(|| format!("W05c no unoccupied route from {here:?} to {target:?}"))?;
+        report_detour(world, "weekday-anchor", here, &occupied, direct, direction);
         walk_once(client, world, &[direction]).await?;
     }
 }
@@ -459,6 +435,9 @@ pub(super) async fn approach(
         let direction = path
             .first()
             .ok_or("step=approach-Rashid observed=no-approach-step")?;
+        let direct = route(world, here, |cell| rashid_wander_area(cell, at))
+            .and_then(|path| path.first().copied());
+        report_detour(world, "approach-Rashid", here, &occupied, direct, *direction);
         walk_once(client, world, &[*direction]).await?;
     }
     Err("step=approach-Rashid observed=actor-remained-out-of-talk-range".into())
@@ -494,7 +473,7 @@ pub(super) async fn talk(client: &mut DevClientSession, actor: EntityRef, text: 
     Ok(reply.server_sequence)
 }
 
-pub(super) async fn open_trade(client: &mut DevClientSession, actor: EntityRef) -> TestResult {
+pub(super) async fn open_trade(client: &mut DevClientSession, actor: EntityRef) -> TestResult<npc::NpcTradeWindow> {
     let greeting = talk(client, actor, "hi").await?;
     let delta = client
         .session_mut()
@@ -510,6 +489,10 @@ pub(super) async fn open_trade(client: &mut DevClientSession, actor: EntityRef) 
         )
         .into());
     }
+    trade_window(client, actor).await
+}
+
+async fn trade_window(client: &mut DevClientSession, actor: EntityRef) -> TestResult<npc::NpcTradeWindow> {
     let trade = talk(client, actor, "trade").await?;
     let delta = client
         .session_mut()
@@ -529,7 +512,8 @@ pub(super) async fn open_trade(client: &mut DevClientSession, actor: EntityRef) 
         )
         .into());
     }
-    check_events(client, Some(delta.server_sequence))
+    check_events(client, Some(delta.server_sequence))?;
+    Ok(window)
 }
 
 fn outside_rashid_range(at: TilePos, anchor: TilePos) -> bool {
@@ -629,7 +613,7 @@ fn checked_events(client: &mut DevClientSession, after: Option<u64>) -> TestResu
 
 fn check_publications(
     client: &mut DevClientSession,
-    mut allow_npc: impl FnMut(&SessionEvent) -> bool,
+    mut allow_publication: impl FnMut(&SessionEvent) -> bool,
 ) -> TestResult<Vec<SessionEvent>> {
     let duplicates = client.session_mut().take_duplicate_outcomes();
     if !duplicates.is_empty() {
@@ -641,9 +625,10 @@ fn check_publications(
             SessionEvent::Inventory(_)
             | SessionEvent::ContainerViews(_)
             | SessionEvent::OpenContainer(_)
-            | SessionEvent::AchievementEarned(_)
             | SessionEvent::QuestLog(_) => true,
-            SessionEvent::NpcConversation(_) | SessionEvent::NpcTradeWindow(_) => !allow_npc(event),
+            SessionEvent::AchievementEarned(_)
+            | SessionEvent::NpcConversation(_)
+            | SessionEvent::NpcTradeWindow(_) => !allow_publication(event),
             _ => false,
         };
         if unexpected {
@@ -730,24 +715,13 @@ pub(super) async fn assert_unrecognized_refusal(
     client: &mut DevClientSession,
     actor: EntityRef,
 ) -> TestResult {
-    if recognized_trader(clients).await? {
-        return Err("step=Rashid-quest-access observed=eligible-before-fixture".into());
+    if recognized_trader(clients).await?
+        || recognition_receipts(clients).await? != 0
+        || recognition_achievements(clients).await? != 0
+    {
+        return Err("step=Rashid-quest-access observed=recognized-before-mission".into());
     }
     const GLOBAL_REFUSAL: &str = "Sorry, but you do not belong to my exclusive customers. I have to make sure that I can trust in the quality of your wares.";
-    let greeting = talk(client, actor, "hi").await?;
-    let delta = client
-        .session_mut()
-        .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1)
-        .await?;
-    let conversation = npc::decode_npc_conversation(&delta.payload)
-        .map_err(|error| format!("Rashid greeting delta: {error:?}"))?;
-    if delta.server_sequence <= greeting
-        || conversation.open.map(|open| open.0) != Some(actor)
-        || conversation.lines.is_empty()
-    {
-        return Err("step=Rashid-quest-access observed=missing-exact-greeting".into());
-    }
-    check_events(client, None)?;
     let result = talk(client, actor, "trade").await?;
     client.service_liveness(Duration::from_secs(1)).await?;
     let mut refused = false;
@@ -769,8 +743,86 @@ pub(super) async fn assert_unrecognized_refusal(
     Ok(())
 }
 
-/// Provision the positive shop precondition once, between admitted sessions.
-pub(super) async fn grant_trader_precondition(clients: &SeamClients<'_>) -> TestResult {
+pub(super) async fn assert_global_greeting(
+    clients: &SeamClients<'_>,
+    actor: EntityRef,
+    conversation: &npc::NpcConversation,
+) -> TestResult {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let name: String = sqlx::query_scalar(
+        "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if conversation.open != Some((actor, npc::NpcConversationState::Open))
+        || conversation.lines.as_slice() != [format!("Ah, a customer! Be greeted, {name}!")]
+    {
+        return Err(format!("step=Rashid-greeting observed={conversation:?}").into());
+    }
+    Ok(())
+}
+
+pub(super) async fn recognition_receipts(clients: &SeamClients<'_>) -> TestResult<i64> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM game_character_quest_receipts
+         WHERE character_id=encode($1,'hex')::uuid AND completes
+           AND quest_key='oteryn:quest.the_travelling_trader_quest'
+           AND transition_key='oteryn:quest-reward/chosen/trader/recognised'
+           AND values_before=ARRAY[12::bigint] AND values_after=ARRAY[13::bigint]",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_one(&mut db)
+    .await?)
+}
+
+pub(super) async fn recognition_achievements(clients: &SeamClients<'_>) -> TestResult<i64> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_scalar(
+        "SELECT count(*) FROM game_account_achievements AS a
+         JOIN game_character_roots AS c ON a.account_id=c.account_id
+         WHERE c.character_id=encode($1,'hex')::uuid
+           AND a.achievement_key='oteryn:achievement/recognised_trader'",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_one(&mut db)
+    .await?)
+}
+
+pub(super) async fn recognize_trader(
+    clients: &SeamClients<'_>,
+    client: &mut DevClientSession,
+    actor: EntityRef,
+) -> TestResult {
+    const GLOBAL_RECOGNITION: &str = "Ah, right. <ahem> I hereby declare you - one of my recognised traders! Feel free to offer me your wares, just ask me for a trade!";
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    let result = talk(client, actor, "mission").await?;
+    let delta = client.session_mut().read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1).await?;
+    let conversation = npc::decode_npc_conversation(&delta.payload)
+        .map_err(|error| format!("Rashid mission delta: {error:?}"))?;
+    if delta.server_sequence <= result
+        || conversation.open != Some((actor, npc::NpcConversationState::Open))
+        || conversation.lines.as_slice() != [GLOBAL_RECOGNITION]
+        || !recognized_trader(clients).await?
+        || recognition_receipts(clients).await? != 1
+        || recognition_achievements(clients).await? != 1
+    {
+        return Err(format!("step=Rashid-mission result_sequence={result} observed={conversation:?} need=Global-recognition-and-one-native-12-to-13-completion").into());
+    }
+    let mut achievement_seen = false;
+    check_publications(client, |event| match event {
+        SessionEvent::AchievementEarned(delta) =>
+            !std::mem::replace(&mut achievement_seen, true)
+            && delta.value.key == "oteryn:achievement/recognised_trader",
+        _ => false,
+    })?;
+    evidence(&format!("W05c_RECOGNITION actor={actor:?} result_sequence={result} publication_sequence={}", delta.server_sequence));
+    Ok(())
+}
+
+/// Stage the six earlier missions as complete. Only live dialogue can grant recognition.
+async fn seed_trader_final_mission_precondition(clients: &SeamClients<'_>) -> TestResult {
     use oteryn_gameplay_content::content::npc_catalogue::quest_access;
     use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
     use sqlx::Connection as _;
@@ -813,8 +865,8 @@ pub(super) async fn grant_trader_precondition(clients: &SeamClients<'_>) -> Test
                  profile_revision,ruleset_revision,content_revision,simulation_revision,
                  evidence_revision,declaration_revision,policy_revision,reward_revision,committed_at
              )
-             SELECT character_id,'command',uuidv7(),1,'oteryn:quest-transition/fixture/w05c-shop',
-                    $4,convert_to('w05c-shop-precondition','UTF8'),$3,$5::bytea,true,
+             SELECT character_id,'command',uuidv7(),1,'oteryn:quest-transition/fixture/w05c-prior-missions',
+                    $4,convert_to('w05c-prior-missions','UTF8'),$3,$5::bytea,false,
                     ARRAY[$6::text],ARRAY[$8::bigint],ARRAY[$7::bigint],
                     character_revision-1,character_revision,level,level,total_experience,total_experience,
                     profile_revision,ruleset_revision,content_revision,simulation_revision,
@@ -826,7 +878,7 @@ pub(super) async fn grant_trader_precondition(clients: &SeamClients<'_>) -> Test
                  (character_id,quest_key,pinned_content_revision,definition_hash,
                   started_character_revision,completed_character_revision,committed_character_revision)
              SELECT character_id,$4,$3,$5::bytea,committed_character_revision,
-                    committed_character_revision,committed_character_revision
+                    NULL,committed_character_revision
              FROM receipt RETURNING character_id,committed_character_revision
          ), stage AS (
              INSERT INTO game_character_quest_tracks
@@ -841,7 +893,7 @@ pub(super) async fn grant_trader_precondition(clients: &SeamClients<'_>) -> Test
     .bind(&rule.quest)
     .bind(hash.as_slice())
     .bind(&rule.track)
-    .bind(rule.minimum)
+    .bind(12_i64)
     .bind(track.initial)
     .fetch_one(&mut *tx)
     .await?;
@@ -849,10 +901,13 @@ pub(super) async fn grant_trader_precondition(clients: &SeamClients<'_>) -> Test
         return Err("W05c shop precondition requires exactly one offline Character".into());
     }
     tx.commit().await?;
-    if !recognized_trader(clients).await? {
-        return Err("W05c shop precondition requires one offline character with completed trader quest".into());
+    if recognized_trader(clients).await?
+        || recognition_receipts(clients).await? != 0
+        || recognition_achievements(clients).await? != 0
+    {
+        return Err("W05c fixture must leave recognition unearned".into());
     }
-    evidence(&format!("W05c_FIXTURE step=eligible-shop-precondition quest={} stage={}", rule.quest, rule.minimum));
+    evidence(&format!("W05c_FIXTURE step=prior-missions quest={} stage=12 complete=false", rule.quest));
     Ok(())
 }
 
@@ -1091,16 +1146,21 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let items = durable_items(clients).await?;
     let actor = approach(&mut client, world, target).await?;
     row.pass("walk-weekday-destination");
+    let greeting = talk(&mut client, actor, "hi").await?;
+    let delta = client.session_mut().read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1).await?;
+    if delta.server_sequence <= greeting {
+        return Err("step=Rashid-greeting observed=stale-publication".into());
+    }
+    let conversation = npc::decode_npc_conversation(&delta.payload)
+        .map_err(|error| format!("Rashid greeting delta: {error:?}"))?;
+    assert_global_greeting(clients, actor, &conversation).await?;
+    check_events(&mut client, None)?;
     assert_unrecognized_refusal(clients, &mut client, actor).await?;
-    logout(&mut client).await?;
-    drop(client);
     row.pass("unrecognized-trader-refusal");
-    grant_trader_precondition(clients).await?;
-
-    let mut client = connect_character(clients, 0xe7, 0).await?;
+    recognize_trader(clients, &mut client, actor).await?;
     let first_session = client.join_snapshot().game_session_id;
-    let actor = approach(&mut client, world, target).await?;
-    open_trade(&mut client, actor).await?;
+    tokio::time::sleep(Duration::from_millis(260)).await;
+    trade_window(&mut client, actor).await?;
     row.pass("weekday-dialogue-trade");
     refusal(&mut client, world, actor, target, admitted_tile).await?;
     row.pass("out-of-range-refusal");

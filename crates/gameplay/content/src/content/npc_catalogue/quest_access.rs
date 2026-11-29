@@ -27,6 +27,18 @@ pub struct AccessRule {
     source_callback: String,
     source_predicate: SourcePredicate,
     source_proof: SourceProof,
+    #[serde(default)]
+    offer_corrections: BTreeMap<String, OfferCorrection>,
+    offer_corrections_source: Option<String>,
+}
+
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct OfferCorrection {
+    #[serde(default)]
+    remove: bool,
+    unit_price: Option<u64>,
+    sub_type: Option<u16>,
 }
 
 #[derive(Debug, Deserialize, PartialEq, Eq)]
@@ -100,6 +112,20 @@ fn parse(text: &str) -> Result<Catalogue, &'static str> {
                 || !key(&rule.track, "oteryn:quest-progress/")
                 || rule.minimum < 0
                 || rule.minimum > rule.maximum
+                || (!rule.offer_corrections.is_empty()
+                    && rule
+                        .offer_corrections_source
+                        .as_deref()
+                        .is_none_or(str::is_empty))
+                || rule.offer_corrections.iter().any(|(item, correction)| {
+                    !key(item, "oteryn:item.")
+                        || correction.unit_price == Some(0)
+                        || correction.sub_type == Some(0)
+                        || (usize::from(correction.remove)
+                            + usize::from(correction.unit_price.is_some())
+                            + usize::from(correction.sub_type.is_some())
+                            != 1)
+                })
                 || rule.source_callback != "CALLBACK_ON_TRADE_REQUEST"
                 || rule.source_predicate.operator != "=="
                 || rule.source_predicate.storage.is_empty()
@@ -213,7 +239,30 @@ fn retained_offers(
     if offers.is_empty() {
         return Err("native service retained offers absent");
     }
-    Ok(offers.into_iter().collect())
+    if rule.offer_corrections.keys().any(|item| {
+        offers
+            .iter()
+            .filter(|offer| offer.item.key == *item)
+            .count()
+            != 1
+    }) {
+        return Err("native service offer correction has no exact retained tuple");
+    }
+    Ok(offers
+        .into_iter()
+        .filter_map(|mut offer| {
+            if let Some(correction) = rule.offer_corrections.get(&offer.item.key) {
+                if correction.remove {
+                    return None;
+                }
+                if let Some(price) = correction.unit_price {
+                    offer.unit_price = price;
+                }
+                offer.sub_type = correction.sub_type;
+            }
+            Some(offer)
+        })
+        .collect())
 }
 
 #[derive(Deserialize)]
@@ -261,6 +310,7 @@ pub fn required(
     direction: ProjectV2ServiceOfferDirection,
     unit_price: u64,
     count: u32,
+    sub_type: Option<u16>,
 ) -> Result<Option<&'static AccessRule>, &'static str> {
     let Some(rule) = rule(npc)? else {
         return Ok(None);
@@ -271,6 +321,7 @@ pub fn required(
                 && offer.direction == direction
                 && offer.unit_price == unit_price
                 && offer.count.unwrap_or(1) == count
+                && offer.sub_type == sub_type
                 && !offer.parity_pending
         })
     }) {
@@ -367,7 +418,31 @@ mod tests {
     -> Result<(), &'static str> {
         let npc = "oteryn:npc.rashid";
         let offers = bound_offers()?.get(npc).ok_or("Rashid offers")?;
-        assert_eq!(offers.len(), 157);
+        assert_eq!(offers.len(), 156);
+        assert!(
+            !offers
+                .iter()
+                .any(|offer| offer.item.key == "oteryn:item.tibia.i7438")
+        );
+        for (id, price, subtype) in [
+            (7419, 2000, None),
+            (814, 1500, Some(200)),
+            (815, 1500, Some(200)),
+            (816, 1500, Some(200)),
+            (817, 1500, Some(200)),
+            (9302, 3000, Some(5)),
+            (9303, 3000, Some(5)),
+            (9304, 3000, Some(5)),
+        ] {
+            let offer = offers
+                .iter()
+                .find(|offer| offer.item.key == format!("oteryn:item.tibia.i{id}"))
+                .ok_or("Global Rashid offer missing")?;
+            assert_eq!(
+                (offer.unit_price, offer.sub_type, offer.count.unwrap_or(1)),
+                (price, subtype, 1)
+            );
+        }
         for offer in offers {
             assert!(
                 required(
@@ -375,7 +450,8 @@ mod tests {
                     &offer.item,
                     offer.direction,
                     offer.unit_price,
-                    offer.count.unwrap_or(1)
+                    offer.count.unwrap_or(1),
+                    offer.sub_type,
                 )?
                 .is_some()
             );
@@ -385,11 +461,35 @@ mod tests {
                     &offer.item,
                     offer.direction,
                     offer.unit_price + 1,
-                    offer.count.unwrap_or(1)
+                    offer.count.unwrap_or(1),
+                    offer.sub_type,
                 )
                 .is_err()
             );
-            assert!(required(npc, &offer.item, offer.direction, offer.unit_price, 101).is_err());
+            assert!(
+                required(
+                    npc,
+                    &offer.item,
+                    offer.direction,
+                    offer.unit_price,
+                    101,
+                    offer.sub_type
+                )
+                .is_err()
+            );
+            if offer.sub_type.is_some() {
+                assert!(
+                    required(
+                        npc,
+                        &offer.item,
+                        offer.direction,
+                        offer.unit_price,
+                        offer.count.unwrap_or(1),
+                        None,
+                    )
+                    .is_err()
+                );
+            }
             let mut wrong = offer.item.clone();
             wrong.revision = "definition-r2".into();
             assert!(
@@ -398,7 +498,8 @@ mod tests {
                     &wrong,
                     offer.direction,
                     offer.unit_price,
-                    offer.count.unwrap_or(1)
+                    offer.count.unwrap_or(1),
+                    offer.sub_type,
                 )
                 .is_err()
             );

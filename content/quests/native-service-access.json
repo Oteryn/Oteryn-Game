@@ -20,7 +20,37 @@
         "repository": "opentibiabr/canary",
         "revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
         "sha256": "9cc53e95dce796be39ff4c903b4806068cbb0d31aa13a700e335dfab0e642db1"
-      }
+      },
+      "offer_corrections": {
+        "oteryn:item.tibia.i7438": {
+          "remove": true
+        },
+        "oteryn:item.tibia.i7419": {
+          "unit_price": 2000
+        },
+        "oteryn:item.tibia.i814": {
+          "sub_type": 200
+        },
+        "oteryn:item.tibia.i815": {
+          "sub_type": 200
+        },
+        "oteryn:item.tibia.i816": {
+          "sub_type": 200
+        },
+        "oteryn:item.tibia.i817": {
+          "sub_type": 200
+        },
+        "oteryn:item.tibia.i9302": {
+          "sub_type": 5
+        },
+        "oteryn:item.tibia.i9303": {
+          "sub_type": 5
+        },
+        "oteryn:item.tibia.i9304": {
+          "sub_type": 5
+        }
+      },
+      "offer_corrections_source": "https://www.tibiawiki.com.br/index.php?title=Rashid&oldid=416625"
     }
   ]
 }

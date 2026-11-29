@@ -12,10 +12,11 @@
     },
     {
       "npc": "oteryn:npc.rashid",
-      "greet": "Greetings, |PLAYERNAME|. Ask about your trading mission.",
+      "greet": "Ah, a customer! Be greeted, |PLAYERNAME|!",
       "farewell": "Farewell.",
       "walkaway": "Farewell.",
       "sources": [
+        "https://www.tibiawiki.com.br/index.php?title=Rashid&oldid=416625",
         "https://github.com/opentibiabr/canary/blob/47dfd51f45280a59a1d3e50ba7edd573d7234446/data-otservbr-global/npc/rashid.lua"
       ]
     },

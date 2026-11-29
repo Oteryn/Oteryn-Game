@@ -32,9 +32,54 @@ async fn talk(
     capture(
         capture_root,
         &format!("{capture_name}.json"),
-        &serde_json::to_vec(&(result, delta.server_sequence, delta.base_revision, delta.new_revision))?,
+        &serde_json::to_vec(&(
+            result,
+            delta.server_sequence,
+            delta.base_revision,
+            delta.new_revision,
+        ))?,
     )?;
     Ok((delta.server_sequence, delta.payload))
+}
+
+// TibiaWiki Brasil, Rashid, oldid 416625 (sell to Rashid, gold per item).
+// Item names are reconciled to their Tibia item IDs before resolving wire refs.
+fn assert_global_offers(window: &service::NpcTradeWindow) -> TestResult {
+    let index = provisioning::item_index()?;
+    let mut expected = Vec::new();
+    let mut actual = Vec::new();
+    for line in include_str!("w05c_rashid_global_offers.txt").lines() {
+        let (id, price) = line.split_once(' ').ok_or("invalid Global Rashid offer")?;
+        let reference = provisioning::item_reference(&index, id.parse()?)?.get();
+        expected.push((reference, price.parse::<u32>()?));
+    }
+    for offer in &window.offers {
+        if offer.side != service::NpcTradeSide::Sell || offer.count != 1 {
+            return Err(
+                format!("W05c Global Rashid only buys single-unit quotes: {offer:?}").into(),
+            );
+        }
+        actual.push((offer.item_definition_ref, offer.unit_price));
+    }
+    expected.sort_unstable();
+    actual.sort_unstable();
+    if actual != expected {
+        let missing = expected
+            .iter()
+            .filter(|offer| !actual.contains(offer))
+            .collect::<Vec<_>>();
+        let extra = actual
+            .iter()
+            .filter(|offer| !expected.contains(offer))
+            .collect::<Vec<_>>();
+        return Err(format!(
+            "W05c Global Rashid offers expected={} observed={} missing={missing:?} extra={extra:?}",
+            expected.len(),
+            actual.len()
+        )
+        .into());
+    }
+    Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
@@ -52,25 +97,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         ChannelId::decode(&clients.channel)?,
     )?;
     let batch = std::env::var("OTERYN_E2E_ROW_BATCH")?;
-    if batch != "all" && !batch.split_once(':').is_some_and(|(start, length)| {
-        [start, length].into_iter().all(|value| {
-            (1..=7).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit())
+    if batch != "all"
+        && !batch.split_once(':').is_some_and(|(start, length)| {
+            [start, length].into_iter().all(|value| {
+                (1..=7).contains(&value.len()) && value.bytes().all(|byte| byte.is_ascii_digit())
+            })
         })
-    }) {
+    {
         return Err("W05c client capture: batch spelling is unsupported by replay selector".into());
     }
     let target = super::full_row_w05c::weekday_tile(clients).await?;
-    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W05C_CLIENT_ACCOUNT").await?;
+    let dedicated =
+        character_prep::dedicated_character(clients, "NODE_BOOT_W05C_CLIENT_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
     let mut client = super::full_row_w05c::admit_weekday(clients, world, target, 0x08).await?;
     let items = super::full_row_w05c::durable_items(clients).await?;
-    let actor = super::full_row_w05c::approach(&mut client, world, target).await?;
-    super::full_row_w05c::assert_unrecognized_refusal(clients, &mut client, actor).await?;
-    super::full_row_w05c::logout(&mut client).await?;
-    drop(client);
-    super::full_row_w05c::grant_trader_precondition(clients).await?;
-
-    let mut client = connect_character(clients, 0x0a, 0).await?;
     let actor = super::full_row_w05c::approach(&mut client, world, target).await?;
     let (conversation_sequence, conversation_bytes) = talk(
         &mut client,
@@ -83,9 +124,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await?;
     let conversation = service::decode_npc_conversation(&conversation_bytes)
         .map_err(|error| format!("conversation payload: {error:?}"))?;
-    if conversation.open.map(|open| open.0) != Some(actor) || conversation.lines.is_empty() {
-        return Err("W05c client capture: conversation not open for Rashid".into());
-    }
+    super::full_row_w05c::assert_global_greeting(clients, actor, &conversation).await?;
+    super::full_row_w05c::check_events(&mut client, None)?;
+    super::full_row_w05c::assert_unrecognized_refusal(clients, &mut client, actor).await?;
+    super::full_row_w05c::recognize_trader(clients, &mut client, actor).await?;
     let (window_sequence, window_bytes) = talk(
         &mut client,
         actor,
@@ -98,14 +140,27 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if conversation_sequence == 0 || window_sequence <= conversation_sequence {
         return Err("W05c client capture: invalid dialogue/window sequence".into());
     }
-    let trade_details = client
-        .session_mut()
-        .is_selected(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+    let selected: Vec<_> = [
+        service::CAPABILITY_NPC_SERVICE_V1,
+        oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_V1,
+        oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1,
+    ]
+    .into_iter()
+    .filter(|&capability| client.session_mut().is_selected(capability))
+    .collect();
+    capture(
+        capture_root,
+        "w05c-capabilities.json",
+        &serde_json::to_vec(&selected)?,
+    )?;
+    let trade_details =
+        selected.contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
     let window = service::decode_npc_trade_window_for(&window_bytes, trade_details)
         .map_err(|error| format!("trade window payload: {error:?}"))?;
     if window.open.map(|open| open.0) != Some(actor) || window.offers.is_empty() {
         return Err("W05c client capture: Rashid trade window empty".into());
     }
+    assert_global_offers(&window)?;
     super::full_row_w05c::check_events(&mut client, Some(window_sequence))?;
     let first_session = client.join_snapshot().game_session_id;
     let saved = tile(client.world_spatial().actor_position)?;
@@ -118,17 +173,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         || !super::full_row_w05c::recognized_trader(clients).await?
         || super::full_row_w05c::durable_items(clients).await? != items
     {
-        return Err("W05c client: relog changed position, trader recognition, or durable items".into());
+        return Err(
+            "W05c client: relog changed position, trader recognition, or durable items".into(),
+        );
     }
     let actor = super::full_row_w05c::approach(&mut fresh, world, target).await?;
-    super::full_row_w05c::open_trade(&mut fresh, actor).await?;
+    let reopened = super::full_row_w05c::open_trade(&mut fresh, actor).await?;
+    assert_global_offers(&reopened)?;
     super::full_row_w05c::logout(&mut fresh).await?;
     wait_character_released(clients, 0).await?;
-    if super::full_row_w05c::durable_items(clients).await? != items {
-        return Err("W05c client: final logout changed durable items".into());
+    if super::full_row_w05c::durable_items(clients).await? != items
+        || super::full_row_w05c::recognition_receipts(clients).await? != 1
+        || super::full_row_w05c::recognition_achievements(clients).await? != 1
+    {
+        return Err("W05c client: final logout changed durable items or recognition grants".into());
     }
-    let expected = format!("trade_details={trade_details}\n");
-    capture(capture_root, "w05c-expected.txt", expected.as_bytes())?;
     Ok(format!(
         "session={:?} conversation_sequence={conversation_sequence} window_sequence={window_sequence}",
         first_session,
