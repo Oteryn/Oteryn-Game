@@ -7,7 +7,9 @@ use crate::gameplay_transport::capabilities::{
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAttempt, IDLE_LIVENESS, SessionContinuity, serve_admitted,
 };
-use crate::gameplay_transport::item_view::{InventoryItems, ItemViewSnapshotDomain};
+use crate::gameplay_transport::item_view::{
+    InventoryItems, ItemTargetObservation, ItemViewSnapshotDomain, UseItemTarget,
+};
 use crate::gameplay_transport::world_map::{MapUpdate, MapViewError, SessionMapView};
 use crate::gameplay_transport::world_spatial::{ActorPosition, WorldSpatialObservation};
 use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1;
@@ -20,10 +22,12 @@ use oteryn_protocol_oteryn::world_map::{
     STATE_DOMAIN_WORLD_MAP_VIEW, WorldMapViewSnapshot, encode_world_map_snapshot,
 };
 use oteryn_protocol_oteryn::world_object::{
-    COMMAND_TYPE_USE_INTENT, MapUseTarget, UseDisposition, WorldObjectTarget, decode_use_result,
-    encode_item_use_intent,
+    CAPABILITY_RUNE_USE_V1, COMMAND_TYPE_USE_INTENT, MapUseTarget, UseDisposition,
+    WorldObjectTarget, decode_use_result, encode_item_use_intent,
 };
-use oteryn_protocol_oteryn::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES;
+use oteryn_protocol_oteryn::world_spatial_entities::{
+    CAPABILITY_WORLD_SPATIAL_ENTITIES, EntityDetail, EntityKind, EntityRef, WorldSpatialEntity,
+};
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, MessageType, decode_command_result, decode_wire_envelope,
     encode_client_command,
@@ -68,6 +72,20 @@ impl FreshAdmissionAuthority for Authority {
         _: GameSessionId,
     ) -> Option<InventoryItems> {
         Some(InventoryItems::default())
+    }
+
+    async fn observe_item_target(
+        &self,
+        _: ExactActorRef,
+        target: ItemKey,
+    ) -> Option<ItemTargetObservation> {
+        (target == ItemKey::Entity(id(4))).then_some(ItemTargetObservation {
+            actor: POSITION,
+            target: UseItemTarget::Corpse {
+                position: POSITION,
+                contents: Vec::new(),
+            },
+        })
     }
 
     async fn observe_world_map(
@@ -166,6 +184,88 @@ fn id(tag: u8) -> [u8; 16] {
     id[6] = 0x70;
     id[8] = 0x80;
     id
+}
+
+#[test]
+fn fresh_corpse_use_does_not_enter_carried_receipt_probe() -> Result<(), Box<dyn Error>> {
+    let authority = Authority {
+        failure: Failure::CubeReceiptUnavailable,
+        hits: Cell::new(0),
+    };
+    let world_id = WorldId::decode(&id(1))?;
+    let channel_id = ChannelId::decode(&id(2))?;
+    let actor = ExactActorRef::transport_fixture(world_id, channel_id);
+    let capabilities = [
+        CAPABILITY_ITEM_VIEW_MOVE_V1,
+        CAPABILITY_WORLD_SPATIAL_ENTITIES,
+        CAPABILITY_ITEM_USE_V1,
+        CAPABILITY_RUNE_USE_V1,
+    ];
+    let selected = SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &capabilities)
+        .ok_or("capability selection")?;
+    assert!(selected.contains(CAPABILITY_RUNE_USE_V1));
+    let mut admitted = AdmittedSession {
+        game_session_id: GameSessionId::decode(&id(3))?,
+        world_id,
+        channel_id,
+        runtime_actor: Some(actor),
+        first_entry: FirstEntryOutcome::Positioned,
+        controller: None,
+        continuity: SessionContinuity {
+            selected_capabilities: selected,
+            ..SessionContinuity::FRESH
+        },
+        item_fence: None,
+    };
+    let mut view = SessionItemView::resume(Default::default());
+    view.attach_spatial_handles(&mut [WorldSpatialEntity {
+        motion: None,
+        display_name: None,
+        kind: EntityKind::Corpse,
+        entity: EntityRef {
+            identity: id(4),
+            generation: 0,
+        },
+        position: POSITION,
+        detail: EntityDetail::Object {
+            item_definition_ref: 4240,
+            quantity: 1,
+            item_handle: None,
+        },
+    }])
+    .map_err(|error| format!("{error:?}"))?;
+    let handle = NonZeroU64::MIN;
+    assert_eq!(view.resolve(handle), Some(ItemKey::Entity(id(4))));
+    let payload = encode_item_use_intent(&UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    })
+    .map_err(|error| format!("{error:?}"))?;
+    let dispatch = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(route(
+            &authority,
+            actor,
+            &mut admitted,
+            ClientCommandView {
+                command_id: 1,
+                command_type: COMMAND_TYPE_USE_INTENT,
+                payload: &payload,
+            },
+            &mut Some(view),
+            &mut None,
+            &None,
+        ));
+
+    assert_eq!(authority.hits.get(), 0, "corpse USE probed a carried receipt");
+    assert!(matches!(
+        dispatch,
+        Some(Dispatch::UseItem(OpenDecision::Open, Some(_)))
+    ));
+    Ok(())
 }
 
 fn run_wire_case(failure: Failure, target: Option<WorldObjectTarget>) -> Result<(), String> {

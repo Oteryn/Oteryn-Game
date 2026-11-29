@@ -55,6 +55,24 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Some(Dispatch::Use(outcome));
     }
+    if let Ok(UseIntent {
+        target: UseTarget::Item(handle),
+        use_with: None,
+        use_with_map_item: None,
+        use_with_position: None,
+    }) = &decoded
+        && admitted.continuity.selected_capabilities.contains(CAPABILITY_ITEM_USE_V1)
+        && let Some(view) = item_view.as_mut()
+        && let Some(key @ ItemKey::Entity(_)) = view.resolve(*handle)
+    {
+        let Some(observation) = authority.observe_item_target(actor, key).await else {
+            return Some(Dispatch::UseItem(OpenDecision::StaleState, None));
+        };
+        let opened = view.open(key, observation);
+        admitted.continuity.item_view = view.continuity();
+        let (decision, delta) = opened.ok()?;
+        return Some(Dispatch::UseItem(decision, delta));
+    }
     if admitted
         .continuity
         .selected_capabilities

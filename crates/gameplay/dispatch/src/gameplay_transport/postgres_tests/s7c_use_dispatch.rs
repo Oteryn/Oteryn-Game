@@ -4,9 +4,14 @@ use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::item_look_fixtures::{read_frame, seed_main_backpack};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::content::native_gameplay::test_support::activated_with_loot_tables;
+use crate::durability::item_mint::{
+    CORPSE_MATERIALIZATION_PURPOSE_KEY, GroundPlacement, ItemMintCause, ItemMintOutcome,
+    ItemMintRequest, TypedDefinitionRef,
+};
 use crate::foundation::{
     ActivityTransferMember, AuthenticatedTransportRefV1, ChannelContentPin, CharacterId,
-    CharacterLease, ExactActorRef, GameSessionId, MessageType, WorldId, decode_wire_envelope,
+    CharacterLease, ExactActorRef, GameSessionId, MessageType, MovementLocalPosition, WorldId,
+    decode_wire_envelope,
 };
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
@@ -14,19 +19,23 @@ use crate::gameplay_transport::connection::{
     FreshAdmissionAttempt, FreshAdmissionAuthority, IDLE_LIVENESS, ResumeAttempt, UseCommand,
     UseOutcome, serve_admitted,
 };
-use crate::gameplay_transport::item_view::{InventoryItems, ItemKey, SessionItemView};
+use crate::gameplay_transport::item_view::{InventoryItems, ItemKey, ItemTargetObservation, SessionItemView};
 use crate::gameplay_transport::world_map::{MapUpdate, MapViewError, SessionMapView};
 use crate::gameplay_transport::{
     COMMAND_HOLDER_WINDOW, ComposedFreshAdmission, item_fence_of,
-    world_spatial::WorldSpatialObservation,
+    world_spatial::{ChannelEntities, WorldSpatialObservation},
 };
 use oteryn_gameplay_items::drome_cube::DROME_CUBE_KEY;
 use oteryn_protocol_oteryn::item_view::{
-    STATE_DOMAIN_CHARACTER_INVENTORY, decode_character_inventory,
+    ItemEntry, ItemHandle, STATE_DOMAIN_CHARACTER_INVENTORY, decode_character_inventory,
 };
 use oteryn_protocol_oteryn::world_object::{
     COMMAND_TYPE_USE_INTENT, UseDisposition, UseIntent, UseTarget, decode_use_result,
     encode_item_use_intent,
+};
+use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+use oteryn_protocol_oteryn::world_spatial_entities::{
+    EntityDetail, decode_world_spatial_entities_snapshot_with_item_handles,
 };
 use oteryn_protocol_oteryn::{
     ClientCommandValue, CommandStatus, decode_command_result, decode_snapshot_chunk,
@@ -39,6 +48,9 @@ use tokio::io::{AsyncWriteExt as _, DuplexStream};
 const GOLD: &str = "oteryn:item.tibia.i3031";
 const PLATINUM: &str = "oteryn:item.tibia.i3035";
 const SCROLL: &str = "oteryn:item.tibia.i43946";
+const MEAT: &str = "oteryn:item.tibia.i3577";
+const POTION: &str = "oteryn:item.tibia.i266";
+const RAT_CORPSE: &str = "oteryn:item.tibia.i5964";
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -46,6 +58,7 @@ enum Case {
     CubeShort,
     CubeExhausted,
     AidProbeExhausted,
+    OrdinaryUse,
     CubeCommitted,
     CoinCommitted,
     CoinNotApplied,
@@ -91,7 +104,7 @@ fn s7c_cube_use_survives_a_short_holder_checkout() -> TestResult {
 }
 
 #[test]
-fn s7c_cube_use_closes_and_logs_when_holder_stays_busy() -> TestResult {
+fn s7c_cube_use_rejects_and_logs_when_holder_stays_busy() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
@@ -99,11 +112,19 @@ fn s7c_cube_use_closes_and_logs_when_holder_stays_busy() -> TestResult {
 }
 
 #[test]
-fn s7c_kooldown_aid_probe_exhaustion_keeps_cube_use_pending() -> TestResult {
+fn s7c_kooldown_aid_probe_exhaustion_rejects_cube_use() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
     };
     run(admin, Case::AidProbeExhausted)
+}
+
+#[test]
+fn s7c_i14_use_returns_typed_outcomes_on_one_connection() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::OrdinaryUse)
 }
 
 #[test]
@@ -190,7 +211,7 @@ fn run(admin: String, case: Case) -> TestResult {
                 ),
                 (
                     "stage=kooldown_aid_receipt",
-                    matches!(case, Case::AidProbeExhausted),
+                    matches!(case, Case::AidProbeExhausted | Case::OrdinaryUse),
                 ),
             ] {
                 let exhausted = lines.iter().any(|line| {
@@ -213,6 +234,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
         Case::CubeShort => ("s7c_cube_short", &[(DROME_CUBE_KEY, 1)]),
         Case::CubeExhausted => ("s7c_cube_exhausted", &[(DROME_CUBE_KEY, 1)]),
         Case::AidProbeExhausted => ("s7c_aid_probe_exhausted", &[(DROME_CUBE_KEY, 1)]),
+        Case::OrdinaryUse => ("s7c_i14_use", &[(MEAT, 1), (POTION, 1)]),
         Case::CubeCommitted => ("s7c_cube_committed", &[(DROME_CUBE_KEY, 1)]),
         Case::CoinCommitted => ("s7c_coin_committed", &[(GOLD, 100)]),
         Case::CoinNotApplied => ("s7c_coin_not_applied", &[(GOLD, 100)]),
@@ -234,7 +256,12 @@ async fn scenario(admin: String, case: Case) -> TestResult {
 async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResult {
     let recovery = if matches!(
         case,
-        Case::Gold | Case::CubeShort | Case::ScrollWithoutCapability
+        Case::Gold
+            | Case::CubeShort
+            | Case::CubeExhausted
+            | Case::AidProbeExhausted
+            | Case::OrdinaryUse
+            | Case::ScrollWithoutCapability
     ) {
         prepare_current_session(h).await?;
         None
@@ -364,7 +391,7 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             .current_session_at(admitted.game_session_id)
             .await?;
     let fence = item_fence_of(current).ok_or("current item fence")?;
-    if case.scroll_lost_ack() || matches!(case, Case::ScrollRolledBack) {
+    if case.scroll_lost_ack() || matches!(case, Case::ScrollRolledBack | Case::OrdinaryUse) {
         let lease = CharacterLease::new(
             CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
             fence.character_lease_generation,
@@ -376,6 +403,11 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             .bind_attacker_lease(deps.actor, admitted.game_session_id, lease)
             .map_err(debug)?;
     }
+    let corpse = if matches!(case, Case::OrdinaryUse) {
+        Some(seed_rat_corpse(h, &owner).await?)
+    } else {
+        None
+    };
     admitted.item_fence = Some(fence);
     let supported: &[u32] = match case {
         // Scrolls use ITEM_USE_V1. WORLD_INTERACTION_V1 also requires it.
@@ -402,8 +434,33 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
         end
     };
     let client_task = async {
-        let inventory = read_inventory(&mut client).await?;
+        let (inventory, corpse_handle) = read_inventory(&mut client, corpse).await?;
         match case {
+            Case::OrdinaryUse => {
+                let handle = |key| -> TestResult<_> {
+                    let item_definition = definition(key)?;
+                    Ok(inventory
+                        .iter()
+                        .find(|item| item.item_definition_ref == item_definition)
+                        .ok_or("carried consumable")?
+                        .handle)
+                };
+                let meat = handle(MEAT)?;
+                let potion = handle(POTION)?;
+                let corpse = corpse_handle.ok_or("fresh Rat corpse handle")?;
+                for (command, item, expected) in [
+                    (1, meat, (CommandStatus::Rejected, UseDisposition::Rejected)),
+                    (2, meat, (CommandStatus::Accepted, UseDisposition::Committed)),
+                    (3, potion, (CommandStatus::Accepted, UseDisposition::Committed)),
+                    (4, corpse, (CommandStatus::Accepted, UseDisposition::Committed)),
+                    (4, corpse, (CommandStatus::DuplicateReplay, UseDisposition::Committed)),
+                ] {
+                    send_use(&mut client, 1, command, UseTarget::Item(item)).await?;
+                    assert_eq!(read_use(&mut client, command).await?, expected);
+                }
+                client.shutdown().await?;
+                Ok(None)
+            }
             Case::Gold => {
                 assert_gold_wire(&mut client, &inventory, definition(GOLD)?).await?;
                 Ok::<_, Box<dyn std::error::Error>>(None)
@@ -420,6 +477,15 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                     read_use(&mut client, 1).await?,
                     (CommandStatus::Accepted, UseDisposition::Committed)
                 );
+                client.shutdown().await?;
+                Ok(None)
+            }
+            Case::CubeExhausted | Case::AidProbeExhausted => {
+                let target = UseTarget::ItemByDefinition(definition(DROME_CUBE_KEY)?);
+                for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
+                    send_use(&mut client, 1, 1, target.clone()).await?;
+                    assert_eq!(read_use(&mut client, 1).await?, (status, UseDisposition::Rejected));
+                }
                 client.shutdown().await?;
                 Ok(None)
             }
@@ -479,6 +545,7 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
         return Err(format!("unexpected connection end: {end:?}").into());
     };
     match case {
+        Case::OrdinaryUse => assert_eq!(retained.continuity.next_command_id, 5),
         Case::Gold => {
             assert_eq!(retained.continuity.next_command_id, 3);
             assert_eq!(
@@ -508,6 +575,7 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             );
         }
         Case::CubeExhausted | Case::AidProbeExhausted => {
+            assert_eq!(retained.continuity.next_command_id, 2);
             assert_eq!(
                 count(h, "SELECT count(*) FROM game_drome_cube_uses").await?,
                 0
@@ -588,7 +656,7 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             end
         };
         let replay = async {
-            let inventory = read_inventory(&mut client).await?;
+            let (inventory, _) = read_inventory(&mut client, None).await?;
             if let UseTarget::Item(old) = target {
                 assert!(inventory.iter().all(|item| item.handle > old));
                 let (key, quantity) = if case.scroll_handle() {
@@ -709,12 +777,35 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         self.owner.observe(actor).await
     }
 
+    async fn observe_visible_entities(&self, actor: ExactActorRef) -> Option<ChannelEntities> {
+        self.owner.observe_visible_entities(actor).await
+    }
+
     async fn observe_character_inventory(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<InventoryItems> {
         self.owner.observe_character_inventory(actor, session).await
+    }
+
+    async fn observe_item_target(
+        &self,
+        actor: ExactActorRef,
+        target: ItemKey,
+    ) -> Option<ItemTargetObservation> {
+        if !matches!(self.case, Case::OrdinaryUse) {
+            return None;
+        }
+        let mut holder = self.owner.root.try_acquire_ready().expect("fixture holder");
+        let release = async {
+            tokio::time::sleep(Duration::from_millis(100)).await;
+            holder
+                .return_to_pool_observed_until(Instant::now() + crate::durability::DB_PASS_DEADLINE)
+                .await;
+        };
+        let (observation, ()) = join_two(self.owner.observe_item_target(actor, target), release).await;
+        observation
     }
 
     async fn observe_world_map(
@@ -840,6 +931,10 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
             Case::CubeExhausted | Case::AidProbeExhausted => {
                 COMMAND_HOLDER_WINDOW + Duration::from_millis(200)
             }
+            Case::OrdinaryUse if command.command_id == 1 => {
+                COMMAND_HOLDER_WINDOW + Duration::from_millis(200)
+            }
+            Case::OrdinaryUse => return using.await,
         };
         let mut holder = self.owner.root.try_acquire_ready().expect("fixture holder");
         assert!(!self.owner.root.is_ready());
@@ -854,15 +949,69 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     }
 }
 
+async fn seed_rat_corpse(harness: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult<[u8; 16]> {
+    let position = MovementLocalPosition { x: 3, y: 0, floor: 7 };
+    let (rat, death) = {
+        let mut runtime = owner.runtime.lock().await;
+        let rat = runtime
+            .admit_pinned_monster_lab_creature(position, "oteryn:creature.rat", 20)
+            .map_err(debug)?;
+        runtime.commit_monster_lab_damage(rat, b"i14-rat-corpse", 20).map_err(debug)?;
+        let mut combat = runtime.borrow_combat_death();
+        let death = oteryn_gameplay_entities::project_fixed_one_creature_death(&mut combat, rat)
+            .map_err(debug)?.occurrence().death_key().map_err(debug)?;
+        (rat, death)
+    };
+    let definition = TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: RAT_CORPSE.into(),
+        revision_ref: "definition-r1".into(),
+    };
+    let cause = ItemMintCause::from_creature_death(
+        death, definition.clone(), CORPSE_MATERIALIZATION_PURPOSE_KEY.into(), 0,
+    ).map_err(debug)?;
+    let mut candidate = owner.root.freeze_item_mint(
+        owner.character,
+        owner.holder,
+        ItemMintRequest {
+            cause,
+            item: definition.clone(),
+            quantity: 1,
+            ground: GroundPlacement {
+                spatial_position: crate::durability::map_item_mint_audit::map_item_spatial_position(3, 0, 7),
+                corpse_ref: rat.corpse_identity().to_vec(),
+                map_revision: "map-1".into(),
+                content_revision: "content-1".into(),
+                native_room_placement_context: id(6).to_vec(),
+            },
+            content_revision: "content-1".into(),
+            ruleset_revision: "ruleset-1".into(),
+            sim_revision: "sim-1".into(),
+        },
+    ).await.map_err(debug)?;
+    let permit = candidate.fresh_death_lane_permit().await;
+    let ItemMintOutcome::Committed(corpse) = owner.root.commit_corpse_mint(
+        &permit, owner.character, &harness.node, &mut candidate, id(41),
+    ).await.map_err(debug)? else {
+        return Err("failed to mint Rat corpse".into());
+    };
+    owner.runtime.lock().await.bind_corpse_item(
+        rat, corpse.item_instance_id, &definition.family, &definition.production_key, &definition.revision_ref,
+    ).map_err(debug)?;
+    Ok(rat.corpse_identity())
+}
+
 async fn read_inventory(
     client: &mut DuplexStream,
-) -> TestResult<Vec<oteryn_protocol_oteryn::item_view::ItemEntry>> {
+    corpse: Option<[u8; 16]>,
+) -> TestResult<(Vec<ItemEntry>, Option<ItemHandle>)> {
     let mut entries = Vec::new();
+    let mut corpse_handle = None;
     loop {
         let bytes = read_frame(client).await?;
         let frame = decode_wire_envelope(&bytes)?;
         if frame.message_type() == MessageType::SnapshotCommit {
-            return Ok(entries);
+            return Ok((entries, corpse_handle));
         }
         if frame.message_type() == MessageType::SnapshotChunk {
             let (_, domains) = decode_snapshot_chunk(frame.payload())?;
@@ -871,6 +1020,15 @@ async fn read_inventory(
                     entries = decode_character_inventory(domain.payload)
                         .map_err(debug)?
                         .entries;
+                }
+                if let Some(corpse) = corpse
+                    && domain.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+                {
+                    let spatial = decode_world_spatial_entities_snapshot_with_item_handles(domain.payload).map_err(debug)?;
+                    corpse_handle = spatial.entities.iter().find_map(|entity| match entity.detail {
+                        EntityDetail::Object { item_handle, .. } if entity.entity.identity == corpse => item_handle,
+                        _ => None,
+                    });
                 }
             }
         }
