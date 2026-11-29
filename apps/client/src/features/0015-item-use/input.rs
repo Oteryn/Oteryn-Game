@@ -1,5 +1,8 @@
 //! Targeting consumes primary clicks before walking or attacking.
-use crate::play::{PlayLink, PlayView, mailbox::lock};
+use crate::play::{
+    PlayLink, PlayView,
+    mailbox::{Mailbox, lock},
+};
 use oteryn_client_runtime::world_interaction::{Action, Command, Selection, Target};
 use oteryn_input_actions::{ButtonState, NormalizedInputEvent};
 use oteryn_renderer::TileCoord;
@@ -50,31 +53,47 @@ impl PlayLink {
                 );
                 return false;
             }
-            mailbox.world_context.targeting = None;
-            let command = Command {
-                target: Target::Item(source),
-                action: Action::UseOn(origin),
-                selection: None,
-            };
-            if commands
-                .send(crate::combat_input::PlayCommand::WorldContext(command))
-                .is_err()
-            {
-                mailbox
-                    .world_context
-                    .set_feedback(tr!("Session unavailable").into(), std::time::Instant::now());
-                return false;
-            }
-            mailbox.world_context.pending = true;
-            mailbox.use_with_pending = true;
-            mailbox.world_context.set_feedback(
-                tr!("Use with: waiting for server").into(),
-                std::time::Instant::now(),
+            return Self::submit_use_with(
+                &mut mailbox,
+                commands,
+                origin,
+                Target::Item(source),
+                None,
             );
-            return true;
         }
         mailbox.world_context.begin_targeting(source);
         mailbox.world_context.rune_targeting = rune;
+        true
+    }
+
+    pub(in crate::play) fn submit_use_with(
+        mailbox: &mut Mailbox,
+        commands: &tokio::sync::mpsc::UnboundedSender<crate::combat_input::PlayCommand>,
+        source: oteryn_session::ItemHandle,
+        target: Target,
+        selection: Option<Selection>,
+    ) -> bool {
+        mailbox.world_context.targeting = None;
+        let command = Command {
+            target,
+            action: Action::UseOn(source),
+            selection,
+        };
+        if commands
+            .send(crate::combat_input::PlayCommand::WorldContext(command))
+            .is_err()
+        {
+            mailbox
+                .world_context
+                .set_feedback(tr!("Session unavailable").into(), std::time::Instant::now());
+            return false;
+        }
+        mailbox.world_context.pending = true;
+        mailbox.use_with_pending = true;
+        mailbox.world_context.set_feedback(
+            tr!("Use with: waiting for server").into(),
+            std::time::Instant::now(),
+        );
         true
     }
 
@@ -142,7 +161,6 @@ impl PlayView {
             );
             return true;
         }
-        mailbox.world_context.targeting = None;
         let binding = match self.scene.target_at(tile).and_then(|target| target.item) {
             Some(crate::play::GroundItem::Map { header, .. }) => Some((
                 header.content_generation,
@@ -151,27 +169,13 @@ impl PlayView {
             )),
             _ => None,
         };
-        let command = Command {
+        PlayLink::submit_use_with(
+            &mut mailbox,
+            &link.commands,
+            source,
             target,
-            action: Action::UseOn(source),
-            selection: Some(Selection { position, binding }),
-        };
-        if link
-            .commands
-            .send(crate::combat_input::PlayCommand::WorldContext(command))
-            .is_ok()
-        {
-            mailbox.world_context.pending = true;
-            mailbox.use_with_pending = true;
-            mailbox.world_context.set_feedback(
-                tr!("Use with: waiting for server").into(),
-                std::time::Instant::now(),
-            );
-        } else {
-            mailbox
-                .world_context
-                .set_feedback(tr!("Session unavailable").into(), std::time::Instant::now());
-        }
+            Some(Selection { position, binding }),
+        );
         true
     }
 }

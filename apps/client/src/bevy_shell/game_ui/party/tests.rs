@@ -131,6 +131,7 @@ fn app() -> std::result::Result<
         MinimalPlugins,
         bevy::asset::AssetPlugin::default(),
         oteryn_client_ui_bevy::GlobalUiPlugin,
+        bevy::ui_widgets::ButtonPlugin,
     ))
     .init_asset::<Image>()
     .init_asset::<Font>()
@@ -167,6 +168,166 @@ fn command(
     };
     Ok(command)
 }
+
+#[test]
+fn rune_crosshair_uses_the_clicked_party_member_entity() -> Result {
+    use bevy::picking::{
+        backend::HitData,
+        events::{Pointer, PointerClick, PointerPress, PointerRelease},
+        pointer::{Location, PointerButton, PointerId},
+    };
+    use bevy::ui_widgets::Button;
+    use oteryn_client_runtime::world_interaction::{Action, Command, Selection, Target};
+    use oteryn_client_ui::world_interaction::menu::Menu;
+    use oteryn_session::{
+        ActorPosition, CharacterInventory, EntityDetail, EntityDisplayName, EntityKind, ItemEntry,
+        StepDirection, WorldSpatialEntity,
+    };
+
+    let (mut app, mut commands, outbox) = app()?;
+    let mut party = state();
+    let mut players = Vec::new();
+    let position = ActorPosition {
+        x: 101,
+        y: 100,
+        floor: 7,
+    };
+    for member in &mut party.members {
+        let entity = EntityRef {
+            identity: [u8::try_from(member.handle)?; 16],
+            generation: member.handle,
+        };
+        players.push(WorldSpatialEntity {
+            entity,
+            kind: EntityKind::Player,
+            position,
+            detail: EntityDetail::Actor {
+                direction: StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+            display_name: Some(EntityDisplayName::new(&member.name).map_err(|_| "name")?),
+            motion: None,
+        });
+        member.list.push(party::PartyListEntity {
+            entity,
+            name: member.name.clone(),
+            vocation: 1,
+            summon: false,
+            distance: 1,
+            health_percent: Some(100),
+            mana_percent: Some(100),
+            skull: Some(0),
+            portrait: None,
+            portrait_colours: [[0; 3]; 4],
+        });
+    }
+    let target = players[1].entity;
+    let rune = ItemEntry {
+        // Sudden Death Rune, as identified by the client spell archive.
+        appearance_id: 3155,
+        handle: 12.try_into()?,
+        item_definition_ref: 3155.try_into()?,
+        count: 1.try_into()?,
+        sub_type: 0,
+    };
+    crate::play::PlayLink::bevy_items_fixture(
+        &outbox,
+        Some(CharacterInventory {
+            entries: vec![rune],
+            ..Default::default()
+        }),
+        None,
+        false,
+        false,
+    );
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let play = owner.play.as_mut().ok_or("play")?;
+        play.view =
+            PlayView::new(TileCoord::new(100, 100), position.floor, &[])?.with_entities(players)?;
+    }
+    click(&mut app, |kind| matches!(kind, Kind::Refresh))?;
+    command(&mut commands)?;
+    publish(&outbox, &party, party::PartyDisposition::Ok)?;
+    app.update();
+    let row = app
+        .world_mut()
+        .query::<(Entity, &Name, &Control, &Button)>()
+        .iter(app.world())
+        .find_map(|(entity, name, control, _)| {
+            (name.as_str() == "party.combat-row" && matches!(control.kind, Kind::Member(2)))
+                .then_some(entity)
+        })
+        .ok_or("rendered member button")?;
+    let owner = app.world().non_send::<HostOwner>();
+    let play = owner.play.as_ref().ok_or("play")?;
+    let menu = Menu::new(Target::Item(rune.handle), true, false).with_targeting(true);
+    assert!(
+        play.view
+            .world_context_choose(&play.link, &menu, Action::UseRune)
+    );
+    assert!(play.link.use_with_armed());
+    assert!(commands.try_recv().is_err());
+
+    let expected = Command {
+        action: Action::UseOn(rune.handle),
+        target: Target::Creature(target),
+        selection: Some(Selection {
+            position,
+            binding: None,
+        }),
+    };
+    let click_row = |app: &mut App| {
+        let pointer = Pointer::new(
+            PointerId::Mouse,
+            Location {
+                target: bevy::camera::NormalizedRenderTarget::None {
+                    width: 100,
+                    height: 100,
+                },
+                position: Vec2::ZERO,
+            },
+        );
+        let hit = HitData::new(row, 0., None, None);
+        app.world_mut().trigger(PointerPress {
+            entity: row,
+            pointer: pointer.clone(),
+            button: PointerButton::Primary,
+            hit: hit.clone(),
+            count: 1,
+        });
+        app.world_mut().flush();
+        app.world_mut().trigger(PointerClick {
+            entity: row,
+            pointer: pointer.clone(),
+            button: PointerButton::Primary,
+            hit: hit.clone(),
+            duration: std::time::Duration::ZERO,
+            count: 1,
+        });
+        app.world_mut().trigger(PointerRelease {
+            entity: row,
+            pointer,
+            button: PointerButton::Primary,
+            hit,
+        });
+        app.world_mut().flush();
+    };
+    click_row(&mut app);
+    assert!(
+        matches!(commands.try_recv(), Ok(PlayCommand::WorldContext(command)) if command == expected),
+        "the rendered member row must send a use-on command for its exact entity"
+    );
+    click_row(&mut app);
+    assert!(commands.try_recv().is_err());
+    let owner = app.world().non_send::<HostOwner>();
+    let link = &owner.play.as_ref().ok_or("play")?.link;
+    assert!(!link.use_with_armed());
+    assert_eq!(link.party_panel().selected_member, None);
+    Ok(())
+}
+
 #[test]
 fn actual_member_and_invitation_controls_send_exact_handles_without_optimistic_membership() -> Result
 {
