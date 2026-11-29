@@ -6,45 +6,15 @@ use crate::tests::{admission_with, block_on, join_peer_with};
 use oteryn_protocol_oteryn::{actor_spell, encode_state_delta, world_spatial};
 
 #[test]
+#[ignore = "requires the live M11b.client qualification capture"]
 fn e2e_m11b_magic_rope_replay() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
-    let (spatial_before, spatial_delta, vitals_before, vitals_delta, expected) =
-        if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-            let path = std::path::Path::new(&path);
-            (
-                std::fs::read(path.join("m11b-spatial-before.bin"))?,
-                std::fs::read(path.join("m11b-spatial-delta.bin"))?,
-                std::fs::read(path.join("m11b-vitals-before.bin"))?,
-                std::fs::read(path.join("m11b-vitals-delta.bin"))?,
-                std::fs::read_to_string(path.join("m11b-expected.txt"))?,
-            )
-        } else {
-            let generation = [0x11; 32];
-            let spatial = |x, y, floor| {
-                world_spatial::encode_world_spatial(&world_spatial::WorldSpatialObservation {
-                    content_generation: generation,
-                    actor_position: world_spatial::ActorPosition { x, y, floor },
-                })
-            };
-            let vitals = |mana| {
-                actor_spell::encode_actor_vitals(&actor_spell::ActorVitals {
-                    health: 150,
-                    max_health: 150,
-                    mana,
-                    max_mana: 100,
-                    soul: 100,
-                    harmony: 0,
-                    serene: false,
-                })
-                .map_err(|error| format!("vitals fixture: {error:?}"))
-            };
-            (
-                spatial(10, 20, 7),
-                spatial(11, 20, 6),
-                vitals(80)?,
-                vitals(60)?,
-                "11 20 6 150 60\n".into(),
-            )
-        };
+    let path = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .ok_or("M11b replay requires a live capture directory")?;
+    let path = std::path::Path::new(&path);
+    let spatial_before = std::fs::read(path.join("m11b-spatial-before.bin"))?;
+    let spatial_delta = std::fs::read(path.join("m11b-spatial-delta.bin"))?;
+    let vitals_before = std::fs::read(path.join("m11b-vitals-before.bin"))?;
+    let vitals_delta = std::fs::read(path.join("m11b-vitals-delta.bin"))?;
     block_on(async {
         let (client, mut server) = tokio::io::duplex(64 * 1024);
         let peer = tokio::spawn(async move {
@@ -68,6 +38,7 @@ fn e2e_m11b_magic_rope_replay() -> Result<(), Box<dyn std::error::Error + Send +
         });
         let mut session = Session::admit(client, admission_with(&[])?).await?;
         peer.await??;
+        let initial_vitals = *session.actor_vitals().ok_or("missing initial vitals")?;
         let spatial_wire = encode_state_delta(
             1,
             41,
@@ -90,13 +61,10 @@ fn e2e_m11b_magic_rope_replay() -> Result<(), Box<dyn std::error::Error + Send +
         session.apply_state_delta(42, decode_wire_envelope(&vitals_wire)?.payload())?;
         let position = session.world_spatial().actor_position;
         let vitals = session.actor_vitals().ok_or("missing replayed vitals")?;
-        assert_eq!(
-            format!(
-                "{} {} {} {} {}\n",
-                position.x, position.y, position.floor, vitals.health, vitals.mana
-            ),
-            expected
-        );
+        assert_eq!((position.x, position.y, position.floor), (32296, 32335, 7));
+        let mut expected_vitals = initial_vitals;
+        expected_vitals.mana = initial_vitals.mana.checked_sub(20).ok_or("insufficient mana")?;
+        assert_eq!(*vitals, expected_vitals);
 
         let before = (*session.world_spatial(), session.actor_vitals().cloned());
         let invalid = encode_state_delta(

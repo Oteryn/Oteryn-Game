@@ -73,18 +73,20 @@ async fn settle(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-fn write_capture(name: &str, bytes: &[u8]) {
-    let Some(directory) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return;
-    };
-    if let Err(error) = std::fs::write(std::path::Path::new(&directory).join(name), bytes) {
-        evidence(&format!(
-            "M11B_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
-        ));
-    }
+fn write_capture(directory: &std::path::Path, name: &str, bytes: &[u8]) -> TestResult {
+    use std::io::Write;
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(directory.join(name))?
+        .write_all(bytes)?;
+    Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .ok_or("M11b.client requires a fresh capture directory")?;
+    let directory = std::path::Path::new(&directory);
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -133,7 +135,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .cloned()
         .ok_or("missing post-cast vitals")?;
-    if after_position.actor_position.floor != before_position.actor_position.floor - 1
+    if tile(after_position.actor_position)? != full_row_m11b::LANDING
         || before_vitals.mana.checked_sub(20) != Some(after_vitals.mana)
     {
         return Err("rope cast did not produce expected client state".into());
@@ -144,22 +146,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .map_err(|e| format!("vitals codec: {e:?}"))?;
     let vitals_after = actor_spell::encode_actor_vitals(&after_vitals)
         .map_err(|e| format!("vitals codec: {e:?}"))?;
-    write_capture("m11b-spatial-before.bin", &spatial_before);
-    write_capture("m11b-spatial-delta.bin", &spatial_after);
-    write_capture("m11b-vitals-before.bin", &vitals_before);
-    write_capture("m11b-vitals-delta.bin", &vitals_after);
-    write_capture(
-        "m11b-expected.txt",
-        format!(
-            "{} {} {} {} {}\n",
-            after_position.actor_position.x,
-            after_position.actor_position.y,
-            after_position.actor_position.floor,
-            after_vitals.health,
-            after_vitals.mana
-        )
-        .as_bytes(),
-    );
+    write_capture(directory, "m11b-spatial-before.bin", &spatial_before)?;
+    write_capture(directory, "m11b-spatial-delta.bin", &spatial_after)?;
+    write_capture(directory, "m11b-vitals-before.bin", &vitals_before)?;
+    write_capture(directory, "m11b-vitals-delta.bin", &vitals_after)?;
     if client.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {

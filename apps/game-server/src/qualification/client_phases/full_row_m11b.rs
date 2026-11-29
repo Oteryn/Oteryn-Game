@@ -28,6 +28,13 @@ pub(super) const ROPE: TilePos = TilePos {
     floor: -8,
 };
 
+// The authored qualification rope exits one tile south on the floor above.
+pub(super) const LANDING: TilePos = TilePos {
+    x: 32296,
+    y: 32335,
+    floor: -7,
+};
+
 pub(super) fn isolated_batch() -> bool {
     std::env::var("NODE_BOOT_E2E_ONLY").as_deref() == Ok("rows")
         && matches!(
@@ -179,7 +186,7 @@ pub(super) async fn walk_to_rope(
             "M11B_STEP_SEND index={index} from={from:?} expected={expected:?} direction={direction:?} server_sequence={}",
             client.last_server_sequence(),
         ));
-        let mut outcome = client.step(direction).await.inspect_err(|error| {
+        let outcome = client.step(direction).await.inspect_err(|error| {
             evidence(&format!(
                 "M11B_STEP_UNACKNOWLEDGED index={index} server_sequence={} error={error:?}",
                 client.last_server_sequence()
@@ -205,44 +212,10 @@ pub(super) async fn walk_to_rope(
                 format!("BLOCKER-SERVER M11b blocked with no occupant at {expected:?} command={} server_sequence={}",
                     outcome.command_id, outcome.result_server_sequence)
             })?;
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-            loop {
-                client.service_liveness(Duration::from_millis(50)).await?;
-                let entities = client.world_entities().ok_or("M11b occupant view lost")?;
-                let position = entities
-                    .iter()
-                    .find(|actor| actor.entity == blocker)
-                    .map(|actor| tile(actor.position))
-                    .transpose()?;
-                if position != Some(expected) {
-                    if entities.iter().any(|actor| {
-                        matches!(
-                            actor.kind,
-                            EntityKind::Creature | EntityKind::Npc | EntityKind::Player
-                        ) && tile(actor.position).ok() == Some(expected)
-                    }) {
-                        return Err(format!(
-                            "M11b landing acquired a new occupant at {expected:?}"
-                        )
-                        .into());
-                    }
-                    evidence(&format!(
-                        "M11B_STEP_CLEAR index={index} blocker={blocker:?} position={position:?} server_sequence={}",
-                        client.last_server_sequence()
-                    ));
-                    break;
-                }
-                if tokio::time::Instant::now() >= deadline {
-                    return Err(format!("M11b occupant {blocker:?} stayed at {expected:?}").into());
-                }
-            }
-            outcome = client.step(direction).await.inspect_err(|error| {
-                evidence(&format!("M11B_STEP_UNACKNOWLEDGED index={index} after_clear=true server_sequence={} error={error:?}", client.last_server_sequence()));
-            })?;
-            evidence(&format!(
-                "M11B_STEP_AFTER_CLEAR index={index} command={} server_sequence={} disposition={:?}",
-                outcome.command_id, outcome.result_server_sequence, outcome.disposition
-            ));
+            return Err(format!(
+                "M11b step {index} blocked by {blocker:?} at {expected:?}: {outcome:?}"
+            )
+            .into());
         }
         if outcome.disposition != StepDisposition::Moved
             || outcome.world_spatial_delta.is_none()
@@ -321,8 +294,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if landed == rope {
         return Err(format!("landing-denied:step-2 accepted reply status={:?} disposition={:?}, position unchanged={landed:?}, mana={before_mana}->{after_mana}", cast.status, cast.disposition).into());
     }
-    if landed.floor != rope.floor + 1
-        || landed.x.abs_diff(rope.x).max(landed.y.abs_diff(rope.y)) != 1
+    if landed != LANDING
         || before_mana.checked_sub(MANA) != Some(after_mana)
     {
         return Err(format!("step-2:bad landing/delta rope={rope:?} landed={landed:?} mana={before_mana}->{after_mana}").into());
@@ -340,13 +312,33 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .ok_or("step-3:missing refusal vitals")?
         .mana;
+    let prior_sequence = client.last_server_sequence();
     let refused = say(&mut client).await?;
+    evidence(&format!("M11B_OFF_ROPE_REPLY {refused:?}"));
     settle(&mut client).await?;
-    if refused.status != CommandStatus::Accepted
+    let private_feedback: Vec<_> = client
+        .take_events()
+        .into_iter()
+        .filter_map(|event| match event {
+            oteryn_dev_client::SessionEvent::ChatLine(delta)
+                if delta.server_sequence > prior_sequence =>
+            {
+                match delta.value {
+                    oteryn_dev_client::ChatLine::Private { speaker_name, text }
+                        if speaker_name == "Game" => Some(text),
+                    _ => None,
+                }
+            }
+            _ => None,
+        })
+        .collect();
+    if refused.status != CommandStatus::Rejected
+        || refused.disposition != ChatDisposition::Rejected
+        || private_feedback != ["Sorry, not possible."]
         || tile(client.world_spatial().actor_position)? != refused_at
         || client.actor_vitals().is_none_or(|v| v.mana != refused_mana)
     {
-        return Err(format!("step-3:refusal reply={refused:?} position/mana changed").into());
+        return Err(format!("step-3:refusal reply={refused:?} feedback={private_feedback:?} or position/mana mismatch").into());
     }
     evidence("M11B_CHECK step=3 status=PASS unchanged-position-and-mana");
 
