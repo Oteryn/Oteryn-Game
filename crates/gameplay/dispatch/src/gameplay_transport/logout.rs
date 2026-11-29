@@ -12,7 +12,7 @@ use super::{
     TerminalRelease, UnendedSettle, operator_event,
 };
 use crate::durability::fresh_admission::FreshAdmissionStore;
-use crate::durability::{HolderCheckoutRefusal, observe_holder_checkout_refusal};
+use crate::durability::HolderCheckoutRefusal;
 use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 tokio::task_local! {
     static LOGOUT_COMMAND: (u64, u64);

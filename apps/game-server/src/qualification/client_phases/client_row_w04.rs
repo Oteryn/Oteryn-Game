@@ -631,8 +631,6 @@ impl RaidObservation {
         self.drain(&mut client)?;
         let mut last_sequence = client.last_server_sequence();
         let fields = EntityFields::selected(client.selected_capabilities());
-        let session = client.join_snapshot().game_session_id;
-        let mut database = sqlx::PgConnection::connect(clients.url).await?;
         let baseline = self
             .capacity
             .ok_or("missing admission capacity before logout")?;
@@ -643,36 +641,9 @@ impl RaidObservation {
             u64::from(baseline.capacity - baseline.free),
             0,
         )?;
-        let (mut stream, command_id) = client.begin_logout_drain().await?;
-        let frames = super::harness_support::drain_through_logout(
-            &mut stream,
-            command_id,
-            &[],
-            &mut capacity,
-            None,
-        )
-        .await?;
-        let released = sqlx::query_scalar::<_, bool>(
-            "SELECT session_state = 3 AND current_transport_ref IS NULL
-             AND boss_achievement_explicit_logout FROM game_durability_reconnect_sessions
-             WHERE game_session_id = encode($1, 'hex')::uuid",
-        )
-        .bind(session.as_bytes().as_slice())
-        .fetch_one(&mut database)
-        .await?;
-        if !released {
-            return Err("Accepted logout lacked a committed explicit terminal release".into());
-        }
-        let mut trailing = [0];
-        let read = tokio::time::timeout(
-            Duration::from_secs(10),
-            tokio::io::AsyncReadExt::read(&mut stream, &mut trailing),
-        )
-        .await??;
-        if read != 0 {
-            return Err("unexpected bytes after Accepted logout".into());
-        }
-        evidence("W04_LOGOUT result=accepted release=committed tls=close_notify trailing_bytes=0");
+        let frames =
+            super::harness_support::asserted_logout_frames(client, clients.url, &mut capacity)
+                .await?;
         for frame in frames {
             let envelope = decode_wire_envelope(&frame)?;
             let sequence = envelope.server_sequence();

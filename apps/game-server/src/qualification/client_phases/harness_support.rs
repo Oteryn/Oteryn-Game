@@ -79,6 +79,43 @@ pub(super) async fn asserted_logout(
     }).await
 }
 
+/// Assert one logout while retaining the raw terminal frames for row-specific checks.
+pub(super) async fn asserted_logout_frames(
+    client: DevClientSession,
+    url: &str,
+    capacity: &mut CapacityAssertions,
+) -> TestResult<Vec<Vec<u8>>> {
+    use sqlx::Connection;
+    let session = client.join_snapshot().game_session_id;
+    let mut database = sqlx::PgConnection::connect(url).await?;
+    let (mut stream, command_id) = client.begin_logout_drain().await?;
+    let frames = drain_through_logout(&mut stream, command_id, &[], capacity, None).await?;
+    let released = sqlx::query_scalar::<_, bool>(
+        "SELECT session_state = 3 AND current_transport_ref IS NULL
+             AND boss_achievement_explicit_logout FROM game_durability_reconnect_sessions
+             WHERE game_session_id = encode($1, 'hex')::uuid",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if !released {
+        return Err("Accepted logout lacked a committed explicit terminal release".into());
+    }
+    let mut trailing = [0];
+    let read = tokio::time::timeout(
+        Duration::from_secs(10),
+        tokio::io::AsyncReadExt::read(&mut stream, &mut trailing),
+    )
+    .await??;
+    if read != 0 {
+        return Err("unexpected bytes after Accepted logout".into());
+    }
+    super::evidence(
+        "W04_LOGOUT result=accepted release=committed tls=close_notify trailing_bytes=0",
+    );
+    Ok(frames)
+}
+
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
     let fields = || line.split(|ch: char| ch.is_ascii_whitespace() || ch == '"');
     if !fields().any(|word| word == "event=logout_fence_recovered")
@@ -585,4 +622,3 @@ pub(super) fn route_occupant(
         .next()
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
 }
-

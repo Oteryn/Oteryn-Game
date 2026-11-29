@@ -5,9 +5,7 @@ use crate::durability::raid_schedule::{
 };
 use crate::foundation::{ChannelId, ScopeOwnershipGeneration};
 use oteryn_gameplay_content::content::ProductionKey;
-use oteryn_gameplay_encounter_rules::raid::{
-    AREA_WARNING_LEAD_MS, CHECK_INTERVAL_MS, RaidCatalogue, RaidPolicy,
-};
+use oteryn_gameplay_encounter_rules::raid::{CHECK_INTERVAL_MS, RaidCatalogue, RaidPolicy};
 use std::time::Duration;
 
 #[test]
@@ -127,7 +125,11 @@ async fn exercise(h: &fixture::Harness, client_waiting: bool) -> fixture::TestRe
         observed_at_ms: boot_ms,
         players: Some(Vec::new()),
     };
-    assert!(h.root.publish_raid_activity_snapshot(&h.node, activity).await?);
+    assert!(
+        h.root
+            .publish_raid_activity_snapshot(&h.node, activity)
+            .await?
+    );
 
     // Drive the scheduler's input clock with paused time. Resume around SQL I/O
     // so Tokio cannot auto-advance the database holder's deadline.
@@ -159,7 +161,10 @@ async fn exercise(h: &fixture::Harness, client_waiting: bool) -> fixture::TestRe
     } else {
         None
     };
-    let outcome = h.root.check_raid_schedules(&authority, &h.node, request.clone()).await?;
+    let outcome = h
+        .root
+        .check_raid_schedules(&authority, &h.node, request.clone())
+        .await?;
     assert_eq!(outcome.firings, [(firing, key)]);
     drop(waiter);
     assert!(
@@ -178,7 +183,7 @@ async fn exercise(h: &fixture::Harness, client_waiting: bool) -> fixture::TestRe
             channel,
             generation,
             definition,
-            first_slot + AREA_WARNING_LEAD_MS,
+            first_slot + 1_000,
         )
         .await?
         .ok_or("first Badger wave")?;

@@ -179,9 +179,8 @@ pub use db::with_stalled_commit_response;
 pub use db::{
     DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderCheckoutOwner,
     HolderCheckoutRefusal, HolderWaiter, IssuedSemanticPass, ROOT_RECOVERY_WINDOW,
-    observe_holder_checkout_refusal, set_holder_session_generations, with_holder_session,
-    with_holder_trace,
-    observe_refused_checkout,
+    observe_holder_checkout_refusal, observe_refused_checkout, set_holder_session_generations,
+    with_holder_session, with_holder_trace,
 };
 pub use schema::{MigrationExecutor, SchemaCompatibility};
 
@@ -358,9 +357,8 @@ impl Display for DurabilityError {
             Self::CommitRejected => {
                 formatter.write_str("PostgreSQL rejected durability transaction commit")
             }
-            Self::CommitTransactionTimeout => {
-                formatter.write_str("PostgreSQL terminated the durability transaction during commit")
-            }
+            Self::CommitTransactionTimeout => formatter
+                .write_str("PostgreSQL terminated the durability transaction during commit"),
             Self::CommitOutcomeUnknown => {
                 formatter.write_str("game durability commit outcome is unknown")
             }
@@ -1221,7 +1219,12 @@ async fn insert_candidate_session_v2(
     )
     .bind(retained_attempt_count)
     .bind(V2_RECONNECTABLE)
-    .bind(record.compatibility().account_security_generation().to_string())
+    .bind(
+        record
+            .compatibility()
+            .account_security_generation()
+            .to_string(),
+    )
     .execute(&mut **transaction)
     .await?;
     if inserted.rows_affected() != 1 {
