@@ -1,48 +1,8 @@
-//! S07 client replay capture: the bed command results a player receives. Character one walks to
-//! the authored bed pair and sleeps (OfflineTraining, which releases the session); Character zero
-//! tries the same pair (BedOccupied). The raw `CommandResult` payloads the session received are
-//! written byte for byte to `s07-sleep.bin` / `s07-occupied.bin`. Character one is re-admitted at the end to wake it.
+//! S07 client journey through the fixed pillow and offline training modal.
 use super::*;
-use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::bed::COMMAND_TYPE_BED_SLEEP_INTENT;
-use oteryn_protocol_oteryn::item_view::encode_item_target;
-use oteryn_protocol_oteryn::world_object::{UseDisposition, decode_use_result};
+use oteryn_protocol_oteryn::world_object::UseDisposition;
 
-fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
-    use std::io::Write;
-
-    let path = root.join(name);
-    let mut file = std::fs::File::create_new(&path)
-        .map_err(|error| format!("step=capture file={name} create={error}"))?;
-    file.write_all(bytes)
-        .map_err(|error| format!("step=capture file={name} write={error}"))?;
-    Ok(())
-}
-
-/// Sleeps on the bed with magic-level training and returns the raw reply payload plus its
-/// decoded disposition.
-async fn sleep(client: &mut DevClientSession) -> TestResult<(Vec<u8>, UseDisposition)> {
-    let target = encode_item_target(full_row_s07::bed_handle(client, "step=bed-handle")?);
-    let mut payload = vec![0x0a, u8::try_from(target.len())?];
-    payload.extend(target);
-    payload.extend([0x10, 6]);
-    let reply = client
-        .session_mut()
-        .gated_command(
-            oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
-            COMMAND_TYPE_BED_SLEEP_INTENT,
-            &payload,
-        )
-        .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!("step=sleep status={:?}", reply.status).into());
-    }
-    let disposition = decode_use_result(&reply.payload)
-        .map_err(|error| format!("step=sleep decode {error:?}"))?;
-    Ok((reply.payload, disposition))
-}
-
-async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<String> {
+async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let (accounts, characters) = full_row_s07::fixture_ids(clients).await?;
     let clients = &SeamClients {
         accounts: &accounts,
@@ -54,14 +14,14 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     character_prep::grant_premium(&sleeper).await?;
     full_row_s07::authorize_peer(&mut sleeper, clients).await?;
     full_row_s07::travel(clients, &mut sleeper, "step-sleeper-walk").await?;
-    let (sleep_payload, slept) = sleep(&mut sleeper).await?;
+    let (slept, _) = full_row_s07::sleep(&mut sleeper, "step-sleep").await?;
     if slept != UseDisposition::OfflineTraining {
         return Err(format!("step=sleep observed {slept:?}, expected OfflineTraining").into());
     }
     let mut peer = connect_character(clients, 0x61, 1).await?;
     character_prep::grant_premium(&peer).await?;
     full_row_s07::travel(clients, &mut peer, "step-peer-walk").await?;
-    let (occupied_payload, occupied) = sleep(&mut peer).await?;
+    let (occupied, _) = full_row_s07::sleep(&mut peer, "step-occupied").await?;
     full_row_s07::logout(&mut peer, "peer logout").await?;
     if occupied != UseDisposition::BedOccupied {
         return Err(format!("step=occupied observed {occupied:?}, expected BedOccupied").into());
@@ -69,24 +29,19 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     // Wake the sleeper through an ordinary fresh admission.
     let mut woke = connect_character(clients, 0x62, 0).await?;
     full_row_s07::logout(&mut woke, "wake logout").await?;
-    capture(capture_dir, "s07-sleep.bin", &sleep_payload)?;
-    capture(capture_dir, "s07-occupied.bin", &occupied_payload)?;
     Ok(format!("sleep={slept:?} occupied={occupied:?}"))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let Some(capture_dir) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
+    let Some(_capture_dir) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
         evidence("e2e_all scenario=S07.client status=FAIL evidence=missing-capture-directory");
         return;
     };
-    match verdict::indexed_timeout(
-        Duration::from_secs(180),
-        verdict::observe(journey(clients, Path::new(&capture_dir))),
-    )
-    .await
+    match verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
+        .await
     {
         Ok(Ok(observed)) => evidence(&format!(
-            "e2e_all scenario=S07.client status=CAPTURED evidence={observed}"
+            "e2e_all scenario=S07.client status=FAIL evidence=live-frame-recording-unavailable {observed}"
         )),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=S07.client status=FAIL evidence={}",
@@ -94,22 +49,4 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         )),
         Err(_) => evidence("e2e_all scenario=S07.client status=FAIL evidence=timeout"),
     }
-}
-
-#[test]
-fn s07_capture_refuses_to_overwrite_an_existing_file() -> TestResult {
-    let stamp = std::time::SystemTime::now()
-        .duration_since(std::time::UNIX_EPOCH)?
-        .as_nanos();
-    let root = std::env::temp_dir().join(format!("oteryn-s07-{}-{stamp}", std::process::id()));
-    std::fs::create_dir(&root)?;
-    let result = (|| -> TestResult {
-        capture(&root, "s07-sleep.bin", b"first")?;
-        assert!(capture(&root, "s07-sleep.bin", b"second").is_err());
-        assert_eq!(std::fs::read(root.join("s07-sleep.bin"))?, b"first");
-        assert!(capture(&root, "missing/s07-sleep.bin", b"first").is_err());
-        Ok(())
-    })();
-    std::fs::remove_dir_all(root)?;
-    result
 }

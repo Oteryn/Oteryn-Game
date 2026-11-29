@@ -5,7 +5,6 @@
 //! saved position and releases the pair for another sleep.
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::item_view::ItemHandle;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
@@ -355,36 +354,10 @@ async fn walk_once(
     Ok(())
 }
 
-pub(super) fn bed_handle(client: &mut DevClientSession, step: &str) -> TestResult<ItemHandle> {
-    let definitions = provisioning::item_index()?;
-    let revision = definitions
-        .revision(BED_DEFINITION)
-        .ok_or("S07 pillow revision")?;
-    let pillow = definitions
-        .definition_ref("Item", BED_DEFINITION, revision)
-        .ok_or("S07 pillow definition")?;
-    let snapshot = client
-        .session_mut()
-        .gated_snapshot(oteryn_protocol_oteryn::world_map::STATE_DOMAIN_WORLD_MAP_VIEW)
-        .ok_or_else(|| format!("{step}:missing-world-map-at-bed"))?;
-    let map = oteryn_protocol_oteryn::world_map::decode_world_map_snapshot(&snapshot.payload)
-        .map_err(|error| format!("{step}:bed-map-decode-{error:?}"))?;
-    map.tiles
-        .iter()
-        .find(|tile| tile.position == BED)
-        .and_then(|tile| {
-            tile.items
-                .iter()
-                .filter(|item| item.definition == MapDefinition::Item(pillow))
-                .find_map(|item| match item.origin {
-                    oteryn_protocol_oteryn::world_map::MapOrigin::Handle(handle) => Some(handle),
-                    _ => None,
-                })
-        })
-        .ok_or_else(|| format!("{step}:no-active-bed-pair-handle-in-house-scope").into())
-}
-
-async fn sleep(client: &mut DevClientSession, step: &str) -> TestResult<(UseDisposition, u64)> {
+pub(super) async fn sleep(
+    client: &mut DevClientSession,
+    step: &str,
+) -> TestResult<(UseDisposition, u64)> {
     use oteryn_dev_client::client_runtime::world_interaction as interaction;
     use oteryn_protocol_oteryn::server_modal as modal;
     use oteryn_protocol_oteryn::world_map::MapOrigin;
@@ -470,7 +443,11 @@ async fn sleep(client: &mut DevClientSession, step: &str) -> TestResult<(UseDisp
     if query.status != CommandStatus::Accepted
         || dialog.title != "Choose a Skill"
         || dialog.buttons.iter().map(|(id, _)| *id).ne([1, 2])
-        || dialog.choices.iter().map(|(id, _)| *id).ne([4, 2, 5, 1, 6, 3])
+        || dialog
+            .choices
+            .iter()
+            .map(|(id, _)| *id)
+            .ne([4, 2, 5, 1, 6, 3])
     {
         return Err(format!("{step}:bed-modal-content-{dialog:?}").into());
     }
@@ -515,7 +492,7 @@ mod tests {
 
     #[test]
     fn bed_payload_round_trips_through_the_native_decoder() -> TestResult {
-        let handle = ItemHandle::new(41).ok_or("handle")?;
+        let handle = oteryn_protocol_oteryn::item_view::ItemHandle::new(41).ok_or("handle")?;
         let target = oteryn_protocol_oteryn::item_view::encode_item_target(handle);
         let mut payload = vec![0x0a, u8::try_from(target.len())?];
         payload.extend(target);

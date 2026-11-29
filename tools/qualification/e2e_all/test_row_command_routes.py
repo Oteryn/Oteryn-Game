@@ -34,7 +34,7 @@ class RowCommandRoutes(unittest.TestCase):
     def test_bed_rows_use_their_world_interaction_routes(self):
         capture = (PHASES / "client_row_s07.rs").read_text()
         full = (PHASES / "full_row_s07.rs").read_text()
-        self.assertRegex(capture, r"gated_command\(\s*(?:\w+::)*CAPABILITY_WORLD_INTERACTION_V1,\s*COMMAND_TYPE_BED_SLEEP_INTENT")
+        self.assertEqual(capture.count("full_row_s07::sleep("), 2)
         self.assertIn("interaction::Action::BedInteract", full)
         self.assertIn("interaction::send(session, &command)", full)
         self.assertIn("modal::COMMAND_TYPE_SERVER_MODAL_ANSWER", full)
