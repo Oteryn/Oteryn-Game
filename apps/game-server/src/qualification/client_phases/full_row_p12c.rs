@@ -359,19 +359,11 @@ async fn buy_pvp_axe(
     if served_name(client, &sam.identity)? != "Sam" {
         return Err("P12c expected the exact Sam actor before purchase".into());
     }
-    for text in ["hi", "trade"] {
-        let result = npc_shop::talk(
-            client.session_mut(),
-            &npc::NpcTalkIntent {
-                npc_actor: sam,
-                text: text.into(),
-            },
-        )
-        .await?;
-        if result != npc::NpcIntentDisposition::Ok {
-            return Err(format!("P12c Sam {text} refused: {result:?}").into());
-        }
+    let greeting = super::client_row_e01::talk(client, sam, "hi", None).await?;
+    if greeting.open.map(|(actor, _)| actor) != Some(sam) {
+        return Err("P12c Sam did not open the conversation".into());
     }
+    super::client_row_e01::talk(client, sam, "trade", None).await?;
     let delta = client
         .session_mut()
         .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
