@@ -188,12 +188,32 @@ impl Drop for ServeState {
 enum ServeEnd {
     Transferred(Box<AdmittedSession>),
     Disconnected,
+    Failure {
+        command_id: Option<u64>,
+        source: &'static str,
+        error: String,
+    },
     ControlLost(&'static str),
     LoggedOut,
     Closed(FoundationProtocolError),
 }
 
 impl ServeEnd {
+    fn failure(source: &'static str, error: impl std::fmt::Debug) -> Self {
+        Self::Failure {
+            command_id: None,
+            source,
+            error: format!("{error:?}"),
+        }
+    }
+
+    fn for_command(mut self, id: u64) -> Self {
+        if let Self::Failure { command_id, .. } = &mut self {
+            *command_id = Some(id);
+        }
+        self
+    }
+
     #[track_caller]
     fn finish(self, admitted: AdmittedSession) -> ConnectionEnd {
         self.finish_with_phase(admitted, None)
@@ -207,7 +227,7 @@ impl ServeEnd {
     ) -> ConnectionEnd {
         let reason = match &self {
             Self::Transferred(_) => "transferred",
-            Self::Disconnected => "disconnected",
+            Self::Disconnected | Self::Failure { .. } => "disconnected",
             Self::ControlLost(_) => "control_lost",
             Self::LoggedOut => "logged_out",
             Self::Closed(_) => "protocol_error",
@@ -216,16 +236,35 @@ impl ServeEnd {
             Self::ControlLost(path) => format!(" path={path}"),
             _ => String::new(),
         };
+        let cause = match &self {
+            Self::Failure {
+                command_id: Some(command_id),
+                source,
+                error,
+            } => {
+                operator_event(&format!(
+                    "event=serve_command_end error={error} command_id={command_id} source={source} next_command_id={}",
+                    admitted.continuity.next_command_id,
+                ));
+                format!(" command_id={command_id} error={error} failure_source={source}")
+            }
+            Self::Failure { source, error, .. } => {
+                format!(" error={error} failure_source={source}")
+            }
+            _ => String::new(),
+        };
         let phase = phase.map_or_else(String::new, |phase| format!(" phase={phase}"));
         operator_event(&format!(
-            "event=serve_end reason={reason}{path}{phase} source={} next_command_id={} server_sequence={}",
+            "event=serve_end reason={reason}{path}{phase}{cause} source={} next_command_id={} server_sequence={}",
             std::panic::Location::caller(),
             admitted.continuity.next_command_id,
             admitted.continuity.server_sequence,
         ));
         match self {
             Self::Transferred(next) => ConnectionEnd::AdmittedThenDisconnected(*next),
-            Self::Disconnected => ConnectionEnd::AdmittedThenDisconnected(admitted),
+            Self::Disconnected | Self::Failure { .. } => {
+                ConnectionEnd::AdmittedThenDisconnected(admitted)
+            }
             Self::ControlLost(_) => ConnectionEnd::AdmittedThenControlLost(admitted),
             Self::LoggedOut => ConnectionEnd::AdmittedThenLoggedOut(admitted),
             Self::Closed(error) => ConnectionEnd::AdmittedThenClosed(admitted, error),
@@ -526,10 +565,18 @@ where
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
-                operator_event(&format!(
-                    "event=serve_command_end next_command_id={}",
-                    session.admitted.continuity.next_command_id,
-                ));
+                if !matches!(
+                    end,
+                    ServeEnd::Failure {
+                        command_id: Some(_),
+                        ..
+                    }
+                ) {
+                    operator_event(&format!(
+                        "event=serve_command_end next_command_id={}",
+                        session.admitted.continuity.next_command_id,
+                    ));
+                }
                 authority.player_trade_disconnected(session.admitted.game_session_id);
                 return end.finish(authority.current_activity_connection(session.admitted));
             }

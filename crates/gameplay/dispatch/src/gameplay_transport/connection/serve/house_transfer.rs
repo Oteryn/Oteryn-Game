@@ -586,7 +586,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 }
                 return Err(ServeEnd::LoggedOut);
             }
-            super::cooldowns::write_batch(stream, &cooldown_frames, Some(&result)).await?;
+            super::cooldowns::write_batch(stream, &cooldown_frames, Some(&result))
+                .await
+                .map_err(|end| end.for_command(command.command_id))?;
             if second_logout {
                 return Err(close(
                     stream,

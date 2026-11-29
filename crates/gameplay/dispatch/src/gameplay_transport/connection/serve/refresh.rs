@@ -881,8 +881,8 @@ where
         event.decision_ordinal = u32::try_from(index + 1).map_err(|_| ServeEnd::Disconnected)?;
     }
     if !events.is_empty() {
-        let payload =
-            wire::encode_presentation_batch(&events).map_err(|_| ServeEnd::Disconnected)?;
+        let payload = wire::encode_presentation_batch(&events)
+            .map_err(|error| ServeEnd::failure("sound_presentation_encode", error))?;
         let revision = session
             .admitted
             .continuity
@@ -902,10 +902,10 @@ where
             wire::DELTA_TYPE_WORLD_PRESENTATION_BATCH_V1,
             &payload,
         )
-        .map_err(|_| ServeEnd::Disconnected)?;
+        .map_err(|error| ServeEnd::failure("sound_presentation_frame_encode", error))?;
         write_frame(stream, &frame)
             .await
-            .map_err(|_| ServeEnd::Disconnected)?;
+            .map_err(|error| ServeEnd::failure("sound_presentation_write", error.kind()))?;
         session.sequence = sequence;
         session.admitted.continuity.server_sequence = sequence;
         session.admitted.continuity.presentation_revision = revision;

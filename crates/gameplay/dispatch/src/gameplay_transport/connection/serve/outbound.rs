@@ -121,7 +121,9 @@ where
         }
         return Err(ServeEnd::LoggedOut);
     }
-    cooldowns::write_batch(stream, &cooldown_frames, Some(&result)).await?;
+    cooldowns::write_batch(stream, &cooldown_frames, Some(&result))
+        .await
+        .map_err(|end| end.for_command(command.command_id))?;
     // Native movement can commit an activity return and retire this actor.
     // Send its command result first; the serve loop then crosses the existing
     // scope barrier before observing any destination-owned state.
@@ -154,7 +156,8 @@ where
         outcome.npc_relocation,
         outcome.training_logged_out,
     )
-    .await?;
+    .await
+    .map_err(|end| end.for_command(command.command_id))?;
     super::analyser::emit(stream, authority, session).await
 }
 

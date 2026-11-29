@@ -95,9 +95,10 @@ where
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame)) => {
             session.sequence += 1; // begin checked the successor before encoding the replay.
             session.admitted.continuity.server_sequence = session.sequence;
-            if write_frame(stream, &frame).await.is_err() {
-                return Err(ServeEnd::Disconnected);
-            }
+            write_frame(stream, &frame).await.map_err(|error| {
+                ServeEnd::failure("command_replay_write", error.kind())
+                    .for_command(command.command_id)
+            })?;
             return Ok(());
         }
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Pending) => return Ok(()),
@@ -423,7 +424,8 @@ where
         session.cooldowns.as_ref(),
         &mut session.admitted.continuity,
         cast_revision,
-    )?;
+    )
+    .map_err(|end| end.for_command(command.command_id))?;
     session.sequence = session.admitted.continuity.server_sequence;
     let Some(result_sequence) = session.sequence.checked_add(1) else {
         return Err(ServeEnd::Disconnected);
@@ -441,6 +443,11 @@ where
     {
         let mut refusal = match command.command_type {
             COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => Dispatch::Step(StepOutcome::rejected(), 0),
+            oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT => Dispatch::ItemMove(
+                oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Rejected,
+                Vec::new(),
+                None,
+            ),
             COMMAND_TYPE_CHAT_INTENT => Dispatch::Chat(
                 ChatIntentResult {
                     disposition: ChatDisposition::Rejected,
@@ -561,7 +568,7 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
                 "event=command_guard_failed guard={guard} command_type={} command_id={}",
                 command.command_type, command.command_id,
             ));
-            return Err(ServeEnd::Disconnected);
+            return Err(ServeEnd::failure(guard, error).for_command(command.command_id));
         }
     };
     operator_event(&format!(

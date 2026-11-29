@@ -64,7 +64,7 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
             .checked_add(1)
             .ok_or(ServeEnd::Disconnected)?;
         let payload = owner::payload(&deadlines, authority.cooldown_clock_us(), !sparse)
-            .map_err(|_| ServeEnd::Disconnected)?;
+            .map_err(|error| ServeEnd::failure("cooldown_payload_encode", error))?;
         frames.push(
             encode_state_delta(
                 generation,
@@ -75,7 +75,7 @@ pub(super) fn frames<A: FreshAdmissionAuthority>(
                 delta_type,
                 &payload,
             )
-            .map_err(|_| ServeEnd::Disconnected)?,
+            .map_err(|error| ServeEnd::failure("cooldown_frame_encode", error))?,
         );
         next.server_sequence = sequence;
         next.cooldown_revision = revision;
@@ -101,11 +101,16 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
     frames: &[Vec<u8>],
     result: Option<&[u8]>,
 ) -> Result<(), ServeEnd> {
+    let source = if result.is_some() {
+        "command_result_write"
+    } else {
+        "cooldown_write"
+    };
     if frames.is_empty() {
         if let Some(frame) = result {
             write_frame(stream, frame)
                 .await
-                .map_err(|_| ServeEnd::Disconnected)?;
+                .map_err(|error| ServeEnd::failure(source, error.kind()))?;
         }
         return Ok(());
     }
@@ -114,7 +119,7 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
         let length = u32::try_from(frame.len())
             .ok()
             .and_then(|length| crate::foundation::FrameLength::new(length).ok())
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| ServeEnd::failure(source, std::io::ErrorKind::InvalidData))?;
         bytes.extend_from_slice(&length.to_prefix());
         bytes.extend_from_slice(frame);
     }
@@ -124,8 +129,8 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
         stream.flush().await
     })
     .await
-    .map_err(|_| ServeEnd::Disconnected)?
-    .map_err(|_| ServeEnd::Disconnected)
+    .map_err(|_| ServeEnd::failure(source, std::io::ErrorKind::TimedOut))?
+    .map_err(|error| ServeEnd::failure(source, error.kind()))
 }
 
 pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(

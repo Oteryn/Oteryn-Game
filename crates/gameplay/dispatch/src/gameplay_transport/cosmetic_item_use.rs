@@ -288,7 +288,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
         }
-        .map_err(|_| ())?
+        .map_err(|error| {
+            super::operator_event(&format!(
+                "event=command_unavailable stage=cosmetic_consume command_type={} command_id={} source={}:{} error={error:?}",
+                oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT,
+                command.command_id,
+                file!(),
+                line!(),
+            ));
+        })?
         .ok_or(())?;
         self.finish_cosmetic_item(actor, &request, receipt)
             .await

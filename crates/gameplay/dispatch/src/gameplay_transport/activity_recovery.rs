@@ -3,6 +3,7 @@
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::activity_handoff::ActivityHandoffOwner;
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::{DurabilityError, SqlxFailureClass};
 use crate::foundation::{GameSessionState, RuntimeScopeRefV1};
 use oteryn_protocol_oteryn::activity_scope::{
     ActivityScope, ActivityScopeSnapshot, encode_activity_scope,
@@ -34,14 +35,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (Some(fence), Some(controller)) = (admitted.item_fence, admitted.controller) else {
             return Err(crate::durability::DurabilityError::Unavailable);
         };
-        // Re-prove the same transport/fences on every idempotent attempt, retaining
-        // the distinction between a transient holder failure and a lost fence.
+        // The ingress receipt is idempotent. A cancelled SQL statement or a lost
+        // commit acknowledgement can retry with the original transport and fences.
         let budget = super::AdmissionRetryBudget::for_foreground_command(self.root)?;
         budget
             .retry_command_guard(async || {
                 ActivityHandoffOwner::new(self.root.clone())
                     .note_transfer_input(self.holder, fence, controller.transport)
                     .await
+                    .map_err(|error| match error {
+                        DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+                        | DurabilityError::CommitOutcomeUnknown => DurabilityError::RootUnavailable,
+                        _ => error,
+                    })
             })
             .await
     }

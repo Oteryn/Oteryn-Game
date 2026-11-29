@@ -489,3 +489,62 @@ fn selected_expert_mode_guard_deferral_returns_retryable_refusal() -> Result<(),
         false,
     )
 }
+
+#[test]
+fn close_site_logs_underlying_error() -> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let mut outcome = Ok(());
+            let logs = oteryn_error_codes::capture(|| {
+                outcome = run(async {
+                    let admitted = positioned()?;
+                    let owner = GuardAuthority {
+                        movement: StepAuthority {
+                            steps: RefCell::new(Vec::new()),
+                            tutorial_notices: Default::default(),
+                        },
+                        failure: Cell::new(Some(|| DurabilityError::InvalidStoredState)),
+                        activity: true,
+                        commands: Default::default(),
+                    };
+                    let (end, frames) = drive_session(
+                        &owner,
+                        admitted,
+                        &[command(
+                            1,
+                            1,
+                            u64::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT),
+                            StepDirection::East,
+                        )],
+                    )
+                    .await?;
+                    assert!(
+                        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+                        "{end:?}"
+                    );
+                    for frame in &frames {
+                        assert_ne!(
+                            decode_wire_envelope(frame)?.message_type(),
+                            MessageType::CommandResult
+                        );
+                    }
+                    assert!(owner.failure.get().is_none());
+                    Ok(())
+                });
+            });
+            outcome.map_err(|error| error.to_string())?;
+            assert!(
+                logs.iter()
+                    .any(|line| line.contains("event=serve_command_end")
+                        && line.contains("command_id=1")
+                        && line.contains("source=activity_transfer_input")
+                        && line.contains("error=InvalidStoredState")),
+                "{logs:#?}"
+            );
+            Ok::<(), String>(())
+        })?
+        .join()
+        .map_err(|_| "command close log test panicked")??;
+    Ok(())
+}

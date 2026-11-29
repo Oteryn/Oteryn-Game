@@ -96,9 +96,9 @@ where
         };
         session.sequence = delta_sequence;
         session.admitted.continuity.server_sequence = session.sequence;
-        if write_frame(stream, &delta).await.is_err() {
-            return Err(ServeEnd::Disconnected);
-        }
+        write_frame(stream, &delta)
+            .await
+            .map_err(|error| ServeEnd::failure("spell_vitals_write", error.kind()))?;
         session.admitted.continuity.vitals_revision = to;
     }
     Ok(())
