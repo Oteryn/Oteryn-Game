@@ -2121,6 +2121,7 @@ async fn run_journey(
     let inventory = readback
         .inventory()
         .ok_or("I07 fresh client inventory snapshot absent")?;
+    require_main_backpack(inventory, provisioning::item_reference(&index, 2854)?)?;
     let actual: Vec<_> = inventory
         .entries
         .iter()
@@ -2743,6 +2744,56 @@ async fn require_corpse_view(
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     }
+}
+
+fn require_main_backpack(
+    inventory: &oteryn_protocol_oteryn::item_view::CharacterInventory,
+    expected_definition: std::num::NonZeroU32,
+) -> TestResult {
+    if !inventory.main_backpack.is_some_and(|entry| {
+        entry.item_definition_ref == expected_definition
+            && entry.appearance_id == 2854
+            && entry.count.get() == 1
+            && entry.sub_type == 0
+    }) {
+        return Err(format!(
+            "I07 wrong main backpack on relog: {:?}",
+            inventory.main_backpack
+        )
+        .into());
+    }
+    Ok(())
+}
+
+#[test]
+fn i07_relog_rejects_missing_or_wrong_main_backpack() -> TestResult {
+    use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemEntry};
+    use std::num::{NonZeroU32, NonZeroU64};
+    let expected_definition = NonZeroU32::new(20).unwrap();
+    let item = ItemEntry {
+        appearance_id: 2854,
+        handle: NonZeroU64::MIN,
+        item_definition_ref: expected_definition,
+        count: NonZeroU32::MIN,
+        sub_type: 0,
+    };
+    let mut inventory = CharacterInventory {
+        main_backpack: Some(item),
+        entries: vec![ItemEntry {
+            handle: NonZeroU64::new(2).unwrap(),
+            ..item
+        }],
+        equipment: Vec::new(),
+    };
+    require_main_backpack(&inventory, expected_definition)?;
+    inventory.main_backpack = None;
+    assert!(require_main_backpack(&inventory, expected_definition).is_err());
+    inventory.main_backpack = Some(ItemEntry {
+        item_definition_ref: NonZeroU32::MIN,
+        ..item
+    });
+    assert!(require_main_backpack(&inventory, expected_definition).is_err());
+    Ok(())
 }
 
 fn require_no_refusal_custody_events(
