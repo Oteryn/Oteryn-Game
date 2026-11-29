@@ -718,7 +718,8 @@ async fn move_item(
             source,
             destination,
         })
-        .await?;
+        .await
+        .map_err(|error| format!("I17c capacity setup MOVE {source} to {destination:?}: {error}"))?;
     if result.outcome != ItemMoveOutcome::Moved {
         return Err(format!("I17c capacity setup MOVE failed: {result:?}").into());
     }
@@ -956,7 +957,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
             oteryn_protocol_oteryn::item_view::WorldTilePosition {
                 x: spot.x,
                 y: spot.y,
-                floor: spot.floor,
+                floor: -spot.floor,
             },
         ),
     )
