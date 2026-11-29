@@ -470,5 +470,9 @@ impl QuestLogState {
 }
 
 #[cfg(test)]
+#[path = "quest_log_counter_notice_tests.rs"]
+mod counter_notice_tests;
+
+#[cfg(test)]
 #[path = "quest_log_tests.rs"]
 mod tests;

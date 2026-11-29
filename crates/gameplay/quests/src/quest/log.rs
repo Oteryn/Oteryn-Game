@@ -75,6 +75,16 @@ pub enum QuestJournal {
     PerStage(BTreeMap<i64, JournalText>),
 }
 
+impl QuestJournal {
+    fn entry(&self, value: i64) -> Option<&JournalText> {
+        match self {
+            Self::None => None,
+            Self::Fixed(text) => Some(text),
+            Self::PerStage(stages) => stages.get(&value),
+        }
+    }
+}
+
 /// One mission: its track and the range in which it shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct QuestLogMission {
@@ -365,7 +375,7 @@ impl QuestLogContent {
         (catalogue.value(facts, track)? >= *at_least).then_some((catalogue, quest, completed))
     }
 
-    /// Detect a committed update to a journal start, completion or mission track.
+    /// Detect a committed update to a journal start, completion, mission track or rendered value.
     pub fn progressed(
         &self,
         before: &(impl QuestLogFacts + ?Sized),
@@ -389,19 +399,35 @@ impl QuestLogContent {
             };
             let old = catalogue.value(before, track);
             let new = catalogue.value(after, track);
+            let started = new.is_some_and(|value| value >= *start);
+            let completed = after_state.is_some_and(|state| state.completed);
+            let listed = started && !(completed && quest.hide_when_completed);
             (old != new && new == Some(*start))
                 || (before
                     .quest_state(&active.key)
                     .is_some_and(|state| state.completed)
-                    != after_state.is_some_and(|state| state.completed)
-                    && new.is_some_and(|value| value >= *start))
+                    != completed
+                    && started)
                 || quest.missions.iter().any(|mission| {
-                    let old = catalogue.value(before, &mission.track);
-                    let new = catalogue.value(after, &mission.track);
-                    old != new
-                        && new.is_some_and(|value| {
-                            (mission.start_value..=mission.end_value).contains(&value)
-                        })
+                    let Some(value) = catalogue.value(after, &mission.track).filter(|&value| {
+                        (mission.start_value..=mission.end_value).contains(&value)
+                    }) else {
+                        return false;
+                    };
+                    catalogue.value(before, &mission.track) != Some(value)
+                        || (listed
+                            && match mission.journal.entry(value) {
+                                Some(JournalText::Template(pieces)) => {
+                                    pieces.iter().any(|piece| match piece {
+                                        JournalPiece::Track(track) => {
+                                            catalogue.value(before, track)
+                                                != catalogue.value(after, track)
+                                        }
+                                        JournalPiece::Text(_) => false,
+                                    })
+                                }
+                                _ => false,
+                            })
                 })
         })
     }
@@ -439,12 +465,7 @@ impl QuestLogContent {
             if !(mission.start_value..=mission.end_value).contains(&value) {
                 continue;
             }
-            let entry = match &mission.journal {
-                QuestJournal::None => None,
-                QuestJournal::Fixed(text) => Some(text),
-                QuestJournal::PerStage(stages) => stages.get(&value),
-            };
-            let text = match entry {
+            let text = match mission.journal.entry(value) {
                 None => String::new(),
                 Some(JournalText::Text(text)) => text.clone(),
                 Some(JournalText::Template(pieces)) => {
