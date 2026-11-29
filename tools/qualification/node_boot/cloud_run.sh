@@ -86,7 +86,9 @@ uid=$(id -u 2>/dev/null) && [[ "$uid" =~ ^[0-9]+$ ]] || blocked uid_unavailable
 
 export OTERYN_AUTO_START=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 # shellcheck source=/dev/null
+cloud_build_jobs=${CARGO_BUILD_JOBS:-}
 source /workspace/oteryn-env/env.sh >/dev/null 2>&1 || blocked cloud_env_unavailable
+export CARGO_BUILD_JOBS="${cloud_build_jobs:-$CARGO_BUILD_JOBS}"
 export OTERYN_AUTO_START=0 CARGO_PROFILE_DEV_DEBUG=0 CARGO_PROFILE_TEST_DEBUG=0
 RUNNER_TEMP="$(select_work_parent /tmp /var/tmp /dev/shm "${RUNNER_TEMP:-}" /workspace)" \
   || blocked work_dir_unavailable
@@ -110,28 +112,7 @@ interrupt_run() {
 trap 'interrupt_run 130' INT
 trap 'interrupt_run 143' TERM
 
-# Match the row selector's decimal usize range, including leading zeros and +.
-e07_selected() {
-  [[ "$1" == rows ]] || return 1
-  python3 - "${OTERYN_E2E_ROW_BATCH:-}" <<'PYTHON'
-import re
-import struct
-import sys
-
-batch = sys.argv[1]
-if batch == "all":
-    sys.exit(0)
-parts = batch.split(":")
-if len(parts) != 2 or any(not re.fullmatch(r"\+?[0-9]+", part) for part in parts):
-    sys.exit(1)
-limit = (1 << (8 * struct.calcsize("P"))) - 1
-numbers = [part.lstrip("+").lstrip("0") or "0" for part in parts]
-if any(len(number) > len(str(limit)) for number in numbers):
-    sys.exit(1)
-start, length = map(int, numbers)
-sys.exit(not (start <= limit and length <= limit and start <= 151 < start + length))
-PYTHON
-}
+source "$script_dir/e07_replay.sh"
 
 failed=0
 index=0
@@ -141,7 +122,7 @@ for group in "$@"; do
   started=$SECONDS
   status=0
   row_env=()
-  if e07_selected "$group"; then
+  if [[ "$group" == rows ]] && e07_selected; then
     capture_dir="$work_dir/$index-e07-captures"
     mkdir -- "$capture_dir" || blocked e07_capture_directory
     row_env+=("E2E_ALL_CAPTURE_DIR=$capture_dir")
@@ -152,17 +133,9 @@ for group in "$@"; do
   wait "$child_pid" || status=$?
   child_pid=
   if (( ${#row_env[@]} )); then
-    if ! grep -q '^SEAM_EVIDENCE e2e_all scenario=E07.client status=FAIL ' "$log"; then
-      binding=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=E07[.]client status=CAPTURED evidence=(session=[[:xdigit:]-]+ sequences=[0-9,]+ digest=[[:xdigit:]]{64}) .*/\1/p' "$log")
-      if [[ -n "$binding" && $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=E07.client status=CAPTURED ' "$log") == 1 ]] &&
-        env "${row_env[@]}" NODE_BOOT_E07_CAPTURE_BINDING="$binding" cargo +1.100.0 test --locked -p oteryn-client-ui --lib \
-          e07_real_server_payloads_replay_into_stash_panel -- --nocapture > "$work_dir/$index-e07-replay.log" 2>&1 &&
-        grep -Eq '^test result: ok\. 1 passed; 0 failed;' "$work_dir/$index-e07-replay.log"; then
-        printf 'SEAM_EVIDENCE e2e_all scenario=E07.client status=PASS evidence=live_stash_and_client_replay\n' >> "$log"
-      else
-        printf 'SEAM_EVIDENCE e2e_all scenario=E07.client status=FAIL evidence=fresh_capture_or_client_replay_failed\n' >> "$log"
-        status=1
-      fi
+    if ! grep -Eq '^SEAM_EVIDENCE e2e_all scenario=E07[.]client status=(PASS|FAIL) ' "$log"; then
+      printf 'SEAM_EVIDENCE e2e_all scenario=E07.client status=FAIL evidence=missing_live_row_or_replay_verdict\n' >> "$log"
+      status=1
     fi
     grep '^SEAM_EVIDENCE e2e_all scenario=E07.client status=\(PASS\|FAIL\) ' "$log" || true
   fi

@@ -748,7 +748,7 @@ impl AdmissionRetryBudget<'_> {
             return Ok(false);
         }
         if self
-            .retries_unavailable_with_minimum(refusal, Duration::ZERO)
+            .retries_unavailable_with_minimum(refusal, Duration::ZERO, || {})
             .await
         {
             return Ok(true);

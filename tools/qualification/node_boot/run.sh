@@ -111,6 +111,7 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 && "$NODE_BOOT_KEEP_STACK/$NODE_BOOT_REUSE_
 fi
 
 GAME_SOURCE="$(git rev-parse --show-toplevel)"
+source "$GAME_SOURCE/tools/qualification/node_boot/e07_replay.sh"
 # The separately pinned portal-rs lane owns only Platform lifecycle and its stages.
 # A fixed repository path prevents an environment variable from sourcing arbitrary code.
 case "${NODE_BOOT_LIFECYCLE:-}" in
@@ -1611,6 +1612,21 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_dir="$GAME_SOURCE/apps/game-server"
     test_command=("$NODE_BOOT_LIBTEST" "qualification::$qualification" --ignored --exact --nocapture)
   fi
+  local capture_dir="" capture_log="" groups=",${NODE_BOOT_E2E_ONLY:-},"
+  groups=${groups//[[:space:]]/}
+  if [[ "$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS" == 1/0 && ( "$groups" == *,rows,* || "$groups" == ,, ) ]] &&
+    e07_selected; then
+    capture_dir=${E2E_ALL_CAPTURE_DIR:-}
+    if [[ -z "$capture_dir" ]]; then
+      capture_dir="$(mktemp -d "${RUNNER_TEMP:-/tmp}/e07-captures.XXXXXX")"
+    elif [[ ! -d "$capture_dir" || -L "$capture_dir" || -n "$(find "$capture_dir" -mindepth 1 -print -quit)" ]]; then
+      printf 'SEAM_EVIDENCE e2e_all scenario=E07.client status=FAIL evidence=capture_directory_not_fresh\n'
+      return 1
+    fi
+    capture_log="$WORK/e07-live.log"
+    test_env+=("E2E_ALL_CAPTURE_DIR=$capture_dir")
+  fi
+  local result=0
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
@@ -1629,7 +1645,11 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}"
-  )
+  ) | tee "${capture_log:-/dev/null}" || result=$?
+  if [[ -n "$capture_dir" ]]; then
+    e07_replay "$capture_dir" "$capture_log" "$capture_dir/../$(basename "$capture_dir")-replay.log" || result=1
+  fi
+  return "$result"
 }
 
 graceful_shutdown() { # ready=false first, socket removed

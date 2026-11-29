@@ -17,6 +17,7 @@ struct Capture {
     browse: Vec<u8>,
     withdraw: Vec<u8>,
     after: Vec<u8>,
+    relog: Vec<u8>,
     expected: String,
 }
 
@@ -79,12 +80,8 @@ fn check_binding(binding: &str, metadata: &str, files: &[Vec<u8>]) -> Result<(),
 }
 
 fn capture() -> Result<Capture, Error> {
-    let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        if std::env::var_os("NODE_BOOT_E07_CAPTURE_BINDING").is_some() {
-            return Err("E07 run binding supplied without a capture directory".into());
-        }
-        return offline_capture();
-    };
+    let root =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("E07 live capture directory absent")?;
     let root = std::path::Path::new(&root);
     let files = [
         "e07-inventory.bin",
@@ -99,6 +96,7 @@ fn capture() -> Result<Capture, Error> {
         "e07-withdraw.bin",
         "e07-after.bin",
         "e07-expected.txt",
+        "e07-relog.bin",
     ]
     .map(|name| std::fs::read(root.join(name)))
     .into_iter()
@@ -114,9 +112,20 @@ fn capture() -> Result<Capture, Error> {
             .map_err(|error| format!("inventory capture: {error:?}"))
     };
     let items = |index: usize| -> Result<Items, Error> {
+        let containers =
+            oteryn_client_runtime::depot::container_tree::decode_container_views_with_appearances(
+                &files[index + 1],
+                true,
+                true,
+                true,
+            )
+            .map_err(|error| format!("container views capture: {error:?}"))?;
+        if !containers.views.is_empty() {
+            return Err("E07 had unexpected open container views".into());
+        }
         Ok(Items {
             inventory: decode(files[index].as_slice())?,
-            views: decode(files[index + 1].as_slice())?.entries,
+            containers_selected: true,
             ..Default::default()
         })
     };
@@ -129,6 +138,7 @@ fn capture() -> Result<Capture, Error> {
         browse: files[8].clone(),
         withdraw: files[9].clone(),
         after: files[10].clone(),
+        relog: files[12].clone(),
         expected: expected.to_owned(),
     })
 }
@@ -171,6 +181,7 @@ fn offline_capture() -> Result<Capture, Error> {
         browse: reply(stash::StashOutcome::Opened, 0, 2)?,
         withdraw: reply(stash::StashOutcome::Committed, 0, 1)?,
         after: reply(stash::StashOutcome::Opened, 0, 1)?,
+        relog: reply(stash::StashOutcome::Opened, 0, 1)?,
         expected:
             "key=oteryn:item.tibia.i3277\nrevision=r1\nstowed=2\nhandle=1\ndefinition_ref=1\n"
                 .into(),
@@ -322,6 +333,7 @@ fn carried_potions(
 }
 
 #[test]
+#[ignore = "requires a fresh live E07 capture"]
 fn e07_real_server_payloads_replay_into_stash_panel() -> Result<(), Error> {
     replay(capture()?)
 }
@@ -423,6 +435,18 @@ fn replay(data: Capture) -> Result<(), Error> {
         Some("The item changed; select a carried item again")
     );
     assert_eq!(panel.rows, rows);
+    let mut relog = StashPanel {
+        selected: true,
+        ..Default::default()
+    };
+    request(&mut relog, Intent::Refresh).ok_or("relog browse")?;
+    apply_browse(&mut relog, &data.relog)?;
+    assert!(exact_page(&relog, Some((key, revision, 1))));
+    assert!(
+        panel_text(&relog)
+            .lines()
+            .any(|line| line == format!("{key} ({revision}) × 1"))
+    );
     Ok(())
 }
 

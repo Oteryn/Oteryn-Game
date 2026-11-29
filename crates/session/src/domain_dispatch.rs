@@ -438,6 +438,13 @@ impl<S: SessionStream> Session<S> {
                 .map_err(SessionError::ItemView)?;
                 self.inventory = Some(value.clone());
                 self.inventory_revision = new_revision;
+                self.gated_snapshots.retain(|snapshot| snapshot.domain_id != domain_id);
+                self.gated_snapshots.push(GatedSnapshot {
+                    domain_id,
+                    snapshot_type: item_view::SNAPSHOT_TYPE_CHARACTER_INVENTORY_V1,
+                    revision: new_revision,
+                    payload: delta.payload.to_vec(),
+                });
                 Ok(SessionEvent::Inventory(applied(
                     server_sequence,
                     base_revision,

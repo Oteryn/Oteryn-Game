@@ -383,7 +383,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     operator_event("event=logout_unknown stage=release_attempt kind=unknown");
                     LogoutReply::Unknown
                 }
-                ReleaseAttempt::Retry => {
+                ReleaseAttempt::Retry(stage) => {
+                    operator_event(&format!("event=logout_release_retry stage={stage}"));
                     match self.settle_unended(&store, actor, &mut hold).await {
                         UnendedSettle::Lifted => {
                             let remaining = budget

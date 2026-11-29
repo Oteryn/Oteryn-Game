@@ -1610,7 +1610,7 @@ impl<'r> AdmissionRetryBudget<'r> {
         refusal: AdmissionRefusal,
         on_retry: impl FnOnce(),
     ) -> bool {
-        self.retries_unavailable_with_minimum(refusal, self.backoff)
+        self.retries_unavailable_with_minimum(refusal, self.backoff, on_retry)
             .await
     }
 
@@ -1618,6 +1618,7 @@ impl<'r> AdmissionRetryBudget<'r> {
         &self,
         refusal: AdmissionRefusal,
         minimum_remaining: Duration,
+        on_retry: impl FnOnce(),
     ) -> bool {
         let now = tokio::time::Instant::now();
         if refusal != AdmissionRefusal::Unavailable

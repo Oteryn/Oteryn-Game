@@ -240,6 +240,20 @@ impl CapacityChange {
         })
     }
 
+    pub(super) fn from_accepted_result(
+        result: &oteryn_dev_client::native_session::GatedCommandResult,
+        weight_delta: i64,
+    ) -> TestResult<Self> {
+        if result.status != CommandStatus::Accepted {
+            return Err(format!("capacity effect requires an accepted command: {result:?}").into());
+        }
+        Ok(Self {
+            after_sequence: result.server_sequence,
+            weight_delta,
+            command_id: Some(result.command_id),
+        })
+    }
+
     pub(in crate::qualification) fn from_fixture(
         name: &str,
         after_sequence: u64,
@@ -311,6 +325,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_value(current, sequence, expected_change)
+    }
+
+    pub(super) fn observe_value(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -350,6 +373,12 @@ impl CapacityAssertions {
             _ => {}
         }
         self.last = Some(current);
+        Ok(())
+    }
+    pub(super) fn assert_complete(&self, expected_change: &Option<CapacityChange>) -> TestResult {
+        if self.last.is_none() || expected_change.is_some() {
+            return Err("missing admission or command capacity publication".into());
+        }
         Ok(())
     }
 }
