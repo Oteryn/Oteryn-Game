@@ -3,9 +3,9 @@ use super::full_row_c08::{
     poison_observation, poison_status, poison_tick_fact, poison_tick_sequence, report_condition_receipt, require_isolated_poison_site, travel_to_poison_spider, wait_for_c08_logout, walk_c08, walk_to_dispel_site,
 };
 use super::*;
-use oteryn_dev_client::{CLIENT_SUPPORTED_CAPABILITIES, DevClientSession, SessionEvent};
-use oteryn_dev_client::native_session::{Admission, test_support::{capture_inbound, replay_vitals}};
-use oteryn_protocol_oteryn::{CharacterId, GameSessionId};
+use oteryn_dev_client::{DevClientSession, SessionEvent};
+use oteryn_dev_client::native_session::{test_support::capture_inbound};
+use oteryn_protocol_oteryn::GameSessionId;
 use oteryn_protocol_oteryn::actor_spell::{
     ActorVitals, SpellCastDisposition, SpellTarget,
 };
@@ -17,7 +17,6 @@ const POISON_INTERVAL_US: u64 = 4_000_000;
 
 struct Replay {
     account: character_prep::DedicatedCharacter,
-    saved_position: oteryn_protocol_oteryn::world_spatial::ActorPosition,
     session: GameSessionId,
     checkpoints: [(u64, ActorVitals); 5],
     observed: String,
@@ -171,6 +170,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     let (account, mut client) =
         character_prep::connect_c08(clients, 0x30, "Poison Replay Caster").await?;
     let starting_position = client.world_spatial().actor_position;
+    let original_items = c08_item_observation(&mut client)?;
+    let durable_items = c08_durable_items(&account.clients(clients)).await?;
     if poison_status(&mut client).await? {
         return Err("C08 initial character already poisoned".into());
     }
@@ -255,13 +256,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     if saved_position == starting_position || poison_status(&mut client).await? {
         return Err("C08 pre-logout position or cured state did not discriminate".into());
     }
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("C08 cleanup logout refused: {reply:?}").into());
+    c08_logout(&mut client).await?;
+    drop(client);
+    let dedicated = account.clients(clients);
+    let mut fresh = connect_character(&dedicated, 0x31, 0).await?;
+    if fresh.join_snapshot().game_session_id == session
+        || fresh.world_spatial().actor_position != saved_position
+        || poison_status(&mut fresh).await?
+    {
+        return Err("C08 relog did not preserve the cured state and exact retreat position".into());
     }
+    if c08_item_observation(&mut fresh)? != original_items || c08_durable_items(&dedicated).await? != durable_items {
+        return Err("C08 fresh admission changed durable inventory".into());
+    }
+    wait_for_c08_logout(&mut fresh, None).await?;
+    c08_logout(&mut fresh).await?;
     Ok(Replay {
         account,
-        saved_position,
         session,
         checkpoints: [
             (before_sequence, before),
@@ -278,44 +289,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
 }
 
 async fn qualify(clients: &SeamClients<'_>) -> TestResult<String> {
-    let directory = std::env::var_os("E2E_C08_CAPTURE_DIR").ok_or("C08 capture directory absent")?;
+    let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C08 capture directory absent")?;
     let (result, frames) = capture_inbound(journey(clients)).await;
     let replay = result?;
+    audit_c08_frames(&frames).await?;
     let path = Path::new(&directory).join("c08-inbound.bin");
     let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
     std::io::Write::write_all(&mut file, &frames)?;
     drop(file);
     let dedicated = replay.account.clients(clients);
-    verify_cure_vitals(replay.checkpoints[3].1, replay.checkpoints[4].1, CURE_MANA)?;
-    replay_vitals(
-        &std::fs::read(path)?,
-        Admission {
-            appearance_items: None,
-            schema_revision: 1,
-            character_id: CharacterId::decode(&dedicated.characters[0])?,
-            admission_material: &[1],
-            client_build_id: "c08-offline-replay",
-            supported_capabilities: CLIENT_SUPPORTED_CAPABILITIES,
-            deadline: Duration::from_secs(5),
-        },
-        replay.session,
-        &replay.checkpoints,
-    )
-    .await
-    .map_err(|error| format!("C08 original-frame replay: {error}"))?;
-    let mut fresh = connect_character(&dedicated, 0x31, 0).await?;
-    if fresh.join_snapshot().game_session_id == replay.session
-        || fresh.world_spatial().actor_position != replay.saved_position
-        || poison_status(&mut fresh).await?
-    {
-        return Err("C08 relog did not preserve the cured state and exact retreat position".into());
-    }
-    wait_for_c08_logout(&mut fresh, None).await?;
-    let reply = fresh.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("C08 relog cleanup refused: {reply:?}").into());
-    }
-    Ok(format!("{} relog=verified replay=original-server-frames", replay.observed))
+    let checkpoints = replay.checkpoints.iter().map(|(sequence, vitals)| {
+        Ok((*sequence, oteryn_protocol_oteryn::actor_spell::encode_actor_vitals(vitals).map_err(|error| format!("encode C08 vitals: {error:?}"))?))
+    }).collect::<TestResult<Vec<_>>>()?;
+    let metadata = (dedicated.characters[0], replay.session.as_bytes(), checkpoints);
+    let metadata_file = std::fs::OpenOptions::new().write(true).create_new(true)
+        .open(Path::new(&directory).join("c08-checkpoints.json"))?;
+    serde_json::to_writer(metadata_file, &metadata)?;
+    Ok(format!("{} relog=verified", replay.observed))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -323,7 +313,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     match verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(qualify(clients))).await {
         Ok(Ok(observed)) => evidence(&format!(
-            "e2e_all scenario=C08.client status=PASS seconds={:.3} evidence={observed}",
+            "e2e_all scenario=C08.client status=CAPTURED seconds={:.3} evidence={observed}",
             started.elapsed().as_secs_f64()
         )),
         Ok(Err(error)) => evidence(&format!(

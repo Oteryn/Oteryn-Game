@@ -55,13 +55,14 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         started: std::time::Instant::now(),
         step: 1,
     };
-    let result = verdict::indexed_timeout(
+    let (result, frames) = oteryn_dev_client::native_session::test_support::capture_inbound(verdict::indexed_timeout(
         Duration::from_secs(720),
         verdict::observe(journey(&mut row, clients)),
-    )
+    ))
     .await;
     let result = match result {
-        Ok(result) => result,
+        Ok(Ok(())) => audit_c08_frames(&frames).await,
+        Ok(Err(error)) => Err(error),
         Err(_) => Err(format!(
             "timeout waiting for server reply/delta at step {}",
             row.step
@@ -119,8 +120,13 @@ pub(super) async fn poison_observation(client: &mut DevClientSession) -> TestRes
 }
 
 pub(super) fn report_condition_receipt(client: &DevClientSession, sequence: u64) -> TestResult<u64> {
+    c08_server_timestamp(client, sequence, "qualification_poison_condition")
+}
+
+pub(super) fn c08_server_timestamp(client: &DevClientSession, sequence: u64, event: &str) -> TestResult<u64> {
     use std::io::BufRead;
 
+    let event = format!("event={event}");
     let path = required("NODE_BOOT_CAST_EVIDENCE_LOG")?;
     let session = format!("session={}", uuid_text(client.join_snapshot().game_session_id.as_bytes()));
     let sequence = format!("server_sequence={sequence}");
@@ -128,7 +134,7 @@ pub(super) fn report_condition_receipt(client: &DevClientSession, sequence: u64)
         let line = line?;
         let fields = line.split_whitespace();
         if line.starts_with("oteryn-game-server ")
-            && fields.clone().any(|field| field == "event=qualification_poison_condition")
+            && fields.clone().any(|field| field == event)
             && fields.clone().any(|field| field == session)
             && fields.clone().any(|field| field == sequence)
             && fields.clone().any(|field| field.starts_with("ts="))
@@ -140,7 +146,7 @@ pub(super) fn report_condition_receipt(client: &DevClientSession, sequence: u64)
             return Ok(timestamp.parse()?);
         }
     }
-    Err(format!("C08 Server condition trace absent for {session} {sequence}").into())
+    Err(format!("C08 Server trace absent for {event} {session} {sequence}").into())
 }
 
 fn poison_duration(
@@ -312,6 +318,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .await
         .map_err(|error| admission_error("initial-admission", error))?;
     let dedicated = account.clients(clients);
+    let original_items = c08_item_observation(&mut client)?;
+    let durable_items = c08_durable_items(&account.clients(clients)).await?;
     if poison_status(&mut client).await? {
         return Err("C08 first exposure started with pre-existing poison".into());
     }
@@ -340,11 +348,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     let (spell, mana_cost) = antidote(&mut client)?;
     let dispel_site = walk_to_dispel_site(&mut client, world).await?;
-    let sampled = tokio::time::Instant::now();
-    let remaining = poison_remaining(&mut client).await?.ok_or(
+    let (active_sequence, remaining) = poison_observation(&mut client).await?;
+    let active_ts = report_condition_receipt(&client, active_sequence)?;
+    let remaining = remaining.ok_or(
         "step=dispel observed=poison-expired-before-cast need=live-poison-at-isolated-site",
     )?;
-    if remaining <= 0 || !poison_survived_window(remaining, sampled.elapsed()) {
+    if remaining <= 0 {
         return Err("step=dispel observed=poison-near-natural-expiry-before-cast".into());
     }
     let mana = client
@@ -370,8 +379,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     let (cleared_sequence, poison_after_cast) = poison_observation(&mut client).await?;
-    if cleared_sequence <= committed.server_sequence || poison_after_cast.is_some() || !poison_survived_window(remaining, sampled.elapsed()) {
-        return Err(format!("step=dispel observed=poison-active-or-natural-expiry-possible remaining_ms={remaining} elapsed={:?}", sampled.elapsed()).into());
+    let clear_ts = report_condition_receipt(&client, cleared_sequence)?;
+    let elapsed = Duration::from_millis(clear_ts.checked_sub(active_ts).ok_or("C08 reversed cure timestamps")?);
+    if cleared_sequence <= committed.server_sequence || poison_after_cast.is_some() || !poison_survived_window(remaining, elapsed) {
+        return Err(format!("step=dispel observed=poison-active-or-natural-expiry-possible remaining_ms={remaining} elapsed={:?}", elapsed).into());
     }
     loop {
         require_isolated_poison_site(&mut client, dispel_site, "dispel")?;
@@ -442,19 +453,15 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .combat_state()
         .ok_or("C08 combat state absent")?
         .in_fight;
-    let sampled = tokio::time::Instant::now();
     let (saved_sequence, saved_remaining) = poison_observation(&mut client).await?;
-    report_condition_receipt(&client, saved_sequence)?;
+    let saved_ts = report_condition_receipt(&client, saved_sequence)?;
     let saved_remaining = saved_remaining
         .filter(|remaining| *remaining > 0)
         .ok_or("step=poison-persistence observed=no-finite-live-poison-at-save")?;
     evidence(&format!(
         "C08_PERSISTENCE_PRELOGOUT position={saved_position:?} remaining_ms={saved_remaining} in_fight={in_fight}"
     ));
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=poison-persistence first logout refused: {reply:?}").into());
-    }
+    c08_logout(&mut client).await?;
     drop(client);
     let mut client = connect_character(&dedicated, 0xc9, 0)
         .await
@@ -465,19 +472,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if client.world_spatial().actor_position != saved_position {
         return Err("step=poison-persistence observed=fresh-admission-position-mismatch".into());
     }
+    if c08_item_observation(&mut client)? != original_items || c08_durable_items(&dedicated).await? != durable_items {
+        return Err("C08 fresh admission changed durable inventory".into());
+    }
     let (restored_sequence, restored) = poison_observation(&mut client).await?;
-    report_condition_receipt(&client, restored_sequence)?;
+    let restored_ts = report_condition_receipt(&client, restored_sequence)?;
     let restored = restored
         .ok_or("step=poison-persistence observed=missing-poison-icon-on-fresh-admission need=saved-live-condition")?;
-    if !retained_duration(saved_remaining, restored, sampled.elapsed()) {
-        return Err(format!("step=poison-persistence remaining-at-save={saved_remaining} restored={restored} elapsed={:?}", sampled.elapsed()).into());
+    let elapsed = Duration::from_millis(restored_ts.checked_sub(saved_ts).ok_or("C08 reversed Server timestamps")?);
+    if !retained_duration(saved_remaining, restored, elapsed) {
+        return Err(format!("step=poison-persistence remaining-at-save={saved_remaining} restored={restored} elapsed={elapsed:?}").into());
     }
     let tick = resumed_poison_tick(&mut client, world).await?;
     wait_for_c08_logout(&mut client, None).await?;
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=poison-persistence final logout refused: {reply:?}").into());
-    }
+    c08_logout(&mut client).await?;
     row.pass((second, tick, saved_position, saved_remaining, restored));
     Ok(())
 }
@@ -485,7 +493,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 fn retained_duration(before: i64, restored: i64, elapsed: Duration) -> bool {
     restored > 0
         && restored <= before
-        && (before - restored) as u128 <= elapsed.as_millis().saturating_add(2)
+        && (before - restored) as u128 <= elapsed.as_millis()
 }
 
 pub(super) async fn wait_for_c08_logout(
@@ -589,11 +597,10 @@ pub(super) async fn travel_to_poison_spider(
             .map_err(|_| "C08 invalid authored-spawn identity")?,
         generation: generation.parse()?,
     };
-    if !client.world_entities().and_then(|entities| entities.get(&spider)).is_some_and(|actor| {
-        actor.kind == oteryn_dev_client::EntityKind::Creature
-            && actor.display_name.as_ref().and_then(|name| name.as_str().ok()) == Some("Poison Spider")
-    }) {
-        return Err("C08 authored spawn identity is not a visible Poison Spider".into());
+    let visible = client.world_entities().ok_or("C08 visibility absent")?;
+    let actor = harness_support::exact_visible_actor(visible.others(), spider, "Poison Spider")?;
+    if actor.kind != oteryn_dev_client::EntityKind::Creature {
+        return Err("C08 authored actor is not a creature".into());
     }
     // Let this exact aggressive creature close the distance over the wire.
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -647,63 +654,7 @@ pub(super) async fn walk_c08(
     for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("C08 route landing absent")?;
-        let mut outcome = client.step(direction).await?;
-        if outcome.disposition == StepDisposition::Blocked {
-            let occupant = client
-                .world_entities()
-                .and_then(|entities| {
-                    entities
-                        .others()
-                        .find(|actor| tile(actor.position).ok() == Some(expected))
-                })
-                .ok_or_else(|| {
-                    format!(
-                        "BLOCKER-SERVER C08 blocked unoccupied landing {expected:?}: {outcome:?}"
-                    )
-                })?;
-            if occupant.kind != oteryn_dev_client::EntityKind::Creature {
-                return Err(
-                    format!("C08 blocked by non-creature at {expected:?}: {occupant:?}").into(),
-                );
-            }
-            let id = occupant.entity;
-            evidence(&format!(
-                "C08_MOVEMENT_BLOCKED occupant={id:?} landing={expected:?} first={outcome:?}"
-            ));
-            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-            while client
-                .world_entities()
-                .ok_or("C08 movement visibility absent")?
-                .get(&id)
-                .is_some_and(|actor| tile(actor.position).ok() == Some(expected))
-            {
-                if tokio::time::Instant::now() >= deadline {
-                    return Err(format!("C08 creature {id:?} did not leave {expected:?}").into());
-                }
-                client.service_liveness(Duration::from_millis(50)).await?;
-                client.take_events();
-            }
-            if tile(client.world_spatial().actor_position)? != from
-                || c08_visible_occupants(client).contains(&expected)
-            {
-                return Err(format!(
-                    "C08 blocked movement changed before retry: {from:?} -> {expected:?}"
-                )
-                .into());
-            }
-            evidence(&format!(
-                "C08_MOVEMENT_CLEARED occupant={id:?} landing={expected:?}"
-            ));
-            outcome = client.step(direction).await?;
-            if outcome.disposition == StepDisposition::Blocked
-                && !c08_visible_occupants(client).contains(&expected)
-            {
-                return Err(format!(
-                    "BLOCKER-SERVER C08 blocked unoccupied landing {expected:?}: {outcome:?}"
-                )
-                .into());
-            }
-        }
+        let outcome = client.step(direction).await?;
         let actual = tile(client.world_spatial().actor_position)?;
         if outcome.disposition != StepDisposition::Moved
             || outcome.world_spatial_delta.is_none()

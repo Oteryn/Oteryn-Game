@@ -13,12 +13,15 @@ tokio::task_local! {
 
 /// Record exactly the length prefixes and inbound frame bodies consumed by this future.
 pub async fn capture_inbound<T>(future: impl Future<Output = T>) -> (T, Vec<u8>) {
-    INBOUND
+    let (output, bytes) = INBOUND
         .scope(RefCell::new(Vec::new()), async {
             let output = future.await;
             (output, INBOUND.with(|bytes| bytes.take()))
         })
-        .await
+        .await;
+    // A nested observation also belongs to the enclosing wire recording.
+    let _ = INBOUND.try_with(|parent| parent.borrow_mut().extend_from_slice(&bytes));
+    (output, bytes)
 }
 
 pub(crate) fn record(prefix: &[u8; 4], body: &[u8]) -> io::Result<()> {
@@ -43,6 +46,29 @@ pub async fn replay_vitals(
     admission: Admission<'_>,
     game_session_id: GameSessionId,
     checkpoints: &[(u64, ActorVitals)],
+) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    replay_vitals_with_events(
+        bytes,
+        admission,
+        game_session_id,
+        checkpoints,
+        |_, _, _, _| Ok(()),
+    )
+    .await
+}
+
+/// Replays vitals through Session and exposes the decoded publication at each checkpoint.
+pub async fn replay_vitals_with_events(
+    bytes: &[u8],
+    admission: Admission<'_>,
+    game_session_id: GameSessionId,
+    checkpoints: &[(u64, ActorVitals)],
+    mut observe: impl FnMut(
+        u64,
+        ActorVitals,
+        Vec<SessionEvent>,
+        Option<&[u8]>,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>>,
 ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
     if bytes.len() > MAX_CAPTURE_BYTES {
         return Err("oversize capture".into());
@@ -69,28 +95,33 @@ pub async fn replay_vitals(
     let stream = tokio::io::join(Cursor::new(recording), tokio::io::sink());
     let mut session = Session::admit(stream, admission).await?;
     let mut checkpoints = checkpoints.iter().peekable();
+    session.take_events();
     while (session.stream.reader().position() as usize) < recording.len() {
         let body = read_frame(&mut session.stream).await?;
         let frame = decode_wire_envelope(&body)?;
         frame.validate(Direction::ServerToClient, true)?;
+        if frame.message_type() == MessageType::ServerAccepted && checkpoints.peek().is_none() {
+            break;
+        }
         session.check_generation(&frame)?;
         let sequence = match frame.message_type() {
             MessageType::LivenessProbe => continue,
             MessageType::SnapshotBegin => {
                 session.replace_snapshot(frame.payload()).await?;
-                session.take_events();
                 session.last_server_sequence()
             }
             MessageType::CommandResult => session.next_sequence(&frame)?,
             MessageType::StateDelta => {
                 let sequence = session.next_sequence(&frame)?;
                 if decode_state_delta(frame.payload())?.domain_id == STATE_DOMAIN_ACTOR_VITALS {
-                    session.apply_state_delta(sequence, frame.payload())?;
+                    let event = session.apply_state_delta(sequence, frame.payload())?;
+                    session.queue_event(event)?;
                 }
                 sequence
             }
             other => return Err(format!("unexpected {other:?} during vitals replay").into()),
         };
+        let events = session.take_events();
         if let Some((expected_sequence, expected)) = checkpoints.peek()
             && sequence >= *expected_sequence
         {
@@ -100,11 +131,34 @@ pub async fn replay_vitals(
                 )
                 .into());
             }
+            let spell_catalog = session
+                .gated_snapshot(
+                    oteryn_protocol_oteryn::actor_spell_catalog::STATE_DOMAIN_ACTOR_SPELL_CATALOG,
+                )
+                .map(|snapshot| snapshot.payload.as_slice());
+            observe(sequence, *expected, events, spell_catalog)?;
             checkpoints.next();
         }
     }
     if checkpoints.next().is_some() {
         return Err("capture ended before all vitals checkpoints".into());
+    }
+    Ok(())
+}
+
+/// After an accepted logout, require that the peer closes without sending more bytes.
+pub async fn require_logout_eof<S: SessionStream>(
+    session: &mut Session<S>,
+) -> Result<(), SessionError> {
+    let mut byte = [0];
+    let read = bounded(
+        session.deadline,
+        "logout transport close",
+        tokio::io::AsyncReadExt::read(&mut session.stream, &mut byte),
+    )
+    .await?;
+    if read != 0 {
+        return Err(io::Error::other("unexpected data after accepted logout").into());
     }
     Ok(())
 }

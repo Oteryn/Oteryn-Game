@@ -291,64 +291,63 @@ WORK=.
                 self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
                 self.assertEqual(Path(work, 'world-compile.json').read_text().strip(), command)
 
-    def test_c08_replay_refuses_missing_duplicate_or_failed_live_verdicts(self):
-        gate = section("    if grep -q '^SEAM_EVIDENCE e2e_all scenario=C08", '  fi')
-        script = 'set -eu\nc08_started=$SECONDS\ncheck() {\n' + gate + '}\ncheck\n'
-        passed = 'SEAM_EVIDENCE e2e_all scenario=C08.client status=PASS seconds=5 evidence=replay=original-server-frames\n'
-        captured = 'SEAM_EVIDENCE e2e_capture scenario=C08.client status=CAPTURED evidence=live\n'
-        failed = 'SEAM_EVIDENCE e2e_all scenario=C08.client status=FAIL seconds=1 cause=assertion\n'
-        with tempfile.TemporaryDirectory() as work:
-            for log, wire, eligible in [
-                ('', True, False),
-                (passed, False, False),
-                (passed, True, True),
-                (captured, True, False),
-                (passed + passed, True, False),
-                (passed.replace('C08.client', 'C08xclient'), True, False),
-                (failed, True, False),
-                (passed + failed, True, False),
-            ]:
-                with self.subTest(log=log, wire=wire):
-                    Path(work, 'live.log').write_text(log)
-                    frame = Path(work, 'c08-inbound.bin')
-                    frame.unlink(missing_ok=True)
-                    if wire:
-                        frame.write_bytes(b'test transcript')
-                    result = bash(script, {'c08_capture': work})
-                    self.assertEqual(result.returncode, 0 if eligible else 1, result.stderr)
-                    if not eligible and failed not in log:
-                        self.assertIn('cause=live-replay-incomplete', result.stdout)
-                    else:
-                        self.assertEqual(result.stdout, '')
+    def test_c08_named_replay_requires_fresh_frames_and_a_single_passing_test(self):
+        replay = HERE / 'client_replay.py'
+        name = 'e2e_c08_replays_live_poison_and_cure'
+        case = f'play::tests::{name}'
+        live = 'SEAM_EVIDENCE e2e_capture scenario=C08.client status=CAPTURED\n'
+        for verdict, files, count, expected in [
+            ('', True, 1, 'missing-verdict'),
+            (live * 2, True, 1, 'duplicate-verdict'),
+            (live, False, 1, 'capture-missing'),
+            (live, True, 0, 'replay-not-run'),
+            (live, True, 2, 'replay-failed'),
+            (live, True, 1, None),
+        ]:
+            with self.subTest(expected=expected), tempfile.TemporaryDirectory() as temp:
+                work = Path(temp)
+                captures = work / 'captures'
+                captures.mkdir()
+                started = work / 'started'
+                started.touch()
+                os.utime(started, ns=(1, 1))
+                if files:
+                    for filename in ('c08-inbound.bin', 'c08-checkpoints.json'):
+                        (captures / filename).write_bytes(b'replay gate fixture')
+                log = work / 'live.log'
+                log.write_text(verdict)
+                cargo = work / 'cargo'
+                cargo.write_text(
+                    '#!/bin/bash\n'
+                    f'[[ "$*" == "test --locked -p oteryn-client --lib {case} -- --exact --ignored --nocapture" ]] || exit 2\n'
+                    f'echo "test {case} ... ok"\n'
+                    f'echo "test result: ok. {count} passed; 0 failed; 0 ignored"\n'
+                )
+                cargo.chmod(0o700)
+                result = subprocess.run(
+                    [sys.executable, str(replay), '--started', str(started), str(log)],
+                    env={**os.environ, 'OTERYN_E2E_ROW_BATCH': '144:1',
+                         'E2E_ALL_CAPTURE_DIR': str(captures), 'CARGO': str(cargo)},
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, int(expected is not None),
+                                 result.stdout + result.stderr)
+                self.assertIn(f'cause={expected}' if expected else f'evidence=replay:{name}',
+                              result.stdout)
 
     def test_c08_replay_uses_a_fresh_directory_for_each_selected_world_batch(self):
-        setup = section('  local c08_capture=', '  local staged_manifest=')
-        script = ('set -eu\ncheck() {\n' + setup
-                  + 'printf "%s\\n" "$c08_capture"\n}\ncheck\ncheck\n')
+        setup = section('  local groups=",${NODE_BOOT_E2E_ONLY:-}," row_capture_dir=', '  set +e')
+        script = ('set -eu\ncheck() {\nlocal name=seam_stages\n' + setup
+                  + 'printf "%s\\n" "$row_capture_dir"\n}\ncheck\ncheck\n')
         with tempfile.TemporaryDirectory() as work:
-            for world, group, batch, selected in [
-                ('1', 'rows', '144:1', True),
-                ('1', 'core, rows', '143:2', True),
-                ('1', '', 'all', True),
-                ('1', 'rows', '84:1', False),
-                ('1', 'core', '144:1', False),
-                ('1', 'rows', '144:0', False),
-                ('0', 'rows', '144:1', False),
-            ]:
-                with self.subTest(world=world, group=group, batch=batch):
-                    result = bash(script, {
-                        'WORK': work, 'NODE_BOOT_WORLD': world,
-                        'NODE_BOOT_E2E_ONLY': group, 'OTERYN_E2E_ROW_BATCH': batch,
-                    })
-                    self.assertEqual(result.returncode, 0, result.stderr)
-                    first, second = result.stdout.splitlines()
-                    if selected:
-                        self.assertNotEqual(first, second)
-                        for path in (first, second):
-                            self.assertEqual(Path(path).parent, Path(work))
-                            self.assertEqual(list(Path(path).iterdir()), [])
-                    else:
-                        self.assertEqual([first, second], ['', ''])
+            result = bash(script, {'WORK': work, 'NODE_BOOT_WORLD': '1',
+                                   'NODE_BOOT_E2E_ONLY': 'rows', 'OTERYN_E2E_ROW_BATCH': '144:1'})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            first, second = result.stdout.splitlines()
+            self.assertNotEqual(first, second)
+            for path in (first, second):
+                self.assertEqual(Path(path).parent, Path(work))
+                self.assertEqual(list(Path(path).iterdir()), [])
 
     def test_fresh_world_has_disjoint_core_packet_mp_and_sweep_fixtures(self):
         fixtures = section('readonly ACCOUNT_ID=', 'readonly FRESH_KEY_ID=')

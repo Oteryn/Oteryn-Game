@@ -599,3 +599,75 @@ fn on_session_test_thread(test: fn() -> Result<(), String>) -> Result<(), String
         .join()
         .map_err(|_| "session regression thread failed".to_owned())?
 }
+
+#[test]
+#[ignore = "requires the live C08 server capture"]
+fn e2e_c08_replays_live_poison_and_cure() -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+    use oteryn_session::test_support::{replay_vitals_with_events, wire};
+    use wire::actor_spell::decode_actor_vitals;
+
+    let directory = std::path::PathBuf::from(
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C08 requires a live capture directory")?,
+    );
+    let frames = std::fs::read(directory.join("c08-inbound.bin"))?;
+    type CheckpointFile = (Vec<u8>, Vec<u8>, Vec<(u64, Vec<u8>)>);
+    let (character, session, checkpoints): CheckpointFile =
+        serde_json::from_slice(&std::fs::read(directory.join("c08-checkpoints.json"))?)?;
+    let checkpoints = checkpoints
+        .into_iter()
+        .map(|(sequence, bytes)| {
+            Ok((
+                sequence,
+                decode_actor_vitals(&bytes)
+                    .map_err(|error| format!("decode C08 vitals: {error:?}"))?,
+            ))
+        })
+        .collect::<Result<Vec<_>, Box<dyn std::error::Error + Send + Sync>>>()?;
+    let [before, direct, periodic, pre_cast, cured] = checkpoints.as_slice() else {
+        return Err("C08 requires five live vitals checkpoints".into());
+    };
+    assert!(checkpoints.windows(2).all(|pair| pair[0].0 < pair[1].0));
+    assert!(before.1.health > direct.1.health && direct.1.health > periodic.1.health);
+    assert_eq!(cured.1.health, pre_cast.1.health);
+    assert_eq!(cured.1.mana.checked_add(30), Some(pre_cast.1.mana));
+
+    let (link, mut commands, outbox) = play_channel();
+    let mut hud = view().map_err(|_| "create C08 HUD")?;
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(replay_vitals_with_events(
+            &frames,
+            oteryn_session::Admission {
+                appearance_items: None,
+                schema_revision: 1,
+                character_id: wire::CharacterId::decode(&character)?,
+                admission_material: &[1],
+                client_build_id: "c08-offline-replay",
+                supported_capabilities: oteryn_session::CLIENT_SUPPORTED_CAPABILITIES,
+                deadline: Duration::from_secs(5),
+            },
+            wire::GameSessionId::decode(&session)?,
+            &checkpoints,
+            |sequence, vitals, events, catalog| {
+                    if sequence == pre_cast.0 {
+                        let entries = wire::actor_spell_catalog::decode_catalog(catalog.ok_or("C08 captured spell catalog absent")?)
+                            .map_err(|error| format!("decode C08 spell catalog: {error:?}"))?;
+                        let entry = entries.iter().find(|entry| entry.available && entry.words == "exana pox")
+                            .ok_or("C08 captured spell catalog does not offer Cure Poison")?;
+                        assert_eq!(entry.mana, 30);
+                        assert!(link.spell_bar_bind(&[entry.cast_index.to_string(), String::new(), String::new(), String::new()]));
+                        hud.cast(std::num::NonZeroU32::MIN);
+                        hud.tick(&link).map_err(|_| "tick C08 spell bar")?;
+                        assert!(matches!(commands.try_recv()?,
+                            PlayCommand::Combat(CombatCommand::Cast(index)) if index.get() == entry.cast_index));
+                    }
+                if [direct.0, periodic.0, cured.0].contains(&sequence) {
+                    outbox.push(events);
+                    hud.tick(&link).map_err(|_| "tick C08 HUD")?;
+                    assert_eq!(hud.actor_vitals(), Some(&vitals), "sequence {sequence}");
+                }
+                Ok(())
+            },
+        ))
+}

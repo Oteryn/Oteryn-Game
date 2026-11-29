@@ -412,5 +412,18 @@ pub(super) fn encode(
             session.sequence
         ));
     }
+    #[cfg(feature = "qualification-cast-evidence")]
+    if command.command_type == oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
+        && let Ok(outcome) = oteryn_protocol_oteryn::logout::decode_logout_result(&result_payload)
+    {
+        super::super::super::operator_event(&format!(
+            "event=qualification_logout session={} command_id={} server_sequence={} outcome={outcome:?}",
+            super::super::super::format_connection_trace(
+                *session.admitted.game_session_id.as_bytes()
+            ),
+            command.command_id,
+            session.sequence,
+        ));
+    }
     Ok(result)
 }

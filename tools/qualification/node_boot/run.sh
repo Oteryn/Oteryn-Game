@@ -1174,10 +1174,7 @@ stage() { # name prerequisite... -- function
   groups=${groups//[[:space:]]/}
   if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
     [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
-    row_capture_dir=${E2E_ALL_CAPTURE_DIR:-}
-    if [[ -z "$row_capture_dir" ]]; then
-      row_capture_dir=$(mktemp -d "$WORK/row-captures.XXXXXX")
-    fi
+    row_capture_dir=$(mktemp -d "$WORK/row-captures.XXXXXX")
     capture_started=$(mktemp "$WORK/capture-start.XXXXXX")
   fi
   set +e
@@ -1620,27 +1617,6 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
-  local c08_capture="" c08_started=$SECONDS row_batch="${OTERYN_E2E_ROW_BATCH-0:15}"
-  local groups=",${NODE_BOOT_E2E_ONLY:-},"
-  groups="${groups//[[:space:]]/}"
-  if [[ "$NODE_BOOT_WORLD" == 1 && ( "$groups" == ",," || "$groups" == *,rows,* ) ]] &&
-    python3 - "$row_batch" <<'PY_C08_SELECTED'
-import re
-import sys
-
-value = sys.argv[1]
-match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", value)
-if value == "all":
-    sys.exit(0)
-if match is None:
-    sys.exit(1)
-start, count = map(int, match.groups())
-sys.exit(0 if start <= 144 < start + count and count <= sys.maxsize * 2 + 1 else 1)
-PY_C08_SELECTED
-  then
-    c08_capture="$(mktemp -d "$WORK/c08-client.XXXXXX")"
-    test_env+=("E2E_C08_CAPTURE_DIR=$c08_capture")
-  fi
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
   local test_dir="$PWD"
@@ -1653,10 +1629,6 @@ PY_C08_SELECTED
   fi
   (
     cd "$test_dir"
-    if [[ -n "$c08_capture" ]]; then
-      exec > >(tee "$c08_capture/live.log")
-      c08_tee=$!
-    fi
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
@@ -1672,21 +1644,7 @@ PY_C08_SELECTED
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}"
-    if [[ -n "$c08_capture" ]]; then
-      exec 1>&-
-      wait "$c08_tee"
-    fi
   )
-  if [[ -n "$c08_capture" ]]; then
-    if grep -q '^SEAM_EVIDENCE e2e_all scenario=C08\.client status=FAIL ' "$c08_capture/live.log"; then
-      return 1
-    fi
-    if [[ ! -s "$c08_capture/c08-inbound.bin" ||
-          "$(grep -c '^SEAM_EVIDENCE e2e_all scenario=C08\.client status=PASS .*replay=original-server-frames$' "$c08_capture/live.log")" != 1 ]]; then
-      printf 'SEAM_EVIDENCE e2e_all scenario=C08.client status=FAIL seconds=%s cause=live-replay-incomplete\n' "$((SECONDS - c08_started))"
-      return 1
-    fi
-  fi
 }
 
 graceful_shutdown() { # ready=false first, socket removed

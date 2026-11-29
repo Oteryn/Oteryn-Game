@@ -107,7 +107,7 @@ def replay_targets():
             source = path.read_text()
             if "E2E_ALL_CAPTURE_DIR" not in source:
                 continue
-            tests = set(re.findall(r"#\[test\]\s*fn (\w+)\(", source))
+            tests = set(re.findall(r"#\[test\]\s*(?:#\[ignore[^\n]*\]\s*)?fn (\w+)\(", source))
             matches = [(row, name) for row, name in registered.items() if name in tests]
             module = path.stem.removesuffix("_tests")
             if module.startswith("e2e_") and len(tests) == 1:
@@ -140,9 +140,12 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
         return "replay-not-run"
 
     try:
+        cargo_filter = [test, "--", "--nocapture"]
+        if row == "C08":
+            cargo_filter = [f"play::tests::{test}", "--", "--exact", "--ignored", "--nocapture"]
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
+             "--lib", *cargo_filter],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:

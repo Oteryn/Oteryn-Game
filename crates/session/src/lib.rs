@@ -22,7 +22,9 @@ mod test_support_capture;
 /// Real wire codecs for downstream transport fixtures; no session mutation helpers.
 #[cfg(feature = "test-support")]
 pub mod test_support {
-    pub use super::test_support_capture::{capture_inbound, replay_vitals};
+    pub use super::test_support_capture::{
+        capture_inbound, replay_vitals, replay_vitals_with_events, require_logout_eof,
+    };
     pub use oteryn_protocol_oteryn as wire;
 }
 

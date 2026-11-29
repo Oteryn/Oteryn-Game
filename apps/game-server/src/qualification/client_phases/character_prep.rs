@@ -144,37 +144,49 @@ pub(super) async fn connect_c08(
         .actor_vitals()
         .copied()
         .ok_or("C08 preparation vitals absent")?;
-    let mut attempt = 1;
-    loop {
-        let reply = initial.session_mut().logout().await?;
-        if reply.result == Some(LogoutResult::Accepted) {
-            break;
-        }
-        if reply.status != CommandStatus::Rejected
-            || reply.result != Some(LogoutResult::Busy)
-            || initial.join_snapshot().game_session_id != session
-            || initial.world_spatial().actor_position != position
-            || initial.actor_vitals() != Some(&vitals)
-        {
-            return Err(
-                format!("C08 seeded character logout refused or changed state: {reply:?}").into(),
-            );
-        }
-        evidence(&format!(
-            "C08_PREP_LOGOUT_BUSY attempt={attempt} server_sequence={} reply={reply:?}",
-            reply.result_server_sequence
-        ));
-        if attempt >= 3 {
-            return Err("C08 seeded character remained Busy after three logout attempts".into());
-        }
-        attempt += 1;
-        initial.service_liveness(Duration::from_millis(250)).await?;
-        if initial.world_spatial().actor_position != position
-            || initial.actor_vitals() != Some(&vitals)
-        {
-            return Err("C08 seeded character changed state while waiting after Busy".into());
-        }
+    let items = c08_item_observation(&mut initial)?;
+    let mut preceding_busy = false;
+    let reply = harness_support::retry_busy(
+        "C08.fixture-logout",
+        |reply: &oteryn_dev_client::native_session::LogoutOutcome| {
+            reply.result == Some(LogoutResult::Busy)
+        },
+        async || {
+            if preceding_busy {
+                initial.service_liveness(Duration::from_millis(250)).await?;
+                if initial.world_spatial().actor_position != position
+                    || initial.actor_vitals() != Some(&vitals)
+                    || c08_item_observation(&mut initial)? != items
+                {
+                    return Err("C08 preparation state changed while waiting after Busy".into());
+                }
+            }
+            let reply = initial.session_mut().logout().await?;
+            let server_ts = full_row_c08::c08_server_timestamp(
+                &initial,
+                reply.result_server_sequence,
+                "qualification_logout",
+            )?;
+            preceding_busy =
+                reply.status == CommandStatus::Rejected && reply.result == Some(LogoutResult::Busy);
+            let state_unchanged = preceding_busy
+                && initial.join_snapshot().game_session_id == session
+                && initial.world_spatial().actor_position == position
+                && initial.actor_vitals() == Some(&vitals)
+                && c08_item_observation(&mut initial)? == items;
+            Ok(harness_support::RetryAttempt {
+                reply,
+                state_unchanged,
+                server_ts,
+            })
+        },
+    )
+    .await?;
+    if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
+        return Err(format!("C08 preparation logout failed: {reply:?}").into());
     }
+    oteryn_dev_client::native_session::test_support::require_logout_eof(initial.session_mut())
+        .await?;
     drop(initial);
 
     let mut fresh = connect_character(&clients, tag, 0).await?;

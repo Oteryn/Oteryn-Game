@@ -3970,3 +3970,139 @@ fn qualification_town_route_detours_around_live_wolf() -> TestResult {
     assert!(route_around_occupant(from, wolf, &VecDeque::new(), |_| true, landing).is_none());
     Ok(())
 }
+
+/// Checks the original wire tail of a single asserted C08 logout.
+async fn c08_logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
+    use oteryn_dev_client::native_session::test_support::{capture_inbound, require_logout_eof};
+
+    let (reply, frames) = capture_inbound(client.session_mut().logout()).await;
+    let reply = reply?;
+    let mut reader = std::io::Cursor::new(frames);
+    harness_support::drain_through_logout(&mut reader, reply.command_id, &[]).await?;
+    if reader.position() != reader.get_ref().len() as u64 {
+        return Err("C08 logout left unverified frames in its reply".into());
+    }
+    require_logout_eof(client.session_mut()).await?;
+    Ok(())
+}
+
+/// Rejects collateral item and quest frames and duplicate or late replies in a live C08 capture.
+async fn audit_c08_frames(frames: &[u8]) -> TestResult {
+    use oteryn_dev_client::native_session::read_frame;
+    use oteryn_protocol_oteryn::{
+        MessageType,
+        container_tree::STATE_DOMAIN_CONTAINER_VIEWS,
+        decode_command_result, decode_state_delta, decode_wire_envelope,
+        item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER},
+        quest_log::STATE_DOMAIN_QUEST_LOG,
+    };
+    let mut cursor = std::io::Cursor::new(frames);
+    let mut last_command = 0;
+    while cursor.position() < frames.len() as u64 {
+        let body = read_frame(&mut cursor).await?;
+        let frame = decode_wire_envelope(&body)?;
+        match frame.message_type() {
+            MessageType::ServerAccepted => last_command = 0,
+            MessageType::CommandResult => {
+                let result = decode_command_result(frame.payload())?;
+                if result.command_id <= last_command
+                    || matches!(
+                        result.status,
+                        CommandStatus::DuplicateReplay | CommandStatus::DuplicateOutcomeExpired
+                    )
+                {
+                    return Err(format!(
+                        "C08 duplicate or late command reply {}",
+                        result.command_id
+                    )
+                    .into());
+                }
+                last_command = result.command_id;
+            }
+            MessageType::StateDelta => {
+                let delta = decode_state_delta(frame.payload())?;
+                if matches!(
+                    delta.domain_id,
+                    STATE_DOMAIN_CHARACTER_INVENTORY
+                        | STATE_DOMAIN_OPEN_CONTAINER
+                        | STATE_DOMAIN_CONTAINER_VIEWS
+                        | STATE_DOMAIN_QUEST_LOG
+                ) {
+                    return Err(format!(
+                        "C08 unexpected collateral delta in domain {}",
+                        delta.domain_id
+                    )
+                    .into());
+                }
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+fn c08_item_observation(
+    client: &mut oteryn_dev_client::DevClientSession,
+) -> TestResult<impl PartialEq + use<>> {
+    use oteryn_protocol_oteryn::item_view::ItemEntry;
+    let session = client.session_mut();
+    if session
+        .open_container()
+        .is_some_and(|view| view.container_handle.is_some())
+        || session
+            .container_views()
+            .is_some_and(|views| !views.views.is_empty())
+    {
+        return Err("C08 observed an unexpected open container".into());
+    }
+    let inventory = session.inventory().ok_or("C08 inventory absent")?;
+    // Handles are allocated per admission. Compare the ordered real item identities and values.
+    let identity = |item: &ItemEntry| {
+        (
+            item.item_definition_ref,
+            item.appearance_id,
+            item.count,
+            item.sub_type,
+        )
+    };
+    Ok((
+        inventory.main_backpack.as_ref().map(identity),
+        inventory.entries.iter().map(identity).collect::<Vec<_>>(),
+        inventory
+            .equipment
+            .iter()
+            .map(|item| (item.slot, identity(&item.item)))
+            .collect::<Vec<_>>(),
+    ))
+}
+
+async fn c08_durable_items(clients: &SeamClients<'_>) -> TestResult<Vec<String>> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let items = sqlx::query_scalar(
+        "WITH RECURSIVE carried(item, parent, location, ordinal) AS (
+            (SELECT item_instance_id, NULL::uuid, 'backpack', 0::numeric
+               FROM game_item_container_slots WHERE character_id = encode($1,'hex')::uuid
+             UNION
+             SELECT item_instance_id, parent_item_instance_id, 'backpack-entry', placement_ordinal
+               FROM game_item_container_entries WHERE character_id = encode($1,'hex')::uuid
+             UNION
+             SELECT item_instance_id, NULL::uuid, 'equipment', slot::numeric
+               FROM game_character_equipment_slots WHERE character_id = encode($1,'hex')::uuid)
+            UNION
+            SELECT n.item_instance_id, n.parent_item_instance_id, 'nested', n.placement_ordinal
+              FROM carried c JOIN game_item_nested_entries n ON n.parent_item_instance_id = c.item
+        )
+        SELECT jsonb_build_array(c.item, c.parent, c.location, c.ordinal, i.definition_production_key,
+            i.definition_revision_ref, i.quantity, i.lifecycle, f.fluid_subtype)::text
+        FROM carried c JOIN game_item_instances i ON i.item_instance_id = c.item
+        LEFT JOIN game_item_fluid_states f ON f.item_instance_id = i.item_instance_id
+        ORDER BY c.item, c.location LIMIT 4097",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_all(&mut database)
+    .await?;
+    if items.len() > 4096 {
+        return Err("C08 carried item observation exceeded its limit".into());
+    }
+    Ok(items)
+}

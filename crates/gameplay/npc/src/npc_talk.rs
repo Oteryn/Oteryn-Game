@@ -647,7 +647,7 @@ impl NpcTalkBook {
                 )
             } else if matches!(
                 reference.key.as_str(),
-                "oteryn:npc.frodo" | MORDECAI | "oteryn:npc.sinatuki"
+                "oteryn:npc.frodo" | "oteryn:npc.galuna" | MORDECAI | "oteryn:npc.sinatuki"
             ) {
                 // Use the pinned focus messages where supplied, with Crystal's defaults
                 // for Sinatuki. Only literal, single-line keywords are supported here.
