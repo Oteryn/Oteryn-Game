@@ -669,13 +669,15 @@ class ClockReplayTests(unittest.TestCase):
             }
         ''')
         captured = 'SEAM_EVIDENCE e2e_capture scenario=W20a.client status=CAPTURED evidence=clock\n'
-        replay_ok = 'test tests::e2e_w20a::e2e_w20a_world_clock_replay ... ok'
+        named_test = 'test tests::e2e_w20a::e2e_w20a_world_clock_replay ... ok'
+        replay_ok = named_test + '\ntest result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;'
         failed = 'SEAM_EVIDENCE e2e_all scenario=W20a.client status=FAIL seconds=0\n'
         with tempfile.TemporaryDirectory() as temp:
             log = Path(temp, 'stage.log')
             for evidence, replay_output, replay_status, verdict in (
                 (captured, replay_ok, '0', 'PASS'),
                 (captured, 'running 0 tests', '0', 'FAIL'),
+                (captured, named_test, '0', 'FAIL'),
                 (captured, replay_ok, '1', 'FAIL'),
                 ('', replay_ok, '0', 'FAIL'),
                 (captured + failed, replay_ok, '0', None),

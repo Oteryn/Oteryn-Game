@@ -74,7 +74,8 @@ async fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
     let initial_light = decode_world_clock(&snapshot.payload)
         .map_err(|error| format!("{error:?}"))?
         .light_level;
-    let mut changed_light = false;
+    let mut previous_light = initial_light;
+    let mut light_changes = 0;
     let marker = (
         value(&expected, "logout_sequence")?.parse()?,
         value(&expected, "logout_probe")?.parse()?,
@@ -90,7 +91,8 @@ async fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
             let SessionEvent::WorldClock(delta) = event else {
                 continue;
             };
-            changed_light |= delta.value.light_level != initial_light;
+            light_changes += u32::from(delta.value.light_level != previous_light);
+            previous_light = delta.value.light_level;
             observed += 1;
             let key = |suffix: &str| format!("delta{observed}{suffix}");
             assert_eq!(text(delta.value), value(&expected, &key(""))?);
@@ -111,7 +113,8 @@ async fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
     session.service_through_marker(marker).await?;
     assert!(session.take_events().is_empty());
     assert_eq!(observed, delta_count);
-    assert!(changed_light, "W20a replay must exhibit changing light");
+    assert!(light_changes >= 2, "W20a replay must show two light steps");
+    assert_ne!(previous_light, initial_light);
     let first_sequence = value(&expected, "delta1_sequence")?.parse::<u64>()?;
     let last_revision = value(&expected, &format!("delta{delta_count}_new"))?.parse::<u64>()?;
     let mut frames = transcript.as_slice();

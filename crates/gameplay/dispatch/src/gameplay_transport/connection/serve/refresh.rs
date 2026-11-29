@@ -773,7 +773,27 @@ where
         let Some(now) = authority.world_clock_utc_ms() else {
             return Err(ServeEnd::Disconnected);
         };
-        if let Some(reading) = session.world_clock_pacer.due(&session.world_clock, now) {
+        let reading = session.world_clock_pacer.due(&session.world_clock, now);
+        if std::env::var_os("OTERYN_W20A_CLOCK_AUDIT").is_some() {
+            let revision = reading.map_or_else(
+                || "none".to_owned(),
+                |_| {
+                    session
+                        .admitted
+                        .continuity
+                        .world_clock_revision
+                        .saturating_add(1)
+                        .to_string()
+                },
+            );
+            operator_event(&format!(
+                "event=w20a_clock_sample session={} revision={revision} utc_ms={now}",
+                super::super::super::format_connection_trace(
+                    *session.admitted.game_session_id.as_bytes()
+                )
+            ));
+        }
+        if let Some(reading) = reading {
             let Some((delta_sequence, frame, to)) = world_clock_delta(
                 session.generation,
                 session.sequence,
@@ -782,12 +802,6 @@ where
             ) else {
                 return Err(ServeEnd::Disconnected);
             };
-            if std::env::var_os("OTERYN_W20A_CLOCK_AUDIT").is_some() {
-                operator_event(&format!(
-                    "event=w20a_clock_sample session={} revision={to} utc_ms={now}",
-                    super::super::super::format_connection_trace(*session.admitted.game_session_id.as_bytes())
-                ));
-            }
             session.sequence = delta_sequence;
             session.admitted.continuity.server_sequence = session.sequence;
             session.admitted.continuity.world_clock_revision = to;

@@ -42,10 +42,35 @@ fn clock_minute(utc_ms: u64) -> u16 {
     ((utc_ms / TIBIAN_MINUTE_MS) % 1_440) as u16
 }
 
+// WORLDINT0-RL-19 bounds the normalized World clock against deployment UTC.
+const CLOCK_SKEW_MS: u64 = 1_000;
+const PUBLICATION_INTERVAL_MS: u64 = 10_000;
+const HOUR_MS: u64 = 3_600_000;
+
+fn phase_matches(wall: u64, owner: u64) -> bool {
+    wall.abs_diff(owner) <= CLOCK_SKEW_MS
+}
+
+fn publication_due(previous_ms: u64, previous_minute: u16, now: u64) -> bool {
+    let minute = clock_minute(now);
+    now.saturating_sub(previous_ms) >= PUBLICATION_INTERVAL_MS
+        && (minute / 60 != previous_minute / 60
+            || expected_light(minute) != expected_light(previous_minute))
+}
+
+fn first_due(previous_ms: u64, minute: u16) -> u64 {
+    let mut candidate = previous_ms + PUBLICATION_INTERVAL_MS;
+    while !publication_due(previous_ms, minute, candidate) {
+        candidate = (candidate / TIBIAN_MINUTE_MS + 1) * TIBIAN_MINUTE_MS;
+    }
+    candidate
+}
+
 fn verify_clock_samples(session: &str, samples: &[(u64, u16, u8)]) -> TestResult {
     use std::io::BufRead;
     let log = std::fs::File::open(required("NODE_BOOT_ASSERTED_LOGOUT_LOG")?)?;
-    let mut stamps = BTreeMap::new();
+    let mut samples = samples.iter().peekable();
+    let mut previous = None;
     for line in std::io::BufReader::new(log).lines() {
         let line = line?;
         let field = |name: &str| {
@@ -54,44 +79,76 @@ fn verify_clock_samples(session: &str, samples: &[(u64, u16, u8)]) -> TestResult
                 (key == name).then_some(value)
             })
         };
-        if field("event") == Some("w20a_clock_sample") && field("session") == Some(session) {
-            let revision = field("revision")
-                .ok_or("clock evidence missing revision")?
-                .parse::<u64>()?;
-            let utc_ms = field("utc_ms")
-                .ok_or("clock evidence missing UTC context")?
-                .parse::<u64>()?;
-            if stamps.insert(revision, (utc_ms, line)).is_some() {
-                return Err(format!("W20a duplicate clock sample revision={revision}").into());
+        if field("event") != Some("w20a_clock_sample") || field("session") != Some(session) {
+            continue;
+        }
+        // The diagnostic emitter samples host SystemTime independently of the World owner.
+        let wall = field("ts")
+            .ok_or("clock evidence missing host UTC")?
+            .parse()?;
+        let owner = field("utc_ms")
+            .ok_or("clock evidence missing owner UTC")?
+            .parse()?;
+        if !phase_matches(wall, owner) {
+            return Err(format!("W20a clock phase or rate disagrees with host UTC: {line}").into());
+        }
+        let revision = field("revision").ok_or("clock evidence missing revision")?;
+        if let Some((before, minute)) = previous {
+            let due = publication_due(before, minute, owner);
+            // Even if a refresh is absent, a whole 10-second light step
+            // cannot elapse with the preceding publication still on screen.
+            if owner >= first_due(before, minute) + PUBLICATION_INTERVAL_MS
+                || due == (revision == "none")
+            {
+                return Err(format!("W20a clock publication due={due}: {line}").into());
+            }
+            if revision == "none" {
+                continue;
             }
         }
-    }
-    let mut previous: Option<(u64, u16, u8)> = None;
-    for &(revision, minute, light) in samples {
-        let (utc_ms, line) = stamps
-            .get(&revision)
-            .ok_or("clock publication missing server UTC evidence")?;
-        if clock_minute(*utc_ms) != minute
-            || previous.is_some_and(|(before, prior_minute, prior_light)| {
-                utc_ms
-                    .checked_sub(before)
-                    .is_none_or(|elapsed| elapsed < 10_000)
-                    || (prior_minute / 60 == minute / 60 && prior_light == light)
-            })
+        let Some(&(expected_revision, minute, light)) = samples.next() else {
+            return Err(format!("W20a unobserved publication: {line}").into());
+        };
+        if revision.parse::<u64>()? != expected_revision
+            || clock_minute(owner) != minute
+            || expected_light(minute) != light
         {
-            return Err(format!("W20a clock oracle expected_minute={} observed={minute} light={light} server={line}", clock_minute(*utc_ms)).into());
+            return Err(format!("W20a wire clock differs from UTC evidence: {line}").into());
         }
         evidence(&format!(
             "W20A_CLOCK_MATCH minute={minute} light={light} {line}"
         ));
-        previous = Some((*utc_ms, minute, light));
+        previous = Some((owner, minute));
+        if samples.peek().is_none() {
+            return Ok(());
+        }
     }
-    Ok(())
+    Err("W20a missing UTC evidence for captured clock publications".into())
+}
+
+fn admission_wait(utc_ms: u64) -> Duration {
+    let phase = utc_ms % HOUR_MS;
+    // Join within ten minutes before dawn or dusk, or early enough in twilight
+    // to see two more light steps. The default idle logout starts at 15 minutes.
+    for transition in [900_000, 2_625_000, HOUR_MS + 900_000] {
+        if phase <= transition + 240_000 {
+            return Duration::from_millis((transition - 600_000).saturating_sub(phase));
+        }
+    }
+    Duration::ZERO
 }
 
 async fn journey(
     clients: &SeamClients<'_>,
 ) -> TestResult<(oteryn_dev_client::DevClientSession, String, String)> {
+    let wall_ms = u64::try_from(
+        std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_millis(),
+    )?;
+    let admission = tokio::time::Instant::now() + admission_wait(wall_ms);
+    verdict::Harness::global().bounded_wait(admission, "world-clock-admission");
+    tokio::time::sleep_until(admission).await;
     let mut client = connect_world(clients, 0x96).await?;
     if !client
         .selected_capabilities()
@@ -121,6 +178,7 @@ async fn journey(
     let mut pending = std::collections::VecDeque::new();
     let mut samples = vec![(snapshot_revision, first.tibian_minute, first.light_level)];
     let mut step = 1;
+    let mut light_changes = 0;
     loop {
         let deadline = tokio::time::Instant::now() + CLOCK_DELTA_WAIT;
         verdict::Harness::global().bounded_wait(deadline, "world-clock-delta");
@@ -160,9 +218,10 @@ async fn journey(
             clock.tibian_minute, clock.light_level, clock.light_color, delta.server_sequence, delta.base_revision, delta.new_revision
         ));
         previous = delta.new_revision;
+        light_changes += u32::from(clock.light_level != last.light_level);
         last = clock;
         samples.push((previous, last.tibian_minute, last.light_level));
-        if step >= 2 && last.light_level != first.light_level && pending.is_empty() {
+        if light_changes >= 2 && last.light_level != first.light_level && pending.is_empty() {
             break;
         }
         step += 1;
@@ -244,6 +303,25 @@ mod tests {
         ] {
             assert_eq!(expected_light(minute), level);
         }
+    }
+
+    #[test]
+    fn clock_oracle_rejects_shifted_and_double_rate_owners() {
+        assert!(phase_matches(2_400_000, 2_400_000));
+        assert!(!phase_matches(2_400_000, 2_550_000));
+        assert!(!phase_matches(2_475_000, 2_550_000));
+    }
+
+    #[test]
+    fn clock_oracle_requires_sunset_before_the_next_hour() {
+        let before = 1020 * TIBIAN_MINUTE_MS;
+        assert!(!publication_due(before, 1020, 1050 * TIBIAN_MINUTE_MS - 1));
+        assert!(publication_due(before, 1020, 1050 * TIBIAN_MINUTE_MS));
+        assert_eq!(first_due(before, 1020), 1050 * TIBIAN_MINUTE_MS);
+        assert!(1080 * TIBIAN_MINUTE_MS >= first_due(before, 1020) + PUBLICATION_INTERVAL_MS);
+        let sunset = 1050 * TIBIAN_MINUTE_MS;
+        assert!(!publication_due(sunset, 1050, sunset + 9_999));
+        assert!(publication_due(sunset, 1050, sunset + 10_000));
     }
 
     #[test]
