@@ -446,6 +446,15 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    // Deliver expiry after a target clear before weapon and reward refreshes can hold the turn.
+    if session.admitted.continuity.combat.sent.is_some_and(|state| {
+        state.in_fight && state.target.is_none()
+    }) && let Some(state) = authority
+        .observe_combat_state(session.actor, session.admitted.game_session_id).await
+        && !state.in_fight
+    {
+        combat_state(stream, session, state).await?;
+    }
     // ATTACK-1b: due swings run; a changed domain 10 state sends a delta.
     pvp_expert::refresh(stream, authority, session).await?;
     let Some(state) = authority

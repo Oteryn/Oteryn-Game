@@ -699,8 +699,9 @@ async fn capture(
                 expiry_started_out_of_sight = false;
             }
         }
-        if !require_lost_rat
-            && let Some((goal, path)) = outdoor_escape(&client, world, &spawn_cells, &aggressors, false)?
+        if let Some((goal, path)) = outdoor_escape(
+            &client, world, &spawn_cells, &aggressors, require_lost_rat,
+        )?
         {
             evasions += 1;
             if evasions > 2 || fed_since.elapsed() >= MEAT_SATIETY {
@@ -897,7 +898,7 @@ async fn capture(
     if fresh.join_snapshot().game_session_id == session {
         return Err("C18a relog reused the cast session".into());
     }
-    let saved_tile = if facing_cast { REST_TILE } else { rest };
+    let saved_tile = rest;
     if tile(fresh.world_spatial().actor_position)? != saved_tile {
         return Err("C18a relog did not retain the fixed outdoor tile".into());
     }
@@ -1267,7 +1268,7 @@ fn outdoor_escape(
     world: &BundleWorld,
     spawn_cells: &std::collections::BTreeSet<TilePos>,
     aggressors: &Aggressors,
-    allow_wait: bool,
+    require_lost_rat: bool,
 ) -> TestResult<Option<(TilePos, Vec<StepDirection>)>> {
     if aggressors.is_empty() {
         return Ok(None);
@@ -1288,6 +1289,7 @@ fn outdoor_escape(
         return Ok(None);
     }
     let distance = |a: TilePos, b: TilePos| a.x.abs_diff(b.x).max(a.y.abs_diff(b.y));
+    let clearance = if require_lost_rat { 12 } else { 8 };
     let path = route_avoiding(
         world,
         from,
@@ -1295,7 +1297,7 @@ fn outdoor_escape(
             distance(at, from) >= 4
                 && attackers
                     .iter()
-                    .all(|(_, attacker)| attacker.floor != at.floor || distance(at, *attacker) >= 8)
+                    .all(|(_, attacker)| attacker.floor != at.floor || distance(at, *attacker) >= clearance)
         },
         |at| {
             at.floor == from.floor
@@ -1312,7 +1314,7 @@ fn outdoor_escape(
     )
     .filter(|path| path.len() <= 16);
     let Some(path) = path else {
-        return if allow_wait {
+        return if require_lost_rat {
             Ok(None)
         } else {
             Err("C18a bounded outdoor escape unavailable".into())
