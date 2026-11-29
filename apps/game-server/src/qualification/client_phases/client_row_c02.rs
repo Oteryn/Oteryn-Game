@@ -156,6 +156,9 @@ fn c02_live_ammunition_replay() -> TestResult {
     use oteryn_protocol_oteryn::{
         Direction, MessageType, decode_state_delta, decode_wire_envelope,
     };
+    if std::env::var_os("OTERYN_E2E_ROW_BATCH").is_some() {
+        return Err("C02 replay requires exact test selection without OTERYN_E2E_ROW_BATCH".into());
+    }
     let root = PathBuf::from(required("OTERYN_C02_REPLAY_DIR")?);
     let metadata = std::fs::read_to_string(root.join("c02-admission.txt"))?;
     if metadata != required("OTERYN_C02_REPLAY_BINDING")? {
