@@ -6,6 +6,8 @@ use std::time::Duration;
 
 pub(super) struct PendingWalk {
     target: AutoWalkTarget,
+    #[cfg(feature = "qualification-cast-evidence")]
+    command_id: u64,
     // None queues the terminal notice after the command receipt.
     route: Option<AutoWalkRoute>,
     retried: bool,
@@ -122,6 +124,8 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
                 {
                     session.target_walk = Some(PendingWalk {
                         target,
+                        #[cfg(feature = "qualification-cast-evidence")]
+                        command_id: command.command_id,
                         route,
                         retried: false,
                         due: tokio::time::Instant::now(),
@@ -134,6 +138,14 @@ pub(super) async fn route<A: FreshAdmissionAuthority>(
     .await
     .map_err(|_| ServeEnd::Disconnected)?;
     Ok(reply)
+}
+
+#[cfg(feature = "qualification-cast-evidence")]
+fn qualification_replan(id: GameSessionId, command_id: u64, sequence: u64, reason: &str) {
+    operator_event(&format!(
+        "event=qualification_target_replan session={} command_id={command_id} server_sequence={sequence} reason={reason}",
+        super::super::super::format_connection_trace(*id.as_bytes())
+    ));
 }
 
 pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
@@ -163,6 +175,10 @@ pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
             return None;
         }
         if matches!(walk.target, AutoWalkTarget::Follow(_)) || route.deferred {
+            #[cfg(feature = "qualification-cast-evidence")]
+            if route.deferred {
+                qualification_replan(id, walk.command_id, session.sequence, "deferred_route");
+            }
             match authority
                 .item_walk_route(actor, id, walk.target.clone())
                 .await
@@ -198,6 +214,22 @@ pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
         let (outcome, duration, current) = authority
             .item_walk_step(actor, id, route.expected, direction, route.follow)
             .await;
+        #[cfg(feature = "qualification-cast-evidence")]
+        if outcome.disposition != StepDisposition::Moved {
+            let target = match walk.target {
+                AutoWalkTarget::Cell(_) => "autowalk",
+                AutoWalkTarget::Follow(_) => "follow",
+                AutoWalkTarget::AdjacentCell(_) => "adjacent_cell",
+                AutoWalkTarget::Item(_) => "item",
+                AutoWalkTarget::Object(_) => "object",
+            };
+            let at = route.expected.position();
+            operator_event(&format!(
+                "event=qualification_target_step_refused session={} command_id={} server_sequence={} target={target} direction={direction:?} from_x={} from_y={} floor={} disposition={:?}",
+                super::super::super::format_connection_trace(*id.as_bytes()),
+                walk.command_id, session.sequence, at.x, at.y, at.floor, outcome.disposition,
+            ));
+        }
         record_actor_step(
             &mut session.pacer,
             authority,
@@ -212,6 +244,15 @@ pub(super) async fn tick<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAut
             walk.schedule(session.pacer.wait_until(now).unwrap_or(now));
             session.target_walk = Some(walk);
         } else if matches!(walk.target, AutoWalkTarget::Follow(_)) {
+            #[cfg(feature = "qualification-cast-evidence")]
+            if outcome.disposition == StepDisposition::Moved {
+                qualification_replan(
+                    id,
+                    walk.command_id,
+                    session.sequence,
+                    "missing_follow_continuation",
+                );
+            }
             // A target can move during equipment/quest reads. Re-path on the next check;
             // the owner snapshot gate prevented this obsolete step from committing.
             walk.due = tokio::time::Instant::now() + Duration::from_millis(100);
