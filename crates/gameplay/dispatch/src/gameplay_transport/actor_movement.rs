@@ -610,7 +610,7 @@ fn step_in_channel_inner(
 
 /// MAP-FLOOR-1: one step of a bundle World, which may change floors. The destination is proven
 /// against the bundle collision and floor table and committed by the owner turn like a source
-/// step; the pacing is the Engineering 150 source onto the destination.
+/// step; pacing resolves the destination ground with the bundle's fallback.
 #[allow(
     clippy::too_many_arguments,
     reason = "the owner turn binds every independently resolved fact explicitly"
@@ -1082,6 +1082,182 @@ mod tests {
                 );
             }
         }
+    }
+
+    #[test]
+    fn moved_bundle_step_with_zero_phase_speed_has_receipt_and_motion() {
+        use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
+        use crate::content::{NativeSpellTileFlags, QualifiedSpellTile};
+        use crate::map::boot::{BundleCollisionIndexExt, tests::*};
+        use crate::map::facts::FeroxaPhaseTile;
+        use crate::map::overlay::TilePos;
+        use crate::map::view::MapFacts;
+        use oteryn_protocol_oteryn::world_spatial::{
+            CAPABILITY_PACED_MOVEMENT_V1, StepDisposition, decode_step_result_receipt,
+            encode_step_outcome,
+        };
+        use oteryn_world_bundle::{bundle, writer};
+
+        let (bytes, mut pins) = floor_bundle();
+        let mut data = bundle::read(&bytes).unwrap();
+        // Use the ordinary floor fixture within the reserved live-phase footprint.
+        let start = TilePos {
+            x: 33440,
+            y: 31520,
+            floor: -11,
+        };
+        data.manifest.world.min_x += start.x;
+        data.manifest.world.max_x += start.x;
+        data.manifest.world.min_y += start.y;
+        data.manifest.world.max_y += start.y;
+        for floor in &mut data.manifest.world.floors {
+            *floor -= 3;
+        }
+        for sector in &mut data.sectors {
+            sector.sx += start.x / 32;
+            sector.sy += start.y / 32;
+            sector.floor -= 3;
+            for tile in &mut sector.tiles {
+                tile.x += start.x;
+                tile.y += start.y;
+            }
+        }
+        for invalid_speed in [None, Some(0)] {
+            data.manifest.palette[0]
+                .terrain
+                .as_mut()
+                .unwrap()
+                .ground_speed = invalid_speed;
+            assert!(bundle::validate_manifest(&data.manifest).is_err());
+        }
+        data.manifest.palette[0]
+            .terrain
+            .as_mut()
+            .unwrap()
+            .ground_speed = Some(150);
+
+        let bytes = writer::write(&data.manifest, &data.sectors, &Default::default()).unwrap();
+        pins.digest = bundle::read(&bytes).unwrap().digest;
+        let mut boot_pins = floor_pins(pins);
+        boot_pins.start = start;
+        let world = WorldId::decode(&id(1)).unwrap();
+        let channel = ChannelId::decode(&id(2)).unwrap();
+        let booted =
+            crate::map::boot::boot(&bytes, &boot_pins, world, channel, floor_items).unwrap();
+        let room = crate::content::qualify_native_entry_room(world).unwrap();
+        let cells = booted.movement_cells(room.movement_cells()).unwrap();
+        let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
+            unreachable!("expected a bundle collision index");
+        };
+        let entry = booted.facts().base_entry(start, 0, 0).unwrap();
+        let destination = TilePos {
+            y: start.y + 1,
+            ..start
+        };
+        assert!(
+            booted
+                .base()
+                .tile(destination.x, destination.y, destination.floor)
+                .is_none()
+        );
+        assert!(index.map().publish_feroxa_phase(
+            id(91),
+            1,
+            [2; 32],
+            vec![FeroxaPhaseTile {
+                position: destination,
+                entries: vec![entry],
+                spell: QualifiedSpellTile::from_bundle(
+                    Some((u32::from(entry.appearance_id), 0)),
+                    vec![],
+                    NativeSpellTileFlags {
+                        block_solid: false,
+                        block_projectile: false,
+                        immovable_block_solid: false,
+                        immovable_block_item: false,
+                        immovable_nonfield_block_item: false,
+                        floor_change: false,
+                        protection_zone: false,
+                    },
+                    Some((false, false)),
+                ),
+                no_logout: false,
+                teleport: None,
+            }]
+        ));
+        assert!(booted.enterable(destination));
+        let pin = ChannelContentPin::from_activation(
+            world,
+            1,
+            room.compiled().server_digest(),
+            room.compiled().client_digest(),
+            booted.frame_binding_digest(world),
+            booted.map_revision_digest(),
+            (i32::from(start.x), i32::from(start.y), 11),
+        );
+        let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+            world,
+            channel,
+            NodeId::decode(&id(3)).unwrap(),
+            1,
+            1,
+            1,
+            "runtime-scope-assignment:1",
+            2,
+            pin,
+        )
+        .unwrap();
+        let session = GameSessionId::decode(&id(4)).unwrap();
+        let reservation = runtime.reserve_fresh_session(session).unwrap();
+        let actor = runtime.commit_fresh_session(reservation).unwrap();
+        runtime.initialize_first_entry_position(actor).unwrap();
+
+        let (_, duration) = step_in_channel(
+            &mut runtime,
+            &mut ChannelSpellStates::default(),
+            &cells,
+            actor,
+            session,
+            1,
+            CardinalStep::South,
+            &std::collections::BTreeSet::new(),
+            None,
+        )
+        .unwrap();
+        assert_eq!(
+            at(&mut runtime, actor),
+            (i32::from(destination.x), i32::from(destination.y), 11)
+        );
+        assert_eq!(booted.ground_speed(destination), 150);
+        let receipt = encode_step_outcome(
+            &[CAPABILITY_PACED_MOVEMENT_V1],
+            StepDisposition::Moved,
+            crate::gameplay_transport::world_spatial::moved_step_wait_ms(Some(duration)),
+        );
+        let receipt = decode_step_result_receipt(&receipt, true).unwrap();
+        assert_eq!(receipt.disposition, StepDisposition::Moved);
+        assert_eq!(receipt.step_wait_ms, 550);
+        assert_eq!(runtime.actor_motion(actor).unwrap().1, 550);
+        struct FastGround;
+        impl GroundSpeedSource for FastGround {
+            fn ground_speed(&self, _: LogicalCell) -> u16 {
+                1
+            }
+        }
+        assert_eq!(
+            duration_onto(
+                &FastGround,
+                MovementLocalPosition {
+                    x: 0,
+                    y: 0,
+                    floor: 0
+                },
+                Some(u16::MAX),
+                CardinalStep::South,
+            )
+            .unwrap(),
+            Duration::from_millis(50),
+        );
     }
 
     #[test]

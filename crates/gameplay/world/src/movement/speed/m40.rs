@@ -7,5 +7,8 @@ pub fn player_directional_step_duration(
     speed: u16,
     direction: CardinalStep,
 ) -> Option<Duration> {
-    player_step_duration(source, onto, speed)?.checked_mul(direction.duration_multiplier())
+    // A positive friction can still truncate to zero milliseconds at high speed.
+    player_step_duration(source, onto, speed)?
+        .max(Duration::from_millis(SERVER_BEAT_MS))
+        .checked_mul(direction.duration_multiplier())
 }

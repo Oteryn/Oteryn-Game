@@ -19,7 +19,7 @@ use crate::content::{
     NativeEntryMovementCells,
 };
 use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
-use crate::movement::speed::GroundSpeedSource;
+use crate::movement::speed::{DEFAULT_GROUND_SPEED, GroundSpeedSource};
 use oteryn_gameplay_content::content::{ProjectV2SpawnEligibility, ProjectV2SpawnPeriod};
 use oteryn_gameplay_entities::carrier::ActivationSpawnPoint;
 use oteryn_world_bundle::bundle;
@@ -872,14 +872,21 @@ impl BundleMap {
     // Match domain 17: active phase ground takes precedence over the base tile.
     fn ground_speed_at(&self, pos: TilePos) -> u16 {
         use super::view::MapFacts;
-        match self.facts.phase_tile(pos) {
+        let stored = match self.facts.phase_tile(pos) {
             Ok(Some(tile)) => tile.ground_speed,
             Ok(None) => self
                 .overlay
                 .base()
                 .tile(pos.x, pos.y, pos.floor)
                 .map_or(0, |tile| tile.stored_ground_speed()),
-            Err(_) => 0,
+            Err(_) => return 0,
+        };
+        // Movement proves collision separately. An admitted tile with no stored
+        // pacing data keeps the engineering ground speed.
+        if stored == 0 {
+            DEFAULT_GROUND_SPEED
+        } else {
+            stored
         }
     }
 
