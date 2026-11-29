@@ -1542,6 +1542,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return UseDisposition::Rejected;
             };
+            // A personal item claim has a durable character fence even when the
+            // positioned session has no combat lease. Capture the unfenced slot
+            // before reserving the claim, and recheck it after settlement.
+            let initial_lease = match runtime.unfenced_player_lease(actor, session) {
+                Ok(Some(lease))
+                    if lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                        && lease.generation() == fence.character_lease_generation =>
+                {
+                    Some(lease)
+                }
+                Ok(None) if callback.item_reward().is_some() => None,
+                _ => return UseDisposition::StaleState,
+            };
             let paid_arrivals = if !may_debit(callback) {
                 Vec::new()
             } else if let Some(plan) = &party {
@@ -1769,6 +1782,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 false
             };
+            let lease_current = initial_lease.is_some()
+                || self
+                    .current_quest_fence(session)
+                    .await
+                    .ok()
+                    .flatten()
+                    .is_some_and(|current| current.item_fence() == fence.item_fence());
             let kill_queue = self.states.attack.lock().await.kills().clone();
             (runtime_guard, states_guard) = self.callback_guards().await;
             runtime = &mut runtime_guard;
@@ -1788,12 +1808,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     session,
                     fence.connection_generation.get(),
                 )
-                || !runtime
-                    .bound_attacker_lease(actor, session)
-                    .is_ok_and(|lease| {
-                        lease.character_id().as_bytes() == fence.character_id.as_bytes()
-                            && lease.generation() == fence.character_lease_generation
-                    })
+                || !lease_current
+                || runtime.unfenced_player_lease(actor, session) != Ok(initial_lease)
                 || runtime.binding().runtime_scope() != fence.runtime_scope
                 || runtime.binding().scope_generation() != fence.scope_ownership_generation
             {
