@@ -924,7 +924,7 @@ pub(super) fn is_logout_rest_tile(world: &BundleWorld, at: TilePos) -> bool {
         .is_some_and(|tile| tile.protection_zone() && !tile.no_logout())
 }
 
-pub(super) async fn logout_retrying_busy(
+async fn fixture_logout_retrying_busy(
     client: &mut oteryn_dev_client::DevClientSession,
 ) -> TestResult<(
     Option<oteryn_protocol_oteryn::logout::LogoutResult>,
@@ -1081,7 +1081,7 @@ pub(super) async fn journeys(
         )
         .into());
     }
-    let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
+    let (result, logout, attempts, busy_timed_out) = fixture_logout_retrying_busy(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("first town entry logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
@@ -3424,7 +3424,7 @@ async fn profile_journey(
     })
     .ok_or("profile journey has no return route")?;
     walk(&mut client, world, &back).await?;
-    let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
+    let (result, logout, attempts, busy_timed_out) = fixture_logout_retrying_busy(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("profile journey logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
