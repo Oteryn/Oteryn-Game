@@ -404,8 +404,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .iter()
                     .flat_map(|bag| &bag.entries)
                     .chain(inventory.nested.iter().map(|(_, entry)| entry))
-                    .find(|entry| entry.item.item_instance_id == instance);
-                (instance, entry.map(|entry| entry.item.definition.clone()))
+                    .map(|entry| &entry.item)
+                    .chain(&inventory.equipment)
+                    .find(|item| item.item_instance_id == instance);
+                (instance, entry.map(|item| item.definition.clone()))
             };
             // The original instance can still be named by the connection when its coin stack
             // has already been consumed. Check the receipt before refusing the absent entry.

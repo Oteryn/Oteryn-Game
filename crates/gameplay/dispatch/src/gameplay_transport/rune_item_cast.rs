@@ -23,25 +23,17 @@ pub(super) use use_refusal::use_refusal;
 
 /// Read the carried rune's revision under current authority. This only prepares a
 /// consumption; the existing Rune reservation independently verifies it before payment.
-#[allow(clippy::too_many_arguments)]
 pub(in crate::gameplay_transport) async fn current_revision(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
-    runtime: &ChannelRuntimeV1,
-    room: &QualifiedNativeEntryRoom,
+    rune: &QualifiedRuneDefinition,
+    placement: &crate::durability::item_mint::GroundPlacement,
     content: &NativeGameplayState,
-    spell: &SpellDefinition,
     instance: [u8; 16],
 ) -> Result<u64, SpellItemError> {
-    let (rune, placement) = source_context(authority, runtime, room, content, spell)?;
-    items::current_rune_instance_revision(
-        tx,
-        authority,
-        &rune,
-        instance,
-        &placement,
-        &|definition| qualify_parent(content, definition),
-    )
+    items::current_rune_instance_revision(tx, authority, rune, instance, placement, &|definition| {
+        qualify_parent(content, definition)
+    })
     .await
 }
 
@@ -54,7 +46,8 @@ pub(super) async fn reserve(
     spell: &SpellDefinition,
     intent: &ItemSpellCastIntent,
 ) -> Result<DurableRuneUseReservation, SpellItemError> {
-    let (rune, placement) = source_context(authority, runtime, room, content, spell)?;
+    let (rune, placement) =
+        source_context(authority.game_session_id(), runtime, room, content, spell)?;
     items::prepare_rune_instance_consumption_in_transaction(
         tx,
         authority,
@@ -80,8 +73,8 @@ fn qualify_parent(
     .ok()
 }
 
-fn source_context(
-    authority: &SpellItemAuthority,
+pub(in crate::gameplay_transport) fn source_context(
+    session: crate::foundation::GameSessionId,
     runtime: &ChannelRuntimeV1,
     room: &QualifiedNativeEntryRoom,
     content: &NativeGameplayState,
@@ -104,7 +97,7 @@ fn source_context(
     let rune = QualifiedRuneDefinition::from_native_policy(policy, item, charges)
         .map_err(SpellItemError::Rejected)?;
     let (_, position) = runtime
-        .positioned_player_for_session(authority.game_session_id())
+        .positioned_player_for_session(session)
         .map_err(|_| SpellItemError::Rejected("Rune current caster absent"))?
         .ok_or(SpellItemError::Rejected(
             "Rune current caster position absent",
