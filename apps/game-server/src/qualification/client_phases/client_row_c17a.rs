@@ -621,16 +621,26 @@ async fn check_step(
     evidence(&format!(
         "C17A_STEP direction={direction:?} destination={destination:?} speed_reference={expected_speed} expected_step_wait_ms={expected_ms} frame={frame:?}"
     ));
+    let committed = oteryn_protocol_oteryn::world_spatial::ActorPosition {
+        x: owner_number(&owner, "x")?,
+        y: owner_number(&owner, "y")?,
+        floor: owner_number(&owner, "floor")?,
+    };
+    // Session::step claims the first spatial delta and validates each earlier
+    // frame. The step's appearance mappings can precede that spatial update.
+    let spatial = frame
+        .world_spatial_delta
+        .as_ref()
+        .ok_or("C17a step did not publish its committed position")?;
     if frame.status != CommandStatus::Accepted
         || frame.step_wait_ms != expected_ms
-        || frame.world_spatial_delta.as_ref().is_none_or(|delta| {
-            frame.result_server_sequence.checked_add(1) != Some(delta.server_sequence)
-        })
+        || spatial.server_sequence <= frame.result_server_sequence
+        || spatial.server_sequence != client.last_server_sequence()
+        || spatial.base_revision.checked_add(1) != Some(spatial.new_revision)
+        || tile(spatial.value.actor_position)? != destination
+        || tile(committed)? != destination
         || owner_number::<u32>(&owner, "speed")? != expected_speed
         || owner_number::<u64>(&owner, "duration_us")? != u64::from(expected_ms) * 1_000
-        || owner_number::<i32>(&owner, "x")? != i32::from(destination.x)
-        || owner_number::<i32>(&owner, "y")? != i32::from(destination.y)
-        || owner_number::<i16>(&owner, "floor")? != i16::from(destination.floor)
     {
         return Err(format!(
             "C17a movement mismatch speed_reference={expected_speed} expected_ms={expected_ms} frame={frame:?} owner={owner:?}"
