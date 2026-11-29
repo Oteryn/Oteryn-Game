@@ -97,7 +97,8 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
         return Some((vocation, level, false));
     }
     match profile {
-        "c16c-sorcerer" | "p22d-sorcerer" => Some(("sorcerer", 100, false)),
+        "c16c-sorcerer" => Some(("sorcerer", 100, false)),
+        "p22d-sorcerer" => Some(("sorcerer", 150, false)),
         "w10-primal" => Some(("knight", 1000, false)),
         "explorer" => Some(("knight", 100, false)),
         "knight-underlevel" => Some(("knight", 66, false)),

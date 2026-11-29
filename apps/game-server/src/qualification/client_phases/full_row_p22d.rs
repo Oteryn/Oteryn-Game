@@ -513,7 +513,7 @@ async fn prepare_hunter(
 ) -> TestResult<(DevClientSession, u64)> {
     character_prep::declare_seeded(
         "P22d.full",
-        "sorcerer-level-100,authored-rat-road-placement",
+        "sorcerer-level-150,authored-rat-road-placement",
         "the authored rat route and combat-lock wait exceed the ordinary character budget",
     );
     let mut client = connect_world(clients, 0xd5).await?;
@@ -526,7 +526,7 @@ async fn prepare_hunter(
         "p22d-sorcerer".to_owned(),
     )
     .await?;
-    evidence("FIXTURE row=P22d.full profile=p22d-sorcerer");
+    evidence("FIXTURE row=P22d.full profile=p22d-sorcerer level=150 equipment=unchanged");
     setup_logout(&mut client).await?;
     drop(client);
     place_hunter(clients, world, original).await?;
@@ -545,7 +545,7 @@ async fn prepare_hunter(
         .actor_vitals()
         .ok_or("step=seeded-stats;observed=no-vitals")?;
     expect(
-        level == 100 && vitals.max_health == 645 && vitals.max_mana == 2850,
+        level == 150 && vitals.max_health == 895 && vitals.max_mana == 4350,
         "seeded-stats",
         (level, vitals.max_health, vitals.max_mana),
     )?;

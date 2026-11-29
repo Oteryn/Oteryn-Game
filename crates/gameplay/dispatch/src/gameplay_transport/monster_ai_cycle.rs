@@ -1057,6 +1057,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let received_damage = match dispatch {
                         Dispatch::Bite(Ok(applied)) => {
                             if applied.damage.applied > 0 {
+                                #[cfg(feature = "qualification-cast-evidence")]
+                                {
+                                    let session_id = u128::from_be_bytes(*session.as_bytes());
+                                    let source = u128::from_be_bytes(actor.placement_identity());
+                                    eprintln!(
+                                        "SEAM_EVIDENCE qualified_monster_melee session={session_id:032x} source={source:032x} generation={} server_ts_us={} damage={}",
+                                        actor.actor_local_generation(), now.get(), applied.damage.applied,
+                                    );
+                                }
                                 attack.kills().boss_damage_received(
                                     &runtime,
                                     *actor,
