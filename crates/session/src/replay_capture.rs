@@ -22,6 +22,8 @@ pub struct RawReplayDelta {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ReplayRetention {
+    pub(super) inventory_capacity: Option<inventory_capacity::InventoryCapacity>,
+    pub(super) character_info_reply: Option<Vec<u8>>,
     pub(super) world_snapshot: Option<Arc<GatedSnapshot>>,
     pub(super) world_sequence: u64,
     pub(super) world_deltas: VecDeque<RawReplayDelta>,
@@ -47,6 +49,16 @@ pub(super) fn retain_delta(
 }
 
 impl<S> Session<S> {
+    /// Last authoritative capacity received by this session.
+    pub fn received_inventory_capacity(&self) -> Option<inventory_capacity::InventoryCapacity> {
+        self.replay.inventory_capacity
+    }
+
+    /// Take the original envelope of the last correlated Character Info reply.
+    pub fn take_character_info_reply(&mut self) -> Option<Vec<u8>> {
+        self.replay.character_info_reply.take()
+    }
+
     /// Most recent applied world entity deltas, oldest first, since the latest world snapshot.
     /// The oldest entries are evicted at [`REPLAY_DELTA_LIMIT`].
     pub fn raw_world_entity_deltas(&self) -> &VecDeque<RawReplayDelta> {

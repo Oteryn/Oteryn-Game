@@ -209,8 +209,8 @@ impl<S: SessionStream> Session<S> {
         .await?;
 
         loop {
-            let (message_type, server_sequence, result_payload) =
-                self.read_sequenced_push("CommandResult").await?;
+            let (message_type, server_sequence, result_payload, raw) =
+                self.read_sequenced_push_with_raw("CommandResult").await?;
             if message_type == MessageType::StateDelta {
                 // Pushed before the result (the session never predicts the next frame's domain).
                 let event = self
@@ -255,6 +255,9 @@ impl<S: SessionStream> Session<S> {
                     expected: command_id,
                     actual: result.command_id,
                 });
+            }
+            if command_type == oteryn_protocol_oteryn::character_info::COMMAND_TYPE_CHARACTER_INFO {
+                self.replay.character_info_reply = Some(raw);
             }
             return Ok(ReceivedResult {
                 command_id,

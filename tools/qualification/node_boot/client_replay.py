@@ -122,6 +122,39 @@ def replay_targets():
     return targets
 
 
+def p12c_inline_replay(captures, started_ns, log):
+    import hashlib
+
+    marker = re.findall(
+        r"^SEAM_EVIDENCE P12C_CLIENT_CAPTURE session=([0-9a-f-]{36}) sha256=([0-9a-f]{64}) ",
+        log.read_text(), re.MULTILINE,
+    )
+    if len(marker) != 1 or started_ns is None:
+        return "replay-not-run"
+    session, digest = marker[0]
+    directory = captures / f"p12c-live-{session}"
+    if directory.is_symlink() or not directory.is_dir():
+        return "capture-missing"
+    try:
+        capture, replay = directory / "p12c-capture.json", directory / "p12c-replay.log"
+        for path in (capture, replay):
+            info = path.lstat()
+            if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mtime_ns <= started_ns:
+                return "capture-stale"
+        if hashlib.sha256(capture.read_bytes()).hexdigest() != digest:
+            return "capture-edited"
+        output = replay.read_text()
+    except OSError:
+        return "capture-missing"
+    test = ("play::feature_0097_character_info::protocol::e2e_p12c::"
+            "e2e_p12c_replays_paged_summary_and_refused_visible_query")
+    counts = re.findall(r"^test result: ok\. (\d+) passed; 0 failed; (\d+) ignored\b",
+                        output, re.MULTILINE)
+    if counts != [("1", "0")] or output.splitlines().count(f"test {test} ... ok") != 1:
+        return "replay-failed"
+    return None
+
+
 def replay_cause(row, package, test, names, captures, started_ns, server, log):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
@@ -182,11 +215,15 @@ def main(log, batch, validate=False, started=None):
         return failed
 
     rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
-    if not rows:
-        return 0
     capture_dir = os.environ.get("E2E_ALL_CAPTURE_DIR")
     started_ns = started.stat().st_mtime_ns if started and capture_dir else None
     captures = Path(capture_dir or ".")
+    if "P12c.full" in selected and "P12c.client" not in selected:
+        cause = p12c_inline_replay(captures, started_ns, log)
+        if cause:
+            return batch_failure(cause, "P12c.full")
+    if not rows:
+        return 0
     targets = replay_targets()
     failed = False
     for scenario in rows:
@@ -194,7 +231,12 @@ def main(log, batch, validate=False, started=None):
         module = f"e2e_{row.lower()}"
         matches = targets.get(row.lower(), [])
         package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
-        cause = replay_cause(row, package, test, names, captures, started_ns, server_rows.get(scenario), log)
+        if scenario == "P12c.client":
+            cause = "server-failed" if server_rows.get(scenario) != [("e2e_capture", "CAPTURED")] else (
+                p12c_inline_replay(captures, started_ns, log)
+            )
+        else:
+            cause = replay_cause(row, package, test, names, captures, started_ns, server_rows.get(scenario), log)
         verdict = "FAIL" if cause else "PASS"
         detail = f" cause={cause} root={scenario}/replay" if cause else ""
         print(f"SEAM_EVIDENCE e2e_all scenario={scenario} status={verdict} "

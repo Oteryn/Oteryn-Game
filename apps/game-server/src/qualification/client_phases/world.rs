@@ -12,7 +12,6 @@ mod full_e2ef3;
 mod general_stats;
 
 pub(super) mod harness_support;
-use harness_support::logout_retrying_busy;
 
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
@@ -1454,7 +1453,8 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(52) {
                 verdict::indexed("P12c.full", async {
-                    full_row_p12c::run_packet(clients).await;
+                    let client_selector = 168;
+                    full_row_p12c::run_packet(clients, !e2e_row_selected(client_selector)).await;
                     release_row_characters(clients).await
                 })
                 .await;

@@ -28,6 +28,7 @@ use tokio::io::AsyncRead;
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
 /// Indexed rows retain this entry point for mechanic assertions. Send one request.
+#[allow(dead_code)]
 pub(super) async fn logout_retrying_busy(
     client: &mut DevClientSession,
 ) -> TestResult<MechanicLogoutReport> {
@@ -64,7 +65,12 @@ pub(super) async fn asserted_logout(
         }
         client.session_mut().drain_through_logout(outcome).await?;
         super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
-        if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG").filter(|path| !path.is_empty()) {
+        let log_name = if std::env::var("NODE_BOOT_PVP_DATABASE_URL").is_ok_and(|pvp| pvp == url) {
+            "NODE_BOOT_PVP_ASSERTED_LOGOUT_LOG"
+        } else {
+            "NODE_BOOT_ASSERTED_LOGOUT_LOG"
+        };
+        if let Some(path) = std::env::var_os(log_name).filter(|path| !path.is_empty()) {
             use tokio::io::AsyncBufReadExt;
             let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
             let session = super::uuid_text(session.as_bytes());
@@ -181,6 +187,22 @@ async fn retry_busy_observed(
             .checked_add(1)
             .ok_or("busy retry command ID exhausted")?;
     }
+}
+
+/// A strict route command has one accepted movement to the planned landing.
+pub(super) fn route_step(
+    outcome: &oteryn_dev_client::StepOutcome,
+    at_planned_landing: bool,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial::StepDisposition;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != StepDisposition::Moved
+        || outcome.world_spatial_delta.is_none()
+        || !at_planned_landing
+    {
+        return Err(format!("asserted route step refused or landed elsewhere: {outcome:?}").into());
+    }
+    Ok(())
 }
 
 /// A stationary Blocked step can detour only around an identified live occupant.
@@ -311,6 +333,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(super) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -351,6 +382,51 @@ impl CapacityAssertions {
         }
         self.last = Some(current);
         Ok(())
+    }
+}
+
+/// Require the first capacity publication immediately after the admission snapshot.
+pub(super) async fn capacity_baseline(
+    client: &mut DevClientSession,
+    committed_capacity: u64,
+    committed_carried: u64,
+) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+
+    let committed = InventoryCapacity::from_carried(committed_capacity, committed_carried)
+        .ok_or("committed capacity is outside the wire range")?;
+    let initial_sequence = client
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("initial capacity sequence overflow")?;
+    let mut capacity = CapacityAssertions::new(
+        client.selected_capabilities(),
+        committed,
+        committed_carried,
+        initial_sequence,
+    )?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    loop {
+        for event in client.take_events() {
+            match event {
+                SessionEvent::InventoryCapacity(delta) => {
+                    capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+                }
+                SessionEvent::Inventory(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::ContainerViews(_) => {
+                    return Err("admission capacity published collateral custody frames".into());
+                }
+                _ => {}
+            }
+        }
+        if capacity.last == Some(committed) {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("initial capacity frame missing".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
     }
 }
 

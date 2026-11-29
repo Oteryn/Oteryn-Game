@@ -53,6 +53,8 @@ struct LiveCapture {
 
 #[derive(serde::Deserialize)]
 struct LiveFrame {
+    #[serde(default)]
+    wire: Vec<u8>,
     command_id: u64,
     server_sequence: u64,
     status: String,
@@ -61,6 +63,23 @@ struct LiveFrame {
 
 impl LiveFrame {
     fn into_result(self, status: CommandStatus) -> Result<GatedCommandResult, Error> {
+        if !self.wire.is_empty() {
+            use oteryn_protocol_oteryn::{
+                MessageType, decode_command_result, decode_wire_envelope,
+            };
+            let envelope = decode_wire_envelope(&self.wire)
+                .map_err(|error| format!("invalid captured Character Info envelope: {error:?}"))?;
+            let result = decode_command_result(envelope.payload())
+                .map_err(|error| format!("invalid captured Character Info result: {error:?}"))?;
+            if envelope.message_type() != MessageType::CommandResult
+                || envelope.server_sequence() != self.server_sequence
+                || result.command_id != self.command_id
+                || result.payload != self.payload
+                || format!("{:?}", result.status) != self.status
+            {
+                return Err("P12c raw command result disagrees with capture metadata".into());
+            }
+        }
         if self.status != format!("{status:?}") || self.command_id == 0 || self.server_sequence == 0
         {
             return Err("unexpected live P12c command result".into());
@@ -80,6 +99,9 @@ fn captured() -> Result<Captured, Error> {
     let session = std::env::var("E2E_P12C_CAPTURE_SESSION")?;
     let input = std::fs::File::open(std::path::Path::new(&path).join("p12c-capture.json"))?;
     let capture: LiveCapture = serde_json::from_reader(input)?;
+    if capture.frames.iter().any(|frame| frame.wire.is_empty()) {
+        return Err("P12c live replay requires the original wire envelopes".into());
+    }
     validated_capture(capture, &session)
 }
 
@@ -154,6 +176,15 @@ fn pend(panel: &mut Panel, intent: Intent) -> Result<FeatureCommand, Error> {
     }
 }
 
+fn deliver(panel: &mut Panel, command: &FeatureCommand, result: &GatedCommandResult) {
+    use crate::play::mailbox::{Outbox, SharedMailbox, lock};
+
+    let mailbox = SharedMailbox::default();
+    lock(&mailbox).properties.character_info = std::mem::take(panel);
+    Outbox(mailbox.clone()).properties_result(command, result);
+    *panel = std::mem::take(&mut lock(&mailbox).properties.character_info);
+}
+
 fn result(status: CommandStatus, payload: &[u8]) -> GatedCommandResult {
     GatedCommandResult {
         command_id: 1,
@@ -177,6 +208,7 @@ fn p12c_unit_fixture_exercises_the_reducer() -> Result<(), Error> {
 #[test]
 fn p12c_replay_rejects_a_capture_from_another_session() {
     let frame = |command_id| LiveFrame {
+        wire: Vec::new(),
         command_id,
         server_sequence: command_id,
         status: if command_id == 3 {
@@ -199,6 +231,7 @@ fn p12c_replay_rejects_a_capture_from_another_session() {
 #[test]
 fn p12c_replay_rejects_missing_or_wrong_refusal_code() {
     let frame = |command_id, status: &str, payload| LiveFrame {
+        wire: Vec::new(),
         command_id,
         server_sequence: command_id,
         status: status.into(),
@@ -252,7 +285,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
 
     let query = pend(&mut panel, Intent::Query)?;
     assert_eq!(query.payload, [0, 0, 0, 50]);
-    apply(&mut panel, &query, &captured.query);
+    deliver(&mut panel, &query, &captured.query);
     assert_eq!(panel.feedback, "Character information updated");
     let full = visible(value(e, "query")?)?;
     assert_eq!(panel.summary, full);
@@ -261,7 +294,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
     edit(&mut panel, 1, "1".into());
     let paged = pend(&mut panel, Intent::Query)?;
     assert_eq!(paged.payload, [0, 1, 0, 1]);
-    apply(&mut panel, &paged, &captured.paged);
+    deliver(&mut panel, &paged, &captured.paged);
     let confirmed = visible(value(e, "paged")?)?;
     assert_eq!(panel.feedback, "Character information updated");
     assert_ne!(confirmed, full);
@@ -282,13 +315,13 @@ fn replay(captured: Captured) -> Result<(), Error> {
     assert_eq!(visible_query.payload, expected_payload);
     assert_eq!(value(e, "refused_status")?, "Rejected");
     assert_eq!(captured.refused.payload, AUTHORIZATION_DENIED);
-    apply(&mut panel, &visible_query, &captured.refused);
+    deliver(&mut panel, &visible_query, &captured.refused);
     assert_eq!(panel.feedback, "The server refused the request");
     assert_eq!(panel.summary, confirmed);
 
     let consented = pend(&mut panel, Intent::Visible)?;
     assert_eq!(consented.payload, visible_query.payload);
-    apply(&mut panel, &consented, &captured.allowed);
+    deliver(&mut panel, &consented, &captured.allowed);
     assert_eq!(panel.feedback, "Character information updated");
     let foreign = visible(value(e, "visible")?)?;
     assert_ne!(foreign, full);
@@ -299,7 +332,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
         ..Panel::default()
     };
     let relogged = pend(&mut fresh, Intent::Query)?;
-    apply(&mut fresh, &relogged, &captured.durable);
+    deliver(&mut fresh, &relogged, &captured.durable);
     assert_eq!(fresh.feedback, "Character information updated");
     assert_eq!(fresh.summary, full);
 
@@ -314,7 +347,7 @@ fn p12c_reducer_rejects_history_over_the_requested_limit() -> Result<(), Error> 
         ..Panel::default()
     };
     let query = pend(&mut panel, Intent::Query)?;
-    apply(&mut panel, &query, &captured.query);
+    deliver(&mut panel, &query, &captured.query);
     let previous = panel.summary.clone();
     assert_eq!(panel.feedback, "Character information updated");
 
@@ -322,7 +355,7 @@ fn p12c_reducer_rejects_history_over_the_requested_limit() -> Result<(), Error> 
     let paged = pend(&mut panel, Intent::Query)?;
     let mut over_limit = captured.paged;
     over_limit.payload[65..67].copy_from_slice(&2_u16.to_le_bytes());
-    apply(&mut panel, &paged, &over_limit);
+    deliver(&mut panel, &paged, &over_limit);
     assert_eq!(panel.feedback, "Invalid character information reply");
     assert_eq!(panel.summary, previous);
     Ok(())

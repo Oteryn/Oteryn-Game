@@ -212,6 +212,7 @@ impl<S: SessionStream> Session<S> {
                     )));
                 }
                 if let Some(capacity) = capacity {
+                    self.replay.inventory_capacity = Some(capacity);
                     return Ok(SessionEvent::InventoryCapacity(applied(
                         server_sequence,
                         base_revision,

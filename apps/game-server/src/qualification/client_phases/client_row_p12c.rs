@@ -57,6 +57,7 @@ async fn connect_p12c_world(
         trade_details::CAPABILITY_TRADE_DETAILS_V1,
         info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
         vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1,
+        oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1,
     ];
     if native_map_cues {
         supported.extend([
@@ -67,24 +68,117 @@ async fn connect_p12c_world(
         ]);
         supported.sort_unstable();
     }
-    let client = connect_character_with_capabilities(clients, tag, index, &supported).await?;
+    supported.sort_unstable();
+    let mut client = connect_character_with_capabilities(clients, tag, index, &supported).await?;
     for capability in supported {
         if !client.selected_capabilities().contains(&capability) {
             return Err(format!("P12c admission did not select capability {capability}").into());
         }
     }
+    let (capacity, carried, _) =
+        committed_inventory(clients.url, clients.characters[index]).await?;
+    harness_support::capacity_baseline(&mut client, capacity, carried).await?;
     Ok(client)
 }
 
+/// Read exact carried instances and their pinned item weights independently of the wire.
+pub(super) async fn committed_inventory(
+    url: &str,
+    character: [u8; 16],
+) -> TestResult<(u64, u64, Vec<(String, String, String, i64)>)> {
+    use crate::content::{ReferenceItemField as Field, native_gameplay::ItemProfilesDocument};
+    use std::{collections::BTreeMap, sync::OnceLock};
+    type Weights = BTreeMap<(String, String), u64>;
+    static WEIGHTS: OnceLock<Result<Weights, String>> = OnceLock::new();
+    let weights = WEIGHTS
+        .get_or_init(|| {
+            let load = || -> TestResult<Weights> {
+                let profiles = native_input()?
+                    .item_profiles
+                    .as_ref()
+                    .ok_or("missing item weight profiles")?;
+                let items: ItemProfilesDocument = serde_json::from_slice(&profiles.bytes)?;
+                Ok(items
+                    .records
+                    .into_iter()
+                    .filter_map(|item| {
+                        let Field::Known(physical) = item.semantics.physical else {
+                            return None;
+                        };
+                        let Field::Known(weight) = physical.weight else {
+                            return None;
+                        };
+                        Some((
+                            (
+                                item.production_definition.production_key,
+                                item.production_definition.revision_ref,
+                            ),
+                            u64::from(weight),
+                        ))
+                    })
+                    .collect())
+            };
+            load().map_err(|error| error.to_string())
+        })
+        .as_ref()
+        .map_err(Clone::clone)?;
+    let mut db = sqlx::PgConnection::connect(url).await?;
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, coalesce(b.vocation,'none') FROM game_character_progression_state p
+         LEFT JOIN game_character_build_state b USING(character_id)
+         WHERE p.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    // TibiaWiki Formulae, Global common 600 oz base at level two.
+    let capacity = match (level, vocation.as_str()) {
+        (1, "none") => 58_000,
+        (8, "knight" | "sorcerer") => 67_000,
+        _ => {
+            return Err(format!(
+                "unsupported P12c capacity fixture level={level} vocation={vocation}"
+            )
+            .into());
+        }
+    };
+    let items: Vec<(String, String, String, i64)> = sqlx::query_as(
+        "WITH RECURSIVE links AS (
+           SELECT item_instance_id, parent_item_instance_id FROM game_item_container_entries
+           UNION ALL SELECT item_instance_id, parent_item_instance_id FROM game_item_nested_entries
+         ), carried(item_instance_id) AS (
+           (SELECT item_instance_id FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid
+            UNION SELECT item_instance_id FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid)
+           UNION SELECT l.item_instance_id FROM links l JOIN carried c ON l.parent_item_instance_id=c.item_instance_id
+         )
+         SELECT i.item_instance_id::text, i.definition_production_key, i.definition_revision_ref, i.quantity::bigint
+         FROM carried c JOIN game_item_instances i USING(item_instance_id) ORDER BY i.item_instance_id",
+    ).bind(character.as_slice()).fetch_all(&mut db).await?;
+    let mut carried = 0;
+    for (_, key, revision, quantity) in &items {
+        let weight = weights
+            .get(&(key.clone(), revision.clone()))
+            .ok_or_else(|| format!("missing exact weight for {key}/{revision}"))?;
+        carried += weight * u64::try_from(*quantity)?;
+    }
+    Ok((capacity, carried, items))
+}
+
 fn frame(
+    client: &mut DevClientSession,
     reply: &oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse,
-) -> serde_json::Value {
-    serde_json::json!({
+) -> TestResult<serde_json::Value> {
+    let wire = client
+        .session_mut()
+        .take_character_info_reply()
+        .ok_or("missing original Character Info command result")?;
+    Ok(serde_json::json!({
         "command_id": reply.command_id,
         "server_sequence": reply.server_sequence,
         "status": format!("{:?}", reply.status),
         "payload": reply.payload,
-    })
+        "wire": wire,
+    }))
 }
 
 pub(super) async fn send(
@@ -101,6 +195,12 @@ pub(super) async fn send(
         )
         .await?;
     custody.verify(client, "character info query")?;
+    if reply.status != CommandStatus::Accepted {
+        evidence(&format!(
+            "P12C_REFUSAL operation=character-info command_id={} server_sequence={} status={:?} payload={:?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload,
+        ));
+    }
     Ok(reply)
 }
 
@@ -249,7 +349,7 @@ async fn prepare_encounter(clients: &SeamClients<'_>) -> TestResult<Encounter> {
     if peer_values != "values=1,0,0,0,15,0,0,0" {
         return Err(format!("P12c foreign target fixture: observed {peer_values}").into());
     }
-    full_row_p12c::logout(&mut peer).await?;
+    full_row_p12c::logout(&mut peer, clients.url).await?;
     evidence(&format!(
         "P12C_FIXTURE scope=foreign-character-info phase=target-admitted-and-logged-out {peer_values}"
     ));
@@ -298,14 +398,22 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     let death_at = full_row_p12c::death_timestamp(clients, clients.characters[0]).await?;
     full_row_p12c::verify_encounter_death(&mut client, death_at, 1).await?;
 
+    let (_, _, inventory_before_relog) =
+        committed_inventory(clients.url, clients.characters[0]).await?;
+    let visible_before_relog = full_row_p12c::visible_inventory(&client)?;
     let self_values = expected_summary(&client, clients.url, clients.characters[0]).await?;
+    if self_values != "values=1,0,0,0,15,0,0,0" {
+        return Err(format!("P12c self fixture summary changed: {self_values}").into());
+    }
     let full = format!("{self_values}|deaths=1|kills=0");
     let paged = format!("{self_values}|deaths=0|kills=0");
     let query = send(&mut client, self_query).await?;
+    let query_frame = frame(&mut client, &query)?;
     confirm_summary(&query, &full, "full self after death")?;
     let page_query =
         info::CharacterInfoOperation::QuerySelf(info::PageRequest::new(1, 1).ok_or("offset page")?);
     let page = send(&mut client, page_query).await?;
+    let page_frame = frame(&mut client, &page)?;
     confirm_summary(&page, &paged, "offset one after death")?;
 
     let foreign = info::CharacterInfoOperation::QueryVisible {
@@ -313,6 +421,7 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
         page: info::PageRequest::new(0, 1).ok_or("foreign page")?,
     };
     let refused = send(&mut client, foreign).await?;
+    let refused_frame = frame(&mut client, &refused)?;
     if refused.status != CommandStatus::Rejected
         || refused.payload != [info::CharacterInfoRefusal::AuthorizationDenied as u8]
     {
@@ -327,42 +436,62 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     )
     .await?;
     let visible = send(&mut client, foreign).await?;
+    let visible_frame = frame(&mut client, &visible)?;
     confirm_summary(
         &visible,
         &target_summary,
         "same foreign query after consent",
     )?;
-    full_row_p12c::logout(&mut peer).await?;
+    full_row_p12c::logout(&mut peer, clients.url).await?;
 
-    full_row_p12c::logout(&mut client).await?;
+    full_row_p12c::logout(&mut client, clients.url).await?;
     let mut fresh = connect_p12c(clients, 0x32, 0).await?;
     let fresh_id = fresh.join_snapshot().game_session_id;
     if fresh_id == session_id {
         return Err("P12c replay reused the original session".into());
     }
     let durable = send(&mut fresh, self_query).await?;
+    let durable_frame = frame(&mut fresh, &durable)?;
     confirm_summary(&durable, &full, "fresh-session history")?;
     full_row_p12c::verify_encounter_death(&mut fresh, death_at, 1).await?;
-    full_row_p12c::logout(&mut fresh).await?;
+    let (_, _, inventory_after_relog) =
+        committed_inventory(clients.url, clients.characters[0]).await?;
+    if inventory_before_relog != inventory_after_relog
+        || visible_before_relog != full_row_p12c::visible_inventory(&fresh)?
+    {
+        return Err("P12c durable carried instances changed on relog".into());
+    }
+    let visible_again = send(&mut fresh, foreign).await?;
+    confirm_summary(&visible_again, &target_summary, "fresh-session consent")?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let consent: i16 = sqlx::query_scalar(
+        "SELECT c.consent FROM game_vip_consents c JOIN game_character_roots v
+         ON v.account_id=c.account_id AND v.world_id=c.world_id
+         WHERE v.character_id=encode($1,'hex')::uuid AND c.character_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(target.as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if consent != 2 {
+        return Err(format!("P12c consent did not persist after relog: {consent}").into());
+    }
+    full_row_p12c::logout(&mut fresh, clients.url).await?;
 
     let target: String = target.iter().map(|byte| format!("{byte:02x}")).collect();
     let expected = format!(
-        "query={}\npaged={}\nvisible_target={target}\nrefused_status={:?}\nvisible={}\n",
-        summary(&query.payload)?,
-        summary(&page.payload)?,
-        refused.status,
-        summary(&visible.payload)?,
+        "query={full}\npaged={paged}\nvisible_target={target}\nrefused_status=Rejected\nvisible={target_summary}\n",
     );
     let frames = [
-        frame(&query),
-        frame(&page),
-        frame(&refused),
-        frame(&visible),
-        frame(&durable),
+        query_frame,
+        page_frame,
+        refused_frame,
+        visible_frame,
+        durable_frame,
     ];
     let root = std::env::var_os("E2E_ALL_CAPTURE_DIR")
         .map(std::path::PathBuf::from)
-        .unwrap_or_else(std::env::temp_dir)
+        .ok_or("P12c requires this run's capture directory")?
         .join(format!("p12c-live-{session}"));
     std::fs::create_dir(&root)?;
     let capture = serde_json::json!({
@@ -375,9 +504,19 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
         .write(true)
         .create_new(true)
         .open(root.join("p12c-capture.json"))?;
-    serde_json::to_writer(file, &capture)?;
+    use sha2::{Digest, Sha256};
+    use std::io::Write as _;
+    let bytes = serde_json::to_vec(&capture)?;
+    (&file).write_all(&bytes)?;
+    file.sync_all()?;
+    drop(file);
+    let digest: String = Sha256::digest(&bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    let replay_dir = root.clone();
     evidence(&format!(
-        "P12C_CLIENT_CAPTURE session={session} last_command={} last_sequence={}",
+        "P12C_CLIENT_CAPTURE session={session} sha256={digest} last_command={} last_sequence={}",
         visible.command_id, visible.server_sequence
     ));
 
@@ -413,7 +552,13 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
             .output()
     })
     .await??;
+    if Sha256::digest(std::fs::read(replay_dir.join("p12c-capture.json"))?)
+        != Sha256::digest(&bytes)
+    {
+        return Err("P12c replay capture changed after publication".into());
+    }
     let stdout = String::from_utf8(output.stdout)?;
+    std::fs::write(replay_dir.join("p12c-replay.log"), &stdout)?;
     let result = stdout
         .lines()
         .find(|line| line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored;"));
@@ -436,7 +581,7 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     Ok(expected.replace('\n', ";"))
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+pub(super) async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     const PHASE_BUDGET: Duration = Duration::from_secs(420);
     let encounter = verdict::indexed_timeout(PHASE_BUDGET, prepare_encounter(clients))
         .await

@@ -882,11 +882,13 @@ class CloudRunSummaryTests(unittest.TestCase):
             self.assertEqual(result.stdout.strip(), str(work.resolve()))
 
     def test_qualification_shared_logout_has_explicit_fixture_retry_path(self):
-        world = HERE.parents[2] / 'apps/game-server/src/qualification/client_phases/world.rs'
-        source = world.read_text()
-        self.assertIn('async fn logout_once(', source)
-        self.assertIn('async fn fixture_logout_retrying_busy_observed(', source)
-        self.assertIn('FIXTURE_RETRY step=logout reason=busy', source)
+        phases = HERE.parents[2] / 'apps/game-server/src/qualification/client_phases'
+        fixture = (phases / 'world.rs').read_text()
+        shared = (phases / 'harness_support.rs').read_text()
+        p12c = (phases / 'full_row_p12c.rs').read_text()
+        self.assertIn('async fn logout_retrying_busy_observed(', fixture)
+        self.assertIn('async fn asserted_logout(', shared)
+        self.assertIn('harness_support::asserted_logout(', p12c)
 
     def test_selected_batch_requires_its_own_unique_verdict(self):
         cases = [
@@ -1096,6 +1098,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             P16|PASS|
             P17|FAIL|precondition
             CS.rat|FAIL|expected-loot
+            P17.client|FAIL|replay-not-run
             ROWS-END
             SEAM_EVIDENCE E2EF1_GAP row=P17 expected rat route
             Error: P17 timed out

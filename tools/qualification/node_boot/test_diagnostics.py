@@ -719,6 +719,7 @@ class KnownFailRowsTests(unittest.TestCase):
                 helpers,
                 function("node_boot_row_selection"),
                 function("w19a_rows"),
+                "row_capture_directory() { :; }",
                 function("stage"),
                 "stage seam_stages -- printf '%s\\n' \"$4\"",
                 'echo "verdict=${STATUS[seam_stages]}"',
