@@ -9,13 +9,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return false;
         };
-        let tracks = self.states.quest_sessions.lock().ok().and_then(|sessions| {
-            sessions
-                .get(&session)?
-                .copy
-                .as_ref()?
-                .read_tracks(self.quest_catalogue.as_deref()?)
-        });
+        let (version, tracks) = {
+            let Ok(sessions) = self.states.quest_sessions.lock() else {
+                return true;
+            };
+            let Some(entry) = sessions.get(&session) else {
+                return false;
+            };
+            (
+                entry.version,
+                entry
+                    .copy
+                    .as_ref()
+                    .and_then(|copy| copy.read_tracks(self.quest_catalogue.as_deref()?)),
+            )
+        };
         let mut creature = tracks.as_ref().and_then(|tracks| {
             oteryn_gameplay_quests::quest::world_callbacks::active_disguise(tracks)
                 .ok()
@@ -72,6 +80,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(current) = states.get(&runtime, actor, session) else {
             return true;
         };
+        // Serialize the version check and projection with publication of a newer quest copy.
+        let Ok(sessions) = self.states.quest_sessions.lock() else {
+            return true;
+        };
+        let Some(entry) = sessions.get(&session) else {
+            return false;
+        };
+        if entry.version != version {
+            return true;
+        }
         match crate::spell::actor_conditions::stage_quest_disguise_for(
             current,
             look,
