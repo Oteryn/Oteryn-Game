@@ -65,6 +65,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Ok(Some(outcome(UseDisposition::Committed)));
             }
             Ok(false) => {}
+            Err(ref error) if retryable_item_probe(error, pending.is_some()) => {
+                return Ok(Some(UseOutcome::rejected()));
+            }
             Err(ItemUseError::Unavailable(_)) => return Err(()),
             Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
         }
@@ -121,6 +124,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await
         {
             Ok(inventory) => inventory,
+            Err(ref error) if retryable_item_probe(error, pending.is_some()) => {
+                return Ok(Some(UseOutcome::rejected()));
+            }
             Err(ItemUseError::Unavailable(_)) => return Err(()),
             Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
         };

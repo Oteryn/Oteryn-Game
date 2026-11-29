@@ -4,6 +4,20 @@ use super::*;
 
 mod composed;
 
+#[derive(Debug, Clone, Copy)]
+pub enum EventUseError {
+    /// The read-only preflight failed before any mutation was attempted.
+    Retryable,
+    /// A fence failed or the command could have changed durable state.
+    Unavailable,
+}
+
+impl From<()> for EventUseError {
+    fn from((): ()) -> Self {
+        Self::Unavailable
+    }
+}
+
 /// One bounded read of the account's immutable achievement facts and its watermark.
 /// Production supplies all keys, with names and points resolved by the active catalogue.
 /// `None` facts retain the watermark-only contract for injected transport authorities.
@@ -664,7 +678,7 @@ pub trait FreshAdmissionAuthority {
         _actor: ExactActorRef,
         _command: UseCommand,
         _target: oteryn_protocol_oteryn::world_object::WorldObjectTarget,
-    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+    ) -> impl Future<Output = Result<Option<UseOutcome>, EventUseError>> {
         async { Ok(None) }
     }
 

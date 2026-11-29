@@ -152,39 +152,23 @@ where
             return Err(ServeEnd::Disconnected);
         }
         Next::Probe => {
-            // Idle work (including the durable logout) stays within the existing database
-            // pass deadline. Timeout follows ordinary control-loss reconciliation.
-            match tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, async {
-                if authority.account_closure_check(session.admitted).await {
-                    return Err(ServeEnd::Disconnected);
-                }
-                idle::tick(stream, authority, session).await
-            })
-            .await
-            {
-                Ok(result) => result?,
-                Err(_) => return Err(ServeEnd::Disconnected),
-            }
-            let probe = match session.liveness.tick() {
-                Ok(probe_id) => encode_liveness_probe(session.generation, probe_id),
-                Err(LivenessEnd::ControlLost) => {
-                    return Err(ServeEnd::ControlLost("liveness_missed"));
-                }
-                Err(LivenessEnd::ProbesExhausted) => {
-                    return Err(ServeEnd::Disconnected);
-                }
-            };
-            let Ok(probe) = probe else {
+            let mut probe_due = true;
+            let deadline = tokio::time::Instant::now() + crate::durability::DB_PASS_DEADLINE;
+            let admitted = session.admitted;
+            let closed = wait_with_probes(
+                stream,
+                session,
+                &mut probe_due,
+                tokio::time::timeout_at(deadline, authority.account_closure_check(admitted)),
+            )
+            .await?
+            .map_err(|_| ServeEnd::Disconnected)?;
+            if closed {
                 return Err(ServeEnd::Disconnected);
-            };
-            // A peer that does not consume even one small probe within a cadence is not
-            // in control; an unbounded write would also stall the cadence itself.
-            match tokio::time::timeout(session.policy.interval, write_frame(stream, &probe)).await {
-                Ok(Ok(())) => {}
-                Ok(Err(_)) => {
-                    return Err(ServeEnd::Disconnected);
-                }
-                Err(_) => return Err(ServeEnd::ControlLost("probe_write_timeout")),
+            }
+            idle::tick(stream, authority, session, deadline, &mut probe_due).await?;
+            if probe_due {
+                send_probe(stream, session).await?;
             }
             // Existing periodic display work shares the liveness cadence. No independent
             // achievement timer or timestamp cursor is needed for committed kill/event facts.
@@ -217,6 +201,88 @@ where
         buffered_original,
         received_at,
     }))
+}
+
+/// A probe carries no actor or durable data. It only uses connection-local state.
+async fn send_probe<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd> {
+    let probe_id = match session.liveness.tick() {
+        Ok(probe_id) => probe_id,
+        Err(LivenessEnd::ControlLost) => return Err(ServeEnd::ControlLost("liveness_missed")),
+        Err(LivenessEnd::ProbesExhausted) => return Err(ServeEnd::Disconnected),
+    };
+    let probe =
+        encode_liveness_probe(session.generation, probe_id).map_err(|_| ServeEnd::Disconnected)?;
+    match tokio::time::timeout(session.policy.interval, write_frame(stream, &probe)).await {
+        Ok(Ok(())) => Ok(()),
+        Ok(Err(_)) => Err(ServeEnd::Disconnected),
+        Err(_) => Err(ServeEnd::ControlLost("probe_write_timeout")),
+    }
+}
+
+/// Service the control cadence while an owner is pending. Commands retain their
+/// arrival time and order, and reach the normal ingress only after the owner finishes.
+pub(super) async fn wait_with_probes<S, T>(
+    stream: &mut S,
+    session: &mut ServeState,
+    probe_due: &mut bool,
+    work: impl Future<Output = T>,
+) -> Result<T, ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+{
+    let mut work = std::pin::pin!(work);
+    loop {
+        let serviced = tokio::select! {
+            biased;
+            result = &mut work => return Ok(result),
+            _ = async {
+                if !*probe_due {
+                    session.cadence.tick().await;
+                }
+            } => {
+                *probe_due = false;
+                send_probe(stream, session).await
+            },
+            frame = session.frames.next(stream),
+                if session.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP =>
+            {
+                hold_or_ack(stream, session, frame).await
+            }
+        };
+        if let Err(end) = serviced {
+            // A closing account may already have begun its terminal release.
+            // Give the bounded owner future its existing reconciliation window.
+            work.await;
+            return Err(end);
+        }
+    }
+}
+
+async fn hold_or_ack<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    session: &mut ServeState,
+    frame: std::io::Result<Vec<u8>>,
+) -> Result<(), ServeEnd> {
+    let frame = frame.map_err(|_| ServeEnd::Disconnected)?;
+    match decode_wire_envelope(&frame) {
+        Ok(envelope) if envelope.message_type() == MessageType::LivenessAck => {
+            if let Err(error) = envelope
+                .liveness_ack(session.generation)
+                .and_then(|ack| session.liveness.ack(ack.probe_id))
+            {
+                return Err(close(stream, session.admitted, error).await);
+            }
+        }
+        _ => session.held.push_back((
+            frame,
+            session.buffered.is_some(),
+            tokio::time::Instant::now(),
+        )),
+    }
+    Ok(())
 }
 
 #[cfg(test)]
