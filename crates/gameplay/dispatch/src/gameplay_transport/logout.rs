@@ -340,9 +340,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if attempts > 0 && budget.check_deadline().is_err() {
                     break;
                 }
-                if self.has_pending_paid_quest_callback(session) {
-                    return Ok(LogoutReply::Result(LogoutResult::Busy));
-                }
                 if channel_switch
                     && let Some(lock) = self.switch_encounter_lock(&runtime, actor, session)
                 {
