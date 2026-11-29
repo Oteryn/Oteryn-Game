@@ -1,5 +1,7 @@
 //! Drive native Activate observers through the real retained session owner.
 use super::*;
+
+mod battleye;
 use crate::{
     combat_input::{CombatCommand, CombatReport},
     play::{Stepper, play_channel, run_session},
@@ -126,14 +128,8 @@ fn highscores_bevy_buttons_request_filters_and_bounded_pages() -> Result {
         .join()
         .map_err(|_| "highscores UI scenario panicked".to_string())?
 }
-fn scenario() -> Result {
+fn open_highscores(link: crate::play::PlayLink) -> Result<App> {
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
-    let queries = Arc::new(Mutex::new(Vec::new()));
-    let (link, commands, outbox) = play_channel();
-    let runtime = oteryn_client_runtime::ClientRuntime::new().map_err(|e| e.to_string())?;
-    runtime
-        .spawn(run_session(Peer(queries.clone()), commands, outbox))
-        .map_err(|e| e.to_string())?;
     let deadline = Instant::now() + Duration::from_secs(5);
     while !link.highscores_panel().selected {
         if Instant::now() >= deadline {
@@ -222,6 +218,17 @@ fn scenario() -> Result {
         .add_systems(Startup, setup)
         .add_systems(Update, project)
         .add_systems(PostUpdate, finish);
+    Ok(app)
+}
+
+fn scenario() -> Result {
+    let queries = Arc::new(Mutex::new(Vec::new()));
+    let (link, commands, outbox) = play_channel();
+    let runtime = oteryn_client_runtime::ClientRuntime::new().map_err(|e| e.to_string())?;
+    runtime
+        .spawn(run_session(Peer(queries.clone()), commands, outbox))
+        .map_err(|e| e.to_string())?;
+    let mut app = open_highscores(link)?;
     settle(&mut app)?;
     assert!(
         app.world_mut()

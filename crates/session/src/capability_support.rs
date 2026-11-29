@@ -205,6 +205,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
     daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1,
     oteryn_protocol_oteryn::imbuement_details::CAPABILITY_IMBUEMENT_AFFORDABILITY_V1,
+    highscores_catalogue::CAPABILITY_BATTLEYE,
     oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
     player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1,
     party::CAPABILITY_PARTY_REVOKE_V1,
@@ -336,6 +337,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     // WU26 own sanction record, command 6240.
     oteryn_protocol_oteryn::sanction_record::CAPABILITY_SANCTION_RECORD_V1,
     highscores_catalogue::CAPABILITY,
+    highscores_catalogue::CAPABILITY_BATTLEYE,
     oteryn_protocol_oteryn::tutorial_vocation::CAPABILITY_TUTORIAL_VOCATION_V1,
     oteryn_protocol_oteryn::server_info::CAPABILITY_SERVER_INFO_V1,
     oteryn_protocol_oteryn::item_inscription::CAPABILITY_ITEM_INSCRIPTION_READ_V1,
