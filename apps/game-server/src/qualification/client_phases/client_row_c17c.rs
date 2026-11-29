@@ -220,11 +220,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )?;
     use sha2::{Digest, Sha256};
     let observed = std::fs::read(root.join("c17c-observed.json"))?;
+    let digest = |bytes: &[u8]| {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
     evidence(&format!(
-        "C17C_CAPTURE server={:x} commands={:x} observed={:x}",
-        Sha256::digest(&frames),
-        Sha256::digest(&commands),
-        Sha256::digest(&observed),
+        "C17C_CAPTURE server={} commands={} observed={}",
+        digest(&frames),
+        digest(&commands),
+        digest(&observed),
     ));
     Ok(format!(
         "look=21_0_0_0_0_0 sequence={}",
@@ -295,7 +301,13 @@ async fn cast_rat<S: SessionStream>(
     let intent = chat::request(&mut panel, chat::Mode::Say, "")
         .ok_or("C17c shipped chat composer refused the spell speech")?;
     let cast = client.chat(&intent).await?;
-    if cast.status != CommandStatus::Accepted || cast.disposition != ChatDisposition::Ok {
+    chat::apply_result(&mut panel, &cast);
+    if cast.status != CommandStatus::Accepted
+        || cast.disposition != ChatDisposition::Ok
+        || cast.wait_seconds != 0
+        || panel.pending
+        || panel.feedback.is_some()
+    {
         return Err(format!(
             "illusion cast refused command={} server_sequence={} status={:?} disposition={:?}",
             cast.command_id, cast.result_server_sequence, cast.status, cast.disposition
@@ -323,7 +335,6 @@ async fn cast_rat<S: SessionStream>(
             {
                 let delta = client
                     .raw_appearance_deltas()
-                    .iter()
                     .front()
                     .ok_or("C17c first live Mappings delta absent")?;
                 let mapping = appearance::Mappings::decode(&delta.payload)

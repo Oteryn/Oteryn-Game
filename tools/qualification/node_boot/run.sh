@@ -1696,11 +1696,14 @@ PY_C17C_SELECTED
       [[ $(grep -c '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log") != 1 ]] ||
       ! grep -Fq "test $replay ... ok" "$replay_log" ||
       [[ $(c17c_capture_digests "$capture_dir") != "$expected" ]]; then
-      echo "SEAM_EVIDENCE e2e_all scenario=C17c.client status=FAIL evidence=mandatory_replay_failed"
+      echo "SEAM_EVIDENCE e2e_all scenario=C17c.client status=FAIL seconds=0.000 evidence=mandatory_replay_failed"
       return 1
     fi
     echo "C17C_NAMED_REPLAY status=PASS test=$replay capture_dir=$capture_dir log=$replay_log"
-    echo "SEAM_EVIDENCE e2e_all scenario=C17c.client status=PASS evidence=verified_live_capture_and_named_replay"
+    local row_seconds
+    row_seconds="$(sed -nE 's/^SEAM_EVIDENCE C17C_LIVE status=PASS seconds=([0-9]+\.[0-9]+) .*/\1/p' "$live_log")"
+    [[ -n "$row_seconds" ]] || return 1
+    echo "SEAM_EVIDENCE e2e_all scenario=C17c.client status=PASS seconds=$row_seconds evidence=verified_live_capture_and_named_replay"
   fi
 }
 
