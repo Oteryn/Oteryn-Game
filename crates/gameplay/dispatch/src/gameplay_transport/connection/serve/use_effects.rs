@@ -27,6 +27,7 @@ where
     if outcome.disposition == UseDisposition::Committed
         && let Some(view) = session.item_view.as_mut()
     {
+        let inventory_revision = session.admitted.continuity.item_view.inventory_revision;
         if item_use_view_refresh::refresh(
             stream,
             authority,
@@ -49,6 +50,10 @@ where
                 "event=use_inventory_publication_deferred command_id={} server_sequence={}",
                 command.command_id, session.sequence,
             ));
+        } else if session.admitted.continuity.item_view.inventory_revision != inventory_revision {
+            // The USE already opened the capacity read gate. Publish the changed
+            // weight with the inventory, even when map visibility cannot refresh.
+            inventory_capacity::refresh(stream, authority, session).await?;
         }
     }
     // ITEM-USE-1c: a committed food or potion changed the owner's vitals revision

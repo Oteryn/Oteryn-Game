@@ -134,17 +134,33 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut inventory = None;
     let mut capacity_seen = false;
     while inventory.is_none() || !capacity_seen {
-        for event in client
+        let events = client
             .wait_for_events(deadline.saturating_duration_since(tokio::time::Instant::now()))
-            .await?
-        {
+            .await
+            .inspect_err(|_| {
+                evidence(&format!(
+                    "I12_PUBLICATION_WAIT trace={trace} command_id={command} inventory_seen={} capacity_seen={capacity_seen}",
+                    inventory.is_some(),
+                ));
+            })?;
+        for event in events {
             match event {
                 SessionEvent::Inventory(delta) => {
+                    evidence(&format!(
+                        "I12_INVENTORY_RECEIVED trace={trace} command_id={command} server_sequence={}",
+                        delta.server_sequence
+                    ));
                     if inventory.replace(delta).is_some() {
                         return Err("duplicate inventory publication after refining".into());
                     }
                 }
-                SessionEvent::InventoryCapacity(_) => capacity_seen = true,
+                SessionEvent::InventoryCapacity(delta) => {
+                    evidence(&format!(
+                        "I12_CAPACITY_RECEIVED trace={trace} command_id={command} server_sequence={} value={:?}",
+                        delta.server_sequence, delta.value
+                    ));
+                    capacity_seen = true;
+                }
                 _ => {}
             }
         }
