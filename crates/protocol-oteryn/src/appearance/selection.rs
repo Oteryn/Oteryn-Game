@@ -96,14 +96,23 @@ impl ChangeResult {
                 uint(&mut out, 2, *revision);
             }
             Self::Rejected => uint(&mut out, 1, 2),
+            Self::AddonNotAuthorized(addon @ 1..=2) => {
+                uint(&mut out, 1, 3);
+                uint(&mut out, 3, u64::from(*addon));
+            }
+            Self::AddonNotAuthorized(_) => return malformed(),
         }
         bound(out, 16)
     }
     pub fn decode(input: &[u8]) -> Result<Self> {
-        let f = Fields::read(input, 16, &[0, 0], &[])?;
+        let f = Fields::read(input, 16, &[0, 0, 0], &[])?;
         match f.u(1)? {
-            1 => Ok(Self::Committed(nonzero(f.u(2)?)?)),
-            2 if !f.has(2) => Ok(Self::Rejected),
+            1 if !f.has(3) => Ok(Self::Committed(nonzero(f.u(2)?)?)),
+            2 if !f.has(2) && !f.has(3) => Ok(Self::Rejected),
+            3 if !f.has(2) => match f.u(3)? {
+                addon @ 1..=2 => Ok(Self::AddonNotAuthorized(addon as u8)),
+                _ => malformed(),
+            },
             _ => malformed(),
         }
     }

@@ -47,6 +47,7 @@ pub struct Change {
 pub enum ChangeResult {
     Committed(u64),
     Rejected,
+    AddonNotAuthorized(u8),
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct OutfitOption {

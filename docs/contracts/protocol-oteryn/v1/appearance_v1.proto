@@ -24,9 +24,10 @@ message Change {
   string content_revision = 6;
 }
 message ChangeResult {
-  enum Disposition { INVALID = 0; COMMITTED = 1; REJECTED = 2; }
+  enum Disposition { INVALID = 0; COMMITTED = 1; REJECTED = 2; ADDON_NOT_AUTHORIZED = 3; }
   Disposition disposition = 1;
   optional uint64 committed_revision = 2; // present iff COMMITTED, nonzero
+  optional uint32 unauthorized_addon = 3; // present iff ADDON_NOT_AUTHORIZED, 1 or 2
 }
 message OutfitOption {
   string key = 1;
