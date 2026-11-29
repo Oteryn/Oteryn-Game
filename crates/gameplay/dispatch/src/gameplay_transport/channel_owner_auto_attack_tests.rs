@@ -35,6 +35,100 @@ fn at(micros: u64) -> SemanticTimeMicros {
 
 const T0: u64 = 10_000_000;
 
+#[test]
+fn helmet_momentum_shortens_eligible_cooldowns_only_on_an_in_fight_owner_tick() {
+    use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+    use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
+
+    let mut owner = owner();
+    let (actor, session) = (owner.player, owner.session);
+    let mut states = ChannelSpellStates::default();
+    states.initialize(
+        &owner.runtime,
+        actor,
+        session,
+        super::super::actor_spell::tests::FACTS,
+        (0, 0),
+        at(T0),
+    );
+    let original = at(T0 + 1_024_000_000);
+    let state = states.get_mut(&owner.runtime, actor, session).unwrap();
+    state.install_equipped_offence(EquippedOffence {
+        helmet_tier: 2,
+        ..EquippedOffence::default()
+    });
+    state
+        .cooldowns
+        .spells
+        .insert("fixture:spell".into(), original);
+    for group in ["attack", "focus"] {
+        state.cooldowns.groups.insert(group.into(), original);
+    }
+
+    for now in (T0..original.get()).step_by(2_000_000).map(at) {
+        states.tick_in_environment(
+            &mut owner.runtime,
+            owner.room.movement_cells(),
+            actor,
+            session,
+            now,
+        );
+        let cooldowns = &states
+            .get(&owner.runtime, actor, session)
+            .unwrap()
+            .cooldowns;
+        assert_eq!(cooldowns.spell_ready_at("fixture:spell"), Some(original));
+    }
+    let mut activation = None;
+    for now in (original.get()..original.get() + 1_024_000_000)
+        .step_by(2_000_000)
+        .map(at)
+    {
+        let deadline = now.checked_add(5_000_000).unwrap();
+        let state = states.get_mut(&owner.runtime, actor, session).unwrap();
+        state
+            .cooldowns
+            .spells
+            .insert("fixture:spell".into(), deadline);
+        for group in ["attack", "focus"] {
+            state.cooldowns.groups.insert(group.into(), deadline);
+        }
+        super::super::pvp_live::lock_mut(&mut states, actor, session).on_pvp_hit(now);
+        states.tick_in_environment(
+            &mut owner.runtime,
+            owner.room.movement_cells(),
+            actor,
+            session,
+            now,
+        );
+        let cooldowns = &states
+            .get(&owner.runtime, actor, session)
+            .unwrap()
+            .cooldowns;
+        assert_eq!(cooldowns.group_ready_at("attack"), Some(deadline));
+        if cooldowns.spell_ready_at("fixture:spell") != Some(deadline) {
+            let shortened = now.checked_add(3_000_000).unwrap();
+            assert_eq!(cooldowns.spell_ready_at("fixture:spell"), Some(shortened));
+            assert_eq!(cooldowns.group_ready_at("focus"), Some(shortened));
+            activation = Some((now, shortened));
+            break;
+        }
+    }
+    let (now, shortened) = activation.expect("tier 2 Momentum must activate in combat");
+    states.tick_in_environment(
+        &mut owner.runtime,
+        owner.room.movement_cells(),
+        actor,
+        session,
+        now,
+    );
+    let cooldowns = &states
+        .get(&owner.runtime, actor, session)
+        .unwrap()
+        .cooldowns;
+    assert_eq!(cooldowns.spell_ready_at("fixture:spell"), Some(shortened));
+}
+
 fn rat_policy(digest: [u8; 32]) -> CompiledCreaturePolicies {
     CompiledCreaturePolicies::from_active_artifact(
         digest,
