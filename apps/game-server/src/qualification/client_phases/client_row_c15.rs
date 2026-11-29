@@ -2,7 +2,7 @@
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
+use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightMode, FightModes};
 use std::collections::BTreeSet;
 
 use full_row_c15::{Progress, assert_durable, decode_progress};
@@ -166,6 +166,22 @@ pub(super) async fn hunt(
     world: &BundleWorld,
 ) -> TestResult<oteryn_dev_client::EntityRef> {
     let target = reach_rat(client, world).await?;
+    // The Global Rat flees at low HP, so hold the same target in chase mode.
+    let modes = FightModes {
+        fight_mode: FightMode::Offensive,
+        chase: ChaseMode::Chase,
+        secure: true,
+    };
+    let mode_reply = client.session_mut().set_fight_modes(&modes).await?;
+    if mode_reply.status != CommandStatus::Accepted
+        || mode_reply.disposition != AttackIntentDisposition::Ok
+        || client
+            .session_mut()
+            .combat_state()
+            .is_none_or(|state| state.modes != modes)
+    {
+        return Err(format!("C15 offensive chase was not published: {mode_reply:?}").into());
+    }
     let attack = client
         .session_mut()
         .attack_target(Some(&target.entity))
@@ -173,6 +189,15 @@ pub(super) async fn hunt(
     if attack.status != CommandStatus::Accepted || attack.disposition != AttackIntentDisposition::Ok
     {
         return Err(format!("C15 client ATTACK refused: {attack:?}").into());
+    }
+    if client
+        .session_mut()
+        .combat_state()
+        .is_none_or(|state| state.target != Some(target.entity))
+    {
+        return Err(
+            format!("C15 accepted ATTACK did not publish its exact target: {attack:?}").into(),
+        );
     }
     evidence(&format!("C15_ATTACK target={:?} {attack:?}", target.entity));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
@@ -192,7 +217,13 @@ pub(super) async fn hunt(
             return Ok(target.entity);
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err("C15 client ATTACK timed out".into());
+            let latest = client
+                .world_entities()
+                .and_then(|entities| entities.get(&target.entity))
+                .copied();
+            let player = client.world_spatial().actor_position;
+            let combat = client.session_mut().combat_state().copied();
+            return Err(format!("C15 ATTACK timed out: player={player:?} rat={latest:?} combat={combat:?} accepted={attack:?}").into());
         }
     }
 }
@@ -210,7 +241,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_character(clients, 0xc7, 0).await?;
+    let mut client = full_row_c15::prepare_hunter(clients, 0xc7, "C15.client").await?;
     let first_session = client.join_snapshot().game_session_id;
     character_prep::grant_premium(&client).await?;
     evidence(&format!(

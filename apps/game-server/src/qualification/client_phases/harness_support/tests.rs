@@ -446,8 +446,8 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 fn migrated_rows_keep_shared_logout_and_route_assertions() {
     let full = include_str!("../full_row_c15.rs");
     let client = include_str!("../client_row_c15.rs");
-    for source in [full, client] {
-        assert_eq!(source.matches("harness_support::asserted_logout(").count(), 2);
+    for (source, count) in [(full, 3), (client, 2)] {
+        assert_eq!(source.matches("harness_support::asserted_logout(").count(), count);
         assert!(!source.contains(".logout().await"));
     }
     assert!(client.contains("harness_support::route_step("));

@@ -204,6 +204,12 @@ pub(super) async fn route_step(
         )
         .into());
     }
+    // Honor the committed pacing receipt before issuing the next movement command.
+    if outcome.step_wait_ms != 0 {
+        client
+            .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+            .await?;
+    }
     Ok(())
 }
 

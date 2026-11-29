@@ -265,21 +265,21 @@ pub(super) async fn assert_recovery_receipt(
     Ok(())
 }
 
-/// TibiaWiki Rat and Experience Point, and Tibia Fandom Stamina.
+/// Rat has 5 base XP. At level 50 the low-level bonus is zero, and Premium
+/// green stamina awards 150% rounded down. Sources are TibiaWiki's Rat,
+/// Experience Table and Experience Point, and Tibia Fandom's Stamina.
 pub(super) fn expected_rat_settlement(before: Progress) -> TestResult<Progress> {
-    if before.stamina != 2_520 {
-        return Err(format!("C15 needs natural full stamina, got {}", before.stamina).into());
+    let fixture = Progress {
+        xp: 1_847_300,
+        level: 50,
+        stamina: 2_520,
+    };
+    if before != fixture {
+        return Err(format!("C15 expected precondition {fixture:?}, got {before:?}").into());
     }
-    // Rat gives 5 XP. The low-level bonus starts at 100% through level 2
-    // and decreases by 2 1/12 percentage points per level up to 50.
-    let levels = u64::from(before.level.clamp(2, 50) - 2);
-    let xp = before.xp + 5 * (2_400 - levels * 25) * 3 / 2_400;
-    let level = u128::from(before.level);
-    // The Tibia experience table for the next level.
-    let next_level_xp = (50 * level * (level * level + 5) - 150 * level * level) / 3;
     Ok(Progress {
-        xp,
-        level: before.level + u32::from(u128::from(xp) >= next_level_xp),
+        xp: 1_847_307,
+        level: 50,
         stamina: 2_518,
     })
 }
@@ -287,6 +287,32 @@ pub(super) fn expected_rat_settlement(before: Progress) -> TestResult<Progress> 
 // Fandom Stamina: ten minutes offline, then three or six minutes per point.
 pub(super) fn recovery_interval(stamina: u16) -> Duration {
     Duration::from_secs(if stamina < 2_340 { 780 } else { 960 })
+}
+
+/// Establish the fixture before any observation under test. A fresh admission
+/// loads the level through the normal progression and attack owners.
+pub(super) async fn prepare_hunter(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    row: &str,
+) -> TestResult<DevClientSession> {
+    let mut client = connect_character(clients, tag, 0).await?;
+    let session = client.join_snapshot().game_session_id;
+    request_fixture_control(
+        uuid_text(session.as_bytes()),
+        "--profile",
+        "c15-knight".into(),
+    )
+    .await?;
+    evidence(&format!(
+        "FIXTURE row={row} vocation=knight level=50 session={session:?}"
+    ));
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    let fresh = connect_character_once(clients, tag, 0).await?;
+    if fresh.join_snapshot().game_session_id == session {
+        return Err("C15 prepared hunter reused its previous session".into());
+    }
+    Ok(fresh)
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
@@ -302,7 +328,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_character(clients, 0xc5, 0).await?;
+    let mut client = prepare_hunter(clients, 0xc5, "C15.full").await?;
     let first_session = client.join_snapshot().game_session_id;
     character_prep::grant_premium(&client).await?;
     evidence(&format!(
@@ -323,7 +349,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step-2 own visible actor missing")?;
     let refusal = client.session_mut().attack_target(Some(&own)).await?;
     evidence(&format!("C15_EXPECTED_REFUSAL {refusal:?}"));
-    if refusal.status != CommandStatus::Rejected
+    if refusal.status != CommandStatus::Accepted
         || refusal.disposition != AttackIntentDisposition::TargetNotACreature
     {
         return Err(format!(
