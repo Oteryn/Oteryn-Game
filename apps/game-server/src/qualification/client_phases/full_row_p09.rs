@@ -527,10 +527,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         specification,
     )
     .await?;
+    let missed_day_epoch = initial_epoch
+        .checked_add(2)
+        .ok_or("P09 reset epoch overflow")?;
     let until = tokio::time::Instant::now() + Duration::from_secs(20);
     let epoch = loop {
         let details = daily_details(&mut client).await?;
-        if details.epoch > initial_epoch || tokio::time::Instant::now() >= until {
+        if details.epoch >= missed_day_epoch || tokio::time::Instant::now() >= until {
             break details.epoch;
         }
         client.service_liveness(Duration::from_secs(2)).await?;
@@ -542,9 +545,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let mut joker_spent = false;
     let mut monthly_grant = false;
-    if epoch.checked_sub(initial_epoch).is_some_and(|gap| gap > 1) {
+    if epoch == missed_day_epoch {
         let next = wall(&mut client).await?;
-        let skipped = epoch - initial_epoch - 1;
+        let skipped = 1;
         if skipped <= u64::from(next.jokers) {
             let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
                 at.floor == shrine.floor
@@ -558,20 +561,36 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 .session_mut()
                 .use_object(b"oteryn:placement/daily-reward-shrine", 0)
                 .await?;
-            if opened.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+            super::client_row_p09::log_shrine_use(Some(&opened));
+            if opened.status != CommandStatus::Accepted
+                || opened.disposition
+                    != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
             {
                 return Err(format!("step=missed-day shrine refused: {opened:?}").into());
             }
             claim(&mut client, 1).await?;
             let details = daily_details(&mut client).await?;
-            if !details.history.iter().flatten().any(|receipt| {
-                receipt.own_character
-                    && receipt.epoch == epoch
-                    && u64::from(receipt.jokers_spent) == skipped
-                    && claimed.streak.checked_add(1) == Some(receipt.streak)
-            }) {
+            let mut receipts = details
+                .history
+                .iter()
+                .flatten()
+                .filter(|receipt| receipt.own_character && receipt.epoch == epoch);
+            let receipt = receipts
+                .next()
+                .ok_or("step=missed-day own receipt missing")?;
+            let settled = wall(&mut client).await?;
+            if details.epoch != epoch
+                || receipts.next().is_some()
+                || u64::from(receipt.jokers_spent) != skipped
+                || claimed.streak.checked_add(1) != Some(receipt.streak)
+                || receipt.lane_day != next.lane_day
+                || !settled.claimed
+                || settled.claim_enabled
+                || settled.streak != receipt.streak
+                || next.jokers.checked_sub(1) != Some(settled.jokers)
+            {
                 return Err(format!(
-                    "step=missed-day joker receipt mismatch skipped={skipped} epoch={epoch}"
+                    "step=missed-day joker receipt mismatch epoch={epoch} receipt={receipt:?} before={next:?} after={settled:?}"
                 )
                 .into());
             }
@@ -579,7 +598,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             evidence(&format!(
                 "P09_CHECK step=missed-day-joker-spent epoch={epoch} jokers={skipped}"
             ));
-            if next.jokers > claimed.jokers {
+            // Global grants one joker on the first of the month, with a cap of three.
+            // See docs/reference/tibia-manual/interface.md, Daily Rewards.
+            let expected = claimed.jokers.saturating_add(1).min(3);
+            if expected > claimed.jokers && next.jokers == expected {
                 monthly_grant = true;
                 evidence(&format!(
                     "P09_CHECK step=monthly-joker-grant before={} after={}",
