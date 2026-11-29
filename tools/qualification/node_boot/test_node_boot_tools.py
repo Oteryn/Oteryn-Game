@@ -802,6 +802,7 @@ cargo() {
                     )
                     self.assertEqual(result.returncode, 0 if accepted else 1)
                     self.assertIn(f"scenario=P22d.full status={'PASS' if accepted else 'FAIL'}", log.read_text())
+                    self.assertIn(f"scenario=P22d.client status={'PASS' if accepted else 'FAIL'}", log.read_text())
 
     def test_tracker_replay_selection_matches_the_registered_row(self):
         cloud = (HERE / "cloud_run.sh").read_text()

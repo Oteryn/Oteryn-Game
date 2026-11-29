@@ -113,6 +113,7 @@ replay_tracker_capture() {
   local test=play::tests::feature_0197_cyclopedia_tracker::p22d_replays_live_tracker_widget
   local started=$SECONDS
   if grep -q '^SEAM_EVIDENCE e2e_all scenario=P22d\.full status=FAIL ' "$log"; then
+    printf 'SEAM_EVIDENCE e2e_all scenario=P22d.client status=FAIL seconds=0 evidence=replay:p22d_replays_live_tracker_widget cause=server-failed\n' >>"$log"
     return 1
   fi
   binding=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=P22d\.full status=CAPTURED seconds=[0-9.]+ evidence=([a-f0-9-]+:[0-9]+:[0-9]+:[0-9]+:[0-9]+:[a-f0-9-]+:[0-9]+)$/\1/p' "$log")
@@ -122,9 +123,11 @@ replay_tracker_capture() {
     [[ $(grep -c '^test result:' "$replay_log") == 1 ]] &&
     grep -Eq '^test result: ok[.] 1 passed; 0 failed; 0 ignored; 0 measured; [0-9]+ filtered out; finished in [0-9.]+s$' "$replay_log"; then
     printf 'SEAM_EVIDENCE e2e_all scenario=P22d.full status=PASS seconds=%s evidence=live-and-durable-tracker-widget-replayed\n' "$((SECONDS - started))" >>"$log"
+    printf 'SEAM_EVIDENCE e2e_all scenario=P22d.client status=PASS seconds=%s evidence=replay:p22d_replays_live_tracker_widget\n' "$((SECONDS - started))" >>"$log"
     return 0
   fi
   printf 'SEAM_EVIDENCE e2e_all scenario=P22d.full status=FAIL seconds=%s evidence=client-replay-failed\nNODE_BOOT_RESULT=NODE_BOOT_FAIL mode=unprivileged\n' "$((SECONDS - started))" >>"$log"
+  printf 'SEAM_EVIDENCE e2e_all scenario=P22d.client status=FAIL seconds=%s evidence=replay:p22d_replays_live_tracker_widget cause=replay-failed\n' "$((SECONDS - started))" >>"$log"
   return 1
 }
 
