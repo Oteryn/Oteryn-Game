@@ -25,6 +25,16 @@ class ReportTests(unittest.TestCase):
                 with self.subTest(path=path.name, row=row, scenario=scenario):
                     self.assertTrue(row in full or (row in client and scenario == "client"))
 
+    def test_full_row_requires_its_registered_companion_replay(self):
+        full, client = [("G38", "Touch")], [("G38", "Native replay")]
+        found = {"G38.full": ("PASS", 1.0, "journey")}
+        output, complete = summary([], found, additional_rows=full, client_rows=client)
+        self.assertFalse(complete)
+        self.assertIn("required replay G38.client did not pass", output)
+        found["G38.client"] = ("PASS", 1.0, "live capture")
+        _, complete = summary([], found, additional_rows=full, client_rows=client)
+        self.assertTrue(complete)
+
     def test_supplemental_journeys_and_bounded_captures_are_registered(self):
         extra, clients = supplemental_rows(
             (Path(__file__).with_name("supplemental_rows.json")).read_text()
@@ -50,7 +60,7 @@ class ReportTests(unittest.TestCase):
     def test_supplemental_registry_rejects_invalid_and_duplicate_ids(self):
         for text in [
             '{"full": [["G01", "House"], ["G01", "Duplicate"]], "client": []}',
-            '{"full": [["G01", "House"]], "client": [["G01", "Duplicate"]]}',
+            '{"full": [["G01", "House"]], "client": [["N01", "Capture"], ["N01", "Duplicate"]]}',
             '{"full": [["G001", "House"]], "client": []}',
             '{"full": [["G01", ""]], "client": []}',
             '{"full": [], "client": [], "extra": []}',

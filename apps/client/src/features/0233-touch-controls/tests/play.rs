@@ -290,3 +290,6 @@ fn negotiated_touch_diagonals_submit_one_diagonal_step_per_receipt()
     }
     Ok(())
 }
+
+#[path = "e2e_g38.rs"]
+mod e2e_g38;

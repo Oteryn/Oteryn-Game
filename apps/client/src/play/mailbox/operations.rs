@@ -435,6 +435,10 @@ impl PlayLink {
     /// The next event: pushes older than the step outcome, the outcome, coalesced pushes, then end.
     pub fn poll(&self) -> Option<PlayEvent> {
         self.poll_weekly_results();
+        self.poll_event()
+    }
+
+    pub(in crate::play) fn poll_event(&self) -> Option<PlayEvent> {
         let mut mailbox = lock(&self.mailbox);
         if mailbox.before != Pushed::default() {
             return Some(PlayEvent::Pushed(Box::new(std::mem::take(

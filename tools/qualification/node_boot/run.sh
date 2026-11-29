@@ -1582,7 +1582,11 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
     local g38_client_test
     g38_client_test=$(bash "$GAME_SOURCE/tools/qualification/node_boot/g38_client_test.sh" "$NODE_BOOT_WORLD") || return 1
-    test_env+=("NODE_BOOT_G38_CLIENT_TEST=$g38_client_test")
+    if [[ -n "$g38_client_test" ]]; then
+      local g38_capture_dir
+      g38_capture_dir=$(mktemp -d "${E2E_ALL_CAPTURE_DIR:-$WORK}/g38.XXXXXX") || return 1
+      test_env+=("NODE_BOOT_G38_CLIENT_TEST=$g38_client_test" "NODE_BOOT_G38_CAPTURE_DIR=$g38_capture_dir")
+    fi
   fi
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"

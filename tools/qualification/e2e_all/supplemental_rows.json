@@ -75,6 +75,7 @@
     ["W21", "Boss difficulty selection"]
   ],
   "client": [
+    ["G38", "Native touch door replay"],
     ["N01", "House guest list capture"],
     ["N02", "Wheel save and query capture"],
     ["N03", "Depot search capture"],

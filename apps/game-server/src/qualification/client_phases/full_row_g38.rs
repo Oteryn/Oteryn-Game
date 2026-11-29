@@ -9,35 +9,47 @@ use oteryn_protocol_oteryn::world_spatial::{
     CAPABILITY_DIAGONAL_MOVEMENT_V1, CAPABILITY_PACED_MOVEMENT_V1,
 };
 
-const TOUCH_TESTS: [&str; 5] = [
-    "touch_overlay_is_hidden_until_touch_and_highlights_the_selected_mode",
-    "touch_joystick_uses_paced_keyboard_steps_and_release_stops",
-    "touch_hotbar_world_taps_equal_mouse_context_and_follow_keys",
-    "touch_default_tap_dead_zone_and_contact_ownership",
-    "negotiated_touch_diagonals_submit_one_diagonal_step_per_receipt",
-];
+const REPLAY: &str = "play::tests::touch_controls::e2e_g38::production_touch_door_replay";
 
-fn verify_client_touch() -> TestResult {
+fn verify_client_touch(capture: &std::path::Path, session_id: &str, digest: &str) -> TestResult {
     let executable = required("NODE_BOOT_G38_CLIENT_TEST")?;
-    if executable.is_empty() {
-        return Err("step=client-touch;observed=missing-test-executable".into());
-    }
-    let filter = "play::tests::touch_controls::";
     let output = std::process::Command::new("timeout")
-        .args(["30", &executable, filter, "--test-threads=1"])
+        .args([
+            "30",
+            &executable,
+            REPLAY,
+            "--exact",
+            "--ignored",
+            "--test-threads=1",
+        ])
+        .env(
+            "OTERYN_ASSET_DIR",
+            concat!(env!("CARGO_MANIFEST_DIR"), "/../.."),
+        )
+        .env("OTERYN_G38_CAPTURE", capture)
+        .env("OTERYN_G38_SESSION_ID", session_id)
+        .env("OTERYN_G38_CAPTURE_SHA256", digest)
         .current_dir(concat!(env!("CARGO_MANIFEST_DIR"), "/../client"))
         .output()?;
-    let stdout = std::str::from_utf8(&output.stdout)?;
-    if !output.status.success() {
-        return Err(format!("step=client-touch;observed={}\n{stdout}", output.status).into());
+    let mut log = output.stdout;
+    log.extend_from_slice(&output.stderr);
+    let log_path = capture.with_file_name("g38-replay.log");
+    use std::io::Write;
+    std::fs::File::create_new(&log_path)?.write_all(&log)?;
+    let rendered = String::from_utf8(log)?;
+    let passed = format!("test {REPLAY} ... ok");
+    if !output.status.success()
+        || rendered.lines().filter(|line| *line == passed).count() != 1
+        || !rendered
+            .lines()
+            .any(|line| line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored;"))
+    {
+        return Err(format!("step=client-replay;log={}\n{rendered}", log_path.display()).into());
     }
-    for case in TOUCH_TESTS {
-        let expected = format!("test {filter}{case} ... ok");
-        if stdout.lines().filter(|line| *line == expected).count() != 1 {
-            return Err(format!("step=client-touch;missing={filter}{case}").into());
-        }
-        evidence(&format!("G38_CHECK client_test={filter}{case} result=ok"));
-    }
+    evidence(&format!(
+        "e2e_all scenario=G38.client status=PASS seconds=0 evidence=replay:{}",
+        log_path.display()
+    ));
     Ok(())
 }
 
@@ -51,8 +63,8 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             .await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
-            "FAIL",
-            "step=client-replay;observed=live-production-touch-capture-missing".to_owned(),
+            "PASS",
+            "production-touch-replay-and-live-door-state".to_owned(),
         ),
         Ok(Err(error)) => ("FAIL", token(&error.to_string())),
         Err(_) => ("FAIL", "step=journey;observed=timeout".to_owned()),
@@ -261,15 +273,16 @@ fn observe_door_frame(
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     use StepDirection::*;
 
-    verify_client_touch()?;
-
     let world = load_world(
         std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
         &serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?,
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_world(clients, 0xe9).await?;
+    let capture = std::sync::Arc::new(std::sync::Mutex::new(
+        oteryn_dev_client::wire_capture::WireCapture::default(),
+    ));
+    let mut client = connect_character_captured(clients, 0xe9, 1, Some(capture.clone())).await?;
     for capability in [
         CAPABILITY_PACED_MOVEMENT_V1,
         CAPABILITY_DIAGONAL_MOVEMENT_V1,
@@ -354,7 +367,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let mut placement = bundle_digest.to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
+    let wire_len = || -> TestResult<usize> {
+        Ok(capture
+            .lock()
+            .map_err(|_| "G38 capture lock poisoned")?
+            .server
+            .len())
+    };
+    let approach_end = wire_len()?;
     let open_revision = hotbar_use(&mut client, &placement, position, ordinal, 0, open).await?;
+    let open_end = wire_len()?;
     hotbar_use(
         &mut client,
         &placement,
@@ -365,6 +387,38 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
 
+    let transcript = {
+        let mut capture = capture.lock().map_err(|_| "G38 capture lock poisoned")?;
+        std::mem::take(&mut *capture)
+    };
+    let capture_root = required("NODE_BOOT_G38_CAPTURE_DIR")?;
+    let capture_path = std::path::Path::new(&capture_root).join("g38-wire.json");
+    use sha2::Digest;
+    use std::io::Write;
+    let hex = |bytes: &[u8]| {
+        bytes
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
+    };
+    let session_id = hex(client.join_snapshot().game_session_id.as_bytes());
+    let capture_bytes = serde_json::to_vec(&serde_json::json!({
+        "schema": "OTERYN_G38_WIRE_V1",
+    "approach_end": approach_end,
+    "open_end": open_end,
+        "character_id": hex(&clients.characters[1]),
+        "game_session_id": session_id,
+        "server_wire": hex(&transcript.server),
+        "commands": hex(&transcript.commands),
+        "closed_appearance": closed,
+        "open_appearance": open,
+    }))?;
+    let digest = hex(&sha2::Sha256::digest(&capture_bytes));
+    std::fs::File::create_new(&capture_path)?.write_all(&capture_bytes)?;
+    evidence(&format!(
+        "G38_CAPTURE path={} sha256={digest}",
+        capture_path.display()
+    ));
     evidence("G38_CHECK step=hotbar-use open-and-close=PASS");
     for (direction, count) in [
         (West, 7),
@@ -393,7 +447,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step=relog;observed=position-did-not-persist".into());
     }
     harness_support::asserted_logout(&mut relog, clients.url).await?;
-    Ok(())
+    verify_client_touch(&capture_path, &session_id, &digest)
 }
 
 #[cfg(test)]
