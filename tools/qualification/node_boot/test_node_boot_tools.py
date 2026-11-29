@@ -475,11 +475,16 @@ await_relay_ready() {
 }
 seam_stages() { echo seam; }
 """ + function('seam_with_relay') + "\nseam_with_relay\n"
-        for status, seam in [('0', 'seam\n'), ('1', '')]:
-            with self.subTest(status=status):
-                result = bash(script, env={'relay_status': status})
-                self.assertEqual(result.returncode, int(status), result.stderr)
-                self.assertEqual(result.stdout, 'relay oteryn_node_boot test-world node.log\n' + seam)
+        relay = 'relay oteryn_node_boot test-world node.log\n'
+        for world, status, exit_code, output in [
+            ('1', '0', 0, relay + 'seam\n'),
+            ('1', '1', 1, relay),
+            ('0', '1', 0, 'seam\n'),
+        ]:
+            with self.subTest(world=world, status=status):
+                result = bash(script, env={'NODE_BOOT_WORLD': world, 'relay_status': status})
+                self.assertEqual(result.returncode, exit_code, result.stderr)
+                self.assertEqual(result.stdout, output)
 
     def test_seam_runs_spawn_fence_regression_with_database_url(self):
         seam = function('seam_stages')
