@@ -634,6 +634,25 @@ async fn approach_hunt_tile(a: &mut DevClientSession, clients: &SeamClients<'_>)
     Ok(())
 }
 
+fn melee_adjacent(actor: TilePos, creature: TilePos) -> bool {
+    actor.floor == creature.floor
+        && actor
+            .x
+            .abs_diff(creature.x)
+            .max(actor.y.abs_diff(creature.y))
+            == 1
+}
+
+fn cockroach_tile(
+    client: &DevClientSession,
+    target: oteryn_dev_client::EntityRef,
+) -> TestResult<TilePos> {
+    let entities = client
+        .world_entities()
+        .ok_or("cockroach visibility missing")?;
+    tile(harness_support::exact_visible_actor(entities.iter(), target, "Cockroach")?.position)
+}
+
 // Tibia Fandom Cockroach: 1 HP, 0 XP, always one Cockroach Leg.
 async fn earn_loot(
     a: &mut DevClientSession,
@@ -646,7 +665,7 @@ async fn earn_loot(
     use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightModes};
     const CREATURE: &str = "oteryn:creature.cockroach";
     let session = uuid_text(a.join_snapshot().game_session_id.as_bytes());
-    let answer = request_spawn(session, CREATURE.to_owned()).await?;
+    let answer = request_spawn(session.clone(), CREATURE.to_owned()).await?;
     let target = parse_spawned_entity(&answer)?;
     evidence(&format!(
         "FIXTURE_PLACEMENT row=G15 creature={CREATURE} entity={target:?}"
@@ -659,8 +678,6 @@ async fn earn_loot(
         a.service_liveness(Duration::from_millis(50)).await?;
         check_quiet_events(a)?;
     }
-    let entities = a.world_entities().ok_or("cockroach visibility missing")?;
-    harness_support::exact_visible_actor(entities.iter(), target, "Cockroach")?;
     let modes = FightModes {
         chase: ChaseMode::Chase,
         ..FightModes::DEFAULT
@@ -672,7 +689,39 @@ async fn earn_loot(
         return Err(format!("cockroach chase mode refused: {mode_result:?}").into());
     }
     check_quiet_events(a)?;
+    let from = tile(a.world_spatial().actor_position)?;
+    let planned_target = cockroach_tile(a, target)?;
+    let world = full_e2ef7::qualification_world(clients)?;
+    let path = route_avoiding(
+        world,
+        from,
+        |at| {
+            melee_adjacent(at, planned_target)
+                && world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|ground| !ground.protection_zone())
+        },
+        |at| at != planned_target,
+    )
+    .ok_or("no exact route into cockroach melee range")?;
+    for direction in path {
+        harness_support::route_step(a, world, direction).await?;
+        check_quiet_events(a)?;
+    }
+    let actor = tile(a.world_spatial().actor_position)?;
+    let creature = cockroach_tile(a, target)?;
+    if !melee_adjacent(actor, creature) {
+        return Err(
+            format!("cockroach moved outside melee range: {actor:?} -> {creature:?}").into(),
+        );
+    }
+    evidence(&format!(
+        "G15_ATTACK command_id={} session={session} target={target:?} actor={actor:?} creature={creature:?} fixture_reply={answer}",
+        a.next_command_id(),
+    ));
     let outcome = a.session_mut().attack_target(Some(&target)).await?;
+    evidence(&format!("G15_ATTACK_REPLY session={session} {outcome:?}"));
     if outcome.status != CommandStatus::Accepted
         || outcome.disposition != AttackIntentDisposition::Ok
     {
@@ -685,11 +734,12 @@ async fn earn_loot(
     let mut loot = 0;
     let mut damage = 0;
     let mut engaged = false;
+    let mut engaged_in_range = false;
     let mut hit = None;
     while !engaged || hit.is_none() || kills == 0 || loot == 0 || damage == 0 || seen(a, target) {
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
-                "step=cockroach target={target:?} kills={kills} loot={loot} damage={damage} engaged={engaged} hit={hit:?}"
+                "step=cockroach target={target:?} kills={kills} loot={loot} damage={damage} engaged={engaged} engaged_in_range={engaged_in_range} hit={hit:?}"
             )
             .into());
         }
@@ -700,6 +750,16 @@ async fn earn_loot(
                         && delta.value.target == Some(target)
                         && delta.value.modes == modes
                     {
+                        if !engaged {
+                            let actor = tile(a.world_spatial().actor_position)?;
+                            if let Ok(creature) = cockroach_tile(a, target) {
+                                engaged_in_range = melee_adjacent(actor, creature);
+                                evidence(&format!(
+                                    "G15_ATTACK_ENGAGED command_id={} server_sequence={} actor={actor:?} creature={creature:?} in_range={engaged_in_range}",
+                                    outcome.command_id, delta.server_sequence,
+                                ));
+                            }
+                        }
                         engaged = true;
                     }
                     continue;
