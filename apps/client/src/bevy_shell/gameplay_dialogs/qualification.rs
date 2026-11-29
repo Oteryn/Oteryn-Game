@@ -1,7 +1,7 @@
 //! Drives the production native Rotate interaction against the already admitted TLS session.
 use super::*;
 use crate::play::{GroundItem, PlayView};
-use oteryn_client_runtime::world_interaction::Command;
+use oteryn_client_runtime::world_interaction::{Action, Command};
 use oteryn_session::{
     ActorPosition, AppliedDelta, GatedSnapshot, Session, SessionEvent, SessionStream,
     world_map::{MapOrigin, WorldMapViewDelta},
@@ -250,6 +250,7 @@ async fn observe_rotation(
     let mut feedback_seen = false;
     let mut feedback_at = None;
     let mut clicked = false;
+    let mut original_menu = None;
     loop {
         let ui_started = Instant::now();
         app.update();
@@ -303,10 +304,33 @@ async fn observe_rotation(
                 feedback_at.ok_or("I09 feedback timestamp missing")?,
                 displayed_at,
             )?;
+            let owner = app.world().non_send::<HostOwner>();
+            let play = owner.play.as_ref().ok_or("I09 native play missing")?;
+            let menu = original_menu.ok_or("I09 original native Rotate menu missing")?;
+            if play
+                .view
+                .world_context_choose(&play.link, &menu, Action::Use)
+                || play.link.world_context_feedback().as_deref() != Some("Target changed")
+            {
+                return Err("I09 old Rotate menu did not reject the changed target".into());
+            }
+            println!("I09_MENU_ASSERTION old-rotate-selection=Target-changed no-command-sent");
             return Ok(displayed_at);
         }
         if ready_to_click {
             crate::bevy_shell::input::hits::qualification_right_click(&mut app, tile)?;
+            let owner = app.world().non_send::<HostOwner>();
+            let Some(Request {
+                content:
+                    Content::Context {
+                        menu: Some(menu), ..
+                    },
+                ..
+            }) = owner.dialogs.pending.as_ref()
+            else {
+                return Err("I09 original native Rotate menu unavailable".into());
+            };
+            original_menu = Some(menu.as_ref().clone());
             click_rotate(&mut app)?;
             clicked = true;
         }
