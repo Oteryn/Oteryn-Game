@@ -608,7 +608,7 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         if elapsed < 3_000 || FULL_DURATION_MS.checked_sub(elapsed) != Some(last_equipped_ms) {
             return Err(format!("i05-logout-checkpoint:elapsed={elapsed}:remaining={last_equipped_ms}").into());
         }
-        client = connect_character(clients, 0xb1, 0).await?;
+        client = super::client_row_i05::relog_with_capacity(clients, 0xb1, &mut database, &stopped).await?;
         if client.join_snapshot().game_session_id == old_session {
             return Err("fresh-admission-reused-session".into());
         }
@@ -638,7 +638,7 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         }
         let paused_session = client.join_snapshot().game_session_id;
         asserted_logout(&mut client, clients.url).await?;
-        client = connect_character(clients, 0xb6, 0).await?;
+        client = super::client_row_i05::relog_with_capacity(clients, 0xb6, &mut database, &stored_pause).await?;
         if client.join_snapshot().game_session_id == paused_session {
             return Err("i05-paused-admission-reused-session".into());
         }
@@ -664,11 +664,14 @@ async fn journey(row: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
         }
         let expired_session = client.join_snapshot().game_session_id;
         asserted_logout(&mut client, clients.url).await?;
-        client = connect_character(clients, 0xb7, 0).await?;
+        let expired = durable_inventory(&mut database, clients.characters[0]).await?;
+        client = super::client_row_i05::relog_with_capacity(clients, 0xb7, &mut database, &expired).await?;
         if client.join_snapshot().game_session_id == expired_session || !ring_absent(inventory(&client)?, base, active) {
             return Err("i05-expired-ring-present-after-relog".into());
         }
-        let expired = durable_inventory(&mut database, clients.characters[0]).await?;
+        if durable_inventory(&mut database, clients.characters[0]).await? != expired {
+            return Err("i05-expired-inventory-changed-after-admission".into());
+        }
         let retired: Option<(i16, Option<i64>)> = sqlx::query_as(
             "SELECT i.lifecycle, t.remaining_ms FROM game_item_instances i
              LEFT JOIN game_item_timed_states t USING(item_instance_id)

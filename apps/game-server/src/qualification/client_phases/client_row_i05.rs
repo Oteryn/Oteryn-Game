@@ -94,7 +94,8 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         true,
     )?;
 
-    let mut client = connect_character(clients, 0xb4, 0).await?;
+    let mut client =
+        relog_with_capacity(clients, 0xb4, &mut database, &equipped_at_release).await?;
     if durable_inventory(&mut database, clients.characters[0]).await? != equipped_at_release {
         return Err("i05-equipped-inventory-changed-after-admission".into());
     }
@@ -109,7 +110,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     )?;
     logout(client, clients.url).await?;
 
-    let client = connect_character(clients, 0xb5, 0).await?;
+    let client = relog_with_capacity(clients, 0xb5, &mut database, &carried).await?;
     ring_custody(
         client.inventory().ok_or("i05-final-inventory-missing")?,
         base,
@@ -178,6 +179,36 @@ pub(super) async fn committed_capacity(
     let committed =
         InventoryCapacity::from_carried(capacity, carried).ok_or("i05-capacity-out-of-range")?;
     Ok((committed, carried))
+}
+
+/// Check the first post-admission frame against the pre-relog durable custody.
+pub(super) async fn relog_with_capacity(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    database: &mut sqlx::PgConnection,
+    inventory: &[DurableItem],
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    let (capacity, carried) =
+        committed_capacity(database, clients.characters[0], inventory).await?;
+    let (result, frames, _) = native::test_support::capture_exchange(async {
+        let mut client = connect_character(clients, tag, 0).await?;
+        let initial_sequence = client.last_server_sequence() + 1;
+        client
+            .session_mut()
+            .service_one_frame(Duration::from_secs(5))
+            .await?;
+        Ok::<_, Box<dyn std::error::Error>>((client, initial_sequence))
+    })
+    .await;
+    let (client, initial_sequence) = result?;
+    harness_support::capacity_baseline(
+        &frames,
+        client.selected_capabilities(),
+        capacity,
+        carried,
+        initial_sequence,
+    )?;
+    Ok(client)
 }
 
 /// Negotiate a live inventory session without unrelated startup queries
