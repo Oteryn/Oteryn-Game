@@ -440,14 +440,148 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                     .ok_or_else(|| {
                         command::disconnected("house_transfer.serve.transfer", "none")
                     })?;
+                let status = if next.is_some() {
+                    CommandStatus::Accepted
+                } else {
+                    CommandStatus::Rejected
+                };
+                (next, payload, status)
+            } else if permit.is_some()
+                && command.command_type == oteryn_protocol_oteryn::house_wrap::COMMAND_WRAP
+                && selected.command_selected(command.command_type)
+            {
+                match routing::house_wrap::route(authority, &admitted, command).await {
+                    Some(Dispatch::Reply(status, payload)) => (None, payload, status),
+                    _ => {
+                        return Err(command::disconnected(
+                            "house_transfer.serve.wrap_reply",
+                            "unexpected_reply",
+                        ));
+                    }
+                }
+            } else if permit.is_some() || (guard_deferred && podium_query) {
+                let dispatch = if command.command_type == COMMAND_TYPE_LOGOUT_INTENT
+                    && selected.command_selected(command.command_type)
+                {
+                    if decode_logout_intent(command.payload).is_err() {
+                        Dispatch::Unregistered
+                    } else {
+                        let outcome = queue
+                            .logout(stream, authority, admitted, command.command_id)
+                            .await?;
+                        second_logout = outcome.second;
+                        lost_while_logging_out = outcome.lost;
+                        outcome.dispatch
+                    }
+                } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+                    && selected.command_selected(command.command_type)
+                {
+                    match services
+                        .step(authority, &admitted, command, arrived_while_buffered)
+                        .await
+                    {
+                        route::StepAction::Wait(due) => {
+                            commands.buffer_step(command).ok_or_else(|| {
+                                command::disconnected("house_transfer.serve.buffer_step", "none")
+                            })?;
+                            integrity.observe(&Dispatch::Step(StepOutcome::too_early(), 0));
+                            // The reserved original runs once when due. Release the input
+                            // permit while the bounded queue keeps later frames in order.
+                            queue.buffer(frame, due);
+                            continue;
+                        }
+                        route::StepAction::Dispatch(dispatch) => dispatch,
+                    }
+                } else if podium_query {
+                    let Some(item) = decode_item(command.payload) else {
+                        drop(permit.take());
+                        return Err(close(
+                            stream,
+                            admitted,
+                            FoundationProtocolError::MalformedEnvelope,
+                        )
+                        .await);
+                    };
+                    let approach = if guard_deferred {
+                        Approach::Unavailable
+                    } else {
+                        authority.house_podium_approach(admitted, item).await
+                    };
+                    match approach {
+                        Approach::Ready => services
+                            .route(authority, &mut admitted, command)
+                            .await
+                            .ok_or_else(|| {
+                                command::disconnected("house_transfer.serve.hireling_route", "none")
+                            })?,
+                        Approach::Walk(steps) => {
+                            podium = Some(PodiumWalk {
+                                command_id: command.command_id,
+                                item,
+                                steps: steps.into(),
+                            });
+                            queue.set_podium_due(Some(services.step_due()));
+                            continue;
+                        }
+                        Approach::NoPath => refused(),
+                        Approach::Unavailable => {
+                            let _ = commands.cancel_undispatched(
+                                command.command_id,
+                                generation,
+                                admitted.continuity.server_sequence,
+                                &[],
+                            );
+                            return Err(command::disconnected(
+                                "house_transfer.serve.logout_unknown",
+                                "unknown",
+                            ));
+                        }
+                    }
+                } else {
+                    services
+                        .route(authority, &mut admitted, command)
+                        .await
+                        .ok_or_else(|| {
+                            command::disconnected("house_transfer.serve.command_route", "none")
+                        })?
+                };
+                integrity.observe(&dispatch);
+                let (status, payload) = house_hireling::result(selected, &dispatch)?;
+                effects = Some(dispatch);
+                (None, payload, status)
+            } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
+                let (status, payload) =
+                    house_hireling::result(selected, &Dispatch::Step(StepOutcome::rejected(), 0))?;
+                (None, payload, status)
+            } else {
+                (None, Vec::new(), CommandStatus::Rejected)
+            };
+            drop(permit);
+            let cooldown_frames = if next.is_none() {
+                super::cooldowns::frames(
+                    authority,
+                    services.cooldowns.as_ref(),
+                    &mut admitted.continuity,
+                    None,
+                )?
+            } else {
+                Vec::new()
+            };
+            let sequence = admitted
+                .continuity
+                .server_sequence
+                .checked_add(1)
+                .ok_or_else(|| {
+                    command::disconnected("house_transfer.serve.result_sequence", "none")
+                })?;
             let result =
                 encode_command_result(generation, sequence, command.command_id, status, &payload)
                     .map_err(|error| {
-                        command::disconnected(
-                            "house_transfer.serve.encode_result",
-                            format_args!("{error:?}"),
-                        )
-                    })?;
+                    command::disconnected(
+                        "house_transfer.serve.encode_result",
+                        format_args!("{error:?}"),
+                    )
+                })?;
             commands
                 .terminalize_with(command.command_id, &result, || {})
                 .ok_or_else(|| command::disconnected("house_transfer.serve.terminalize", "none"))?;
