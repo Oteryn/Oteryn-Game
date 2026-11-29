@@ -1086,7 +1086,9 @@ pub(super) async fn journeys(
         )
         .into());
     }
-    if groups.runs("rows") && (e2e_row_selected(73) || e2e_row_selected(109)) {
+    let c18b_full_selected = e2e_row_selected(73);
+    let c18b_client_selected = e2e_row_selected(109);
+    if groups.runs("rows") && (c18b_full_selected || c18b_client_selected) {
         let logout = client.session_mut().logout().await?;
         if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!("first town entry logout refused: {logout:?}; attempts=1").into());
@@ -1609,7 +1611,7 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(73) {
+            if c18b_full_selected {
                 verdict::indexed("C18b.full", async {
                     full_row_c18b::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -1856,7 +1858,7 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(109) {
+            if c18b_client_selected {
                 verdict::indexed("C18b.client", async {
                     client_row_c18b::run_packet(clients).await;
                     release_row_characters(clients).await

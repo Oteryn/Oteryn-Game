@@ -1,6 +1,8 @@
 //! Qualification-only playback of the original server frames for one position cast.
 
 use super::*;
+use oteryn_client_runtime::combat::{CombatCommand, CombatReport, run_combat};
+use oteryn_client_runtime::spell::SpellFeedback;
 use oteryn_protocol_oteryn::actor_spell::{
     SpellCastDisposition, SpellCastIntent, SpellTargetPosition, decode_spell_cast_intent,
 };
@@ -170,8 +172,19 @@ pub async fn replay_live_position_cast(
     if result.disposition != SpellCastDisposition::Cast {
         return Err(format!("C18b first position cast refused: {result:?}").into());
     }
-    let impact = cursor_impact(&mut live, target, result.result_server_sequence).await?;
-    {
+    let vitals_sequence = result
+        .actor_vitals_delta
+        .as_ref()
+        .ok_or("C18b cast omitted vitals")?
+        .server_sequence;
+    let impact = cursor_impact(
+        &mut live,
+        target,
+        result.result_server_sequence,
+        vitals_sequence,
+    )
+    .await?;
+    let capture = {
         let capture = bytes
             .lock()
             .map_err(|_| "C18b capture lock poisoned")?
@@ -185,10 +198,15 @@ pub async fn replay_live_position_cast(
             options.mode(0o600);
         }
         options.open(capture_path)?.write_all(&capture)?;
+        capture
+    };
+    let recorded = std::fs::read(capture_path)?;
+    if recorded.is_empty() || recorded != capture {
+        return Err("C18b capture differs from the bytes received in this session".into());
     }
     let writes = Arc::new(Mutex::new(None));
     let playback = Playback {
-        bytes: Cursor::new(std::fs::read(capture_path)?),
+        bytes: Cursor::new(recorded),
         writes: Arc::clone(&writes),
     };
     let mut replay = Session::admit(playback, admission()).await?;
@@ -198,17 +216,29 @@ pub async fn replay_live_position_cast(
         return Err("C18b replay admission differs from the live cast session".into());
     }
     *writes.lock().map_err(|_| "C18b replay lock poisoned")? = Some(Vec::new());
-    let replay_result = replay
-        .cast_spell(spell, SpellTarget::Position(target), false)
-        .await?;
-    let replay_impact = cursor_impact(&mut replay, target, result.result_server_sequence).await?;
-    if replay_impact != impact {
-        return Err("C18b replay cursor impact differs from the live cast".into());
-    }
-    if replay_result != result || replay.actor_vitals() != live.actor_vitals() {
-        return Err(
-            "C18b replay cast result or applied vitals differ from the live session".into(),
-        );
+    let mut feedback = SpellFeedback::default();
+    let report = run_combat(
+        &mut replay,
+        &mut feedback,
+        CombatCommand::CastAt {
+            spell,
+            position: target,
+        },
+    )
+    .await?;
+    let replay_impact = cursor_impact(
+        &mut replay,
+        target,
+        result.result_server_sequence,
+        vitals_sequence,
+    )
+    .await?;
+    if replay_impact != impact
+        || report != CombatReport::Cast(SpellCastDisposition::Cast)
+        || feedback.text() != Some("Spell cast")
+        || replay.actor_vitals() != live.actor_vitals()
+    {
+        return Err("C18b native replay did not reproduce impact, feedback and vitals".into());
     }
     let mut emitted = Cursor::new(
         writes
@@ -253,8 +283,11 @@ pub async fn replay_live_position_cast(
         if remaining.is_zero() {
             return Err("C18b combat lock did not clear within 60 seconds".into());
         }
-        live.service_liveness_discarding_events(remaining.min(Duration::from_millis(100)))
+        live.service_liveness(remaining.min(Duration::from_millis(100)))
             .await?;
+        for event in live.take_events() {
+            check_cast_event(&event, None)?;
+        }
     }
     if live.actor_vitals() != result.actor_vitals_delta.as_ref().map(|delta| &delta.value) {
         return Err("C18b cast vitals changed before logout".into());
@@ -263,13 +296,38 @@ pub async fn replay_live_position_cast(
     if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("C18b asserted logout refused: {logout:?}").into());
     }
+    for event in live.take_events() {
+        check_cast_event(&event, None)?;
+    }
+    let duplicates = live.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(
+            format!("C18b duplicate command outcomes through logout: {duplicates:?}").into(),
+        );
+    }
+    live.drain_through_logout(logout).await?;
     Ok((result, *session.as_bytes()))
+}
+
+fn check_cast_event(event: &SessionEvent, vitals_sequence: Option<u64>) -> Result<(), ReplayError> {
+    match event {
+        SessionEvent::ActorVitals(delta) if Some(delta.server_sequence) != vitals_sequence => {
+            Err(format!("C18b unexpected vitals delta: {delta:?}").into())
+        }
+        SessionEvent::Inventory(_)
+        | SessionEvent::ContainerViews(_)
+        | SessionEvent::OpenContainer(_) => {
+            Err(format!("C18b unexpected item change: {event:?}").into())
+        }
+        _ => Ok(()),
+    }
 }
 
 async fn cursor_impact<S: oteryn_session::SessionStream>(
     session: &mut Session<S>,
     target: SpellTargetPosition,
     after: u64,
+    vitals_sequence: u64,
 ) -> Result<(u64, PresentationEvent), ReplayError> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
     loop {
@@ -277,17 +335,28 @@ async fn cursor_impact<S: oteryn_session::SessionStream>(
         if remaining.is_zero() {
             return Err("C18b cast emitted no own magic impact at the cursor".into());
         }
+        let mut impact = None;
         for event in session.wait_for_events(remaining).await? {
+            check_cast_event(&event, Some(vitals_sequence))?;
             if let SessionEvent::Presentation(delta) = event
                 && delta.server_sequence > after
-                && let Some(impact) = delta.value.into_iter().find(|event| matches!(
-                    event.kind,
-                    PresentationEventKind::MagicEffect { position, source: PresentationSource::Own, .. }
-                        if position.x == target.x && position.y == target.y && position.floor == target.floor
-                ))
             {
-                return Ok((delta.server_sequence, impact));
+                for event in delta.value {
+                    if matches!(
+                        event.kind,
+                        PresentationEventKind::MagicEffect { position, source: PresentationSource::Own, .. }
+                            if position.x == target.x && position.y == target.y && position.floor == target.floor
+                    ) && impact.replace((delta.server_sequence, event)).is_some()
+                    {
+                        return Err(
+                            "C18b cast emitted more than one own magic impact at the cursor".into(),
+                        );
+                    }
+                }
             }
+        }
+        if let Some(impact) = impact {
+            return Ok(impact);
         }
     }
 }

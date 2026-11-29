@@ -279,7 +279,12 @@ WORK=.
                       + 'printf "%s\\n" "${BOOTSTRAP_ACCOUNTS[@]}"\n')
         self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
         accounts = result.stdout.splitlines()
-        self.assertEqual(len(accounts), 14)
+        self.assertEqual(len(accounts), 17)
+        self.assertEqual(accounts[-3:], [
+            '01934f10-7c00-7000-8000-000000000026',
+            '01934f10-7c00-7000-8000-000000000027',
+            '01934f10-7c00-7000-8000-000000000028',
+        ])
         self.assertEqual(len(set(accounts)), len(accounts))
 
 

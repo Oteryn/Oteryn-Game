@@ -39,6 +39,10 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     )?;
     let book = spell_book()?;
     let client = connect_character(clients, 0x18, 0).await?;
+    evidence(&format!(
+        "FIXTURE scenario=C18b.client account={} profile=sorcerer-120 level=120",
+        accounts[0]
+    ));
     let mut client =
         provisioning::provision_profile(client, clients, 0, 120, "sorcerer-120").await?;
     let spell = book
@@ -68,7 +72,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         })
     })
     .ok_or("C18b.client needs a reachable non-PZ firing tile with an open east cursor line")?;
-    walk(&mut client, world, &path).await?;
+    full_row_c18b::walk_cast_route(&mut client, world, &path).await?;
     let here = client.world_spatial().actor_position;
     let target = SpellTargetPosition {
         x: here
@@ -94,16 +98,28 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         .mana
         .checked_sub(mana)
         .ok_or("C18b.client insufficient fixture mana")?;
-    let capture_path = std::env::temp_dir().join(format!(
-        "q-c18b-client-{}.frames",
+    let capture_dir = std::env::temp_dir().join(format!(
+        "q-c18b-client-{}",
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
     ));
+    let mut directory = std::fs::DirBuilder::new();
+    #[cfg(unix)]
+    {
+        use std::os::unix::fs::DirBuilderExt;
+        directory.mode(0o700);
+    }
+    directory.create(&capture_dir)?;
+    let capture_path = capture_dir.join("position-cast.frames");
     let prepare_logout = client.session_mut().logout().await?;
     if prepare_logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(
             format!("C18b recording preparation logout refused: {prepare_logout:?}").into(),
         );
     }
+    client
+        .session_mut()
+        .drain_through_logout(prepare_logout)
+        .await?;
     drop(client);
     let (outcome, session) = connect_character_using(clients, 0x19, 0, async |request| {
         oteryn_dev_client::replay_live_position_cast(request, index, target, before, &capture_path)
@@ -130,6 +146,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
+    full_row_c18b::assert_release(clients, &session).await?;
     let fresh = connect_character(clients, 0x1a, 0).await?;
     if fresh.join_snapshot().game_session_id.as_bytes() == &session
         || fresh.world_spatial().actor_position != here
@@ -137,12 +154,20 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("C18b client fresh admission did not retain the exact cast result".into());
     }
+    full_row_c18b::assert_committed_vitals(clients, here, delta.value).await?;
     evidence(&format!(
-        "C18B_CHECK scenario=C18b.client scope=live-cast-and-replay session={} result_sequence={} mana_before={} mana_after={}",
+        "C18B_REPLAY name=position_cast_native_replay status=PASS session={} command={} capture={}",
+        uuid_text(&session),
+        outcome.command_id,
+        capture_path.display(),
+    ));
+    evidence(&format!(
+        "C18B_CHECK scenario=C18b.client scope=live-cast-and-replay session={} result_sequence={} mana_before={} mana_after={} capture={}",
         uuid_text(&session),
         outcome.result_server_sequence,
         before.mana,
         delta.value.mana,
+        capture_path.display(),
     ));
     Ok(())
 }

@@ -25,6 +25,43 @@ const SPELLS: [&str; 5] = [
     "exori mas amp pug",
 ];
 
+// TibiaWiki on Fandom: Death Echo, Divine Grenade, Divine Barrage,
+// Ethereal Barrage and Thousand Fist Blows (base spell stage).
+fn global_mana(words: &str) -> TestResult<u32> {
+    Ok(match words {
+        "exevo mort ora" => 150,
+        "exevo tempo mas san" => 160,
+        "exori dir san" => 175,
+        "exori dir moe" => 135,
+        "exori mas amp pug" => 145,
+        _ => return Err(format!("no Global mana reference for {words}").into()),
+    })
+}
+
+pub(super) async fn walk_cast_route(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    for &direction in path {
+        let from = tile(client.world_spatial().actor_position)?;
+        let to = destination(world, from, direction).ok_or("invalid planned C18b step")?;
+        let outcome = client.step(direction).await?;
+        if outcome.status != CommandStatus::Accepted
+            || outcome.disposition != StepDisposition::Moved
+            || outcome.world_spatial_delta.is_none()
+            || tile(client.world_spatial().actor_position)? != to
+        {
+            return Err(format!("C18b step {direction:?} {from:?} -> {to:?}: {outcome:?}").into());
+        }
+        verdict::Harness::global().progress("C18b route step");
+        if outcome.step_wait_ms != 0 {
+            tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms))).await;
+        }
+    }
+    Ok(())
+}
+
 struct Attempt {
     started: std::time::Instant,
     step: &'static str,
@@ -92,13 +129,10 @@ impl Attempt {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let mut attempt = Attempt::new();
-    let result = verdict::indexed_timeout(
-        Duration::from_secs(180),
-        journey(&mut attempt, clients),
-    )
-    .await
-    .map_err(|_| "journey-timeout-needs-server-reply".into())
-    .and_then(|result| result);
+    let result = verdict::indexed_timeout(Duration::from_secs(180), journey(&mut attempt, clients))
+        .await
+        .map_err(|_| "journey-timeout-needs-server-reply".into())
+        .and_then(|result| result);
     attempt.finish(result);
 }
 
@@ -117,10 +151,7 @@ fn spell_book() -> TestResult<crate::spell::SpellBook> {
     Ok(catalog.into_spell_book_with_selections(&selections)?)
 }
 
-fn spell_index(
-    book: &crate::spell::SpellBook,
-    words: &str,
-) -> TestResult<std::num::NonZeroU32> {
+fn spell_index(book: &crate::spell::SpellBook, words: &str) -> TestResult<std::num::NonZeroU32> {
     let key = &book
         .spoken(words)
         .ok_or_else(|| format!("served-catalogue-missing-{words}"))?
@@ -137,25 +168,28 @@ fn spell_index(
 }
 
 async fn ready(client: &mut DevClientSession, micros: u64) -> TestResult {
-    let deadline = tokio::time::Instant::now()
-        + Duration::from_micros(micros.saturating_add(200_000));
+    let deadline =
+        tokio::time::Instant::now() + Duration::from_micros(micros.saturating_add(200_000));
     while tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(25)).await?;
-        client.take_events();
+        reject_collateral(&client.take_events(), None)?;
     }
     Ok(())
 }
 
-fn cast_payment(
-    outcome: &CastOutcome,
-    before: ActorVitals,
-    mana: u32,
-    soul: u32,
-) -> bool {
+fn cast_payment(outcome: &CastOutcome, before: ActorVitals, mana: u32, soul: u32) -> bool {
+    let (Some(mana), Some(soul)) = (before.mana.checked_sub(mana), before.soul.checked_sub(soul))
+    else {
+        return false;
+    };
     outcome.actor_vitals_delta.as_ref().is_some_and(|delta| {
         delta.server_sequence > outcome.result_server_sequence
-            && before.mana.checked_sub(mana) == Some(delta.value.mana)
-            && before.soul.checked_sub(soul) == Some(delta.value.soul)
+            && delta.value
+                == (ActorVitals {
+                    mana,
+                    soul,
+                    ..before
+                })
     })
 }
 
@@ -165,8 +199,10 @@ fn crosshair_plan(
 ) -> TestResult<Vec<&'static str>> {
     let mut plan = Vec::new();
     for words in SPELLS {
-        let spell = book.spoken(words)
-            .ok_or_else(|| format!("served-catalogue-missing-{words}"))?.spell;
+        let spell = book
+            .spoken(words)
+            .ok_or_else(|| format!("served-catalogue-missing-{words}"))?
+            .spell;
         if spell.vocations.contains(&vocation) {
             plan.push(words);
         }
@@ -175,7 +211,7 @@ fn crosshair_plan(
 }
 
 fn require_crosshair_casts(successful: usize, refusals: &[String]) -> TestResult {
-    if !refusals.is_empty() {
+    if successful != SPELLS.len() || !refusals.is_empty() {
         return Err(format!(
             "POSITION cast coverage {successful}/{}; missing={}; source:crates/gameplay/dispatch/src/gameplay_transport/ordinary_combat/prepare.rs:282",
             SPELLS.len(),
@@ -193,10 +229,15 @@ fn outside_protection_zone(world: &BundleWorld, at: TilePos) -> bool {
 }
 
 fn crosshair_tile(world: &BundleWorld, from: TilePos) -> Option<TilePos> {
-    [StepDirection::East, StepDirection::North, StepDirection::West, StepDirection::South]
-        .into_iter()
-        .filter_map(|direction| destination(world, from, direction))
-        .find(|at| at.floor == from.floor && outside_protection_zone(world, *at))
+    [
+        StepDirection::East,
+        StepDirection::North,
+        StepDirection::West,
+        StepDirection::South,
+    ]
+    .into_iter()
+    .filter_map(|direction| destination(world, from, direction))
+    .find(|at| at.floor == from.floor && outside_protection_zone(world, *at))
 }
 
 async fn journey(attempt: &mut Attempt, clients: &SeamClients<'_>) -> TestResult {
@@ -209,42 +250,64 @@ async fn journey(attempt: &mut Attempt, clients: &SeamClients<'_>) -> TestResult
         ChannelId::decode(&clients.channel)?,
     )?;
     let book = spell_book()?;
-    let mut client = connect_character(clients, 0xc8, 1).await?;
-    attempt.observed(client.join_snapshot().game_session_id);
-
-    attempt.at("crosshair-vocation-plan");
-    let vocation = full_e2ef5::current_vocation(&mut client).await?;
-    let plan = crosshair_plan(&book, vocation)?;
-    let mut gaps = Vec::new();
-    // Both reference character intents use the same NODE_BOOT_PROFILE
-    // (tools/qualification/node_boot/run.sh:1258).
-    for words in SPELLS.into_iter().filter(|words| !plan.contains(words)) {
-        let spell = book.spoken(words).ok_or("crosshair spell absent")?.spell;
-        gaps.push(format!("{words} requires a separate admitted vocation {:?}; served={vocation:?}", spell.vocations));
+    let configured = required("NODE_BOOT_C18B_FULL_ACCOUNTS")?;
+    let accounts: Vec<_> = configured.split(',').map(str::to_owned).collect();
+    let profiles = [
+        (crate::spell::Vocation::Sorcerer, 120, "sorcerer-120"),
+        (crate::spell::Vocation::Paladin, 100, "paladin"),
+        (crate::spell::Vocation::Monk, 120, "monk-120"),
+    ];
+    if accounts.len() != profiles.len()
+        || accounts
+            .iter()
+            .collect::<std::collections::BTreeSet<_>>()
+            .len()
+            != profiles.len()
+    {
+        return Err("C18b.full needs three distinct caster accounts".into());
     }
-    let mut eligible = Vec::new();
-    for words in plan {
-        let spell = book.spoken(words).ok_or("crosshair spell absent")?.spell;
-        match full_e2ef5::prepare_spell_access(&mut client, spell).await {
-            Ok(_) => eligible.push(words),
-            Err(error) if verdict::classify(error.as_ref()) == verdict::Cause::Assertion => {
-                gaps.push(format!("{words}: {error}"));
-            }
-            Err(error) => return Err(error),
+    let mut total = 0;
+    for (account, (vocation, level, profile)) in accounts.into_iter().zip(profiles) {
+        let characters = [full_row_g01::fixture_character(clients, &account).await?];
+        let accounts = [account];
+        let scope = SeamClients {
+            accounts: &accounts,
+            characters: &characters,
+            ..*clients
+        };
+        let client = connect_character(&scope, 0xc8, 0).await?;
+        evidence(&format!(
+            "FIXTURE scenario=C18b.full account={} profile={profile} level={level}",
+            accounts[0]
+        ));
+        let mut client = provisioning::provision_profile(client, &scope, 0, level, profile).await?;
+        if full_e2ef5::current_vocation(&mut client).await? != vocation {
+            return Err(format!("C18b expected admitted vocation {vocation:?}").into());
         }
+        total += caster_journey(attempt, &scope, world, &book, client, vocation).await?;
     }
-    if eligible.is_empty() {
-        attempt.observed(&gaps);
-        full_e2ef5::player_logout(&mut client).await?;
-        return require_crosshair_casts(0, &gaps);
-    }
+    require_crosshair_casts(total, &[])
+}
 
+async fn caster_journey(
+    attempt: &mut Attempt,
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    book: &crate::spell::SpellBook,
+    mut client: DevClientSession,
+    vocation: crate::spell::Vocation,
+) -> TestResult<usize> {
+    let eligible = crosshair_plan(book, vocation)?;
+    for &words in &eligible {
+        let spell = book.spoken(words).ok_or("crosshair spell absent")?.spell;
+        full_e2ef5::prepare_spell_access(&mut client, spell).await?;
+    }
     attempt.at("walk-out-of-pz");
     let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
         outside_protection_zone(world, at) && crosshair_tile(world, at).is_some()
     })
     .ok_or("needs-reachable-non-pz-tile-with-adjacent-position-target")?;
-    walk(&mut client, world, &path).await?;
+    walk_cast_route(&mut client, world, &path).await?;
     let here = client.world_spatial().actor_position;
     attempt.observed(here);
     let target_tile = crosshair_tile(world, tile(here)?)
@@ -254,6 +317,7 @@ async fn journey(attempt: &mut Attempt, clients: &SeamClients<'_>) -> TestResult
         y: i32::from(target_tile.y),
         floor: here.floor,
     });
+    client.take_events();
     let mut successful = None;
     let mut successful_count = 0;
     for words in eligible {
@@ -273,40 +337,37 @@ async fn journey(attempt: &mut Attempt, clients: &SeamClients<'_>) -> TestResult
                 .max(spell.cooldown_micros),
         )
         .await?;
-        let before = client.actor_vitals().copied().ok_or("actor-vitals-absent")?;
+        let before = client
+            .actor_vitals()
+            .copied()
+            .ok_or("actor-vitals-absent")?;
         let outcome = client
-            .cast_spell(spell_index(&book, words)?, target, false)
+            .cast_spell(spell_index(book, words)?, target, false)
             .await?;
-        attempt.observed((words, outcome.status, outcome.disposition));
-        if outcome.status != CommandStatus::Accepted {
-            return Err(format!("needs-accepted-native-command-frame-for-{words}").into());
+        attempt.observed((words, &outcome));
+        if outcome.status != CommandStatus::Accepted
+            || outcome.disposition != SpellCastDisposition::Cast
+        {
+            return Err(format!("C18b {words} first position cast refused: {outcome:?}").into());
         }
-        if outcome.disposition == SpellCastDisposition::Cast {
-            let crate::spell::ManaCost::Fixed(mana) = spell.mana else {
-                return Err("needs-fixed-cost-for-payment-assertion".into());
-            };
-            if !cast_payment(&outcome, before, mana, spell.soul) {
-                return Err(format!("needs-exact-vitals-delta-for-{words}").into());
-            }
-            successful.get_or_insert((spell, spell_index(&book, words)?));
-            successful_count += 1;
-            evidence(&format!(
-                "C18B_CHECK C18b POSITION PASS words={words:?} vocation={vocation:?} server_sequence={}",
-                outcome.result_server_sequence
-            ));
-        } else {
-            if outcome.actor_vitals_delta.is_some() {
-                return Err(format!("refused-{words}-changed-vitals").into());
-            }
-            gaps.push(format!("{words}:{:?}", outcome.disposition));
+        if !cast_payment(&outcome, before, global_mana(words)?, 0) {
+            return Err(format!("needs-exact-vitals-delta-for-{words}").into());
         }
+        reject_collateral(
+            &client.take_events(),
+            outcome
+                .actor_vitals_delta
+                .as_ref()
+                .map(|delta| delta.server_sequence),
+        )?;
+        successful.get_or_insert((spell, spell_index(book, words)?));
+        successful_count += 1;
+        evidence(&format!(
+            "C18B_CHECK C18b POSITION PASS words={words:?} vocation={vocation:?} command={} server_sequence={}",
+            outcome.command_id, outcome.result_server_sequence
+        ));
     }
-    attempt.observed(&gaps);
-    let Some((spell, index)) = successful else {
-        full_e2ef5::player_logout(&mut client).await?;
-        return require_crosshair_casts(0, &gaps);
-    };
-
+    let (spell, index) = successful.ok_or("C18b vocation had no eligible position spell")?;
     attempt.at("out-of-range-refusal");
     ready(
         &mut client,
@@ -319,6 +380,7 @@ async fn journey(attempt: &mut Attempt, clients: &SeamClients<'_>) -> TestResult
             .max(spell.cooldown_micros),
     )
     .await?;
+    let before_refusal = client.actor_vitals().copied();
     let refused = client
         .cast_spell(
             index,
@@ -330,25 +392,45 @@ async fn journey(attempt: &mut Attempt, clients: &SeamClients<'_>) -> TestResult
             false,
         )
         .await?;
-    attempt.observed((refused.status, refused.disposition));
+    attempt.observed(&refused);
     if refused.status != CommandStatus::Accepted
         || refused.disposition != SpellCastDisposition::TargetIllegal
         || refused.actor_vitals_delta.is_some()
+        || client.actor_vitals().copied() != before_refusal
     {
         return Err("needs-target-illegal-without-vitals-delta".into());
     }
 
+    reject_collateral(&client.take_events(), None)?;
     attempt.at("fresh-admission");
     let retained_position = client.world_spatial().actor_position;
-    let retained_vitals = client.actor_vitals().copied().ok_or("actor-vitals-absent")?;
+    let retained_vitals = client
+        .actor_vitals()
+        .copied()
+        .ok_or("actor-vitals-absent")?;
     let old_session = client.join_snapshot().game_session_id;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
+    while client
+        .session_mut()
+        .combat_state()
+        .ok_or("C18b combat state absent")?
+        .in_fight
     {
-        return Err("logout-refused".into());
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C18b combat lock did not clear".into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+        reject_collateral(&client.take_events(), None)?;
     }
+    let logout = client.session_mut().logout().await?;
+    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("C18b asserted logout refused: {logout:?}").into());
+    }
+    reject_collateral(&client.take_events(), None)?;
+    assert_release(clients, old_session.as_bytes()).await?;
+    client.session_mut().drain_through_logout(logout).await?;
     drop(client);
-    let client = connect_character(clients, 0xc9, 1).await?;
+    let client = connect_character(clients, 0xc9, 0).await?;
     attempt.observed(client.join_snapshot().game_session_id);
     if client.join_snapshot().game_session_id == old_session
         || client.world_spatial().actor_position != retained_position
@@ -356,9 +438,75 @@ async fn journey(attempt: &mut Attempt, clients: &SeamClients<'_>) -> TestResult
     {
         return Err("needs-new-session-with-retained-position-and-vitals".into());
     }
-    attempt.at("crosshair-position-casts");
-    attempt.observed(&gaps);
-    require_crosshair_casts(successful_count, &gaps)
+    assert_committed_vitals(clients, retained_position, retained_vitals).await?;
+    Ok(successful_count)
+}
+
+pub(super) async fn assert_release(clients: &SeamClients<'_>, session: &[u8]) -> TestResult {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+         WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+           AND current_transport_ref IS NULL)",
+    )
+    .bind(session)
+    .fetch_one(&mut database)
+    .await?;
+    if !released {
+        return Err("C18b logout reply was received without a committed release".into());
+    }
+    Ok(())
+}
+
+fn reject_collateral(
+    events: &[oteryn_dev_client::SessionEvent],
+    vitals_sequence: Option<u64>,
+) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    for event in events {
+        match event {
+            SessionEvent::ActorVitals(delta) if Some(delta.server_sequence) != vitals_sequence => {
+                return Err(format!("C18b unexpected vitals delta: {delta:?}").into());
+            }
+            SessionEvent::Inventory(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::InventoryCapacity(_) => {
+                return Err(format!("C18b unexpected item or capacity change: {event:?}").into());
+            }
+            _ => {}
+        }
+    }
+    Ok(())
+}
+
+pub(super) async fn assert_committed_vitals(
+    clients: &SeamClients<'_>,
+    position: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+    vitals: ActorVitals,
+) -> TestResult {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let stored: (i32, i32, i16, Option<i32>, Option<i32>) = sqlx::query_as(
+        "SELECT tile_x, tile_y, tile_floor, health, mana FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    let expected = (
+        position.x,
+        position.y,
+        position.floor,
+        Some(i32::try_from(vitals.health)?),
+        Some(i32::try_from(vitals.mana)?),
+    );
+    if stored != expected {
+        return Err(
+            format!("C18b durable position and vitals {stored:?}, expected {expected:?}").into(),
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]
@@ -369,12 +517,18 @@ mod tests {
     fn crosshair_plan_only_attempts_spells_for_the_admitted_vocation() -> TestResult {
         use crate::spell::Vocation;
         let book = spell_book()?;
-        assert_eq!(crosshair_plan(&book, Vocation::Sorcerer)?, ["exevo mort ora"]);
+        assert_eq!(
+            crosshair_plan(&book, Vocation::Sorcerer)?,
+            ["exevo mort ora"]
+        );
         assert_eq!(
             crosshair_plan(&book, Vocation::Paladin)?,
             ["exevo tempo mas san", "exori dir san", "exori dir moe"]
         );
-        assert_eq!(crosshair_plan(&book, Vocation::Monk)?, ["exori mas amp pug"]);
+        assert_eq!(
+            crosshair_plan(&book, Vocation::Monk)?,
+            ["exori mas amp pug"]
+        );
         assert!(crosshair_plan(&book, Vocation::Knight)?.is_empty());
         Ok(())
     }
@@ -384,6 +538,7 @@ mod tests {
         let refused = "exori mas amp pug:LevelTooLow".to_owned();
         let result = require_crosshair_casts(SPELLS.len() - 1, std::slice::from_ref(&refused));
         assert!(result.is_err_and(|error| error.to_string().contains(&refused)));
+        assert!(require_crosshair_casts(SPELLS.len() - 1, &[]).is_err());
         assert!(require_crosshair_casts(SPELLS.len(), &[]).is_ok());
     }
 
