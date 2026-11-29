@@ -303,18 +303,28 @@ fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
         return Err("C05 expected exactly one active spell cooldown".into());
     };
     let reader = outbox.clone();
+    let (idle, reached_idle) = tokio::sync::oneshot::channel();
     let peer = ReplayPeer {
         cooldown: Some(event),
+        idle: Some(idle),
         chat: Some((live.payload.to_vec(), outcome, rooms, feedback)),
         ..Default::default()
     };
-    // The real driver owns the hotkey's queue. The replay peer ends the first
-    // idle service call so a missing immediate publication cannot pass later.
+    // Observe the first idle boundary without ending the session. Disconnect
+    // would clear the action bar, and serving further traffic could hide a
+    // missing publication in the command branch.
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
             let runtime = oteryn_client_runtime::ClientRuntime::new()?;
-            runtime.block_on(crate::play::run_session(peer, commands, outbox))?;
+            runtime.block_on(async {
+                tokio::select! {
+                    idle = reached_idle => idle.expect("C05 replay peer stopped before idle"),
+                    () = crate::play::run_session(peer, commands, outbox) => {
+                        panic!("C05 session ended before the post-command idle boundary");
+                    }
+                }
+            })?;
             Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
         })?
         .join()
@@ -350,6 +360,7 @@ struct ReplayPeer {
     )>,
     published_chat: Option<(oteryn_session::ChatRoomSet, oteryn_session::ChatLine)>,
     cooldown: Option<oteryn_session::SessionEvent>,
+    idle: Option<tokio::sync::oneshot::Sender<()>>,
 }
 
 impl crate::play::Stepper for ReplayPeer {
@@ -400,7 +411,10 @@ impl crate::play::Stepper for ReplayPeer {
         Err(oteryn_session::SessionError::SessionUnusable)
     }
     async fn serve(&mut self, _: std::time::Duration) -> Result<(), oteryn_session::SessionError> {
-        Err(oteryn_session::SessionError::SessionUnusable)
+        if let Some(idle) = self.idle.take() {
+            let _ = idle.send(());
+        }
+        std::future::pending().await
     }
     fn drain(&mut self) -> Vec<oteryn_session::SessionEvent> {
         if self.published_chat.is_some() {
