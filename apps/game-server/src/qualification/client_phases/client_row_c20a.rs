@@ -16,12 +16,13 @@ use sha2::{Digest, Sha256};
 use sqlx::Connection;
 
 const CREATURE: &str = "oteryn:creature.dragon";
-const BEFORE: (u64, u32) = (9300, 10);
+// Level 6 is within the Global low-level item-loss exemption (D120).
+const BEFORE: (u64, u32) = (1500, 6);
 // Global: https://tibia.fandom.com/wiki/Death and https://tibia.fandom.com/wiki/Experience_Table
-const AFTER: (u64, u32) = (8370, 9);
+const AFTER: (u64, u32) = (1350, 5);
 // Global Formulae: sorcerers gain 10 oz per level. Newhaven starts at 600 oz.
-const CAPACITY_BEFORE: u32 = 69_000;
-const CAPACITY_AFTER: u32 = 68_000;
+const CAPACITY_BEFORE: u32 = 65_000;
+const CAPACITY_AFTER: u32 = 64_000;
 use oteryn_protocol_oteryn::{CommandStatus, cyclopedia_character as wire};
 
 pub(super) async fn run_packet(
@@ -107,13 +108,13 @@ async fn capture_journey(
     let directory = Path::new(&directory);
     character_prep::declare_seeded(
         "C20a.client",
-        "sorcerer-level-10",
+        "sorcerer-level-6",
         "earnable XP exceeds the row budget",
     );
     let mut client = connect_world(clients, 0xca).await?;
     let setup_session = client.join_snapshot().game_session_id;
     evidence(&format!(
-        "FIXTURE row=C20a.client session={setup_session:?} profile=c20a level=10 xp=9300 vocation=sorcerer"
+        "FIXTURE row=C20a.client session={setup_session:?} profile=c20a level=6 xp=1500 vocation=sorcerer"
     ));
     request_fixture_control_at(
         "NODE_BOOT_CONTROL_SOCKET",
@@ -439,14 +440,14 @@ async fn capture_journey(
     .bind(character.as_slice())
     .fetch_all(&mut db)
     .await?;
-    if durable != (8370, 9)
+    if durable != (1350, 5)
         || receipt
             != [(
-                9300,
-                10,
-                8370,
-                9,
-                930,
+                1500,
+                6,
+                1350,
+                5,
+                150,
                 Some(CREATURE.to_owned()),
                 Some("Dragon".to_owned()),
                 death_id,
