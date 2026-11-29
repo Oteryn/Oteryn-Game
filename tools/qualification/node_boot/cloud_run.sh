@@ -121,7 +121,7 @@ for group in "$@"; do
   if [[ "$group" == rows && "${OTERYN_E2E_ROW_BATCH:-}" == 123:1 ]]; then
     E2E_ALL_CAPTURE_DIR="$(mktemp -d "$work_dir/i12-capture.XXXXXX")" \
       || blocked i12_capture_directory_unavailable
-    cargo test --locked -p oteryn-client --lib --no-run --message-format=json \
+    cargo test --locked -p oteryn-client --lib --features bevy-shell --no-run --message-format=json \
       > "$work_dir/i12-replay-build.json" 2> "$work_dir/i12-replay-build.log" \
       || blocked i12_replay_build_failed
     OTERYN_I12_REPLAY_BIN="$(python3 - "$work_dir/i12-replay-build.json" <<'PY_I12_REPLAY'

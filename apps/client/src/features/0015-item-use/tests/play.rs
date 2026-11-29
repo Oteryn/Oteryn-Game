@@ -331,6 +331,7 @@ fn pending_look_does_not_consume_primary_click() -> Result<(), BatchError> {
 }
 
 #[test]
+#[cfg(bevy_shell)]
 #[ignore = "requires a fresh live I12 capture"]
 fn pick_refining_replays_real_inventory_payload()
 -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
@@ -421,12 +422,11 @@ fn pick_refining_replays_real_inventory_payload()
                         &expected_session
                     );
                     let (link, mut commands, outbox) = play_channel();
-                    outbox.targeting_initialize(true);
+                    crate::play::session_initialize::initialize(session, &outbox)?;
                     let before = session
                         .inventory()
                         .ok_or("missing replay inventory")?
                         .clone();
-                    outbox.inventory_initialize(Some(before.clone()), false);
                     let original = *before
                         .entries
                         .iter()
@@ -459,7 +459,10 @@ fn pick_refining_replays_real_inventory_payload()
                         }
                     ]));
                     assert!(link.inventory_select(pick));
-                    assert!(link.inventory_use_with());
+                    assert!(
+                        link.inventory_use_with(),
+                        "normal Session startup did not enable native Use With"
+                    );
                     assert!(link.inventory_select(stone));
                     assert!(link.inventory_use_with());
                     let crate::combat_input::PlayCommand::WorldContext(command) =
@@ -503,7 +506,9 @@ fn pick_refining_replays_real_inventory_payload()
                     );
                     let reward_row = rows
                         .iter()
-                        .find(|entry| entry.item_definition_ref == reward)
+                        .find(|entry| {
+                            entry.item_definition_ref == reward && !before.entries.contains(entry)
+                        })
                         .ok_or("reward missing from native inventory panel")?;
                     assert!(link.inventory_select(reward_row.handle));
                     assert_eq!(
@@ -513,6 +518,8 @@ fn pick_refining_replays_real_inventory_payload()
                             reward, reward_row.count, reward_row.handle, reward_row.sub_type
                         )
                     );
+                    crate::bevy_shell::assert_refining_backpack(link, original, stone, *reward_row)
+                        .map_err(|error| error.to_string())?;
                     let logout = session.logout().await?;
                     session.drain_through_logout(logout).await?;
                     Ok(())

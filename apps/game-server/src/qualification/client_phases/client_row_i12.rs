@@ -47,6 +47,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let identity = character_prep::dedicated_character(clients, "NODE_BOOT_Q_I12_ACCOUNT").await?;
     let clients = &identity.clients(clients);
     let character = uuid_text(&clients.characters[0]);
+    require_petrologist_progress(petrologist_progress(&mut db, &character).await?, None)?;
     evidence("I12_STEP phase=fixture_admission");
     let mut fixture = connect_character(clients, 0xc2, 0).await?;
     for id in [PICK, SHINY_STONE] {
@@ -218,6 +219,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
 
+    require_petrologist_progress(petrologist_progress(&mut db, &character).await?, Some(1))?;
     let rejoin_capture = WireCapture::default();
     let mut rejoined =
         connect_character_with_capture(clients, 0xc4, 0, Some(rejoin_capture.clone())).await?;
@@ -229,6 +231,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("fresh admission inventory differs from committed refining state".into());
     }
+    require_petrologist_progress(petrologist_progress(&mut db, &character).await?, Some(1))?;
+    evidence(&format!(
+        "I12_PETROLOGIST character={character} progress=1 phase=fresh_relog"
+    ));
     let durable_after = carried(&mut db, &character).await?;
     check_durable(
         &mut db,
@@ -252,6 +258,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         relog_sequence + 1,
     )?;
     check_frames(&rejoin_wire, relog_sequence, None, &mut rejoin_capacity).await?;
+    require_petrologist_progress(petrologist_progress(&mut db, &character).await?, Some(1))?;
     if carried(&mut db, &character).await? != durable_after {
         return Err("refining inventory changed during the final logout".into());
     }
@@ -430,7 +437,20 @@ async fn check_frames(
             continue;
         }
         let delta = decode_state_delta(message.payload())?;
+        let pending = change.is_some();
         capacity.observe_delta(delta, message.server_sequence(), &mut change)?;
+        if let Some((reply, _, _)) = conversion
+            && pending
+            && change.is_none()
+            && message.server_sequence() != reply + 2
+        {
+            return Err(format!(
+                "refining capacity published at {}, expected {}",
+                message.server_sequence(),
+                reply + 2,
+            )
+            .into());
+        }
         match delta.domain_id {
             item_view::STATE_DOMAIN_CHARACTER_INVENTORY
                 if conversion
@@ -540,6 +560,45 @@ async fn carried(db: &mut sqlx::PgConnection, character: &str) -> TestResult<Car
     ).bind(character).fetch_all(db).await?)
 }
 
+async fn petrologist_progress(
+    db: &mut sqlx::PgConnection,
+    character: &str,
+) -> TestResult<Option<i64>> {
+    Ok(sqlx::query_scalar(
+        "SELECT progress FROM game_character_achievement_progress
+         WHERE character_id=$1::uuid AND achievement_key='oteryn:achievement/petrologist'",
+    )
+    .bind(character)
+    .fetch_optional(db)
+    .await?)
+}
+
+fn require_petrologist_progress(actual: Option<i64>, expected: Option<i64>) -> TestResult {
+    if actual != expected {
+        return Err(format!("Petrologist progress {actual:?}, expected {expected:?}").into());
+    }
+    Ok(())
+}
+
+/// Independent Crystal 201189f8 reference, register_actions.lua:614-628.
+/// Global statistics document the four outputs. Crystal specifies the exact draw cutoffs.
+fn require_draw_reward(percentile: i16, reward: u32) -> TestResult {
+    let expected = match percentile {
+        1 => 3043,
+        2..=6 => 3031,
+        7..=51 => 3035,
+        52..=100 => 3028,
+        _ => return Err(format!("invalid refining percentile {percentile}").into()),
+    };
+    if reward != expected {
+        return Err(format!(
+            "refining percentile {percentile} yielded {reward}, expected {expected}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 #[allow(clippy::too_many_arguments)] // The receipt binds the exact live command and both inventory observations.
 async fn check_durable(
     db: &mut sqlx::PgConnection,
@@ -551,17 +610,21 @@ async fn check_durable(
     reward: u32,
     binding: &[u8],
 ) -> TestResult {
-    let receipts: Vec<(String, String, String, Vec<u8>)> = sqlx::query_as(
-        "SELECT p.tool_item_instance_id::text, u.source_item_instance_id::text, u.flask_item_instance_id::text, p.wire_binding
+    let receipts: Vec<(String, String, String, Vec<u8>, i16)> = sqlx::query_as(
+        "SELECT p.tool_item_instance_id::text, u.source_item_instance_id::text, u.flask_item_instance_id::text, p.wire_binding, p.percentile
          FROM game_item_use_records u JOIN game_pick_refinements p USING(transaction_id)
          WHERE u.character_id=$1::uuid AND u.game_session_id=$2::uuid AND u.command_id=$3::text::numeric",
     ).bind(character).bind(session).bind(command.to_string()).fetch_all(db).await?;
-    let [(pick, stone, output, actual_binding)] = receipts.as_slice() else {
+    let [(pick, stone, output, actual_binding, percentile)] = receipts.as_slice() else {
         return Err("expected exactly one durable refining receipt for the live command".into());
     };
     if actual_binding != binding {
         return Err("PostgreSQL refining receipt does not bind the captured USE payload".into());
     }
+    require_draw_reward(*percentile, reward)?;
+    evidence(&format!(
+        "I12_REFINING_RECEIPT session={session} command_id={command} percentile={percentile} reward={reward}"
+    ));
     let mut expected = before.clone();
     let stone_key = format!("oteryn:item.tibia.i{SHINY_STONE}");
     let pick_key = format!("oteryn:item.tibia.i{PICK}");
@@ -635,5 +698,107 @@ fn refining_rejects_identical_replacement_pick() -> TestResult {
     );
     after.entries[0] = item(4, PICK)?;
     assert!(check_inventory(&before, &after, pick, stone, &rewards).is_err());
+    Ok(())
+}
+
+#[test]
+fn refining_draw_checks_all_cutoffs_and_rejects_another_valid_reward() -> TestResult {
+    for (first, last, reward) in [(1, 1, 3043), (2, 6, 3031), (7, 51, 3035), (52, 100, 3028)] {
+        for percentile in first..=last {
+            for candidate in REWARDS {
+                assert_eq!(
+                    require_draw_reward(percentile, candidate).is_ok(),
+                    candidate == reward
+                );
+            }
+        }
+    }
+    assert!(require_draw_reward(0, 3043).is_err());
+    assert!(require_draw_reward(101, 3028).is_err());
+    Ok(())
+}
+
+#[test]
+fn refining_progress_rejects_omitted_increment() -> TestResult {
+    require_petrologist_progress(None, None)?;
+    require_petrologist_progress(Some(1), Some(1))?;
+    for wrong in [None, Some(0), Some(2)] {
+        assert!(require_petrologist_progress(wrong, Some(1)).is_err());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn refining_rejects_capacity_after_an_intervening_frame() -> TestResult {
+    use oteryn_dev_client::native_session::write_frame;
+    use oteryn_protocol_oteryn::{
+        encode_command_result, encode_state_delta,
+        inventory_capacity::{CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity},
+        world_spatial::{ActorPosition, STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY},
+        world_spatial_entities::{
+            DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar,
+            encode_world_spatial_entities_sidecar_delta,
+        },
+    };
+
+    let capacity_frame = |sequence, free| -> TestResult<Vec<u8>> {
+        let payload = encode_world_spatial_entities_sidecar_delta(
+            [1; 32],
+            ActorPosition {
+                x: 7,
+                y: 5,
+                floor: 0,
+            },
+            &DeltaSidecar::InventoryCapacity(InventoryCapacity {
+                capacity: 600,
+                free,
+            }),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        Ok(encode_state_delta(
+            1,
+            sequence,
+            STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+            sequence - 1,
+            sequence,
+            DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+            &payload,
+        )?)
+    };
+    for capacity_sequence in [5, 6] {
+        let mut wire = Vec::new();
+        for frame in [
+            capacity_frame(2, 500)?,
+            encode_command_result(1, 3, 1, CommandStatus::Accepted, &[])?,
+            encode_state_delta(
+                1,
+                4,
+                item_view::STATE_DOMAIN_CHARACTER_INVENTORY,
+                1,
+                2,
+                1,
+                &[],
+            )?,
+        ] {
+            write_frame(&mut wire, &frame).await?;
+        }
+        if capacity_sequence == 6 {
+            let intervening = encode_state_delta(1, 5, 18, 1, 2, 1, &[])?;
+            write_frame(&mut wire, &intervening).await?;
+        }
+        write_frame(&mut wire, &capacity_frame(capacity_sequence, 490)?).await?;
+        let mut capacity = capacity_baseline(&[CAPABILITY_INVENTORY_CAPACITY_V1], 600, 100, 2)?;
+        let result = check_frames(&wire, 1, Some((3, 1, 10)), &mut capacity).await;
+        if capacity_sequence == 5 {
+            result?;
+        } else {
+            let error = result.err().ok_or("accepted late capacity")?;
+            assert!(
+                error
+                    .to_string()
+                    .contains("capacity published at 6, expected 5")
+            );
+        }
+    }
     Ok(())
 }

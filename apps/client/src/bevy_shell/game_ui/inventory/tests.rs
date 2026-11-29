@@ -934,3 +934,90 @@ fn left_smart_inventory_click_looks_at_a_blocking_item() -> TestResult {
     );
     Ok(())
 }
+
+fn refining_backpack_app(link: PlayLink) -> Result<App, Box<dyn std::error::Error>> {
+    use super::super::GameRegions;
+    let mut app = App::new();
+    let region = app.world_mut().spawn(Node::default()).id();
+    app.add_plugins((MinimalPlugins, AssetPlugin::default()))
+        .init_asset::<Font>()
+        .init_asset::<Image>()
+        .insert_non_send(host(link)?)
+        .init_resource::<InventoryUi>()
+        .insert_resource(GameRegions {
+            vitals: region,
+            minimap: region,
+            equipment: region,
+            containers: region,
+            battle: region,
+            skills: region,
+            vip: region,
+            analyzers: region,
+            chat: region,
+            bars: region,
+            world: region,
+        })
+        .add_systems(Startup, crate::bevy_shell::ui::setup)
+        .add_systems(Update, view::project);
+    app.update();
+    Ok(app)
+}
+
+fn require_refining_cells(
+    world: &mut World,
+    pick: ItemEntry,
+    stone: oteryn_session::ItemHandle,
+    reward: ItemEntry,
+) -> TestResult {
+    use super::super::ItemIcon;
+    let icons = world
+        .query::<(&ItemIcon, &ImageNode, &ChildOf)>()
+        .iter(world)
+        .filter_map(|(icon, _, parent)| {
+            let slot = world.get::<Slot>(parent.parent())?;
+            (slot.location == Location::Inventory && slot.item == Some(icon.0)).then_some(icon.0)
+        })
+        .collect::<Vec<_>>();
+    if icons.iter().filter(|item| **item == pick).count() != 1
+        || icons.iter().filter(|item| **item == reward).count() != 1
+        || icons.iter().any(|item| item.handle == stone)
+    {
+        return Err("native backpack grid has the wrong refining cells".into());
+    }
+    Ok(())
+}
+
+pub(crate) fn assert_refining_backpack(
+    link: PlayLink,
+    pick: ItemEntry,
+    stone: oteryn_session::ItemHandle,
+    reward: ItemEntry,
+) -> TestResult {
+    require_refining_cells(
+        refining_backpack_app(link)?.world_mut(),
+        pick,
+        stone,
+        reward,
+    )
+}
+
+#[test]
+fn refining_grid_assertion_rejects_a_missing_reward_cell() -> TestResult {
+    use super::super::ItemIcon;
+    let (link, _, outbox) = play_channel();
+    let pick = entry(2, 1)?;
+    let reward = entry(4, 1)?;
+    let stone = 3.try_into()?;
+    inventory(&outbox, vec![pick, reward]);
+    let mut app = refining_backpack_app(link)?;
+    let world = app.world_mut();
+    require_refining_cells(world, pick, stone, reward)?;
+    let reward_cell = world
+        .query::<(&ItemIcon, &ChildOf)>()
+        .iter(world)
+        .find_map(|(item, parent)| (item.0 == reward).then_some(parent.parent()))
+        .ok_or("reward cell")?;
+    world.despawn(reward_cell);
+    assert!(require_refining_cells(world, pick, stone, reward).is_err());
+    Ok(())
+}
