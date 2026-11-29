@@ -2,7 +2,9 @@
 use super::drain::SelectedSwing;
 use super::*;
 use crate::content::{ProjectV2RangedElement as Element, ProjectV2RangedWeapon};
-use crate::content::{ReferenceItemField, ReferenceWeaponType};
+use crate::content::{
+    ReferenceEquipmentSlot, ReferenceItemField, ReferenceItemSemantics, ReferenceWeaponType,
+};
 use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::spell::formula::{Formula, FormulaInputs};
 use oteryn_gameplay_combat_rules::attack::ranged::{
@@ -10,6 +12,8 @@ use oteryn_gameplay_combat_rules::attack::ranged::{
 };
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
 use oteryn_gameplay_progression::hit_training::HitBlock;
+
+const DIAMOND_ARROW_KEY: &str = "oteryn:item.tibia.i35901";
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub(super) enum ScriptedArrow {
@@ -239,6 +243,7 @@ pub(super) struct RangedLoadout {
     pub(super) equipment: EquipmentSnapshot,
     pub(super) weapon: EquippedItem,
     pub(super) projectile: Option<EquippedItem>,
+    ammunition_minimum_level: Option<u16>,
     pub(super) range: u8,
     consumption: Consumption,
     pub(super) damage: RangedDamage,
@@ -286,7 +291,7 @@ pub(super) fn loadout(
             &weapon.definition.revision_ref,
         )?;
         if let Some(profile) = &policy.record().authoring.ranged {
-            let (range, damage, projectile) = match profile {
+            let (range, damage, projectile, ammunition_minimum_level) = match profile {
                 ProjectV2RangedWeapon::Distance {
                     attack,
                     range_cells,
@@ -327,19 +332,24 @@ pub(super) fn loadout(
                     )
                     .map(|ammo| ammo.key);
                     let ammo = ammo.and_then(|item| {
-                        let profile = content
+                        let record = content
                             .item_policy(
                                 &item.definition.production_key,
                                 &item.definition.revision_ref,
                             )?
-                            .record()
-                            .authoring
-                            .ranged
-                            .as_ref()?;
+                            .record();
+                        let profile = record.authoring.ranged.as_ref()?;
                         match profile {
                             ProjectV2RangedWeapon::Ammunition {
                                 ammunition: kind, ..
-                            } if kind == ammunition => Some((item, profile)),
+                            } if kind == ammunition => Some((
+                                item,
+                                profile,
+                                ammunition_minimum_level(
+                                    &item.definition.production_key,
+                                    &record.semantics,
+                                ),
+                            )),
                             _ => None,
                         }
                     });
@@ -354,6 +364,7 @@ pub(super) fn loadout(
                                 elemental_attack,
                                 ..
                             },
+                            _,
                         )) => (
                             *attack,
                             *hit_chance,
@@ -374,7 +385,8 @@ pub(super) fn loadout(
                             cap,
                             launcher_bonus: *hit_chance,
                         },
-                        ammo.map(|(item, _)| item.clone()),
+                        ammo.map(|(item, _, _)| item.clone()),
+                        ammo.and_then(|(_, _, minimum_level)| minimum_level),
                     )
                 }
                 ProjectV2RangedWeapon::Throwing {
@@ -396,6 +408,7 @@ pub(super) fn loadout(
                         launcher_bonus: 0,
                     },
                     Some(weapon.clone()),
+                    None,
                 ),
                 ProjectV2RangedWeapon::Wand(magic) | ProjectV2RangedWeapon::Rod(magic) => (
                     magic.range_cells,
@@ -406,6 +419,7 @@ pub(super) fn loadout(
                         mana: magic.mana_per_shot,
                     },
                     None,
+                    None,
                 ),
                 ProjectV2RangedWeapon::Ammunition { .. } => continue,
             };
@@ -413,6 +427,7 @@ pub(super) fn loadout(
                 equipment: equipment.clone(),
                 weapon: weapon.clone(),
                 projectile,
+                ammunition_minimum_level,
                 range,
                 consumption: match profile {
                     ProjectV2RangedWeapon::Distance { .. } => Consumption::Always,
@@ -444,6 +459,27 @@ pub(super) fn loadout(
         }
     }
     Some(None)
+}
+
+fn ammunition_minimum_level(key: &str, semantics: &ReferenceItemSemantics) -> Option<u16> {
+    use ReferenceItemField::Known;
+
+    // Global Cyclopedia capture, item-cyclopedia-capture-1/items.jsonl:4270.
+    if key == DIAMOND_ARROW_KEY {
+        return Some(150);
+    }
+    let Known(equipment) = &semantics.equipment else {
+        return None;
+    };
+    let Known(patterns) = &equipment.patterns else {
+        return None;
+    };
+    patterns
+        .iter()
+        .find_map(|pattern| match (&pattern.primary_slot, &pattern.level) {
+            (Known(ReferenceEquipmentSlot::Extra), Known(level)) => Some(*level),
+            _ => None,
+        })
 }
 
 /// Pinned Canary items.xml nested weapon registration. At 47dfd51 these items use
@@ -480,7 +516,7 @@ impl RangedLoadout {
         match self.projectile.as_ref()?.definition.production_key.as_str() {
             "oteryn:item.tibia.i3448" => Some(ScriptedArrow::Poison),
             "oteryn:item.tibia.i3449" => Some(ScriptedArrow::Burst),
-            "oteryn:item.tibia.i35901" => Some(ScriptedArrow::Diamond),
+            DIAMOND_ARROW_KEY => Some(ScriptedArrow::Diamond),
             _ => None,
         }
     }
@@ -813,7 +849,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         selected: &super::drain::SelectedSwing,
     ) -> Option<PendingShot> {
         let ranged = selected.weapon.ranged.as_ref()?;
-        let before = states.get(runtime, entry.actor, entry.session)?.clone();
+        let before = states.get(runtime, entry.actor, entry.session)?;
+        if ranged
+            .ammunition_minimum_level
+            .is_some_and(|minimum| before.character_facts().level < u32::from(minimum))
+        {
+            return None;
+        }
+        let before = before.clone();
         let paid = before.after_weapon_shot(ranged.mana(), selected.swing.at.get())?;
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())

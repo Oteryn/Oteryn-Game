@@ -122,7 +122,29 @@ fn scenario_with_quiver(
         reconcile,
         quiver_slot,
         (3447, false),
+        None,
     )
+}
+
+#[test]
+fn ammunition_minimum_level_is_enforced() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ammunition-minimum-level", || {
+        for (level, fires) in [(149, false), (150, true)] {
+            ranged_scenario(
+                3350, 3, true, 100, false, false, None, (35901, false), Some((level, fires)),
+            )?;
+        }
+        Ok(())
+    })
+}
+
+#[test]
+fn ammunition_without_level_requirement_fires() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ammunition-without-level", || {
+        ranged_scenario(
+            3350, 3, true, 100, false, false, None, (3447, false), Some((149, true)),
+        )
+    })
 }
 
 #[test]
@@ -147,7 +169,7 @@ fn scripted_arrow_postgres_black_skull_burst_spends_without_damage() -> TestResu
 
 fn scripted_arrow(projectile: u32, black: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("scripted-arrow", move || {
-        ranged_scenario(3350, 3, true, 100, false, false, None, (projectile, black))
+        ranged_scenario(3350, 3, true, 100, false, false, None, (projectile, black), None)
     })
 }
 
@@ -161,8 +183,14 @@ fn ranged_scenario(
     reconcile: bool,
     quiver_slot: Option<i16>,
     (projectile, black): (u32, bool),
+    ammunition_check: Option<(u32, bool)>,
 ) -> TestResult {
     let scripted = projectile != 3447;
+    let level = ammunition_check.map(|(level, _)| level).unwrap_or(if scripted {
+        150
+    } else {
+        crate::gameplay_transport::actor_spell::tests::FACTS.level
+    });
     let starter_element = match weapon {
         21348 => Some(("fire", ProjectV2RangedElement::Fire)),
         21350 => Some(("ice", ProjectV2RangedElement::Ice)),
@@ -537,11 +565,7 @@ fn ranged_scenario(
                         session,
                         crate::spell::cast::CharacterCastFacts {
                             vocation: cast_vocation,
-                            level: if scripted {
-                                150
-                            } else {
-                                crate::gameplay_transport::actor_spell::tests::FACTS.level
-                            },
+                            level,
                             ..crate::gameplay_transport::actor_spell::tests::FACTS
                         },
                         (0, 0),
@@ -685,6 +709,25 @@ fn ranged_scenario(
                 },
                 "direct quiver entries"
             );
+        }
+        if let Some((_, fires)) = ammunition_check {
+            owner.refresh_attack_weapon(actor, session).await;
+            owner.drain_auto_attacks().await;
+            let quantity: i64 = sqlx::query_scalar(
+                "SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid",
+            )
+            .bind(id(71).as_slice())
+            .fetch_one(&harness.pool)
+            .await?;
+            assert_eq!(
+                quantity,
+                i64::from(initial_ammo) - i64::from(fires),
+                "ammunition {projectile} at level {level} should spend one projectile only when eligible"
+            );
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
         }
         if let Some((primary, other)) = splash {
             use crate::foundation::DotElement;
