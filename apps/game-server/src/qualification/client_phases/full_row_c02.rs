@@ -472,6 +472,20 @@ pub(super) async fn buy(
         .enumerate()
         .find(|(_, o)| o.side == npc::NpcTradeSide::Buy && o.item_definition_ref == key.get())
         .ok_or("live-offer-absent")?;
+    // TibiaWiki Global NPC sale prices (Bow, Arrow, Wand of Vortex, Snakebite Rod).
+    let unit_price = match id {
+        BOW => 400,
+        ARROW => 3,
+        WAND | ROD => 500,
+        _ => return Err(format!("missing Global price for C02 item {id}").into()),
+    };
+    if offer.unit_price != unit_price || offer.count != 1 {
+        return Err(format!(
+            "C02 Global offer mismatch: seller={} item={id} expected={unit_price}x1 observed={}x{}",
+            seller.key, offer.unit_price, offer.count,
+        )
+        .into());
+    }
     let before = count(client, key)?;
     let coins = coin_references()?;
     let gold_before = carried_gold(client, &coins)?;
@@ -487,20 +501,15 @@ pub(super) async fn buy(
             offer_index: u32::try_from(index)?,
             side: offer.side,
             quantity,
-            expected_unit_price: offer.unit_price,
+            expected_unit_price: unit_price,
         },
     )
     .await?;
     if reply != npc::NpcIntentDisposition::Ok {
         return Err(format!("trade-buy:item={id}:reply={reply:?}").into());
     }
-    let sequence = wait_count(
-        client,
-        key,
-        before + u64::from(offer.count) * u64::from(quantity),
-    )
-    .await?;
-    let paid = u64::from(offer.unit_price) * u64::from(quantity);
+    let sequence = wait_count(client, key, before + u64::from(quantity)).await?;
+    let paid = u64::from(unit_price) * u64::from(quantity);
     let gold_after = carried_gold(client, &coins)?;
     if gold_before.checked_sub(paid) != Some(gold_after) {
         return Err(format!(
@@ -776,7 +785,9 @@ async fn bow_shot(client: &mut DevClientSession, arrows: NonZeroU32) -> TestResu
     }
     let session = client.join_snapshot().game_session_id;
     evidence(&format!(
-        "C02_BOW_FRAME kind=ATTACK_ACCEPTED session={session:?} sequence={} attacker={attacker:?} target={victim:?}",
+        "C02_BOW_FRAME kind=ATTACK_ACCEPTED session={session:?} command_id={} wire_type={} sequence={} attacker={attacker:?} target={victim:?}",
+        reply.command_id,
+        oteryn_protocol_oteryn::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
         reply.result_server_sequence,
     ));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
@@ -784,6 +795,9 @@ async fn bow_shot(client: &mut DevClientSession, arrows: NonZeroU32) -> TestResu
     let mut remaining = before;
     let mut damage_sequence = 0;
     let mut health = RAT_HP;
+    let mut unmatched_damage = None;
+    let mut available_debit = None;
+    let mut kill_sequence = None;
     loop {
         client.service_liveness(Duration::from_millis(25)).await?;
         for event in client.take_events() {
@@ -797,6 +811,9 @@ async fn bow_shot(client: &mut DevClientSession, arrows: NonZeroU32) -> TestResu
                             return Err(format!("bow-invalid-arrow-debit:remaining={remaining}:observed={observed}:sequence={}", delta.server_sequence).into());
                         }
                         debit_sequence = delta.server_sequence;
+                        if unmatched_damage.take().is_none() {
+                            available_debit = Some(debit_sequence);
+                        }
                         evidence(&format!(
                             "C02_BOW_FRAME kind=ARROW_DEBIT sequence={debit_sequence} remaining={remaining}"
                         ));
@@ -821,9 +838,10 @@ async fn bow_shot(client: &mut DevClientSession, arrows: NonZeroU32) -> TestResu
                         if kind != PresentationValueKind::DamageDealt
                             || source != Some(attacker)
                             || secondary.is_some()
-                            || debit_sequence <= damage_sequence
-                            || debit_sequence <= reply.result_server_sequence
-                            || delta.server_sequence <= debit_sequence
+                            || unmatched_damage.is_some()
+                            || delta.server_sequence <= reply.result_server_sequence
+                            || delta.server_sequence <= damage_sequence
+                            || kill_sequence.is_some()
                         {
                             return Err(format!("bow-invalid-damage-order-or-attribution:source={source:?}:target={target:?}:debit={debit_sequence}:damage={}", delta.server_sequence).into());
                         }
@@ -835,6 +853,9 @@ async fn bow_shot(client: &mut DevClientSession, arrows: NonZeroU32) -> TestResu
                             .checked_sub(amount)
                             .ok_or("bow-damage-exceeds-remaining-hp")?;
                         damage_sequence = delta.server_sequence;
+                        if available_debit.take().is_none() {
+                            unmatched_damage = Some(damage_sequence);
+                        }
                         evidence(&format!(
                             "C02_BOW_FRAME kind=WORLD_PRESENTATION sequence={damage_sequence} attacker={attacker:?} target={victim:?} damage={amount} expected_hp={health}"
                         ));
@@ -842,21 +863,30 @@ async fn bow_shot(client: &mut DevClientSession, arrows: NonZeroU32) -> TestResu
                 }
                 SessionEvent::WorldSpatialEntities(delta) => {
                     if delta.value.leave.contains(&victim) {
-                        let kill_sequence = delta.server_sequence;
-                        if health != 0 || damage_sequence == 0 || damage_sequence >= kill_sequence {
-                            return Err(format!("bow-invalid-kill-order:target={victim:?}:remaining-hp={health}:damage={damage_sequence}:kill={kill_sequence}").into());
+                        let removal_sequence = delta.server_sequence;
+                        if health != 0
+                            || damage_sequence == 0
+                            || damage_sequence >= removal_sequence
+                            || kill_sequence.is_some()
+                        {
+                            return Err(format!("bow-invalid-kill-order:target={victim:?}:remaining-hp={health}:damage={damage_sequence}:kill={removal_sequence}").into());
                         }
                         evidence(&format!(
-                            "C02_BOW_FRAME kind=KILL sequence={kill_sequence} target={victim:?}"
+                            "C02_BOW_FRAME kind=KILL sequence={removal_sequence} target={victim:?}"
                         ));
-                        return Ok((damage_sequence, kill_sequence));
+                        kill_sequence = Some(removal_sequence);
                     }
                 }
                 _ => {}
             }
         }
+        if let Some(kill) = kill_sequence
+            && unmatched_damage.is_none()
+        {
+            return Ok((damage_sequence, kill));
+        }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("bow-shot-timeout:reply={reply:?}:before={before}:after={remaining}:inventory-sequence={debit_sequence}:damage-sequence={damage_sequence}:remaining-hp={health}").into());
+            return Err(format!("bow-shot-timeout:unmatched-damage={unmatched_damage:?}:reply={reply:?}:before={before}:after={remaining}:inventory-sequence={debit_sequence}:damage-sequence={damage_sequence}:remaining-hp={health}").into());
         }
     }
 }
@@ -1416,6 +1446,7 @@ pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
         return Err(format!("logout-reply={detail}").into());
     }
     harness_support::validate_session_logout_tail(client)?;
+    client.session_mut().require_clean_logout_close().await?;
     Ok(())
 }
 

@@ -318,6 +318,33 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// After an accepted logout, require EOF with no trailing bytes.
+    /// On a rustls transport, an EOF without close_notify is UnexpectedEof.
+    pub async fn require_clean_logout_close(&mut self) -> Result<(), SessionError> {
+        if !self.unusable {
+            return Err(io::Error::new(
+                io::ErrorKind::InvalidInput,
+                "logout has not closed the session",
+            )
+            .into());
+        }
+        let mut trailing = [0];
+        match bounded(
+            self.deadline,
+            "logout clean EOF",
+            self.stream.read(&mut trailing),
+        )
+        .await?
+        {
+            0 => Ok(()),
+            _ => Err(io::Error::new(
+                io::ErrorKind::InvalidData,
+                "trailing data after accepted logout",
+            )
+            .into()),
+        }
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(

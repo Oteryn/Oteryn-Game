@@ -235,6 +235,27 @@ async fn first_debit(
     }
 }
 
+async fn observe_capacity(
+    client: &mut DevClientSession,
+) -> TestResult<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity> {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    loop {
+        for event in client.take_events() {
+            if let SessionEvent::InventoryCapacity(delta) = event {
+                evidence(&format!(
+                    "C02_CAPACITY sequence={} capacity={:?}",
+                    delta.server_sequence, delta.value,
+                ));
+                return Ok(delta.value);
+            }
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C02 capacity baseline frame missing".into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    }
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -301,6 +322,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .inspect_err(|error| {
             eprintln!("C02_READ_FAILED read=\"equip arrows ITEM_MOVE\" error={error}")
         })?;
+    let capacity_before_debit = observe_capacity(&mut client).await?;
     approach_clear_shot(&mut client, world, &metadata.spawns, &cells).await?;
     let here = client.world_spatial().actor_position;
     let from = tile(here)?;
@@ -411,6 +433,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("C02 observed late or collateral item changes through logout".into());
     }
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions
+         WHERE world_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid
+         AND session_state=3)",
+    )
+    .bind(clients.world.as_slice())
+    .bind(equipped_session.as_bytes().as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if !released {
+        return Err("C02 logout release missing on immediate readback".into());
+    }
     drop(client);
     let mut fresh = connect_character(&clients, 0xc3, 0).await?;
     if fresh.join_snapshot().game_session_id == equipped_session
@@ -425,6 +460,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         || count(&fresh, bow)? != 1
     {
         return Err("C02 readmission did not preserve the exact ammunition debit".into());
+    }
+    let capacity = observe_capacity(&mut fresh).await?;
+    // TibiaWiki lists an Arrow at 0.70 oz. Removing one arrow frees exactly 70 centi-oz.
+    if capacity.capacity != capacity_before_debit.capacity
+        || capacity_before_debit.free.checked_add(70) != Some(capacity.free)
+    {
+        return Err(format!("C02 first admission capacity mismatch: before={capacity_before_debit:?} after={capacity:?}").into());
     }
     logout(&mut fresh).await?;
     run_replay(&root, &binding)?;
