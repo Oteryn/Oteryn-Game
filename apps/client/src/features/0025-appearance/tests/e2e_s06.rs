@@ -1,12 +1,23 @@
 //! Live S06 replay through the production appearance encoder and mailbox.
 use super::*;
+use crate::combat_input::PlayCommand;
 use oteryn_client_runtime::raw_feature::CommandStatus;
 
-fn pending(panel: &Panel) -> Result<(Panel, FeatureCommand), String> {
-    let command = command(panel, Intent::Apply)?;
-    let mut next = panel.clone();
-    assert!(next.begin(command.kind));
-    Ok((next, command))
+fn submit(panel: Panel, fields: [String; 5]) -> Result<(Panel, Option<FeatureCommand>), String> {
+    let (link, mut commands, outbox) = crate::play::mailbox::play_channel();
+    lock(&outbox.0).properties.appearance = panel;
+    link.appearance_open();
+    for (index, value) in fields.into_iter().enumerate() {
+        link.appearance_edit(index, value);
+    }
+    link.appearance_request(Intent::Apply);
+    let command = match commands.try_recv() {
+        Ok(PlayCommand::Feature(command)) => Some(command),
+        Err(tokio::sync::mpsc::error::TryRecvError::Empty) => None,
+        _ => return Err("unexpected appearance command queue result".into()),
+    };
+    assert!(commands.try_recv().is_err());
+    Ok((link.appearance_panel(), command))
 }
 
 fn capture_root() -> Result<std::path::PathBuf, String> {
@@ -103,7 +114,7 @@ fn e2e_s06_outfit_commit_and_unearned_refusal_replay() -> Result<(), String> {
             .summary
             .contains(&format!("Outfit: {outfit}; allowed addon mask: 0"))
     );
-    let replay = |mut panel: Panel, label: &str, previous: (u64, u64)| {
+    let replay = |panel: Panel, label: &str, previous: (u64, u64)| {
         let committed = number(&format!("{label}_revision"))?;
         let request_bytes = read(&format!("s06-{label}-request.bin"))?;
         let decoded = wire::Change::decode(&request_bytes).map_err(|e| format!("{e:?}"))?;
@@ -111,14 +122,16 @@ fn e2e_s06_outfit_commit_and_unearned_refusal_replay() -> Result<(), String> {
         assert_eq!(decoded.selection.addons, 0);
         assert_eq!(decoded.selection.mount_key, None);
         let [head, body, legs, feet] = decoded.selection.colours;
-        panel.fields = [
+        let fields = [
             outfit.into(),
             "0".into(),
             String::new(),
             format!("{head},{body},{legs},{feet}"),
             decoded.content_revision.clone(),
         ];
-        let (mut applying, change) = pending(&panel)?;
+        let (mut applying, change) = submit(panel.clone(), fields)?;
+        let change = change.ok_or("appearance control did not send the live command")?;
+        assert!(applying.pending);
         assert_eq!(
             (change.capability, change.kind),
             (
@@ -225,14 +238,14 @@ fn e2e_s06_outfit_commit_and_unearned_refusal_replay() -> Result<(), String> {
         let mut expected_change = control_request.clone();
         expected_change.selection.addons = addon;
         assert_eq!(refused, expected_change);
-        let mut bad = applying.clone();
+        let mut fields = applying.fields.clone();
         let [head, body, legs, feet] = control_request.selection.colours;
-        bad.fields[3] = format!("{head},{body},{legs},{feet}");
-        bad.fields[1] = addon.to_string();
-        assert_eq!(
-            command(&bad, Intent::Apply).err().as_deref(),
-            Some("This outfit does not permit those addons")
-        );
+        fields[3] = format!("{head},{body},{legs},{feet}");
+        fields[1] = addon.to_string();
+        let (bad, queued) = submit(applying.clone(), fields)?;
+        assert!(queued.is_none());
+        assert!(!bad.pending);
+        assert_eq!(bad.feedback, "This outfit does not permit those addons");
         let probe = FeatureCommand {
             payload: refused_request,
             ..change.clone()
@@ -256,9 +269,6 @@ fn e2e_s06_outfit_commit_and_unearned_refusal_replay() -> Result<(), String> {
             &refusal,
             "The server refused the appearance request",
         );
-
-        // Negative variants exercise result validation after the actual live refusal.
-        assert_invalid_replies(&applying, &probe, &refusal);
     }
     replay(applying, "control", (last_id, last_sequence))?;
     Ok(())

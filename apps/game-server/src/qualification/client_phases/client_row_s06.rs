@@ -225,6 +225,7 @@ async fn commit_observed(
     let mut observed_update = None;
     loop {
         for event in client.take_events() {
+            require_no_item_publications(std::iter::once(&event))?;
             if let SessionEvent::Appearance(delta) = event {
                 if let AppearanceUpdate::Catalogue(catalogue) = &delta.value
                     && catalogue.root_revision == committed
@@ -356,10 +357,12 @@ fn check_peer_refusal_events(
     Ok(())
 }
 
-fn require_no_item_publications(events: impl IntoIterator<Item = SessionEvent>) -> TestResult {
+fn require_no_item_publications<'a>(
+    events: impl IntoIterator<Item = &'a SessionEvent>,
+) -> TestResult {
     for event in events {
         if matches!(
-            &event,
+            event,
             SessionEvent::Inventory(_)
                 | SessionEvent::OpenContainer(_)
                 | SessionEvent::ContainerViews(_)
@@ -383,6 +386,8 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     citizen(&before.catalogue)?;
     let actor = own_binding(&client, &before)?.entity;
     let before_look = visible_look(&mut client)?;
+    // Admission publications are the baseline. Check every subsequent item event.
+    client.take_events();
     require_peer_look(&mut observer, actor, None, &before_look).await?;
     let colours = match before
         .catalogue
@@ -537,7 +542,7 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
         .revision;
     let session = client.join_snapshot().game_session_id;
     harness_support::asserted_logout(&mut client, clients.url).await?;
-    require_no_item_publications(client.take_events())?;
+    require_no_item_publications(&client.take_events())?;
     let mut fresh = connect_world(clients, 0x6a).await?;
     full_row_s06::assert_stored_selection(clients, 1, &control, after.catalogue.root_revision)
         .await?;
