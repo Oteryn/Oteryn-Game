@@ -15150,7 +15150,7 @@
           "value": {
             "weight": {
               "state": "KNOWN",
-              "value": 10
+              "value": 1
             },
             "movable": {
               "state": "KNOWN",
