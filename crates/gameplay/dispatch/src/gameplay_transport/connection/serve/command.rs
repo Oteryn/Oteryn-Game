@@ -444,8 +444,12 @@ where
                 },
                 None,
             ),
-            oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
+            oteryn_protocol_oteryn::attack::COMMAND_TYPE_FIGHT_MODES_INTENT
+            | oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT => {
                 Dispatch::Attack(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
+            }
+            oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT => {
+                Dispatch::Logout(oteryn_protocol_oteryn::logout::LogoutResult::Busy)
             }
             oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
             | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
