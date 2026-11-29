@@ -359,7 +359,7 @@ async fn walk_once(
         }
         verdict::Harness::global().progress("W05c walk");
         client.service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms))).await?;
-        client.take_events();
+        check_events(client, None)?;
     }
     Ok(())
 }
@@ -650,8 +650,20 @@ pub(super) async fn require_recognition(
         return Ok(());
     }
     const GLOBAL_REFUSAL: &str = "Sorry, but you do not belong to my exclusive customers. I have to make sure that I can trust in the quality of your wares.";
-    talk(client, actor, "hi").await?;
-    client.take_events();
+    let greeting = talk(client, actor, "hi").await?;
+    let delta = client
+        .session_mut()
+        .read_gated_delta(npc::STATE_DOMAIN_NPC_CONVERSATION, 1)
+        .await?;
+    let conversation = npc::decode_npc_conversation(&delta.payload)
+        .map_err(|error| format!("Rashid greeting delta: {error:?}"))?;
+    if delta.server_sequence <= greeting
+        || conversation.open.map(|open| open.0) != Some(actor)
+        || conversation.lines.is_empty()
+    {
+        return Err("step=Rashid-quest-access observed=missing-exact-greeting".into());
+    }
+    check_events(client, None)?;
     let result = talk(client, actor, "trade").await?;
     client.service_liveness(Duration::from_secs(1)).await?;
     let mut refused = false;
