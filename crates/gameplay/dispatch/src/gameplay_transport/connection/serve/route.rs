@@ -125,7 +125,11 @@ where
                 .held
                 .iter()
                 .any(|(frame, _, _)| is_logout_command(frame, session.generation));
-            let logout = authority.logout_command(session.admitted, command.command_id);
+            let logout = super::super::super::logout::with_logout_command(
+                session.generation,
+                command.command_id,
+                authority.logout_command(session.admitted, command.command_id),
+            );
             #[cfg(feature = "qualification-clock")]
             let logout = step_clock_trace::observe_logout(logout);
             let mut logout = std::pin::pin!(logout);

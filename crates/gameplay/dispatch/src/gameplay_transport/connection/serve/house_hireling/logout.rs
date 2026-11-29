@@ -15,6 +15,7 @@ impl Queue {
         stream: &mut S,
         authority: &A,
         admitted: AdmittedSession,
+        command_id: u64,
     ) -> Result<Outcome, ServeEnd>
     where
         S: AsyncRead + Unpin,
@@ -26,7 +27,11 @@ impl Queue {
             .iter()
             .any(|(frame, _)| is_logout_command(frame, generation));
         let mut lost = false;
-        let logout = authority.logout(admitted);
+        let logout = crate::gameplay_transport::logout::with_logout_command(
+            generation,
+            command_id,
+            authority.logout(admitted),
+        );
         #[cfg(feature = "qualification-clock")]
         let logout = super::super::step_clock_trace::observe_logout(logout);
         let mut logout = std::pin::pin!(logout);
