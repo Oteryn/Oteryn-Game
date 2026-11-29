@@ -59,7 +59,7 @@ fn spell_build(profile: &str) -> Option<(&'static str, u32)> {
         "w20b-light" => Some(("sorcerer", 26)),
         "c05-exiva" => Some(("sorcerer", 8)),
         "c11-unassigned" => Some((crate::durability::character_build::NO_VOCATION, 8)),
-        "c11-knight" => Some(("knight", 625)),
+        "c11-knight" | "i05-loot-knight" => Some(("knight", 625)),
         "c12-monk" => Some(("monk", 20)),
         "c06-sorcerer" => Some(("sorcerer", 15)),
         "f5-c17a" => Some(("sorcerer", 20)),
@@ -851,6 +851,7 @@ async fn prepare_build(
         "premium"
             | "c11-unassigned"
             | "c11-knight"
+            | "i05-loot-knight"
             | "c12-monk"
             | "c06-sorcerer"
             | "s13-party"
@@ -889,6 +890,7 @@ async fn prepare_build(
             }
             ("c11-unassigned", UNASSIGNED_ACCOUNT)
             | ("c11-knight", KNIGHT_ACCOUNT)
+            | ("i05-loot-knight", "01934f10-7c00-7000-8000-000000000024")
             | ("c12-monk", MONK_ACCOUNT)
             | ("c06-sorcerer", C06_CASTER_ACCOUNT)
             | ("s13-party", PARTY_CASTER_ACCOUNT)

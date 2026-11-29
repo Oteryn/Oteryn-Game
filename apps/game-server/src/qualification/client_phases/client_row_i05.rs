@@ -187,9 +187,9 @@ pub(super) async fn prepare_loot_character(
     let mut client = connect_character(clients, tag, 0).await?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     evidence(&format!(
-        "FIXTURE row=I05 session={session} vocation=knight level=100 equipment=hatchet,rope,shovel"
+        "FIXTURE row=I05 session={session} vocation=knight level=625 weapon=starter_rapier"
     ));
-    request_fixture_control(session, "--profile", "knight".into()).await?;
+    request_fixture_control(session, "--profile", "i05-loot-knight".into()).await?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
     let client = connect_character(clients, tag + 1, 0).await?;
     let rapier = provisioning::item_reference(&provisioning::item_index()?, 3272)?;
@@ -304,12 +304,11 @@ pub(super) async fn acquire_ring(
         return Err(format!("i05-loot-attack-refused:{attack:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(60);
-    while client
-        .world_entities()
-        .and_then(|entities| entities.get(&target))
-        .is_some()
-    {
-        loot_frame(client, deadline).await?;
+    while let Some(entity) = client.world_entities().and_then(|entities| entities.get(&target)) {
+        let last_seen = *entity;
+        loot_frame(client, deadline).await.map_err(|error| {
+            format!("i05-loot-kill:target={last_seen:?}:error={error}")
+        })?;
         check_item_events(client.take_events(), None)?;
     }
     let receipt = committed_hunt_death_observed(
