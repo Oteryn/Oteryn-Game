@@ -177,6 +177,27 @@ class IndexedVerdictTests(unittest.TestCase):
         for name in ['client_row_c16c', 'client_row_c16d']:
             self.assertNotIn('full_e2ef5::run(', (PHASES / (name + '.rs')).read_text())
 
+    def test_w06_requires_the_named_full_replay_verdict_from_node_boot(self):
+        selector = ROOT / 'tools/qualification/e2e_all/select_replays.py'
+        env = {**os.environ, 'NODE_BOOT_E2E_ONLY': 'rows', 'OTERYN_E2E_ROW_BATCH': '295:1'}
+        live = 'SEAM_EVIDENCE e2e_all scenario=W06.full status=PASS seconds=70.000\n'
+        replay = 'SEAM_EVIDENCE e2e_replay scenario=W06.full status=PASS seconds=0.000'
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'node.log'
+            for verdict, expected in [
+                ('', 1),
+                ('test w06_live_raid_and_fresh_admission_replay ... ok\n', 1),
+                (f'{replay} evidence=replay:wrong_test\n', 1),
+                (f'{replay} evidence=replay:w06_live_raid_and_fresh_admission_replay\n', 0),
+            ]:
+                with self.subTest(verdict=verdict):
+                    log.write_text(live + verdict)
+                    result = subprocess.run(
+                        ['python3', str(selector), '--verify-passes', str(log)],
+                        capture_output=True, text=True, check=False, env=env, timeout=10,
+                    )
+                    self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+
 
 if __name__ == '__main__':
     unittest.main()

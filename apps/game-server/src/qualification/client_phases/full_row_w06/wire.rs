@@ -93,9 +93,36 @@ pub(super) fn tail(wire: &ObservedWire, start: usize) -> TestResult<Vec<u8>> {
 }
 
 #[derive(serde::Serialize, serde::Deserialize)]
+pub(super) struct Death {
+    pub(super) identity: [u8; 16],
+    pub(super) generation: u64,
+    pub(super) corpse: [u8; 16],
+    pub(super) attack: u64,
+    pub(super) reward: u64,
+}
+
+impl Death {
+    fn entity(&self) -> EntityRef {
+        EntityRef {
+            identity: self.identity,
+            generation: self.generation,
+        }
+    }
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
+pub(super) struct Hunt {
+    pub(super) trigger: Death,
+    pub(super) portal_step: u64,
+    // Companions are killed in order, followed by the inspected Warden.
+    pub(super) companions: Vec<Death>,
+    pub(super) warden: Death,
+}
+
+#[derive(serde::Serialize, serde::Deserialize)]
 struct Boundaries {
     character: [u8; 16],
-    reward_command: u64,
+    hunt: Hunt,
     initial_logout: (usize, u64),
     relog_logout: (usize, u64),
 }
@@ -104,15 +131,15 @@ pub(super) fn save(
     directory: &Path,
     head: &str,
     character: [u8; 16],
-    initial: (&ObservedWire, u64, (usize, u64)),
+    initial: (&ObservedWire, Hunt, (usize, u64)),
     relog: &ObservedWire,
     relog_logout: (usize, u64),
 ) -> TestResult {
     use std::io::Write;
-    let (initial, reward_command, initial_logout) = initial;
+    let (initial, hunt, initial_logout) = initial;
     let boundaries = serde_json::to_vec(&Boundaries {
         character,
-        reward_command,
+        hunt,
         initial_logout,
         relog_logout,
     })?;
@@ -127,44 +154,144 @@ pub(super) fn save(
     Ok(())
 }
 
-#[cfg(test)]
-async fn verify_raid_frames(
+#[derive(Default)]
+struct ObservedDeath {
+    last_position: Option<ActorPosition>,
+    removed: bool,
+    corpse_position: Option<ActorPosition>,
+}
+
+pub(super) async fn verify_hunt(
     mut input: &[u8],
     mut map: oteryn_protocol_oteryn::world_map::MapViewBinding,
     fields: oteryn_protocol_oteryn::world_spatial_entities::EntityFields,
     portal: MapDefinition,
+    corpse: MapDefinition,
     race: u16,
-    reward_command: u64,
+    hunt: &Hunt,
 ) -> TestResult {
     use oteryn_protocol_oteryn::{
-        decode_command_result, decode_state_delta, world_map, world_spatial,
-        world_spatial_entities::decode_world_spatial_entities_delta_with_sidecar,
+        attack::decode_attack_intent_result, decode_command_result, decode_state_delta, world_map,
+        world_spatial, world_spatial_entities::decode_world_spatial_entities_delta_with_sidecar,
     };
+    use std::collections::BTreeSet;
 
+    let deaths: Vec<_> = std::iter::once(&hunt.trigger)
+        .chain(&hunt.companions)
+        .chain([&hunt.warden])
+        .collect();
+    if hunt.companions.len() != COMPANIONS
+        || deaths
+            .iter()
+            .map(|death| death.entity())
+            .collect::<BTreeSet<_>>()
+            .len()
+            != deaths.len()
+        || deaths
+            .iter()
+            .map(|death| death.corpse)
+            .collect::<BTreeSet<_>>()
+            .len()
+            != deaths.len()
+    {
+        return Err("W06 invalid exact raid roster".into());
+    }
+
+    // Admission is verified by the Session. Start at the first post-admission frame.
+    loop {
+        let frame = oteryn_dev_client::native_session::read_frame(&mut input).await?;
+        if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
+            break;
+        }
+    }
+
+    let mut observed: Vec<_> = deaths.iter().map(|_| ObservedDeath::default()).collect();
+    let mut mapped_handles = BTreeSet::new();
+    let mut new_corpse_tiles = Vec::new();
     let mut portal_at = None;
+    let mut step_accepted = false;
+    let mut entered = false;
     let mut consumed = false;
-    let mut raid = Vec::new();
-    let mut reward_replies = [false; 2];
+    let mut current = 0;
+    let mut attacked = false;
+    let mut read_card = false;
+    let mut next_read = 0;
+    let mut attempts = 0;
     while !input.is_empty() {
         let frame = oteryn_dev_client::native_session::read_frame(&mut input).await?;
         let envelope = decode_wire_envelope(&frame)?;
         envelope.validate(oteryn_protocol_oteryn::Direction::ServerToClient, true)?;
         if envelope.message_type() == MessageType::CommandResult {
             let reply = decode_command_result(envelope.payload())?;
-            let Some(index @ 0..=1) = reply.command_id.checked_sub(reward_command) else {
-                continue;
-            };
-            assert_eq!(reply.status, CommandStatus::Accepted);
-            assert!(consumed && !raid.is_empty() && raid.iter().all(|(_, left)| *left));
-            if index == 0 {
-                assert_completion_card(reply.payload, race, true)?;
-            } else {
-                assert_charm_balance(reply.payload, POINTS)?;
+            if reply.command_id == hunt.portal_step {
+                if current != 1
+                    || portal_at.is_none()
+                    || step_accepted
+                    || reply.status != CommandStatus::Accepted
+                    || !matches!(
+                        world_spatial::decode_step_result_paced(reply.payload, true),
+                        Ok(StepDisposition::Moved)
+                    )
+                {
+                    return Err(
+                        "W06 replay expected the committed portal step after the triggering death"
+                            .into(),
+                    );
+                }
+                step_accepted = true;
+            } else if let Some(death) = deaths.get(current) {
+                if reply.command_id == death.attack {
+                    if attacked
+                        || observed[current].last_position.is_none()
+                        || (current != 0
+                            && (!consumed
+                                || observed.iter().any(|actor| actor.last_position.is_none())))
+                        || reply.status != CommandStatus::Accepted
+                        || decode_attack_intent_result(reply.payload)
+                            .map_err(|error| format!("W06 replay attack: {error:?}"))?
+                            != AttackIntentDisposition::Ok
+                    {
+                        return Err(format!(
+                            "W06 replay attack does not match {:?}",
+                            death.entity()
+                        )
+                        .into());
+                    }
+                    attacked = true;
+                    next_read = death.reward;
+                    new_corpse_tiles.clear();
+                } else if attacked && reply.command_id >= death.reward {
+                    let actor = &observed[current];
+                    let exact_death = actor.removed
+                        && actor.corpse_position.is_some_and(|position| {
+                            actor.last_position == Some(position)
+                                && new_corpse_tiles.contains(&position)
+                        });
+                    if !exact_death || reply.command_id != next_read {
+                        return Err(format!("W06 replay read before exact removal and corpse at last position: {:?}, last={:?}, corpse={:?}", death.entity(), actor.last_position, actor.corpse_position).into());
+                    }
+                    next_read += 1;
+                    attempts += 1;
+                    if is_busy_read(reply.status, reply.payload) && attempts < READ_ATTEMPTS {
+                        continue;
+                    }
+                    if reply.status != CommandStatus::Accepted {
+                        return Err(
+                            format!("W06 replay progression refused: {:?}", reply.status).into(),
+                        );
+                    }
+                    attempts = 0;
+                    let earns_award = current + 1 == deaths.len();
+                    if read_card {
+                        assert_charm_balance(reply.payload, if earns_award { POINTS } else { 0 })?;
+                        current += 1;
+                        attacked = false;
+                    } else {
+                        assert_completion_card(reply.payload, race, earns_award)?;
+                    }
+                    read_card = !read_card;
+                }
             }
-            assert!(!std::mem::replace(
-                &mut reward_replies[usize::try_from(index)?],
-                true
-            ));
         }
         if envelope.message_type() != MessageType::StateDelta {
             continue;
@@ -176,51 +303,98 @@ async fn verify_raid_frames(
                     .map_err(|error| format!("W06 replay map: {error:?}"))?;
                 map = update.header;
                 for tile in &update.tiles {
+                    for handle in mapped_corpses(tile, corpse) {
+                        if mapped_handles.insert(handle) && attacked {
+                            new_corpse_tiles.push(tile.position);
+                        }
+                    }
                     let present = tile.items.iter().any(|item| item.definition == portal);
                     if present {
-                        assert!(!consumed, "W06 replay opened a second portal");
-                        if let Some(at) = portal_at {
-                            assert_eq!(tile.position, at);
-                        } else {
-                            portal_at = Some(tile.position);
+                        if consumed
+                            || observed[0].corpse_position != Some(tile.position)
+                            || portal_at.is_some_and(|at| at != tile.position)
+                        {
+                            return Err("W06 replay unexpected portal at a different tile or after consumption".into());
                         }
+                        portal_at = Some(tile.position);
                     } else if portal_at == Some(tile.position) {
+                        if !entered {
+                            return Err(
+                                "W06 replay portal disappeared before a committed entry".into()
+                            );
+                        }
                         consumed = true;
                     }
                 }
             }
-            world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY if portal_at.is_some() => {
+            world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY => {
                 let (update, _, _) =
                     decode_world_spatial_entities_delta_with_sidecar(delta.payload, fields)
                         .map_err(|error| format!("W06 replay visibility: {error:?}"))?;
-                for entry in update.enter.iter().filter(|entry| is_rat(entry)) {
-                    assert!(
-                        !raid.iter().any(|(id, _)| *id == entry.entity),
-                        "W06 duplicate raid entry"
-                    );
-                    raid.push((entry.entity, false));
+                // The owner consumes the portal in the committed step. Its visibility
+                // delta can carry the first spawns before the following map removal.
+                if step_accepted && Some(update.actor_position) == portal_at {
+                    entered = true;
+                }
+                for entry in &update.enter {
+                    if is_rat(entry) {
+                        let index = deaths
+                            .iter()
+                            .position(|death| death.entity() == entry.entity)
+                            .ok_or("W06 replay unexpected Rat identity")?;
+                        if (index != 0 && !entered) || observed[index].last_position.is_some() {
+                            return Err(
+                                "W06 replay Rat entered before portal consumption or entered twice"
+                                    .into(),
+                            );
+                        }
+                        observed[index].last_position = Some(entry.position);
+                    } else if let Some(index) = deaths
+                        .iter()
+                        .position(|death| death.corpse == entry.entity.identity)
+                    {
+                        if index != current
+                            || !attacked
+                            || entry.kind != EntityKind::Corpse
+                            || entry.entity.generation != 0
+                            || observed[index].corpse_position.is_some()
+                        {
+                            return Err("W06 replay unexpected exact corpse entry".into());
+                        }
+                        observed[index].corpse_position = Some(entry.position);
+                    }
+                }
+                for entry in &update.update {
+                    if let Some(index) = deaths
+                        .iter()
+                        .position(|death| death.entity() == entry.entity)
+                    {
+                        if !is_rat(entry)
+                            || observed[index].last_position.is_none()
+                            || observed[index].removed
+                        {
+                            return Err("W06 replay unexpected exact Rat update".into());
+                        }
+                        observed[index].last_position = Some(entry.position);
+                    }
                 }
                 for target in update.leave {
-                    if let Some((_, left)) = raid.iter_mut().find(|(id, _)| *id == target) {
-                        assert!(!*left, "W06 duplicate raid removal");
-                        *left = true;
+                    if let Some(index) = deaths.iter().position(|death| death.entity() == target) {
+                        if index != current || !attacked || observed[index].removed {
+                            return Err(
+                                "W06 replay Rat removed outside its exact attack window".into()
+                            );
+                        }
+                        observed[index].removed = true;
                     }
                 }
             }
             _ => {}
         }
     }
-    assert!(
-        portal_at.is_some() && consumed,
-        "W06 replay portal appearance and consumption"
-    );
-    assert_eq!(reward_replies, [true, true], "W06 replay post-raid reward");
-    let count = usize::from(EchoRaidPlan::new(WARDEN_ADDS_MIN)?.spawn_count());
-    assert_eq!(raid.len(), count, "W06 replay raid size");
-    assert!(
-        raid.iter().all(|(_, dead)| *dead),
-        "W06 replay raid has surviving actors"
-    );
+    if !consumed || current != deaths.len() {
+        return Err("W06 replay incomplete portal, raid deaths, or reward reads".into());
+    }
     Ok(())
 }
 
@@ -261,7 +435,7 @@ async fn w06_live_raid_and_fresh_admission_replay() -> TestResult {
     let relog = std::fs::read(directory.join(RELOG))?;
     let Boundaries {
         character,
-        reward_command,
+        hunt,
         initial_logout: before_logout,
         relog_logout: after_logout,
     } = serde_json::from_slice(&std::fs::read(directory.join(BOUNDARIES))?)?;
@@ -277,21 +451,16 @@ async fn w06_live_raid_and_fresh_admission_replay() -> TestResult {
     );
     // Snapshot transfer and the first query are already validated by the native Session.
     // Scan complete post-admission frames through the last pre-logout publication.
-    let mut packets = initial
+    let packets = initial
         .get(..before_logout.0)
         .ok_or("W06 replay hunt boundary")?;
-    loop {
-        let frame = oteryn_dev_client::native_session::read_frame(&mut packets).await?;
-        if decode_wire_envelope(&frame)?.message_type() == MessageType::SnapshotCommit {
-            break;
-        }
-    }
     let index = provisioning::item_index()?;
     let portal = MapDefinition::Item(provisioning::item_reference(
         &index,
         u32::from(PORTAL_ITEM_ID),
     )?);
-    verify_raid_frames(packets, binding, fields, portal, race, reward_command).await?;
+    let corpse = MapDefinition::Item(provisioning::item_reference(&index, CORPSE_ITEM)?);
+    verify_hunt(packets, binding, fields, portal, corpse, race, &hunt).await?;
     let mut after = replay_join(&relog, character).await?;
     assert_ne!(
         before.join_snapshot().game_session_id,

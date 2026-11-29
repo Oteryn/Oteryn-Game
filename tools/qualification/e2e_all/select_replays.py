@@ -50,11 +50,24 @@ def select(log, captures, ignored, listing):
 def verify_passes(logs):
     registered = registrations()
     expected = expected_writers(registered)
-    passed = {
-        registered.get(name.rsplit("::", 1)[-1])
-        for log in logs if log.is_file()
-        for name in re.findall(r"(?m)^test (\S+) \.\.\. ok$", log.read_text())
-    }
+    passed = set()
+    for log in logs:
+        if not log.is_file():
+            continue
+        evidence = log.read_text()
+        passed.update(
+            row
+            for name in re.findall(r"(?m)^test (\S+) \.\.\. ok$", evidence)
+            if (row := registered.get(name.rsplit("::", 1)[-1]))
+            and not row.endswith(".full")
+        )
+        passed.update(
+            row for row, name in re.findall(
+                r"(?m)^SEAM_EVIDENCE e2e_replay scenario=(\S+\.full) status=PASS "
+                r"seconds=\d+\.\d+ evidence=replay:(\w+)$", evidence,
+            )
+            if registered.get(name) == row
+        )
     if missing := expected - passed:
         raise SystemExit("\n".join(f"{row}: no passing capture replay" for row in sorted(missing)))
 

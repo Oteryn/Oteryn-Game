@@ -85,6 +85,22 @@ pub(super) async fn prepare(
                 return "rejected";
             }
         };
+    if profile == "w06"
+        && !(cfg!(feature = "qualification-clock")
+            && std::env::var_os("OTERYN_QUALIFICATION_CLOCK_FILE").is_some()
+            && std::env::var_os("OTERYN_QUALIFICATION_ECHO_PORTAL").as_deref()
+                == Some(std::ffi::OsStr::new("1")))
+    {
+        emit(
+            PROCESS,
+            &refusal_warning(
+                &session,
+                profile,
+                &std::io::Error::other("W06 forced Echo rolls inactive"),
+            ),
+        );
+        return "rejected";
+    }
     match Box::pin(prepare_build(
         root, authority, proof, config, native, session, profile, premium,
     ))
@@ -294,9 +310,11 @@ pub(super) async fn inspect_damage(
             .ok()?;
     let identity = super::super::operator_files::hex_bytes::<16>(fields.next()?).ok()?;
     let generation = fields.next()?.parse::<std::num::NonZeroU64>().ok()?.get();
-    if fields.next().is_some() {
-        return None;
-    }
+    let w06 = match fields.next() {
+        None => false,
+        Some("w06") if fields.next().is_none() => true,
+        Some(_) => return None,
+    };
     let mut runtime = owners?.runtime.lock().await;
     runtime.positioned_player_for_session(session).ok()??;
     let actor = runtime
@@ -309,6 +327,16 @@ pub(super) async fn inspect_damage(
                 && actor.placement_identity() == identity
         })?
         .0;
+    let corpse = hex_identity(actor.corpse_identity());
+    if w06 {
+        use oteryn_gameplay_domain::domain::echo_warden::EchoVariant;
+        let role = match runtime.echo_variant(actor) {
+            Some(EchoVariant::Warden) => "warden",
+            Some(EchoVariant::Minion) => "companion",
+            None => "trigger",
+        };
+        return Some(format!("{role} {corpse}"));
+    }
     let total = runtime
         .borrow_combat_death()
         .current_session_damage_shares(actor)
@@ -316,12 +344,12 @@ pub(super) async fn inspect_damage(
         .into_iter()
         .find(|share| share.session == Some(session))
         .map_or(0, |share| share.total);
-    let corpse = actor
-        .corpse_identity()
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
     Some(format!("damage {total} {corpse}"))
+}
+
+#[cfg(any(test, feature = "qualification-spawn"))]
+fn hex_identity(identity: [u8; 16]) -> String {
+    identity.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
 #[cfg(any(test, feature = "qualification-spawn"))]
