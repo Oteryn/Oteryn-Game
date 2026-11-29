@@ -33,7 +33,7 @@ fn speaker(client: &DevClientSession, room: ChatRoom, text: &str) -> Option<Stri
 async fn settle(client: &mut DevClientSession) -> TestResult {
     for _ in 0..10 {
         client.service_liveness(Duration::from_millis(20)).await?;
-        client.take_events();
+        full_row_s04c::check_events(client)?;
     }
     Ok(())
 }
@@ -126,21 +126,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("step=line-world expected {expected_speaker:?}, got {who:?}").into());
     }
     note("line-world", status, ChatDisposition::Ok, wait, &who);
-    let (status, wait) = say(
-        &mut client,
-        ChatRoom::Advertising,
-        "S04c-client ad",
-        ChatDisposition::Ok,
-    )
-    .await?;
-    let who = speaker(&client, ChatRoom::Advertising, "S04c-client ad")
-        .ok_or("step=line-advertising no CHAT line delta")?;
-    if who != expected_speaker {
-        return Err(
-            format!("step=line-advertising expected {expected_speaker:?}, got {who:?}").into(),
-        );
-    }
-    note("line-advertising", status, ChatDisposition::Ok, wait, &who);
+    let ad = "S04c-client ad";
+    full_row_s04c::send_line(&mut client, ChatRoom::Advertising, ad).await?;
     let (status, wait) = say(
         &mut client,
         ChatRoom::Advertising,
@@ -151,6 +138,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if wait != 120 || speaker(&client, ChatRoom::Advertising, "S04c-client ad again").is_some() {
         return Err("step=exhausted missing wait or produced a line".into());
     }
+    full_row_s04c::require_public_delivery(
+        &mut client,
+        ChatRoom::Advertising,
+        &expected_speaker,
+        ad,
+    )
+    .await?;
+    note(
+        "line-advertising",
+        CommandStatus::Accepted,
+        ChatDisposition::Ok,
+        0,
+        &expected_speaker,
+    );
     note(
         "exhausted-advertising",
         status,

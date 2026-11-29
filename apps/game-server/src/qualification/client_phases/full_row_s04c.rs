@@ -17,7 +17,9 @@
 //!    own room membership. Reopen World and require the remaining mute to survive.
 
 use super::*;
-use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatLine, ChatRoom, DevClientSession};
+use oteryn_dev_client::{
+    ChatDisposition, ChatIntent, ChatLine, ChatRoom, DevClientSession, SessionEvent,
+};
 
 const ROOMS: [ChatRoom; 4] = [
     ChatRoom::World,
@@ -83,17 +85,33 @@ fn has_line(client: &DevClientSession, room: ChatRoom, text: &str) -> bool {
     })
 }
 
+pub(super) fn check_events(client: &mut DevClientSession) -> TestResult {
+    for event in client.take_events() {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::AchievementEarned(_)
+        ) {
+            return Err(format!("public chat produced a collateral delta: {event:?}").into());
+        }
+    }
+    Ok(())
+}
+
 pub(super) async fn wait_for(
     client: &mut DevClientSession,
     predicate: impl Fn(&DevClientSession) -> bool,
 ) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    check_events(client)?;
     while !predicate(client) {
         if tokio::time::Instant::now() >= deadline {
             return Err("step reply had no expected CHAT state delta before timeout".into());
         }
         client.service_liveness(Duration::from_millis(20)).await?;
-        client.take_events();
+        check_events(client)?;
     }
     Ok(())
 }
@@ -106,7 +124,7 @@ pub(super) async fn require_no_line(
     let deadline = tokio::time::Instant::now() + Duration::from_millis(200);
     while tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(20)).await?;
-        client.take_events();
+        check_events(client)?;
         if has_line(client, room, text) {
             return Err("refused public-channel command produced a CHAT line delta".into());
         }
@@ -124,7 +142,10 @@ pub(super) async fn open(client: &mut DevClientSession, room: ChatRoom) -> TestR
     }
     expected.insert(room);
     let reply = client.chat(&ChatIntent::OpenRoom(room)).await?;
-    if reply.disposition != ChatDisposition::Ok {
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != ChatDisposition::Ok
+        || reply.wait_seconds != 0
+    {
         return Err(format!(
             "step 1 open {room:?}: observed reply {reply:?}; server must admit the public room"
         )
@@ -137,10 +158,9 @@ pub(super) async fn open(client: &mut DevClientSession, room: ChatRoom) -> TestR
     .map_err(|error| format!("open {room:?}: {error}").into())
 }
 
-async fn send_line(
+pub(super) async fn send_line(
     client: &mut DevClientSession,
     room: ChatRoom,
-    speaker: &str,
     text: &str,
 ) -> TestResult {
     let reply = client
@@ -149,10 +169,13 @@ async fn send_line(
             text: text.to_owned(),
         })
         .await?;
-    if reply.disposition != ChatDisposition::Ok {
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != ChatDisposition::Ok
+        || reply.wait_seconds != 0
+    {
         return Err(format!("step 2 send {room:?}: observed reply {reply:?}; server must relay an admitted public line").into());
     }
-    require_public_delivery(client, room, speaker, text).await
+    Ok(())
 }
 
 pub(super) fn speaker_name(client: &DevClientSession) -> TestResult<String> {
@@ -173,7 +196,7 @@ fn matches_public_line(line: &ChatLine, room: ChatRoom, speaker: &str, text: &st
         if *seen == room && speaker_name == speaker && seen_text == text)
 }
 
-async fn require_public_delivery(
+pub(super) async fn require_public_delivery(
     peer: &mut DevClientSession,
     room: ChatRoom,
     speaker: &str,
@@ -210,15 +233,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         (ChatRoom::World, "S04c world"),
         (ChatRoom::English, "S04c english"),
         (ChatRoom::Help, "S04c help"),
-        (ChatRoom::Advertising, "S04c advertising"),
     ] {
         if has_line(&peer, room, text) {
             return Err("subscriber already has the expected public line".into());
         }
-        send_line(&mut client, room, &speaker, text).await?;
+        send_line(&mut client, room, text).await?;
+        require_public_delivery(&mut client, room, &speaker, text).await?;
         require_public_delivery(&mut peer, room, &speaker, text).await?;
     }
 
+    let ad = "S04c advertising";
+    send_line(&mut client, ChatRoom::Advertising, ad).await?;
     let refused_text = "S04c advertising refused";
     let reply = client
         .chat(&ChatIntent::Room {
@@ -228,14 +253,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .await?;
     evidence(&format!("S04C_CHAT_REFUSAL step=advertising {reply:?}"));
     // Tibia Fandom, Advertising Channel: one message every two minutes.
-    if reply.disposition != ChatDisposition::Exhausted || reply.wait_seconds != 120 {
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != ChatDisposition::Exhausted
+        || reply.wait_seconds != 120
+    {
         return Err(format!("step 3 advertising refusal: observed reply {reply:?}, line_delta={}; server must return EXHAUSTED with wait and no line", has_line(&client, ChatRoom::Advertising, refused_text)).into());
     }
+    require_public_delivery(&mut client, ChatRoom::Advertising, &speaker, ad).await?;
+    require_public_delivery(&mut peer, ChatRoom::Advertising, &speaker, ad).await?;
     require_no_line(&mut client, ChatRoom::Advertising, refused_text).await?;
     require_no_line(&mut peer, ChatRoom::Advertising, refused_text).await?;
 
     let reply = client.chat(&ChatIntent::CloseRoom(ChatRoom::World)).await?;
-    if reply.disposition != ChatDisposition::Ok {
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != ChatDisposition::Ok
+        || reply.wait_seconds != 0
+    {
         return Err(format!("step 4 close World: observed reply {reply:?}").into());
     }
     wait_for(&mut client, |client| {
@@ -309,6 +342,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     require_no_line(&mut peer, ChatRoom::English, scope_text).await?;
     let old_session = client.join_snapshot().game_session_id;
     harness_support::asserted_logout(&mut client, clients.url).await?;
+    check_events(&mut client)?;
     drop(client);
     let mut client = connect_character(clients, 0xc5, 0).await?;
     if same_chat_session(
@@ -347,7 +381,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     require_no_line(&mut client, ChatRoom::World, "S04c relog mute probe").await?;
     require_no_line(&mut peer, ChatRoom::World, "S04c relog mute probe").await?;
     harness_support::asserted_logout(&mut peer, clients.url).await?;
+    check_events(&mut peer)?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
+    check_events(&mut client)?;
     Ok(())
 }
 
