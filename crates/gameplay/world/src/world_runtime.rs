@@ -1947,6 +1947,10 @@ impl crate::native_world_read::NativeWorldObjectRead for LocalObjectRuntime {
             && self.content_generation() == &ReferenceContentGeneration::from_content(door)?)
     }
 
+    fn blocking_cells(&self) -> &BTreeSet<LogicalCell> {
+        self.blocking_cells()
+    }
+
     fn blocks_movement(&self, position: crate::foundation::MovementLocalPosition) -> bool {
         self.blocking_cells()
             .contains(&crate::content::LogicalCell {

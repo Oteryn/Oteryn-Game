@@ -217,8 +217,9 @@ impl DurabilityRoot {
 
     /// One bounded physical SQL transaction contains the actual Item source,
     /// caster-cost receipt and optional Character training/companion source.
-    /// The outer Channel compositor must retain its physical preflight/owner
-    /// lock and install only after this returns a genuine COMMIT capability.
+    /// The outer Channel compositor must retain its preflight ownership through
+    /// this call (the owner lock or a reservation of the pending caster cost).
+    /// It installs only after this returns a genuine COMMIT capability.
     #[allow(
         clippy::too_many_arguments,
         reason = "explicit provenance accompanies the existing authority and commit window"

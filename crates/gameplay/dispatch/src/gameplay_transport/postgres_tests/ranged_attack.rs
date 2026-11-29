@@ -183,11 +183,21 @@ fn ranged_refresh_leaves_positions_available_while_spell_state_is_busy() -> Test
     })
 }
 
+#[test]
+fn due_ranged_shot_leaves_positions_available_during_session_read() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("ranged-shot-contention", || {
+        ranged_scenario(
+            3350, 3, true, 100, false, false, None, (3447, false), Some(AmmunitionCheck::BusyShotRead),
+        )
+    })
+}
+
 #[derive(Clone, Copy)]
 enum AmmunitionCheck {
     Spend(u32, Option<u8>),
     LevelUp,
     BusySpellState,
+    BusyShotRead,
 }
 
 #[test]
@@ -233,7 +243,7 @@ fn ranged_scenario(
     let scripted = matches!(projectile, 3448 | 3449 | 35901);
     let level = match ammunition_check {
         Some(AmmunitionCheck::Spend(level, _)) => level,
-        Some(AmmunitionCheck::LevelUp | AmmunitionCheck::BusySpellState) => 149,
+        Some(AmmunitionCheck::LevelUp | AmmunitionCheck::BusySpellState | AmmunitionCheck::BusyShotRead) => 149,
         None if scripted => 150,
         None => crate::gameplay_transport::actor_spell::tests::FACTS.level,
     };
@@ -789,6 +799,43 @@ fn ranged_scenario(
                         ammunition_quantity(&harness, 76).await?,
                         i64::from(initial_ammo),
                         "a swing at level 150 must not spend the cached fallback"
+                    );
+                    Some(71)
+                }
+                AmmunitionCheck::BusyShotRead => {
+                    let (entered, reading) = tokio::sync::oneshot::channel();
+                    let (resume, paused) = tokio::sync::oneshot::channel();
+                    crate::gameplay_transport::attack::ranged::pause_shot_read_for(
+                        session, entered, paused,
+                    );
+                    owner.refresh_attack_weapon_at(actor, session, now).await;
+                    let observe = async {
+                        tokio::time::timeout(PASS, reading).await??;
+                        assert!(
+                            tokio::time::timeout(PASS, owner.observe_actor_position(actor))
+                                .await
+                                .map_err(|_| "position read timed out while the shot read was paused")?
+                                .is_some(),
+                            "the position read must reach the live channel"
+                        );
+                        {
+                            let runtime = owner.runtime.lock().await;
+                            let mut states = owner.states.spell_states.try_lock()?;
+                            let state = states.get_mut(&runtime, actor, session).ok_or("player")?;
+                            *state = state.after_level_up(crate::spell::cast::CharacterCastFacts {
+                                level: 150,
+                                ..state.character_facts()
+                            }).ok_or("publish level-up during the shot read")?;
+                        }
+                        resume.send(()).map_err(|_| "shot read ended")?;
+                        Ok::<_, Box<dyn std::error::Error>>(())
+                    };
+                    let (_, observed) = tokio::join!(owner.drain_auto_attacks_at(now), observe);
+                    observed?;
+                    assert_eq!(
+                        ammunition_quantity(&harness, 71).await?,
+                        i64::from(initial_ammo),
+                        "a shot staged at the old level cannot consume a projectile"
                     );
                     Some(71)
                 }

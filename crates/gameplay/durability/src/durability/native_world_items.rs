@@ -9,7 +9,14 @@ impl SpellGroundTarget {
         runtime: &crate::foundation::ChannelRuntimeV1,
         position: crate::foundation::MovementLocalPosition,
     ) -> Result<Self, &'static str> {
-        let pin = runtime.content_pin();
+        Self::for_native_tile_read_at_pin(room, runtime.content_pin(), position)
+    }
+
+    pub(super) fn for_native_tile_read_at_pin(
+        room: &crate::content::QualifiedNativeEntryRoom,
+        pin: &oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin,
+        position: crate::foundation::MovementLocalPosition,
+    ) -> Result<Self, &'static str> {
         if room.movement_cells().scope().world_id != pin.world_id()
             || room.frame_binding().digest() != pin.frame_binding_digest()
             || room.map_revision_digest() != pin.map_revision_digest()

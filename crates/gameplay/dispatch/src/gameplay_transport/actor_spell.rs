@@ -165,6 +165,8 @@ pub struct ChannelSpellStates {
             native_combat_cast::PendingNativeCast,
         >,
     >,
+    /// The ranged commit window keeps this caster cost reserved across its SQL await.
+    pub(super) pending_ranged: Option<(ExactActorRef, GameSessionId, std::sync::Weak<()>)>,
     pub pending_world_items: Vec<
         PendingSpellMarker<
             oteryn_protocol_oteryn::actor_spell::SpellCastIntent,
@@ -359,6 +361,7 @@ impl Default for ChannelSpellStates {
             pending_familiar_logouts: Default::default(),
             item_uses: Default::default(),
             pending_native: Default::default(),
+            pending_ranged: None,
             pending_world_items: Default::default(),
             pending_parameters: Default::default(),
             presentations: Default::default(),
@@ -478,6 +481,12 @@ impl ChannelSpellStates {
             || self.has_retained_familiar_logout(actor, session)
     }
 
+    fn ranged_payment_pending(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
+        self.pending_ranged
+            .as_ref()
+            .is_some_and(|(a, s, hold)| *a == actor && *s == session && hold.strong_count() != 0)
+    }
+
     /// The pending commits an actor end must settle first. A retained familiar actor-end save
     /// is not one: only that next actor end supersedes it, so waiting for it beforehand blocks
     /// every later logout and the loss of a closed connection for good.
@@ -486,7 +495,8 @@ impl ChannelSpellStates {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
-        self.rotten_area.pending_for(actor, session)
+        self.ranged_payment_pending(actor, session)
+            || self.rotten_area.pending_for(actor, session)
             || self.primal_callbacks.has_pending_step(actor, session)
             || self
                 .rotten_blood_callbacks
@@ -1163,6 +1173,9 @@ impl ChannelSpellStates {
         actor: ExactActorRef,
         game_session_id: GameSessionId,
     ) -> Option<&mut PlayerSpellState> {
+        if self.ranged_payment_pending(actor, game_session_id) {
+            return None;
+        }
         runtime.assert_actor_spell_unreserved(actor).ok()?;
         runtime.player_control_facts(actor, game_session_id).ok()?;
         let index = self.index(actor, game_session_id)?;
@@ -1231,9 +1244,10 @@ impl ChannelSpellStates {
         game_session_id: GameSessionId,
         next: PlayerSpellState,
     ) -> bool {
-        if runtime
-            .player_control_facts(actor, game_session_id)
-            .is_err()
+        if self.ranged_payment_pending(actor, game_session_id)
+            || runtime
+                .player_control_facts(actor, game_session_id)
+                .is_err()
         {
             return false;
         }

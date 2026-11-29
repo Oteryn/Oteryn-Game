@@ -745,7 +745,7 @@ use crate::durability::spell_item_transaction as items;
 use crate::durability::spell_items_abi::{
     SourceCasterOrigin, SpellFieldOrigin, SpellItemOperation, SpellItemTransactionRequest,
 };
-use crate::durability::spell_owner_commit::SpellLanePermit;
+use crate::durability::spell_owner_commit::{SpellCommitWindow, SpellLanePermit};
 use crate::gameplay_transport::actor_spell::{ChannelSpellStates, native_combat_cast};
 use crate::spell::cast::PlayerSpellState;
 
@@ -753,7 +753,8 @@ use crate::spell::cast::PlayerSpellState;
 pub(in crate::gameplay_transport) struct PendingShot {
     actor: ExactActorRef,
     session: GameSessionId,
-    fence: CurrentCharacterItemFence,
+    pub(super) fence: CurrentCharacterItemFence,
+    pub(super) reservation: Option<std::sync::Arc<()>>,
     before: PlayerSpellState,
     paid: PlayerSpellState,
     request: SpellItemTransactionRequest,
@@ -761,7 +762,15 @@ pub(in crate::gameplay_transport) struct PendingShot {
 }
 
 #[cfg(test)]
+struct ShotReadPause {
+    session: GameSessionId,
+    entered: tokio::sync::oneshot::Sender<()>,
+    resume: tokio::sync::oneshot::Receiver<()>,
+}
+
+#[cfg(test)]
 thread_local! {
+    static PAUSE_SHOT_READ: std::cell::RefCell<Option<ShotReadPause>> = const { std::cell::RefCell::new(None) };
     static LOSE_SHOT_ACK: std::cell::Cell<Option<GameSessionId>> = const { std::cell::Cell::new(None) };
 }
 
@@ -770,96 +779,220 @@ pub(in crate::gameplay_transport) fn lose_shot_ack_for(session: GameSessionId) {
     LOSE_SHOT_ACK.with(|fault| fault.set(Some(session)));
 }
 
+#[cfg(test)]
+pub(in crate::gameplay_transport) fn pause_shot_read_for(
+    session: GameSessionId,
+    entered: tokio::sync::oneshot::Sender<()>,
+    resume: tokio::sync::oneshot::Receiver<()>,
+) {
+    PAUSE_SHOT_READ.with(|pause| {
+        *pause.borrow_mut() = Some(ShotReadPause {
+            session,
+            entered,
+            resume,
+        });
+    });
+}
+
+impl PendingShot {
+    pub(super) fn open_window(self, permit: &mut SpellLanePermit) -> SpellCommitWindow<'_, Self> {
+        permit.open_commit_window(self, park)
+    }
+
+    pub(super) fn has_item_cost(&self) -> bool {
+        !self.request.operations.is_empty()
+    }
+
+    fn caster_current(&self, runtime: &ChannelRuntimeV1, states: &ChannelSpellStates) -> bool {
+        states
+            .get(runtime, self.actor, self.session)
+            .is_some_and(|state| {
+                state.revision() == self.before.revision()
+                    && state.vitals() == self.before.vitals()
+                    && state.character_facts().level == self.before.character_facts().level
+            })
+    }
+}
+
 fn park(attempt: PendingShot) -> Box<dyn std::any::Any + Send> {
     Box::new(native_combat_cast::UnresolvedSpellCommit::Ranged(Box::new(
         attempt,
     )))
 }
 
-impl ComposedFreshAdmission<'_, '_, '_> {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn pay_ranged_shot(
+use crate::foundation::MovementPositionSnapshot;
+use oteryn_gameplay_durability::durability::native_world_read::{
+    NativeWorldReadError, PreparedProjectileMap,
+};
+
+pub(super) struct StagedShot {
+    map: PreparedProjectileMap,
+    from: MovementPositionSnapshot,
+    to: MovementPositionSnapshot,
+    before: PlayerSpellState,
+    paid: PlayerSpellState,
+    area: Option<(ScriptedArrow, bool)>,
+    candidates: Vec<(ExactActorRef, MovementLocalPosition)>,
+    projectile: Option<EquippedItem>,
+}
+
+impl StagedShot {
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "revalidates the shot against each current owner"
+    )]
+    pub(super) fn current_for(
         &self,
-        permit: &mut SpellLanePermit,
-        runtime: &mut ChannelRuntimeV1,
-        states: &mut ChannelSpellStates,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
         objects: &crate::world_runtime::LocalObjectRuntime,
         room: &QualifiedNativeEntryRoom,
-        content: &NativeGameplayState,
-        entry: &mut ActorAttack,
-        selected: &super::drain::SelectedSwing,
-    ) -> Option<ShotImpact> {
-        let attempt = self
-            .prepare_ranged_shot(
-                permit, runtime, states, objects, room, content, entry, selected,
+        entry: &ActorAttack,
+        selected: &SelectedSwing,
+        fence: CurrentCharacterItemFence,
+    ) -> bool {
+        self.map.current_for(room, runtime, objects)
+            && entry
+                .weapon
+                .as_ref()
+                .is_some_and(|weapon| weapon.matches_level(self.before.character_facts().level))
+            && fence.game_session_id == entry.session
+            && states.current_cooldown_transport(
+                entry.actor,
+                entry.session,
+                fence.connection_generation.get(),
             )
-            .await?;
-        if attempt.request.operations.is_empty() {
-            return states
-                .commit(runtime, attempt.actor, attempt.session, attempt.paid)
-                .then_some(attempt.impact);
+            && runtime.binding().runtime_scope() == fence.runtime_scope
+            && runtime.binding().scope_generation() == fence.scope_ownership_generation
+            && runtime
+                .bound_attacker_lease(entry.actor, selected.swing.lineage.game_session_id())
+                .is_ok_and(|lease| {
+                    lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                        && lease.generation() == fence.character_lease_generation
+                })
+            && states
+                .get(runtime, entry.actor, entry.session)
+                .is_some_and(|state| {
+                    state.revision() == self.before.revision()
+                        && state.vitals() == self.before.vitals()
+                        && state.character_facts().level == self.before.character_facts().level
+                })
+            && runtime.read_actor_position(entry.actor) == Ok(self.from)
+            && runtime.read_actor_position(selected.target) == Ok(self.to)
+            && self.area.is_none_or(|(arrow, _)| {
+                self.candidates
+                    == area_candidates(
+                        entry,
+                        runtime,
+                        room,
+                        self.to.position(),
+                        arrow.radius() + 1,
+                        selected.swing.at,
+                    )
+            })
+    }
+
+    async fn tile(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        authority: &items::SpellItemAuthority,
+        room: &QualifiedNativeEntryRoom,
+        position: MovementLocalPosition,
+    ) -> Result<Option<(native_combat_cast::TileFlags, bool)>, crate::durability::DurabilityError>
+    {
+        use crate::content::SpellTileLookupError;
+        use crate::durability::DurabilityError;
+        use native_combat_cast::TileFlags;
+
+        let cells = room.movement_cells();
+        let cell = crate::content::LogicalCell {
+            x: position.x,
+            y: position.y,
+            z: i32::from(position.floor),
+        };
+        if matches!(
+            cells.spell_tiles().lookup(cells.scope(), cell),
+            Err(SpellTileLookupError::Absent)
+        ) {
+            return Ok(Some((
+                TileFlags {
+                    projectile: false,
+                    solid: false,
+                    floor_change: false,
+                    protection: false,
+                    present: false,
+                },
+                false,
+            )));
         }
-        let mut window = permit.open_commit_window(attempt, park);
-        let a = window.attempt().clone();
-        match self
+        match self.map.read_tile(tx, authority, room, position).await {
+            Ok(Some((tile, actual))) => Ok(Some((
+                TileFlags {
+                    projectile: tile.flags().block_projectile
+                        || actual.items.iter().any(|i| i.blocks_projectile),
+                    solid: tile.flags().block_solid
+                        || actual.items.iter().any(|i| i.blocks_movement),
+                    floor_change: tile.flags().floor_change,
+                    protection: tile.flags().protection_zone,
+                    present: tile.ground_present(),
+                },
+                tile.flags().immovable_block_solid,
+            ))),
+            Ok(None)
+            | Err(
+                NativeWorldReadError::MissingTileMetadata
+                | NativeWorldReadError::MissingDynamicProjectileFlags,
+            ) => Ok(None),
+            Err(_) => Err(DurabilityError::Unavailable),
+        }
+    }
+}
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn commit_ranged_shot(
+        &self,
+        window: &mut SpellCommitWindow<'_, PendingShot>,
+    ) -> bool {
+        let attempt = window.attempt();
+        #[cfg(test)]
+        let session = attempt.session;
+        let committed = self
             .root
             .commit_world_item_spell(
-                &mut window,
+                window,
                 self.character,
                 self.holder,
-                a.fence,
-                a.request.clone(),
+                attempt.fence,
+                attempt.request.clone(),
                 None,
                 SpellFieldOrigin::System,
             )
             .await
+            .is_ok();
+        #[cfg(test)]
+        if committed
+            && LOSE_SHOT_ACK.with(|fault| {
+                if fault.get() != Some(session) {
+                    return false;
+                }
+                fault.set(None);
+                true
+            })
         {
-            Ok(_) => {
-                #[cfg(test)]
-                if LOSE_SHOT_ACK.with(|fault| {
-                    if fault.get() != Some(a.session) {
-                        return false;
-                    }
-                    fault.set(None);
-                    true
-                }) {
-                    window.park();
-                    return None;
-                }
-                let attempt = window.install();
-                states.analyser.supplies(
-                    attempt.actor,
-                    attempt.session,
-                    &attempt.request.operations,
-                );
-                if !states.commit(runtime, attempt.actor, attempt.session, attempt.paid) {
-                    return None;
-                }
-                entry.weapon = None;
-                Some(attempt.impact)
-            }
-            Err(_) => {
-                if !window.commit_called() {
-                    window.release();
-                }
-                // An unknown commit parks the entire attempt through the existing lane.
-                None
-            }
+            return false;
         }
+        committed
     }
 
-    #[allow(clippy::too_many_arguments)]
-    async fn prepare_ranged_shot(
-        &self,
-        permit: &SpellLanePermit,
-        runtime: &mut ChannelRuntimeV1,
+    pub(super) fn stage_ranged_shot(
+        runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
         objects: &crate::world_runtime::LocalObjectRuntime,
         room: &QualifiedNativeEntryRoom,
         content: &NativeGameplayState,
         entry: &ActorAttack,
-        selected: &super::drain::SelectedSwing,
-    ) -> Option<PendingShot> {
+        selected: &SelectedSwing,
+    ) -> Option<StagedShot> {
         let ranged = selected.weapon.ranged.as_ref()?;
         let before = states.get(runtime, entry.actor, entry.session)?;
         if ranged
@@ -868,29 +1001,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return None;
         }
-        let before = before.clone();
         let paid = before.after_weapon_shot(ranged.mana(), selected.swing.at.get())?;
-        let current =
-            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
-                .current_session_at(entry.session)
-                .await
-                .ok()?
-                .0;
-        let fence = crate::gameplay_transport::item_fence_of(current)?;
-        let lease = runtime
-            .borrow_exact_actor_commit()
-            .bound_attacker_lease(entry.actor, selected.swing.lineage)
-            .ok()?;
-        if fence.character_id.as_bytes() != lease.character_id().as_bytes()
-            || fence.character_lease_generation != lease.generation()
-        {
-            return None;
-        }
-        let from = runtime.read_actor_position(entry.actor).ok()?.position();
-        let to = runtime
-            .read_actor_position(selected.target)
-            .ok()?
-            .position();
+        let from = runtime.read_actor_position(entry.actor).ok()?;
+        let to = runtime.read_actor_position(selected.target).ok()?;
         let root = GameplayDecisionRoot::from_bytes(content.source_digest());
         let area = match ranged.scripted_arrow() {
             Some(arrow @ (ScriptedArrow::Burst | ScriptedArrow::Diamond)) => {
@@ -902,14 +1015,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
                 Some((
                     arrow,
-                    ranged.hits_target(entry, selected, from, to, &root, &offence)?,
+                    ranged.hits_target(
+                        entry,
+                        selected,
+                        from.position(),
+                        to.position(),
+                        &root,
+                        &offence,
+                    )?,
                 ))
             }
             _ => None,
         };
-        let pass = self.root.try_issue_semantic_pass().ok()?;
-        let mut context = (self, permit, &*runtime, objects, room, content, entry);
-        let equipment = ranged.equipment.clone();
+        let candidates = area.map_or_else(Vec::new, |(arrow, _)| {
+            area_candidates(
+                entry,
+                runtime,
+                room,
+                to.position(),
+                arrow.radius() + 1,
+                selected.swing.at,
+            )
+        });
         let projectile = if runtime.is_tibiadrome(entry.actor)
             && ranged
                 .projectile
@@ -922,7 +1049,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Consumption::Always => ranged.projectile.clone(),
                 Consumption::Never => None,
                 Consumption::Break(chance) => {
-                    let root = GameplayDecisionRoot::from_bytes(content.source_digest());
                     let draw = swing_draw(
                         &root,
                         entry.actor,
@@ -941,17 +1067,66 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         };
+        Some(StagedShot {
+            map: PreparedProjectileMap::new(room, runtime, objects).ok()?,
+            from,
+            to,
+            before: before.clone(),
+            paid,
+            area,
+            candidates,
+            projectile,
+        })
+    }
+
+    #[allow(clippy::too_many_arguments)]
+    pub(super) async fn prepare_ranged_shot(
+        &self,
+        permit: &SpellLanePermit,
+        room: &QualifiedNativeEntryRoom,
+        content: &NativeGameplayState,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        selected: &SelectedSwing,
+        staged: &StagedShot,
+    ) -> Option<PendingShot> {
+        let ranged = selected.weapon.ranged.as_ref()?;
+        #[cfg(test)]
+        if let Some(ShotReadPause {
+            entered, resume, ..
+        }) = PAUSE_SHOT_READ.with(|pause| {
+            let mut pause = pause.borrow_mut();
+            if pause.as_ref().is_some_and(|pause| pause.session == session) {
+                pause.take()
+            } else {
+                None
+            }
+        }) {
+            let _ = entered.send(());
+            let _ = resume.await;
+        }
+        let current =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
+                .current_session_at(session)
+                .await
+                .ok()?
+                .0;
+        let fence = crate::gameplay_transport::item_fence_of(current)?;
+        let from = staged.from.position();
+        let to = staged.to.position();
+        let root = GameplayDecisionRoot::from_bytes(content.source_digest());
+        let pass = self.root.try_issue_semantic_pass().ok()?;
+        let mut context = (self, permit, room, content, staged);
+        let equipment = ranged.equipment.clone();
         let command = selected.swing.lineage;
-        let (ordinal, now) = (selected.ordinal, selected.swing.at);
+        let ordinal = selected.ordinal;
         let (operations, impact) = pass
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
                     use crate::durability::DurabilityError;
                     use crate::durability::character_equipment as equipment_owner;
-                    use crate::durability::native_world_items::{
-                        QualifiedItemDefinition, SpellGroundTarget,
-                    };
-                    let (owner, permit, runtime, objects, room, content, entry) = context;
+                    use crate::durability::native_world_items::QualifiedItemDefinition;
+                    let (owner, permit, room, content, staged) = context;
                     let mut tx = items::begin_spell_owner_transaction(holder, deadline).await?;
                     let authority = items::assert_spell_item_authority_in_transaction(
                         &mut tx,
@@ -978,26 +1153,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if actual != equipment {
                         return Err(DurabilityError::Unavailable);
                     }
-                    let pos = |p: MovementLocalPosition| crate::spell::chain::TilePosition {
-                        x: p.x,
-                        y: p.y,
-                        floor: p.floor,
-                    };
-                    for (cell, exempt) in native_combat_cast::sight_steps(pos(from), pos(to))
+                    use oteryn_gameplay_durability::durability::native_world_read::source_sight_steps;
+                    for (cell, exempt) in source_sight_steps(from, to)
                         .map_err(|_| DurabilityError::Unavailable)?
                     {
                         if !exempt
-                            && native_combat_cast::read_tile(
-                                &mut tx, &authority, room, runtime, objects, cell,
-                            )
-                            .await
-                            .map_err(|_| DurabilityError::Unavailable)?
-                            .projectile
+                            && staged.tile(&mut tx, &authority, room, cell).await?
+                                .is_none_or(|(tile, _)| tile.projectile)
                         {
                             return Err(DurabilityError::Unavailable);
                         }
                     }
-                    let impact = if let Some((arrow, hit)) = area {
+                    let impact = if let Some((arrow, hit)) = staged.area {
                         if arrow == ScriptedArrow::Burst
                             && crate::durability::pvp_live::read_expert_pvp_context_in_transaction(
                                 &mut tx, owner.root, &authority,
@@ -1009,50 +1176,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             // weapons.cpp:327,391: a false onUseWeapon still spends one.
                             ShotImpact::Refused
                         } else {
-                            let center =
-                                if hit || from.x.abs_diff(to.x).max(from.y.abs_diff(to.y)) <= 1 {
+                            let center = if hit
+                                || from.x.abs_diff(to.x).max(from.y.abs_diff(to.y)) <= 1
+                            {
+                                to
+                            } else {
+                                let mut landings = Vec::new();
+                                for (dx, dy) in MISS_OFFSETS {
+                                    let (Some(x), Some(y)) =
+                                        (to.x.checked_add(dx), to.y.checked_add(dy))
+                                    else {
+                                        continue;
+                                    };
+                                    let candidate = MovementLocalPosition { x, y, ..to };
+                                    let tile =
+                                        staged.tile(&mut tx, &authority, room, candidate).await?;
+                                    if missile_can_land(tile) {
+                                        landings.push(candidate);
+                                    }
+                                }
+                                if landings.is_empty() {
                                     to
                                 } else {
-                                    let mut landings = Vec::new();
-                                    for (dx, dy) in MISS_OFFSETS {
-                                        let (Some(x), Some(y)) =
-                                            (to.x.checked_add(dx), to.y.checked_add(dy))
-                                        else {
-                                            continue;
-                                        };
-                                        let candidate = MovementLocalPosition { x, y, ..to };
-                                        let tile = native_combat_cast::read_projectile_tile(
-                                            &mut tx,
-                                            &authority,
-                                            room,
-                                            runtime,
-                                            objects,
-                                            pos(candidate),
-                                        )
-                                        .await
-                                        .map_err(|_| DurabilityError::Unavailable)?;
-                                        if missile_can_land(tile) {
-                                            landings.push(candidate);
-                                        }
-                                    }
-                                    if landings.is_empty() {
-                                        to
-                                    } else {
-                                        let pick = swing_draw(
-                                            &root,
-                                            entry.actor,
-                                            command,
-                                            ordinal,
-                                            b"miss-tile",
-                                            "attack.miss-tile",
-                                            0,
-                                            landings.len() as i64 - 1,
-                                        )
-                                        .and_then(|index| usize::try_from(index).ok())
-                                        .ok_or(DurabilityError::Unavailable)?;
-                                        landings[pick]
-                                    }
-                                };
+                                    let pick = swing_draw(
+                                        &root,
+                                        actor,
+                                        command,
+                                        ordinal,
+                                        b"miss-tile",
+                                        "attack.miss-tile",
+                                        0,
+                                        landings.len() as i64 - 1,
+                                    )
+                                    .and_then(|index| usize::try_from(index).ok())
+                                    .ok_or(DurabilityError::Unavailable)?;
+                                    landings[pick]
+                                }
+                            };
                             // Crystal AreaCombat::getList evaluates sight from the cell
                             // immediately toward the caster from the impact center.
                             let (dx, dy) = (from.x - center.x, from.y - center.y);
@@ -1062,22 +1222,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 ..center
                             };
                             let mut targets = Vec::new();
-                            'targets: for (actor, at) in
-                                area_candidates(entry, runtime, room, center, arrow.radius(), now)
-                            {
-                                if !arrow.affects(center, at) {
+                            'targets: for &(actor, at) in &staged.candidates {
+                                if center.x.abs_diff(at.x).max(center.y.abs_diff(at.y))
+                                    > arrow.radius()
+                                    || !arrow.affects(center, at)
+                                {
                                     continue;
                                 }
-                                let Some((tile, _)) = native_combat_cast::read_projectile_tile(
-                                    &mut tx,
-                                    &authority,
-                                    room,
-                                    runtime,
-                                    objects,
-                                    pos(at),
-                                )
-                                .await
-                                .map_err(|_| DurabilityError::Unavailable)?
+                                let Some((tile, _)) =
+                                    staged.tile(&mut tx, &authority, room, at).await?
                                 else {
                                     continue;
                                 };
@@ -1088,17 +1241,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 {
                                     continue;
                                 }
-                                for (step, exempt) in
-                                    native_combat_cast::sight_steps(pos(sight_origin), pos(at))
-                                        .map_err(|_| DurabilityError::Unavailable)?
+                                for (step, exempt) in source_sight_steps(sight_origin, at)
+                                    .map_err(|_| DurabilityError::Unavailable)?
                                 {
                                     if !exempt
-                                        && native_combat_cast::read_projectile_tile(
-                                            &mut tx, &authority, room, runtime, objects, step,
-                                        )
-                                        .await
-                                        .map_err(|_| DurabilityError::Unavailable)?
-                                        .is_none_or(|(tile, _)| tile.projectile)
+                                        && staged.tile(&mut tx, &authority, room, step).await?
+                                            .is_none_or(|(tile, _)| tile.projectile)
                                     {
                                         continue 'targets;
                                     }
@@ -1111,7 +1259,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         ShotImpact::Ordinary
                     };
                     let mut operations = Vec::new();
-                    if let Some(projectile) = projectile {
+                    if let Some(projectile) = &staged.projectile {
                         let policy = content
                             .item_policy(
                                 &projectile.definition.production_key,
@@ -1120,10 +1268,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .ok_or(DurabilityError::Unavailable)?;
                         let qualified = QualifiedItemDefinition::from_native_policy(policy)
                             .map_err(|_| DurabilityError::Unavailable)?;
-                        let placement =
-                            SpellGroundTarget::for_native_tile_read(room, runtime, from)
-                                .map_err(|_| DurabilityError::Unavailable)?
-                                .placement(Vec::new());
+                        let placement = staged
+                            .map
+                            .target(room, from)
+                            .map_err(|_| DurabilityError::Unavailable)?
+                            .placement(Vec::new());
                         let source = items::prepare_inventory_consumption_in_transaction(
                             &mut tx,
                             &authority,
@@ -1156,8 +1305,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .ok()?;
         Some(PendingShot {
-            actor: entry.actor,
-            session: entry.session,
+            actor,
+            session,
             fence,
             request: SpellItemTransactionRequest {
                 swing_ordinal: Some(selected.ordinal),
@@ -1166,19 +1315,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 catalog_digest: content.source_digest(),
                 transaction_id: crate::operator_files::uuid_v7().ok()?,
                 event_id: crate::operator_files::uuid_v7().ok()?,
-                cost: cost_binding(&before, &paid),
+                cost: cost_binding(&staged.before, &staged.paid),
                 caster_origin: Some(SourceCasterOrigin {
-                    actor: entry.actor,
+                    actor,
                     character_lease_generation: fence.character_lease_generation,
                 }),
                 operations,
                 companion: None,
                 direct_companion: None,
             },
-            before,
-            paid,
+            before: staged.before.clone(),
+            paid: staged.paid.clone(),
+            reservation: None,
             impact,
         })
+    }
+
+    pub(super) fn install_ranged_payment(
+        runtime: &ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        mut attempt: PendingShot,
+    ) -> Option<ShotImpact> {
+        if attempt.has_item_cost() {
+            states
+                .analyser
+                .supplies(attempt.actor, attempt.session, &attempt.request.operations);
+        }
+        if !attempt.caster_current(runtime, states) {
+            return None;
+        }
+        drop(attempt.reservation.take());
+        states
+            .commit(runtime, attempt.actor, attempt.session, attempt.paid)
+            .then_some(attempt.impact)
     }
 
     pub(in crate::gameplay_transport) async fn resolve_ranged_shot(
@@ -1188,17 +1357,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) {
         // The lane owns the attempt before either lock is awaited, including cancellation.
         let mut window = permit.open_commit_window(attempt, park);
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
         let a = window.attempt().clone();
-        let same = states
-            .get(&runtime, a.actor, a.session)
-            .is_some_and(|state| {
-                state.revision() == a.before.revision() && state.vitals() == a.before.vitals()
-            });
-        if !same {
-            window.park();
-            return;
+        {
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            if !a.caster_current(&runtime, &states) {
+                window.park();
+                return;
+            }
         }
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(self.root.clone())
@@ -1274,17 +1440,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             window.park();
             return;
         }
+        drop(a);
+        let runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
         let mut attack = self.states.attack.lock().await;
         let attempt = window.install();
-        states
-            .analyser
-            .supplies(attempt.actor, attempt.session, &attempt.request.operations);
-        // Receipt reconciliation releases the item reservation. It never delivers a late hit.
-        if states.commit(&runtime, attempt.actor, attempt.session, attempt.paid)
-            && let Some(index) = attack.index(attempt.actor, attempt.session)
-        {
-            let entry = &mut attack.entries[index];
-            entry.weapon = None;
+        // Reconciliation installs the payment only. The original swing is never replayed.
+        let actor = attempt.actor;
+        let session = attempt.session;
+        if Self::install_ranged_payment(&runtime, &mut states, attempt).is_some() {
+            attack.forget_weapon(actor, session);
         }
     }
 }
@@ -1453,7 +1618,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
     ) -> Result<(), &'static str> {
         let mut permit = self.spell_lane_permit().await.ok_or("lane")?;
-        let mut runtime = self.runtime.lock().await;
+        let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         let objects = self.door.lock().await;
         let mut attack = self.states.attack.lock().await;
@@ -1475,17 +1640,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             constants,
         )
         .ok_or("selected")?;
+        let staged =
+            Self::stage_ranged_shot(&runtime, &states, &objects, room, content, entry, &selected)
+                .ok_or("stage")?;
+        drop(attack);
+        drop(objects);
+        drop(states);
+        drop(runtime);
         let attempt = self
-            .prepare_ranged_shot(
-                &permit,
-                &mut runtime,
-                &states,
-                &objects,
-                room,
-                content,
-                entry,
-                &selected,
-            )
+            .prepare_ranged_shot(&permit, room, content, actor, session, &selected, &staged)
             .await
             .ok_or("prepared")?;
         let mut window = permit.open_commit_window(attempt, park);

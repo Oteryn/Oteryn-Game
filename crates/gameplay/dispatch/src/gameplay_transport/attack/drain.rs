@@ -248,7 +248,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return;
         }
         let mut states = self.states.spell_states.lock().await;
-        let objects = self.door.lock().await;
+        let mut objects = self.door.lock().await;
         let mut attack = self.states.attack.lock().await;
         attack.prune(&runtime);
         let root = GameplayDecisionRoot::from_bytes(digest);
@@ -346,15 +346,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return;
             }
         }
-        let ChannelAttackStates {
-            entries,
-            pending_pvp,
-            blocks,
-            kills,
-            ..
-        } = &mut *attack;
-        kills.bind_kill_notices(&self.states.server_messages);
-        let mut activity_cells: Vec<_> = entries
+        attack.kills.bind_kill_notices(&self.states.server_messages);
+        let attackers: Vec<_> = attack
+            .entries
+            .iter()
+            .map(|e| (e.actor, e.session))
+            .collect();
+        let mut activity_cells: Vec<_> = attack
+            .entries
             .iter()
             .filter_map(|e| e.shared_experience_activity)
             .collect();
@@ -363,7 +362,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &mut runtime,
                 crate::gameplay_transport::kill_reward::KillSink {
                     prey: Some(&states),
-                    queue: kills,
+                    queue: &mut attack.kills,
                     rewards: self.reward_table(),
                     activity: &activity_cells,
                     charms: Some(self.imported_charms),
@@ -374,7 +373,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(SemanticTimeMicros::from_micros(at)),
             );
         }
-        for entry in entries.iter_mut() {
+        for (actor, session) in attackers {
+            let Some(index) = attack.index(actor, session) else {
+                continue;
+            };
+            let entry = &mut attack.entries[index];
             if runtime
                 .actor_staff_visibility(entry.actor)
                 .is_ok_and(|flags| flags.0)
@@ -504,30 +507,158 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None
             };
             let impact = if selected.weapon.ranged.is_some() {
-                let Some(impact) = self
-                    .pay_ranged_shot(
-                        &mut pvp_permit,
-                        &mut runtime,
-                        &mut states,
-                        &objects,
-                        room,
-                        content,
-                        entry,
-                        &selected,
-                    )
-                    .await
-                else {
-                    if pvp_permit.has_unresolved() {
-                        break;
-                    }
-                    entry.state = state_before;
-                    entry.next_ordinal = ordinal_before;
+                let staged = Self::stage_ranged_shot(
+                    &runtime, &states, &objects, room, content, entry, &selected,
+                );
+                let state_after = std::mem::replace(&mut entry.state, state_before.clone());
+                let ordinal_after = std::mem::replace(&mut entry.next_ordinal, ordinal_before);
+                let Some(staged) = staged else {
                     continue;
                 };
-                impact
+                let epoch = entry.weapon_epoch;
+                let weapon = entry.weapon.clone();
+                let modes = (entry.modes, entry.expert_mode);
+                drop(attack);
+                drop(objects);
+                drop(states);
+                drop(runtime);
+                let prepared = self
+                    .prepare_ranged_shot(
+                        &pvp_permit,
+                        room,
+                        content,
+                        actor,
+                        session,
+                        &selected,
+                        &staged,
+                    )
+                    .await;
+                runtime = self.runtime.lock().await;
+                states = self.states.spell_states.lock().await;
+                objects = self.door.lock().await;
+                attack = self.states.attack.lock().await;
+                let Some(mut attempt) = prepared else {
+                    continue;
+                };
+                let Some(index) = attack.index(actor, session) else {
+                    continue;
+                };
+                let entry = &mut attack.entries[index];
+                if entry.state != state_before
+                    || entry.next_ordinal != ordinal_before
+                    || entry.weapon_epoch != epoch
+                    || entry.weapon != weapon
+                    || (entry.modes, entry.expert_mode) != modes
+                    || !staged.current_for(
+                        &runtime,
+                        &states,
+                        &objects,
+                        room,
+                        entry,
+                        &selected,
+                        attempt.fence,
+                    )
+                    || select_swing(
+                        &mut entry.clone(),
+                        &runtime,
+                        &states,
+                        room,
+                        digest,
+                        now,
+                        constants,
+                    )
+                    .is_none()
+                {
+                    continue;
+                }
+                entry.state = state_after.clone();
+                entry.next_ordinal = ordinal_after;
+                if attempt.has_item_cost() {
+                    // Keep the caster's pending cost visible until the receipt is installed
+                    // or the lane releases it, including an unknown commit or cancellation.
+                    let hold = Arc::new(());
+                    states.pending_ranged = Some((actor, session, Arc::downgrade(&hold)));
+                    attempt.reservation = Some(hold);
+                    drop(attack);
+                    drop(objects);
+                    drop(states);
+                    drop(runtime);
+                    let mut window = attempt.open_window(&mut pvp_permit);
+                    let acknowledged = self.commit_ranged_shot(&mut window).await;
+                    let unresolved = !acknowledged && window.commit_called();
+                    let committed = if acknowledged {
+                        Some(window)
+                    } else {
+                        if unresolved {
+                            window.park();
+                        } else {
+                            window.release();
+                        }
+                        None
+                    };
+                    runtime = self.runtime.lock().await;
+                    states = self.states.spell_states.lock().await;
+                    objects = self.door.lock().await;
+                    attack = self.states.attack.lock().await;
+                    let Some(window) = committed else {
+                        if unresolved {
+                            break;
+                        }
+                        if let Some(index) = attack.index(actor, session) {
+                            let entry = &mut attack.entries[index];
+                            if entry.state == state_after && entry.next_ordinal == ordinal_after {
+                                entry.state = state_before;
+                                entry.next_ordinal = ordinal_before;
+                            }
+                        }
+                        continue;
+                    };
+                    let current = attack.index(actor, session).is_some_and(|index| {
+                        let entry = &attack.entries[index];
+                        entry.state == state_after
+                            && entry.next_ordinal == ordinal_after
+                            && entry.weapon_epoch == epoch
+                            && (entry.modes, entry.expert_mode) == modes
+                            && staged.current_for(
+                                &runtime,
+                                &states,
+                                &objects,
+                                room,
+                                entry,
+                                &selected,
+                                window.attempt().fence,
+                            )
+                    });
+                    let attempt = window.install();
+                    let impact = Self::install_ranged_payment(&runtime, &mut states, attempt);
+                    attack.forget_weapon(actor, session);
+                    let Some(impact) = impact.filter(|_| current) else {
+                        continue;
+                    };
+                    impact
+                } else {
+                    let Some(impact) = Self::install_ranged_payment(&runtime, &mut states, attempt)
+                    else {
+                        entry.state = state_before;
+                        entry.next_ordinal = ordinal_before;
+                        continue;
+                    };
+                    impact
+                }
             } else {
                 ranged::ShotImpact::Ordinary
             };
+            let Some(index) = attack.index(actor, session) else {
+                continue;
+            };
+            let ChannelAttackStates {
+                entries,
+                pending_pvp,
+                blocks,
+                kills,
+                ..
+            } = &mut *attack;
+            let entry = &mut entries[index];
             if selected.weapon.ranged.is_some()
                 && content.training_formula().is_some_and(|formula| {
                     states
