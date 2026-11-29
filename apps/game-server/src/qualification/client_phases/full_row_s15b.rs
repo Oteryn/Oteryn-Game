@@ -26,8 +26,13 @@ const JOURNEY_TIMEOUT: Duration = Duration::from_secs(240);
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(JOURNEY_TIMEOUT, verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(
+        JOURNEY_TIMEOUT,
+        verdict::observe(oteryn_dev_client::native_session::trace_client_frames(
+            journey(clients),
+        )),
+    )
+    .await;
     let result = match result {
         Ok(result) => result,
         Err(_) => Err(format!(

@@ -456,7 +456,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     };
     match verdict::indexed_timeout(
         Duration::from_secs(240),
-        verdict::observe(journey(clients, Path::new(&capture_dir))),
+        verdict::observe(oteryn_dev_client::native_session::trace_client_frames(
+            journey(clients, Path::new(&capture_dir)),
+        )),
     )
     .await
     {

@@ -87,6 +87,16 @@ where
     }
 }
 
+tokio::task_local! {
+    static CLIENT_FRAME_TRACE: ();
+}
+
+/// Enable outbound frame metadata for the calling qualification task. Frame bodies and
+/// admission credentials are never emitted.
+pub async fn trace_client_frames<T>(future: impl std::future::Future<Output = T>) -> T {
+    CLIENT_FRAME_TRACE.scope((), future).await
+}
+
 /// Writes one length-prefixed frame. Generic over the stream type (client or server side of any
 /// transport) so a fake peer can frame with the exact same code the session uses.
 pub async fn write_frame<S: AsyncWrite + Unpin>(
@@ -99,6 +109,19 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream.write_all(&length.to_prefix()).await?;
     stream.write_all(body).await?;
     stream.flush().await?;
+    if CLIENT_FRAME_TRACE.try_with(|()| ()).is_ok()
+        && let Ok(envelope) = decode_wire_envelope(body)
+    {
+        let generation = envelope.connection_generation();
+        let command = envelope.client_command(generation).ok();
+        eprintln!(
+            "S15B_CLIENT_WIRE generation={generation} frame_type={:?} command_id={:?} command_type={:?} bytes={}",
+            envelope.message_type(),
+            command.as_ref().map(|value| value.command_id),
+            command.as_ref().map(|value| value.command_type),
+            body.len() + 4,
+        );
+    }
     Ok(())
 }
 
