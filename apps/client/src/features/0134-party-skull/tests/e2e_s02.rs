@@ -442,11 +442,14 @@ fn check_rendered_shields(
     use oteryn_renderer::TileCoord;
     use oteryn_session::{ActorPosition, EntityDetail, EntityKind, WorldSpatialEntity};
 
+    // The native tick can poll for icons. Keep that query out of the replay mailbox.
+    let render_mailbox = SharedMailbox::default();
+    lock(&render_mailbox).properties.party_skull = lock(mailbox).properties.party_skull.clone();
     let (commands, _requests) = tokio::sync::mpsc::unbounded_channel();
     let link = PlayLink {
         owns_session: false,
         commands,
-        mailbox: mailbox.clone(),
+        mailbox: render_mailbox,
     };
     let entities = expected
         .icons
@@ -526,8 +529,16 @@ fn invitation_shields_render_the_observer_relative_colors() -> Result<(), Error>
             icons,
             summaries: Vec::new(),
         };
-        lock(&mailbox).properties.party_skull.icons = expected.icons.clone();
+        {
+            let mut shared = lock(&mailbox);
+            shared.properties.party_skull.selected = true;
+            shared.properties.party_skull.icons = expected.icons.clone();
+        }
         check_rendered_shields(&mailbox, &expected)?;
+        assert!(
+            !lock(&mailbox).properties.party_skull.pending,
+            "rendering must not leave a query pending for the next replay frame"
+        );
     }
     Ok(())
 }
