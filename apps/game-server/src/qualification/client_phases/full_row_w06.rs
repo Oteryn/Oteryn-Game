@@ -1,25 +1,36 @@
-//! W06. Crystal 201189f8 supplies the Echo portal timing, raid and first-species reward.
+//! W06 live journey and replay for the Echo Warden encounter.
 use super::*;
 use harness_support::{drain_through_logout, exact_visible_actor};
 use oteryn_dev_client::native_session::{GatedCommandResult, Session, SessionStream};
 use oteryn_gameplay_domain::domain::echo_warden::{PORTAL_DELAY_MS, PORTAL_ITEM_ID};
 use oteryn_protocol_oteryn::{
     COMMAND_BUSY_REFUSAL, GameSessionId,
+    appearance::Look,
     attack::{AttackIntentDisposition, ChaseMode, FightMode, FightModes},
     charm_progression::{
         self as charm, CharmProgressionAction, CharmProgressionOutcome, catalogue,
     },
+    item_view::OpenContainer,
     world_map::{MapDefinition, MapOrigin},
-    world_spatial_entities::{EntityKind, EntityRef, WorldSpatialEntity},
+    world_object::UseDisposition,
+    world_spatial_entities::{EntityDetail, EntityKind, EntityRef, WorldSpatialEntity},
 };
 use std::{num::NonZeroU64, path::PathBuf};
 
 #[path = "full_row_w06/wire.rs"]
 mod wire;
+#[path = "full_row_w06/witness.rs"]
+mod witness;
 
 const CHARACTER: usize = 1;
 const SPECIES: &str = "oteryn:creature.rat";
 const NAME: &str = "Rat";
+const WARDEN_NAME: &str = "Echo Warden";
+// Fandom Echo Warden, 2026-07-17: one Basic Imbuement Scroll and one Proficiency Catalyst.
+// Scroll IDs: Crystal 201189f8, ondropLoot Echo Warden, lines 10 and 14–24.
+// Catalyst source IDs: Lesser, regular and Greater Proficiency Catalyst.
+const BASIC_SCROLLS: std::ops::RangeInclusive<u32> = 53751..=53774;
+const CATALYSTS: [u32; 3] = [54266, 51588, 51589];
 const CORPSE_ITEM: u32 = 5964;
 // Crystal 201189f871d23597b82caf88fd611454a2ddefb8 src/io/iobestiary.cpp:429-433.
 // Rat has one Bestiary star, so the first Warden kill awards two major Charm Points.
@@ -30,9 +41,16 @@ const COMPANIONS: usize = 7;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients)))
-            .await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(420),
+        verdict::observe(async {
+            let witnesses = witness::LogWindow::open()?;
+            let result = journey(clients).await;
+            let witness_result = witnesses.report(result.is_ok());
+            result.and(witness_result)
+        }),
+    )
+    .await;
     let (status, detail) = match result {
         Ok(Ok(())) => (
             "PASS",
@@ -142,7 +160,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if portal_position(&client, portal).is_some() {
         return Err("W06 portal already present before the qualifying kill".into());
     }
-    let existing = rat_ids(&client);
+    let existing = creature_ids(&client);
     let rat = parse_spawned_entity(
         &request_spawn(uuid_text(session.as_bytes()), SPECIES.to_owned()).await?,
     )?;
@@ -157,6 +175,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         },
     )
     .await?;
+    wait(
+        &mut client,
+        "trigger appearance",
+        Duration::from_secs(5),
+        |client| outfit(client, rat).is_some(),
+    )
+    .await?;
+    let trigger_look = outfit(&client, rat).ok_or("W06 trigger outfit absent")?;
     let placed = client
         .world_entities()
         .and_then(|entries| entries.get(&rat))
@@ -245,7 +271,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
 
     let raid = |client: &Session<wire::Recorder>| {
-        rat_ids(client)
+        creature_ids(client)
             .into_iter()
             .filter(|id| *id != rat && !existing.contains(id))
             .collect::<Vec<_>>()
@@ -254,20 +280,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         &mut client,
         "complete Warden raid",
         Duration::from_secs(15),
-        |client| raid(client).len() >= 1 + COMPANIONS,
+        |client| raid(client).len() > COMPANIONS,
     )
     .await?;
     let mut companions = Vec::new();
     let mut warden = None;
     for id in raid(&client) {
+        let entry = client
+            .world_entities()
+            .and_then(|entries| entries.get(&id))
+            .ok_or("W06 raid member disappeared")?;
+        let name = actor_name(entry).ok_or("W06 raid member name missing from wire")?;
         let (role, corpse_id) = inspect_actor(session, id).await?;
-        match role {
-            Role::Companion => companions.push((id, corpse_id)),
-            Role::Warden if warden.is_none() => warden = Some((id, corpse_id)),
-            _ => return Err(format!("W06 unexpected raid member {id:?} role={role:?}").into()),
+        match name {
+            NAME if role == Role::Companion => companions.push((id, corpse_id)),
+            WARDEN_NAME if warden.is_none() => warden = Some((id, corpse_id)),
+            _ => return Err(format!("W06 unexpected raid member {id:?} name={name:?}").into()),
         }
         evidence(&format!(
-            "W06_SPAWN role={role:?} species={SPECIES} entity={id:?}"
+            "W06_SPAWN name={name:?} species={SPECIES} entity={id:?}"
         ));
     }
     if companions.len() != COMPANIONS {
@@ -278,6 +309,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     let warden = warden.ok_or("W06 Warden never spawned")?;
+    wait(
+        &mut client,
+        "Warden appearance",
+        Duration::from_secs(5),
+        |client| outfit(client, warden.0).is_some(),
+    )
+    .await?;
+    let warden_look = outfit(&client, warden.0).ok_or("W06 Warden outfit absent")?;
+    assert_warden_look(trigger_look, warden_look)?;
+    evidence(&format!(
+        "W06_WARDEN_WIRE entity={:?} name={WARDEN_NAME:?} looktype={warden_look}",
+        warden.0
+    ));
     let mut deaths = Vec::new();
     for (target, corpse_id) in companions.into_iter().chain([warden]) {
         let earns_award = target == warden.0;
@@ -299,10 +343,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "W06_AWARD warden={:?} before=0 after={POINTS} award={POINTS}",
         warden.0
     ));
+    let warden_death = deaths.pop().ok_or("W06 Warden death missing")?;
+    let drops = DropReferences::load(&index)?;
+    let loot_command =
+        inspect_warden_loot(&mut client, world, warden_death.map_handle, &drops).await?;
     let hunt = wire::Hunt {
         trigger,
         portal_step,
-        warden: deaths.pop().ok_or("W06 Warden death missing")?,
+        warden: warden_death,
+        loot_command,
         companions: deaths,
     };
     if !raid(&client).is_empty() {
@@ -329,6 +378,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         corpse,
         race,
         &hunt,
+        &drops,
     )
     .await?;
 
@@ -404,23 +454,50 @@ fn portal_position<S: SessionStream>(
         .map(|tile| tile.position)
 }
 
-fn is_rat(entry: &WorldSpatialEntity) -> bool {
-    entry.kind == EntityKind::Creature
-        && entry
-            .display_name
-            .as_ref()
-            .and_then(|name| name.as_str().ok())
-            == Some(NAME)
+fn actor_name(entry: &WorldSpatialEntity) -> Option<&str> {
+    entry.display_name.as_ref()?.as_str().ok()
 }
 
-fn rat_ids<S: SessionStream>(client: &Session<S>) -> Vec<EntityRef> {
+fn creature_ids<S: SessionStream>(client: &Session<S>) -> Vec<EntityRef> {
     client
         .world_entities()
         .into_iter()
         .flat_map(|entries| entries.iter())
-        .filter(|entry| is_rat(entry))
+        .filter(|entry| entry.kind == EntityKind::Creature)
         .map(|entry| entry.entity)
         .collect()
+}
+
+fn outfit<S: SessionStream>(client: &Session<S>, actor: EntityRef) -> Option<u32> {
+    client
+        .visible_appearances()
+        .into_iter()
+        .find_map(|visible| {
+            if visible.entity.entity == actor
+                && let Some(Look::Outfit { look_type, .. }) = visible.look
+            {
+                return Some(look_type);
+            }
+            None
+        })
+}
+
+fn assert_warden_look(trigger: u32, warden: u32) -> TestResult {
+    if warden == 0 || trigger == 0 || warden == trigger {
+        return Err(format!("W06 invalid Warden looktype={warden}, trigger={trigger}").into());
+    }
+    Ok(())
+}
+
+fn corpse_handle(entity: &WorldSpatialEntity) -> Option<NonZeroU64> {
+    match (entity.kind, entity.detail) {
+        (
+            EntityKind::Corpse,
+            EntityDetail::Object { item_handle, .. }
+            | EntityDetail::ObjectWithAppearance { item_handle, .. },
+        ) => item_handle,
+        _ => None,
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -480,6 +557,21 @@ fn mapped_corpses(
     })
 }
 
+fn exact_mapped_corpse(
+    entity: &WorldSpatialEntity,
+    map: &oteryn_protocol_oteryn::world_map::WorldMapViewSnapshot,
+    definition: MapDefinition,
+) -> Option<(ActorPosition, NonZeroU64)> {
+    let handle = corpse_handle(entity)?;
+    map.tiles
+        .iter()
+        .any(|tile| {
+            tile.position == entity.position
+                && mapped_corpses(tile, definition).any(|mapped| mapped == handle)
+        })
+        .then_some((entity.position, handle))
+}
+
 #[allow(clippy::too_many_arguments)] // The fixture supplies the exact actor, corpse and death context.
 async fn kill_and_read<S: SessionStream>(
     client: &mut Session<S>,
@@ -496,17 +588,14 @@ async fn kill_and_read<S: SessionStream>(
         generation: 0,
     };
     let entities = client.world_entities().ok_or("W06 entity store absent")?;
-    exact_visible_actor(entities.iter(), target, NAME)?;
+    exact_visible_actor(
+        entities.iter(),
+        target,
+        if earns_award { WARDEN_NAME } else { NAME },
+    )?;
     if entities.get(&corpse_ref).is_some() {
         return Err("W06 target's corpse already visible before attack".into());
     }
-    let previous: std::collections::BTreeSet<_> = client
-        .world_map_snapshot()
-        .ok_or("W06 corpse map absent")?
-        .tiles
-        .iter()
-        .flat_map(|tile| mapped_corpses(tile, corpse))
-        .collect();
     let attack = client.next_command_id();
     if client.attack_target(Some(&target)).await?.disposition != AttackIntentDisposition::Ok {
         return Err(format!("W06 attack refused: {target:?}").into());
@@ -517,12 +606,7 @@ async fn kill_and_read<S: SessionStream>(
             return None;
         }
         let dead = entities.get(&corpse_ref)?;
-        (dead.kind == EntityKind::Corpse
-            && client.world_map_snapshot()?.tiles.iter().any(|tile| {
-                tile.position == dead.position
-                    && mapped_corpses(tile, corpse).any(|handle| !previous.contains(&handle))
-            }))
-        .then_some(dead.position)
+        exact_mapped_corpse(dead, &client.world_map_snapshot()?, corpse)
     };
     wait(
         client,
@@ -531,7 +615,7 @@ async fn kill_and_read<S: SessionStream>(
         |client| observed_corpse(client).is_some(),
     )
     .await?;
-    let position = observed_corpse(client).ok_or("W06 exact corpse disappeared")?;
+    let (position, map_handle) = observed_corpse(client).ok_or("W06 exact corpse disappeared")?;
     wait_kill_settlement(client, database, character, target).await?;
     let reward = client.next_command_id();
     check_reward(
@@ -542,18 +626,111 @@ async fn kill_and_read<S: SessionStream>(
     )
     .await?;
     evidence(&format!(
-        "W06_KILL entity={target:?} corpse={corpse_ref:?} position={position:?}"
+        "W06_KILL entity={target:?} corpse={corpse_ref:?} map_handle={map_handle} position={position:?}"
     ));
     Ok((
         wire::Death {
             identity: target.identity,
             generation: target.generation,
             corpse: corpse_id,
+            map_handle,
             attack,
             reward,
         },
         position,
     ))
+}
+
+struct DropReferences {
+    scrolls: Vec<(u32, u32)>,
+    catalysts: Vec<(u32, u32)>,
+}
+
+impl DropReferences {
+    fn load(index: &crate::content::item_ref::ItemDefinitionIndex) -> TestResult<Self> {
+        let reference = |id| provisioning::item_reference(index, id).map(|key| (id, key.get()));
+        Ok(Self {
+            scrolls: BASIC_SCROLLS
+                .clone()
+                .map(reference)
+                .collect::<TestResult<_>>()?,
+            catalysts: CATALYSTS
+                .into_iter()
+                .map(reference)
+                .collect::<TestResult<_>>()?,
+        })
+    }
+
+    fn observed(&self, view: &OpenContainer) -> TestResult<(u32, u32)> {
+        let exactly_one = |choices: &[(u32, u32)], label| -> TestResult<u32> {
+            let mut found = view.entries.iter().filter_map(|entry| {
+                let (id, _) = choices
+                    .iter()
+                    .find(|(_, reference)| *reference == entry.item_definition_ref.get())?;
+                Some((*id, entry.count.get()))
+            });
+            match (found.next(), found.next()) {
+                (Some((id, 1)), None) => Ok(id),
+                _ => Err(format!("W06 corpse did not contain exactly one {label}").into()),
+            }
+        };
+        Ok((
+            exactly_one(&self.scrolls, "basic scroll")?,
+            exactly_one(&self.catalysts, "proficiency catalyst")?,
+        ))
+    }
+}
+
+async fn inspect_warden_loot<S: SessionStream>(
+    client: &mut Session<S>,
+    world: &BundleWorld,
+    handle: NonZeroU64,
+    drops: &DropReferences,
+) -> TestResult<u64> {
+    let map = client
+        .world_map_snapshot()
+        .ok_or("W06 corpse map absent for USE")?;
+    let corpse = map
+        .tiles
+        .iter()
+        .find(|tile| {
+            tile.items
+                .iter()
+                .any(|item| item.origin == MapOrigin::Handle(handle))
+        })
+        .ok_or("W06 Warden handle absent from map")?;
+    let target = tile(corpse.position)?;
+    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+        at.floor == target.floor && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) <= 1
+    })
+    .ok_or("W06 Warden corpse unreachable")?;
+    for direction in path {
+        step(client, world, direction).await?;
+    }
+    let command = client.next_command_id();
+    let reply = client.use_item(handle).await?;
+    if reply.status != CommandStatus::Accepted || reply.disposition != UseDisposition::Committed {
+        return Err(format!("W06 Warden corpse USE refused: {reply:?}").into());
+    }
+    wait(
+        client,
+        "Warden corpse contents",
+        Duration::from_secs(5),
+        |client| {
+            client
+                .open_container()
+                .is_some_and(|view| view.container_handle == Some(handle))
+        },
+    )
+    .await?;
+    let view = client
+        .open_container()
+        .ok_or("W06 Warden corpse view disappeared")?;
+    let (scroll, catalyst) = drops.observed(view)?;
+    evidence(&format!(
+        "W06_DROPS corpse_handle={handle} basic_scroll_id={scroll} catalyst_id={catalyst}"
+    ));
+    Ok(command)
 }
 
 // Echo credit runs before ordinary XP settlement. The exact XP receipt is a barrier for
@@ -748,4 +925,97 @@ fn rat_race() -> TestResult<u16> {
         .position(|(race, _)| race.key() == SPECIES)
         .ok_or("W06 Rat absent from the canonical Bestiary")?;
     Ok(u16::try_from(index + 1)?)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oteryn_protocol_oteryn::{
+        item_view::ItemEntry,
+        world_map::{MapItem, MapTile, MapViewHeader, WorldMapViewSnapshot},
+    };
+    use std::num::NonZeroU32;
+
+    #[test]
+    fn w06_corpse_map_requires_the_exact_entity_handle() -> TestResult {
+        let handle = NonZeroU64::new(11).ok_or("handle")?;
+        let position = ActorPosition {
+            x: 4,
+            y: 5,
+            floor: 7,
+        };
+        let corpse = WorldSpatialEntity {
+            entity: EntityRef {
+                identity: [5; 16],
+                generation: 0,
+            },
+            kind: EntityKind::Corpse,
+            position,
+            motion: None,
+            display_name: None,
+            detail: EntityDetail::Object {
+                item_definition_ref: 1,
+                quantity: 1,
+                item_handle: Some(handle),
+            },
+        };
+        let definition = MapDefinition::Item(NonZeroU32::MIN);
+        let mut map = WorldMapViewSnapshot {
+            header: MapViewHeader {
+                content_generation: [1; 32],
+                bundle_digest: [1; 32],
+                reset_epoch: 0,
+                origin: position,
+                first_visible_floor: 0,
+            },
+            tiles: vec![MapTile {
+                position,
+                more: false,
+                ground_speed: 0,
+                items: vec![MapItem {
+                    definition,
+                    count: 1,
+                    sub_type: 0,
+                    appearance_id: 0,
+                    origin: MapOrigin::Handle(NonZeroU64::MIN),
+                }],
+            }],
+        };
+        assert_eq!(exact_mapped_corpse(&corpse, &map, definition), None);
+        map.tiles[0].items[0].origin = MapOrigin::Handle(handle);
+        assert_eq!(
+            exact_mapped_corpse(&corpse, &map, definition),
+            Some((position, handle))
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn w06_corpse_requires_one_scroll_and_one_catalyst() -> TestResult {
+        let drops = DropReferences {
+            scrolls: vec![(53751, 1)],
+            catalysts: vec![(54266, 2)],
+        };
+        let catalyst = ItemEntry {
+            handle: NonZeroU64::new(3).ok_or("item handle")?,
+            item_definition_ref: NonZeroU32::new(2).ok_or("item reference")?,
+            count: NonZeroU32::MIN,
+            appearance_id: 0,
+            sub_type: 0,
+        };
+        let mut view = OpenContainer {
+            container_handle: Some(NonZeroU64::MIN),
+            entries: vec![ItemEntry {
+                handle: NonZeroU64::new(2).ok_or("item handle")?,
+                item_definition_ref: NonZeroU32::MIN,
+                ..catalyst
+            }],
+        };
+        assert!(drops.observed(&view).is_err());
+        view.entries.push(catalyst);
+        assert_eq!(drops.observed(&view)?, (53751, 54266));
+        view.entries[1].count = NonZeroU32::new(2).ok_or("count")?;
+        assert!(drops.observed(&view).is_err());
+        Ok(())
+    }
 }
