@@ -214,7 +214,7 @@ where
             use_effects::use_effects(stream, authority, session, command, outcome).await?;
         }
         Dispatch::Spell(outcome) | Dispatch::ParameterSpell(outcome, _) => {
-            effects::spell(stream, authority, session, outcome).await?;
+            effects::spell(stream, authority, session, command.command_id, outcome).await?;
         }
         Dispatch::Timed(_, deltas) | Dispatch::ContainerSort(deltas) => {
             for delta in deltas {
@@ -437,7 +437,7 @@ where
         // opened or closed room follows the result as one domain 12 delta type 2.
         Dispatch::Chat(_, spell) => {
             if let Some(outcome) = spell {
-                effects::spell(stream, authority, session, outcome).await?;
+                effects::spell(stream, authority, session, command.command_id, outcome).await?;
             }
             if let Some(rooms) = authority.chat_rooms_changed_bound(session.admitted).await {
                 let Some((delta_sequence, frame, chat_revision)) = chat_delta(

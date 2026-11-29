@@ -6,18 +6,28 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
+use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ChannelContentPin, CharacterLease};
-use crate::gameplay_transport::connection::{AdmissionRefusal, FreshAdmissionAuthority};
-use crate::gameplay_transport::{AdmissionRetryBudget, SeamRooms};
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::connection::{
+    AdmissionRefusal, AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority,
+    IDLE_LIVENESS, serve_admitted,
+};
+use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+use crate::gameplay_transport::{AdmissionRetryBudget, ComposedFreshAdmission, SeamRooms};
 use crate::spell::cast::CharacterCastFacts;
-use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
+use oteryn_protocol_oteryn::actor_spell::{
+    self, SpellCastDisposition, SpellCastIntent, SpellTarget,
+};
+use oteryn_protocol_oteryn::{self as protocol, item_view};
 use std::num::NonZeroU32;
+use tokio::io::{AsyncReadExt, AsyncWriteExt};
 
 const BLANK: &str = "oteryn:item.tibia.i3147";
 const MISSILE: &str = "oteryn:item.tibia.i3198";
 
 #[test]
-fn magic2_conjure_postgres_full_bag_rolls_back_then_merges_mints_and_replays() -> TestResult {
+fn conjure_rune_publishes_committed_inventory() -> TestResult {
     large_stack(|| scenarios(&[(true, false)]))
 }
 
@@ -242,7 +252,33 @@ async fn scenario(
         drop(seal);
         return h.cleanup().await;
     }
+    let mut admitted = deps.admitted;
     if full {
+        let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
+            .current_session_at(session)
+            .await?;
+        admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+        admitted.first_entry = FirstEntryOutcome::Positioned;
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[
+                item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
+                protocol::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            ],
+        )
+        .ok_or("item view capabilities")?;
+        admitted.continuity.next_command_id = 2;
+        let refused = wire_cast(
+            &owner,
+            &mut admitted,
+            intent,
+            SpellCastDisposition::Rejected,
+        )
+        .await?;
+        assert!(
+            refused.is_none(),
+            "a refused conjure publishes no inventory delta"
+        );
         // Remove one filler through fixture setup only, freeing a real direct bag slot.
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role = replica")
@@ -255,11 +291,27 @@ async fn scenario(
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
+        let inventory = wire_cast(&owner, &mut admitted, intent, SpellCastDisposition::Cast)
+            .await?
+            .ok_or("committed conjure must publish the inventory delta in its command turn")?;
+        let index = native.item_index().ok_or("item index")?;
+        for (key, expected) in [(BLANK, 1), (MISSILE, 105)] {
+            let definition = index
+                .definition_ref("Item", key, "definition-r1")
+                .ok_or(key)?;
+            let published = inventory
+                .entries
+                .iter()
+                .filter(|item| item.item_definition_ref == definition)
+                .map(|item| item.count.get())
+                .sum::<u32>();
+            assert_eq!(published, expected, "published quantity of {key}");
+        }
     } else {
         seed_main_backpack(&h, &[]).await?;
+        let outcome = cast(3).await.ok_or("cast result after room repair")?;
+        assert_eq!(outcome.disposition, SpellCastDisposition::Cast);
     }
-    let outcome = cast(3).await.ok_or("cast result after room repair")?;
-    assert_eq!(outcome.disposition, SpellCastDisposition::Cast);
     let after = owner
         .observe_vitals(actor, session)
         .await
@@ -299,6 +351,81 @@ async fn scenario(
     drop(authority);
     drop(seal);
     h.cleanup().await
+}
+
+async fn wire_cast(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    intent: SpellCastIntent,
+    expected: SpellCastDisposition,
+) -> TestResult<Option<item_view::CharacterInventory>> {
+    let command_id = admitted.continuity.next_command_id;
+    let frame = protocol::encode_client_command(
+        admitted.continuity.connection_generation,
+        &protocol::ClientCommandValue {
+            command_id,
+            command_type: actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+            payload: &actor_spell::encode_spell_cast_intent(&intent),
+        },
+    )
+    .map_err(debug)?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    write_frame(&mut client, &frame).await?;
+    client.shutdown().await?;
+    let serving = async {
+        let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
+    let mut bytes = Vec::new();
+    let (end, read) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
+        tokio::join!(serving, client.read_to_end(&mut bytes))
+    })
+    .await?;
+    read?;
+    let ConnectionEnd::AdmittedThenDisconnected(current) = end else {
+        return Err(format!("conjure connection ended: {end:?}").into());
+    };
+    *admitted = current;
+    assert_eq!(admitted.continuity.next_command_id, command_id + 1);
+    let mut result_sequence = None;
+    let mut inventory = None;
+    let mut output = bytes.as_slice();
+    while !output.is_empty() {
+        let frame = read_frame(&mut output).await?;
+        let envelope = protocol::decode_wire_envelope(&frame).map_err(debug)?;
+        match envelope.message_type() {
+            protocol::MessageType::CommandResult => {
+                let result = protocol::decode_command_result(envelope.payload()).map_err(debug)?;
+                assert_eq!(result.command_id, command_id);
+                let disposition =
+                    actor_spell::decode_spell_cast_result(result.payload).map_err(debug)?;
+                assert_eq!(disposition, expected);
+                assert!(
+                    result_sequence
+                        .replace(envelope.server_sequence())
+                        .is_none()
+                );
+            }
+            protocol::MessageType::StateDelta => {
+                let delta = protocol::decode_state_delta(envelope.payload()).map_err(debug)?;
+                if delta.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
+                    let sequence =
+                        result_sequence.ok_or("cast result before its inventory delta")?;
+                    assert_eq!(envelope.server_sequence(), sequence + 1);
+                    let decoded =
+                        item_view::decode_character_inventory(delta.payload).map_err(debug)?;
+                    assert!(inventory.replace(decoded).is_none());
+                }
+            }
+            _ => {}
+        }
+    }
+    assert!(
+        result_sequence.is_some(),
+        "terminal result for command {command_id}"
+    );
+    Ok(inventory)
 }
 
 async fn receipt_count(h: &Harness) -> TestResult<i64> {

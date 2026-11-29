@@ -1657,6 +1657,16 @@ pub trait FreshAdmissionAuthority {
         async move { Some(self.cast_spell(actor, session, command_id, intent).await) }
     }
 
+    /// Whether this exact cast command has an installed world-item commit.
+    fn committed_world_item_cast(
+        &self,
+        _actor: ExactActorRef,
+        _admitted: AdmittedSession,
+        _command_id: u64,
+    ) -> impl Future<Output = bool> {
+        async { false }
+    }
+
     fn cast_parameter_spell_completion(
         &self,
         _actor: ExactActorRef,

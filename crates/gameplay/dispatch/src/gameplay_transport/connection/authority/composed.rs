@@ -1716,6 +1716,19 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn committed_world_item_cast(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+        command_id: u64,
+    ) -> bool {
+        let Some(fence) = admitted.item_fence else {
+            return false;
+        };
+        self.has_committed_world_item_cast(actor, fence, command_id)
+            .await
+    }
+
     async fn cast_parameter_spell_completion(
         &self,
         actor: ExactActorRef,
