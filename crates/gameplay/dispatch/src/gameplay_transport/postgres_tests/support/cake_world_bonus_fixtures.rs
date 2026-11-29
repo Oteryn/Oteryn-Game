@@ -9,7 +9,13 @@ pub(super) async fn assert_regeneration(
     use oteryn_simulation_determinism::SemanticTimeMicros;
     owner.refresh_cake_regeneration().await?;
     for (index, (actor, session)) in players.iter().copied().enumerate() {
-        owner.tick_actor_vitals(actor, session).await;
+        owner
+            .tick_actor_vitals(
+                actor,
+                session,
+                &crate::gameplay_transport::connection::SessionContinuity::FRESH,
+            )
+            .await;
         let (started_at, health_interval_ms, mana_interval_ms) = {
             let runtime = owner.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
