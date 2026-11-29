@@ -1337,7 +1337,8 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(34) {
+            let w16_full_selected = e2e_row_selected(34);
+            if w16_full_selected {
                 verdict::indexed("W16.full", async {
                     full_row_w16::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -2606,7 +2607,7 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(214) || e2e_row_selected(34) {
+            if e2e_row_selected(214) || w16_full_selected {
                 verdict::indexed("W16.client", async {
                     client_row_w16::run_packet(clients).await;
                     release_row_characters(clients).await
