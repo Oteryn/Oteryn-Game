@@ -713,10 +713,13 @@ async fn move_item(
     source: ItemHandle,
     destination: oteryn_dev_client::ItemMoveDestination,
 ) -> TestResult {
+    use oteryn_dev_client::client_runtime::inventory::MoveRequest;
     let result = client
-        .move_item(&oteryn_dev_client::ItemMoveIntent {
+        .session_mut()
+        .move_item_counted(MoveRequest {
             source,
             destination,
+            count: None,
         })
         .await
         .map_err(|error| format!("I17c capacity setup MOVE {source} to {destination:?}: {error}"))?;
