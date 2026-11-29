@@ -138,10 +138,11 @@ fn write_capture(path: &Path, bytes: &[u8]) -> std::io::Result<()> {
     use std::io::Write as _;
     std::fs::File::create_new(path)?.write_all(bytes)?;
     if let Some(name) = path.file_name().and_then(|name| name.to_str()) {
-        evidence(&format!(
-            "I07_CAPTURE_DIGEST file={name} sha256={:x}",
-            Sha256::digest(bytes)
-        ));
+        let digest: String = Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        evidence(&format!("I07_CAPTURE_DIGEST file={name} sha256={digest}"));
     }
     Ok(())
 }
