@@ -24,22 +24,106 @@ fn soulpit_shared_entry_debits_core_and_commits_real_instance_session_postgres()
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run("soulpit-shared-entry", || {
         run(async |admin| {
-            let h = Harness::create_with_admission_seed(admin, "soulpit_shared_entry", true, false)
-                .await?;
+            let h =
+                Harness::create_with_admission_seed(admin, "soulpit_shared_entry", false, false)
+                    .await?;
             super::reset();
-            let level = i64::from(crate::domain::soulpit::REQUIRED_LEVEL - 1);
-            let updated = sqlx::query("UPDATE game_character_progression_state SET level=$2 WHERE character_id=encode($1,'hex')::uuid")
-                .bind(id(41).as_slice())
-                .bind(level)
-                .execute(&h.pool)
-                .await?;
-            assert_eq!(updated.rows_affected(), 1);
             let evidence = prepare_source(&h).await?;
             let deps = Dependencies::new()?;
+            initialize_below_soulseal_level(&h, deps.admitted.game_session_id).await?;
             admit(&h, &deps, &evidence).await?;
             h.cleanup().await
         })
     })
+}
+
+async fn initialize_below_soulseal_level(h: &Harness, session: GameSessionId) -> TestResult {
+    use crate::domain::progression::{
+        FiniteProgressionPolicy, LevelThreshold, ProgressionRevisionContext,
+    };
+    use crate::domain::soulpit::REQUIRED_LEVEL;
+    use crate::durability::character_progression::{
+        ExperienceAwardRequest, ExperienceCommitOutcome, ExperienceRewardOccurrence,
+        ProgressionInitializationOutcome, ProgressionInitializationRequest,
+    };
+    use oteryn_simulation_determinism::{ExactI64, RoundingMode};
+
+    let seal = h.recovery.seal_current().map_err(debug)?;
+    let authority = h
+        .root
+        .open_character_authority(&seal)
+        .await
+        .map_err(debug)?;
+    let fence = h
+        .root
+        .read_current_gameplay_fence(&authority, session)
+        .await
+        .map_err(debug)?
+        .ok_or("Soulpit source gameplay fence")?;
+    let policy = FiniteProgressionPolicy {
+        context: ProgressionRevisionContext {
+            profile: "profile-1".into(),
+            ruleset: "ruleset-1".into(),
+            content: "content-1".into(),
+            simulation: "simulation-1".into(),
+            evidence: "evidence-1".into(),
+            declaration: "declaration-1".into(),
+        },
+        policy_revision: "policy-1".into(),
+        reward_revision: "reward-1".into(),
+        death_policy_revision: "death-1".into(),
+        declared_difference_revision: "declaration-1".into(),
+        thresholds: [1_u32, 2, 3, 4, 5, 6, 7, 8].map(|level| LevelThreshold {
+            level,
+            minimum_experience: ExactI64::new(i64::from(level - 1) * 100),
+        }),
+        terminal_exclusive_experience: ExactI64::new(800),
+        death_loss_numerator: 1,
+        death_loss_denominator: 10,
+        death_loss_rounding: RoundingMode::Floor,
+    };
+    let initialized = h
+        .root
+        .initialize_character_progression(
+            &authority,
+            &h.node,
+            fence,
+            ProgressionInitializationRequest {
+                context: policy.context.clone(),
+                policy_revision: policy.policy_revision.clone(),
+                reward_revision: policy.reward_revision.clone(),
+                policy: policy.clone(),
+            },
+        )
+        .await
+        .map_err(debug)?;
+    assert!(matches!(
+        initialized,
+        ProgressionInitializationOutcome::Initialized(_)
+    ));
+    // The initializer starts at level one. Reach level seven with a typed XP successor.
+    let award = h
+        .root
+        .commit_character_experience(
+            &authority,
+            &h.node,
+            fence,
+            ExperienceAwardRequest {
+                occurrence: ExperienceRewardOccurrence::from_bytes(id(97)).map_err(debug)?,
+                amount: ExactI64::new(600),
+                context: policy.context.clone(),
+                policy_revision: policy.policy_revision.clone(),
+                reward_revision: policy.reward_revision.clone(),
+                policy,
+            },
+        )
+        .await
+        .map_err(debug)?;
+    let ExperienceCommitOutcome::Committed(award) = award else {
+        return Err("Soulpit fixture XP award was not committed".into());
+    };
+    assert_eq!(award.level_after, REQUIRED_LEVEL - 1);
+    Ok(())
 }
 
 #[test]
