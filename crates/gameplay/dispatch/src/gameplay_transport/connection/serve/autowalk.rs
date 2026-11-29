@@ -131,7 +131,7 @@ where
         authority.item_walk_route(session.actor, session.admitted.game_session_id, target),
     )
     .await
-    .map_err(|_| command::disconnected("autowalk.walk.route_timeout", "elapsed"))?;
+    .map_err(|_| ServeEnd::Disconnected)?;
     drop(input);
     let mut queue = match route {
         Ok(Some(queue)) => queue,
@@ -191,7 +191,7 @@ where
             ),
         )
         .await
-        .map_err(|_| command::disconnected("autowalk.walk.step_timeout", "elapsed"))?;
+        .map_err(|_| ServeEnd::Disconnected)?;
         record_actor_step(
             &mut session.pacer,
             authority,
@@ -211,12 +211,7 @@ where
             && authority
                 .pending_activity_switch(session.admitted)
                 .await
-                .map_err(|error| {
-                    command::disconnected(
-                        "autowalk.walk.pending_activity_switch",
-                        format_args!("{error:?}"),
-                    )
-                })?
+                .map_err(|_| ServeEnd::Disconnected)?
                 .is_some()
         {
             // Native source STEP already handed off this Player. The queued USE

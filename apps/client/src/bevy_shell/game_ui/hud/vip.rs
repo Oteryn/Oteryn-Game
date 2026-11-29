@@ -30,6 +30,8 @@ mod presentation;
 #[cfg(test)]
 #[path = "vip/tests.rs"]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::S04aReplayUi;
 #[path = "vip/view.rs"]
 mod view;
 #[derive(Resource, Default)]

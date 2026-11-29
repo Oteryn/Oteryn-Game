@@ -25,6 +25,8 @@ mod status_icons;
 mod top_bar;
 #[path = "hud/vip.rs"]
 mod vip;
+#[cfg(test)]
+pub(crate) use vip::S04aReplayUi;
 #[derive(Clone, Copy, Component)]
 struct HudAction {
     generation: u64,

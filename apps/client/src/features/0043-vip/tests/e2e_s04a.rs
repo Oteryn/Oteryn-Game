@@ -1,9 +1,13 @@
 //! S04a replay through the native VIP command, refresh and sidebar paths.
 use crate::combat_input::{CombatCommand, CombatReport};
-use crate::play::{Stepper, feature_0043_vip::protocol::send_vip, play_channel};
+use crate::play::Stepper;
+#[cfg(bevy_shell)]
+use crate::play::feature_0043_vip::protocol::send_vip;
 use crate::vip_sidebar_model::Snapshot;
 use oteryn_client_runtime::vip::CommandStatus;
-use oteryn_client_ui::vip::{Intent, VipCommand, VipPanel, VipResponse, panel_text, request, vip};
+#[cfg(bevy_shell)]
+use oteryn_client_ui::vip::panel_text;
+use oteryn_client_ui::vip::{Intent, VipCommand, VipPanel, VipResponse, request, vip};
 use oteryn_session::{LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
@@ -11,7 +15,9 @@ use std::time::Duration;
 
 type Error = Box<dyn std::error::Error>;
 
+#[cfg(bevy_shell)]
 struct Replay {
+    initial: Vec<u8>,
     added: Vec<u8>,
     listed: Vec<u8>,
     duplicate: Vec<u8>,
@@ -40,6 +46,7 @@ fn verify_payload(expected: &str, label: &str, bytes: &[u8]) -> Result<(), Error
     Ok(())
 }
 
+#[cfg(bevy_shell)]
 fn load() -> Result<Replay, Error> {
     if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let root = std::path::Path::new(&root);
@@ -47,24 +54,56 @@ fn load() -> Result<Replay, Error> {
         if std::env::var("OTERYN_S04A_LIVE_MANIFEST")? != expected.replace('\n', ";") {
             return Err("S04a manifest does not match the live capture evidence".into());
         }
-        let read = |label: &str| -> Result<Vec<u8>, Error> {
+        let session = value(&expected, "session")?;
+        let mut prior: Option<(u64, u64)> = None;
+        let mut read = |label: &str| -> Result<Vec<u8>, Error> {
             let bytes = std::fs::read(root.join(format!("s04a-{label}.bin")))?;
             verify_payload(&expected, label, &bytes)?;
-            Ok(bytes)
+            let line_end = bytes
+                .iter()
+                .position(|byte| *byte == b'\n')
+                .ok_or("VIP capture missing its wire binding")?;
+            let (binding, payload) = (&bytes[..line_end], &bytes[line_end + 1..]);
+            let fields: Vec<_> = std::str::from_utf8(binding)?.split(' ').collect();
+            let [captured_session, command, sequence] = fields.as_slice() else {
+                return Err("invalid VIP capture wire binding".into());
+            };
+            let command: u64 = command.parse()?;
+            let sequence: u64 = sequence.parse()?;
+            if *captured_session != session
+                || command == 0
+                || sequence == 0
+                || prior.is_some_and(|(previous_command, previous_sequence)| {
+                    previous_command.checked_add(1) != Some(command)
+                        || previous_sequence >= sequence
+                })
+            {
+                return Err(
+                    "VIP capture does not belong to the expected session or command chain".into(),
+                );
+            }
+            prior = Some((command, sequence));
+            Ok(payload.to_vec())
         };
+        let initial = read("initial")?;
+        let added = read("added")?;
+        let refresh = [
+            read("after-add")?,
+            read("group")?,
+            read("after-group")?,
+            read("edited")?,
+            read("after-edit")?,
+            read("renamed")?,
+        ];
+        let listed = read("listed")?;
+        let duplicate = read("duplicate")?;
         return Ok(Replay {
-            added: read("added")?,
-            listed: read("listed")?,
-            duplicate: read("duplicate")?,
-            refresh: [
-                read("after-add")?,
-                read("group")?,
-                read("after-group")?,
-                read("edited")?,
-                read("after-edit")?,
-                read("renamed")?,
-            ],
+            initial,
+            added,
+            listed,
+            duplicate,
             expected,
+            refresh,
         });
     }
     Err("missing live S04a capture directory".into())
@@ -197,6 +236,7 @@ fn check_catalog(
     Ok(())
 }
 
+#[cfg(bevy_shell)]
 async fn replay_native_refresh(
     replay: &Replay,
     refresh: &[Vec<u8>; 6],
@@ -225,6 +265,7 @@ async fn replay_native_refresh(
     let page = || wire_command(Operation::Query, 0, "");
     let mut peer = CapturePeer {
         exchanges: VecDeque::from([
+            (page()?, response(&replay.initial)?),
             (
                 wire_command(Operation::Add, 0, name)?,
                 response(&replay.added)?,
@@ -248,20 +289,17 @@ async fn replay_native_refresh(
             ),
         ]),
     };
-    let (link, mut commands, outbox) = play_channel();
-    outbox.vip_initialize(true);
+    let mut ui = crate::bevy_shell::S04aReplayUi::new()?;
+    ui.outbox.vip_initialize(true);
+    let command = ui.open()?;
+    send_vip(&mut peer, &ui.outbox, &command).await?;
+    let initial = checked_sidebar(&ui.panel()?)?;
+    assert!(initial.entries.is_empty() && initial.groups.is_empty());
     let readbacks = [after_add, after_group, after_edit, &replay.listed];
     for receipt in [group_added, renamed] {
         let result = response(receipt)?.result;
         assert_eq!((result.code, result.number), (1, u64::from(group)));
     }
-    let next =
-        |commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>| {
-            match commands.try_recv()? {
-                crate::combat_input::PlayCommand::Vip(command) => Ok::<_, Error>(command),
-                _ => Err("native VIP control sent an unexpected command".into()),
-            }
-        };
     for (index, ((intent, readback), custom)) in [
         Intent::Add(name.into()),
         Intent::GroupAdd("Raid Friends".into()),
@@ -284,10 +322,9 @@ async fn replay_native_refresh(
     ])
     .enumerate()
     {
-        link.vip_request(intent);
-        let command = next(&mut commands)?;
-        send_vip(&mut peer, &outbox, &command).await?;
-        let panel = link.vip_panel();
+        let command = ui.submit(intent)?;
+        send_vip(&mut peer, &ui.outbox, &command).await?;
+        let panel = ui.panel()?;
         check_refresh_view(&panel, &response(readback)?)?;
         let snapshot = checked_sidebar(&panel)?;
         check_catalog(&snapshot.group_catalog(), custom.map(|name| (group, name)))?;
@@ -308,14 +345,15 @@ async fn replay_native_refresh(
             &[]
         };
         assert_eq!(contact.groups.as_deref(), Some(groups));
+        ui.assert_rendered(entry, name, if edited { 7 } else { 0 }, "")?;
         assert!(!panel.pending);
         assert!(panel.feedback.is_none());
     }
-    let before = link.vip_panel();
-    link.vip_request(Intent::Add(name.into()));
-    let command = next(&mut commands)?;
-    send_vip(&mut peer, &outbox, &command).await?;
-    let refused = link.vip_panel();
+    let before = ui.panel()?;
+    let command = ui.submit(Intent::Add(name.into()))?;
+    send_vip(&mut peer, &ui.outbox, &command).await?;
+    let refused = ui.panel()?;
+    ui.assert_rendered(entry, name, 7, "Character is already listed")?;
     assert_eq!(
         refused.feedback.as_deref(),
         Some("Character is already listed")
@@ -336,6 +374,7 @@ async fn replay_native_refresh(
     Ok(())
 }
 
+#[cfg(bevy_shell)]
 #[test]
 #[ignore = "requires the live node-boot capture and manifest"]
 fn vip_replay_add_edit_query_and_duplicate_refusal() -> Result<(), Error> {

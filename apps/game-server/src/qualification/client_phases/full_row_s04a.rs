@@ -65,7 +65,7 @@ impl Row {
         evidence(&format!(
             "e2e_all scenario=S04a.full status={} seconds={:.3}{}",
             if result.is_ok() && complete {
-                "PASS"
+                "CAPTURED"
             } else {
                 "FAIL"
             },
@@ -157,6 +157,132 @@ fn view(result: &wire::ResultView, step: &str) -> TestResult<serde_json::Value> 
         .map_err(|error| format!("step={step} observed=invalid-view:{error}").into())
 }
 
+/// Read the committed starter inventory, including the complete nested tree.
+async fn capacity_baseline(
+    clients: &SeamClients<'_>,
+    index: usize,
+) -> TestResult<(oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity, u64)> {
+    use crate::content::ReferenceItemField::Known;
+    use crate::content::native_gameplay::ItemProfilesDocument;
+    use sqlx::Connection;
+    use std::sync::OnceLock;
+
+    static PROFILES: OnceLock<Result<ItemProfilesDocument, String>> = OnceLock::new();
+    let profiles = PROFILES.get_or_init(|| {
+        let input = super::native_input().map_err(|error| error.to_string())?;
+        let profiles = input.item_profiles.as_ref().ok_or("missing pinned item profiles")?;
+        serde_json::from_slice(&profiles.bytes).map_err(|error| error.to_string())
+    }).as_ref().map_err(String::as_str)?;
+
+    let character = clients.characters[index];
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, COALESCE(b.vocation, 'none') FROM game_character_progression_state p
+         LEFT JOIN game_character_build_state b USING (character_id)
+         WHERE p.character_id=encode($1,'hex')::uuid",
+    ).bind(character.as_slice()).fetch_one(&mut database).await?;
+    // The S04a starter Sorcerers use the fixed Global capacity curve. See
+    // https://tibia.fandom.com/wiki/Capacity and the Newhaven starting-capacity packet.
+    let capacity = match vocation.as_str() {
+        "none" => 56_000_u64 + 2_000 * u64::try_from(level)?,
+        "sorcerer" => 59_000_u64 + 1_000 * u64::try_from(level)?,
+        _ => return Err(format!("unexpected S04a starter vocation {vocation}").into()),
+    };
+    let items = carried_items(clients, index).await?;
+    let mut carried = 0_u64;
+    for (family, key, revision, quantity, _) in items {
+        let record = profiles.records.iter().find(|record| {
+            let definition = &record.production_definition;
+            definition.family == family && definition.production_key == key
+                && definition.revision_ref == revision
+        }).ok_or_else(|| format!("missing pinned weight definition {family}/{key}/{revision}"))?;
+        let Known(physical) = &record.semantics.physical else {
+            return Err(format!("missing pinned physical facts for {key}").into());
+        };
+        let Known(weight) = physical.weight else {
+            return Err(format!("missing pinned weight for {key}").into());
+        };
+        carried += u64::from(weight) * u64::try_from(quantity)?;
+    }
+    use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+    let expected = InventoryCapacity::from_carried(capacity, carried)
+        .ok_or("invalid committed inventory capacity")?;
+    Ok((expected, carried))
+}
+
+type CarriedItem = (String, String, String, i64, serde_json::Value);
+
+pub(super) async fn carried_items(
+    clients: &SeamClients<'_>,
+    index: usize,
+) -> TestResult<Vec<CarriedItem>> {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let items = sqlx::query_as(
+        "WITH RECURSIVE carried(item_instance_id) AS (
+           (SELECT item_instance_id FROM game_item_container_slots
+              WHERE character_id=encode($1,'hex')::uuid
+            UNION SELECT item_instance_id FROM game_character_equipment_slots
+              WHERE character_id=encode($1,'hex')::uuid)
+           UNION
+           SELECT e.item_instance_id FROM carried c JOIN (
+             SELECT item_instance_id, parent_item_instance_id FROM game_item_container_entries
+             UNION ALL SELECT item_instance_id, parent_item_instance_id FROM game_item_nested_entries
+           ) e ON e.parent_item_instance_id=c.item_instance_id
+         )
+         SELECT i.definition_family, i.definition_production_key, i.definition_revision_ref,
+                i.quantity::bigint, jsonb_build_array(
+                    to_jsonb(i), to_jsonb(pack), to_jsonb(equipped), to_jsonb(entry), to_jsonb(nested)
+                )
+         FROM carried JOIN game_item_instances i USING (item_instance_id)
+         LEFT JOIN game_item_container_slots pack USING (item_instance_id)
+         LEFT JOIN game_character_equipment_slots equipped USING (item_instance_id)
+         LEFT JOIN game_item_container_entries entry USING (item_instance_id)
+         LEFT JOIN game_item_nested_entries nested USING (item_instance_id)
+         WHERE i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1
+         ORDER BY i.item_instance_id LIMIT 501",
+    )
+    .bind(clients.characters[index].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_all(&mut database)
+    .await?;
+    if items.len() > 500 {
+        return Err("S04a carried inventory exceeded its bound".into());
+    }
+    Ok(items)
+}
+
+pub(super) async fn connect_vip(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+) -> TestResult<DevClientSession> {
+    let mut client = connect_character(clients, tag, index).await?;
+    let first_sequence = client.last_server_sequence().checked_add(1)
+        .ok_or("S04a admission sequence overflow")?;
+    let (expected, carried) = capacity_baseline(clients, index).await?;
+    let mut capacity = harness_support::CapacityAssertions::new(
+        client.selected_capabilities(), expected, carried, first_sequence,
+    )?;
+    let events = client.wait_for_events(Duration::from_secs(5)).await?;
+    check_collateral_events(&events)?;
+    let mut observed = false;
+    for event in events {
+        if let oteryn_dev_client::SessionEvent::InventoryCapacity(delta) = event {
+            if observed {
+                return Err("duplicate S04a admission capacity".into());
+            }
+            capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+            observed = true;
+        }
+    }
+    if !observed {
+        return Err("first S04a admission update omitted committed capacity".into());
+    }
+    evidence(&format!("S04A_CAPACITY sequence={first_sequence} expected={expected:?}"));
+    Ok(client)
+}
+
 pub(super) async fn peer_name(
     client: &mut DevClientSession,
     peer: &mut DevClientSession,
@@ -205,8 +331,9 @@ pub(super) async fn peer_name(
 async fn wait_presence(
     client: &mut DevClientSession,
     entry: u64,
+    name: &str,
     status: Status,
-    announce: Option<bool>,
+    announce: bool,
     step: &str,
 ) -> TestResult<oteryn_protocol_oteryn::vip_presence::PresenceEntry> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
@@ -214,14 +341,32 @@ async fn wait_presence(
         client.service_liveness(Duration::from_millis(100)).await?;
         let mut matched = None;
         for event in checked_events(client)? {
-            if let oteryn_dev_client::SessionEvent::VipPresence(delta) = event
-                && let Some(value) = delta.value.entries.into_iter().find(|item| {
-                    item.entry == entry
-                        && item.status == status
-                        && announce.is_none_or(|expected| item.announce == expected)
-                })
-            {
-                matched = Some(value);
+            if matches!(event, oteryn_dev_client::SessionEvent::InventoryCapacity(_)) {
+                return Err(format!("step={step} unexpected capacity change").into());
+            }
+            let oteryn_dev_client::SessionEvent::VipPresence(delta) = event else {
+                continue;
+            };
+            let [value] = delta.value.entries.as_slice() else {
+                // The initial empty presence snapshot can be queued before Add.
+                if step == "presence-before-consent" && delta.value.entries.is_empty() && matched.is_none() {
+                    continue;
+                }
+                return Err(format!("step={step} unexpected presence population: {delta:?}").into());
+            };
+            if value.entry != entry || value.name != name {
+                return Err(format!("step={step} unexpected presence identity: {value:?}").into());
+            }
+            let duration = if value.status == Status::Online { 10_000 } else { 0 };
+            if value.confirmed_for_ms != duration {
+                return Err(format!("step={step} unexpected presence duration: {value:?}").into());
+            }
+            if value.status == status && value.announce == announce {
+                if matched.replace(value.clone()).is_some() {
+                    return Err(format!("step={step} duplicate presence outcome").into());
+                }
+            } else if value.announce || (value.status == status && step != "login-notification") {
+                return Err(format!("step={step} unexpected first publication: {value:?}").into());
             }
         }
         if let Some(value) = matched {
@@ -238,19 +383,34 @@ async fn wait_presence(
 }
 
 pub(super) fn assert_no_collateral(client: &mut DevClientSession) -> TestResult {
-    checked_events(client).map(|_| ())
+    for event in checked_events(client)? {
+        if matches!(event, oteryn_dev_client::SessionEvent::InventoryCapacity(_)) {
+            return Err(format!("S04a unexpected capacity publication: {event:?}").into());
+        }
+        if let oteryn_dev_client::SessionEvent::VipPresence(delta) = event
+            && delta.value.entries.iter().any(|entry| entry.announce)
+        {
+            return Err("S04a unexpected late VIP announcement".into());
+        }
+    }
+    Ok(())
 }
 
 fn checked_events(
     client: &mut DevClientSession,
 ) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
-    use oteryn_dev_client::SessionEvent;
     let duplicates = client.session_mut().take_duplicate_outcomes();
     if !duplicates.is_empty() {
         return Err(format!("S04a duplicate outcomes: {duplicates:?}").into());
     }
     let events = client.take_events();
-    for event in &events {
+    check_collateral_events(&events)?;
+    Ok(events)
+}
+
+fn check_collateral_events(events: &[oteryn_dev_client::SessionEvent]) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    for event in events {
         if matches!(
             event,
             SessionEvent::Inventory(_)
@@ -261,7 +421,7 @@ fn checked_events(
             return Err(format!("S04a unexpected collateral update: {event:?}").into());
         }
     }
-    Ok(events)
+    Ok(())
 }
 
 /// Check the durable row independently of the VIP Query projection.
@@ -329,10 +489,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         characters: &characters,
         ..*clients
     };
-    let mut watcher = connect_character(clients, 0xb0, 0).await?;
+    let mut watcher = connect_vip(clients, 0xb0, 0).await?;
     character_prep::grant_premium(&watcher).await?;
     evidence("FIXTURE row=S04a account=q_s04a input=premium");
-    let mut target = connect_character(clients, 0xb1, 1).await?;
+    let mut target = connect_vip(clients, 0xb1, 1).await?;
+    let watcher_inventory = carried_items(clients, 0).await?;
+    let target_inventory = carried_items(clients, 1).await?;
     for capability in [7, 43, 258] {
         if !watcher.selected_capabilities().contains(&capability) {
             return Err(format!(
@@ -516,8 +678,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     wait_presence(
         &mut watcher,
         entry,
+        &name,
         Status::Unconfirmed,
-        Some(false),
+        false,
         "presence-before-consent",
     )
     .await?;
@@ -566,8 +729,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let online = wait_presence(
         &mut watcher,
         entry,
+        &name,
         Status::Online,
-        Some(false),
+        false,
         "online-presence",
     )
     .await?;
@@ -577,19 +741,24 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let offline = wait_presence(
         &mut watcher,
         entry,
+        &name,
         Status::Offline,
-        Some(true),
+        true,
         "offline-presence",
     )
     .await?;
     row.pass("offline-presence", offline);
     drop(target);
-    let mut target = connect_character(clients, 0xb2, 1).await?;
+    let mut target = connect_vip(clients, 0xb2, 1).await?;
+    if carried_items(clients, 1).await? != target_inventory {
+        return Err("S04a peer inventory changed after fresh admission".into());
+    }
     let login = wait_presence(
         &mut watcher,
         entry,
+        &name,
         Status::Online,
-        Some(true),
+        true,
         "login-notification",
     )
     .await?;
@@ -600,7 +769,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     harness_support::asserted_logout(&mut watcher, clients.url).await?;
     assert_no_collateral(&mut watcher)?;
     drop(watcher);
-    let mut watcher = connect_character(clients, 0xb3, 0).await?;
+    let mut watcher = connect_vip(clients, 0xb3, 0).await?;
+    if carried_items(clients, 0).await? != watcher_inventory {
+        return Err("S04a watcher inventory changed after fresh admission".into());
+    }
     if watcher.join_snapshot().game_session_id == old_session {
         return Err(
             "step=fresh-admission-durability observed=session-reused need=fresh-game-session"
@@ -681,7 +853,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     harness_support::asserted_logout(&mut target, clients.url).await?;
     assert_no_collateral(&mut target)?;
     drop(watcher);
-    let mut watcher = connect_character(clients, 0xb4, 0).await?;
+    let mut watcher = connect_vip(clients, 0xb4, 0).await?;
+    if carried_items(clients, 0).await? != watcher_inventory
+        || carried_items(clients, 1).await? != target_inventory
+    {
+        return Err("S04a carried inventory changed during VIP removal or logout".into());
+    }
     let persisted = ok(
         &mut watcher,
         &request(wire::Operation::Query, 0, ""),

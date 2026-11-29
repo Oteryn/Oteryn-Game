@@ -376,3 +376,171 @@ fn vip_native_checkbox_uses_typed_value_change_and_missing_edit_metadata_is_not_
 }
 
 include!("presentation_cases.rs");
+
+/// A headless shell with the shipped VIP controls, projection and command queue.
+pub(crate) struct S04aReplayUi {
+    app: App,
+    commands: tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+    pub(crate) outbox: crate::play::Outbox,
+}
+
+impl S04aReplayUi {
+    pub(crate) fn new() -> Result<Self, Box<dyn std::error::Error>> {
+        let (mut app, commands, outbox) = super::super::tests::app()?;
+        app.add_systems(
+            Update,
+            crate::bevy_shell::game_ui::projection::project_regions,
+        );
+        let ui = Self {
+            app,
+            commands,
+            outbox,
+        };
+        ui.link()?.use_shared_frontend();
+        Ok(ui)
+    }
+
+    fn link(&self) -> Result<&crate::play::PlayLink, Box<dyn std::error::Error>> {
+        Ok(&self
+            .app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link)
+    }
+
+    pub(crate) fn open(
+        &mut self,
+    ) -> Result<oteryn_client_ui::vip::VipCommand, Box<dyn std::error::Error>> {
+        use oteryn_input_actions::{
+            ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent,
+        };
+        self.app
+            .world_mut()
+            .non_send_mut::<HostOwner>()
+            .route_input(
+                &[NormalizedInputEvent::Key {
+                    code: KeyCode::new(19)?,
+                    state: ButtonState::Pressed,
+                    modifiers: Modifiers::one(Modifier::Control),
+                    repeat: false,
+                }],
+                false,
+            );
+        self.next()
+    }
+
+    fn next(&mut self) -> Result<oteryn_client_ui::vip::VipCommand, Box<dyn std::error::Error>> {
+        let PlayCommand::Vip(command) = self.commands.try_recv()? else {
+            return Err("VIP control emitted an unrelated command".into());
+        };
+        if !self.commands.is_empty() {
+            return Err("VIP control emitted additional commands".into());
+        }
+        Ok(command)
+    }
+
+    pub(crate) fn submit(
+        &mut self,
+        intent: Intent,
+    ) -> Result<oteryn_client_ui::vip::VipCommand, Box<dyn std::error::Error>> {
+        let text = match intent {
+            Intent::Add(text) => {
+                click(&mut self.app, |action| matches!(action, Action::Add))?;
+                text
+            }
+            Intent::GroupAdd(text) => {
+                click(&mut self.app, |action| matches!(action, Action::GroupAdd))?;
+                text
+            }
+            Intent::GroupRename(number, text) => {
+                click(
+                    &mut self.app,
+                    |action| matches!(action, Action::GroupRename(id) if u64::from(id) == number),
+                )?;
+                text
+            }
+            Intent::Edit {
+                number,
+                text,
+                icon,
+                notify,
+                groups,
+            } => {
+                click(
+                    &mut self.app,
+                    |action| matches!(action, Action::Edit(id) if id == number),
+                )?;
+                for _ in 0..icon {
+                    click(&mut self.app, |action| matches!(action, Action::Icon(_, 1)))?;
+                }
+                if notify {
+                    click(&mut self.app, |action| matches!(action, Action::Notify(_)))?;
+                }
+                for group in groups {
+                    click(
+                        &mut self.app,
+                        |action| matches!(action, Action::Group(_, id) if id == group),
+                    )?;
+                }
+                text
+            }
+            _ => return Err("unexpected VIP replay intent".into()),
+        };
+        set_text(&mut self.app, &text)?;
+        click(&mut self.app, |action| matches!(action, Action::Save(_)))?;
+        self.next()
+    }
+
+    pub(crate) fn panel(
+        &mut self,
+    ) -> Result<oteryn_client_ui::vip::VipPanel, Box<dyn std::error::Error>> {
+        self.app.update();
+        Ok(self.link()?.vip_panel())
+    }
+
+    pub(crate) fn assert_rendered(
+        &mut self,
+        entry: u64,
+        name: &str,
+        icon: u8,
+        feedback: &str,
+    ) -> TestResult {
+        let world = self.app.world_mut();
+        let region = world
+            .resource::<crate::bevy_shell::game_ui::GameRegions>()
+            .vip;
+        assert_eq!(
+            world.get::<Node>(region).ok_or("VIP region")?.display,
+            Display::Flex
+        );
+        let rows: Vec<_> = world
+            .query::<(&Row, &Node)>()
+            .iter(world)
+            .map(|(row, node)| (row.entry, node.display))
+            .collect();
+        assert_eq!(rows, [(entry, Display::Flex)]);
+        let labels: Vec<_> = world
+            .query::<(&VipNameLabel, &Text)>()
+            .iter(world)
+            .map(|(_, text)| text.0.as_str())
+            .collect();
+        assert_eq!(labels, [name]);
+        let messages: Vec<_> = world
+            .query_filtered::<&Text, With<Message>>()
+            .iter(world)
+            .map(|text| text.0.as_str())
+            .collect();
+        assert_eq!(messages, [feedback]);
+        let icons: Vec<_> = world
+            .query::<(&presentation::Icon, &ImageNode)>()
+            .iter(world)
+            .map(|(target, image)| (target.0, image.rect))
+            .collect();
+        let left = f32::from(icon) * 12.;
+        assert_eq!(icons, [(entry, Some(Rect::new(left, 0., left + 12., 12.)))]);
+        Ok(())
+    }
+}

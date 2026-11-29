@@ -448,7 +448,10 @@ fn s04a_rows_keep_shared_logout_assertions() {
         (include_str!("../full_row_s04a.rs"), 5),
         (include_str!("../client_row_s04a.rs"), 3),
     ] {
-        assert_eq!(source.matches("harness_support::asserted_logout(").count(), expected);
+        assert_eq!(
+            source.matches("harness_support::asserted_logout(").count(),
+            expected
+        );
         assert!(!source.contains(".logout().await"));
     }
 }

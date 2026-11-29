@@ -77,7 +77,7 @@ fn request(operation: wire::Operation, number: u64, text: &str) -> wire::Request
 pub(super) async fn raw(
     client: &mut DevClientSession,
     request: &wire::Request,
-) -> TestResult<(Vec<u8>, wire::ResultView, u64)> {
+) -> TestResult<(Vec<u8>, wire::ResultView, (u64, u64))> {
     let (kind, payload) =
         wire::encode_request(request).map_err(|e| format!("VIP encode: {e:?}"))?;
     let reply = client
@@ -99,10 +99,10 @@ pub(super) async fn raw(
             reply.command_id, reply.server_sequence, decoded.code
         ));
     }
-    Ok((reply.payload, decoded, reply.server_sequence))
+    Ok((reply.payload, decoded, (reply.command_id, reply.server_sequence)))
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+async fn journey(clients: &SeamClients<'_>, after_full: bool) -> TestResult<String> {
     let dedicated =
         character_prep::dedicated_character(clients, "NODE_BOOT_Q_S04A_ACCOUNT").await?;
     let (accounts, characters) = dedicated.replace_slot(clients, 0)?;
@@ -111,10 +111,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         characters: &characters,
         ..*clients
     };
-    let mut watcher = connect_character(clients, 0x4b, 0).await?;
-    character_prep::grant_premium(&watcher).await?;
-    evidence("FIXTURE row=S04a account=q_s04a input=premium");
-    let mut target = connect_character(clients, 0x4c, 1).await?;
+    let mut watcher = super::full_row_s04a::connect_vip(clients, 0x4b, 0).await?;
+    if !after_full {
+        character_prep::grant_premium(&watcher).await?;
+        evidence("FIXTURE row=S04a account=q_s04a input=premium");
+    }
+    let mut target = super::full_row_s04a::connect_vip(clients, 0x4c, 1).await?;
     let name = super::full_row_s04a::peer_name(&mut watcher, &mut target).await?;
     evidence("S04A_CLIENT_DIAG step=discover-target observed=served-player-name");
 
@@ -166,8 +168,9 @@ async fn capture_and_relog(
     mut watcher: DevClientSession,
     name: &str,
 ) -> TestResult<(DevClientSession, String)> {
+    let inventory = super::full_row_s04a::carried_items(clients, 0).await?;
     let query = request(wire::Operation::Query, 0, "");
-    let (_, initial, _) = raw(&mut watcher, &query).await?;
+    let (initial_bytes, initial, initial_sequence) = raw(&mut watcher, &query).await?;
     let initial_view: serde_json::Value = serde_json::from_str(&initial.view)?;
     if initial.code != 1
         || initial_view["entries"] != serde_json::json!([])
@@ -182,7 +185,6 @@ async fn capture_and_relog(
         return Err(format!("Add reply mismatch: {added:?}").into());
     }
     require_next_revision("Add", initial.revision, added.revision)?;
-    capture("s04a-added.bin", &added_bytes)?;
     let entry = added.number;
     let (after_add_bytes, after_add, after_add_sequence) = raw(&mut watcher, &query).await?;
     let added_view: serde_json::Value = serde_json::from_str(&after_add.view)?;
@@ -276,7 +278,6 @@ async fn capture_and_relog(
     {
         return Err(format!("Query view mismatch: {view}").into());
     }
-    capture("s04a-listed.bin", &listed_bytes)?;
 
     let (duplicate_bytes, duplicate, duplicate_sequence) =
         raw(&mut watcher, &request(wire::Operation::Add, 0, name)).await?;
@@ -290,40 +291,36 @@ async fn capture_and_relog(
     {
         return Err("duplicate Add changed the VIP list".into());
     }
-    capture("s04a-duplicate.bin", &duplicate_bytes)?;
-    if !(added_sequence < listed_sequence && listed_sequence < duplicate_sequence) {
-        return Err("VIP capture sequences did not advance".into());
-    }
     let session = uuid_text(watcher.join_snapshot().game_session_id.as_bytes());
     let mut expected = format!(
-        "name={name}\nentry={entry}\ngroup={}\nrevision={}\nadded_revision={}\nduplicate_code={}\nsession={session}\nadded_sequence={added_sequence}\nlisted_sequence={listed_sequence}\nduplicate_sequence={duplicate_sequence}\n",
-        group.number, listed.revision, added.revision, duplicate.code
+        "name={name}\nentry={entry}\ngroup={}\nsession={session}\n",
+        group.number
     );
     use std::fmt::Write;
-    let refresh_captures = [
+    let exchanges = [
+        ("initial", &initial_bytes, initial_sequence),
+        ("added", &added_bytes, added_sequence),
         ("after-add", &after_add_bytes, after_add_sequence),
         ("group", &group_bytes, group_sequence),
         ("after-group", &after_group_bytes, after_group_sequence),
         ("edited", &edited_bytes, edited_sequence),
         ("after-edit", &after_edit_bytes, after_edit_sequence),
         ("renamed", &renamed_bytes, renamed_sequence),
+        ("listed", &listed_bytes, listed_sequence),
+        ("duplicate", &duplicate_bytes, duplicate_sequence),
     ];
-    let mut prior = added_sequence;
-    for (label, bytes, sequence) in refresh_captures {
-        if sequence <= prior || sequence >= listed_sequence {
-            return Err("VIP mutation and refresh capture sequences are out of order".into());
+    let mut prior: Option<(u64, u64)> = None;
+    for (label, bytes, (command, sequence)) in exchanges {
+        if command == 0 || sequence == 0 || prior.is_some_and(|(previous_command, previous_sequence)| {
+            previous_command.checked_add(1) != Some(command) || previous_sequence >= sequence
+        }) {
+            return Err("VIP mutation and refresh capture chain is out of order".into());
         }
-        capture(&format!("s04a-{label}.bin"), bytes)?;
-        writeln!(expected, "{label}_sequence={sequence}")?;
-        writeln!(expected, "{label}_sha256={}", payload_digest(bytes))?;
-        prior = sequence;
-    }
-    for (label, bytes) in [
-        ("added", &added_bytes),
-        ("listed", &listed_bytes),
-        ("duplicate", &duplicate_bytes),
-    ] {
-        writeln!(expected, "{label}_sha256={}", payload_digest(bytes))?;
+        let mut record = format!("{session} {command} {sequence}\n").into_bytes();
+        record.extend_from_slice(bytes);
+        capture(&format!("s04a-{label}.bin"), &record)?;
+        writeln!(expected, "{label}_sha256={}", payload_digest(&record))?;
+        prior = Some((command, sequence));
     }
     capture("s04a-expected.txt", expected.as_bytes())?;
     let old_session = watcher.join_snapshot().game_session_id;
@@ -331,7 +328,10 @@ async fn capture_and_relog(
     harness_support::asserted_logout(&mut watcher, clients.url).await?;
     super::full_row_s04a::assert_no_collateral(&mut watcher)?;
     drop(watcher);
-    let mut watcher = connect_character(clients, 0x4d, 0).await?;
+    let mut watcher = super::full_row_s04a::connect_vip(clients, 0x4d, 0).await?;
+    if super::full_row_s04a::carried_items(clients, 0).await? != inventory {
+        return Err("S04a client watcher inventory changed after fresh admission".into());
+    }
     let (_, persisted, _) = raw(&mut watcher, &query).await?;
     if watcher.join_snapshot().game_session_id == old_session
         || persisted.code != 1
@@ -352,8 +352,8 @@ async fn capture_and_relog(
     Ok((watcher, expected.replace('\n', ";")))
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients)))
+pub(super) async fn run_packet(clients: &SeamClients<'_>, after_full: bool) {
+    match verdict::indexed_timeout(Duration::from_secs(120), verdict::observe(journey(clients, after_full)))
         .await
     {
         Ok(Ok(expected)) => evidence(&format!(

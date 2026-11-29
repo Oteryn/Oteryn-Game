@@ -25,6 +25,8 @@ mod forge;
 pub(super) mod highscores;
 mod hotkeys;
 mod hud;
+#[cfg(test)]
+pub(crate) use hud::S04aReplayUi;
 pub(in crate::bevy_shell) mod hud_panes;
 mod imbuement_tracker;
 mod imbuing;

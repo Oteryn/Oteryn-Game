@@ -345,6 +345,31 @@ WORK=.
                 self.assertEqual(len(set(accounts)), count)
 
 
+class S04aSelectionTests(unittest.TestCase):
+    def test_row_batches_require_the_registered_replay(self):
+        selector = section('node_boot_row_selection() {', 'NODE_BOOT_WORLD_PROFILE=')
+        for groups, batch, expected in (
+            ("rows", "43:1", ["S04a.full"]),
+            ("rows", "182:1", ["S04a.client"]),
+            ("rows", "40:4", ["S04a.full"]),
+            ("rows", "181:2", ["S04a.client"]),
+            ("rows", "all", ["S04a.full", "S04a.client"]),
+            ("play", "all", []),
+            ("rows", "43:0", []),
+        ):
+            with self.subTest(groups=groups, batch=batch):
+                result = bash(
+                    selector
+                    + f"\nNODE_BOOT_E2E_ONLY={groups} OTERYN_E2E_ROW_BATCH={batch}"
+                    + " node_boot_row_selection s04a\n"
+                )
+                self.assertEqual(result.returncode, 0, result.stderr)
+                self.assertEqual(result.stdout.splitlines(), expected)
+        self.assertIn('e2e_row_selected(182) || e2e_row_selected(43)', (
+            HERE.parents[2] / "apps/game-server/src/qualification/client_phases/world.rs"
+        ).read_text())
+
+
 class ReuseTests(unittest.TestCase):
     GUARD = re.search(r'(?ms)^if \[\[ "\$NODE_BOOT_REUSE_STACK" != 0 \]\]; then.*?^fi\n', RUN_TEXT)
     WORLD_SELECTION = section('node_boot_row_selection() {', '# A kept or reused stack')

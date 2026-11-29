@@ -806,6 +806,7 @@ SQL
   )
   secret_to "$SERVICE_UID" "$WORK/s04a-relay" "$relay_key"
   NODE_GAMEPLAY_ENV+=("OTERYN_CHAT_RELAY_KEYS_FILE=$relay_key")
+  evidence "FIXTURE row=S04a input=disposable-relay"
 fi
 printf '%s\n' "$CONTROL_PASSWORD" > "$WORK/control-password"
 printf '%s\n' "$RUNTIME_PASSWORD" > "$WORK/runtime-password"
@@ -1541,6 +1542,10 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
       continue
     fi
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+    if [[ "$account" == "$Q_S04A_ACCOUNT" ]]; then
+      evidence "FIXTURE row=S04a input=watcher-account character=$name"
+      continue
+    fi
     # An exact retry of the same operation id is idempotent.
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
   done
@@ -1624,7 +1629,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     local extra_accounts row_batch
     row_batch="$(node_boot_row_selection batch)"
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch" "NODE_BOOT_Q_S04A_ACCOUNT=$Q_S04A_ACCOUNT"
-      "NODE_BOOT_CAST_EVIDENCE_LOG=$node_log")
+      "NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log")
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
     test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT")
     [[ -z "$w11_rows" ]] || test_env+=("NODE_BOOT_W11_ACCOUNT=$W11_ACCOUNT_ID")
@@ -1903,8 +1908,9 @@ s04a_client_replay() {
     echo "SEAM_EVIDENCE e2e_all scenario=S04a.client status=FAIL evidence=capture-manifest-mismatch"
     return 1
   fi
+  evidence "S04A_REPLAY capture=$E2E_ALL_CAPTURE_DIR log=$replay_log head=$(git rev-parse HEAD)"
   if ! OTERYN_S04A_LIVE_MANIFEST="$expected" \
-    cargo +1.100.0 test --locked -p oteryn-client --lib \
+    cargo +1.100.0 test --locked -p oteryn-client --features bevy-shell --lib \
     play::vip_s04a_replay::vip_replay_add_edit_query_and_duplicate_refusal -- --exact --ignored --nocapture > "$replay_log" 2>&1 ||
     [[ $(grep -Ec '^test .*::vip_replay_add_edit_query_and_duplicate_refusal \.\.\. ok$' "$replay_log") != 1 ]] ||
     [[ $(grep -Ec '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log") != 1 ]]; then
@@ -1916,7 +1922,11 @@ s04a_client_replay() {
   echo "SEAM_EVIDENCE e2e_all scenario=S04a.client status=PASS evidence=fresh-session-sequence-bound-replay"
 }
 
-if [[ "$NODE_BOOT_WORLD" == 1 ]] && node_boot_row_selection s04a | grep -Fxq S04a.client; then
+s04a_rows=""
+if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+  s04a_rows="$(node_boot_row_selection s04a)"
+fi
+if [[ -n "$s04a_rows" ]]; then
   export E2E_ALL_CAPTURE_DIR="$WORK/s04a-captures"
   mkdir -m 0700 -- "$E2E_ALL_CAPTURE_DIR"
 fi
@@ -1955,6 +1965,15 @@ fi
 fi
 if [[ "${E2E_ALL_CAPTURE_DIR:-}" == "$WORK/s04a-captures" ]]; then
   stage s04a_client_replay -- s04a_client_replay
+  if grep -Fxq S04a.full <<< "$s04a_rows"; then
+    if [[ ${STATUS[s04a_client_replay]} == PASS && ${STATUS[seam_stages]:-} == PASS ]] &&
+      [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=S04a.full status=CAPTURED ' "$WORK/stage-seam_stages.log") == 1 ]]; then
+      evidence "e2e_all scenario=S04a.full status=PASS evidence=full-lifecycle-and-registered-client-replay"
+    else
+      STATUS[s04a_client_replay]="FAIL(full lifecycle or replay)"
+      evidence "e2e_all scenario=S04a.full status=FAIL evidence=missing-full-lifecycle-or-registered-client-replay"
+    fi
+  fi
 fi
 if [[ "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_D150_LEGACY" == 0 ]]; then

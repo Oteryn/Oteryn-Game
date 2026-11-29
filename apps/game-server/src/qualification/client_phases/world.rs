@@ -11,6 +11,9 @@ mod full_e2ef3;
 #[path = "general_stats.rs"]
 mod general_stats;
 
+#[path = "harness_support.rs"]
+mod harness_support;
+
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
 #[path = "mp/mount.rs"]
@@ -2381,9 +2384,9 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(182) {
+            if e2e_row_selected(182) || e2e_row_selected(43) {
                 verdict::indexed("S04a.client", async {
-                    client_row_s04a::run_packet(clients).await;
+                    client_row_s04a::run_packet(clients, e2e_row_selected(43)).await;
                     release_row_characters(clients).await
                 })
                 .await;

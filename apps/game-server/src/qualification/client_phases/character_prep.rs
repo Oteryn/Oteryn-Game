@@ -10,100 +10,6 @@ pub(super) async fn grant_premium(client: &oteryn_dev_client::DevClientSession) 
     .await?;
     Ok(())
 }
-//! Seeded rows use the disposable node's root-only control socket and then
-//! re-admit to read the durable state through the ordinary player path.
-use super::*;
-
-pub(super) fn declare_seeded(row: &str, prerequisites: &str, reason: &str) {
-    evidence(&format!(
-        "row={row} mode=seeded prerequisites={prerequisites} reason={reason:?}"
-    ));
-}
-
-pub(super) struct Seeded {
-    pub(super) profile: &'static str,
-    pub(super) reason: &'static str,
-}
-
-impl Seeded {
-    pub(super) async fn connect(
-        &self,
-        clients: &SeamClients<'_>,
-        tag: u8,
-        index: usize,
-    ) -> TestResult<oteryn_dev_client::DevClientSession> {
-        self.connect_at(clients, tag, index, "NODE_BOOT_CONTROL_SOCKET")
-            .await
-    }
-
-    pub(super) async fn connect_at(
-        &self,
-        clients: &SeamClients<'_>,
-        tag: u8,
-        index: usize,
-        socket_env: &str,
-    ) -> TestResult<oteryn_dev_client::DevClientSession> {
-        evidence(&format!(
-            "character_preparation mode=Seeded profile={} reason={:?}",
-            self.profile, self.reason
-        ));
-        let mut client = connect_character(clients, tag, index).await?;
-        let session = client.join_snapshot().game_session_id;
-        request_fixture_control_at(
-            socket_env,
-            uuid_text(session.as_bytes()),
-            "--profile",
-            self.profile.into(),
-        )
-        .await
-        .map_err(|error| format!("character preparation {} refused: {error}", self.profile))?;
-        if let Some((dx, dy)) = match self.profile {
-            "f5-c17a" => Some((-1, -1)),
-            "f5-c17c" => Some((0, -1)),
-            "f5-c13" => Some((1, -1)),
-            "f5-c18a" => Some((-1, 1)),
-            "f5-c17d" => Some((1, 1)),
-            _ => None,
-        } {
-            let world = full_e2ef7::qualification_world(clients)?;
-            let from = tile(client.world_spatial().actor_position)?;
-            let basis = spatial_basis::current(&mut client)?;
-            let path = route(world, from, |at| {
-                at.floor == TOWN.floor
-                    && at.x.abs_diff(TOWN.x).max(at.y.abs_diff(TOWN.y)) <= 12
-                    && at.x.abs_diff(TOWN.x).max(at.y.abs_diff(TOWN.y)) >= 4
-                    && (i32::from(at.x) - i32::from(TOWN.x)).signum() == dx
-                    && (i32::from(at.y) - i32::from(TOWN.y)).signum() == dy
-                    && world
-                        .base()
-                        .tile(at.x, at.y, at.floor)
-                        .is_some_and(|tile| tile.protection_zone())
-                    && client.world_entities().is_some_and(|view| {
-                        view.iter()
-                            .all(|actor| actor.position != basis.position(at))
-                    })
-            });
-            if let Some(path) = path {
-                walk(&mut client, world, &path).await?;
-            } else {
-                evidence(&format!(
-                    "character_preparation profile={} no reachable protected staging tile from={from:?}",
-                    self.profile
-                ));
-            }
-        }
-        let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
-        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err(format!("character preparation logout refused: {detail}").into());
-        }
-        drop(client);
-        let fresh = connect_character(clients, tag, index).await?;
-        if fresh.join_snapshot().game_session_id == session {
-            return Err("character preparation reused its original session".into());
-        }
-        Ok(fresh)
-    }
-}
 
 pub(super) struct DedicatedCharacter {
     accounts: [String; 1],
@@ -125,14 +31,6 @@ impl DedicatedCharacter {
             .get_mut(index)
             .ok_or("preparation character slot absent")? = self.characters[0];
         Ok((accounts, characters))
-    }
-
-    pub(super) fn clients<'a>(&'a self, scope: &SeamClients<'a>) -> SeamClients<'a> {
-        SeamClients {
-            accounts: &self.accounts,
-            characters: &self.characters,
-            ..*scope
-        }
     }
 }
 
@@ -176,52 +74,4 @@ pub(super) async fn dedicated_named_character(
         accounts: [account],
         characters: [row.as_slice().try_into()?],
     })
-}
-
-pub(super) async fn grant_item(
-    client: &oteryn_dev_client::DevClientSession,
-    id: u32,
-    count: u32,
-) -> TestResult {
-    request_fixture_control(
-        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-        "--profile",
-        format!("item-{id}-{count}"),
-    )
-    .await
-    .map_err(|error| format!("backpack grant for item {id} x{count}: {error}"))?;
-    Ok(())
-}
-
-pub(super) async fn grant_premium(client: &oteryn_dev_client::DevClientSession) -> TestResult {
-    request_fixture_control(
-        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-        "--profile",
-        "premium".into(),
-    )
-    .await?;
-    Ok(())
-}
-
-pub(super) fn item_id(key: &str) -> TestResult<u32> {
-    Ok(key
-        .strip_prefix("oteryn:item.tibia.i")
-        .ok_or("seeded item has no numeric Tibia id")?
-        .parse()?)
-}
-
-pub(super) async fn reload(
-    client: &mut oteryn_dev_client::DevClientSession,
-    clients: &SeamClients<'_>,
-) -> TestResult {
-    let session = client.join_snapshot().game_session_id;
-    let (result, detail, _, _) = logout_retrying_busy(client).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("inventory preparation logout refused: {detail}").into());
-    }
-    *client = connect_character(clients, 0x70, 1).await?;
-    if client.join_snapshot().game_session_id == session {
-        return Err("inventory preparation reused its original session".into());
-    }
-    Ok(())
 }

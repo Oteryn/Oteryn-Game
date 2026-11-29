@@ -18,6 +18,9 @@ pub(crate) const W11_BOSS_LEVEL: u32 = if soul_war::MINIMUM_LEVEL > rotten_blood
     rotten_blood::REQUIRED_LEVEL
 };
 
+#[cfg(feature = "qualification-spawn")]
+const S04A_PREMIUM_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000023";
+
 fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');
     let (session, profile) = text.strip_prefix("qualify ")?.split_once(' ')?;
@@ -841,9 +844,11 @@ async fn prepare_build(
             .map_err(qualification_build::debug)?;
             if !matches!(
                 uuid_text(record.account_id.as_bytes()).as_str(),
-                "01934f10-7c00-7000-8000-000000000004" | "01934f10-7c00-7000-8000-000000000023"
+                "01934f10-7c00-7000-8000-000000000004" | S04A_PREMIUM_ACCOUNT
             ) {
-                return Err("qualification Premium requires the I07 or S04a fixture account".into());
+                return Err(
+                    "qualification Premium requires the I07 or S04a fixture account".into(),
+                );
             }
             return grant_premium(root, premium, *record.account_id.as_bytes(), deadline).await;
         }
@@ -1203,10 +1208,15 @@ async fn grant_premium(
     let consumer = coordinator.consumer();
     loop {
         let outcome = consumer.ingest(root, account, &nonce, &body).await;
-        if matches!(outcome, IngestOutcome::Accepted | IngestOutcome::Replayed) {
+        if outcome == IngestOutcome::Accepted
+            || (account_text != S04A_PREMIUM_ACCOUNT && outcome == IngestOutcome::Replayed)
+        {
             break;
         }
-        if outcome != IngestOutcome::FenceUnavailable || tokio::time::Instant::now() >= deadline {
+        if account_text == S04A_PREMIUM_ACCOUNT
+            || outcome != IngestOutcome::FenceUnavailable
+            || tokio::time::Instant::now() >= deadline
+        {
             return Err(format!("qualification Premium delivery refused: {outcome:?}").into());
         }
         root.request_ready();
