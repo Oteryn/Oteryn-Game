@@ -1644,20 +1644,20 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_dir="$GAME_SOURCE/apps/game-server"
     test_command=("$NODE_BOOT_LIBTEST" "$qualification" "${test_filter[@]}")
   fi
-  local w15d_rows="" w15d_capture="" w15d_log=""
+  local selected_w15d="" w15d_capture="" w15d_log=""
   if [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]]; then
-    w15d_rows="$(node_boot_row_selection w15d)"
-    if [[ -n "$w15d_rows" ]]; then
+    selected_w15d="$(node_boot_row_selection w15d)"
+    if [[ -n "$selected_w15d" ]]; then
       test_env+=("NODE_BOOT_Q_W15D_ACCOUNT=$Q_W15D_ACCOUNT"
         "NODE_BOOT_Q_W15D_CLIENT_ACCOUNT=$Q_W15D_CLIENT_ACCOUNT"
         "NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log")
     fi
-    if [[ "$w15d_rows" == *W15d.client* ]]; then
+    if [[ "$selected_w15d" == *W15d.client* ]]; then
       w15d_capture="$(mktemp -d "${NODE_BOOT_W15D_EVIDENCE_PARENT:-$WORK}/w15d-capture.XXXXXX")" || return 1
       test_env+=("E2E_ALL_CAPTURE_DIR=$w15d_capture")
     fi
   fi
-  if [[ -n "$w15d_rows" ]]; then
+  if [[ -n "$selected_w15d" ]]; then
     w15d_log="$WORK/w15d-journey.log"
   fi
   (
@@ -1678,7 +1678,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}"
   ) | tee "${w15d_log:-/dev/null}" || return 1
-  if [[ "$w15d_rows" == *W15d.full* ]]; then
+  if [[ "$selected_w15d" == *W15d.full* ]]; then
     [[ $(grep -cE '^SEAM_EVIDENCE e2e_all scenario=W15d.full status=PASS( |$)' "$w15d_log") == 1 ]] || return 1
   fi
   if [[ -n "$w15d_capture" ]]; then
