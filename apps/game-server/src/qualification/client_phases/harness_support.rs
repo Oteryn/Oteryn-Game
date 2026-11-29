@@ -189,6 +189,45 @@ async fn retry_busy_observed(
     }
 }
 
+/// Send one STEP and verify its exact map landing. A refusal is never retried.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    world: &super::BundleWorld,
+    direction: super::StepDirection,
+) -> TestResult<oteryn_dev_client::StepOutcome> {
+    use super::{destination, evidence, tile, StepDisposition};
+    let from = tile(client.world_spatial().actor_position)?;
+    let expected = destination(world, from, direction).ok_or("S15b missing step landing")?;
+    let outcome = client.step(direction).await?;
+    if outcome.disposition != StepDisposition::Moved {
+        evidence(&format!(
+            "ROUTE_STEP_REFUSED command_id={} server_sequence={} disposition={:?}",
+            outcome.command_id, outcome.result_server_sequence, outcome.disposition
+        ));
+        if outcome.disposition == StepDisposition::Blocked {
+            let at = tile(client.world_spatial().actor_position)?;
+            let occupants = client.world_entities().into_iter().flat_map(|view| {
+                view.iter().filter_map(|entry| {
+                    (tile(entry.position).ok() == Some(expected)).then_some(entry.entity)
+                })
+            });
+            let occupant = route_occupant(at == from, occupants)?;
+            evidence(&format!("ROUTE_STEP_OCCUPANT at={expected:?} entity={occupant:?}"));
+        }
+    }
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != StepDisposition::Moved
+        || outcome.world_spatial_delta.is_none()
+        || tile(client.world_spatial().actor_position)? != expected
+    {
+        return Err(format!(
+            "S15b step {direction:?} from={from:?} expected={expected:?} observed={outcome:?}"
+        )
+        .into());
+    }
+    Ok(outcome)
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,

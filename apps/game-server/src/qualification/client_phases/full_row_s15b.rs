@@ -102,14 +102,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         StepDirection::West,
     )
     .ok_or("step=2 pending STEP requires a real landing")?;
-    client = client_disconnect_resume::recover(
+    client = client_disconnect_resume::recover_checked(
         client,
         clients,
-        Some(ActorPosition {
+        ActorPosition {
             x: i32::from(pending_landing.x),
             y: i32::from(pending_landing.y),
             floor: -i16::from(pending_landing.floor),
-        }),
+        },
+        &mut pending_collateral,
     )
     .await?;
     logout_checked(&mut pending_collateral, &mut client, clients.url).await?;

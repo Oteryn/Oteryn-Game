@@ -14,34 +14,7 @@ pub(super) async fn walk_s15b(
     path: &[StepDirection],
 ) -> TestResult {
     for &direction in path {
-        let from = tile(client.world_spatial().actor_position)?;
-        let expected = destination(world, from, direction).ok_or("S15b missing step landing")?;
-        let outcome = client.step(direction).await?;
-        if outcome.disposition != StepDisposition::Moved {
-            evidence(&format!(
-                "S15B_STEP_REFUSED command_id={} server_sequence={} disposition={:?}",
-                outcome.command_id, outcome.result_server_sequence, outcome.disposition
-            ));
-            if outcome.disposition == StepDisposition::Blocked {
-                let at = tile(client.world_spatial().actor_position)?;
-                let occupants = client.world_entities().into_iter().flat_map(|view| {
-                    view.iter().filter_map(|entry| {
-                        (tile(entry.position).ok() == Some(expected)).then_some(entry.entity)
-                    })
-                });
-                let occupant = harness_support::route_occupant(at == from, occupants)?;
-                evidence(&format!("S15B_STEP_OCCUPANT at={expected:?} entity={occupant:?}"));
-            }
-        }
-        if outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || tile(client.world_spatial().actor_position)? != expected
-        {
-            return Err(format!(
-                "S15b step {direction:?} from={from:?} expected={expected:?} observed={outcome:?}"
-            )
-            .into());
-        }
+        let outcome = harness_support::route_step(client, world, direction).await?;
         verdict::Harness::global().progress("walk");
         collateral.take_checked_events(client)?;
         if outcome.step_wait_ms != 0 {
@@ -70,18 +43,20 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     let mut setup = connect_character(clients, 0x63, 1).await?;
     let mut collateral = Collateral::default();
     collateral.require_admission_capacity(&mut setup).await?;
-    // Use a connected exit beyond the northern full-row arena, including the
-    // unprotected streets that lead around the temple walls.
+    let from = tile(setup.world_spatial().actor_position)?;
     let outside_client_arena = |at: TilePos| {
-        at.floor == TOWN.floor && at.x <= TOWN.x - 10 && logout_enabled(world, at)
+        at.floor == TOWN.floor
+            && (at.x.abs_diff(TOWN.x) >= 9 || at.y >= TOWN.y + 3)
+            && logout_enabled(world, at)
     };
-    let path = route_avoiding(
-        world,
-        tile(setup.world_spatial().actor_position)?,
-        outside_client_arena,
-        |at| at.y >= 32231 || at.x <= TOWN.x - 7,
-    )
-    .ok_or("step=setup need=connected-western-client-exit")?;
+    let path = route(world, from, outside_client_arena)
+        .ok_or("step=setup no reachable client combat arena in loaded world")?;
+    let mut at = from;
+    for direction in &path {
+        let next = destination(world, at, *direction).ok_or("planned route lost a map landing")?;
+        evidence(&format!("S15B_CLIENT_ROUTE from={at:?} direction={direction:?} to={next:?}"));
+        at = next;
+    }
     walk_s15b(&mut collateral, &mut setup, world, &path).await?;
     let starting_position = setup.world_spatial().actor_position;
     if !outside_client_arena(tile(starting_position)?) {
@@ -473,7 +448,7 @@ fn same_inventory(
 }
 
 #[derive(Default)]
-pub(super) struct Collateral {
+pub(in crate::qualification) struct Collateral {
     capacity_stream: Option<(String, harness_support::CapacityAssertions)>,
     capacity: Option<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity>,
 }
@@ -504,7 +479,7 @@ impl Collateral {
         }
     }
 
-    pub(super) fn take_checked_events(
+    pub(in crate::qualification) fn take_checked_events(
         &mut self,
         client: &mut oteryn_dev_client::DevClientSession,
     ) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {

@@ -48,6 +48,20 @@ impl<S: SessionStream> Session<S> {
         }
     }
 
+    /// Record the resume cursor before a command whose reply will be observed
+    /// separately by the qualification driver.
+    pub fn recovery_checkpoint(&self) -> RecoveryState {
+        RecoveryState {
+            game_session_id: self.join_snapshot.game_session_id,
+            world_id: self.world_id,
+            activity_scope: self.activity_scope.clone(),
+            connection_generation: self.connection_generation,
+            next_command_id: self.next_command_id,
+            last_server_sequence: self.last_server_sequence,
+            selected_capabilities: self.selected_capabilities.clone(),
+        }
+    }
+
     /// Close the write side, sending TLS close_notify when the session uses TLS.
     pub async fn disconnect_gracefully(
         mut self,
