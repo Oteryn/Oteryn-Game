@@ -274,7 +274,12 @@ pub(super) async fn w01b_rat_hunter(
     );
     let mut staging = connect_character(clients, tag, 0).await?;
     let session = staging.join_snapshot().game_session_id;
-    request_fixture_control(uuid_text(session.as_bytes()), "--profile", "w01b-rat".into()).await?;
+    request_fixture_control(
+        uuid_text(session.as_bytes()),
+        "--profile",
+        "w01b-rat".into(),
+    )
+    .await?;
     let logout = staging.session_mut().logout().await?;
     if logout.result != Some(LogoutResult::Accepted) {
         return Err(format!("W01b seed logout refused: {logout:?}").into());
@@ -311,7 +316,8 @@ pub(super) async fn w01b_rat_hunter(
     let vocation_selected = general_stats::selected(&client);
     let vocation = general_stats::validate(&stats.payload, vocation_selected)?;
     let level = u32::from_le_bytes(stats.payload[9..13].try_into()?);
-    if level != LEVEL || (vocation_selected && vocation != cyclopedia_character::vocation_id(VOCATION))
+    if level != LEVEL
+        || (vocation_selected && vocation != cyclopedia_character::vocation_id(VOCATION))
     {
         return Err(format!(
             "W01b seeded GeneralStats mismatch: level={level} vocation={vocation:?}"
@@ -337,7 +343,9 @@ pub(super) async fn w01b_rat_hunter(
                     && delta.server_sequence > reply.result_server_sequence
                 {
                     if delta.value.modes != modes {
-                        return Err(format!("W01b chase mode delta mismatch: {:?}", delta.value).into());
+                        return Err(
+                            format!("W01b chase mode delta mismatch: {:?}", delta.value).into()
+                        );
                     }
                     return TestResult::Ok(());
                 }
