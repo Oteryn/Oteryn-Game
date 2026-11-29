@@ -331,6 +331,9 @@ cargo() {
                     name = f"n02-{phase}-{suffix}"
                     (fresh / name).write_bytes(b"test bytes")
                     digests += f"SEAM_EVIDENCE N02_CAPTURE_DIGEST {hashlib.sha256(b'test bytes').hexdigest()}  {name}\n"
+            for name in ("n02-save-stream.bin", "n02-relog-stream.bin", "n02-admission-character.bin"):
+                (fresh / name).write_bytes(b"test bytes")
+                digests += f"SEAM_EVIDENCE N02_CAPTURE_DIGEST {hashlib.sha256(b'test bytes').hexdigest()}  {name}\n"
             log = Path(work, "stage-seam_stages.log")
             for records, output, status in ((capture, passed, 0),
                                             ("", passed, 1),

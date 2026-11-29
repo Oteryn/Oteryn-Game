@@ -19,9 +19,10 @@ fn v2_reply(revision: u64, in_temple: bool, premium: bool) -> v2::AtelierReply {
         grades: vec![],
         quality_quotes: vec![],
         grade_quotes: vec![],
-        vessels: (0..12u8)
-            .map(|slot| v2::VesselSlotView {
-                quality: slot / 4,
+        vessels: [0, 1, 2, 0, 2, 1, 2, 2]
+            .into_iter()
+            .map(|quality| v2::VesselSlotView {
+                quality,
                 open: true,
                 gem: None,
             })
@@ -74,11 +75,11 @@ fn a_v2_reply_enables_reshape_only_in_the_temple_with_premium() -> Result<(), Er
 fn replace_vessel_sends_the_slot_gem_and_wheel_revision_and_checks_the_quality() -> Result<(), Error>
 {
     let mut panel = synced(true, true)?;
-    // The gem is Greater (quality 2); slots 8-11 are Greater.
+    // The gem is Greater (quality 2); slot 7 is Greater.
     panel.vessel_slot = 0;
     assert!(request(&mut panel, Intent::ReplaceVessel, occurrence(2)).is_none());
     assert!(panel.feedback.is_some());
-    panel.vessel_slot = 9;
+    panel.vessel_slot = 7;
     let command = request(&mut panel, Intent::ReplaceVessel, occurrence(3)).ok_or("replace")?;
     assert_eq!((command.kind, command.mutation), (6213, true));
     let decoded = wire(v2::decode_replace_vessel(&command.payload))?;
@@ -89,7 +90,7 @@ fn replace_vessel_sends_the_slot_gem_and_wheel_revision_and_checks_the_quality()
             decoded.slot,
             decoded.gem
         ),
-        (occurrence(3), 4, 9, Some([17; 16]))
+        (occurrence(3), 4, 7, Some([17; 16]))
     );
     Ok(())
 }
@@ -112,11 +113,10 @@ fn v2_commands_use_the_6210_family_and_save_keeps_the_vessels_unsent() -> Result
 }
 
 #[test]
-fn the_panel_text_lists_twelve_vessels_the_node_bonus_and_the_resistance_cap() -> Result<(), Error>
-{
+fn the_panel_text_lists_eight_vessels_the_node_bonus_and_the_resistance_cap() -> Result<(), Error> {
     let panel = synced(true, true)?;
     let text = panel_text(&panel);
-    assert!(text.contains("Gem Vessel 12"));
+    assert!(text.contains("Gem Vessel 8"));
     assert!(text.contains("+2 Damage / Healing"));
     assert!(text.contains("capped at 30%"));
     Ok(())
@@ -200,14 +200,14 @@ fn locked_revealed_gem_cannot_stage_or_confirm_reshape() -> Result<(), Error> {
 fn load_preset_while_target_vessel_is_closed() -> Result<(), Error> {
     let mut panel = synced(true, true)?;
     let board = panel.vessel_board.as_mut().ok_or("board")?;
-    board.slots[8].gem = Some([17; 16]);
+    board.slots[7].gem = Some([17; 16]);
     let code = panel.named_build_code();
-    let slot = &mut panel.vessel_board.as_mut().ok_or("board")?.slots[8];
+    let slot = &mut panel.vessel_board.as_mut().ok_or("board")?.slots[7];
     slot.open = false;
     slot.gem = None;
     panel.load_named_build(&code)?;
     assert_eq!(
-        panel.preset_vessels.as_ref().ok_or("targets")?[8],
+        panel.preset_vessels.as_ref().ok_or("targets")?[7],
         Some([17; 16])
     );
     Ok(())

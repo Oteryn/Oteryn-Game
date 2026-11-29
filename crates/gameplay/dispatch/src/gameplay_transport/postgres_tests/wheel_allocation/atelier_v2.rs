@@ -82,21 +82,27 @@ pub(super) async fn replace_vessel(
     assert!(!view.refused);
     assert_eq!(view.wheel_revision, 1);
     assert!(view.premium);
-    assert_eq!(view.vessels.len(), 12);
-    assert_eq!(view.vessel_nodes.len(), 12);
+    assert_eq!(view.vessels.len(), 8);
+    assert_eq!(view.vessel_nodes.len(), 8);
     assert_eq!(view.vessel_node_bonus, 1);
     assert_eq!(view.vessels[1].gem, Some(socketed), "first Regular slot");
     assert!(view.vessels[1].open);
     assert_eq!(view.vessels[1].quality, 1);
-    assert!(!view.vessels[10].open, "a partial Wheel cannot open the eleventh slot");
+    assert!(
+        !view.vessels[5].open,
+        "a partial Wheel cannot open the sixth slot"
+    );
     let socketed_view = view.gems.iter().find(|gem| gem.id == socketed);
     assert_eq!(socketed_view.and_then(|gem| gem.slot), Some(1));
     assert_eq!(view.gems.iter().filter(|gem| gem.slot.is_some()).count(), 1);
-    assert!(!view.quality_quotes.is_empty(), "a query carries current prices");
+    assert!(
+        !view.quality_quotes.is_empty(),
+        "a query carries current prices"
+    );
 
     // Rule refusals: a slot of another quality, a closed slot and a stale Wheel revision.
     let before = character_revision(h, &character).await?;
-    for (occurrence, expected, slot) in [(180, 1, 0), (181, 1, 10), (182, 0, 4)] {
+    for (occurrence, expected, slot) in [(180, 1, 0), (181, 1, 5), (182, 0, 4)] {
         super::next_fresh_wheel_action(owner)?;
         let refused = send_v2(
             owner,

@@ -1550,6 +1550,41 @@ sys.exit(not (start <= 141 and 141 - start < length < 2**64))
 PY_N02_BATCH
 }
 
+n02_seed_premium() {
+  local database
+  database="$(python3 - "$WORK/portal/secrets/env.json" <<'PY_N02_PREMIUM'
+import json
+import re
+import sys
+from urllib.parse import urlsplit
+with open(sys.argv[1]) as source:
+    database = urlsplit(json.load(source)["OTERYN_DATABASE_URL"]).path.removeprefix("/")
+if not re.fullmatch(r"portal_e2e_[0-9a-f]{12}", database):
+    raise SystemExit("N02 Premium fixture requires the disposable Platform database")
+print(database)
+PY_N02_PREMIUM
+)"
+  docker exec -i "$GP_PG_CONTAINER" psql -v ON_ERROR_STOP=1 -q \
+    -U game_platform_admin -d "$database" -v account="$N02_ACCOUNT" <<'SQL_N02_PREMIUM'
+BEGIN;
+INSERT INTO premium_authority(account_id) VALUES (:'account'::uuid);
+WITH grant_row AS (
+    INSERT INTO premium_ledger(request_id, account_id, actor_id, event_type, duration_days,
+                               reason_sha256, entitlement_id, lifecycle_revision,
+                               delta_seconds, effective_from, effective_until)
+    VALUES (gen_random_uuid(), :'account'::uuid, :'account'::uuid, 'GRANT', 1,
+            sha256(convert_to('N02 qualification Premium', 'UTF8')), :'account'::uuid, 1,
+            86400, date_trunc('second', CURRENT_TIMESTAMP),
+            date_trunc('second', CURRENT_TIMESTAMP) + interval '1 day')
+    RETURNING request_id, account_id, actor_id
+)
+INSERT INTO premium_audit(request_id, account_id, actor_id, event_name)
+SELECT request_id, account_id, actor_id, 'products.premium_granted' FROM grant_row;
+COMMIT;
+SQL_N02_PREMIUM
+  evidence "FIXTURE row=N02.client account=$N02_ACCOUNT entitlement=Premium duration_days=1 source=disposable_platform"
+}
+
 n02_client_replay() {
   local capture binding
   local test_name=play::feature_0148_wheel_allocation::view::presets::e2e_n02::e2e_n02_named_build_export_import_and_malformed_code
@@ -1563,8 +1598,8 @@ n02_client_replay() {
   local elapsed="${BASH_REMATCH[1]}" observed="${BASH_REMATCH[7]}"
   binding="${BASH_REMATCH[2]} ${BASH_REMATCH[3]} ${BASH_REMATCH[4]} ${BASH_REMATCH[5]} ${BASH_REMATCH[6]}"
   local digests
-  digests="$(sed -nE 's/^SEAM_EVIDENCE N02_CAPTURE_DIGEST ([0-9a-f]{64}  n02-(query|save|relog)-(request\.bin|diagram\.bin|wire\.txt|receipt\.bin|wheel\.bin|atelier\.bin|resources\.bin))$/\1/p' "$WORK/stage-seam_stages.log")"
-  if [[ "$(cut -c67- <<< "$digests" | sort -u | wc -l)" != 21 ]] \
+  digests="$(sed -nE 's/^SEAM_EVIDENCE N02_CAPTURE_DIGEST ([0-9a-f]{64}  n02-((query|save|relog)-(request\.bin|diagram\.bin|wire\.txt|receipt\.bin|wheel\.bin|atelier\.bin|resources\.bin)|(save|relog)-stream\.bin|admission-character\.bin))$/\1/p' "$WORK/stage-seam_stages.log")"
+  if [[ "$(cut -c67- <<< "$digests" | sort -u | wc -l)" != 24 ]] \
     || ! (cd "$N02_CAPTURE_DIR" && sha256sum --check --strict <<< "$digests"); then
     echo 'SEAM_EVIDENCE e2e_all scenario=N02.client status=FAIL evidence=capture-digest-mismatch'
     return 1
@@ -1882,6 +1917,7 @@ if [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform ]]; then
 fi
 
 if n02_selected; then
+  n02_seed_premium
   N02_CAPTURE_DIR="$(mktemp -d "$WORK/n02-captures.XXXXXX")"
   export N02_CAPTURE_DIR
 fi

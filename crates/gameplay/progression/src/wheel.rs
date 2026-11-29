@@ -492,6 +492,7 @@ pub struct WheelAllocation {
 /// The default is all 0.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
 pub struct WheelStages {
+    gem_vessel_count: u32,
     revelations: BTreeMap<String, u8>,
     augments: BTreeMap<String, u8>,
     convictions: BTreeMap<String, u8>,
@@ -538,14 +539,21 @@ impl WheelStages {
             .collect();
         let mut augments = BTreeMap::<String, u8>::new();
         let mut convictions = BTreeMap::<String, u8>::new();
-        for ((points, rule), key) in allocation
+        let mut gem_vessel_count = 0;
+        for (slot, ((points, rule), key)) in allocation
             .slots
             .0
             .iter()
             .zip(&ruleset.slots)
             .zip(&rules.convictions)
+            .enumerate()
         {
             if *points == rule.capacity {
+                if crate::atelier::vessels::is_global_vessel_slot(slot)
+                    && crate::atelier::vessels::is_gem_vessel_node(key)
+                {
+                    gem_vessel_count += 1;
+                }
                 let active = convictions.entry(key.clone()).or_default();
                 *active = active.saturating_add(1);
                 if rules.augment_targets.contains_key(key) {
@@ -562,6 +570,7 @@ impl WheelStages {
             }
         }
         Self {
+            gem_vessel_count,
             revelations,
             augments,
             convictions,
@@ -579,6 +588,10 @@ impl WheelStages {
     #[must_use]
     pub fn augment_stage(&self, perk: &str) -> u8 {
         self.augments.get(perk).copied().unwrap_or(0)
+    }
+
+    pub(crate) fn gem_vessel_count(&self) -> u32 {
+        self.gem_vessel_count
     }
 
     /// Number of fully allocated slots carrying this conviction perk.

@@ -1,4 +1,4 @@
-//! Gem Atelier v2 (Winter Update 2026): gems without a domain, the twelve ordered Gem Vessel
+//! Gem Atelier v2 (Winter Update 2026): gems without a domain, the eight ordered Gem Vessel
 //! slots and Replace Vessel. Lock and paid requests keep the v1 bytes; Switch Domain is gone.
 use super::{
     GradeQuote, GradeView, SetLockRequest, decode_grade, decode_quote_fields, encode_quote_fields,
@@ -18,7 +18,16 @@ pub const COMMAND_TYPE_ATELIER_V2_REPLACE_VESSEL: u32 = 6213;
 pub const COMMAND_TYPE_ATELIER_V2_RESHAPE: u32 = 6214;
 pub const MAX_REQUEST_BYTES: usize = super::MAX_REQUEST_BYTES;
 pub const MAX_REPLY_BYTES: usize = 16_384;
-pub const GEM_VESSEL_SLOTS: usize = 12;
+#[allow(dead_code)]
+mod layout {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../rulesets/progression/wheel-of-destiny/vessel-layout.rs"
+    ));
+}
+pub const GEM_VESSEL_SLOTS: usize = layout::VESSEL_QUALITIES.len();
+/// Maps each current logical slot to its index in a historical twelve-slot preset.
+pub const HISTORICAL_GEM_VESSEL_ORDER: [usize; GEM_VESSEL_SLOTS] = layout::VESSEL_STORAGE_ORDER;
 
 /// Paid Atelier intent. Action tags are the v1 tags; tag 2 (Switch Domain) is malformed and tag
 /// 4 is reserved for Mod Reshaping.
@@ -60,7 +69,7 @@ pub struct GemView {
     pub id: [u8; 16],
     pub quality: u8,
     pub locked: bool,
-    /// The Gem Vessel slot (0..=11) holding this gem.
+    /// The Gem Vessel slot (0..=7) holding this gem.
     pub slot: Option<u8>,
     pub modifiers: Vec<u16>,
 }
@@ -94,7 +103,7 @@ pub struct AtelierReply {
     pub grades: Vec<GradeView>,
     pub quality_quotes: Vec<QualityQuote>,
     pub grade_quotes: Vec<GradeQuote>,
-    /// Empty, or all twelve slots in slot order.
+    /// Empty, or all eight slots in slot order.
     pub vessels: Vec<VesselSlotView>,
     /// The Wheel slots (1..=36) of the vocation's Gem Vessel nodes, in slot order.
     pub vessel_nodes: Vec<u8>,
@@ -535,7 +544,7 @@ mod tests {
                 fragments: 30,
             }],
             vessels,
-            vessel_nodes: vec![3, 5, 7, 10, 15, 18, 19, 22, 27, 30, 32, 34],
+            vessel_nodes: vec![5, 7, 10, 15, 22, 27, 30, 32],
             vessel_node_bonus: 1,
             resistance_capped: true,
         }
@@ -636,7 +645,7 @@ mod tests {
             ReplaceVesselRequest {
                 occurrence: [1; 16],
                 expected_wheel_revision: u64::MAX,
-                slot: 11,
+                slot: 7,
                 gem: Some([9; 16]),
             },
             ReplaceVesselRequest {
@@ -654,10 +663,10 @@ mod tests {
         }
         let mut beyond = vec![10, 16];
         beyond.extend([1; 16]);
-        beyond.extend([16, 0, 24, 12]);
+        beyond.extend([16, 0, 24, 8]);
         assert!(
             decode_replace_vessel(&beyond).is_err(),
-            "slot 12 does not exist"
+            "slot 8 does not exist"
         );
         assert!(decode_query(&[]).is_ok());
         Ok(())

@@ -1,5 +1,8 @@
 //! Local point-only presets. Character-bound gem identities are never shared.
 use super::{SLOT_CAPACITIES, WheelPanel};
+use oteryn_client_runtime::wheel_allocation::atelier::v2::{
+    GEM_VESSEL_SLOTS, HISTORICAL_GEM_VESSEL_ORDER,
+};
 use std::{collections::BTreeMap, io::Read, path::Path};
 
 const MAX_PRESETS: usize = 32;
@@ -42,8 +45,14 @@ fn named_parts(code: &str) -> Result<(&str, Option<GemSlots>), &'static str> {
     let Some((points, gems)) = code.split_once('#') else {
         return Ok((code, None));
     };
-    let (count, fields) = gems.strip_prefix("v2:").map_or((4, gems), |v| (12, v));
-    if fields.len() > count * 33 || fields.split(',').count() != count {
+    let (fields, current) = gems
+        .strip_prefix("v2:")
+        .map_or((gems, false), |v| (v, true));
+    let count = fields.split(',').count();
+    let historical = current && count == 12;
+    if fields.len() > count * 33
+        || (!historical && count != if current { GEM_VESSEL_SLOTS } else { 4 })
+    {
         return Err("Invalid preset vessel count");
     }
     let mut slots = Vec::with_capacity(count);
@@ -63,13 +72,22 @@ fn named_parts(code: &str) -> Result<(&str, Option<GemSlots>), &'static str> {
         }
         slots.push(Some(id));
     }
+    if historical {
+        slots = HISTORICAL_GEM_VESSEL_ORDER
+            .map(|index| slots[index])
+            .to_vec();
+    }
     Ok((points, Some(slots)))
 }
 impl WheelPanel {
     pub fn named_build_code(&self) -> String {
         let mut code = self.build_code();
         let slots = if self.atelier_v2 {
-            let Some(board) = self.vessel_board.as_ref().filter(|b| b.slots.len() == 12) else {
+            let Some(board) = self
+                .vessel_board
+                .as_ref()
+                .filter(|b| b.slots.len() == GEM_VESSEL_SLOTS)
+            else {
                 return code;
             };
             code.push_str("#v2:");
@@ -129,7 +147,7 @@ impl WheelPanel {
     pub fn load_named_build(&mut self, code: &str) -> Result<(), &'static str> {
         let (points, slots) = named_parts(code)?;
         if let Some(slots) = &slots {
-            if self.atelier_v2 != (slots.len() == 12) {
+            if self.atelier_v2 != (slots.len() == GEM_VESSEL_SLOTS) {
                 return Err("Preset uses a different vessel layout");
             }
             for (slot, id) in slots.iter().enumerate() {

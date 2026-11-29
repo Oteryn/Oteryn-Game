@@ -447,7 +447,7 @@ fn n02_uses_shared_logout_and_route_assertions() {
     let source = include_str!("../client_row_n02.rs");
     assert_eq!(
         source.matches("harness_support::asserted_logout(").count(),
-        3
+        4
     );
     assert!(source.contains("harness_support::route_step("));
     assert!(!source.contains(".logout().await"));

@@ -235,6 +235,20 @@ pub async fn connect_and_join(request: JoinRequest<'_>) -> Result<JoinSnapshot, 
 /// `connect_and_join`'s full join, but keeps the admitted connection: see
 /// `oteryn_session::Session` for the sequence, revision and liveness discipline it carries.
 pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSession, DevClientError> {
+    connect_session_with_capture(request, false).await
+}
+
+/// Connect as usual and retain the exact server bytes read after TLS for qualification.
+pub async fn connect_recorded_session(
+    request: JoinRequest<'_>,
+) -> Result<DevClientSession, DevClientError> {
+    connect_session_with_capture(request, true).await
+}
+
+async fn connect_session_with_capture(
+    request: JoinRequest<'_>,
+    record: bool,
+) -> Result<DevClientSession, DevClientError> {
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(TcpConnect {
         address: request.address,
@@ -244,8 +258,12 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
     })
     .await
     .map_err(|error| contextualize_transport(error, started))?;
+    let capture = record.then(ServerCapture::default);
     let session = Session::admit(
-        stream,
+        QualificationStream {
+            stream,
+            capture: capture.clone(),
+        },
         Admission {
             appearance_items: None,
             schema_revision: request.schema_revision,
@@ -261,7 +279,11 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
         let last_frame = join_last_frame(&error);
         contextualize_session(error, "join_snapshot", started, last_frame)
     })?;
-    Ok(DevClientSession { session, started })
+    Ok(DevClientSession {
+        session,
+        started,
+        capture,
+    })
 }
 
 /// Connect a fresh TLS transport and recover the same server session with its retained selection.
@@ -274,24 +296,116 @@ pub async fn resume_session(
     let stream = oteryn_session_tcp::connect(transport)
         .await
         .map_err(|error| contextualize_transport(error, started))?;
-    let session = Session::resume(stream, previous, recovery)
-        .await
-        .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
-    Ok(DevClientSession { session, started })
+    let session = Session::resume(
+        QualificationStream {
+            stream,
+            capture: None,
+        },
+        previous,
+        recovery,
+    )
+    .await
+    .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
+    Ok(DevClientSession {
+        session,
+        started,
+        capture: None,
+    })
 }
 
 pub use oteryn_session::{Recovery, RecoveryState};
 pub use oteryn_session_tcp::TcpConnect as RecoveryTransport;
 
+#[derive(Clone, Default)]
+struct ServerCapture(std::sync::Arc<std::sync::Mutex<Vec<u8>>>);
+
+impl std::fmt::Debug for ServerCapture {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter
+            .debug_struct("ServerCapture")
+            .finish_non_exhaustive()
+    }
+}
+
+/// TLS transport with optional bounded recording of inbound application bytes.
+#[derive(Debug)]
+pub struct QualificationStream {
+    stream: TcpTlsStream,
+    capture: Option<ServerCapture>,
+}
+
+impl tokio::io::AsyncRead for QualificationStream {
+    fn poll_read(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        buffer: &mut tokio::io::ReadBuf<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        let start = buffer.filled().len();
+        let result = std::pin::Pin::new(&mut self.stream).poll_read(cx, buffer);
+        if let std::task::Poll::Ready(Ok(())) = &result
+            && let Some(capture) = &self.capture
+        {
+            let mut bytes = capture
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            let received = &buffer.filled()[start..];
+            if bytes.len() + received.len() > 32 * 1024 * 1024 {
+                return std::task::Poll::Ready(Err(std::io::Error::other(
+                    "qualification server capture exceeded 32 MiB",
+                )));
+            }
+            bytes.extend_from_slice(received);
+        }
+        result
+    }
+}
+
+impl tokio::io::AsyncWrite for QualificationStream {
+    fn poll_write(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+        bytes: &[u8],
+    ) -> std::task::Poll<std::io::Result<usize>> {
+        std::pin::Pin::new(&mut self.stream).poll_write(cx, bytes)
+    }
+
+    fn poll_flush(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_flush(cx)
+    }
+
+    fn poll_shutdown(
+        mut self: std::pin::Pin<&mut Self>,
+        cx: &mut std::task::Context<'_>,
+    ) -> std::task::Poll<std::io::Result<()>> {
+        std::pin::Pin::new(&mut self.stream).poll_shutdown(cx)
+    }
+}
+
 /// An admitted, joined game session over the TLS/TCP adapter: `oteryn_session::Session` with the
 /// dev client's error type. Dropping it closes the connection.
 #[derive(Debug)]
 pub struct DevClientSession {
-    session: Session<TcpTlsStream>,
+    session: Session<QualificationStream>,
+    capture: Option<ServerCapture>,
     started: Instant,
 }
 
 impl DevClientSession {
+    /// Return an immutable copy of the consumed application stream, including admission.
+    pub fn captured_server_bytes(&self) -> Option<Vec<u8>> {
+        self.capture.as_ref().map(|capture| {
+            capture
+                .0
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .clone()
+        })
+    }
+
     /// Drops the TLS stream and retains only client continuity for a later recovery attempt.
     pub fn disconnect(self) -> RecoveryState {
         self.session.disconnect()
@@ -319,7 +433,7 @@ impl DevClientSession {
 
     /// The session used by the native feature adapters. Qualification code deliberately uses
     /// this instead of manufacturing command frames or decoding replies itself.
-    pub fn session_mut(&mut self) -> &mut Session<TcpTlsStream> {
+    pub fn session_mut(&mut self) -> &mut Session<QualificationStream> {
         &mut self.session
     }
 

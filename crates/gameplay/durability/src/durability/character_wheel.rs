@@ -704,7 +704,18 @@ pub async fn admit_character_wheel(
         .await;
     drop(slot);
     if let Err(error) = &reset {
-        oteryn_error_codes::emit("oteryn-game-server", &oteryn_error_codes::Line::new(oteryn_error_codes::Level::Warn, "durability", "wheel_reset_refused").field("reason", oteryn_error_codes::FieldValue::Owned(error.to_string())));
+        oteryn_error_codes::emit(
+            "oteryn-game-server",
+            &oteryn_error_codes::Line::new(
+                oteryn_error_codes::Level::Warn,
+                "durability",
+                "wheel_reset_refused",
+            )
+            .field(
+                "reason",
+                oteryn_error_codes::FieldValue::Owned(error.to_string()),
+            ),
+        );
         return None;
     }
     root.read_character_wheel(
@@ -942,8 +953,11 @@ async fn write_change(
     character_id: CharacterId,
     change: &PlannedChange,
 ) -> std::result::Result<CommittedWheelChange, DurabilityError> {
-    let vessels_before = read_vessels(tx, character_id).await?;
+    use oteryn_gameplay_progression::atelier::vessels;
+    let stored_before = read_stored_vessels(tx, character_id).await?;
+    let vessels_before = vessels::from_storage(stored_before);
     let vessels_after = change.vessels.unwrap_or(vessels_before);
+    let stored_after = vessels::to_storage(vessels_after);
     let character = character_id.as_bytes().as_slice();
     let committed_revision = change
         .original
@@ -1007,15 +1021,15 @@ async fn write_change(
     .bind(&change.after_ruleset)
     .bind(change.original.to_string())
     .bind(committed_revision.to_string())
-    .bind(serde_json::to_value(vessels_before).map_err(|_|DurabilityError::InvalidStoredState)?)
-    .bind(serde_json::to_value(vessels_after).map_err(|_|DurabilityError::InvalidStoredState)?)
+    .bind(serde_json::to_value(stored_before).map_err(|_|DurabilityError::InvalidStoredState)?)
+    .bind(serde_json::to_value(stored_after).map_err(|_|DurabilityError::InvalidStoredState)?)
     .execute(&mut **tx)
     .await?;
     if receipt.rows_affected() != 1 {
         return Err(DurabilityError::InvalidStoredState);
     }
     sqlx::query("INSERT INTO game_character_wheel_vessels(character_id,vessels,last_wheel_occurrence_id) VALUES(encode($1,'hex')::uuid,$2,encode($3,'hex')::uuid) ON CONFLICT(character_id) DO UPDATE SET vessels=excluded.vessels,last_wheel_occurrence_id=excluded.last_wheel_occurrence_id")
-        .bind(character).bind(serde_json::to_value(vessels_after).map_err(|_|DurabilityError::InvalidStoredState)?).bind(change.occurrence.as_slice()).execute(&mut **tx).await?;
+        .bind(character).bind(serde_json::to_value(stored_after).map_err(|_|DurabilityError::InvalidStoredState)?).bind(change.occurrence.as_slice()).execute(&mut **tx).await?;
     let total =
         i32::try_from(change.after.total()).map_err(|_| DurabilityError::InvalidStoredState)?;
     let row = if change.first {
@@ -1079,8 +1093,8 @@ async fn write_change(
         |value| CharacterRevision::new(value).map_err(|_| DurabilityError::InvalidStoredState);
     Ok(CommittedWheelChange {
         occurrence: change.occurrence,
-        vessels_before: vessels_before.to_vec(),
-        vessels_after: vessels_after.to_vec(),
+        vessels_before: stored_before.to_vec(),
+        vessels_after: stored_after.to_vec(),
         kind: change.kind,
         character_id,
         original_character_revision: revision(change.original)?,
@@ -1240,12 +1254,24 @@ pub(super) async fn read_vessels(
     tx: &mut Transaction<'_>,
     character: CharacterId,
 ) -> std::result::Result<WheelVessels, DurabilityError> {
+    Ok(oteryn_gameplay_progression::atelier::vessels::from_storage(
+        read_stored_vessels(tx, character).await?,
+    ))
+}
+
+async fn read_stored_vessels(
+    tx: &mut Transaction<'_>,
+    character: CharacterId,
+) -> std::result::Result<
+    oteryn_gameplay_progression::atelier::vessels::StoredGemVessels,
+    DurabilityError,
+> {
     let value: Option<serde_json::Value> = sqlx::query_scalar("SELECT vessels FROM game_character_wheel_vessels WHERE character_id=encode($1,'hex')::uuid")
         .bind(character.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;
     value
         .map(|json| serde_json::from_value(json).map_err(|_| DurabilityError::InvalidStoredState))
         .transpose()
-        .map(|v| v.unwrap_or(oteryn_gameplay_progression::atelier::vessels::NO_GEM_VESSELS))
+        .map(|v| v.unwrap_or([None; 12]))
 }
 /// A replacement slot vector is valid when every filled slot holds a distinct current gem of the
 /// slot's quality and every slot changed to a gem is open under the requested allocation.
@@ -1407,9 +1433,15 @@ mod tests {
             }
         }
         empty.extend_from_slice(&[0; 4]);
-        let legacy_cells = request(WheelSlots::ZERO, Some(WheelVesselIntent::LegacyCells(cells)));
+        let legacy_cells = request(
+            WheelSlots::ZERO,
+            Some(WheelVesselIntent::LegacyCells(cells)),
+        );
         assert_eq!(request_binding(character, &legacy_cells), bound(&legacy));
-        let no_cells = request(WheelSlots::ZERO, Some(WheelVesselIntent::LegacyCells([None; 4])));
+        let no_cells = request(
+            WheelSlots::ZERO,
+            Some(WheelVesselIntent::LegacyCells([None; 4])),
+        );
         assert_eq!(request_binding(character, &no_cells), bound(&empty));
         // Twelve empty slots are another intent than four empty cells.
         let no_slots = request(

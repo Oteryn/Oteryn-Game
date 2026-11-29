@@ -138,7 +138,7 @@ pub fn derive_runtime_effects(
             .or_default() += points;
         project_dedication(slot, points, &mut result)?;
         if u64::from(points) == topology["capacity"].as_u64()? {
-            project_conviction(&slot["conviction"], &mut result)?;
+            project_conviction(index, &slot["conviction"], &mut result)?;
         }
     }
     project_revelations(vocation, &domain_points, &mut result)?;
@@ -456,7 +456,11 @@ fn project_dedication(slot: &Value, points: u32, out: &mut WheelRuntimeEffects) 
     Some(())
 }
 
-fn project_conviction(conviction: &Value, out: &mut WheelRuntimeEffects) -> Option<()> {
+fn project_conviction(
+    slot: usize,
+    conviction: &Value,
+    out: &mut WheelRuntimeEffects,
+) -> Option<()> {
     let key = conviction["key"].as_str()?;
     match conviction["category"].as_str()? {
         "skill_bonus" => {
@@ -479,7 +483,9 @@ fn project_conviction(conviction: &Value, out: &mut WheelRuntimeEffects) -> Opti
         }
         // The former Vessel Resonance nodes are Gem Vessel nodes: each opens one slot.
         "vessel_resonance" if crate::atelier::vessels::is_gem_vessel_node(key) => {
-            out.sockets.gem_vessel_nodes = out.sockets.gem_vessel_nodes.checked_add(1)?;
+            if crate::atelier::vessels::is_global_vessel_slot(slot) {
+                out.sockets.gem_vessel_nodes = out.sockets.gem_vessel_nodes.checked_add(1)?;
+            }
         }
         // Augment convictions are already applied by WheelStages in the spell owner.
         "augmentation" => {}
@@ -869,7 +875,10 @@ mod atelier_tests {
             derive_runtime_effects(data.wheel(), &allocation, "knight", 2000, true, true)
                 .expect("effects");
         assert_eq!(effects.revelation_stages.get("gift_of_life"), Some(&2));
-        assert!(effects.sockets.gem_vessel_nodes >= 3, "green opens slot 2");
+        assert!(
+            effects.sockets.gem_vessel_nodes >= 2,
+            "green opens two slots"
+        );
         effects
             .contribute_gems(&state, &data, &allocation)
             .expect("contribution");
@@ -1097,7 +1106,9 @@ mod atelier_tests {
             if node["domain"] == "green" {
                 points[index] =
                     u16::try_from(node["capacity"].as_u64().expect("capacity")).expect("bounded");
-                if slot["conviction"]["category"] == "vessel_resonance" {
+                if slot["conviction"]["category"] == "vessel_resonance"
+                    && matches!(index + 1, 7 | 15)
+                {
                     vessel_nodes += 1;
                 }
             }

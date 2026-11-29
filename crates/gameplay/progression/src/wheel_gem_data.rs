@@ -9,6 +9,11 @@ use serde_json::Value;
 use sha2::{Digest, Sha256};
 use std::collections::BTreeMap;
 
+const VESSEL_LAYOUT: &str = include_str!(concat!(
+    env!("CARGO_MANIFEST_DIR"),
+    "/../../../rulesets/progression/wheel-of-destiny/vessel-layout.rs"
+));
+
 const WHEEL: &str = include_str!("../../../../rulesets/progression/wheel-of-destiny/wheel.json");
 const GEMS: &str = include_str!("../../../../rulesets/progression/wheel-of-destiny/gems.json");
 const MANIFEST: &str =
@@ -80,7 +85,8 @@ impl WheelGemData {
             || manifest.source != SOURCE
             || manifest.revision.is_empty()
             || manifest.pending_runtime.is_empty()
-            || manifest.files.len() != 2
+            || manifest.files.len() != 3
+            || manifest.files.get("vessel-layout.rs") != Some(&sha256_hex(VESSEL_LAYOUT))
             || manifest.source_candidate_sha256.len() != 64
             || !manifest
                 .source_candidate_sha256

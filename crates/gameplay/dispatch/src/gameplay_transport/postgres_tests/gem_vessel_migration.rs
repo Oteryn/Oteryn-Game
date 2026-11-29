@@ -4,7 +4,7 @@ use super::TestResult;
 use super::fixture::{Harness, run};
 use oteryn_gameplay_progression::atelier::GemQuality;
 use oteryn_gameplay_progression::atelier::vessels::{
-    GemVessels, NO_GEM_VESSELS, from_legacy_cells,
+    NO_GEM_VESSELS, StoredGemVessels, from_legacy_cells, to_storage,
 };
 
 fn gem(tag: u8) -> [u8; 16] {
@@ -36,7 +36,7 @@ async fn convert(
     h: &Harness,
     cells: [Option<[u8; 16]>; 4],
     atelier: &serde_json::Value,
-) -> Result<GemVessels, sqlx::Error> {
+) -> Result<StoredGemVessels, sqlx::Error> {
     let converted: serde_json::Value =
         sqlx::query_scalar("SELECT game_wheel_gem_vessels_from_legacy($1, $2)")
             .bind(serde_json::to_value(cells).map_err(|e| sqlx::Error::Decode(Box::new(e)))?)
@@ -46,7 +46,7 @@ async fn convert(
     serde_json::from_value(converted).map_err(|e| sqlx::Error::Decode(Box::new(e)))
 }
 
-fn refused(result: Result<GemVessels, sqlx::Error>) -> bool {
+fn refused(result: Result<StoredGemVessels, sqlx::Error>) -> bool {
     result.err().is_some_and(|error| {
         error
             .as_database_error()
@@ -78,13 +78,13 @@ fn gem_vessel_migration_converts_legacy_domain_cells_like_the_server() -> TestRe
         ] {
             let server = from_legacy_cells(&NO_GEM_VESSELS, &cells, quality_of)
                 .ok_or("server conversion refused a stored legacy vector")?;
-            assert_eq!(convert(&h, cells, &atelier).await?, server);
+            assert_eq!(convert(&h, cells, &atelier).await?, to_storage(server));
             let kept = server.iter().flatten().count();
             assert_eq!(kept, cells.iter().flatten().count(), "no gem is dropped");
         }
         assert_eq!(
             convert(&h, [None; 4], &serde_json::Value::Null).await?,
-            NO_GEM_VESSELS,
+            to_storage(NO_GEM_VESSELS),
             "a Character without Atelier state keeps empty vessels"
         );
         // A gem the Atelier state does not know, or one listed twice, stops the migration.
@@ -103,7 +103,11 @@ fn gem_vessel_migration_converts_legacy_domain_cells_like_the_server() -> TestRe
         )
         .fetch_one(&h.pool)
         .await?;
-        assert_eq!(default.matches("null").count(), 12, "new receipts default to empty slots");
+        assert_eq!(
+            default.matches("null").count(),
+            12,
+            "new receipts default to empty slots"
+        );
         assert!(slots.contains("12"));
         h.cleanup().await
     })

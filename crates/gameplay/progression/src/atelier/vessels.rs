@@ -1,32 +1,60 @@
 //! Gem Vessel slots of the Winter Update 2026 Gem Atelier (test server 15.33, thread 559).
 //!
-//! Gems have no domain and there is no Vessel Resonance. Each Wheel node that used to be a
-//! Vessel Resonance node is a Gem Vessel node: every fully allocated one opens the next slot of
+//! Gems have no domain and there is no Vessel Resonance. Each fully allocated
+//! Global Gem Vessel node opens the next slot of
 //! a fixed quality order and grants flat damage and healing. A gem fits any open slot of its
 //! own quality.
 
 use super::{AtelierState, GemQuality};
 
-/// One slot per Gem Vessel node of a vocation's Wheel (twelve, three per former domain).
-pub const GEM_VESSEL_SLOTS: usize = 12;
+mod layout {
+    include!(concat!(
+        env!("CARGO_MANIFEST_DIR"),
+        "/../../../rulesets/progression/wheel-of-destiny/vessel-layout.rs"
+    ));
+}
 
-/// The fixed quality of each slot, in opening order. The order is not published (spec open
-/// question 1); "Gem slots come in a fixed order of quality" with lesser, regular, greater
-/// repeated is the reading the evidence supports best. This table is the only place it lives.
+pub const GEM_VESSEL_SLOTS: usize = layout::VESSEL_QUALITIES.len();
+pub type StoredGemVessels = [Option<[u8; 16]>; 12];
+
+const fn quality(code: u8) -> GemQuality {
+    match code {
+        0 => GemQuality::Lesser,
+        1 => GemQuality::Regular,
+        _ => GemQuality::Greater,
+    }
+}
+
 pub const GEM_VESSEL_SLOT_QUALITIES: [GemQuality; GEM_VESSEL_SLOTS] = [
-    GemQuality::Lesser,
-    GemQuality::Regular,
-    GemQuality::Greater,
-    GemQuality::Lesser,
-    GemQuality::Regular,
-    GemQuality::Greater,
-    GemQuality::Lesser,
-    GemQuality::Regular,
-    GemQuality::Greater,
-    GemQuality::Lesser,
-    GemQuality::Regular,
-    GemQuality::Greater,
+    quality(layout::VESSEL_QUALITIES[0]),
+    quality(layout::VESSEL_QUALITIES[1]),
+    quality(layout::VESSEL_QUALITIES[2]),
+    quality(layout::VESSEL_QUALITIES[3]),
+    quality(layout::VESSEL_QUALITIES[4]),
+    quality(layout::VESSEL_QUALITIES[5]),
+    quality(layout::VESSEL_QUALITIES[6]),
+    quality(layout::VESSEL_QUALITIES[7]),
 ];
+
+/// Render the Global layout from historical storage without changing gem custody.
+pub fn from_storage(stored: StoredGemVessels) -> GemVessels {
+    layout::VESSEL_STORAGE_ORDER.map(|slot| stored[slot])
+}
+
+/// Preserve the slot identities and receipt storage format used by PostgreSQL.
+pub fn to_storage(active: GemVessels) -> StoredGemVessels {
+    let mut stored = [None; 12];
+    for (slot, gem) in layout::VESSEL_STORAGE_ORDER.into_iter().zip(active) {
+        stored[slot] = gem;
+    }
+    stored
+}
+
+pub fn is_global_vessel_slot(slot: usize) -> bool {
+    layout::VESSEL_NODES
+        .iter()
+        .any(|node| usize::from(*node) == slot + 1)
+}
 
 /// Flat damage and healing per unlocked Gem Vessel node. Client 15.33: "Each node grants +%1
 /// Damage / Healing and unlocks a vessel in the Gem Atelier"; thread 559 #60906: +1.
@@ -54,7 +82,7 @@ pub fn node_slots(ruleset: &crate::wheel::WheelRuleset, vocation: &str) -> Vec<u
                 .convictions
                 .iter()
                 .enumerate()
-                .filter(|(_, key)| is_gem_vessel_node(key))
+                .filter(|(slot, key)| is_global_vessel_slot(*slot) && is_gem_vessel_node(key))
                 .filter_map(|(index, _)| u8::try_from(index + 1).ok())
                 .collect()
         })
@@ -68,26 +96,8 @@ pub fn open_slots(unlocked_nodes: u32) -> usize {
 
 /// The number of fully allocated Gem Vessel nodes in a current, eligible allocation.
 #[must_use]
-pub fn unlocked_nodes(
-    ruleset: &crate::wheel::WheelRuleset,
-    stages: &crate::wheel::WheelStages,
-    vocation: &str,
-) -> u32 {
-    let Some(rules) = crate::wheel::base_vocation(vocation).and_then(|v| ruleset.vocation(v))
-    else {
-        return 0;
-    };
-    let mut keys: Vec<&str> = rules
-        .convictions
-        .iter()
-        .map(String::as_str)
-        .filter(|key| is_gem_vessel_node(key))
-        .collect();
-    keys.sort_unstable();
-    keys.dedup();
-    keys.iter()
-        .map(|key| u32::from(stages.conviction_count(key)))
-        .sum()
+pub fn unlocked_nodes(stages: &crate::wheel::WheelStages) -> u32 {
+    stages.gem_vessel_count()
 }
 
 /// The slots a Wheel allocation opens for a Character, read at this use.
@@ -106,7 +116,7 @@ pub fn open_slots_for(
         current: true,
     };
     let stages = crate::wheel::WheelStages::derive(ruleset, &allocation, vocation, level, promoted);
-    open_slots(unlocked_nodes(ruleset, &stages, vocation))
+    open_slots(unlocked_nodes(&stages))
 }
 
 /// Projects the slot vector onto the state's derived `vessel` / `slot` fields.
@@ -406,7 +416,7 @@ mod tests {
     }
 
     #[test]
-    fn every_vocation_has_twelve_gem_vessel_nodes() -> Result<(), Box<dyn std::error::Error>> {
+    fn every_vocation_has_eight_gem_vessel_nodes() -> Result<(), Box<dyn std::error::Error>> {
         let ruleset = crate::wheel_gem_data::WheelGemData::embedded()?.wheel_ruleset()?;
         for vocation in ["knight", "paladin", "sorcerer", "druid", "monk"] {
             let nodes = node_slots(&ruleset, vocation);
@@ -415,7 +425,7 @@ mod tests {
         }
         assert_eq!(
             node_slots(&ruleset, "knight"),
-            [3, 5, 7, 10, 15, 18, 19, 22, 27, 30, 32, 34]
+            [5, 7, 10, 15, 22, 27, 30, 32]
         );
         Ok(())
     }

@@ -243,8 +243,6 @@ async fn journey(
     .await?;
     evidence("FIXTURE row=N02.client item=3043 quantity=2 purpose=promotion-gold");
     character_prep::grant_item(&prepare, 3043, 2).await?;
-    evidence("FIXTURE row=N02.client entitlement=Premium");
-    character_prep::grant_premium(&prepare).await?;
     harness_support::asserted_logout(&mut prepare, clients.url).await?;
     drop(prepare);
     let initial_loadout = inventory_storage(clients.url, &characters[1]).await?;
@@ -351,6 +349,15 @@ async fn journey(
         return Err("admission omitted Wheel capability 148".into());
     }
     require_protection_zone(&client, world)?;
+    // The replay begins with a real admission to the Wheel's Protection Zone.
+    let promoted_inventory = inventory_storage(clients.url, &characters[1]).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    audit.check(&mut client, None)?;
+    drop(client);
+    let mut client = connect_character_with_capture(clients, 0xad, 1, true).await?;
+    require_protection_zone(&client, world)?;
+    let mut audit = EventAudit::new(&client, &promoted_inventory)?;
+    capture("n02-admission-character.bin", &characters[1])?;
     let (initial_frames, initial) = send(&mut client, vec![8, 0], "query", true).await?;
     let query_sequence = client.last_server_sequence();
     if initial.refused || initial.revision != 0 || initial.points != [0; 36] {
@@ -369,6 +376,14 @@ async fn journey(
         return Err(format!("save was not accepted exactly: {saved:?}").into());
     }
     let save_sequence = client.last_server_sequence();
+    audit.check(&mut client, None)?;
+    audit.capacity.require_initial()?;
+    capture(
+        "n02-save-stream.bin",
+        &client
+            .captured_server_bytes()
+            .ok_or("missing live Save stream")?,
+    )?;
     let initial_atelier = atelier_view(&initial_frames)?;
     let saved_atelier = atelier_view(&saved_frames)?;
     if initial_atelier.gems != saved_atelier.gems
@@ -386,13 +401,19 @@ async fn journey(
     harness_support::asserted_logout(&mut client, clients.url).await?;
     audit.check(&mut client, None)?;
     drop(client);
-    let mut client = connect_world(clients, 0xad).await?;
+    let mut client = connect_character_with_capture(clients, 0xad, 1, true).await?;
     let mut audit = EventAudit::new(&client, &saved_inventory)?;
     let (durable_frames, durable) = send(&mut client, vec![8, 0], "relog", true).await?;
     audit.check(&mut client, None)?;
     audit.capacity.require_initial()?;
     let relog_session = client.join_snapshot().game_session_id;
     let relog_sequence = client.last_server_sequence();
+    capture(
+        "n02-relog-stream.bin",
+        &client
+            .captured_server_bytes()
+            .ok_or("missing live relog stream")?,
+    )?;
     if relog_session == session || durable != saved {
         return Err(format!("fresh Wheel differs from saved allocation: {durable:?}").into());
     }
