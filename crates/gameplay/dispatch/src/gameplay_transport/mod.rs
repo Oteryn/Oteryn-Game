@@ -1634,8 +1634,16 @@ impl<'r> AdmissionRetryBudget<'r> {
             }
             return false;
         }
-        self.wait_before_retry(now, now + self.backoff).await;
-        true
+        on_retry();
+        self.wait_before_retry(now, (now + self.backoff).min(self.deadline))
+            .await;
+        if tokio::time::Instant::now() < self.deadline {
+            return true;
+        }
+        if let Some(Some(waiter)) = self.waiter.get() {
+            waiter.stop_waiting();
+        }
+        false
     }
 
     /// Evidence custody has confirmed a pre-SQL holder refusal. Keep its queue
@@ -1651,7 +1659,6 @@ impl<'r> AdmissionRetryBudget<'r> {
     }
 
     async fn wait_before_retry(&self, now: tokio::time::Instant, latest: tokio::time::Instant) {
-        on_retry();
         match self.root {
             Some(root) => {
                 let _ = self.waiter.get_or_init(|| root.holder_waiter());
