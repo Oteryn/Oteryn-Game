@@ -3,7 +3,7 @@
 //!    bundle map) in the negotiated session.
 //! 2. QUERY page 0 of the rotatable furniture/decorations of the actor's current house: expect an
 //!    accepted catalogue with at least one authoritative target.
-//! 3. ROTATE the first target through the same request the panel sends: expect `Applied` with
+//! 3. ROTATE the exact chair through the same request the panel sends: expect `Applied` with
 //!    `Committed`.
 //! 4. QUERY again: the rotated target must be listed with a newer revision (the state delta).
 //! 5. Log out, freshly admit, QUERY: the durable revision equals the one seen after the rotate.
@@ -17,7 +17,9 @@ use sqlx::Connection;
 
 const LANDING: [i32; 3] = [32360, 32253, 7];
 const CHAIR_TILE: [i32; 3] = [32359, 32253, 7];
-// Global Wooden Chair documents four facings; Crystal 201189f8 provides the item ID cycle.
+// https://tibia.fandom.com/wiki/Wooden_Chair lists four facings and IDs 2358–2361.
+// Crystal 201189f871d23597b82caf88fd611454a2ddefb8, data/items/items.xml:4712–4718,
+// independently specifies the transition from 2360 to 2361.
 const CHAIR_BEFORE: &str = "oteryn:item.tibia.i2360";
 const CHAIR_AFTER: &str = "oteryn:item.tibia.i2361";
 const CHAIR_KIT: u32 = 2777;
@@ -58,8 +60,8 @@ async fn exchange(
         .await?;
     if response.status != CommandStatus::Accepted {
         return Err(format!(
-            "step=command command_id={} status={:?} payload={:02x?}",
-            response.command_id, response.status, response.payload
+            "step=command command_id={} sequence={} status={:?} payload={:02x?}",
+            response.command_id, response.server_sequence, response.status, response.payload
         )
         .into());
     }
@@ -124,27 +126,30 @@ async fn prepare_chair(
         || wrap::Reply::decode(&reply.payload) != Some(wrap::Reply::Committed(committed))
     {
         return Err(format!(
-            "step=fixture-unpack command_id={} status={:?} payload={:02x?} decoded={:?}",
+            "step=fixture-unpack command_id={} sequence={} status={:?} payload={:02x?} decoded={:?}",
             reply.command_id,
+            reply.server_sequence,
             reply.status,
             reply.payload,
             wrap::Reply::decode(&reply.payload)
         )
         .into());
     }
-    if chair_definition(clients, &key).await? != CHAIR_BEFORE {
+    if chair_state(clients, &key).await? != (CHAIR_BEFORE.to_owned(), committed) {
         return Err("step=fixture-unpack observed=wrong-chair-or-tile".into());
     }
     Ok(key)
 }
 
-async fn chair_definition(clients: &SeamClients<'_>, key: &[u8; 16]) -> TestResult<String> {
+async fn chair_state(clients: &SeamClients<'_>, key: &[u8; 16]) -> TestResult<(String, u64)> {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    Ok(sqlx::query_scalar(
-        "SELECT i.definition_production_key
+    let (definition, revision): (String, String) = sqlx::query_as(
+        "SELECT i.definition_production_key, i.state_revision::text
          FROM game_item_instances i JOIN game_item_house_interior_locations h
              USING (item_instance_id,world_id)
+         JOIN game_house_ownership o ON o.world_id=h.world_id AND o.house_key=h.house_key
          WHERE i.item_instance_id=encode($1,'hex')::uuid
+           AND o.owner_character_id=encode($5,'hex')::uuid
            AND i.world_id=encode($2,'hex')::uuid AND h.house_key=$3 AND h.spatial_position=$4
            AND i.quantity=1 AND i.lifecycle=1",
     )
@@ -157,7 +162,49 @@ async fn chair_definition(clients: &SeamClients<'_>, key: &[u8; 16]) -> TestResu
             .flat_map(i32::to_be_bytes)
             .collect::<Vec<_>>(),
     )
+    .bind(clients.characters[0].as_slice())
     .fetch_one(&mut database)
+    .await?;
+    Ok((definition, revision.parse()?))
+}
+
+/// Read the complete durable carried tree and house contents other than the asserted chair.
+async fn collateral_items(
+    clients: &SeamClients<'_>,
+    chair: &[u8; 16],
+) -> TestResult<Vec<serde_json::Value>> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_scalar(
+        "WITH RECURSIVE roots AS (
+             SELECT e.item_instance_id, e.world_id, to_jsonb(e) AS location
+             FROM game_character_equipment_slots e WHERE e.character_id=encode($1,'hex')::uuid
+             UNION
+             SELECT e.item_instance_id, e.world_id, to_jsonb(e)
+             FROM game_item_container_slots e WHERE e.character_id=encode($1,'hex')::uuid
+             UNION
+             SELECT e.item_instance_id, e.world_id, to_jsonb(e)
+             FROM game_item_container_entries e WHERE e.character_id=encode($1,'hex')::uuid
+             UNION
+             SELECT e.item_instance_id, e.world_id, to_jsonb(e)
+             FROM game_item_house_interior_locations e
+             WHERE e.world_id=encode($2,'hex')::uuid AND e.house_key=$3
+               AND e.item_instance_id<>encode($4,'hex')::uuid
+         ), items AS (
+             SELECT * FROM roots
+             UNION
+             SELECT n.item_instance_id, n.world_id, to_jsonb(n)
+             FROM game_item_nested_entries n
+             JOIN items p ON n.parent_item_instance_id=p.item_instance_id AND n.world_id=p.world_id
+         )
+         SELECT jsonb_build_object('instance', to_jsonb(i), 'location', e.location)
+         FROM items e JOIN game_item_instances i USING (item_instance_id,world_id)
+         ORDER BY e.item_instance_id",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(full_row_g01::HOUSE)
+    .bind(chair.as_slice())
+    .fetch_all(&mut database)
     .await?)
 }
 
@@ -335,7 +382,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let clients = &dedicated.clients(clients);
     let approach = seed_approach(clients).await?;
     evidence(&format!("FIXTURE_PLACEMENT row=G07 position={approach:?}"));
-    evidence("FIXTURE row=G07 level=20 ended_house_auction=prerequisite");
     let mut client = full_row_g01::prepare_owned_house_live(clients, 0xc9).await?;
     let actual = tile(client.world_spatial().actor_position)?;
     if actual != approach {
@@ -344,6 +390,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         );
     }
     assign_fixture_scope(clients).await?;
+    evidence("FIXTURE row=G07 house_scope_assignment=committed");
     if !client
         .selected_capabilities()
         .contains(&wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1)
@@ -365,9 +412,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     client.session_mut().start_qualification_capture();
     let before_catalogue = catalogue(&mut client).await?;
     let before = exact_chair(&before_catalogue, &key)?;
-    if chair_definition(clients, &key).await? != CHAIR_BEFORE {
+    if chair_state(clients, &key).await? != (CHAIR_BEFORE.to_owned(), before) {
         return Err("step=before-rotate observed=wrong-chair-orientation".into());
     }
+    let collateral = collateral_items(clients, &key).await?;
+    // The setup inventory changes belong to the fixture, before the rotation under test.
+    let capacity = harness_support::CapacityAssertions::from_setup(client.take_events());
     let inventory = client.inventory().cloned();
     let container_domain = oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
     let containers = client
@@ -382,6 +432,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if applied != wire::Reply::Applied(wire::UseDisposition::Committed) {
         return Err(format!("step=rotate observed={applied:?};needed=committed").into());
     }
+    // The commit reply is the barrier for durable state. A later query must not repair it.
+    let expected_revision = before
+        .checked_add(1)
+        .ok_or("chair rotation revision overflow")?;
+    if chair_state(clients, &key).await? != (CHAIR_AFTER.to_owned(), expected_revision)
+        || collateral_items(clients, &key).await? != collateral
+    {
+        return Err("step=rotate observed=unexpected-state-at-commit".into());
+    }
+    capacity.check_collateral(client.take_events())?;
     let after_catalogue = catalogue(&mut client).await?;
     let after = exact_chair(&after_catalogue, &key)?;
     let mut expected_catalogue = before_catalogue;
@@ -402,6 +462,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=rotate observed=collateral-inventory-change".into());
     }
+    capacity.check_collateral(client.take_events())?;
+    if collateral_items(clients, &key).await? != collateral {
+        return Err("step=rotate observed=durable-collateral-item-change".into());
+    }
     if expected_catalogue != after_catalogue {
         return Err("step=rotate observed=collateral-catalogue-change".into());
     }
@@ -409,14 +473,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .session_mut()
         .take_qualification_capture()
         .ok_or("G07 capture missing")?;
-    if before.checked_add(1) != Some(after) || chair_definition(clients, &key).await? != CHAIR_AFTER
-    {
+    if after != expected_revision {
         return Err(format!(
             "step=rotate observed=revision:{before}->{after};needed=one-revision-and-chair-2361"
         )
         .into());
     }
     harness_support::asserted_logout(&mut client, clients.url).await?;
+    capacity.check_collateral(client.take_events())?;
+    if collateral_items(clients, &key).await? != collateral {
+        return Err("step=logout observed=durable-collateral-item-change".into());
+    }
     drop(client);
     let mut fresh = connect_character(clients, 0xca, 0).await?;
     if fresh.join_snapshot().game_session_id == session {
@@ -425,9 +492,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     enter_house(&mut fresh, clients).await?;
     let durable_catalogue = catalogue(&mut fresh).await?;
     let durable = exact_chair(&durable_catalogue, &key)?;
-    if durable_catalogue != after_catalogue
+    if collateral_items(clients, &key).await? != collateral
+        || durable_catalogue != after_catalogue
         || durable != after
-        || chair_definition(clients, &key).await? != CHAIR_AFTER
+        || chair_state(clients, &key).await? != (CHAIR_AFTER.to_owned(), after)
     {
         return Err("step=fresh observed=chair-or-revision-not-durable".into());
     }

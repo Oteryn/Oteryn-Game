@@ -60,3 +60,47 @@ pub(super) async fn route_step(
         occupant.map(|entity| entity.entity),
     ).into())
 }
+
+/// Rotation and logout have no carrying-capacity or inventory side effects.
+pub(super) struct CapacityAssertions(
+    Option<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity>,
+);
+
+impl CapacityAssertions {
+    pub(super) fn from_setup(events: Vec<oteryn_dev_client::SessionEvent>) -> Self {
+        Self(
+            events
+                .into_iter()
+                .filter_map(|event| match event {
+                    oteryn_dev_client::SessionEvent::InventoryCapacity(delta) => Some(delta.value),
+                    _ => None,
+                })
+                .last(),
+        )
+    }
+
+    pub(super) fn check_collateral(
+        &self,
+        events: Vec<oteryn_dev_client::SessionEvent>,
+    ) -> TestResult {
+        use oteryn_dev_client::SessionEvent;
+        for event in events {
+            match event {
+                SessionEvent::InventoryCapacity(delta) if self.0 == Some(delta.value) => {}
+                SessionEvent::InventoryCapacity(delta) => {
+                    return Err(format!(
+                        "unexpected capacity publication at {}: {:?} -> {:?}",
+                        delta.server_sequence, self.0, delta.value
+                    )
+                    .into());
+                }
+                _ => {
+                    return Err(
+                        format!("unexpected rotation or logout publication: {event:?}").into(),
+                    );
+                }
+            }
+        }
+        Ok(())
+    }
+}
