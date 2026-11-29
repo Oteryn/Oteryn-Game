@@ -363,6 +363,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
             }
         };
+        // Publish the committed session, including a fresh admission
+        // restored into a House. Same-session recovery follows its own path.
+        if let Ok(target) = oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes()) {
+            let session =
+                restored_house.map_or(attempt.game_session_id, |admitted| admitted.game_session_id);
+            self.vip_presence_publish_target(target, Some(session))
+                .await;
+        }
         if let Some(admitted) = restored_house {
             self.admit_premium(*record.account_id.as_bytes(), admitted.game_session_id);
             if admitted.game_session_id != attempt.game_session_id {
@@ -501,11 +509,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 admitted.game_session_id,
                 state,
             );
-        }
-        // A committed fresh admission is a presence transition; reconnect and Channel transfer
-        // use their existing continuity paths and do not emit a login hint.
-        if let Ok(target) = oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes()) {
-            self.vip_presence_publish_target(target, true).await;
         }
         // Login is the repair path for characters created before automatic acquisition and for
         // an earlier level-up whose durable projection could not be written.
