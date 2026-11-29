@@ -22,6 +22,8 @@ include!("character_release.rs");
 #[path = "character_prep.rs"]
 mod character_prep;
 include!("e2e_row_batch.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 include!("floor_journey.rs");
 include!("full_e2ef7_mount.rs");
 include!("full_row_c03_mount.rs");
