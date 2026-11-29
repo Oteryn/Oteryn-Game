@@ -41,10 +41,9 @@ summarize() {
 
   rows=$(awk '
     $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
-      $3 ~ /^scenario=[[:alnum:]_.-]+\.full$/ && $4 ~ /^status=(PASS|FAIL)$/ {
+      $3 ~ /^scenario=[[:alnum:]_.-]+\.(full|client)$/ && $4 ~ /^status=(PASS|FAIL)$/ {
       row = $3
       sub(/^scenario=/, "", row)
-      sub(/\.full$/, "", row)
       verdict = substr($4, 8)
       cause = evidence = ""
       for (i = 5; i <= NF; i++) {
@@ -65,7 +64,7 @@ summarize() {
   while IFS= read -r row; do
     grep -aFw -- "$row" "$log" | grep -Ei 'GAP|Error|refus|DIAG' \
       | grep -vEi 'password|postgres://|postgresql://|secret|token|key=' | head -n 6
-  done < <(awk -F '|' '$2 == "FAIL" && !seen[$1]++ { print $1 }' <<< "$rows")
+  done < <(awk -F '|' '$2 == "FAIL" { row = $1; sub(/\.(full|client)$/, "", row); if (!seen[row]++) print row }' <<< "$rows")
 }
 
 if [[ ${1:-} == --summarize ]]; then
@@ -117,11 +116,31 @@ for group in "$@"; do
   log="$work_dir/$index-$group.log"
   started=$SECONDS
   status=0
+  s04b_capture=""
+  if [[ "$group" == rows && ${OTERYN_E2E_ROW_BATCH:-} == 183:1 ]]; then
+    s04b_capture="$(mktemp -d "$work_dir/s04b-capture.XXXXXX")" || blocked capture_directory_unavailable
+    export E2E_ALL_CAPTURE_DIR="$s04b_capture"
+  fi
   NODE_BOOT_UNPRIVILEGED=1 NODE_BOOT_E2E_ONLY="$group" \
     bash tools/qualification/node_boot/run.sh > "$log" 2>&1 &
   child_pid=$!
   wait "$child_pid" || status=$?
   child_pid=
+  if [[ -n "$s04b_capture" && "$status" == 0 ]]; then
+    replay_log="$work_dir/$index-s04b-replay.log"
+    if [[ -s "$s04b_capture/s04b-invited-list.bin" &&
+          -s "$s04b_capture/s04b-line.bin" &&
+          -s "$s04b_capture/s04b-expected.txt" ]] &&
+        [[ "$(grep -ac '^SEAM_EVIDENCE e2e_all scenario=S04b.client status=CAPTURED ' "$log")" == 1 ]] &&
+        cargo test --offline --locked -p oteryn-session --lib \
+          tests::e2e_s04b::e2e_s04b_private_channel_invitation_and_line_replay -- --exact >"$replay_log" 2>&1 &&
+        grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"; then
+      printf 'SEAM_EVIDENCE e2e_all scenario=S04b.client status=PASS evidence=named-replay\n' >>"$log"
+    else
+      printf 'SEAM_EVIDENCE e2e_all scenario=S04b.client status=FAIL evidence=missing-capture-or-replay-failure\n' >>"$log"
+      status=1
+    fi
+  fi
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1
   [[ "$status" == 0 ]] || failed=1
 done

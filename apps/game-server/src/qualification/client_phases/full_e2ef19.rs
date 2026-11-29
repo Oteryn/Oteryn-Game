@@ -119,26 +119,41 @@ async fn expect_disposition(
     step: &str,
 ) -> TestResult {
     let reply = client.chat(&intent).await?;
+    if reply.disposition != ChatDisposition::Ok {
+        evidence(&format!(
+            "S04B_REFUSAL step={step} command_id={} server_sequence={} disposition={:?}",
+            reply.command_id, reply.result_server_sequence, reply.disposition
+        ));
+    }
     if reply.disposition != expected {
         return Err(format!("{step}:disposition={:?}", reply.disposition).into());
     }
     Ok(())
 }
 
-fn take_private(client: &mut DevClientSession, speaker: &str, text: &str) -> bool {
-    client.take_events().into_iter().any(|event| {
-        matches!(event, SessionEvent::ChatLine(delta)
+fn take_private(client: &mut DevClientSession, speaker: &str, text: &str) -> usize {
+    client
+        .take_events()
+        .into_iter()
+        .filter(|event| {
+            matches!(event, SessionEvent::ChatLine(delta)
             if matches!(&delta.value, ChatLine::Private { speaker_name, text: line }
                 if speaker_name == speaker && line == text))
-    })
+        })
+        .count()
 }
 
-fn take_channel(client: &mut DevClientSession, channel_id: u16, speaker: &str, text: &str) -> bool {
-    client.take_events().into_iter().any(|event| {
+fn take_channel(
+    client: &mut DevClientSession,
+    channel_id: u16,
+    speaker: &str,
+    text: &str,
+) -> usize {
+    client.take_events().into_iter().filter(|event| {
         matches!(event, SessionEvent::ChatLine(delta)
             if matches!(&delta.value, ChatLine::PrivateChannel(line)
                 if line.channel_id == channel_id && line.speaker_name == speaker && line.text == text))
-    })
+    }).count()
 }
 
 async fn channel_list(client: &mut DevClientSession, step: &str) -> TestResult<ChatChannelList> {
@@ -252,7 +267,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             return Err(format!("private-a-to-b:disposition={:?}", reply.disposition).into());
         }
         settle(&mut b).await?;
-        if !take_private(&mut b, &a_name, "e2ef19-a-pm") {
+        if take_private(&mut b, &a_name, "e2ef19-a-pm") != 1 {
             return Err("private-a-to-b:accepted-but-recipient-line-missing".into());
         }
         row.pass("private-a-to-b");
@@ -267,7 +282,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .await?;
         settle(&mut a).await?;
-        if !take_private(&mut a, &b_name, "e2ef19-b-pm") {
+        if take_private(&mut a, &b_name, "e2ef19-b-pm") != 1 {
             return Err("private-b-to-a:accepted-but-recipient-line-missing".into());
         }
         row.pass("private-b-to-a");
@@ -313,10 +328,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .await?;
         let invited = channel_list(&mut b, "channel-invite-list").await?;
-        if !invited
-            .invited
-            .iter()
-            .any(|invite| invite.channel_id == channel_id && invite.owner_name == a_name)
+        if invited.invited.len() != 1
+            || invited.invited[0].channel_id != channel_id
+            || invited.invited[0].owner_name != a_name
         {
             return Err("channel-invite:accepted-but-peer-invitation-delta-missing".into());
         }
@@ -339,7 +353,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .await?;
         settle(&mut b).await?;
-        if !take_channel(&mut b, channel_id, &a_name, "e2ef19-a-channel") {
+        if take_channel(&mut b, channel_id, &a_name, "e2ef19-a-channel") != 1 {
             return Err("channel-a-to-b:accepted-but-line-missing".into());
         }
         row.pass("channel-a-to-b");
@@ -353,7 +367,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .await?;
         settle(&mut a).await?;
-        if !take_channel(&mut a, channel_id, &b_name, "e2ef19-b-channel") {
+        if take_channel(&mut a, channel_id, &b_name, "e2ef19-b-channel") != 1 {
             return Err("channel-b-to-a:accepted-but-line-missing".into());
         }
         row.pass("channel-b-to-a");
@@ -389,7 +403,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             return Err("excluded-post-refusal:peer-channel-list-changed".into());
         }
         settle(&mut a).await?;
-        if take_channel(&mut a, channel_id, &b_name, "must refuse") {
+        if take_channel(&mut a, channel_id, &b_name, "must refuse") != 0 {
             return Err("excluded-post-refusal:refused-line-delivered".into());
         }
         row.pass("excluded-post-refusal");
@@ -441,7 +455,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .await?;
         settle(&mut b).await?;
-        if !take_private(&mut b, &a_name, "e2ef19-relog-pm") {
+        if take_private(&mut b, &a_name, "e2ef19-relog-pm") != 1 {
             return Err("relog-private-message:accepted-but-line-missing".into());
         }
         row.pass("relog-private-message");

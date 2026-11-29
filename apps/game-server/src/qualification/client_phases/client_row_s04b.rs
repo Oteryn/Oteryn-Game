@@ -8,15 +8,11 @@ use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatLine, DevClientSession,
 use oteryn_protocol_oteryn::chat::{self, private_channel as wire};
 use wire::{ChatChannelList, PrivateChannelIntent};
 
-fn capture(name: &str, bytes: &[u8]) {
-    let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") else {
-        return;
-    };
-    if let Err(error) = std::fs::write(Path::new(&root).join(name), bytes) {
-        evidence(&format!(
-            "S04B_CLIENT_CAPTURE_WRITE_ERROR file={name} error={error}"
-        ));
-    }
+fn capture(name: &str, bytes: &[u8]) -> TestResult {
+    use std::io::Write as _;
+    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("capture directory required")?;
+    std::fs::File::create_new(Path::new(&root).join(name))?.write_all(bytes)?;
+    Ok(())
 }
 
 fn own_name(client: &DevClientSession) -> TestResult<String> {
@@ -32,7 +28,14 @@ fn own_name(client: &DevClientSession) -> TestResult<String> {
 }
 
 async fn chat(client: &mut DevClientSession, intent: ChatIntent) -> TestResult<ChatDisposition> {
-    Ok(client.chat(&intent).await?.disposition)
+    let reply = client.chat(&intent).await?;
+    if reply.disposition != ChatDisposition::Ok {
+        evidence(&format!(
+            "S04B_REFUSAL command_id={} server_sequence={} disposition={:?}",
+            reply.command_id, reply.result_server_sequence, reply.disposition
+        ));
+    }
+    Ok(reply.disposition)
 }
 
 async fn accepted(client: &mut DevClientSession, intent: PrivateChannelIntent) -> TestResult {
@@ -96,17 +99,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )
     .await?;
     let invited = channel_list(&mut b).await?;
-    if !invited
-        .invited
-        .iter()
-        .any(|invite| invite.channel_id == channel_id && invite.owner_name == a_name)
+    if invited.invited.len() != 1
+        || invited.invited[0].channel_id != channel_id
+        || invited.invited[0].owner_name != a_name
     {
         return Err(format!("peer invitation missing: {invited:?}").into());
     }
     capture(
         "s04b-invited-list.bin",
         &wire::encode_channel_list(&invited).map_err(|e| format!("encode list: {e:?}"))?,
-    );
+    )?;
     let join_session = b.join_snapshot().game_session_id;
     let join = b
         .chat(&ChatIntent::PrivateChannel(PrivateChannelIntent::Join {
@@ -144,27 +146,29 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )
     .await??;
     b.service_liveness(Duration::from_millis(250)).await?;
-    let line = b
-        .take_events()
-        .into_iter()
-        .find_map(|event| match event {
-            SessionEvent::ChatLine(delta) => match &delta.value {
-                ChatLine::PrivateChannel(line)
-                    if line.channel_id == channel_id
-                        && line.speaker_name == a_name
-                        && line.text == text =>
-                {
-                    Some(delta.value)
-                }
-                _ => None,
-            },
+    let mut lines = b.take_events().into_iter().filter_map(|event| match event {
+        SessionEvent::ChatLine(delta) => match &delta.value {
+            ChatLine::PrivateChannel(line)
+                if line.channel_id == channel_id
+                    && line.speaker_name == a_name
+                    && line.text == text =>
+            {
+                Some(delta.value)
+            }
             _ => None,
-        })
+        },
+        _ => None,
+    });
+    let line = lines
+        .next()
         .ok_or("channel line not delivered to the peer")?;
+    if lines.next().is_some() {
+        return Err("duplicate channel line delivered to the peer".into());
+    }
     capture(
         "s04b-line.bin",
         &chat::encode_chat_line(&line).map_err(|e| format!("encode line: {e:?}"))?,
-    );
+    )?;
 
     accepted(
         &mut a,
@@ -199,7 +203,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "owner={a_name}\nchannel={channel_id}\ntext={text}\nselected={}\nrefusal=NotInvited\n",
         selected.join(",")
     );
-    capture("s04b-expected.txt", expected.as_bytes());
+    capture("s04b-expected.txt", expected.as_bytes())?;
     accepted(&mut a, PrivateChannelIntent::Leave { channel_id }).await?;
     if channel_list(&mut a).await?.own_channel.is_some() {
         return Err("closed private channel still listed for owner".into());
