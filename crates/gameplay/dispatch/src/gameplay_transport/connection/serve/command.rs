@@ -3,6 +3,32 @@
 use super::*;
 use crate::gameplay_transport::hotkey_equip::RejectionStage;
 use oteryn_protocol_oteryn::chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition};
+use std::cell::Cell;
+use std::fmt::Display;
+use tokio::time::Instant;
+
+tokio::task_local! {
+    static DISCONNECT_COMMAND: Cell<Option<(u64, Instant)>>;
+}
+
+pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEnd {
+    // Shared refresh and write paths also run between commands. Only label failures
+    // belonging to the command future, even if Tokio moves it to another thread.
+    if let Ok(Some((command_id, started))) = DISCONNECT_COMMAND.try_with(Cell::get) {
+        let error = error.to_string();
+        // Keep only the kind of a typed error, without its arguments or message.
+        let kind = error
+            .split(['(', '{', ' '])
+            .next()
+            .filter(|kind| !kind.is_empty());
+        operator_event(&format!(
+            "event=serve_disconnect source={source} command_id={command_id} elapsed_ms={} error={}",
+            started.elapsed().as_millis(),
+            kind.unwrap_or("error"),
+        ));
+    }
+    ServeEnd::Disconnected
+}
 
 pub(super) fn disconnect(
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
@@ -41,7 +67,23 @@ pub(super) struct CommandOutcome {
     pub(super) training_logged_out: bool,
 }
 
-pub(super) async fn execute<S, A>(
+pub(super) fn execute<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    input: inbound::Input,
+) -> impl std::future::Future<Output = Result<(), ServeEnd>> + 'a
+where
+    S: AsyncRead + AsyncWrite + Unpin + 'a,
+    A: FreshAdmissionAuthority + 'a,
+{
+    DISCONNECT_COMMAND.scope(
+        Cell::new(None),
+        execute_inner(stream, authority, session, input),
+    )
+}
+
+async fn execute_inner<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
@@ -51,6 +93,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    let started = Instant::now();
     let inbound::Input {
         frame,
         arrived_while_buffered,
@@ -96,6 +139,7 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         },
     };
+    DISCONNECT_COMMAND.with(|context| context.set(Some((command.command_id, started))));
     // Charge network commands, including replays, but never the server's delayed step.
     // A full window backpressures reads for at most one second. The bounded held-frame
     // queue and frame reader remain the only buffering; no work reaches the owner yet.
@@ -580,6 +624,12 @@ where
                             "inventory_unavailable",
                         ));
                     };
+                    let delta = view.inventory_committed(inventory).map_err(|error| {
+                        disconnected(
+                            "command.bank_inventory.inventory_committed",
+                            format_args!("{error:?}"),
+                        )
+                    })?;
                     let delta = view
                         .inventory_committed(inventory)
                         .map_err(|error| disconnect(command, "npc_inventory_delta", error))?;
