@@ -24,13 +24,17 @@ pub(super) async fn emit<S: AsyncWrite + Unpin>(
         .into_iter()
         .flatten()
     {
-        let payload = wire::encode_snapshot(&tracker).ok_or(ServeEnd::Disconnected)?;
+        let payload = wire::encode_snapshot(&tracker).ok_or_else(|| {
+            command::disconnected("cyclopedia_tracker.refresh.encode_snapshot", "none")
+        })?;
         let sequence = session
             .sequence
             .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| command::disconnected("cyclopedia_tracker.refresh.sequence", "none"))?;
         let base = session.cyclopedia_tracker_revision;
-        let revision = base.checked_add(1).ok_or(ServeEnd::Disconnected)?;
+        let revision = base
+            .checked_add(1)
+            .ok_or_else(|| command::disconnected("cyclopedia_tracker.refresh.revision", "none"))?;
         let frame = oteryn_protocol_oteryn::encode_state_delta(
             session.generation,
             sequence,
@@ -40,10 +44,18 @@ pub(super) async fn emit<S: AsyncWrite + Unpin>(
             wire::DELTA_TYPE_CYCLOPEDIA_TRACKER_V1,
             &payload,
         )
-        .map_err(|_| ServeEnd::Disconnected)?;
-        write_frame(stream, &frame)
-            .await
-            .map_err(|_| ServeEnd::Disconnected)?;
+        .map_err(|error| {
+            command::disconnected(
+                "cyclopedia_tracker.refresh.encode_delta",
+                format_args!("{error:?}"),
+            )
+        })?;
+        write_frame(stream, &frame).await.map_err(|error| {
+            command::disconnected(
+                "cyclopedia_tracker.refresh.write_delta",
+                format_args!("{:?}", error.kind()),
+            )
+        })?;
         session.sequence = sequence;
         session.admitted.continuity.server_sequence = sequence;
         session.cyclopedia_tracker_revision = revision;
