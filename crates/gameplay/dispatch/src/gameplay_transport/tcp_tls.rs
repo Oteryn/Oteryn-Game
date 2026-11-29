@@ -65,6 +65,15 @@ impl FrameReader {
             ..Self::default()
         }
     }
+
+    /// Read progress retained when `next` fails. The byte count includes the length prefix.
+    pub(super) fn partial_frame(&self) -> (usize, Option<&[u8]>) {
+        (
+            self.prefix_filled + self.body_filled,
+            self.body.as_deref().map(|body| &body[..self.body_filled]),
+        )
+    }
+
     pub(super) fn pending_frame(&self) -> (&[u8], &[u8]) {
         let body = self.body.as_deref().unwrap_or_default();
         (
