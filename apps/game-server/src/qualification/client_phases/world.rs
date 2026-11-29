@@ -2549,13 +2549,6 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(206) {
-                verdict::indexed("S09.client", async {
-                    client_row_s09::run_packet(clients, world).await;
-                    release_row_characters(clients).await
-                })
-                .await;
-            }
             if e2e_row_selected(207) {
                 verdict::indexed("S05.client", async {
                     client_row_s05::run_packet(clients).await;
@@ -2702,6 +2695,15 @@ pub(super) async fn journeys(
         }
         for index in 0..clients.accounts.len() {
             wait_character_released(clients, index).await?;
+        }
+        if groups.runs("f4") || (groups.runs("rows") && e2e_row_selected(206)) {
+            full_e2ef4::run_s09(clients, world, &metadata.spawns).await;
+            release_row_characters(clients).await?;
+            verdict::indexed("S09.client", async {
+                client_row_s09::run_packet(clients, world).await;
+                release_row_characters(clients).await
+            })
+            .await;
         }
         if groups.runs("f4") {
             include!("full_e2ef4_mount.rs");

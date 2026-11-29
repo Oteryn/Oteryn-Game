@@ -458,6 +458,35 @@ class StageDumpTests(unittest.TestCase):
         failed = self.run_stage('false')
         self.assertRegex(failed, r'PG_OBSERVE dump --stage sample --dir \S+ --activity \S+activity.log --verbose')
 
+    def test_selected_s09_requires_both_pass_verdicts(self):
+        with tempfile.TemporaryDirectory() as temp:
+            script = '\n'.join(function(name) for name in (
+                'stage_rows', 's09_selected', 's09_missing_passes',
+            )) + '\n' + textwrap.dedent(f'''\
+                set -Eeuo pipefail
+                NODE_BOOT_E2E_ONLY=rows
+                OTERYN_E2E_ROW_BATCH=205:1
+                ! s09_selected
+                OTERYN_E2E_ROW_BATCH=205:2
+                s09_selected
+                OTERYN_E2E_ROW_BATCH=206:0
+                ! s09_selected
+                OTERYN_E2E_ROW_BATCH=all
+                s09_selected
+                NODE_BOOT_E2E_ONLY=f4
+                OTERYN_E2E_ROW_BATCH=0:15
+                s09_selected
+                log={temp}/stage.log
+                printf '%s\\n' 'e2e_all scenario=S09.client status=PASS' > "$log"
+                [[ $(s09_missing_passes "$log") == S09.full ]]
+                printf '%s\\n' 'e2e_all scenario=S09.full status=FAIL' >> "$log"
+                [[ $(s09_missing_passes "$log") == S09.full ]]
+                printf '%s\\n' 'e2e_all scenario=S09.full status=PASS' >> "$log"
+                [[ -z $(s09_missing_passes "$log") ]]
+                ''')
+            result = bash(script)
+            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+
     def test_unexpected_row_failure_preserves_first_node_log(self):
         with tempfile.TemporaryDirectory() as temp:
             script = textwrap.dedent(f'''\

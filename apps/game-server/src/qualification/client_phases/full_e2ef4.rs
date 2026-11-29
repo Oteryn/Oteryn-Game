@@ -193,28 +193,6 @@ pub(super) async fn run(
     row!(travel locker, "E07", E07, storage, clients);
     row!(travel town, "S01", S01, party, clients, world, spawns, rat_xp);
     row!("S03", S03, guild);
-    // S09 opens its own character session, even if an earlier F4 journey lost the primary.
-    let mut logout_row = Row::new("E2EF4", "S09", S09)
-        .evidence(EVIDENCE, EVIDENCE)
-        .gap_lines();
-    let mut completed = false;
-    let outcome = logout_row
-        .watch()
-        .bound(
-            Duration::from_secs(240),
-            "native-journey-deadline;remaining-assertions-unproven",
-            async {
-                let outcome =
-                    logout(&mut logout_row, client.as_mut(), clients, world, spawns).await;
-                completed = true;
-                outcome
-            },
-        )
-        .await;
-    if !completed {
-        *client = None;
-    }
-    finish_row(client, logout_row, outcome).await;
     row!("S18", S18, speech, clients, world);
     let Some(client) = client.as_mut() else {
         return;
@@ -1623,18 +1601,23 @@ async fn guild(row: &mut Row, client: &mut DevClientSession) -> TestResult {
     Err(format!("guild-query={reply:?};guild/ranks/chat/bank/wars/relog assertions unfinished;MOTD-write-unavailable").into())
 }
 
-async fn logout(
-    row: &mut Row,
-    client: Option<&mut DevClientSession>,
+pub(super) async fn run_s09(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
-) -> TestResult {
-    let journey = logout_peer(row, clients, world, spawns);
-    match client {
-        Some(primary) => keep_alive(primary, journey).await,
-        None => journey.await,
-    }
+) {
+    let mut row = Row::new("E2EF4", "S09", S09)
+        .evidence(EVIDENCE, EVIDENCE)
+        .gap_lines();
+    let outcome = row
+        .watch()
+        .bound(
+            Duration::from_secs(240),
+            "native-journey-deadline;remaining-assertions-unproven",
+            logout_peer(&mut row, clients, world, spawns),
+        )
+        .await;
+    row.finish(&require_platform_admission(outcome));
 }
 
 async fn logout_peer(

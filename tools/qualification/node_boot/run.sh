@@ -1143,6 +1143,27 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
+# Keep index 206 in sync with the S09 pair in client_phases/world.rs.
+s09_selected() {
+  local groups=${NODE_BOOT_E2E_ONLY:-}
+  local batch=${OTERYN_E2E_ROW_BATCH:-0:15}
+  groups=",${groups//[[:space:]]/},"
+  [[ "$groups" == ,, || "$groups" == *,f4,* ]] && return 0
+  [[ "$groups" == *,rows,* ]] || return 1
+  [[ "$batch" == all ]] && return 0
+  [[ "$batch" =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]] || return 1
+  local first=$((10#${BASH_REMATCH[1]})) count=$((10#${BASH_REMATCH[2]}))
+  (( first <= 206 && 206 - first < count ))
+}
+
+s09_missing_passes() {
+  local passed row
+  passed=$(stage_rows "$1" PASS)
+  for row in S09.full S09.client; do
+    grep -qxF "$row" <<< "$passed" || printf '%s\n' "$row"
+  done
+}
+
 stage() { # name prerequisite... -- function
   local name=$1; shift
   local prerequisites=()
@@ -1183,6 +1204,14 @@ stage() { # name prerequisite... -- function
     stale_rows=$(stage_rows "$WORK/stage-$name.log" PASS | grep -xFf <(known_rows "$known_fail") | paste -sd, - || true)
     [[ -z $known_hit ]] || echo "NODE_BOOT_KNOWN_FAIL $name rows=$known_hit"
     [[ -z $stale_rows ]] || echo "NODE_BOOT_KNOWN_FAIL_STALE $name rows=$stale_rows"
+    if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] && s09_selected; then
+      local missing_s09
+      missing_s09=$(s09_missing_passes "$WORK/stage-$name.log" | paste -sd, -)
+      if [[ -n $missing_s09 ]]; then
+        echo "NODE_BOOT_REQUIRED_ROW_PASS_MISSING $name rows=$missing_s09"
+        new_rows="${new_rows:+$new_rows,}$missing_s09"
+      fi
+    fi
     if [[ -n $new_rows ]]; then
       STATUS[$name]="FAIL(rows)"
       # Keep the failing incarnation before later probes truncate the live log.
