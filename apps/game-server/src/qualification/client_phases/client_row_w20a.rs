@@ -9,8 +9,10 @@ use oteryn_protocol_oteryn::world_clock::{
 // pins the UTC epoch and the wire light curve and publication policy.
 const TIBIAN_MINUTE_MS: u64 = 2_500;
 const CLOCK_DELTA_WAIT: Duration = Duration::from_secs(165);
-// The longest constant-light stretch is the 630-minute night plateau.
-const JOURNEY_WAIT: Duration = Duration::from_secs(27 * 60 + 30);
+// Both natural transitions occur within one real hour. Allow for admission and logout.
+const JOURNEY_WAIT: Duration = Duration::from_secs(62 * 60);
+const DAWN: u64 = 900_000;
+const SUNSET: u64 = 2_625_000;
 
 fn capture(name: &str, bytes: &[u8]) -> TestResult {
     use std::io::Write;
@@ -66,6 +68,10 @@ fn first_due(previous_ms: u64, minute: u16) -> u64 {
     candidate
 }
 
+fn first_due_light_matches(before: u64, minute: u16, now: u64) -> bool {
+    expected_light(clock_minute(first_due(before, minute))) == expected_light(clock_minute(now))
+}
+
 fn verify_clock_samples(session: &str, samples: &[(u64, u16, u8)]) -> TestResult {
     use std::io::BufRead;
     let log = std::fs::File::open(required("NODE_BOOT_ASSERTED_LOGOUT_LOG")?)?;
@@ -95,12 +101,13 @@ fn verify_clock_samples(session: &str, samples: &[(u64, u16, u8)]) -> TestResult
         let revision = field("revision").ok_or("clock evidence missing revision")?;
         if let Some((before, minute)) = previous {
             let due = publication_due(before, minute, owner);
-            // Even if a refresh is absent, a whole 10-second light step
-            // cannot elapse with the preceding publication still on screen.
-            if owner >= first_due(before, minute) + PUBLICATION_INTERVAL_MS
-                || due == (revision == "none")
+            if due == (revision == "none")
+                || (due && !first_due_light_matches(before, minute, owner))
             {
-                return Err(format!("W20a clock publication due={due}: {line}").into());
+                return Err(format!(
+                    "W20a missed or unexpected clock publication due={due}: {line}"
+                )
+                .into());
             }
             if revision == "none" {
                 continue;
@@ -126,29 +133,21 @@ fn verify_clock_samples(session: &str, samples: &[(u64, u16, u8)]) -> TestResult
     Err("W20a missing UTC evidence for captured clock publications".into())
 }
 
-fn admission_wait(utc_ms: u64) -> Duration {
+fn transition_wait(utc_ms: u64, transition: u64) -> Duration {
+    // Reserve sufficient time to admit before the first twilight step.
     let phase = utc_ms % HOUR_MS;
-    // Join within ten minutes before dawn or dusk, or early enough in twilight
-    // to see two more light steps. The default idle logout starts at 15 minutes.
-    for transition in [900_000, 2_625_000, HOUR_MS + 900_000] {
-        if phase <= transition + 240_000 {
-            return Duration::from_millis((transition - 600_000).saturating_sub(phase));
-        }
-    }
-    Duration::ZERO
+    let until = (transition + HOUR_MS - phase) % HOUR_MS;
+    Duration::from_millis(if until < 20_000 {
+        until + HOUR_MS - 60_000
+    } else {
+        until.saturating_sub(60_000)
+    })
 }
 
 async fn journey(
     clients: &SeamClients<'_>,
+    dawn: bool,
 ) -> TestResult<(oteryn_dev_client::DevClientSession, String, String)> {
-    let wall_ms = u64::try_from(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_millis(),
-    )?;
-    let admission = tokio::time::Instant::now() + admission_wait(wall_ms);
-    verdict::Harness::global().bounded_wait(admission, "world-clock-admission");
-    tokio::time::sleep_until(admission).await;
     let mut client = connect_world(clients, 0x96).await?;
     if !client
         .selected_capabilities()
@@ -168,6 +167,11 @@ async fn journey(
         || first.light_level != expected_light(first.tibian_minute)
     {
         return Err(format!("step=snapshot clock={first:?}").into());
+    }
+    if (dawn && !(300..360).contains(&first.tibian_minute))
+        || (!dawn && !(990..1050).contains(&first.tibian_minute))
+    {
+        return Err(format!("admission did not precede the selected transition: {first:?}").into());
     }
     let mut expected = format!(
         "snapshot_revision={snapshot_revision}\nsnapshot={}:{}:{}\n",
@@ -242,9 +246,9 @@ async fn journey(
     ))
 }
 
-async fn capture_journey(clients: &SeamClients<'_>) -> TestResult<String> {
+async fn capture_transition(clients: &SeamClients<'_>, dawn: bool) -> TestResult<String> {
     let (result, transcript) = oteryn_dev_client::native_session::capture_inbound_frames(async {
-        let (mut client, mut expected, observed) = journey(clients).await?;
+        let (mut client, mut expected, observed) = journey(clients, dawn).await?;
         let (sequence, probe) = client.session_mut().frame_marker();
         expected.push_str(&format!(
             "logout_sequence={sequence}\nlogout_probe={probe}\n"
@@ -265,9 +269,31 @@ async fn capture_journey(clients: &SeamClients<'_>) -> TestResult<String> {
     })
     .await;
     let (expected, observed) = result?;
-    capture("w20a-inbound.bin", &transcript)?;
-    capture("w20a-expected.txt", expected.as_bytes())?;
+    let phase = if dawn { "dawn" } else { "sunset" };
+    capture(&format!("w20a-{phase}-inbound.bin"), &transcript)?;
+    capture(&format!("w20a-{phase}-expected.txt"), expected.as_bytes())?;
     Ok(observed)
+}
+
+async fn capture_journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    fn utc_ms() -> TestResult<u64> {
+        Ok(std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)?
+            .as_millis()
+            .try_into()?)
+    }
+
+    let now = utc_ms()?;
+    let mut transitions = [DAWN, SUNSET];
+    transitions.sort_by_key(|transition| transition_wait(now, *transition));
+    let mut observed = Vec::new();
+    for transition in transitions {
+        let admission = tokio::time::Instant::now() + transition_wait(utc_ms()?, transition);
+        verdict::Harness::global().bounded_wait(admission, "world-clock-admission");
+        tokio::time::sleep_until(admission).await;
+        observed.push(capture_transition(clients, transition == DAWN).await?);
+    }
+    Ok(observed.join(" "))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -322,6 +348,22 @@ mod tests {
         let sunset = 1050 * TIBIAN_MINUTE_MS;
         assert!(!publication_due(sunset, 1050, sunset + 9_999));
         assert!(publication_due(sunset, 1050, sunset + 10_000));
+    }
+
+    #[test]
+    fn rejects_skipping_first_eligible_light_level() {
+        let before = 1051 * TIBIAN_MINUTE_MS;
+        assert_eq!(expected_light(1055), 236);
+        assert!(first_due_light_matches(
+            before,
+            1051,
+            1055 * TIBIAN_MINUTE_MS
+        ));
+        assert!(!first_due_light_matches(
+            before,
+            1051,
+            1058 * TIBIAN_MINUTE_MS
+        ));
     }
 
     #[test]

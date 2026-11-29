@@ -51,9 +51,18 @@ fn text(clock: WorldClock) -> String {
     )
 }
 
-async fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
-    let transcript = std::fs::read(directory.join("w20a-inbound.bin"))?;
-    let expected = std::fs::read_to_string(directory.join("w20a-expected.txt"))?;
+fn transition_observed(dawn: bool, initial: u8, final_level: u8) -> bool {
+    if dawn {
+        initial == 40 && final_level > 47
+    } else {
+        initial == 250 && final_level < 243
+    }
+}
+
+async fn replay_live(directory: &std::path::Path, dawn: bool) -> Result<(), BoxError> {
+    let phase = if dawn { "dawn" } else { "sunset" };
+    let transcript = std::fs::read(directory.join(format!("w20a-{phase}-inbound.bin")))?;
+    let expected = std::fs::read_to_string(directory.join(format!("w20a-{phase}-expected.txt")))?;
     let mut unread = transcript.as_slice();
     let stream = tokio::io::join(&mut unread, tokio::io::sink());
     let mut session =
@@ -114,7 +123,7 @@ async fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
     assert!(session.take_events().is_empty());
     assert_eq!(observed, delta_count);
     assert!(light_changes >= 2, "W20a replay must show two light steps");
-    assert_ne!(previous_light, initial_light);
+    assert!(transition_observed(dawn, initial_light, previous_light));
     let first_sequence = value(&expected, "delta1_sequence")?.parse::<u64>()?;
     let last_revision = value(&expected, &format!("delta{delta_count}_new"))?.parse::<u64>()?;
     let mut frames = transcript.as_slice();
@@ -183,7 +192,11 @@ async fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
 fn e2e_w20a_world_clock_replay() -> Result<(), BoxError> {
     let path =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("W20a live capture directory missing")?;
-    block_on(replay_live(std::path::Path::new(&path)))?
+    block_on(async {
+        let directory = std::path::Path::new(&path);
+        replay_live(directory, true).await?;
+        replay_live(directory, false).await
+    })?
 }
 
 #[test]
@@ -290,4 +303,12 @@ fn qualification_capture_preserves_original_frame_bytes() -> Result<(), BoxError
         assert_eq!(transcript, [frame.as_slice(), frame.as_slice()].concat());
         Ok(())
     })?
+}
+
+#[test]
+fn rejects_dawn_as_sunset_coverage() {
+    assert!(transition_observed(true, 40, 54));
+    assert!(!transition_observed(false, 40, 54));
+    assert!(!transition_observed(false, 250, 250));
+    assert!(transition_observed(false, 250, 236));
 }
