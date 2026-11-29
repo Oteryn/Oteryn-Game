@@ -897,6 +897,9 @@ source_authority = "oteryn:game:primary"
 client_certificate_file = "$BASE/node/secrets/public-projections.crt"
 client_key_file = "$BASE/node/secrets/public-projections.key"
 epoch_fence_file = "$BASE/public-projections/epoch-fence"
+# The qualification Platform PKI does not issue a T94 producer identity.
+[platform.world_event_outcomes]
+enabled = false
 [launch]
 authorization_file = "$BASE/state/$1"
 s2_authorization_file = "$BASE/state/s2-fresh-store.json"
