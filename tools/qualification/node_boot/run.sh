@@ -1645,7 +1645,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     if [[ "$captured_session" =~ ^[0-9a-f-]{36}$ ]] &&
        E2E_ALL_CAPTURE_DIR="$w17_capture" OTERYN_W17_CAPTURE_SESSION="$captured_session" \
          cargo +1.100.0 test --locked -p oteryn-client-ui --lib \
-           arena::e2e_w17::e2e_w17_arena_replies_replay_into_the_arena_panel -- --exact --nocapture \
+           arena::e2e_w17::e2e_w17_arena_replies_replay_into_the_arena_panel -- --ignored --exact --nocapture \
            >"$WORK/w17-replay.log" 2>&1 &&
        grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$WORK/w17-replay.log"; then
       cat "$WORK/w17-replay.log"

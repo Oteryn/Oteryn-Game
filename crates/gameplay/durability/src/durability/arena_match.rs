@@ -86,7 +86,8 @@ impl MatchState {
             pit: self.pit,
             phase: self.phase,
             remaining_seconds: if self.phase == 1 || self.phase == 2 {
-                ((self.deadline_ms.saturating_sub(now_ms).max(0) + 999) / 1000).min(600) as u32
+                ((self.deadline_ms.saturating_sub(now_ms).max(0) + 999) / 1000)
+                    .min(i64::from(donor::PIT_SECONDS)) as u32
             } else {
                 0
             },

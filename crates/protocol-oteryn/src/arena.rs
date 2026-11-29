@@ -45,19 +45,19 @@ pub const SVARGROND_CHALLENGES: [ArenaChallenge; 3] = [
         rank: ArenaRank::Greenhorn,
         fee: 1_000,
         rooms: 10,
-        room_seconds: 600,
+        room_seconds: 360,
     },
     ArenaChallenge {
         rank: ArenaRank::Scrapper,
         fee: 5_000,
         rooms: 10,
-        room_seconds: 600,
+        room_seconds: 360,
     },
     ArenaChallenge {
         rank: ArenaRank::Warlord,
         fee: 10_000,
         rooms: 10,
-        room_seconds: 600,
+        room_seconds: 360,
     },
 ];
 
@@ -131,11 +131,11 @@ mod tests {
         );
         let bytes = encode_catalogue()?;
         assert_eq!(decode_catalogue(&bytes)?, SVARGROND_CHALLENGES);
-        // Crystal data-crystal/lib/quests/arena.lua:9 sets kickTime = 600.
+        // Global Svargrond Arena specifies six minutes per pit.
         assert!(
             SVARGROND_CHALLENGES
                 .iter()
-                .all(|challenge| challenge.room_seconds == 600)
+                .all(|challenge| challenge.room_seconds == 360)
         );
         let mut at = 0;
         let mut entries = 0;

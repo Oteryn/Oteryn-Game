@@ -45,7 +45,7 @@ mod tests {
                 let mut tx = fixture.pool.begin().await?;
                 let now = super::super::now(&mut tx).await?;
                 let state = MatchState {
-                    rank: 1, pit: 1, phase: 1, deadline_ms: now + 600_000,
+                    rank: 1, pit: 1, phase: 1, deadline_ms: now + i64::from(super::donor::PIT_SECONDS) * 1_000,
                     session: *fence.game_session_id.as_bytes(),
                     scope_generation: fence.scope_ownership_generation.get(),
                     run: h::id(230), ..MatchState::default()
