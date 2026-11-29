@@ -166,6 +166,8 @@ fn derived_gated_routes_match_previous_table() -> Result<(), &'static str> {
         (87, &[103], &[52]),
         (507, &[6244, 6245], &[]),
         (511, &[6246], &[]),
+        // B27: native Animus Mastery and Bestiary XP queries.
+        (613, &[6388, 6389], &[]),
         // B20: Item inscription attribution.
         (596, &[6356], &[]),
         // B14: Store Home and Character Name Change syntax validation.

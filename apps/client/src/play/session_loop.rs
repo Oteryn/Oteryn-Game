@@ -301,6 +301,11 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         },
                         500 => if let Some(query)=oteryn_session::server_info::Query::decode(&command.payload) {outbox.server_info_result(&query,&result);},
                         463 => outbox.bar_item_cooldowns_result(item_scope, &result),
+                        oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1
+                            if command.kind == oteryn_session::animus_mastery::COMMAND_TYPE_ANIMUS_MASTERY_XP_QUERY =>
+                                outbox.animus_result(&result),
+                        oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1 =>
+                            outbox.bestiary_animus_xp_result(&command, &result),
                         oteryn_session::daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1
                             if command.kind == oteryn_session::daily_reward::details::COMMAND_TYPE_WITH_RESET =>
                                 outbox.daily_reward_details_result(&result),

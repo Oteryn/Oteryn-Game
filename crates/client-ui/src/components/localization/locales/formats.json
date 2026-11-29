@@ -1,4 +1,6 @@
 [
+ "+{}.{:02}% XP for each mastered species\r\n",
+ "Animus Mastery: +{}.{:02}% XP",
  "Assign at least one live spell or carried object.\n{}",
  "Multiaction ({} actions)",
  "Equip object {definition}",

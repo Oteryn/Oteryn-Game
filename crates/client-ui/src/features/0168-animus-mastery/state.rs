@@ -3,6 +3,8 @@ use super::*;
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct AnimusPanel {
     pub selected: bool,
+    pub xp_selected: bool,
+    pub xp_bonus_basis_points: Option<u16>,
     pub open: bool,
     pub pending: Option<AnimusPage>,
     pub total: u16,
@@ -28,8 +30,16 @@ impl AnimusPanel {
         let Some(page) = self.pending.take() else {
             return false;
         };
-        let decoded = accepted.then(|| decode_page(payload)).flatten();
-        let Some(decoded) = decoded.filter(|decoded| {
+        let decoded = accepted
+            .then(|| {
+                if self.xp_selected {
+                    decode_xp_page(payload).map(|(bonus, masteries)| (Some(bonus), masteries))
+                } else {
+                    decode_page(payload).map(|masteries| (None, masteries))
+                }
+            })
+            .flatten();
+        let Some((bonus, decoded)) = decoded.filter(|(_, decoded)| {
             decoded.keys.len() <= usize::from(page.limit)
                 && (decoded.keys.is_empty()
                     || usize::from(page.offset) + decoded.keys.len() <= usize::from(decoded.total))
@@ -37,6 +47,7 @@ impl AnimusPanel {
             self.error = Some(tr!("Animus request refused; refresh to try again"));
             return false;
         };
+        self.xp_bonus_basis_points = bonus;
         self.total = decoded.total;
         self.offset = page.offset;
         self.keys = decoded.keys;

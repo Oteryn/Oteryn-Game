@@ -227,8 +227,10 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,
     oteryn_protocol_oteryn::container_tree::CAPABILITY_CONTAINER_PAGES_V1,
     actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2,
+    property_services::charm_progression::catalogue::quick_loot::CAPABILITY,
     cyclopedia_character::gallery::owned::CAPABILITY,
     account_achievements::CAPABILITY_ACHIEVEMENT_COMPLETION_FILTER_V1,
+    animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
     oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
 ];
@@ -360,6 +362,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_CHANNEL_SWITCH_V1,
     // chsw Channel on Party, VIP and Guild rows (513).
     oteryn_protocol_oteryn::channel_switch::CAPABILITY_SOCIAL_CHANNEL_V1,
+    animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_PLAYER_STATUS_V1,
     oteryn_protocol_oteryn::actor_spell::CAPABILITY_ACTOR_LIVE_STATE_V1,
     analyser_party::CAPABILITY_ANALYSER_PARTY_INTERVAL_V1,

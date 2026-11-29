@@ -113,6 +113,15 @@ impl Outbox {
         };
         shared.properties.charm_progression = oteryn_client_ui::charm_progression::Panel {
             selected: session.feature_selected(67),
+            catalogue: oteryn_client_ui::charm_progression::catalogue::Catalogue {
+                quick_loot_selected: session.feature_selected(
+                    oteryn_client_runtime::charm_progression::catalogue::quick_loot::CAPABILITY,
+                ),
+                animus_xp_selected: session.feature_selected(
+                    oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1,
+                ),
+                ..Default::default()
+            },
             ..Default::default()
         };
         shared.properties.pvp_expert = oteryn_client_ui::pvp_expert::Panel {
