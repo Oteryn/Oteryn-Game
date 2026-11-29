@@ -928,6 +928,7 @@ async fn assert_cooling_down(
 async fn connect_w09_character(scope: &SeamClients<'_>) -> TestResult<DevClientSession> {
     let mut capabilities = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES.to_vec();
     capabilities.push(wire::CAPABILITY_GAMEPLAY_OCCURRENCES_V1);
+    capabilities.sort_unstable();
     let client = connect_character_with_capabilities(scope, 0xd2, 0, &capabilities).await?;
     if !client
         .selected_capabilities()
