@@ -117,8 +117,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             let now_us = now.get();
             let expires_at_us = expiry.get();
-            // Record only samples in the first combat refresh period following this deadline.
-            if (expires_at_us..=expires_at_us.saturating_add(250_000)).contains(&now_us) {
+            // Keep late observations in the qualification log so a delayed projection cannot
+            // be mistaken for a missing owner sample. The row still enforces one refresh period.
+            if now_us <= expires_at_us.saturating_add(5_000_000) {
                 drop(attack);
                 drop(states);
                 drop(runtime);
