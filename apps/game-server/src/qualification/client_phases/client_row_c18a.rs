@@ -172,18 +172,29 @@ async fn capture(
     let meat = provisioning::item_reference(&item_index, MEAT)?;
     // Global NPCs sell a blank rune for 10 gp and meat for 5 gp.
     let gold_before = item_count(&client, gold)?;
-    let gold_sequence = client.last_server_sequence();
+    let funding_session = client.join_snapshot().game_session_id;
     character_prep::grant_item(&client, 3031, 15).await?;
     evidence("FIXTURE C18a carried_gold=15 purpose=npc-purchases");
-    first_inventory_publication(&mut client, gold_sequence, &[(gold, gold_before + 15)], None, None).await?;
+    let (result, detail, _, _) = logout_once(&mut client).await?;
+    if result != Some(LogoutResult::Accepted) {
+        return Err(format!("C18a funding logout refused: {detail}").into());
+    }
+    tokio::time::timeout(Duration::from_secs(10), client.session_mut().await_logout_close()).await??;
+    drop(client);
+    let mut client = connect_character(clients, 0xcc, 0).await?;
+    if client.join_snapshot().game_session_id == funding_session
+        || item_count(&client, gold)? != gold_before + 15
+    {
+        return Err("C18a fresh admission did not show the committed gold fixture".into());
+    }
     let blank_before_shop = item_count(&client, blank)?;
-    super::full_row_c06::acquire(&mut client, world, &metadata.npcs, blank, 3147, 1).await?;
+    super::full_row_c06::acquire(&mut client, world, &metadata.npcs, blank, 3147, 1, walk_to_vendor).await?;
     if item_count(&client, blank)? != blank_before_shop + 1 || item_count(&client, gold)? != gold_before + 5 {
         return Err("C18a blank rune purchase must credit one rune and debit 10 gold".into());
     }
     evidence(&format!("C18a NPC purchase item=3147 units=1 gold_debit=10 server_sequence={}", client.last_server_sequence()));
     let meat_before_shop = item_count(&client, meat)?;
-    super::full_row_c09::buy_meat(&mut client, world, meat, 1).await?;
+    super::full_row_c09::buy_meat(&mut client, world, meat, 1, walk_to_vendor).await?;
     if item_count(&client, meat)? != meat_before_shop + 1 || item_count(&client, gold)? != gold_before {
         return Err("C18a meat purchase must credit one meat and debit 5 gold".into());
     }
@@ -1369,6 +1380,18 @@ async fn walk_once(
 ) -> TestResult {
     let path = fixed_cast_route(client, world, spawn_cells, goal)?;
     walk_path(client, world, spawn_cells, &path, goal, None, clock).await.map(drop)
+}
+
+async fn walk_to_vendor(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    let start = tile(client.world_spatial().actor_position)?;
+    let goal = path.iter().try_fold(start, |at, &direction| destination(world, at, direction))
+        .ok_or("C18a vendor route has an invalid landing")?;
+    walk_path(client, world, &Default::default(), path, goal, None, None).await?;
+    Ok(())
 }
 
 async fn walk_path(

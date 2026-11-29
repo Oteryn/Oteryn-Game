@@ -79,7 +79,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     super::full_row_c02::earn_gold(&mut client, world, &metadata.spawns, 20)
         .await
         .map_err(|error| format!("step=1 observed=fund-blank-runes:{error}"))?;
-    acquire(&mut client, world, &metadata.npcs, blank, BLANK_RUNE_ID, 2)
+    acquire(&mut client, world, &metadata.npcs, blank, BLANK_RUNE_ID, 2, walk)
         .await
         .map_err(|error| format!("step=1 item={BLANK_RUNE_ID} {error}"))?;
     check(1, client.last_server_sequence());
@@ -175,7 +175,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     super::full_row_c02::earn_gold(&mut client, world, &metadata.spawns, 190)
         .await
         .map_err(|e| format!("step=4 observed=fund-healing-runes:{e}"))?;
-    acquire(&mut client, world, &metadata.npcs, healing, HEAL_RUNE_ID, 2)
+    acquire(&mut client, world, &metadata.npcs, healing, HEAL_RUNE_ID, 2, walk)
         .await
         .map_err(|error| format!("step=4 item={HEAL_RUNE_ID} {error}"))?;
     travel_to_spawn(&mut client, world, &metadata.spawns, "oteryn:creature.rat").await?;
@@ -409,6 +409,7 @@ pub(super) async fn acquire(
     reference: NonZeroU32,
     item_id: u32,
     units: u32,
+    mut walk: impl AsyncFnMut(&mut DevClientSession, &BundleWorld, &[StepDirection]) -> TestResult,
 ) -> TestResult<u64> {
     use oteryn_dev_client::client_runtime::npc_shop;
     use oteryn_protocol_oteryn::npc_service as wire;

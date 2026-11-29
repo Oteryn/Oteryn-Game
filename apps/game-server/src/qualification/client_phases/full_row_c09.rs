@@ -218,6 +218,7 @@ pub(super) async fn buy_meat(
     world: &BundleWorld,
     reference: NonZeroU32,
     units: u32,
+    mut walk: impl AsyncFnMut(&mut DevClientSession, &BundleWorld, &[StepDirection]) -> TestResult,
 ) -> TestResult {
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::npc_service as wire;
@@ -549,7 +550,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .await
         .map_err(|error| format!("fund-Frodo-trade: {error}"))?;
     let initial = quantity(&client, meat)?;
-    buy_meat(&mut client, world, meat, MEATS).await?;
+    buy_meat(&mut client, world, meat, MEATS, walk).await?;
     if quantity(&client, meat)? != initial + u64::from(MEATS) {
         return Err(format!(
             "purchase delta expected={MEATS} observed={}",

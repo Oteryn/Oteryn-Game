@@ -40,7 +40,7 @@ async fn acquire_meat(
     let index = provisioning::item_index()?;
     let reference = provisioning::item_reference(&index, 3577)?;
     if quantity(client, reference) == 0 {
-        super::full_row_c09::buy_meat(client, world, reference, 1).await?;
+        super::full_row_c09::buy_meat(client, world, reference, 1, walk).await?;
     }
     Ok(reference)
 }
