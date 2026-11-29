@@ -8,8 +8,7 @@
 //!    conversation delta confirming that the first real mission started.
 //! 3. Send `QuestLogQuery::List` and `QuestLogQuery::Quest` for the started quest;
 //!    require matching domain deltas and retain its mission projection.
-//! 4. Send `QuestLogQuery::Track`; require an accepted command and a delta whose
-//!    tracked line is that concrete quest.
+//! 4. Send the mission tracker command and require exactly the selected mission.
 //! 5. Exercise the refusal path with a protocol-encoded query for an unlisted quest;
 //!    require `Rejected` and an empty command reply rather than fabricated state.
 //! 6. Send the ordinary `herbs` and `yes` NPC commands, then query list and line;
@@ -93,6 +92,40 @@ async fn query(
         .map_err(|error| format!("query={query:?}:delta-decode={error:?}").into())
 }
 
+async fn track_mission(
+    client: &mut DevClientSession,
+    line: &wire::QuestLine,
+    mission: &wire::QuestMission,
+) -> TestResult {
+    let pair = wire::TrackedMission {
+        quest_index: line.quest_index,
+        mission_index: mission.mission_index,
+    };
+    let payload = wire::encode_quest_mission_track(&[pair])
+        .map_err(|error| format!("mission-track={pair:?}:encode={error:?}"))?;
+    settle_rate(client).await?;
+    let reply = client.session_mut().gated_command(
+        wire::CAPABILITY_QUEST_MISSION_TRACKING_V1,
+        wire::COMMAND_TYPE_QUEST_MISSION_TRACK,
+        &payload,
+    ).await?;
+    if reply.status != CommandStatus::Accepted || !reply.payload.is_empty() {
+        return Err(format!("mission-track={pair:?}:reply={reply:?}").into());
+    }
+    let delta = client.session_mut().read_gated_delta(wire::STATE_DOMAIN_QUEST_LOG, 1).await?;
+    let observed = wire::decode_quest_log(&delta.payload)
+        .map_err(|error| format!("mission-track={pair:?}:decode={error:?}"))?;
+    let expected = wire::QuestLine {
+        quest_index: line.quest_index,
+        completed: line.completed,
+        missions: vec![mission.clone()],
+    };
+    if delta.server_sequence <= reply.server_sequence || observed.tracked.as_slice() != [expected] {
+        return Err(format!("mission-track={pair:?}:delta={observed:?}").into());
+    }
+    Ok(())
+}
+
 async fn settle_rate(client: &mut DevClientSession) -> TestResult {
     let deadline = tokio::time::Instant::now() + Duration::from_millis(1050);
     while tokio::time::Instant::now() < deadline {
@@ -158,7 +191,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&clients.world)?, ChannelId::decode(&clients.channel)?)?;
-    let mut client = connect_world(clients, 0xa1).await?;
+    let mut capabilities = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES.to_vec();
+    capabilities.push(wire::CAPABILITY_QUEST_MISSION_TRACKING_V1);
+    capabilities.sort_unstable();
+    let mut client = connect_character_with_capabilities(clients, 0xa1, 1, &capabilities).await?;
 
     let initial = query(&mut client, &wire::QuestLogQuery::List).await?;
     let initial_list = match &initial.view {
@@ -173,7 +209,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         npc.placements.iter().any(|place| place.floor == at.floor
             && at.x.abs_diff(place.x).max(at.y.abs_diff(place.y)) <= 3)
     }).ok_or_else(|| format!("npc-command-not-sent:no-player-walking-route-to:{NPC}"))?;
-    walk(&mut client, world, &path).await?;
+    for direction in path {
+        let from = tile(client.world_spatial().actor_position)?;
+        let expected = destination(world, from, direction).ok_or("Morris route lost a step")?;
+        let step = client.step(direction).await?;
+        let observed = tile(client.world_spatial().actor_position)?;
+        if (step.status, step.disposition, observed)
+            != (CommandStatus::Accepted, StepDisposition::Moved, expected)
+        {
+            return Err(format!(
+                "Morris STEP from={from:?} direction={direction:?} expected={expected:?} observed={observed:?} reply={step:?}"
+            ).into());
+        }
+        tokio::time::sleep(Duration::from_millis(u64::from(step.step_wait_ms))).await;
+    }
     let actor = client.world_entities().and_then(|entities| entities.iter().find(|entry| {
         entry.kind == oteryn_dev_client::EntityKind::Npc && npc.placements.iter().any(|place| {
             entry.position.x == i32::from(place.x) && entry.position.y == i32::from(place.y)
@@ -194,12 +243,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     settle_rate(&mut client).await?;
     let before = line(&query(&mut client, &wire::QuestLogQuery::Quest { quest_index: started_index }).await?, started_index)?;
     row.pass(3, &before);
-    settle_rate(&mut client).await?;
-    let tracked = query(&mut client, &wire::QuestLogQuery::Track { quest_indexes: vec![started_index] }).await?;
-    if tracked.tracked.as_slice() != [before.clone()] {
-        return Err(format!("track={started_index}:delta={tracked:?}").into());
-    }
-    row.pass(4, started_index);
+    let [mission] = before.missions.as_slice() else {
+        return Err(format!("expected one started mission: {before:?}").into());
+    };
+    track_mission(&mut client, &before, mission).await?;
+    row.pass(4, mission.mission_index);
     settle_rate(&mut client).await?;
     let invalid = started_list.iter().map(|entry| entry.quest_index).max().unwrap_or(0).saturating_add(1);
     let refusal = send(&mut client, &wire::QuestLogQuery::Quest { quest_index: invalid }).await?;
@@ -221,14 +269,12 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     settle_rate(&mut client).await?;
     let changed = line(&query(&mut client, &wire::QuestLogQuery::Quest { quest_index: changed_index }).await?, changed_index)?;
-    if changed == before {
-        return Err(format!("mission-command-accepted-but-missing-delta:before={before:?}:after={changed:?}").into());
-    }
-    settle_rate(&mut client).await?;
-    let tracked = query(&mut client, &wire::QuestLogQuery::Track { quest_indexes: vec![changed_index] }).await?;
-    if tracked.tracked.as_slice() != [changed.clone()] {
-        return Err(format!("changed-track={changed_index}:delta={tracked:?}").into());
-    }
+    let changed_missions: Vec<_> =
+        changed.missions.iter().filter(|mission| !before.missions.contains(mission)).collect();
+    let [mission] = changed_missions.as_slice() else {
+        return Err(format!("expected one new or updated mission: before={before:?} after={changed:?}").into());
+    };
+    track_mission(&mut client, &changed, mission).await?;
     row.pass(6, &changed);
 
     if client.session_mut().logout().await?.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {

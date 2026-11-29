@@ -215,6 +215,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     CAPABILITY_ANALYSER_V1,
     oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
     CAPABILITY_CONTAINER_TREE_V1,
+    quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1,
     quest_log::CAPABILITY_QUEST_LOG_V1,
     CAPABILITY_ATTACK_V1,
     oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
