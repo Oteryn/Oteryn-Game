@@ -1,16 +1,6 @@
-//! W21 boss difficulty selection, derived from the capability-225 owners
-//! (`crates/gameplay/dispatch/.../boss_difficulty.rs`, durable `boss_difficulty.rs`).
-//! 1. Admit the node-boot character and require capability 225; read (read-only SQL) one enabled
-//!    boss key of the room catalogue, the only key the server accepts.
-//! 2. Drive the native client panel: Open expects a server `Window` with a fresh context, the
-//!    requested boss key and its current opening difficulty (any value the server chose).
-//! 3. Preview a different difficulty (5, or 4 when it opened at 5); expect a `Window` with it and
-//!    the durable context row to hold it (read-only SQL).
-//! 4. Start it; a started fight needs the server's accepted profile. The server answers
-//!    `NoAcceptedProfile` for every Start, so the selection can never begin a fight: the row ends
-//!    FAIL citing the refusal and the needed accepted profile.
-//! 5. Cancel with the context the server returned (the panel drops it on a refusal); expect
-//!    `Closed` and the durable context row closed. Log out.
+//! W21 checks a fresh Mimar Haffar difficulty draft.
+//! Global reference: https://tibia.fandom.com/wiki/Boss_Difficulty_System
+//! Difficulty unlocks are individual and higher difficulties require a lower-difficulty victory.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::{
@@ -22,19 +12,18 @@ use oteryn_dev_client::client_ui::boss_difficulty::{
 };
 use oteryn_protocol_oteryn::boss_difficulty::CAPABILITY_BOSS_DIFFICULTY_V1;
 
-const START_REFUSAL: &str =
-    "source:crates/gameplay/durability/src/durability/boss_difficulty.rs:184";
-
-enum Verdict {
-    Fail(String),
-}
+const BOSS: &str = "oteryn:boss.mimar_haffar";
+const CREATURE: &str = "oteryn:creature.mimar_haffar";
+const MAXIMUM: u16 = 25;
+const OPENING: u16 = 1;
+const PREVIEW: u16 = 2;
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result =
         verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let (status, detail) = match result {
-        Ok(Ok(Verdict::Fail(detail))) => ("FAIL", detail),
+        Ok(Ok(())) => ("FAIL", "step=client-replay-required".to_owned()),
         Ok(Err(error)) => ("FAIL", compact(&error.to_string())),
         Err(_) => ("FAIL", "step=journey-observed=timeout".to_owned()),
     };
@@ -59,7 +48,7 @@ fn compact(value: &str) -> String {
     }
 }
 
-/// Send one panel intent through the native client path and return the decoded server reply.
+/// Send one panel intent and retain the wire identifiers for the outcome.
 async fn act(
     client: &mut DevClientSession,
     panel: &mut BossDifficultyPanel,
@@ -69,7 +58,13 @@ async fn act(
     let command = request(panel, intent)
         .ok_or_else(|| format!("step={step} observed=client-panel-built-no-command"))?;
     let result = raw_feature::send(client.session_mut(), &command).await?;
-    if !apply_result(panel, &result) {
+    evidence(&format!(
+        "W21 step={step} command_id={} server_sequence={} status={:?}",
+        result.command_id, result.server_sequence, result.status
+    ));
+    if result.status != oteryn_protocol_oteryn::CommandStatus::Accepted
+        || !apply_result(panel, &result)
+    {
         return Err(format!(
             "step={step} observed=status:{:?},payload-bytes:{}",
             result.status,
@@ -77,10 +72,17 @@ async fn act(
         )
         .into());
     }
-    panel
+    let reply = panel
         .reply
         .clone()
-        .ok_or_else(|| format!("step={step} observed=no-reply").into())
+        .ok_or_else(|| format!("step={step} observed=no-reply"))?;
+    if let Reply::Refused { reason, .. } = &reply {
+        evidence(&format!(
+            "W21 refusal={reason:?} step={step} command_id={} server_sequence={}",
+            result.command_id, result.server_sequence
+        ));
+    }
+    Ok(reply)
 }
 
 async fn context_row(
@@ -96,7 +98,7 @@ async fn context_row(
     Ok(row)
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
+async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut client = connect_world(clients, 0xd1).await?;
     if !client
         .selected_capabilities()
@@ -104,91 +106,104 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     {
         return Err("step=admission observed=capability-225-not-selected".into());
     }
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let boss: Option<String> = sqlx::query_scalar(
-        "SELECT boss_key FROM game_boss_room_catalogue WHERE enabled ORDER BY boss_key LIMIT 1",
-    )
-    .fetch_optional(&mut database)
-    .await?;
-    database.close().await?;
-    let boss = boss.ok_or("step=boss-key observed=none needed=enabled-boss-room-catalogue-row")?;
-
     let mut panel = BossDifficultyPanel {
         selected: true,
         pity_selected: client
             .selected_capabilities()
             .contains(&oteryn_protocol_oteryn::boss_difficulty::CAPABILITY_BOSS_DIFFICULTY_PITY_V1),
-        boss_key: boss.clone(),
+        boss_key: BOSS.to_owned(),
         ..Default::default()
     };
-    let (context, opening) = match act(&mut client, &mut panel, Intent::Open, "open").await? {
-        Reply::Window {
-            context,
-            boss_key,
-            selected_difficulty,
-            ..
-        } if boss_key == boss => (context, selected_difficulty),
-        other => return Err(format!("step=open observed={other:?}").into()),
-    };
-
-    let chosen: u16 = if opening == 5 { 4 } else { 5 };
-    panel.difficulty = chosen;
-    match act(&mut client, &mut panel, Intent::Preview, "preview").await? {
-        Reply::Window {
-            context: replied,
-            selected_difficulty,
-            ..
-        } if replied == context && selected_difficulty == chosen => {}
-        other => return Err(format!("step=preview observed={other:?}").into()),
-    }
-    if context_row(clients, context).await? != Some((Some(i32::from(chosen)), false)) {
-        return Err(
-            format!("step=preview observed=durable-context-not-difficulty-{chosen}-open").into(),
-        );
+    let context = expect_window(
+        act(&mut client, &mut panel, Intent::Open, "open").await?,
+        OPENING,
+    )?;
+    panel.difficulty = PREVIEW;
+    let preview_context = expect_window(
+        act(&mut client, &mut panel, Intent::Preview, "preview").await?,
+        PREVIEW,
+    )?;
+    let open_preview = Some((Some(i32::from(PREVIEW)), false));
+    if preview_context != context || context_row(clients, context).await? != open_preview {
+        return Err("step=preview observed=wrong-context-or-durable-preview".into());
     }
 
-    let start = act(&mut client, &mut panel, Intent::Start, "start").await?;
-    let refused = matches!(
-        start,
-        Reply::Refused {
-            reason: Refusal::NoAcceptedProfile,
-            ..
-        }
-    );
-    if !refused {
-        return Err(format!("step=start observed={start:?}").into());
-    }
-
-    // The refusal leaves the context usable, but the panel dropped it: restore the returned
-    // context, cancel it and require the durable close.
-    panel.pending = false;
-    panel.context = Some(context);
     match act(&mut client, &mut panel, Intent::Cancel, "cancel").await? {
         Reply::Closed { context: closed } if closed == context => {}
         other => return Err(format!("step=cancel observed={other:?}").into()),
     }
-    if context_row(clients, context).await?.map(|row| row.1) != Some(true) {
-        return Err("step=cancel observed=durable-context-not-closed".into());
+    let closed_preview = Some((Some(i32::from(PREVIEW)), true));
+    if context_row(clients, context).await? != closed_preview {
+        return Err("step=cancel observed=wrong-durable-preview".into());
     }
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+
+    let locked_context = expect_window(
+        act(&mut client, &mut panel, Intent::Open, "open-locked").await?,
+        OPENING,
+    )?;
+    if locked_context == context {
+        return Err("step=open-locked observed=reused-context".into());
+    }
+    panel.difficulty = PREVIEW;
+    match act(&mut client, &mut panel, Intent::Start, "start-locked").await? {
+        Reply::Refused {
+            context: Some(replied),
+            reason: Refusal::DifficultyLocked,
+        } if replied == locked_context => {}
+        other => return Err(format!("step=start-locked observed={other:?}").into()),
+    }
+    if context_row(clients, locked_context).await? != Some((Some(i32::from(OPENING)), false)) {
+        return Err("step=start-locked observed=refusal-mutated-context".into());
+    }
+    let logout = client.session_mut().logout().await?;
+    if logout.status != oteryn_protocol_oteryn::CommandStatus::Accepted
+        || logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
         return Err("step=logout observed=refused".into());
     }
-    Ok(Verdict::Fail(format!(
-        "step=start;observed=NoAcceptedProfile;{START_REFUSAL};needed=accepted-profile-for-{boss}"
-    )))
+    let mut relog = connect_world(clients, 0xd2).await?;
+    if relog.join_snapshot().game_session_id == client.join_snapshot().game_session_id
+        || context_row(clients, context).await? != closed_preview
+        || context_row(clients, locked_context).await? != Some((Some(i32::from(OPENING)), false))
+    {
+        return Err("step=relog observed=wrong-session-or-durable-selection".into());
+    }
+    panel.boss_key = BOSS.to_owned();
+    let fresh = expect_window(
+        act(&mut relog, &mut panel, Intent::Open, "relog-open").await?,
+        OPENING,
+    )?;
+    if fresh == context || fresh == locked_context {
+        return Err("step=relog-open observed=reused-context".into());
+    }
+    Ok(())
+}
+
+fn expect_window(reply: Reply, difficulty: u16) -> TestResult<[u8; 16]> {
+    match reply {
+        Reply::Window {
+            context,
+            boss_key,
+            boss_creature_key,
+            selected_difficulty,
+            personal_highest: 0,
+            unlocked_max: OPENING,
+            maximum_difficulty: MAXIMUM,
+            ..
+        } if context != [0; 16]
+            && boss_key == BOSS
+            && boss_creature_key == CREATURE
+            && selected_difficulty == difficulty =>
+        {
+            Ok(context)
+        }
+        other => Err(format!("expected-difficulty={difficulty} observed={other:?}").into()),
+    }
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
-
-    #[test]
-    fn start_refusal_cites_the_durable_owner_line() {
-        assert!(START_REFUSAL.starts_with("source:crates/gameplay/durability/"));
-        assert!(!START_REFUSAL.contains(char::is_whitespace));
-    }
 
     #[test]
     fn compact_is_one_token() {
