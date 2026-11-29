@@ -315,6 +315,12 @@ pub(super) fn encode(
         Dispatch::CharacterInfo(
             crate::gameplay_transport::character_info::CharacterInfoReply::Payload(payload),
         ) => (CommandStatus::Accepted, std::mem::take(payload)),
+        Dispatch::CharacterInfo(
+            crate::gameplay_transport::character_info::CharacterInfoReply::TitleNotEarned,
+        ) => (
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::character_info::TITLE_NOT_EARNED_REFUSAL.to_vec(),
+        ),
         Dispatch::Timed(payload, _) => (
             if crate::gameplay_transport::timed_item_wire::accepted(payload) {
                 CommandStatus::Accepted

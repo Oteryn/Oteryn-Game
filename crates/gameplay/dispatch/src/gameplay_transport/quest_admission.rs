@@ -195,6 +195,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 CharacterAuthorityError::Unavailable(error) => error,
                 CharacterAuthorityError::Rejected
                 | CharacterAuthorityError::Conflict
+                | CharacterAuthorityError::TitleNotEarned
                 | CharacterAuthorityError::NameUnavailable => DurabilityError::CommitRejected,
             })
     }

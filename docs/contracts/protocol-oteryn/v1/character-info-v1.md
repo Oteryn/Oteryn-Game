@@ -25,6 +25,10 @@ history from the preceding 30 days, item counts grouped by inventory/depot/stash
 and achievement summary counters, earned titles, and the currently qualified display title. The
 query reads those native owners and does not persist derived aggregate data.
 
+A Select for an unearned or expired title returns a Rejected status with the
+one-byte payload `01` (TitleNotEarned). Authority and storage failures retain
+their existing generic rejection.
+
 Permanent titles remain earned. Conditional titles are displayable only while their predicate is
 true. Rotation titles carry the next-rotation expiry. A read or look requalifies the selected title;
 the fenced durable owner clears a selection that is no longer qualified.

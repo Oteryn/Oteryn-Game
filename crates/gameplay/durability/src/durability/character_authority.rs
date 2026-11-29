@@ -44,6 +44,7 @@ pub enum CharacterAuthorityError {
     Conflict,
     /// The requested name's comparison key is already reserved (CHAR-NAME-1).
     NameUnavailable,
+    TitleNotEarned,
     Unavailable(DurabilityError),
 }
 

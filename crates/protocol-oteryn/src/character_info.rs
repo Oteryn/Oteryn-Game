@@ -5,6 +5,9 @@
 
 pub const CAPABILITY_CHARACTER_INFO_V1: u32 = 97;
 pub const COMMAND_TYPE_CHARACTER_INFO: u32 = 113;
+
+/// Rejected Select response when the requested title is not currently earned.
+pub const TITLE_NOT_EARNED_REFUSAL: [u8; 1] = [1];
 pub const MAX_PAGE_SIZE: u8 = 50;
 pub const HISTORY_WINDOW_MS: i64 = 30 * 24 * 60 * 60 * 1_000;
 

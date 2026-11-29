@@ -502,3 +502,6 @@ fn minimap_clock_follows_world_clock_pushes() -> TestResult {
     }
     Ok(())
 }
+
+#[path = "e2e_g10.rs"]
+mod e2e_g10;

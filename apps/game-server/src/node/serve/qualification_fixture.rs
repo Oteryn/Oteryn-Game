@@ -51,6 +51,9 @@ const PARTY_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000017";
 const C06_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000001c";
 
 #[cfg(feature = "qualification-spawn")]
+const G10_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000025";
+
+#[cfg(feature = "qualification-spawn")]
 fn spell_build(profile: &str) -> Option<(&'static str, u32)> {
     match profile {
         "s08-knight" => Some(("knight", 8)),
@@ -831,6 +834,7 @@ async fn prepare_build(
             | "w20b-light"
             | "s08-knight"
             | "s08-sorcerer"
+            | "g10-title"
     ) {
         if current.session_state() != crate::foundation::GameSessionState::Active
             || current.current_transport().is_none()
@@ -868,7 +872,8 @@ async fn prepare_build(
             | ("s13-party", PARTY_CASTER_ACCOUNT)
             | ("w20b-light", LIGHT_ACCOUNT)
             | ("s08-knight", PVP_KNIGHT_ACCOUNT)
-            | ("s08-sorcerer", PVP_SORCERER_ACCOUNT) => {}
+            | ("s08-sorcerer", PVP_SORCERER_ACCOUNT)
+            | ("g10-title", G10_ACCOUNT) => {}
             _ => return Err("preparation profile does not match dedicated account".into()),
         }
     }

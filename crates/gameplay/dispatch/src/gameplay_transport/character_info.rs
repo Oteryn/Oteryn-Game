@@ -30,6 +30,7 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
 pub enum CharacterInfoReply {
     Payload(Vec<u8>),
     Rejected,
+    TitleNotEarned,
     Terminal(oteryn_protocol_oteryn::FoundationProtocolError),
 }
 
@@ -209,6 +210,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let mut bytes = vec![3];
                     bytes.extend_from_slice(&revision.to_le_bytes());
                     CharacterInfoReply::Payload(bytes)
+                }
+                Err(crate::durability::character_authority::CharacterAuthorityError::TitleNotEarned) => {
+                    CharacterInfoReply::TitleNotEarned
                 }
                 Err(_) => CharacterInfoReply::Rejected,
             },

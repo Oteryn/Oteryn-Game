@@ -605,7 +605,7 @@ impl DurabilityRoot {
                         let earned: Option<i16> = sqlx::query_scalar("SELECT title FROM game_character_titles WHERE character_id=encode($1,'hex')::uuid AND title=$2 AND (expires_at_unix_ms IS NULL OR expires_at_unix_ms>$3) FOR UPDATE")
                             .bind(character.as_bytes().as_slice()).bind(i16::from(title.id())).bind(now)
                             .fetch_optional(&mut *tx).await?;
-                        if earned.is_none() { return Ok(Err(CharacterAuthorityError::Rejected)); }
+                        if earned.is_none() { return Ok(Err(CharacterAuthorityError::TitleNotEarned)); }
                     }
                     let revision: i64 = sqlx::query_scalar(
                         "INSERT INTO game_character_title_selection(character_id,title,revision) \

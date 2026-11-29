@@ -566,9 +566,12 @@ mod play_persistence;
 #[path = "tests/e2e_n07d.rs"]
 mod e2e_n07d;
 
-#[cfg(test)]
-#[path = "tests/e2e_g10.rs"]
-mod e2e_g10;
+#[cfg(all(test, bevy_shell))]
+impl crate::play::PlayView {
+    pub(crate) fn set_minimap_replay_cache(&mut self, root: PathBuf) {
+        lock(&self.minimap).root = Some(root);
+    }
+}
 
 #[cfg(test)]
 #[path = "tests/quest_marks.rs"]

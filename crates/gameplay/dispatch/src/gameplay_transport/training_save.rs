@@ -455,6 +455,7 @@ fn character_read_error(error: CharacterAuthorityError) -> DurabilityError {
         CharacterAuthorityError::Unavailable(error) => error,
         CharacterAuthorityError::Rejected
         | CharacterAuthorityError::Conflict
+        | CharacterAuthorityError::TitleNotEarned
         | CharacterAuthorityError::NameUnavailable => DurabilityError::CommitRejected,
     }
 }

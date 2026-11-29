@@ -130,6 +130,7 @@ trait SequencedError {
             CharacterAuthorityError::Unavailable(error) => Self::unavailable(error),
             CharacterAuthorityError::Rejected
             | CharacterAuthorityError::Conflict
+            | CharacterAuthorityError::TitleNotEarned
             | CharacterAuthorityError::NameUnavailable => Self::rejected(),
         }
     }

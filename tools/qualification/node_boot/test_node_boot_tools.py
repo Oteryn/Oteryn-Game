@@ -417,6 +417,22 @@ class ReuseTests(unittest.TestCase):
         self.assertIn('"$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then\n  NODE_BOOT_WORLD=0 bash', RUN_TEXT)
 
 
+class G10SelectionTests(unittest.TestCase):
+    def test_only_batches_covering_g10_prepare_its_replay(self):
+        selected = load('g10_replay').selected
+        for batch in ('all', '242:1', '241:2', '0:243'):
+            self.assertTrue(selected(batch), batch)
+        for batch in ('', '0:242', '241:1', '242:0', '243:1', 'G10.client'):
+            self.assertFalse(selected(batch), batch)
+
+    def test_seam_requires_the_selected_replay_artifact(self):
+        seam = function('seam_stages')
+        self.assertIn('mktemp -d "${NODE_BOOT_G10_CAPTURE_PARENT:-$WORK}/g10-capture.XXXXXX"', seam)
+        self.assertIn('--features bevy-shell --no-run', seam)
+        self.assertIn('[[ -s "$replay_log" ]]', seam)
+        self.assertIn('1 passed; 0 failed; 0 ignored;', seam)
+
+
 class SeamPassThroughTests(unittest.TestCase):
     def test_seam_runs_spawn_fence_regression_with_database_url(self):
         seam = function('seam_stages')

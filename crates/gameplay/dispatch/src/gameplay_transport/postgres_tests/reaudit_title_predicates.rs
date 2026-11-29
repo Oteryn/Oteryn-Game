@@ -72,7 +72,7 @@ fn reaudit_title_predicates_expired_award_can_be_earned_again() -> TestResult {
                                     CharacterInfoOperation::Select(Some(title))
                                 )
                                 .await,
-                            CharacterInfoReply::Rejected,
+                            CharacterInfoReply::TitleNotEarned,
                             "a client cannot select an expired award"
                         );
                     }

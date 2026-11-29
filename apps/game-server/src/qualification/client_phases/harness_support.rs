@@ -28,6 +28,7 @@ use tokio::io::AsyncRead;
 type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
 
 /// Indexed rows retain this entry point for mechanic assertions. Send one request.
+#[allow(dead_code)] // The rows using this compatibility helper are migrated separately.
 pub(super) async fn logout_retrying_busy(
     client: &mut DevClientSession,
 ) -> TestResult<MechanicLogoutReport> {
@@ -259,6 +260,25 @@ impl CapacityChange {
     }
 }
 
+/// Bind an independent committed weight and total to the first sequenced capacity update.
+pub(super) fn capacity_baseline(
+    selected: &[u32],
+    total: u64,
+    carried: u64,
+    last_admission_sequence: u64,
+) -> TestResult<CapacityAssertions> {
+    use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
+    if !selected.contains(&CAPABILITY_INVENTORY_CAPACITY_V1) {
+        return Err("capacity capability missing from admission".into());
+    }
+    let capacity = InventoryCapacity::from_carried(total, carried)
+        .ok_or("committed capacity does not fit the wire fields")?;
+    let initial_sequence = last_admission_sequence
+        .checked_add(1)
+        .ok_or("capacity admission sequence overflow")?;
+    CapacityAssertions::new(selected, capacity, carried, initial_sequence)
+}
+
 /// Checks capacity sidecars in wire order from admission through logout.
 #[allow(dead_code)] // Row migrations are separate from the shared harness lane.
 pub(in crate::qualification) struct CapacityAssertions {
@@ -311,6 +331,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(super) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -351,6 +380,13 @@ impl CapacityAssertions {
         }
         self.last = Some(current);
         Ok(())
+    }
+
+    pub(super) fn require_initial(&self) -> TestResult {
+        self.last
+            .ok_or("missing initial inventory capacity")
+            .map(|_| ())
+            .map_err(Into::into)
     }
 }
 
@@ -489,6 +525,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

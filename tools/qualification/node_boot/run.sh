@@ -1600,14 +1600,17 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "NODE_BOOT_PVP_SECOND_ACCOUNT_ID=${PVP_ACCOUNT_IDS[1]}")
   fi
   # Row selection, fail-fast and the no-progress watchdog belong to the seam harness.
-  local g10_groups=",${NODE_BOOT_E2E_ONLY:-},"
+  local g10_groups=",${NODE_BOOT_E2E_ONLY:-}," g10_capture_root=""
+  g10_groups=${g10_groups//[[:space:]]/}
   if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 &&
         ( "$g10_groups" == ,, || "$g10_groups" == *,rows,* ) ]] &&
      python3 "$GAME_SOURCE/tools/qualification/node_boot/g10_replay.py" selected "${OTERYN_E2E_ROW_BATCH:-}"; then
     local g10_replay_bin
-    g10_replay_bin="$(cargo +1.100.0 test --locked -p oteryn-client --lib --no-run --message-format=json |
+    g10_capture_root="$(mktemp -d "${NODE_BOOT_G10_CAPTURE_PARENT:-$WORK}/g10-capture.XXXXXX")" || return 1
+    g10_replay_bin="$(cargo +1.100.0 test --locked -p oteryn-client --lib --features bevy-shell --no-run --message-format=json |
       python3 "$GAME_SOURCE/tools/qualification/node_boot/g10_replay.py" executable)" || return 1
-    test_env+=("NODE_BOOT_G10_REPLAY_BIN=$g10_replay_bin" "NODE_BOOT_G10_REPLAY_DIR=$WORK/g10-replay")
+    test_env+=("NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log")
+    test_env+=("NODE_BOOT_G10_REPLAY_BIN=$g10_replay_bin" "NODE_BOOT_G10_REPLAY_DIR=$g10_capture_root/live")
   fi
   local knob
   for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
@@ -1641,6 +1644,12 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}"
   )
+  if [[ -n "$g10_capture_root" ]]; then
+    local replay_log="$g10_capture_root/live/replay.log"
+    [[ -s "$replay_log" ]] &&
+      grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" ||
+      fail "G10.client named replay did not pass in this invocation"
+  fi
 }
 
 graceful_shutdown() { # ready=false first, socket removed
