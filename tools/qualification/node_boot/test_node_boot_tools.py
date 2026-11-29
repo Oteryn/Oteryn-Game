@@ -396,6 +396,84 @@ class ReuseTests(unittest.TestCase):
 
 
 class SeamPassThroughTests(unittest.TestCase):
+    def test_row_capture_directory_rejects_previous_run_evidence(self):
+        script = """
+set -Eeuo pipefail
+fail() { echo "$*"; return 1; }
+mkdir captures
+""" + function('row_capture_directory') + """
+row_capture_directory captures
+touch captures/.previous-run
+row_capture_directory captures
+"""
+        with tempfile.TemporaryDirectory() as root:
+            result = bash(script, cwd=root)
+        self.assertEqual(result.stdout, "captures\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("already used", result.stderr)
+
+    def test_committed_assignment_replacement_reports_once_on_unavailable(self):
+        script = """
+set -Eeuo pipefail
+WORLD_ID=w
+CHANNEL_ID=c
+report_args=(--report-config config)
+ops() {
+  printf 'called %s\n' "$*"
+  case "$2" in
+    replace)
+      if [[ "$committed" == 1 ]]; then echo 'assignment=committed ownership_generation=2'; fi
+      echo "report=ReportScopeAssignmentV1 world_id=w channel_id=c result=$outcome attempts=8" >&2
+      return "$replace_status"
+      ;;
+    report) return "$report_status" ;;
+  esac
+}
+""" + function('replace_and_report_assignment') + """
+replace_and_report_assignment --request replace-c.json "${report_args[@]}"
+"""
+        for status, committed, outcome, report_status, expected_status, reports in [
+            ('7', '1', 'unavailable', '0', 0, 1),
+            ('7', '1', 'unavailable', '7', 7, 1),
+            ('7', '0', 'unavailable', '0', 7, 0),
+            ('7', '1', 'refused', '0', 7, 0),
+            ('6', '1', 'unavailable', '0', 6, 0),
+            ('0', '1', 'accepted', '0', 0, 0),
+        ]:
+            with self.subTest(status=status, committed=committed, outcome=outcome):
+                result = bash(script, env={
+                    'replace_status': status, 'committed': committed, 'outcome': outcome,
+                    'report_status': report_status,
+                })
+                self.assertEqual(result.returncode, expected_status, result.stderr)
+                self.assertEqual(result.stdout.count('called assignment replace '), 1)
+                self.assertEqual(
+                    result.stdout.count('called assignment report --world w --channel c --report-config config'),
+                    reports,
+                )
+
+    def test_seam_requires_relay_readiness(self):
+        script = """
+set -Eeuo pipefail
+WORLD_ID=test-world
+node_log=node.log
+await_relay_ready() {
+  printf 'relay %s %s %s\n' "$@"
+  return "$relay_status"
+}
+seam_stages() { echo seam; }
+""" + function('seam_with_relay') + "\nseam_with_relay\n"
+        relay = 'relay oteryn_node_boot test-world node.log\n'
+        for world, status, exit_code, output in [
+            ('1', '0', 0, relay + 'seam\n'),
+            ('1', '1', 1, relay),
+            ('0', '1', 0, 'seam\n'),
+        ]:
+            with self.subTest(world=world, status=status):
+                result = bash(script, env={'NODE_BOOT_WORLD': world, 'relay_status': status})
+                self.assertEqual(result.returncode, exit_code, result.stderr)
+                self.assertEqual(result.stdout, output)
+
     def test_seam_runs_spawn_fence_regression_with_database_url(self):
         seam = function('seam_stages')
         self.assertIn('OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL"', seam)
@@ -665,30 +743,207 @@ class PgObserveTests(unittest.TestCase):
 
 
 class CloudRunSummaryTests(unittest.TestCase):
-    def test_cloud_uses_first_eligible_work_parent(self):
-        cloud = (HERE / "cloud_run.sh").read_text()
-        helper = cloud[cloud.index("select_work_parent()"):cloud.index("summarize()")]
-        with tempfile.TemporaryDirectory() as temp:
-            work = Path(temp, "work")
-            work.mkdir()
-            alias = Path(temp, "alias")
-            alias.symlink_to(work, target_is_directory=True)
-            foreign = Path(temp, "foreign")
-            foreign.mkdir()
-            command = helper + textwrap.dedent("""
-                stat() {
-                    if [[ "${@: -1}" == "$foreign" ]]; then
-                        printf '424242\n'
-                    else
-                        printf '0\n'
-                    fi
-                }
-                foreign="$1/foreign"
-                select_work_parent /srv "$1/missing" "$foreign" "$1/alias" /tmp
-                """)
-            result = subprocess.run(["bash", "-c", command, "test", temp],
-                                    check=True, capture_output=True, text=True)
-            self.assertEqual(result.stdout.strip(), str(work.resolve()))
+    def test_qualification_shared_logout_has_explicit_fixture_retry_path(self):
+        world = HERE.parents[2] / 'apps/game-server/src/qualification/client_phases/world.rs'
+        source = world.read_text()
+        self.assertIn('async fn logout_once(', source)
+        self.assertIn('async fn fixture_logout_retrying_busy_observed(', source)
+        self.assertIn('FIXTURE_RETRY step=logout reason=busy', source)
+
+    def test_selected_batch_requires_its_own_unique_verdict(self):
+        cases = [
+            ('0:0', '', 'empty-batch'),
+            ('900:1', '', 'empty-batch'),
+            ('184', '', 'malformed-batch'),
+            ('1:1', '', 'missing-verdict'),
+            ('1:1', 'SEAM_EVIDENCE e2e_all scenario=C12.full status=PASS\n', 'missing-verdict'),
+            ('1:1', 'SEAM_EVIDENCE e2e_all scenario=C03.full status=PASS\n' * 2, 'duplicate-verdict'),
+            ('1:1', 'SEAM_EVIDENCE e2e_all scenario=C03.full status=PASS\n', ''),
+            ('184:1', 'SEAM_EVIDENCE e2e_capture scenario=S18.client status=CAPTURED\n', ''),
+        ]
+        for batch, evidence, cause in cases:
+            with self.subTest(batch=batch, cause=cause), tempfile.TemporaryDirectory() as tmp:
+                log = Path(tmp) / 'node.log'
+                log.write_text(evidence)
+                result = subprocess.run(
+                    [sys.executable, str(HERE / 'client_replay.py'), '--validate', str(log)],
+                    env={**os.environ, 'OTERYN_E2E_ROW_BATCH': batch},
+                    capture_output=True, text=True,
+                )
+                self.assertEqual(result.returncode, int(bool(cause)), result.stderr)
+                if cause:
+                    self.assertIn(f'cause={cause}', result.stdout)
+                self.assertEqual(result.stderr, '')
+
+    def test_world_seam_stage_rejects_invalid_batch_and_missing_verdict(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / 'vars').touch()
+            stage_test = textwrap.dedent('''\
+                set -euo pipefail
+                declare -a ORDER
+                declare -A STATUS
+                VARS="$WORK/vars"
+                NODE_BOOT_WORLD=1
+                NODE_BOOT_SPELLS=0
+                evidence() { :; }
+                start_runtime_diagnostics() { :; }
+                stop_runtime_diagnostics() { :; }
+                pg_observability_dump() { :; }
+                ''')
+            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'row_capture_directory', 'stage'))
+            stage_test += '\nstage seam_stages -- true\nprintf "STAGE_STATUS=%s\\n" "${STATUS[seam_stages]}"\n'
+            for batch, cause in (
+                ('0:0', 'empty-batch'),
+                ('invalid', 'malformed-batch'),
+                ('1:1', 'missing-verdict scenario=C03.full'),
+            ):
+                with self.subTest(batch=batch):
+                    result = bash(stage_test, env={
+                        'WORK': tmp, 'GAME_SOURCE': str(HERE.parents[2]),
+                        'NODE_BOOT_E2E_ONLY': 'rows', 'OTERYN_E2E_ROW_BATCH': batch,
+                    })
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(f'NODE_BOOT_ROW_BATCH=FAIL cause={cause}', result.stdout)
+                    self.assertIn('STAGE_STATUS=FAIL(row batch)', result.stdout)
+
+            for group, status in (('', 'FAIL(row batch)'), ('core', 'PASS')):
+                with self.subTest(group=group):
+                    result = bash('unset OTERYN_E2E_ROW_BATCH\n' + stage_test, env={
+                        'WORK': tmp, 'GAME_SOURCE': str(HERE.parents[2]),
+                        'NODE_BOOT_E2E_ONLY': group,
+                    })
+                    self.assertEqual(result.returncode, 0, result.stderr)
+                    self.assertIn(f'STAGE_STATUS={status}', result.stdout)
+
+    def test_client_replay_verdicts(self):
+        cases = [
+            (False, 0, 1, 'PASS', 'FAIL cause=capture-missing', False),
+            ('stale', 0, 1, 'PASS', 'FAIL cause=capture-stale', False),
+            ('same-time', 0, 1, 'PASS', 'FAIL cause=capture-stale', False),
+            ('linked', 0, 1, 'PASS', 'FAIL cause=capture-stale', False),
+            (True, 0, 0, 'PASS', 'FAIL cause=replay-not-run', True),
+            (True, 1, 0, 'PASS', 'FAIL cause=replay-failed', True),
+            (True, 0, 2, 'PASS', 'FAIL cause=replay-failed', True),
+            (True, 0, 1, None, 'FAIL cause=replay-not-run', False),
+            (True, 0, 1, 'FAIL', 'FAIL cause=server-failed', True),
+            (True, 0, 1, 'CAPTURED', 'PASS', True),
+            (True, 0, 1, 'PASS', 'PASS', True),
+        ]
+        for capture, exit_code, count, server, verdict, called in cases:
+            with self.subTest(capture=capture, exit_code=exit_code, count=count, server=server):
+                with tempfile.TemporaryDirectory() as tmp:
+                    work = Path(tmp)
+                    captures = work / 'captures'
+                    captures.mkdir()
+                    marker = work / 'capture-start'
+                    marker.touch()
+                    started_ns = time.time_ns() - 1_000_000_000
+                    os.utime(marker, ns=(started_ns, started_ns))
+                    (captures / 'n07d-stale-for-s18.bin').write_bytes(b'unrelated')
+                    (captures / 's18-say.bin').write_bytes(b'fresh')
+                    if capture:
+                        for name in ('s18-whisper.bin', 's18-expected.txt'):
+                            (captures / name).write_bytes(b'fresh')
+                    if capture == 'stale':
+                        os.utime(captures / 's18-say.bin', ns=(1, 1))
+                    if capture == 'same-time':
+                        os.utime(captures / 's18-say.bin', ns=(started_ns, started_ns))
+                    if capture == 'linked':
+                        target = work / 'old.bin'
+                        (captures / 's18-say.bin').rename(target)
+                        (captures / 's18-say.bin').symlink_to(target)
+                    log = work / 'node.log'
+                    kind = 'e2e_all'
+                    log.write_text(
+                        f'SEAM_EVIDENCE {kind} scenario=S18.client status={server}\n'
+                        if server else ''
+                    )
+                    cargo = work / 'cargo'
+                    cargo.write_text(
+                        '#!/bin/bash\n'
+                        'printf "%s\\n" "$E2E_ALL_CAPTURE_DIR" "$*" >> "${0}.calls"\n'
+                        'echo "test tests::e2e_s18::e2e_s18_say_and_whisper_echo_replay ... ok"\n'
+                        f'echo "test result: ok. {count} passed; 0 failed; 0 ignored"\n'
+                        f'exit {exit_code}\n'
+                    )
+                    cargo.chmod(0o700)
+                    result = subprocess.run(
+                        [sys.executable, str(HERE / 'client_replay.py'), '--started', str(marker), str(log)],
+                        env={**os.environ, 'E2E_ALL_CAPTURE_DIR': str(captures),
+                             'CARGO': str(cargo), 'OTERYN_E2E_ROW_BATCH': '184:1'},
+                        capture_output=True, text=True,
+                    )
+                    self.assertEqual(result.returncode, int(verdict != 'PASS'), result.stderr)
+                    if server is None:
+                        self.assertIn('missing-verdict scenario=S18.client', result.stdout)
+                        self.assertFalse((work / 'cargo.calls').exists())
+                        continue
+                    status, _, cause = verdict.partition(' ')
+                    detail = f' {cause} root=S18.client/replay' if cause else ''
+                    self.assertEqual(
+                        result.stdout.strip(),
+                        f'SEAM_EVIDENCE e2e_all scenario=S18.client status={status} '
+                        f'seconds=0.000 evidence=replay:e2e_s18_say_and_whisper_echo_replay{detail}',
+                    )
+                    calls = work / 'cargo.calls'
+                    self.assertEqual(calls.exists(), called)
+                    if called:
+                        self.assertEqual(calls.read_text().splitlines(), [
+                            str(captures),
+                            'test --locked -p oteryn-session --lib '
+                            'e2e_s18_say_and_whisper_echo_replay -- --nocapture',
+                        ])
+
+    def test_excluded_client_server_pass_has_no_replay_verdict(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'node.log'
+            log.write_text(
+                'SEAM_EVIDENCE e2e_all scenario=E02.full status=PASS\n'
+                'SEAM_EVIDENCE e2e_all scenario=S18.client status=PASS\n'
+                'NODE_BOOT_RESULT=NODE_BOOT_PASS\n'
+            )
+            result = subprocess.run(
+                [sys.executable, str(HERE / 'client_replay.py'), str(log)],
+                env={**os.environ, 'OTERYN_E2E_ROW_BATCH': '87:1', 'NODE_BOOT_E2E_ONLY': 'rows'},
+                capture_output=True, text=True,
+            )
+            self.assertEqual(result.returncode, 1, result.stdout + result.stderr)
+            self.assertIn('unexpected-verdict scenario=S18.client', result.stdout)
+            self.assertNotIn('evidence=replay:', result.stdout)
+            log.write_text(log.read_text().replace(
+                'SEAM_EVIDENCE e2e_all scenario=S18.client status=PASS\n', ''
+            ))
+            full_only = subprocess.run(result.args, env={
+                **os.environ, 'OTERYN_E2E_ROW_BATCH': '87:1', 'NODE_BOOT_E2E_ONLY': 'rows',
+            }, capture_output=True, text=True, check=True)
+            self.assertEqual(full_only.stdout, '')
+            log.write_text(log.read_text() + 'SEAM_EVIDENCE e2e_all scenario=S18.client status=PASS\n')
+            summary = subprocess.run(
+                ['bash', str(HERE / 'cloud_run.sh'), '--summarize', str(log), 'rows'],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertIn('result=NODE_BOOT_FAIL', summary.stdout)
+            self.assertIn('S18.client|FAIL|replay-not-run', summary.stdout)
+
+    def test_summary_counts_client_replay_verdict_only(self):
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / 'node.log'
+            log.write_text(
+                'SEAM_EVIDENCE e2e_all scenario=S18.client status=PASS seconds=1.000\n'
+                'SEAM_EVIDENCE e2e_all scenario=S18.client status=FAIL seconds=0.000 evidence=replay:e2e_s18 cause=replay-not-run root=S18.client/replay\n'
+                'SEAM_EVIDENCE e2e_capture scenario=N07d.client status=CAPTURED\n'
+                'SEAM_EVIDENCE e2e_all scenario=N07d.client status=PASS seconds=0.000 evidence=replay:e2e_n07d\n'
+                'NODE_BOOT_RESULT=NODE_BOOT_PASS\n'
+            )
+            result = subprocess.run(
+                ['bash', str(HERE / 'cloud_run.sh'), '--summarize', str(log), 'rows'],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertEqual(result.stdout.splitlines(), [
+                'CLOUD_RUN group=rows result=NODE_BOOT_FAIL seconds=0',
+                'ROWS-BEGIN', 'S18.client|FAIL|replay-not-run', 'N07d.client|PASS|', 'ROWS-END',
+            ])
 
     def test_summary_uses_full_row_verdicts_and_limits_filtered_diagnostics(self):
         result = subprocess.run(
