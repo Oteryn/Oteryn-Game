@@ -248,6 +248,7 @@ revision on the gem or grade row it writes.
   returns the stored gems; it is written once per character, never again after dismantling or a
   lapse of eligibility. Until it exists, every Atelier command is refused `NOT_ELIGIBLE` and writes
   nothing.
+  Owner decision 2026-11-29: Each starter modifier is drawn from its position's pool of pure positive elemental resistances, with a distinct second modifier. Use Tibia Global (including client captures) first, then TibiaWiki, then Crystal/Canary.
 
 ## 7. Dismantle, switch domain, lock (GEM-1)
 

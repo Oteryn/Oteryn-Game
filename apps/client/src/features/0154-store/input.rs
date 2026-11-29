@@ -9,11 +9,14 @@ impl PlayLink {
             mailbox.store.open = open;
             if !open {
                 mailbox.store.gift_open = false;
+                mailbox.store.name_input = None;
             }
         }
         if open {
             let panel = self.store_panel();
-            if panel.confirmed_purchase.is_none() {
+            if panel.home_supported && panel.confirmed_purchase.is_none() {
+                self.store_home();
+            } else if panel.confirmed_purchase.is_none() {
                 self.store_browse(
                     &panel.browser.category,
                     &panel.browser.search,
@@ -22,6 +25,49 @@ impl PlayLink {
                 );
             }
         }
+    }
+
+    pub(crate) fn store_home(&self) -> bool {
+        let mut mailbox = lock(&self.mailbox);
+        let Some(commands) = oteryn_client_ui::store::home(&mut mailbox.store) else {
+            return false;
+        };
+        for command in commands {
+            if self.commands.send(PlayCommand::ServerMechanic(command)).is_err() {
+                let store = &mut mailbox.store;
+                store.pending = false;
+                store.home_banners_pending = false;
+                store.feedback = Some(tr!("The session has ended").into());
+                return false;
+            }
+        }
+        true
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_browse_recent(&self, search: &str, sort: u8, step: i8) {
+        let mut mailbox = lock(&self.mailbox);
+        if let Some(command) = oteryn_client_ui::store::browse_recent(&mut mailbox.store, search, sort, step)
+            && self.commands.send(PlayCommand::ServerMechanic(command)).is_err()
+        {
+            mailbox.store.pending = false;
+            mailbox.store.feedback = Some(tr!("The session has ended").into());
+        }
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn store_validate_name(&self, name: &str) -> bool {
+        use oteryn_client_ui::store::{self, NameInputStatus};
+        let mut mailbox = lock(&self.mailbox);
+        let Some(command) = store::name_input(&mut mailbox.store, name) else {
+            return false;
+        };
+        if self.commands.send(PlayCommand::ServerMechanic(command)).is_err() {
+            mailbox.store.pending = false;
+            mailbox.store.name_input = Some((name.into(), NameInputStatus::Unavailable));
+            return false;
+        }
+        true
     }
 
     pub fn store_open_xp_boost(&self) {

@@ -29,7 +29,7 @@ pub(in crate::bevy_shell::game_ui) struct HouseWindow {
     redraw: bool,
     model: Option<Panel>,
     activity_revision: u64,
-    fields: [String; 7],
+    fields: [String; 8],
     request: Option<usize>,
     ownership: Option<oteryn_client_ui::house::sale::OwnershipPanel>,
     review: Option<oteryn_client_ui::house::sale::Confirmation>,
@@ -172,7 +172,7 @@ fn project(
     let retain = |index: usize| {
         projected.as_ref().is_some_and(|panel| {
             state.activity_revision == panel.activity_revision
-                && (same_house || !matches!(index, 2 | 4 | 6))
+                && (same_house || !matches!(index, 2 | 4 | 6 | 7))
                 // Even a refusal restores the requested row before any snapshot is loaded.
                 && !(acl_read_finished && index == 2)
                 && !(acl_loaded && matches!(index, 4 | 6))
@@ -180,7 +180,7 @@ fn project(
                 && panel.fields[index] == state.fields[index]
         })
     };
-    let mut retained = [None; 7];
+    let mut retained = [None; 8];
     for (entity, field) in &fields {
         if retain(field.0) {
             retained[field.0] = Some(entity);
@@ -394,7 +394,7 @@ fn finish(
         }
         state.redraw = true;
     } else {
-        if (2..=13).contains(&selection)
+        if matches!(selection, 2..=13 | 16 | 17)
             && (state.guildhalls.is_some() || state.rented.is_some())
             && !values[2]
                 .trim()
@@ -418,7 +418,10 @@ fn finish(
             values,
             selection,
         ) {
-            if selection == 0
+            if matches!(selection, 15 | 18) {
+                state.order = None;
+            }
+            if matches!(selection, 0 | 15 | 18)
                 && (state.order.is_some() || state.guildhalls.is_some() || state.rented.is_some())
             {
                 play.link.house_browse_all(true);
@@ -432,8 +435,8 @@ pub(super) fn submit(
     link: &crate::play::PlayLink,
     revision: u64,
     expected: &Panel,
-    expected_fields: &[String; 7],
-    fields: [String; 7],
+    expected_fields: &[String; 8],
+    fields: [String; 8],
     selection: usize,
 ) -> bool {
     link.house_submit(revision, expected, expected_fields, fields, selection)

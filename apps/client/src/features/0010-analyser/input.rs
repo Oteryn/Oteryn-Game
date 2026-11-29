@@ -90,7 +90,17 @@ impl PlayLink {
             if mailbox.analyser.tool == oteryn_client_ui::analyser::Tool::Impact {
                 mailbox.combat_capture.reset_impact_records();
             }
-            oteryn_client_ui::analyser::protocol::reset_tool(&mut mailbox.analyser);
+            if mailbox.analyser.tool == oteryn_client_ui::analyser::Tool::Party
+                && mailbox.analyser.capabilities.party_interval
+            {
+                party_action(
+                    &mut mailbox,
+                    &self.commands,
+                    oteryn_client_ui::analyser::party::Action::Reset,
+                );
+            } else {
+                oteryn_client_ui::analyser::protocol::reset_tool(&mut mailbox.analyser);
+            }
         }
     }
 
@@ -294,13 +304,27 @@ pub(in crate::play) fn refresh_party(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
 ) {
+    party_action(
+        mailbox,
+        commands,
+        oteryn_client_ui::analyser::party::Action::Refresh,
+    );
+}
+
+fn party_action(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    action: oteryn_client_ui::analyser::party::Action,
+) {
+    use oteryn_client_ui::analyser::party::request_action;
     if !mailbox.party.selected {
         mailbox.analyser.party_feedback =
             Some(tr!("Party membership is unavailable in this session"));
         return;
     }
-    if let Some(command) =
-        oteryn_client_ui::analyser::protocol::party_request(&mut mailbox.analyser)
+    // The server checks the current leader. The separately refreshed Party window
+    // can still show the previous leader when a party changes hands.
+    if let Some(command) = request_action(&mut mailbox.analyser, action)
         && commands.send(PlayCommand::Feature(command)).is_err()
     {
         mailbox.analyser.party_pending = false;
@@ -311,6 +335,28 @@ pub(in crate::play) fn refresh_party(
 impl PlayLink {
     pub fn analyser_party_refresh(&self) {
         refresh_party(&mut lock(&self.mailbox), &self.commands);
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn analyser_party_valuation(
+        &self,
+        source: oteryn_session::analyser_party::ValuationSource,
+    ) {
+        party_action(
+            &mut lock(&self.mailbox),
+            &self.commands,
+            oteryn_client_ui::analyser::party::Action::Valuation(source),
+        );
+    }
+    #[cfg(bevy_shell)]
+    pub(crate) fn analyser_npc_prices(&self) {
+        let mut mailbox = lock(&self.mailbox);
+        if let Some(command) =
+            oteryn_client_ui::analyser::protocol::npc_prices_request(&mut mailbox.analyser)
+            && self.commands.send(PlayCommand::Feature(command)).is_err()
+        {
+            mailbox.analyser.npc_prices_pending.clear();
+            mailbox.analyser.feedback = Some(tr!("Session ended"));
+        }
     }
     pub fn analyser_save_session(&self, path: &std::path::Path) -> std::io::Result<()> {
         let panel = lock(&self.mailbox).analyser.clone();

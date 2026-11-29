@@ -11,6 +11,8 @@ pub mod charm_browser;
 mod illustration;
 mod input;
 mod protocol;
+#[path = "../0609-bestiary-quick-loot/protocol.rs"]
+mod quick_loot;
 mod state;
 mod view;
 pub use input::open_key;

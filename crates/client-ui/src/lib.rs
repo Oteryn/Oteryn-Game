@@ -10,6 +10,8 @@ pub mod guide;
 #[path = "components/login_queue.rs"]
 pub mod login_queue;
 
+#[path = "features/0605-actor-live-state/mod.rs"]
+pub mod actor_live_state;
 #[path = "features/0502-actor-motion/mod.rs"]
 pub mod actor_motion;
 #[path = "features/0025-appearance/mod.rs"]
@@ -62,6 +64,8 @@ pub mod mail;
 pub mod party_skull;
 #[path = "features/0076-player-report/mod.rs"]
 pub mod player_report;
+#[path = "features/0600-player-status/mod.rs"]
+pub mod player_status;
 #[path = "features/0087-pvp-expert/mod.rs"]
 pub mod pvp_expert;
 #[path = "features/0149-raid-schedule/mod.rs"]
@@ -147,12 +151,16 @@ pub mod chat_party_room;
 pub mod chat_private_echo;
 #[path = "features/0617-chat-system-message/protocol.rs"]
 pub mod chat_system_message;
+#[path = "features/0595-combat-occurrences/protocol.rs"]
+pub mod combat_occurrences;
 #[path = "features/0199-cyclopedia-character/mod.rs"]
 pub mod cyclopedia_character;
 #[path = "features/0487-cyclopedia-character-vocation/protocol.rs"]
 mod cyclopedia_character_vocation;
 #[path = "features/0488-cyclopedia-death-details/protocol.rs"]
 pub mod cyclopedia_death_details;
+#[path = "features/0603-cyclopedia-movement-speed/protocol.rs"]
+mod cyclopedia_movement_speed;
 #[path = "features/0197-cyclopedia-tracker/mod.rs"]
 pub mod cyclopedia_tracker;
 #[path = "features/0151-daily-boost/mod.rs"]
@@ -370,6 +378,8 @@ pub mod chat_public_channels;
 pub mod battle_instinct_status;
 #[path = "features/0276-condition-status/mod.rs"]
 pub mod condition_status;
+#[path = "features/0584-death-and-blessings/protocol.rs"]
+pub mod death_and_blessings;
 #[path = "features/0382-death-protection/mod.rs"]
 pub mod death_protection;
 #[path = "features/0384-mechanics-status/mod.rs"]

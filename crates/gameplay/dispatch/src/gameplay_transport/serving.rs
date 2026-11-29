@@ -5,6 +5,13 @@ use super::*;
 /// guard or a source-cycle cancellation alone cannot construct this proof.
 pub(super) struct QuiescedKillOwners(());
 
+fn log_owner_unavailable(owner: &str, scope: crate::foundation::RuntimeScopeRefV1) {
+    let scope = world_respawns::log_scope(scope);
+    operator_event(&format!(
+        "event=gameplay_owner_unavailable owner={owner} scope={scope}"
+    ));
+}
+
 /// The production gameplay seam: TCP + TLS 1.3 (ALPN `oteryn-game/1`),
 /// bounded FND-02 framing and fresh admission through the composed owners,
 /// served on `listener` until `shutdown`.
@@ -301,9 +308,16 @@ pub async fn serve_gameplay(
     let mut cycles_done = false;
     let mut flush_done = false;
     poll_fn(|context| {
-        if !respawns_done && let Poll::Ready(exit) = respawns.as_mut().poll(context) {
+        if !respawns_done && let Poll::Ready((owner, exit)) = respawns.as_mut().poll(context) {
             respawns_done = true;
             if exit != crate::monster_owner_cycle::respawn_job::RespawnExit::Shutdown {
+                log_owner_unavailable(
+                    owner,
+                    crate::foundation::RuntimeScopeRefV1::channel(
+                        authority.world_id,
+                        authority.channel_id,
+                    ),
+                );
                 owner_failed = true;
                 return Poll::Ready(());
             }

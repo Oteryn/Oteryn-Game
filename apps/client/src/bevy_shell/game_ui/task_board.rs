@@ -30,6 +30,7 @@ enum Kind {
     OpenBounty,
     Select(u8),
     Claim,
+    ClaimDailyBountyToken,
     Difficulty(u8),
     Reroll,
     ConfirmReroll,
@@ -496,6 +497,10 @@ fn activate(
                 state.shop_selection = Some(index);
             }
             state.dirty = true;
+        }
+        Kind::ClaimDailyBountyToken if state.tab == Tab::Bounty => {
+            play.link
+                .task_board_action_bound(&panel, FullIntent::ClaimDailyBountyToken);
         }
         Kind::ConfirmShop(index) => {
             if state.shop_selection.take() == Some(index)

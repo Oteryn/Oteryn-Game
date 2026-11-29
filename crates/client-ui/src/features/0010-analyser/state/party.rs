@@ -1,7 +1,7 @@
 //! Confirmed party measurements and currency-conserving local split suggestions.
 use super::Panel;
 use oteryn_client_runtime::{
-    analyser::party::{self, Member, Price},
+    analyser::party::{self, HuntInterval, HuntRequest, Member, Price, ValuationSource},
     raw_feature::{FeatureCommand, GatedCommandResult},
 };
 use std::collections::BTreeMap;
@@ -65,57 +65,137 @@ pub(super) fn adjustment_text(rows: &[Member], adjustments: &Adjustments) -> Str
     }
     text
 }
+#[derive(Debug, Clone, Copy)]
+pub struct Interval {
+    pub number: u64,
+    pub elapsed_seconds: u64,
+    pub source: ValuationSource,
+}
+
+#[derive(Debug, Clone, Copy)]
+pub enum Action {
+    Refresh,
+    Reset,
+    Valuation(ValuationSource),
+}
+
 pub fn request(panel: &mut Panel) -> Option<FeatureCommand> {
+    request_action(panel, Action::Refresh)
+}
+
+pub fn request_action(panel: &mut Panel, action: Action) -> Option<FeatureCommand> {
     if !panel.selected || panel.party_pending {
         return None;
     }
+    let (capability, request) = match action {
+        Action::Refresh if panel.capabilities.party_interval => (
+            party::CAPABILITY_ANALYSER_PARTY_INTERVAL_V1,
+            HuntRequest::Interval,
+        ),
+        Action::Refresh => (10, HuntRequest::Legacy(prices(panel))),
+        Action::Reset if panel.capabilities.party_interval => (
+            party::CAPABILITY_ANALYSER_PARTY_INTERVAL_V1,
+            HuntRequest::Reset,
+        ),
+        Action::Valuation(source) if panel.capabilities.party_valuation => (
+            party::CAPABILITY_ANALYSER_PARTY_VALUATION_V1,
+            HuntRequest::Valuation(
+                source,
+                match source {
+                    ValuationSource::Market => Vec::new(),
+                    ValuationSource::Leader => prices(panel),
+                },
+            ),
+        ),
+        _ => return None,
+    };
+    let Ok((kind, payload)) = request.encode() else {
+        panel.party_feedback = Some(tr!("Party accounting supports up to 2048 item prices"));
+        return None;
+    };
+    if panel.capabilities.party_interval {
+        panel.feedback = None;
+    }
+    panel.party_pending = true;
+    panel.party_pending_revision = panel.party_revision;
+    panel.party_feedback = Some(tr!("Reading confirmed current-party measurements"));
+    Some(FeatureCommand {
+        capability,
+        kind,
+        payload,
+    })
+}
+
+fn prices(panel: &Panel) -> Vec<Price> {
     let ids: std::collections::BTreeSet<_> = panel
         .loot_prices
         .keys()
         .chain(panel.supply_prices.keys())
         .copied()
         .collect();
-    let prices: Vec<_> = ids
-        .into_iter()
+    ids.into_iter()
         .map(|item| Price {
             item,
             loot: panel.loot_prices.get(&item).copied(),
             supply: panel.supply_prices.get(&item).copied(),
         })
-        .collect();
-    let Ok(payload) = party::encode_request(&prices) else {
-        panel.party_feedback = Some(tr!("Party accounting supports up to 2048 item prices"));
-        return None;
-    };
-    panel.party_pending = true;
-    panel.party_pending_revision = panel.party_revision;
-    panel.party_feedback = Some(tr!("Reading confirmed current-party measurements"));
-    Some(FeatureCommand {
-        capability: 10,
-        kind: party::COMMAND_TYPE_ANALYSER_PARTY_QUERY,
-        payload,
-    })
+        .collect()
 }
+
 pub fn result(panel: &mut Panel, reply: &GatedCommandResult) {
+    apply_result(panel, reply, false);
+}
+
+pub fn interval_result(panel: &mut Panel, reply: &GatedCommandResult) {
+    apply_result(panel, reply, true);
+}
+
+fn apply_result(panel: &mut Panel, reply: &GatedCommandResult, shared: bool) {
     if !panel.party_pending {
         return;
     }
     panel.party_pending = false;
     if panel.party_pending_revision != panel.party_revision {
-        panel.party_feedback = Some(tr!("Prices changed; refresh party accounting"));
         return;
     }
-    if reply.status != oteryn_client_runtime::CommandStatus::Accepted {
+    use oteryn_client_runtime::CommandStatus;
+    let accepted = reply.status == CommandStatus::Accepted
+        || (shared && reply.status == CommandStatus::DuplicateReplay);
+    if !accepted {
         panel.party_feedback = Some(tr!(
             "Party accounting was refused; refresh after reconnecting or changing party"
         ));
         return;
     }
-    match party::decode_reply(&reply.payload) {
-        Ok(rows) => {
-            panel
-                .party_adjustments
-                .retain(|name, _| rows.iter().any(|row| &row.name == name));
+    let decoded = if shared {
+        HuntInterval::decode(&reply.payload).map(|reply| {
+            (
+                Some(Interval {
+                    number: reply.number,
+                    elapsed_seconds: reply.elapsed_seconds,
+                    source: reply.source,
+                }),
+                reply.members,
+            )
+        })
+    } else {
+        party::decode_reply(&reply.payload).map(|rows| (None, rows))
+    };
+    match decoded {
+        Ok((interval, rows)) => {
+            if interval.is_some_and(|confirmed| {
+                panel.party.is_empty()
+                    || panel
+                        .party_interval
+                        .is_none_or(|old| old.number != confirmed.number)
+            }) {
+                panel.party_adjustments.clear();
+            } else {
+                panel
+                    .party_adjustments
+                    .retain(|name, _| rows.iter().any(|row| &row.name == name));
+            }
+            panel.party_interval = interval;
             panel.party_import = None;
             panel.party_split_error = None;
             panel.party = rows;
@@ -124,7 +204,7 @@ pub fn result(panel: &mut Panel, reply: &GatedCommandResult) {
         Err(_) => {
             panel.party_feedback = Some(tr!(
                 "Invalid party accounting; previous measurements retained"
-            ))
+            ));
         }
     }
 }
@@ -196,7 +276,7 @@ pub fn hunt_log(panel: &Panel, leader: Option<&str>) -> Option<String> {
         return None;
     }
     if let Some(summary) = &panel.party_import {
-        return render_hunt_log(&summary.rows, summary.leader.as_deref());
+        return render_hunt_log(&summary.rows, summary.leader.as_deref(), None);
     }
     live_hunt_log(panel, leader)
 }
@@ -217,12 +297,25 @@ fn live_hunt_log(panel: &Panel, leader: Option<&str>) -> Option<String> {
     if panel.party_pending || panel.party_feedback.is_some() || split(&panel.party).is_none() {
         return None;
     }
-    render_hunt_log(&panel.party, leader)
+    render_hunt_log(&panel.party, leader, panel.party_interval)
 }
 
-fn render_hunt_log(rows: &[Member], leader: Option<&str>) -> Option<String> {
+fn render_hunt_log(
+    rows: &[Member],
+    leader: Option<&str>,
+    interval: Option<Interval>,
+) -> Option<String> {
     use std::fmt::Write;
-    let mut text = String::from("Session data: Party Hunt (current member intervals)\n");
+    let mut text = if let Some(interval) = interval {
+        format!(
+            "Session data: Party Hunt\nSession: Party interval {} | {} s\nLoot Type: {}\n",
+            interval.number,
+            interval.elapsed_seconds,
+            valuation_label(interval.source)
+        )
+    } else {
+        String::from("Session data: Party Hunt (current member intervals)\n")
+    };
     let loot: u128 = rows
         .iter()
         .map(|member| u128::from(member.loot_value))
@@ -293,6 +386,13 @@ pub fn instructions(panel: &Panel) -> Option<String> {
     }
     Some(text)
 }
+fn valuation_label(source: ValuationSource) -> &'static str {
+    match source {
+        ValuationSource::Market => tr!("Market prices"),
+        ValuationSource::Leader => tr!("Leader prices"),
+    }
+}
+
 pub fn text(panel: &Panel) -> String {
     if let Some(error) = panel.party_split_error {
         return error.to_owned();
@@ -305,7 +405,20 @@ pub fn text(panel: &Panel) -> String {
         }
         return text;
     }
-    let mut text = "Party Hunt\r\nConfirmed current-party members · each current connection interval\r\nName | seconds | kills | XP | loot items/value | supplies/cost | balance | damage/healing\r\n".to_owned();
+    let mut text = String::from("Party Hunt\r\n");
+    if let Some(interval) = panel.party_interval.filter(|_| !panel.party.is_empty()) {
+        let source = valuation_label(interval.source);
+        let _ = lwriteln!(
+            text,
+            "Party interval {} | {} s | {source}\r",
+            interval.number,
+            interval.elapsed_seconds,
+            source = source
+        );
+    } else if !panel.capabilities.party_interval {
+        text.push_str("Confirmed current-party members · each current connection interval\r\n");
+    }
+    text.push_str("Name | seconds | kills | XP | loot items/value | supplies/cost | balance | damage/healing\r\n");
     for row in &panel.party {
         if !row.available {
             let _ = lwriteln!(text, "{} | measurements unavailable", row.name);
@@ -384,7 +497,13 @@ pub fn text(panel: &Panel) -> String {
             "Split unavailable until every member has complete, priced measurements.\r\n"
         ));
     }
-    text.push_str(tr!("Apply item price sets loot value; Party supply price sets consumption cost. Refresh after pricing.\r\n"));
+    if panel.capabilities.party_valuation {
+        text.push_str(tr!(
+            "Set loot and supply prices, then select Use leader prices to apply the list.\r\n"
+        ));
+    } else if !panel.capabilities.party_interval {
+        text.push_str(tr!("Apply item price sets loot value; Party supply price sets consumption cost. Refresh after pricing.\r\n"));
+    }
     if let Some(feedback) = panel.party_feedback {
         text.push_str(feedback);
     }

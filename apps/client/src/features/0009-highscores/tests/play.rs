@@ -15,6 +15,7 @@ use std::time::{Duration, Instant};
 #[derive(Default)]
 struct HighscoresPeer {
     catalogue: bool,
+    battleye: bool,
     commands: std::sync::Arc<std::sync::Mutex<Vec<u32>>>,
 }
 impl Stepper for HighscoresPeer {
@@ -35,7 +36,11 @@ impl Stepper for HighscoresPeer {
         Ok(())
     }
     fn feature_selected(&self, capability: u32) -> bool {
-        capability == 507 && self.catalogue
+        match capability {
+            507 => self.catalogue,
+            583 => self.battleye,
+            _ => false,
+        }
     }
     fn server_mechanic_selected(&self, capability: u32) -> bool {
         capability == 9
@@ -45,10 +50,33 @@ impl Stepper for HighscoresPeer {
         command: &ServerMechanicCommand,
     ) -> Result<ServerMechanicResponse, SessionError> {
         self.commands.lock().map_err(|_| SessionError::SessionUnusable)?.push(command.command_type);
+        if command.command_type == 6329 {
+            use oteryn_client_runtime::highscores::catalogue::{
+                self, BattlEyeEntry, BattlEyeStatus, Entry, WorldType,
+            };
+            assert!(self.battleye);
+            assert_eq!(command.capability, 583);
+            assert!(command.payload.is_empty());
+            return Ok(ServerMechanicResponse {
+                command_id: 1,
+                server_sequence: 2,
+                status: CommandStatus::Accepted,
+                payload: catalogue::encode_battleye_catalogue(&[BattlEyeEntry {
+                    entry: Entry {
+                        world: wire::WorldId::decode(&[
+                            1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 1,
+                        ]).map_err(|_| SessionError::SessionUnusable)?,
+                        world_type: WorldType::Optional,
+                    },
+                    battleye: BattlEyeStatus::ProtectedSinceLaunch,
+                }]).map_err(|_| SessionError::SessionUnusable)?,
+            });
+        }
         let query = if self.catalogue {
             use oteryn_client_runtime::highscores::catalogue::{self, Entry, WorldType};
             assert_eq!(command.capability, 507);
             if command.command_type == 6244 {
+                assert!(command.payload.is_empty());
                 return Ok(ServerMechanicResponse {
                     command_id: 1,
                     server_sequence: 2,
@@ -61,6 +89,7 @@ impl Stepper for HighscoresPeer {
                 });
             }
             assert_eq!(command.command_type, 6245);
+            assert_eq!(command.payload, [0, 0x08, 1, 0x18, 1, 0x30, 1]);
             let (query, kind) = catalogue::decode_query(&command.payload)
                 .map_err(|_| SessionError::SessionUnusable)?;
             assert_eq!(kind, None);
@@ -300,10 +329,19 @@ fn srx3_drome_lifetime_highscores_native_filter_crosses_session() -> Result<(), 
 
 #[test]
 fn review_shared_highscores_caller_continues_catalogue_with_exactly_one_query() -> Result<(), String> {
-    std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
+    highscores_catalogue_exchange(false, [6244, 6245])
+}
+
+#[test]
+fn gap_0583_highscores_battleye_catalogue() -> Result<(), String> {
+    highscores_catalogue_exchange(true, [6329, 6245])
+}
+
+fn highscores_catalogue_exchange(battleye: bool, expected: [u32; 2]) -> Result<(), String> {
+    std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
         let runtime = ClientRuntime::new().map_err(|e| e.to_string())?;
         runtime.block_on(async {
-            let peer = HighscoresPeer { catalogue: true, ..Default::default() };
+            let peer = HighscoresPeer { catalogue: true, battleye, ..Default::default() };
             let seen = std::sync::Arc::clone(&peer.commands);
             let (link, commands, outbox) = play_channel();
             let mut task = tokio::spawn(run_session(peer, commands, outbox));
@@ -326,7 +364,7 @@ fn review_shared_highscores_caller_continues_catalogue_with_exactly_one_query() 
                     return Err("Highscores session shutdown timed out".into());
                 }
             }
-            assert_eq!(*seen.lock().map_err(|_| "command log poisoned".to_string())?, [6244, 6245]);
+            assert_eq!(*seen.lock().map_err(|_| "command log poisoned".to_string())?, expected);
             complete.map_err(|e| e.to_string())?;
             Ok::<_, String>(())
         }).map_err(|e| e.to_string())?

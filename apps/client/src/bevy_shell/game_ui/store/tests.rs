@@ -63,10 +63,7 @@ fn reply(outbox: &Outbox, payload: Vec<u8>, status: CommandStatus) {
 fn fixture(total: u64) -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error>> {
     fixture_in(App::new(), total)
 }
-fn fixture_in(
-    mut app: App,
-    total: u64,
-) -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error>> {
+fn fixture_in(app: App, total: u64) -> Result<(App, Receiver, Outbox), Box<dyn std::error::Error>> {
     let (link, mut rx, outbox) = play_channel();
     outbox.bevy_store_initialize();
     link.store_set_open(true);
@@ -76,6 +73,10 @@ fn fixture_in(
         page(total).encode().map_err(|e| format!("{e:?}"))?,
         CommandStatus::Accepted,
     );
+    Ok((store_app(app, link)?, rx, outbox))
+}
+
+fn store_app(mut app: App, link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     owner.play = Some(crate::bevy_shell::owner::ActivePlay {
         link,
@@ -96,7 +97,7 @@ fn fixture_in(
         });
     install(&mut app);
     app.update();
-    Ok((app, rx, outbox))
+    Ok(app)
 }
 fn click(app: &mut App, kind: Kind) -> ResultTest {
     let entity = app
@@ -315,3 +316,6 @@ fn disabling_store_confirmation_submits_the_displayed_quote() -> ResultTest {
     assert!(app.world().resource::<State>().confirmation.is_none());
     Ok(())
 }
+
+#[path = "extension_tests.rs"]
+mod extension_tests;

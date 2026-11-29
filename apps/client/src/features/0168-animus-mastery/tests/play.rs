@@ -294,7 +294,7 @@ fn animus_unselected_session_never_receives_a_mastery_command() -> Result<(), Er
 #[test]
 fn animus_closed_command_queue_releases_pending_request() {
     let (link, incoming, outbox) = play_channel();
-    outbox.animus_initialize(true);
+    outbox.animus_initialize(true, false);
     drop(incoming);
     link.animus_request(Intent::Refresh);
     let panel = link.animus_panel();

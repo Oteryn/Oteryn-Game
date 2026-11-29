@@ -10,6 +10,7 @@ struct Icon {
     key: String,
     label: String,
     count: usize,
+    capacity: Option<String>,
     hidden_on_bar: bool,
 }
 impl Icon {
@@ -18,6 +19,7 @@ impl Icon {
             key: key.into(),
             label: label.into(),
             count,
+            capacity: None,
             hidden_on_bar: false,
         }
     }
@@ -117,12 +119,16 @@ pub(super) fn setup(commands: &mut Commands, vitals: Entity, world: Entity) {
     commands.entity(world).add_child(hud);
 }
 
+#[derive(Default)]
+pub(super) struct LiveRefresh(Option<(u64, Duration)>);
+
 pub(super) fn project(
     mut commands: Commands,
     owner: NonSend<HostOwner>,
     skins: Res<Skins>,
     time: Res<Time<Real>>,
     mut refreshed: Local<Option<(u64, Duration)>>,
+    mut live_refreshed: Local<LiveRefresh>,
     mut rows: Query<(Entity, &mut StatusRow, &mut Node, Has<HudConditions>)>,
 ) {
     let mut next = Vec::new();
@@ -132,6 +138,12 @@ pub(super) fn project(
         let battle = play.link.battle_instinct_status_panel();
         let mechanics = play.link.mechanics_status_panel();
         let now = time.elapsed();
+        if live_refreshed.0.is_none_or(|(generation, last)| {
+            generation != owner.generation() || now.saturating_sub(last) >= Duration::from_secs(2)
+        }) && play.link.refresh_actor_live_state()
+        {
+            live_refreshed.0 = Some((owner.generation(), now));
+        }
         if (conditions.selected || rest.selected || battle.selected || mechanics.selected)
             && refreshed.is_none_or(|(generation, last)| {
                 generation != owner.generation()
@@ -169,6 +181,18 @@ pub(super) fn project(
                     icon.hidden_on_bar = conditions.hidden.contains(&id);
                     next.push(icon);
                 }
+            }
+        }
+        if let Some(capacity) = oteryn_client_ui::actor_live_state::view::shield_capacity(
+            play.link.actor_live_state().2,
+        ) {
+            if let Some(icon) = next.iter_mut().find(|icon| icon.key == "Mana Shield") {
+                icon.capacity = Some(capacity);
+            } else {
+                let mut icon = Icon::new("Mana Shield", "Mana Shield", 1);
+                icon.capacity = Some(capacity);
+                icon.hidden_on_bar = conditions.hidden.contains(&17);
+                next.push(icon);
             }
         }
         if rest.selected
@@ -247,6 +271,7 @@ pub(super) fn project(
         }
     } else {
         *refreshed = None;
+        live_refreshed.0 = None;
     }
     for (entity, mut shown, mut node, hud) in &mut rows {
         let visible: Vec<_> = next
@@ -310,7 +335,11 @@ fn render_icons(
             Vec2::splat(ICON),
         );
         commands.entity(container).add_child(slot);
-        if icon.count > 1 {
+        let badge_text = icon
+            .capacity
+            .clone()
+            .or_else(|| (icon.count > 1).then(|| icon.count.to_string()));
+        if let Some(badge_text) = badge_text {
             let badge = commands
                 .spawn((
                     Name::new(if hud {
@@ -318,10 +347,7 @@ fn render_icons(
                     } else {
                         "Status count"
                     }),
-                    source::text(
-                        icon.count.to_string(),
-                        source::font(skins.font.clone(), true),
-                    ),
+                    source::text(badge_text, source::font(skins.font.clone(), true)),
                     Node {
                         padding: UiRect::horizontal(px(2.)),
                         ..default()

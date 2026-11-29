@@ -118,9 +118,19 @@ fn private_channel_postgres_world_lifecycle_fences_atomic_replay_and_epoch() -> 
                     assert_eq!(dispatch(&owner,first.admitted,unavailable_id,Intent::Say {channel_id:channel,text:"without listener".into()}).await?,ChatDisposition::ChatUnavailable,"a terminal readiness refusal cannot publish after recovery");
                     sqlx::query("SELECT pg_notify($1,'barrier')").bind(&relay_channel).execute(&h.pool).await?;
                     assert_eq!(audit.recv().await?.payload(),"barrier");
+                    let now = owner.owner_now();
+                    let ordinary_line = || owner.states.chat.pre_gate_relay(
+                        first.admitted.game_session_id, None, "ordinary chat line", now,
+                    );
+                    for _ in 0..oteryn_gameplay_social_rules::spam::BUCKET_LINES {
+                        assert_eq!(ordinary_line(), None);
+                    }
+                    let spam_mute = ordinary_line().ok_or("expected ordinary-chat spam mute")?;
+                    assert_eq!(spam_mute.disposition, ChatDisposition::Muted);
                     let say_id=left;
                     let message=Intent::Say {channel_id:channel,text:"private across nodes".into()};
                     assert_wire(&owner,first.admitted,&mut left,message.clone(),ChatDisposition::Ok).await?;
+                    assert_eq!(ordinary_line(), Some(spam_mute));
                     assert_eq!(dispatch(&owner,first.admitted,say_id,message).await?,ChatDisposition::Ok);
                     assert_ne!(audit.recv().await?.payload(),"barrier");
                     sqlx::query("SELECT pg_notify($1,'barrier')").bind(&relay_channel).execute(&h.pool).await?;

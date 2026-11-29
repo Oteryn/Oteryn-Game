@@ -16,7 +16,7 @@ mod state;
 pub mod tracking;
 mod view;
 pub use input::{open_key, select_tool, set_item_price, set_xp_goal};
-pub use state::{Panel, Tool};
+pub use state::{Capabilities, Panel, Tool};
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum PriceSource {
     Merchant,
