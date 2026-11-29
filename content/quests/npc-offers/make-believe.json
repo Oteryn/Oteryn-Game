@@ -1,0 +1,59 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.wayland_smythers",
+      "keywords": ["infiltration"],
+      "topic": 0,
+      "next_topic": 111,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/make-believe/story",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "When passage opens, use a cargo crate as cover. Keep moving, avoid the guards and noisy grates, and reach the northwest loading area. Have you understood? {yes} or {no}?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.wayland_smythers",
+      "keywords": ["yes"],
+      "topic": 111,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/make-believe/story",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "I've recorded that you've received the briefing. Passage to Thalassara is currently unavailable."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.wayland_smythers",
+      "keywords": ["no"],
+      "topic": 111,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/make-believe/story",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Speak to me again when you are ready."
+      ]
+    }
+  ]
+}

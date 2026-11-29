@@ -1155,6 +1155,29 @@ fn market_crown_polisher_resolves_to_active_inventory_profile() -> Result<(), St
 
 #[cfg(test)]
 #[test]
+fn golden_box_native_profile_activates_with_its_exact_source_binding() -> Result<(), String> {
+    let world = test_source(1)
+        .map_err(|error| format!("source world: {error:?}"))?
+        .world_id;
+    let (controller, _) =
+        try_activate_input(world, &manifest_input()).map_err(|error| format!("{error:?}"))?;
+    let record = controller
+        .active()
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|gameplay| gameplay.item_policy("oteryn:item.tibia.i50063", "definition-r1"))
+        .ok_or("missing qualified Golden Box")?
+        .record();
+    assert_eq!(record.production_binding.external_id, "50063");
+    assert_eq!(
+        record.production_binding.identity_namespace,
+        "tibiawiki/item_id"
+    );
+    assert!(record.admission.materializable);
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
 fn srx3_actual_rotten_reward_yields_have_source_inventory_profiles() -> Result<(), String> {
     use crate::content::ReferenceItemField as F;
     use crate::content::native_gameplay::NativeItemDestination;

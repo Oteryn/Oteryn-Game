@@ -945,6 +945,7 @@
     {"npc": "a_frog", "cell": [32363, 32119, 7], "page_id": 10877},
     {"npc": "bambi_bonecrusher", "cell": [32341, 31748, 7], "page_id": 10626},
     {"npc": "barney", "cell": [32141, 32927, 7], "page_id": 11850},
+    {"npc": "captain_tiberius", "cell": [32057, 32368, 6], "page_id": 12329},
     {"npc": "cerebrir", "cell": [32726, 32738, 11], "page_id": 44314},
     {"npc": "cillia", "cell": [32392, 32198, 8], "page_id": 10890},
     {"npc": "dr_merlay", "cell": [33577, 31867, 12], "page_id": 33506},

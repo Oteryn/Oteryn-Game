@@ -1622,11 +1622,12 @@ async fn service_talk(
 async fn purchase_service(
     client: &mut DevClientSession,
     npc: oteryn_dev_client::EntityRef,
+    greeting: &str,
     request: &str,
     quote: &str,
     success: &str,
 ) -> TestResult {
-    service_talk(client, npc, "hi").await?;
+    service_talk(client, npc, greeting).await?;
     let lines = service_talk(client, npc, request).await?;
     if lines != [quote] {
         return Err(
@@ -1792,7 +1793,7 @@ async fn experience_loss(
                 earn_death_prerequisites(&mut client, world, spawns, 20, 20_000).await?;
                 let npc = approach_service(&mut client, world, npcs, "oteryn:npc.eremo").await?;
                 let quote = "Do you want to buy The Wisdom of Solitude at the price for your current level?";
-                purchase_service(&mut client, npc, "The Wisdom of Solitude", quote, "You have received the blessing.").await?;
+                purchase_service(&mut client, npc, "hi", "The Wisdom of Solitude", quote, "You have received the blessing.").await?;
                 let held = blessings(&mut client).await?;
                 if held != ["oteryn:blessing.the_wisdom_of_solitude"] { return Err(format!("blessing purchase did not change native ownership: {held:?}").into()); }
                 row.pass("blessing-purchased", &held);
@@ -1806,7 +1807,7 @@ async fn experience_loss(
             if promoted {
                 earn_death_prerequisites(&mut client, world, spawns, 20, 20_000).await?;
                 let npc = approach_service(&mut client, world, npcs, "oteryn:npc.king_tibianus").await?;
-                purchase_service(&mut client, npc, "promotion", "Do you want to be promoted for 20000 gold coins?", "You are now promoted.").await?;
+                purchase_service(&mut client, npc, "Hail King!", "promotion", "Do you want to be promoted for 20000 gold coins?", "You are now promoted.").await?;
                 row.pass("promotion-purchased", self_look(&mut client).await?);
             }
             let (_, before, after) = observed_death(&mut client, world, spawns).await?;
@@ -2696,7 +2697,7 @@ async fn blessing_services(
         let npc = approach_service(&mut client, world, npcs, "oteryn:npc.henricus").await?;
         // No quest flag is fabricated. The actual server refusal names the exact
         // player prerequisite if this ordinary character has not earned completion.
-        purchase_service(&mut client, npc, "blessings",
+        purchase_service(&mut client, npc, "hi", "blessings",
             "Do you want all five regular blessings at your current level price plus 10%? You must have completed The Inquisition Quest and hold none of these blessings.",
             "You have received the blessings of the Inquisition.").await
             .map_err(|error| format!("Henricus player prerequisite/purchase blocked: requires real Inquisition questline=25; {error}"))?;

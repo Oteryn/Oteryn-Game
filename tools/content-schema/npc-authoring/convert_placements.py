@@ -32,6 +32,7 @@ from pathlib import Path
 
 import native_contacts
 import regional_placements
+from wiki_fandom import parse_coord
 
 HERE = Path(__file__).resolve().parent
 ROOT = HERE.parents[2]
@@ -178,6 +179,40 @@ def apply_placement_overrides(
             }
         ]
     return result
+
+
+def apply_global_placement_corrections(candidates: dict, scope: dict) -> None:
+    for key, source in scope.get("global_placement_corrections", {}).items():
+        if key not in scope["npcs"] or key not in candidates:
+            raise ValueError("Global placement correction requires a scoped candidate")
+        url = source["url"]
+        revised = source["revised"]
+        if not url.startswith(f"https://{WIKI_REPOSITORY}/wiki/") or not re.fullmatch(
+            r"\d{4}-\d{2}-\d{2}T\d{2}:\d{2}:\d{2}Z", revised
+        ):
+            raise ValueError("Global placement correction requires a dated Fandom archive page")
+        previous = cell_of(source["replaces"])
+        placements = candidates[key]["placements"]
+        matches = [row for row in placements if cell_of(row["position"]) == previous]
+        if len(matches) != 1:
+            raise ValueError(f"{key}: expected one donor placement at {previous}")
+        fields = source["coordinates"]
+        position = {axis: parse_coord(fields[axis]) for axis in ("x", "y", "z")}
+        if None in position.values() or not 0 <= position["z"] <= 15:
+            raise ValueError(f"{key}: invalid Global coordinates")
+        cell_of(position)
+        placements[placements.index(matches[0])] = {
+            "position": position,
+            "direction": None,
+            "global_provenance": {
+                "origin": "wiki",
+                "repository": WIKI_REPOSITORY,
+                "url": url,
+                "revised": revised,
+                "coordinates": fields,
+                "direction_note": "no direction in the source; written as north (engine default)",
+            },
+        }
 
 
 def apply_wiki_br_contacts(candidates: dict, scope: dict, facts: bytes) -> None:
@@ -371,6 +406,8 @@ def apply_authored_placements(
 
 
 def provenance(candidate: dict, placement: dict) -> list[dict]:
+    if "global_provenance" in placement:
+        return [placement["global_provenance"]]
     if "regional_provenance" in placement:
         return [placement["regional_provenance"]]
     if "placement_override_provenance" in candidate:
@@ -441,6 +478,7 @@ def convert() -> dict[str, str]:
     apply_wiki_br_cells(candidates, scope)
     candidates = apply_authored_placements(candidates, scope, admitted)
     regional_placements.apply(candidates, donor_candidates, scope, admitted, ROOT)
+    apply_global_placement_corrections(candidates, scope)
     npcs = sorted(scope["npcs"])
     if len(set(npcs)) != len(npcs):
         sys.exit("the scope lists an NPC twice")

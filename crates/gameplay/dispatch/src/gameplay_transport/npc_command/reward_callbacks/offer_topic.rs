@@ -29,7 +29,7 @@ const CYCLOPS_SERVICES: [&str; 8] = [
 ];
 
 /// Crystal checks the unlocked smithing branches before the amulet service.
-pub(super) fn keyword<'a>(text: &'a str, unlocked: bool) -> &'a str {
+pub(super) fn keyword(text: &str, unlocked: bool) -> &str {
     CYCLOPS_SERVICES
         .into_iter()
         .find(|word| {

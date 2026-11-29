@@ -146,6 +146,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return Ok(refuse(replay.disposition));
         }
+        if source.is_none() && definition.is_none() && bed_target.is_none() {
+            return Ok(refuse(UseDisposition::StaleState));
+        }
         let inventory = self
             .root
             .read_house_carried_inventory(

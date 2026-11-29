@@ -856,18 +856,33 @@ pub(super) async fn exercise(
     assert_eq!(mint_clock.0, occurred);
     assert!(mint_clock.1 - occurred >= 10_000);
     let corpse = seal(owner, admitted, spatial_corpse).await?;
-    // Hold the database future at its first I/O suspension. Both observations
-    // refer to the same stored expiry regardless of the delay entering the transaction.
+    // Delay only after an admitted read suspends on I/O. Readiness can race
+    // with another owner taking the holder after the seal.
     {
+        use crate::durability::DurabilityError;
+        use std::future::{Future, poll_fn};
+        use std::task::Poll;
+
         let permit = owner.spell_lane_permit().await.ok_or("corpse lane")?;
         let fence = admitted.item_fence.ok_or("corpse fence")?;
-        owner.root.await_ready().await?;
         let query = || owner.root.koshei_corpse_deadline(&permit, fence, corpse);
-        let mut delayed = std::pin::pin!(query());
-        std::future::poll_fn(|cx| {
-            assert!(std::future::Future::poll(delayed.as_mut(), cx).is_pending());
-            std::task::Poll::Ready(())
-        }).await;
+        let mut attempts = 0;
+        let delayed = loop {
+            attempts += 1;
+            owner.root.await_ready().await?;
+            let mut read = Box::pin(query());
+            let first = poll_fn(|cx| Poll::Ready(read.as_mut().poll(cx))).await;
+            if let Poll::Ready(result) = first {
+                if matches!(result, Err(DurabilityError::RootUnavailable)) && attempts < 50 {
+                    continue;
+                }
+                return Err(format!(
+                    "corpse deadline ready on first poll (attempt {attempts}): {result:?}"
+                ).into());
+            }
+            assert!(first.is_pending());
+            break read;
+        };
         tokio::time::sleep(std::time::Duration::from_millis(400)).await;
         let delayed = delayed.await.map_err(debug)?.ok_or("delayed expiry")?;
         owner.root.await_ready().await?;

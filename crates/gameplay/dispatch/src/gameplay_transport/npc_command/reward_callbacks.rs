@@ -601,6 +601,13 @@ pub(super) fn prepare(
                     && c.npc == context.2
                     && c.topic == topic.number
                     && matches_reward_keyword(c, &text)
+                    // The wolf and swan also use "mission" to start their chapters.
+                    // Their hand-ins claim it only in the eligible reward pass above.
+                    && !matches!(
+                        c.key.as_str(),
+                        "oteryn:quest-reward/threatened-dreams/wolf-fur-report"
+                            | "oteryn:quest-reward/threatened-dreams/swan-feather-return"
+                    )
             });
             let callback = matching.next()?;
             // Iriana greets normally until a wrong bridge has actually lost the pursuit.

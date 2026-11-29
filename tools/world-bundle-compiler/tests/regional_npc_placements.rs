@@ -640,6 +640,45 @@ fn regional_npc_contacts_are_admitted_at_their_qualified_cells() -> Result<(), B
 }
 
 #[test]
+fn w11_qualification_regions_publish_both_quest_contacts() -> Result<(), Box<dyn Error>> {
+    let root = Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../.."));
+    let regions = include_str!("../../qualification/node_boot/w11-regions.txt")
+        .trim()
+        .split(';')
+        .map(|entry| {
+            let (x, y) = entry.split_once(',').ok_or("qualification region")?;
+            Ok((x.parse::<u16>()?, y.parse::<u16>()?))
+        })
+        .collect::<Result<Vec<_>, Box<dyn Error>>>()?;
+    let project = project_regions(root, &regions)?;
+    let (resolver, palette) = registry(root, &project)?;
+    let input = Input {
+        regions: &project.regions,
+        palette: &palette,
+        identity: Identity::default(),
+        world: world_extent(root)?,
+        build_class: BuildClass::NonProduction,
+        draft_areas: Vec::new(),
+        families: &project.families,
+    };
+    let (spawns, _) = realize_spawns(&input, &resolver)?;
+    let (npcs, report) = realize_npcs(&input, &resolver, &spawns)?;
+    for key in [
+        "oteryn:npc.flickering_soul",
+        "oteryn:npc.bloodshade_sacrifice",
+    ] {
+        assert!(
+            npcs.npcs
+                .iter()
+                .any(|npc| npc.key == key && !npc.placements.is_empty()),
+            "missing qualification contact {key}: {:?}",
+            report.held.iter().find(|held| held.npc == key),
+        );
+    }
+    Ok(())
+}
+
+#[test]
 fn regional_contacts_leave_native_passage_arrivals_enterable() -> Result<(), Box<dyn Error>> {
     use oteryn_world_bundle_compiler::project::TravelRoute;
 

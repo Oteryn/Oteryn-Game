@@ -180,6 +180,17 @@ async fn exercise(h: &Harness, is_owner: bool) -> TestResult {
     })
     .await??;
     if !is_owner {
+        // The live connection can still use the sole durability holder after
+        // writing NoAccess. Verify the durable result after it has shut down.
+        h.root.await_ready().await?;
+        assert!(
+            h.root
+                .house_transfer_recovery(admitted.game_session_id)
+                .await?
+                .is_none()
+        );
+    }
+    if !is_owner {
         // The live connection can still own the only DB holder after sending its reply.
         h.root.await_ready().await?;
         assert!(h.root.house_transfer_recovery(admitted.game_session_id).await?.is_none());

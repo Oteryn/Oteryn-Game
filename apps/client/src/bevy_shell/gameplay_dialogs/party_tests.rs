@@ -442,16 +442,22 @@ fn world_browse_field_choice_retains_native_tile_and_session() -> Result {
 
 #[test]
 fn npc_context_talk_and_trade_greet_the_npc_on_that_tile() -> Result {
-    let npc = WorldSpatialEntity {
+    let mut npc = WorldSpatialEntity {
         kind: EntityKind::Npc,
-        display_name: EntityDisplayName::new("Visible NPC").ok(),
+        display_name: None,
         entity: EntityRef {
             identity: [9; 16],
             generation: 2,
         },
         ..player()
     };
-    for (caption, said) in [("Talk", "hi"), ("Trade", "trade")] {
+    for (name, caption, said) in [
+        ("Visible NPC", "Talk", "hi"),
+        ("King Tibianus", "Talk", "Hail King!"),
+        ("Visible NPC", "Trade", "trade"),
+    ] {
+        npc.display_name =
+            Some(EntityDisplayName::new(name).map_err(|error| format!("{error:?}"))?);
         let (mut app, mut commands, events) = app()?;
         app.world_mut()
             .non_send_mut::<HostOwner>()

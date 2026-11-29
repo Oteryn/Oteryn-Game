@@ -436,6 +436,7 @@ pub(super) async fn wire_reward_with_prefix_refusal(
     let greeting = match callback.npc.as_str() {
         "oteryn:npc.alesar" | "oteryn:npc.baa_leal" | "oteryn:npc.gabel" | "oteryn:npc.malor" => "djanni'hah",
         "oteryn:npc.bo_ques" => "djanni'hah",
+        "oteryn:npc.king_tibianus" => "Hail King!",
         "oteryn:npc.rata_mari" => "piedpiper",
         _ => "hi",
     };

@@ -454,6 +454,8 @@ def _requested_inputs(root, extra_keys=()):
     # Crystal actions_old_desk.lua grants the old silver key used by the lantern.
     authored_keys.add("oteryn:item.tibia.i23733")
     authored_keys.add(MOLTEN_GOLD)
+    # Troubled Animals grants the notes, whelp fur, feathers, and Fae Talisman.
+    authored_keys.update(f"oteryn:item.tibia.i{number}" for number in (25238, 25242, 25244, 25295))
     keys.update(authored_keys)
     authored_callbacks = []
     explorer_npc = root / "content/quests/npc-callbacks/explorer-society.json"

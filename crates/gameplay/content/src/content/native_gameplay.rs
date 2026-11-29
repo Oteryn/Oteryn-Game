@@ -1409,6 +1409,23 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
         {
             return Err(invalid("ITEMHOLD-Q Wiki identity collision"));
         }
+        // S06's Global identity is qualified by the Golden Box proof, independently
+        // of the older Crystal and candidate binding inventories.
+        let golden_box_proof: serde_json::Value = serde_json::from_slice(include_bytes!(
+            "../../../../../tools/content-schema/native-gameplay/s06-golden-box-profile.json"
+        ))
+        .map_err(|_| invalid("S06 Golden Box proof"))?;
+        let golden_box_binding: super::project::ProjectV2SourceIdentityBinding =
+            serde_json::from_value(golden_box_proof["records"][0]["production_binding"].clone())
+                .map_err(|_| invalid("S06 Golden Box binding"))?;
+        if golden_box_binding.external_id != "50063"
+            || golden_box_binding.target.key != "oteryn:item.tibia.i50063"
+            || admitted
+                .insert(golden_box_binding.external_id.clone(), golden_box_binding)
+                .is_some()
+        {
+            return Err(invalid("S06 Golden Box exact identity"));
+        }
         let loot_bindings: Vec<super::project::ProjectV2SourceIdentityBinding> =
             serde_json::from_slice(include_bytes!(
                 "../../../../../tools/content-schema/native-gameplay/cloot2-wiki-item-bindings.json"
