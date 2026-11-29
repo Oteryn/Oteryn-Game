@@ -423,7 +423,12 @@ pub(crate) fn publish_gold_rat(
                 })
             })
         },
-        |runtime| publish_spawn(runtime, plan, source, key, eligible),
+        |runtime| {
+            let (session, player, _) = plan.player.ok_or(SpawnRefusal::SessionUnknown)?;
+            let rat = publish_spawn(runtime, plan, source, key, eligible)?;
+            runtime.arm_qualification_melee_roll(rat.actor, player, session);
+            Ok(rat)
+        },
         || {
             SpawnRefusal::Fence(
                 "N07c Rat precondition has no gold-producing slot in the bounded scan".into(),

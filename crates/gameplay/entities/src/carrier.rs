@@ -1239,6 +1239,8 @@ pub struct ScopeRuntimeV1 {
     /// entries), to prove the work per owner window is bounded.
     #[cfg(any(test, feature = "test-support"))]
     spawn_drive_visits: usize,
+    #[cfg(feature = "test-support")]
+    qualification_melee_roll: Option<(ExactActorRef, ExactActorRef, GameSessionId)>,
 }
 /// Existing Channel callers use the same physical owner and carrier implementation.
 pub type ChannelRuntimeV1 = ScopeRuntimeV1;
@@ -1381,6 +1383,8 @@ impl ChannelRuntimeV1 {
             forced_player_steps: Vec::new(),
             #[cfg(any(test, feature = "test-support"))]
             spawn_drive_visits: 0,
+            #[cfg(feature = "test-support")]
+            qualification_melee_roll: None,
         })
     }
 

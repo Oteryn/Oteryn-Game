@@ -282,6 +282,21 @@ impl MonsterMeleeOwner {
                 )
                 .map_err(|_| BiteRejection::InvalidPlan)?;
                 let width = u64::from(definition.maximum) - u64::from(definition.minimum) + 1;
+                #[cfg(feature = "qualification-melee")]
+                let draw = if native_source.is_some()
+                    && definition.maximum > 0
+                    && runtime.take_qualification_melee_roll(issuer, target, session)
+                {
+                    eprintln!(
+                        "FIXTURE row=N07c kind=one_shot_melee_roll rat={issuer:?} player={target:?} session={session:?} tick={sequence} now_us={} draw={} native_max={}",
+                        now.get(),
+                        width - 1,
+                        definition.maximum
+                    );
+                    width - 1
+                } else {
+                    draw
+                };
                 let magnitude = definition.minimum
                     + u32::try_from(draw % width).map_err(|_| BiteRejection::InvalidPlan)?;
                 if magnitude == 0 {
@@ -531,6 +546,21 @@ mod tests {
             .map_err(|error| format!("{error:?}"))?;
         Ok((runtime, issuer, target, session))
     }
+    #[cfg(feature = "qualification-melee")]
+    #[test]
+    fn qualification_melee_roll_is_bound_to_one_attacker_and_target() -> Result<(), String> {
+        let (mut runtime, issuer, target, session) = fixture()?;
+        let other = runtime
+            .admit_test_creature(position(2))
+            .map_err(|error| format!("{error:?}"))?;
+        runtime.arm_qualification_melee_roll(issuer, target, session);
+        assert!(!runtime.take_qualification_melee_roll(other, target, session));
+        assert!(!runtime.take_qualification_melee_roll(issuer, other, session));
+        assert!(runtime.take_qualification_melee_roll(issuer, target, session));
+        assert!(!runtime.take_qualification_melee_roll(issuer, target, session));
+        Ok(())
+    }
+
     fn position(x: i32) -> MovementLocalPosition {
         MovementLocalPosition { x, y: 0, floor: 7 }
     }

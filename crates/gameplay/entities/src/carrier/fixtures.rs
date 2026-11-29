@@ -2,6 +2,29 @@ use super::*;
 use oteryn_gameplay_domain::domain::forge_creature::ForgeCreature;
 
 impl ChannelRuntimeV1 {
+    #[cfg(feature = "test-support")]
+    pub fn arm_qualification_melee_roll(
+        &mut self,
+        issuer: ExactActorRef,
+        target: ExactActorRef,
+        session: GameSessionId,
+    ) {
+        self.qualification_melee_roll = Some((issuer, target, session));
+    }
+
+    #[cfg(feature = "test-support")]
+    pub fn take_qualification_melee_roll(
+        &mut self,
+        issuer: ExactActorRef,
+        target: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        if self.qualification_melee_roll != Some((issuer, target, session)) {
+            return false;
+        }
+        self.qualification_melee_roll.take().is_some()
+    }
+
     /// Synthetic context is confined to tests. A committed session still goes through
     /// the actual runtime reservation and carrier position initialization checks.
     #[cfg(any(test, feature = "test-support"))]

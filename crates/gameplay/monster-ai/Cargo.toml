@@ -12,6 +12,7 @@ category = "gameplay"
 release-role = "production"
 
 [features]
+qualification-melee = ["oteryn-gameplay-entities/test-support"]
 test-support = ["oteryn-gameplay-combat/test-support", "oteryn-gameplay-content/test-support", "oteryn-gameplay-durability/test-support", "oteryn-gameplay-entities/test-support", "oteryn-gameplay-foundation/test-support", "oteryn-gameplay-spell/test-support", "oteryn-gameplay-world/test-support"]
 
 [dependencies]
