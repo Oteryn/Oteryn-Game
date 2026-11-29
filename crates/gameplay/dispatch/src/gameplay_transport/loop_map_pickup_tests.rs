@@ -50,6 +50,10 @@ enum Teleport {
     Full,
     FullEntry,
     Cycle,
+    LongCycleCarried,
+    LongCycleAuthored,
+    UnavailableGround,
+    UnavailablePortal,
     StaleLanding,
     Blocked,
 }
@@ -77,6 +81,26 @@ fn item_teleport_full_entry_preserves_the_map_source() -> TestResult {
 #[test]
 fn item_teleport_cycle_keeps_the_entry() -> TestResult {
     scenario(false, false, 0, Some(Teleport::Cycle))
+}
+
+#[test]
+fn item_teleport_long_cycle_keeps_carried_item_at_entry() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::LongCycleCarried))
+}
+
+#[test]
+fn item_teleport_long_cycle_keeps_authored_item_at_entry() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::LongCycleAuthored))
+}
+
+#[test]
+fn item_teleport_busy_drop_restores_authored_item_at_plain_destination() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::UnavailableGround))
+}
+
+#[test]
+fn item_teleport_busy_drop_restores_authored_item_at_portal_destination() -> TestResult {
+    scenario(false, false, 0, Some(Teleport::UnavailablePortal))
 }
 
 #[test]
@@ -183,7 +207,14 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
             plain.items.truncate(1);
             tiles.retain(|tile| tile.x != 6);
             let last_hop = (teleport == Some(Teleport::Cycle)).then_some(8);
-            for (x, to) in [(6, Some(11)), (8, Some(9)), (9, Some(10)), (10, last_hop)] {
+            let portals = match teleport {
+                Some(Teleport::LongCycleCarried | Teleport::LongCycleAuthored) => (8..=24)
+                    .map(|x| (x, Some(if x == 24 { 8 } else { x + 1 })))
+                    .collect(),
+                Some(Teleport::UnavailableGround) => vec![(8, None)],
+                _ => vec![(6, Some(11)), (8, Some(9)), (9, Some(10)), (10, last_hop)],
+            };
+            for (x, to) in portals {
                 let mut tile = plain.clone();
                 tile.x = x;
                 if let Some(to) = to {
@@ -503,8 +534,17 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                 (20, ItemKey::Instance(carried.ok_or("carried bag")?)),
                 (21, key),
             ] {
-                if teleport == Teleport::FullEntry && source != key {
-                    continue;
+                match teleport {
+                    Teleport::LongCycleCarried if source == key => continue,
+                    Teleport::FullEntry
+                    | Teleport::LongCycleAuthored
+                    | Teleport::UnavailableGround
+                    | Teleport::UnavailablePortal
+                        if source != key =>
+                    {
+                        continue;
+                    }
+                    _ => {}
                 }
                 let command = UseCommand {
                     game_session_id: session,
@@ -513,18 +553,58 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                 };
                 let x = if teleport == Teleport::Blocked { 6 } else { 8 };
                 let handle = items.table().handle(&source).ok_or("source handle")?;
-                let payload = encode_item_move_intent_for(
-                    &ItemMoveIntent {
-                        source: handle,
-                        destination: ItemMoveDestination::Ground(WorldTilePosition {
-                            x,
-                            y: 0,
-                            floor: 7,
-                        }),
-                    },
-                    SELECTION,
-                )
-                .map_err(debug)?;
+                let drop_payload = |handle| {
+                    encode_item_move_intent_for(
+                        &ItemMoveIntent {
+                            source: handle,
+                            destination: ItemMoveDestination::Ground(WorldTilePosition {
+                                x,
+                                y: 0,
+                                floor: 7,
+                            }),
+                        },
+                        SELECTION,
+                    )
+                    .map_err(debug)
+                };
+                let mut payload = drop_payload(handle)?;
+                let retry = matches!(
+                    teleport,
+                    Teleport::UnavailableGround | Teleport::UnavailablePortal
+                );
+                if retry {
+                    refuse_ground_drop_checkout(
+                        &harness, &owner, deps.actor, command, &payload, &mut items,
+                    )
+                    .await?;
+                    let after = footprint(&harness.pool).await?;
+                    assert_eq!(after[0], before[0]);
+                    assert_eq!(after[1..3], [before[1] + 1, before[2] + 1]);
+                    assert_eq!(after[3..], before[3..]);
+
+                    // A fresh projection and a different command must be able to take the source.
+                    let mut refreshed_map = SessionMapView::default();
+                    let mut refreshed_items =
+                        SessionItemView::resume(ItemViewContinuity::default())
+                            .with_equip_drop()
+                            .with_container_tree()
+                            .with_map_view();
+                    owner
+                        .observe_world_map(deps.actor, &mut refreshed_map, &mut refreshed_items)
+                        .await
+                        .ok_or("map after recovery")?
+                        .map_err(debug)?;
+                    let refreshed_handle = refreshed_items
+                        .table()
+                        .handle(&key)
+                        .ok_or("authored source still hidden after checkout refusal")?;
+                    payload = drop_payload(refreshed_handle)?;
+                    items = refreshed_items;
+                }
+                let command = UseCommand {
+                    command_id: command_id + u64::from(retry),
+                    ..command
+                };
                 let mut replay = SessionItemView::resume(ItemViewContinuity::default());
                 for view in [&mut items, &mut replay] {
                     super::maintain_ready(owner.root).await?;
@@ -572,11 +652,18 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                          JOIN game_item_loop_move_lines l USING(transaction_id)
                          JOIN game_item_ground_locations g USING(item_instance_id)
                          WHERE r.command_id=$1::bigint AND l.to_spatial_position=g.spatial_position",
-                    ).bind(i64::try_from(command_id)?).fetch_all(&harness.pool).await?;
+                    ).bind(i64::try_from(command.command_id)?).fetch_all(&harness.pool).await?;
                     assert_eq!(
                         positions,
                         [cell(
-                            if matches!(teleport, Teleport::Full | Teleport::Cycle) {
+                            if matches!(
+                                teleport,
+                                Teleport::Full
+                                    | Teleport::Cycle
+                                    | Teleport::LongCycleCarried
+                                    | Teleport::LongCycleAuthored
+                                    | Teleport::UnavailableGround
+                            ) {
                                 8
                             } else {
                                 10
@@ -849,6 +936,68 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn refuse_ground_drop_checkout(
+    harness: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    command: UseCommand,
+    payload: &[u8],
+    items: &mut SessionItemView,
+) -> TestResult {
+    use crate::durability::DurabilityRoot;
+
+    // Park the work charge while the root holder is checked out. Queue another owner
+    // before returning it, so the subsequent mint-and-move checkout is refused.
+    sqlx::raw_sql(
+        "CREATE FUNCTION wait_for_drop_checkout() RETURNS trigger LANGUAGE plpgsql AS $$
+         BEGIN PERFORM pg_advisory_xact_lock(8040); RETURN NEW; END $$;
+         CREATE TRIGGER wait_for_drop_checkout BEFORE UPDATE OF work_units_used
+         ON game_map_item_mint_reservations FOR EACH ROW EXECUTE FUNCTION wait_for_drop_checkout()",
+    )
+    .execute(&harness.pool)
+    .await?;
+    let mut gate = harness.pool.begin().await?;
+    sqlx::query("SELECT pg_advisory_xact_lock(8040)")
+        .execute(&mut *gate)
+        .await?;
+    super::maintain_ready(owner.root).await?;
+    let operation = DurabilityRoot::with_holder_owner(item_move(
+        owner, actor, command, payload, SELECTION, false, items,
+    ));
+    tokio::pin!(operation);
+    let wait_for_charge = async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks
+                 WHERE locktype = 'advisory' AND objid = 8040 AND NOT granted
+                   AND database = (SELECT oid FROM pg_database WHERE datname = current_database()))",
+            )
+            .fetch_one(&harness.pool)
+            .await?;
+            if waiting {
+                return Ok::<_, sqlx::Error>(());
+            }
+            tokio::task::yield_now().await;
+        }
+    };
+    tokio::select! {
+        result = &mut operation => return Err(format!("drop finished before the work charge: {result:?}").into()),
+        waiting = tokio::time::timeout(std::time::Duration::from_secs(2), wait_for_charge) => waiting??,
+    }
+    assert!(matches!(
+        owner.root.try_acquire_ready(),
+        Err(crate::durability::DurabilityError::RootUnavailable)
+    ));
+    let waiter = owner
+        .root
+        .holder_waiter()
+        .ok_or("competing holder waiter")?;
+    gate.commit().await?;
+    assert_eq!(operation.await, ItemMoveStep::Disconnect);
+    drop(waiter);
+    super::maintain_ready(owner.root).await
 }
 
 async fn mint_and_move_counts(pool: &sqlx::PgPool) -> TestResult<(i64, i64, i64)> {

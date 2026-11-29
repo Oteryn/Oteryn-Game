@@ -3,6 +3,7 @@
 //! an existing MINT receipt for the exact command under the same spell permit.
 
 use super::*;
+use crate::durability::item_loop_move::MapItemLoopDropError;
 use crate::durability::map_item_mint::{
     FlatMapCrateProof, MapItemMintError, MapItemMintOutcome, MapItemMintRequest,
     plan_map_item_mint_request,
@@ -204,8 +205,8 @@ pub(super) async fn move_map_item(
         .await
     {
         Ok(candidate) => candidate,
-        Err(error @ MapItemMintError::Unavailable(_)) => return mint_error(error),
         Err(error) => {
+            // Freezing can reserve identities but cannot commit the MINT.
             pending_origin(ground_cache, placement_key, None);
             return mint_error(error);
         }
@@ -240,9 +241,22 @@ pub(super) async fn move_map_item(
                 &hops,
             )
             .await;
-        if !matches!(&result, Err(MapItemMintError::Unavailable(_))) {
-            pending_origin(ground_cache, placement_key, None);
-        }
+        let result = match result {
+            Err(MapItemLoopDropError::CommitUncertain(error)) => {
+                if admission
+                    .root
+                    .reconcile_map_item_mint(admission.character, &mut candidate)
+                    .await
+                    .is_ok()
+                {
+                    pending_origin(ground_cache, placement_key, None);
+                }
+                return mint_error(error.into());
+            }
+            Err(MapItemLoopDropError::NotCommitted(error)) => Err(error),
+            Ok(outcome) => Ok(outcome),
+        };
+        pending_origin(ground_cache, placement_key, None);
         return match result {
             Ok(Ok(_)) => {
                 admission

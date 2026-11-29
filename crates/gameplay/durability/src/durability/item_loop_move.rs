@@ -191,6 +191,13 @@ pub struct LoopMoveReceipt {
     pub teleport_landing: Option<(i32, i32, i16)>,
 }
 
+/// Whether an unavailable map drop needs fenced MINT reconciliation.
+#[derive(Debug)]
+pub enum MapItemLoopDropError {
+    NotCommitted(MapItemMintError),
+    CommitUncertain(DurabilityError),
+}
+
 /// An observed container: its item, parent (`None` for the main backpack or a Ground root)
 /// and direct entries, newest first. This is historical view data, never custody authority.
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -2094,7 +2101,7 @@ impl DurabilityRoot {
         request: LoopMoveRequest,
         slot: Option<u32>,
         hops: &[Vec<u8>],
-    ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, MapItemMintError> {
+    ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, MapItemLoopDropError> {
         if !matches!(request.destination, LoopDestination::Ground(_))
             || request.item != *candidate.item_instance_id()
             || request.count.is_some()
@@ -2105,22 +2112,26 @@ impl DurabilityRoot {
                 )
             })
         {
-            return Err(MapItemMintError::InvalidInput);
+            return Err(MapItemLoopDropError::NotCommitted(MapItemMintError::InvalidInput));
         }
-        permit.check_scope(fence.runtime_scope)?;
+        let not_committed = |error: DurabilityError| MapItemLoopDropError::NotCommitted(error.into());
+        permit.check_scope(fence.runtime_scope).map_err(not_committed)?;
         let record = recovery
             .record_for(self)
-            .map_err(|_| DurabilityError::Unavailable)?;
+            .map_err(|_| not_committed(DurabilityError::Unavailable))?;
         self.charge_map_item_mint_work_unit(record.clone(), candidate)
-            .await?;
+            .await
+            .map_err(MapItemLoopDropError::NotCommitted)?;
         let command = candidate.request().command;
         let node = node.clone();
         let fence = *fence;
-        let mut context = (permit, content, &*candidate, hops);
-        self.try_issue_semantic_pass()?
+        let mut commit_possible = false;
+        let mut context = ((permit, content, &*candidate, hops), &mut commit_possible);
+        let result = self.try_issue_semantic_pass().map_err(not_committed)?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
-                    let (permit, content, candidate, hops) = *context;
+                    let (inputs, commit_possible) = context;
+                    let (permit, content, candidate, hops) = *inputs;
                     let mut tx = super::db::begin_type2_transaction(holder, deadline).await?;
                     if let Err(error) = commit_reserved_map_item_mint(
                         &mut tx, permit, &record, &node, &fence, candidate,
@@ -2154,7 +2165,19 @@ impl DurabilityRoot {
                     .await;
                     match moved {
                         Ok(receipt) => {
-                            tx.commit(deadline).await?;
+                            // The pass can fail while COMMIT is in flight or while returning
+                            // the holder after COMMIT. Only those errors need reconciliation.
+                            **commit_possible = true;
+                            let committed = tx.commit(deadline).await;
+                            if matches!(
+                                committed,
+                                Err(DurabilityError::CommitRejected
+                                    | DurabilityError::CommitTransactionTimeout
+                                    | DurabilityError::RootPassDeadlineExceeded)
+                            ) {
+                                **commit_possible = false;
+                            }
+                            committed?;
                             Ok(Ok(Ok(receipt)))
                         }
                         // A move refusal rolls back its MINT as well.
@@ -2162,7 +2185,12 @@ impl DurabilityRoot {
                     }
                 })
             })
-            .await?
+            .await;
+        match result {
+            Ok(result) => result.map_err(MapItemLoopDropError::NotCommitted),
+            Err(error) if commit_possible => Err(MapItemLoopDropError::CommitUncertain(error)),
+            Err(error) => Err(not_committed(error)),
+        }
     }
 
     /// Commit a qualified Ground route and its last admissible position in one transaction.

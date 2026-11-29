@@ -24,18 +24,18 @@ pub(super) fn route(
 ) -> Result<Option<Vec<WorldTilePosition>>, LoopMoveResult> {
     let mut hops = Vec::new();
     let mut from = entry;
-    for _ in 0..MAX_TELEPORT_HOPS {
+    loop {
         let Some(to) = landing(cells, from)? else {
-            break;
+            return Ok((!hops.is_empty()).then_some(hops));
         };
-        if to == entry || hops.contains(&to) {
-            // Retain teleport precedence while dropping on the entry.
+        if hops.len() == MAX_TELEPORT_HOPS || to == entry || hops.contains(&to) {
+            // A cycle or a route that exceeds the hop budget leaves the drop at the entry.
+            // Some preserves teleport precedence over the entry's other consequences.
             return Ok(Some(Vec::new()));
         }
         hops.push(to);
         from = to;
     }
-    Ok((!hops.is_empty()).then_some(hops))
 }
 
 fn landing(
