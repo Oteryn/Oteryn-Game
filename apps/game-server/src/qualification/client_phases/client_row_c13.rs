@@ -37,7 +37,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             .await;
     match result.unwrap_or_else(|_| Err("C13.client journey timeout".into())) {
         Ok(()) => evidence(
-            "e2e_all scenario=C13.client status=PASS evidence=named-production-replay-and-committed-admission-capacity",
+            "e2e_all scenario=C13.client status=PASS evidence=live-rat-before-logout-exact-removal-no-corpse-named-replay",
         ),
         Err(error) => evidence(&format!(
             "e2e_all scenario=C13.client status=FAIL evidence={error}"
@@ -67,48 +67,104 @@ fn reject_collateral(event: &SessionEvent) -> TestResult {
     Ok(())
 }
 
-/// Consume the entire delivered batch, including frames after the expected delta.
+#[derive(Clone, Copy)]
+enum Transition {
+    Summon(EntityRef),
+    OwnerEnd { caster: EntityRef, rat: EntityRef },
+    FreshCaster(EntityRef),
+    Stable,
+}
+
+/// Each identity change needs a command that explains it. Validate every
+/// delta, including a separate publication on either side of the expected one.
+fn validate_observer_delta(
+    delta: &WorldSpatialEntitiesDelta,
+    transition: Transition,
+) -> TestResult<bool> {
+    for entry in delta.enter.iter().chain(&delta.update) {
+        if matches!(entry.kind, EntityKind::Corpse | EntityKind::GroundItem) {
+            return Err(format!("C13 observer unexpected ground object: {entry:?}").into());
+        }
+    }
+    if delta.enter.is_empty() && delta.leave.is_empty() {
+        return Ok(false);
+    }
+    let permitted = match transition {
+        Transition::Summon(rat) => {
+            matches!(delta.enter.as_slice(), [entry] if entry.entity == rat && is_rat(entry))
+                && delta.leave.is_empty()
+        }
+        Transition::OwnerEnd { caster, rat } => {
+            delta.enter.is_empty()
+                && delta.leave.len() == 2
+                && delta.leave.contains(&caster)
+                && delta.leave.contains(&rat)
+        }
+        Transition::FreshCaster(caster) => {
+            (matches!(delta.enter.as_slice(), [entry]
+                if entry.entity == caster && entry.kind == EntityKind::Player)
+                && delta.leave.is_empty())
+                || (delta.enter.is_empty() && delta.leave == [caster])
+        }
+        Transition::Stable => false,
+    };
+    if !permitted {
+        return Err(format!(
+            "C13 unexpected observer identity change: enter={:?} leave={:?}",
+            delta.enter, delta.leave
+        )
+        .into());
+    }
+    Ok(true)
+}
+
+fn observer_events(
+    events: Vec<SessionEvent>,
+    transition: Transition,
+) -> TestResult<Option<oteryn_dev_client::AppliedDelta<WorldSpatialEntitiesDelta>>> {
+    let mut matched = None;
+    let mut fresh_entered = false;
+    let mut fresh_left = false;
+    for event in events {
+        reject_collateral(&event)?;
+        match event {
+            SessionEvent::WorldSpatialEntities(delta) => {
+                let phase =
+                    if matched.is_some() && !matches!(transition, Transition::FreshCaster(_)) {
+                        Transition::Stable
+                    } else {
+                        transition
+                    };
+                if validate_observer_delta(&delta.value, phase)? {
+                    if matches!(phase, Transition::FreshCaster(_)) {
+                        if delta.value.leave.is_empty() && !fresh_entered {
+                            fresh_entered = true;
+                        } else if !delta.value.leave.is_empty() && fresh_entered && !fresh_left {
+                            fresh_left = true;
+                        } else {
+                            return Err("C13 unexpected repeated fresh caster transition".into());
+                        }
+                    }
+                    matched = Some(delta);
+                }
+            }
+            SessionEvent::WorldObjectOverlay(_) | SessionEvent::WorldObjectOverlaySnapshot(_) => {
+                return Err(format!("C13 unexpected object overlay publication: {event:?}").into());
+            }
+            _ => {}
+        }
+    }
+    Ok(matched)
+}
+
 async fn next_delta(
     observer: &mut oteryn_dev_client::DevClientSession,
     what: &str,
-    rat: EntityRef,
-    entering: bool,
+    transition: Transition,
 ) -> TestResult<oteryn_dev_client::AppliedDelta<WorldSpatialEntitiesDelta>> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(20);
     loop {
-        let mut matched = None;
-        for event in observer.take_events() {
-            reject_collateral(&event)?;
-            let SessionEvent::WorldSpatialEntities(delta) = event else {
-                continue;
-            };
-            if delta
-                .value
-                .enter
-                .iter()
-                .any(|entity| is_rat(entity) && entity.entity != rat)
-            {
-                return Err(format!(
-                    "C13.client unrelated Rat enter at {}",
-                    delta.server_sequence
-                )
-                .into());
-            }
-            let enters = delta.value.enter.iter().any(|entity| entity.entity == rat);
-            let leaves = delta.value.leave.contains(&rat);
-            if !enters && !leaves {
-                continue;
-            }
-            if enters != entering || leaves == entering || matched.is_some() {
-                return Err(format!(
-                    "C13.client unexpected Rat transition at {}",
-                    delta.server_sequence
-                )
-                .into());
-            }
-            matched = Some(delta);
-        }
-        if let Some(delta) = matched {
+        if let Some(delta) = observer_events(observer.take_events(), transition)? {
             return Ok(delta);
         }
         if tokio::time::Instant::now() >= deadline {
@@ -116,6 +172,44 @@ async fn next_delta(
         }
         observer.service_liveness(Duration::from_millis(25)).await?;
     }
+}
+
+fn require_visible_pair(
+    entities: Option<&oteryn_dev_client::WorldEntities>,
+    caster: EntityRef,
+    rat: EntityRef,
+) -> TestResult {
+    let entities = entities.ok_or("C13 pre-logout observer entity store absent")?;
+    if entities
+        .get(&caster)
+        .is_none_or(|entry| entry.kind != EntityKind::Player)
+        || entities.get(&rat).is_none_or(|entry| !is_rat(entry))
+    {
+        return Err("C13 caster and Rat must both remain visible before logout".into());
+    }
+    Ok(())
+}
+
+/// LOOK revalidates the exact entity against the live world, even when a
+/// premature removal has not been published to this observer yet.
+async fn require_live_rat<S: oteryn_dev_client::native_session::SessionStream>(
+    session: &mut oteryn_dev_client::native_session::Session<S>,
+    rat: EntityRef,
+) -> TestResult {
+    use oteryn_dev_client::client_runtime::world_interaction::{Target, item_look, look_payload};
+    let reply = session
+        .gated_command(28, 30, &look_payload(&Target::Creature(rat))?)
+        .await?;
+    let result = item_look::decode_item_look_result_for(
+        &reply.payload,
+        item_look::ItemLookSelection { extended: true },
+    );
+    if reply.status != CommandStatus::Accepted
+        || !matches!(result, Ok(item_look::ItemLookResult::Text(ref text)) if text == "You see a rat.")
+    {
+        return Err(format!("C13 pre-logout LOOK did not resolve the live Rat: {reply:?}").into());
+    }
+    Ok(())
 }
 
 async fn walk_once(
@@ -395,6 +489,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("C13.client caster lacks 200 mana")?;
     let mut expected_vitals = vitals_before;
     expected_vitals.mana = expected_mana;
+    let observer_cast_marker = observer.session_mut().frame_marker();
     let cast_marker = owner.session_mut().frame_marker();
     let reply = owner.chat(&summon_control()?).await?;
     if reply.status != CommandStatus::Accepted
@@ -403,10 +498,11 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("C13.client summon refused: {reply:?}").into());
     }
-    let receipt: (Vec<u8>, String, i64, i64) = sqlx::query_as(
+    let receipt: (Vec<u8>, String, i64, i64, i64) = sqlx::query_as(
         "SELECT uuid_send(d.actor_placement_identity), d.actor_local_generation::text,
                 (convert_from(r.cost, 'UTF8')::jsonb->>'mana_before')::bigint,
-                (convert_from(r.cost, 'UTF8')::jsonb->>'mana_after')::bigint
+                (convert_from(r.cost, 'UTF8')::jsonb->>'mana_after')::bigint,
+                d.actor_local_id
          FROM game_spell_direct_companion_acquisition_receipts d
          JOIN game_spell_item_receipts r USING (transaction_id)
          WHERE d.master_game_session_id = $1::uuid
@@ -434,7 +530,12 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         "C13_SUMMON command_id={} server_sequence={} caster={owner_entity:?} rat={rat:?}",
         reply.command_id, reply.result_server_sequence
     ));
-    let spawn = next_delta(&mut observer, "the summon enter delta", rat, true).await?;
+    let spawn = next_delta(
+        &mut observer,
+        "the summon enter delta",
+        Transition::Summon(rat),
+    )
+    .await?;
     let spawn_sequence = spawn.server_sequence;
     let spawn = spawn.value;
     let [entered] = spawn.enter.as_slice() else {
@@ -489,7 +590,19 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             return Err("C13.client combat lock did not clear before asserted logout".into());
         }
         owner.service_liveness(Duration::from_millis(25)).await?;
+        observer.service_liveness(Duration::from_millis(25)).await?;
+        observer_events(observer.take_events(), Transition::Stable)?;
     }
+    observer
+        .service_liveness(Duration::from_millis(100))
+        .await?;
+    observer_events(observer.take_events(), Transition::Stable)?;
+    require_visible_pair(observer.world_entities(), owner_entity, rat)?;
+    let look_marker = observer.session_mut().frame_marker();
+    require_live_rat(observer.session_mut(), rat).await?;
+    observer_events(observer.take_events(), Transition::Stable)?;
+    require_visible_pair(observer.world_entities(), owner_entity, rat)?;
+    let observer_before_owner_logout = observer.session_mut().frame_marker();
     let owner_logout_marker = owner.session_mut().frame_marker();
     harness_support::asserted_logout(&mut owner, clients.url).await?;
     for event in owner.take_events() {
@@ -514,7 +627,15 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let ended = next_delta(&mut observer, "the owner-end leave delta", rat, false).await?;
+    let ended = next_delta(
+        &mut observer,
+        "the owner-end leave delta",
+        Transition::OwnerEnd {
+            caster: owner_entity,
+            rat,
+        },
+    )
+    .await?;
     let ended_sequence = ended.server_sequence;
     let ended = ended.value;
     if ended.leave.len() != 2
@@ -561,6 +682,17 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         return Err("C13.client durable cast receipt disagrees with the exact mana debit".into());
     }
 
+    let fresh_entities = fresh
+        .world_entities()
+        .ok_or("C13 fresh entity store absent")?;
+    let fresh_caster = fresh_entities
+        .iter()
+        .find(|entity| {
+            entity.kind == EntityKind::Player
+                && &entity.entity.identity == fresh_entities.own_identity()
+        })
+        .ok_or("C13 fresh caster absent from its own entity store")?
+        .entity;
     let mut fresh = fresh;
     let fresh_logout_marker = fresh.session_mut().frame_marker();
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
@@ -568,26 +700,16 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         if !matches!(event, SessionEvent::InventoryCapacity(_)) {
             reject_collateral(&event)?;
         }
-        if let SessionEvent::WorldSpatialEntities(delta) = event
-            && delta.value.enter.iter().any(is_rat)
-        {
-            return Err("C13 fresh session received a late Rat enter".into());
+        if let SessionEvent::WorldSpatialEntities(delta) = event {
+            validate_observer_delta(&delta.value, Transition::Stable)?;
         }
     }
     let observer_logout_marker = observer.session_mut().frame_marker();
     harness_support::asserted_logout(&mut observer, clients.url).await?;
-    for event in observer.take_events() {
-        reject_collateral(&event)?;
-        if let SessionEvent::WorldSpatialEntities(delta) = event
-            && (delta.value.enter.iter().any(is_rat) || delta.value.leave.contains(&rat))
-        {
-            return Err(format!(
-                "C13.client late Rat transition at {}",
-                delta.server_sequence
-            )
-            .into());
-        }
-    }
+    observer_events(
+        observer.take_events(),
+        Transition::FreshCaster(fresh_caster),
+    )?;
     if observer.inventory() != Some(&observer_inventory) {
         return Err("C13 client observer inventory changed through logout".into());
     }
@@ -600,8 +722,12 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         path: observer_path,
         rat: (rat.identity, rat.generation),
         caster: (owner_entity.identity, owner_entity.generation),
+        observer_cast_marker,
         entered: spawn_sequence,
+        look_marker,
+        before_owner_logout: observer_before_owner_logout,
         ended: ended_sequence,
+        fresh_caster: (fresh_caster.identity, fresh_caster.generation),
         logout_marker: observer_logout_marker,
     };
     let wire = owner_capture.finish()?;
@@ -618,6 +744,30 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     };
     drop(fresh);
     let fresh_wire = fresh_capture.finish()?;
+    // A wire omission cannot hide a durable corpse or loot mint for this exact summon.
+    let minted: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM game_item_mint_reservations
+            WHERE death_world_id = $1::uuid AND death_channel_id = $2::uuid
+              AND death_scope_ownership_generation = $3::text::numeric
+              AND death_actor_local_id = $4 AND death_actor_local_generation = $5::text::numeric
+            UNION ALL
+            SELECT 1 FROM game_item_mint_receipts
+            WHERE death_world_id = $1::uuid AND death_channel_id = $2::uuid
+              AND death_scope_ownership_generation = $3::text::numeric
+              AND death_actor_local_id = $4 AND death_actor_local_generation = $5::text::numeric
+         )",
+    )
+    .bind(uuid_text(&clients.world))
+    .bind(uuid_text(&clients.channel))
+    .bind(clients.scope_generation.to_string())
+    .bind(receipt.4)
+    .bind(rat.generation.to_string())
+    .fetch_one(&mut db)
+    .await?;
+    if minted {
+        return Err("C13 Rat removal caused a durable corpse or loot mint".into());
+    }
     if committed_custody(&mut db, &clients.characters[0]).await? != observer_custody {
         return Err("C13 durable observer custody changed through logout".into());
     }
@@ -654,8 +804,12 @@ struct ObserverReplay {
     path: Vec<ReplayStep>,
     rat: ([u8; 16], u64),
     caster: ([u8; 16], u64),
+    observer_cast_marker: (u64, u64),
     entered: u64,
+    look_marker: (u64, u64),
+    before_owner_logout: (u64, u64),
     ended: u64,
+    fresh_caster: ([u8; 16], u64),
     logout_marker: (u64, u64),
 }
 
@@ -910,8 +1064,12 @@ async fn replay_observer(record: ObserverReplay) -> TestResult {
         path,
         rat,
         caster,
+        observer_cast_marker,
         entered,
+        look_marker,
+        before_owner_logout,
         ended,
+        fresh_caster,
         logout_marker,
     } = record;
     let rat = EntityRef {
@@ -924,7 +1082,11 @@ async fn replay_observer(record: ObserverReplay) -> TestResult {
     };
     use oteryn_dev_client::client_ui::battle::{BattlePanel, view::row_name};
 
-    if entered >= ended {
+    if observer_cast_marker.0 >= entered
+        || entered > look_marker.0
+        || look_marker.0 >= before_owner_logout.0
+        || before_owner_logout.0 >= ended
+    {
         return Err("C13 observer replay has invalid lifecycle markers".into());
     }
     harness_support::replay_production_path(
@@ -933,9 +1095,31 @@ async fn replay_observer(record: ObserverReplay) -> TestResult {
         replay_admission(&character)?,
         async |session| {
             replay_route(session, path).await?;
+            session.service_through_marker(observer_cast_marker).await?;
+            session.take_events(); // The walk and baseline precede the asserted cast interval.
             let mut panel = BattlePanel::default();
             for (sequence, present) in [(entered, true), (ended, false)] {
+                if !present {
+                    session.service_through_marker(look_marker).await?;
+                    observer_events(session.take_events(), Transition::Stable)?;
+                    require_visible_pair(session.world_entities(), caster, rat)?;
+                    require_live_rat(session, rat).await?;
+                    session.service_through_marker(before_owner_logout).await?;
+                    observer_events(session.take_events(), Transition::Stable)?;
+                    require_visible_pair(session.world_entities(), caster, rat)?;
+                }
                 session.service_through_sequence(sequence).await?;
+                let transition = if present {
+                    Transition::Summon(rat)
+                } else {
+                    Transition::OwnerEnd { caster, rat }
+                };
+                if observer_events(session.take_events(), transition)?
+                    .map(|delta| delta.server_sequence)
+                    != Some(sequence)
+                {
+                    return Err("C13 replay missing exact lifecycle delta".into());
+                }
                 let world = session.world_entities().ok_or("C13 replay world absent")?;
                 let entities = world.iter().copied().collect::<Vec<_>>();
                 panel.replace_entities(
@@ -960,8 +1144,123 @@ async fn replay_observer(record: ObserverReplay) -> TestResult {
                 }
             }
 
-            harness_support::replay_asserted_logout(session, logout_marker).await
+            harness_support::replay_asserted_logout(session, logout_marker).await?;
+            observer_events(
+                session.take_events(),
+                Transition::FreshCaster(EntityRef {
+                    identity: fresh_caster.0,
+                    generation: fresh_caster.1,
+                }),
+            )?;
+            Ok(())
         },
     )
     .await
+}
+
+#[cfg(test)]
+mod observer_transition_tests {
+    use super::*;
+    use oteryn_dev_client::{AppliedDelta, EntityDetail, WorldSpatialEntity};
+
+    const CASTER: EntityRef = EntityRef {
+        identity: [1; 16],
+        generation: 2,
+    };
+    const RAT: EntityRef = EntityRef {
+        identity: [2; 16],
+        generation: 1,
+    };
+    const OTHER: EntityRef = EntityRef {
+        identity: [3; 16],
+        generation: 1,
+    };
+    const END: Transition = Transition::OwnerEnd {
+        caster: CASTER,
+        rat: RAT,
+    };
+    const POSITION: ActorPosition = ActorPosition {
+        x: 10,
+        y: 10,
+        floor: 7,
+    };
+
+    fn event(sequence: u64, enter: Vec<WorldSpatialEntity>, leave: Vec<EntityRef>) -> SessionEvent {
+        SessionEvent::WorldSpatialEntities(AppliedDelta {
+            server_sequence: sequence,
+            base_revision: sequence - 1,
+            new_revision: sequence,
+            value: WorldSpatialEntitiesDelta {
+                content_generation: [1; 32],
+                actor_position: POSITION,
+                enter,
+                update: Vec::new(),
+                leave,
+            },
+        })
+    }
+
+    #[test]
+    fn rejects_removal_before_owner_logout() {
+        assert!(
+            observer_events(
+                vec![event(1, vec![], vec![CASTER, RAT])],
+                Transition::Stable
+            )
+            .is_err()
+        );
+        assert!(observer_events(vec![event(1, vec![], vec![RAT])], Transition::Stable).is_err());
+    }
+
+    #[test]
+    fn rejects_separate_unrelated_departure_on_either_side_of_expected_pair() -> TestResult {
+        let end = event(2, vec![], vec![CASTER, RAT]);
+        assert!(observer_events(vec![end.clone()], END)?.is_some());
+        assert!(observer_events(vec![event(1, vec![], vec![OTHER]), end.clone()], END).is_err());
+        assert!(observer_events(vec![end, event(3, vec![], vec![OTHER])], END).is_err());
+        assert!(
+            observer_events(
+                vec![event(4, vec![], vec![OTHER])],
+                Transition::FreshCaster(CASTER)
+            )
+            .is_err()
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn rejects_a_separately_published_corpse_after_the_expected_removal() {
+        let corpse = WorldSpatialEntity {
+            motion: None,
+            display_name: None,
+            kind: EntityKind::Corpse,
+            entity: EntityRef {
+                generation: 0,
+                ..OTHER
+            },
+            position: POSITION,
+            detail: EntityDetail::Object {
+                item_definition_ref: 1,
+                quantity: 1,
+                item_handle: None,
+            },
+        };
+        assert!(
+            observer_events(
+                vec![
+                    event(1, vec![], vec![CASTER, RAT]),
+                    event(2, vec![corpse], vec![])
+                ],
+                END,
+            )
+            .is_err()
+        );
+        assert!(
+            observer_events(
+                vec![event(2, vec![corpse], vec![])],
+                Transition::FreshCaster(CASTER)
+            )
+            .is_err()
+        );
+    }
 }
