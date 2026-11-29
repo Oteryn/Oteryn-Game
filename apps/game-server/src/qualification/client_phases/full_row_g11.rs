@@ -63,15 +63,6 @@ async fn send(
     Ok((reply.status, reply.payload))
 }
 
-async fn finish(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
-    }
-    Ok(())
-}
-
 const CAPABILITY: u32 = wire::CAPABILITY_IMBUEMENT_DETAILS_V1;
 
 fn quotes_ok(quotes: &[wire::Quote]) -> bool {
@@ -313,7 +304,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         client.join_snapshot().game_session_id
     ));
     grant_item(&client, WEAPON, 1).await?;
-    finish(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
 
     let mut client = connect_character(clients, 0x70, 0).await?;
@@ -325,7 +316,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .clone(),
     );
     let outcome = verdict::observe(quotes_for(&mut client, definition)).await;
-    let closed = verdict::observe(finish(&mut client)).await;
+    let closed = verdict::observe(harness_support::asserted_logout(&mut client, clients.url)).await;
     let quotes = outcome?;
     closed?;
     evidence(&format!(
@@ -347,7 +338,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     } else {
         None
     };
-    let closed = verdict::observe(finish(&mut fresh)).await;
+    let closed = verdict::observe(harness_support::asserted_logout(&mut fresh, clients.url)).await;
     if checked? != quotes {
         return Err("step=relog needed=quotes-unchanged-after-fresh-admission".into());
     }

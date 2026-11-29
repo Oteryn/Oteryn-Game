@@ -1,7 +1,9 @@
 //! INVCAP-1: this connection's own item commit or a changed maximum health or mana opens the
 //! bounded capacity refresh, so `Cap` follows the player's own action on the next tick.
 use super::*;
-use crate::gameplay_transport::capabilities::OfferedCapability;
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, OfferedCapability,
+};
 use crate::gameplay_transport::item_view::{InventoryItems, ViewItem};
 use oteryn_protocol_oteryn::hotkey_equip::{COMMAND_TYPE_HOTKEY_EQUIP, Request};
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
@@ -14,11 +16,17 @@ struct RereadAuthority {
 }
 
 impl FreshAdmissionAuthority for RereadAuthority {
+    fn offered_capabilities(&self) -> &'static [OfferedCapability] {
+        BUNDLE_WORLD_OFFERED_CAPABILITIES
+    }
+
     async fn admit(
         &self,
-        _: FreshAdmissionAttempt<'_>,
+        attempt: FreshAdmissionAttempt<'_>,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
-        Err(AdmissionRefusal::Rejected)
+        let mut admitted = positioned().map_err(|_| AdmissionRefusal::Unavailable)?;
+        admitted.game_session_id = attempt.game_session_id;
+        Ok(admitted)
     }
 
     async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
@@ -118,6 +126,113 @@ impl FreshAdmissionAuthority for RereadAuthority {
             free: 39_000,
         })
     }
+}
+
+#[test]
+fn fresh_admission_sends_inventory_capacity_before_first_tick() -> Result<(), Box<dyn Error>> {
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
+    use oteryn_protocol_oteryn::item_view::CAPABILITY_ITEM_VIEW_MOVE_V1;
+    use oteryn_protocol_oteryn::world_spatial_entities::{
+        DeltaSidecar, EntityFields, decode_world_spatial_entities_delta_with_sidecar,
+    };
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                tokio::time::pause();
+                let authority = RereadAuthority {
+                    reads: Cell::new(0),
+                    levelled: Cell::new(false),
+                };
+                let capabilities = [
+                    CAPABILITY_ITEM_VIEW_MOVE_V1,
+                    CAPABILITY_WORLD_SPATIAL_ENTITIES,
+                    CAPABILITY_INVENTORY_CAPACITY_V1,
+                ];
+                let (mut server, mut client) = tokio::io::duplex(256 * 1024);
+                let serving = async {
+                    let frame = read_frame(&mut server).await?;
+                    let admitted = admit_frame(&mut server, &frame, &authority, &Identifiers)
+                        .await
+                        .map_err(|end| format!("fresh admission failed: {end:?}"))?;
+                    Ok::<_, Box<dyn Error>>(
+                        serve_admitted(&mut server, admitted, &authority, IDLE_LIVENESS).await,
+                    )
+                };
+                let driving = async {
+                    let bootstrap = oteryn_protocol_oteryn::encode_client_bootstrap(
+                        &oteryn_protocol_oteryn::ClientBootstrapValue {
+                            schema_revision: 1,
+                            character_id: CharacterId::decode(&CHARACTER)?,
+                            admission_material: b"grant",
+                            client_build_id: "capacity-admission",
+                            supported_capabilities: &capabilities,
+                        },
+                    )?;
+                    write_frame(&mut client, &bootstrap).await?;
+                    let accepted = read_frame(&mut client).await?;
+                    assert_eq!(
+                        decode_wire_envelope(&accepted)?.message_type(),
+                        MessageType::ServerAccepted
+                    );
+                    loop {
+                        let frame = read_frame(&mut client).await?;
+                        match decode_wire_envelope(&frame)?.message_type() {
+                            MessageType::SnapshotBegin | MessageType::SnapshotChunk => {}
+                            MessageType::SnapshotCommit => break,
+                            kind => {
+                                return Err(format!("unexpected admission frame: {kind:?}").into());
+                            }
+                        }
+                    }
+                    let frame =
+                        tokio::time::timeout(VISIBILITY_REFRESH / 2, read_frame(&mut client))
+                            .await
+                            .map_err(
+                                |_| "initial capacity missing before first visibility tick",
+                            )??;
+                    let envelope = decode_wire_envelope(&frame)?;
+                    assert_eq!(envelope.message_type(), MessageType::StateDelta);
+                    assert_eq!(envelope.server_sequence(), 1);
+                    let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?;
+                    assert_eq!(delta.domain_id, STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY);
+                    assert_eq!(
+                        (delta.delta_type, delta.base_revision, delta.new_revision),
+                        (2, 1, 2)
+                    );
+                    let (_, _, sidecar) = decode_world_spatial_entities_delta_with_sidecar(
+                        delta.payload,
+                        EntityFields::selected(&capabilities),
+                    )
+                    .map_err(|error| format!("{error:?}"))?;
+                    assert_eq!(
+                        sidecar,
+                        Some(DeltaSidecar::InventoryCapacity(InventoryCapacity {
+                            capacity: 40_000,
+                            free: 39_000,
+                        }))
+                    );
+                    client.shutdown().await?;
+                    Ok::<_, Box<dyn Error>>(())
+                };
+                let (end, ()) = tokio::time::timeout(Duration::from_secs(5), async {
+                    tokio::try_join!(serving, driving)
+                })
+                .await??;
+                assert!(
+                    matches!(end, ConnectionEnd::AdmittedThenDisconnected(session)
+                    if session.continuity.next_command_id == 1
+                        && session.continuity.server_sequence == 1)
+                );
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "capacity admission connection test panicked")?
+        .map_err(Into::into)
 }
 
 fn equip_frame(id: u64, definition: u32) -> Vec<u8> {
