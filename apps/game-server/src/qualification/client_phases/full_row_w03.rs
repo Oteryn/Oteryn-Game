@@ -216,8 +216,64 @@ pub(super) async fn wait_until_out_of_fight(client: &mut DevClientSession) -> Te
     }
 }
 
+/// Establish the offline starting position for W03, then walk the final authored step.
+pub(super) async fn connect_at_boss_approach(
+    clients: &SeamClients<'_>,
+    character_index: usize,
+    tag: u8,
+) -> TestResult<DevClientSession> {
+    use sqlx::Connection as _;
+
+    const APPROACH: TilePos = TilePos {
+        x: 33638,
+        y: 32561,
+        floor: -13,
+    };
+    const LEVER: TilePos = TilePos {
+        x: 33638,
+        y: 32562,
+        floor: -13,
+    };
+    let mut initial = connect_character(clients, tag, character_index).await?;
+    harness_support::asserted_logout(&mut initial, clients.url).await?;
+
+    let character = &clients.characters[character_index];
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let updated = sqlx::query(
+        "UPDATE game_character_last_positions AS p
+         SET tile_x=$3, tile_y=$4, tile_floor=$5, write_sequence=write_sequence+1
+         WHERE p.character_id=encode($1,'hex')::uuid AND p.world_id=encode($2,'hex')::uuid
+           AND NOT EXISTS (
+               SELECT 1 FROM game_durability_reconnect_sessions AS s
+               WHERE s.character_id=p.character_id AND s.world_id=p.world_id AND s.session_state<>3
+           )",
+    )
+    .bind(character.as_slice())
+    .bind(clients.world.as_slice())
+    .bind(i32::from(APPROACH.x))
+    .bind(i32::from(APPROACH.y))
+    .bind(i16::from(APPROACH.floor.unsigned_abs()))
+    .execute(&mut database)
+    .await?;
+    if updated.rows_affected() != 1 {
+        return Err("W03 requires exactly one saved offline world position".into());
+    }
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=W03 character={} position={APPROACH:?} reason=faceless-bane-approach",
+        super::uuid_text(character)
+    ));
+    database.close().await?;
+
+    let mut client = connect_character(clients, tag, character_index).await?;
+    if tile(client.world_spatial().actor_position)? != APPROACH {
+        return Err("W03 admission did not restore the authored approach position".into());
+    }
+    harness_support::route_step(&mut client, StepDirection::South, LEVER).await?;
+    Ok(client)
+}
+
 async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_character(clients, 0xf8, 0).await?;
+    let mut client = connect_at_boss_approach(clients, 0, 0xf8).await?;
     let prior = open(&mut client).await?;
     super::full_row_w02::defeat_faceless_bane(&mut client, clients, true).await?;
     let before = open(&mut client).await?;

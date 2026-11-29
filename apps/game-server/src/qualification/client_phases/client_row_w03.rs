@@ -202,7 +202,7 @@ pub(super) async fn durable_items(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let mut client = connect_world(clients, 0x06).await?;
+    let mut client = super::full_row_w03::connect_at_boss_approach(clients, 1, 0x06).await?;
     let prior = super::full_row_w03::open(&mut client).await?;
     super::full_row_w02::defeat_faceless_bane(&mut client, clients, true).await?;
     let session = client.join_snapshot().game_session_id;
