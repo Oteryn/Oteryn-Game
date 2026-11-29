@@ -162,30 +162,28 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
     if cast.disposition != SpellCastDisposition::Cast {
         return Err(format!("C17b.client Invisibility cast refused: {cast:?}").into());
     }
+    // The successful cast exchange finishes at the mandatory vitals frame.
+    // Send the Support probe as its next command while the cooldown is active.
+    let group = caster.cast_spell(light, SpellTarget::None, false).await;
+    capture.observe(observer.service_liveness(Duration::from_millis(100))).await?;
+    let caster_session = uuid_text(caster.join_snapshot().game_session_id.as_bytes());
+    let observer_sequence = observer.last_server_sequence();
+    let observer_session = uuid_text(observer.join_snapshot().game_session_id.as_bytes());
+    let (received, commands) = capture.take();
+    write_capture(clients, caster_ref, &cast, &frames, caster_session.clone(),
+        observer_sequence, observer_session, received, commands)?;
+
+    let group = group?;
     let paid = cast.actor_vitals_delta.as_ref().ok_or("C17b cast has no mana delta")?;
     verify_cast_cost(vitals_before, paid.value)?;
-    let started = tokio::time::Instant::now();
-    let cooldown = caster.cast_spell(spell, SpellTarget::None, false).await?;
     let mut events = caster.take_events();
     verify_no_rat_hit(&events, rat, cast.result_server_sequence)?;
-    full_row_c17b::verify_recast(&cooldown, paid.value, paid.server_sequence, caster.actor_vitals().copied(), &events, started.elapsed())?;
-    if caster.actor_vitals() != Some(&paid.value) || events.iter().any(|event| matches!(event,
-        SessionEvent::ActorVitals(delta) if delta.server_sequence > paid.server_sequence)) {
-        return Err("C17b client recast changed vitals without an established regeneration source".into());
-    }
-    let group_started = tokio::time::Instant::now();
-    let group = caster.cast_spell(light, SpellTarget::None, false).await?;
-    let group_events = caster.take_events();
-    verify_no_rat_hit(&group_events, rat, cast.result_server_sequence)?;
-    full_row_c17b::verify_recast(&group, paid.value, cooldown.result_server_sequence, caster.actor_vitals().copied(), &group_events, group_started.elapsed())?;
-    if caster.actor_vitals() != Some(&paid.value) || group_events.iter().any(|event| matches!(event,
-        SessionEvent::ActorVitals(delta) if delta.server_sequence > cooldown.result_server_sequence)) {
-        return Err("C17b Support cooldown probe changed vitals".into());
-    }
-    events.extend(group_events);
+    full_row_c17b::verify_recast(&group, paid.value, paid.server_sequence,
+        caster.actor_vitals().copied(), &events, Duration::ZERO)?;
     evidence(&format!("C17B_CLIENT_SUPPORT spell={light} sequence={} disposition={:?}", group.result_server_sequence, group.disposition));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
     let support = support_group_ordinal()?;
+    let committed_us = cast_commit_clock(&caster_session, cast.command_id)?;
     let expiry_ms = loop {
         events.extend(caster.take_events());
         verify_no_rat_hit(&events, rat, cast.result_server_sequence)?;
@@ -193,7 +191,7 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
             SessionEvent::ActorCooldowns(delta) if delta.server_sequence > cast.result_server_sequence => Some(&delta.value),
             _ => None,
         }) {
-            break verify_cooldown_projection(projection, spell.get(), support, cast_sent.elapsed())?;
+            break verify_cooldown_projection(projection, spell.get(), support, committed_us)?;
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("C17b missing Invisible spell cooldown projection".into());
@@ -230,7 +228,6 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
         || observer.world_entities().is_none_or(|view| view.get(&caster_ref).is_none()) {
         return Err("Global parity: Invisible removed the caster from the other player's view".into());
     }
-    let caster_session = uuid_text(caster.join_snapshot().game_session_id.as_bytes());
     let position = caster.world_spatial().actor_position;
     capture.observe(full_e2ef5::with_observer_liveness(
         &mut observer,
@@ -257,51 +254,6 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
         || observer.world_entities().is_none_or(|view| view.get(&caster_ref).is_none()) {
         return Err("C17b caster left the observer view before logout was sent".into());
     }
-    let observer_sequence = observer.last_server_sequence();
-    let observer_session = uuid_text(observer.join_snapshot().game_session_id.as_bytes());
-    let (received, commands) = capture.take();
-    use oteryn_protocol_oteryn::{decode_command_result, decode_wire_envelope};
-    let [frame] = frames.as_slice() else {
-        return Err("C17b expected one original cast reply".into());
-    };
-    let frame = decode_wire_envelope(frame)?;
-    let reply = decode_command_result(frame.payload())?;
-    if reply.command_id != cast.command_id
-        || reply.status != cast.status
-        || frame.server_sequence() != cast.result_server_sequence
-    {
-        return Err("C17b original cast reply correlation mismatch".into());
-    }
-    let root = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
-    let run = root
-        .file_name()
-        .and_then(|name| name.to_str())
-        .ok_or("C17b invalid capture directory")?;
-    let metadata = serde_json::json!({
-        "run": run, "caster": caster_session, "observer": observer_session,
-        "cast_command": cast.command_id, "cast_sequence": cast.result_server_sequence,
-        "observer_sequence": observer_sequence, "identity": caster_ref.identity,
-        "generation": caster_ref.generation, "observer_character": clients.characters[0],
-        "received": received, "commands": commands,
-    });
-    use sha2::{Digest as _, Sha256};
-    for (name, bytes) in [
-        ("c17b-cast.bin", frames[0].as_slice()),
-        ("c17b-expected.json", &serde_json::to_vec(&metadata)?),
-    ] {
-        use std::io::Write as _;
-        let mut output = std::fs::OpenOptions::new()
-            .write(true)
-            .create_new(true)
-            .open(root.join(name))?;
-        output.write_all(bytes)?;
-        let digest = Sha256::digest(bytes)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>();
-        evidence(&format!("C17B_CAPTURE run={run} file={name} sha256={digest}"));
-    }
-    verdict::Harness::global().progress("c17b-capture-written");
     let (durable_vitals, logout_sent, logout_received, logout_sequence) =
         capture.observe(full_e2ef5::with_observer_liveness(&mut observer, caster_capture.observe(async {
             let vitals = caster.actor_vitals().ok_or("C17b logout vitals absent")?;
@@ -369,6 +321,62 @@ async fn journey(clients: &SeamClients<'_>, caster_capture: &oteryn_session::tes
     Ok(())
 }
 
+fn write_capture(
+    clients: &SeamClients<'_>,
+    caster_ref: oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
+    cast: &oteryn_dev_client::CastOutcome,
+    frames: &[Vec<u8>],
+    caster_session: String,
+    observer_sequence: u64,
+    observer_session: String,
+    received: Vec<Vec<u8>>,
+    commands: Vec<Vec<u8>>,
+) -> TestResult {
+    use oteryn_protocol_oteryn::{decode_command_result, decode_wire_envelope};
+    let [frame] = frames else {
+        return Err("C17b expected one original cast reply".into());
+    };
+    let frame = decode_wire_envelope(frame)?;
+    let reply = decode_command_result(frame.payload())?;
+    if reply.command_id != cast.command_id
+        || reply.status != cast.status
+        || frame.server_sequence() != cast.result_server_sequence
+    {
+        return Err("C17b original cast reply correlation mismatch".into());
+    }
+    let root = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
+    let run = root
+        .file_name()
+        .and_then(|name| name.to_str())
+        .ok_or("C17b invalid capture directory")?;
+    let metadata = serde_json::json!({
+        "run": run, "caster": caster_session, "observer": observer_session,
+        "cast_command": cast.command_id, "cast_sequence": cast.result_server_sequence,
+        "observer_sequence": observer_sequence, "identity": caster_ref.identity,
+        "generation": caster_ref.generation, "observer_character": clients.characters[0],
+        "received": received, "commands": commands,
+    });
+    use sha2::{Digest as _, Sha256};
+    for (name, bytes) in [
+        ("c17b-cast.bin", frames[0].as_slice()),
+        ("c17b-expected.json", &serde_json::to_vec(&metadata)?),
+    ] {
+        use std::io::Write as _;
+        let mut output = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(root.join(name))?;
+        output.write_all(bytes)?;
+        let digest = Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
+        evidence(&format!("C17B_CAPTURE run={run} file={name} sha256={digest}"));
+    }
+    verdict::Harness::global().progress("c17b-capture-written");
+    Ok(())
+}
+
 fn verify_no_rat_hit(events: &[SessionEvent], rat: oteryn_dev_client::EntityRef, after: u64) -> TestResult {
     use oteryn_protocol_oteryn::analyser::{AnalyserDamageSource, AnalyserFact};
     for event in events {
@@ -412,11 +420,24 @@ fn support_group_ordinal() -> TestResult<u32> {
     Ok(u32::try_from(index + 1)?)
 }
 
+fn cast_commit_clock(session: &str, command: u64) -> TestResult<u64> {
+    let path = required("NODE_BOOT_CAST_EVIDENCE_LOG")?;
+    let session = session.replace('-', "");
+    let prefix = format!("SEAM_EVIDENCE c17b_cast_clock session={session} command={command} committed_us=");
+    let log = std::fs::read_to_string(path)?;
+    let mut matches = log.lines().filter_map(|line| line.strip_prefix(&prefix));
+    let stamp = matches.next().ok_or("C17b missing authoritative cast commit clock")?.parse()?;
+    if matches.next().is_some() {
+        return Err("C17b duplicate authoritative cast commit clock".into());
+    }
+    Ok(stamp)
+}
+
 fn verify_cooldown_projection(
     projection: &oteryn_protocol_oteryn::presentation::ActorCooldowns,
     spell: u32,
     support: u32,
-    elapsed: std::time::Duration,
+    committed_us: u64,
 ) -> TestResult<u64> {
     use oteryn_protocol_oteryn::presentation::ActorCooldownKind;
     let expiry = |kind, id| projection.entries.iter()
@@ -425,12 +446,16 @@ fn verify_cooldown_projection(
         .ok_or("C17b spell or Support cooldown projection missing");
     let spell_expiry = expiry(ActorCooldownKind::Spell, spell)?;
     let support_expiry = expiry(ActorCooldownKind::Group, support)?;
-    if spell_expiry != support_expiry {
-        return Err(format!("C17b spell and Support deadlines differ: {spell_expiry} != {support_expiry}").into());
+    // Global Invisible has a 2-second spell cooldown and a 2-second Support
+    // cooldown (https://tibia.fandom.com/wiki/Invisible).
+    let expected = committed_us.checked_add(2_000_000)
+        .ok_or("C17b cooldown deadline overflow")?.div_ceil(1_000);
+    if spell_expiry != expected || support_expiry != expected
+        || projection.server_now_ms < committed_us / 1_000
+        || projection.server_now_ms >= expected
+    {
+        return Err(format!("C17b wrong cooldown at server_now_ms={} commit_us={committed_us} expected={expected} spell={spell_expiry} support={support_expiry}", projection.server_now_ms).into());
     }
-    let remaining = spell_expiry.checked_sub(projection.server_now_ms)
-        .ok_or("C17b expired cooldown projection")?;
-    verify_timer("spell and Support cooldown", remaining, 2_000, 1_500, elapsed)?;
     Ok(spell_expiry)
 }
 
@@ -537,16 +562,15 @@ mod tests {
         use oteryn_protocol_oteryn::presentation::{ActorCooldown, ActorCooldownKind, ActorCooldowns};
         let elapsed = Duration::from_millis(50);
         let mut observation = ActorCooldowns {
-            server_now_ms: 1_000, rtt_ms: None,
+            server_now_ms: 1_487, rtt_ms: None,
             entries: vec![ActorCooldown { kind: ActorCooldownKind::Spell, id: 1, expires_at_ms: 2_980 }],
         };
-        assert!(verify_cooldown_projection(&observation, 1, 3, elapsed).is_err());
+        assert!(verify_cooldown_projection(&observation, 1, 3, 980_000).is_err());
         observation.entries.push(ActorCooldown { kind: ActorCooldownKind::Group, id: 3, expires_at_ms: 2_980 });
-        verify_cooldown_projection(&observation, 1, 3, elapsed)?;
+        verify_cooldown_projection(&observation, 1, 3, 980_000)?;
         observation.entries[1].expires_at_ms = 2_979;
-        assert!(verify_cooldown_projection(&observation, 1, 3, elapsed).is_err());
+        assert!(verify_cooldown_projection(&observation, 1, 3, 980_000).is_err());
         assert!(verify_timer("Invisible", 196_000, 200_000, 195_000, elapsed).is_err());
-        assert!(verify_timer("cooldown", 1_500, 2_000, 1_500, elapsed).is_err());
         Ok(())
     }
 

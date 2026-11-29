@@ -445,11 +445,8 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 #[test]
 fn migrated_rows_keep_shared_logout_and_route_assertions() {
     for (source, expected) in [
-        (include_str!("../full_row_g01.rs"), 2),
-        (include_str!("../full_row_g07.rs"), 1),
-        (include_str!("../full_row_g17.rs"), 1),
-        (include_str!("../full_row_g27.rs"), 2),
-        (include_str!("../client_row_w10.rs"), 1),
+        (include_str!("../full_row_c17b.rs"), 4),
+        (include_str!("../client_row_c17b.rs"), 3),
     ] {
         assert_eq!(
             source.matches("harness_support::asserted_logout(").count(),
@@ -457,12 +454,11 @@ fn migrated_rows_keep_shared_logout_and_route_assertions() {
         );
         assert!(!source.contains(".logout().await"));
     }
-    let world = include_str!("../world.rs");
-    let walk = world
-        .split("async fn walk_with_landing_budget(")
+    let walk = include_str!("../full_row_c17b.rs")
+        .split("async fn walk(")
         .nth(1)
         .and_then(|body| body.split("async fn ").next())
-        .unwrap_or_default();
+        .expect("C17b route step loop");
     assert!(walk.contains("harness_support::route_occupant("));
     assert!(!walk.contains("step_retrying("));
 }

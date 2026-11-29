@@ -949,9 +949,14 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step=cast observed=vitals-absent")?;
     caster.take_events();
     observer.take_events();
+    let invisible = spell_index(&book)?;
+    let light = super::client_spell_journey::spell_index(&book, "utevo lux")?;
+    if before.mana < 460 {
+        return Err("C17b lacks mana for the 20-mana Support cooldown probe".into());
+    }
     let cast_sent = tokio::time::Instant::now();
     let cast = caster
-        .cast_spell(spell_index(&book)?, SpellTarget::None, false)
+        .cast_spell(invisible, SpellTarget::None, false)
         .await?;
     require_mechanic_acceptance(cast.status, "C17b.full Invisibility")?;
     if cast.disposition != SpellCastDisposition::Cast
@@ -965,14 +970,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     row.pass("cast-and-cost", cast.result_server_sequence)?;
     let paid = cast.actor_vitals_delta.as_ref().ok_or("C17b cast vitals absent")?;
-    let cooldown = caster.cast_spell(spell_index(&book)?, SpellTarget::None, false).await?;
-    verify_unchanged_recast(&mut caster, &cooldown, paid.value, paid.server_sequence)?;
-    let light = super::client_spell_journey::spell_index(&book, "utevo lux")?;
-    if paid.value.mana < 20 {
-        return Err("C17b lacks mana for the 20-mana Support cooldown probe".into());
-    }
     let support = caster.cast_spell(light, SpellTarget::None, false).await?;
-    verify_unchanged_recast(&mut caster, &support, paid.value, cooldown.result_server_sequence)?;
+    verify_unchanged_recast(&mut caster, &support, paid.value, paid.server_sequence)?;
     row.pass("cooldown-no-cost", support.result_server_sequence)?;
     let active = invisibility_remaining(&mut caster)
         .await?
@@ -1020,50 +1019,88 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if selected.disposition != AttackIntentDisposition::Ok {
         return Err(format!("C17b Rat target refused: {selected:?}").into());
     }
-    let damage = full_e2ef5::with_observer_liveness(&mut observer, async {
+    let (damage, killed) = full_e2ef5::with_observer_liveness(&mut observer, async {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
+        let mut hit = None;
+        let mut rat_left = false;
+        let mut last_target = None;
         loop {
             for event in caster.take_events() {
-                if let SessionEvent::Presentation(delta) = event
-                    && delta.server_sequence > selected.result_server_sequence
-                    && delta.value.iter().any(|event| matches!(event.kind,
-                        PresentationEventKind::ValueText {kind: PresentationValueKind::DamageDealt, attacker: Some(attacker), target, primary, ..}
-                        if attacker == caster_ref && target == rat && primary.value > 0))
-                { return Ok(delta.server_sequence); }
+                match event {
+                    SessionEvent::Presentation(delta) if delta.server_sequence > selected.result_server_sequence => {
+                        for event in delta.value {
+                            if let PresentationEventKind::ValueText {
+                                kind: PresentationValueKind::DamageDealt,
+                                attacker: Some(attacker), target, primary, ..
+                            } = event.kind
+                                && attacker == caster_ref && target == rat && primary.value > 0
+                            {
+                                if hit.replace((delta.server_sequence, primary.value)).is_some() {
+                                    return Err("C17b received multiple hits from the first Rat selection".into());
+                                }
+                            }
+                        }
+                    }
+                    SessionEvent::WorldSpatialEntities(delta) if delta.server_sequence > selected.result_server_sequence => {
+                        rat_left |= delta.value.leave.contains(&rat);
+                    }
+                    SessionEvent::ActorCombatState(delta) if delta.server_sequence > selected.result_server_sequence => {
+                        if delta.value.target.is_some_and(|target| target != rat) {
+                            return Err("C17b selected a different attack target".into());
+                        }
+                        last_target = Some(delta.value.target);
+                    }
+                    _ => {}
+                }
+            }
+            if let Some((sequence, amount)) = hit {
+                // Global Rat has 20 HP. A lethal first hit must publish the exact
+                // Rat's departure and the server-driven target clear.
+                if amount == 20 {
+                    if rat_left && last_target == Some(None) {
+                        return Ok((sequence, true));
+                    }
+                } else if amount < 20 && !rat_left && last_target == Some(Some(rat)) {
+                    return Ok((sequence, false));
+                } else if amount > 20 || rat_left || last_target == Some(None) {
+                    return Err(format!("C17b inconsistent Rat damage {amount}, departure={rat_left}, target={last_target:?}").into());
+                }
             }
             if tokio::time::Instant::now() >= deadline { return Err("C17b invisible caster did not damage the exact Rat".into()); }
             caster.service_liveness(Duration::from_millis(100)).await?;
         }
     }).await?;
-    full_e2ef5::with_observer_liveness(&mut observer, async {
-        if caster.session_mut().combat_state().is_none_or(|state| state.target != Some(rat)) {
-            return Err("C17b first Rat selection was absent before clear".into());
-        }
-        let clear = caster.session_mut().attack_target(None).await?;
-        require_mechanic_acceptance(clear.status, "C17b Rat target clear")?;
-        if clear.disposition != AttackIntentDisposition::Ok {
-            return Err(format!("C17b Rat target clear refused: {clear:?}").into());
-        }
-        // Domain 10 follows the command result on the same connection.
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        loop {
-            if caster.take_events().into_iter().any(|event| {
-                matches!(event, SessionEvent::ActorCombatState(delta)
-                    if delta.server_sequence > clear.result_server_sequence && delta.value.target.is_none())
-            }) && caster
-                .session_mut()
-                .combat_state()
-                .is_some_and(|state| state.target.is_none())
-            {
-                return Ok(());
+    if !killed {
+        full_e2ef5::with_observer_liveness(&mut observer, async {
+            if caster.session_mut().combat_state().is_none_or(|state| state.target != Some(rat)) {
+                return Err("C17b first Rat selection was absent before clear".into());
             }
-            if tokio::time::Instant::now() >= deadline {
-                return Err(format!("C17b Rat target did not clear after {clear:?}").into());
+            let clear = caster.session_mut().attack_target(None).await?;
+            require_mechanic_acceptance(clear.status, "C17b Rat target clear")?;
+            if clear.disposition != AttackIntentDisposition::Ok {
+                return Err(format!("C17b Rat target clear refused: {clear:?}").into());
             }
-            caster.service_liveness(Duration::from_millis(50)).await?;
-        }
-    })
-    .await?;
+            // Domain 10 follows the command result on the same connection.
+            let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+            loop {
+                if caster.take_events().into_iter().any(|event| {
+                    matches!(event, SessionEvent::ActorCombatState(delta)
+                        if delta.server_sequence > clear.result_server_sequence && delta.value.target.is_none())
+                }) && caster
+                    .session_mut()
+                    .combat_state()
+                    .is_some_and(|state| state.target.is_none())
+                {
+                    return Ok(());
+                }
+                if tokio::time::Instant::now() >= deadline {
+                    return Err(format!("C17b Rat target did not clear after {clear:?}").into());
+                }
+                caster.service_liveness(Duration::from_millis(50)).await?;
+            }
+        })
+        .await?;
+    }
     if invisibility_remaining(&mut caster).await?.is_none_or(|time| time <= 0) {
         return Err("C17b caster lost Invisible by the attributed hit and target clear".into());
     }

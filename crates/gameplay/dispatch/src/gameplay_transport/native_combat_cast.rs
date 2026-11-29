@@ -3168,7 +3168,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let mut attack=owner.states.attack.lock().await;
             // Prepare hit metadata before the physical install; this last fallible span
             // still borrows the retained original attempt, including the exact Rune use.
-            let (attempt,batch)={
+            let (attempt,batch,published_at)={
                 let mut cache=attack.kills().1.lock().map_err(|_|DurabilityError::Unavailable)?;
                 let source=if window.attempt().rune.is_some() {
                     match spell.carrier {
@@ -3185,8 +3185,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 } else {None};
                 // Phase 2: no awaited work, allocation, new random draw or fallible branch.
                 let mut attempt=window.install();
+                let published_at=owner.owner_now();
                 let batch=attempt.prepared.install_commit(&mut runtime,&mut states,checked,
-                    committed.companion(),committed.direct_companion(),owner.owner_now());
+                    committed.companion(),committed.direct_companion(),published_at);
                 if batch.applied && let (Some(hits),Some((target,ordinal,item,creature)))=(&mut hits,&source)
                     && batch.effects.iter().any(|effect|effect.target==*target && effect.sub_ordinal==*ordinal
                         && effect.health.is_some_and(|health|health.committed_health_loss().is_some()))
@@ -3194,8 +3195,17 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         .committed_hit_for_bound_attacker(*target,actor,command,*ordinal) {
                     hits.capture(witness,creature,item,Some(spell.key.as_str()));
                 }
-                (attempt,batch)
+                (attempt,batch,published_at)
             };
+            #[cfg(feature = "qualification-cast-evidence")]
+            if batch.applied && spell.key == "candidate:spell/invisibility" {
+                let session_id = session.as_bytes().iter()
+                    .map(|byte| format!("{byte:02x}")).collect::<String>();
+                eprintln!("SEAM_EVIDENCE c17b_cast_clock session={session_id} command={} committed_us={}",
+                    attempt.prepared.batch().command.command_id().get(), published_at.get());
+            }
+            #[cfg(not(feature = "qualification-cast-evidence"))]
+            let _ = published_at;
             if batch.applied { states.analyser.supplies(actor,session,&attempt.request.operations); }
             // Only this actual applied receipt can credit a positive attack/heal. The
             // retained original batch supplies event time; a retry never renews it.

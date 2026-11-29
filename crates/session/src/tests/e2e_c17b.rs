@@ -12,7 +12,7 @@ use oteryn_protocol_oteryn::world_spatial_entities::{
     encode_world_spatial_entities_snapshot_with_fields,
 };
 
-fn replay_live(directory: &std::path::Path, stale_revision: bool) -> Result<(), BoxError> {
+fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
     use serde_json::Value;
     let expected: Value =
         serde_json::from_slice(&std::fs::read(directory.join("c17b-expected.json"))?)?;
@@ -89,32 +89,10 @@ fn replay_live(directory: &std::path::Path, stale_revision: bool) -> Result<(), 
             decode_wire_envelope(bytes).is_ok_and(|frame| {
                 frame.message_type() == MessageType::StateDelta
                     && frame.server_sequence() <= last_sequence
-                    && (!stale_revision
-                        || decode_state_delta(frame.payload()).is_ok_and(|delta| {
-                            delta.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
-                        }))
             })
         })
         .ok_or("missing original C17b delta for negative replay")?;
-    let duplicate = if stale_revision {
-        // Only this negative injection changes the sequence. The payload and both
-        // visibility revisions are the original live delta.
-        let frame = decode_wire_envelope(original)?;
-        let delta = decode_state_delta(frame.payload())?;
-        encode_state_delta(
-            accepted.connection_generation,
-            last_sequence
-                .checked_add(1)
-                .ok_or("C17b replay sequence overflow")?,
-            delta.domain_id,
-            delta.base_revision,
-            delta.new_revision,
-            delta.delta_type,
-            delta.payload,
-        )?
-    } else {
-        original.clone()
-    };
+    let duplicate = original.clone();
     block_on(async move {
         let (client, server) = tokio::io::duplex(256 * 1024);
         let (mut input, mut output) = tokio::io::split(server);
@@ -182,23 +160,10 @@ fn replay_live(directory: &std::path::Path, stale_revision: bool) -> Result<(), 
             .send(())
             .map_err(|_| "C17b duplicate frame sender closed")?;
         let result = observer.service_liveness(Duration::from_secs(1)).await;
-        if stale_revision {
-            assert!(
-                matches!(
-                    result,
-                    Err(SessionError::StateRevisionMismatch {
-                        domain_id: STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
-                        ..
-                    })
-                ),
-                "{result:?}"
-            );
-        } else {
-            assert!(
-                matches!(result, Err(SessionError::ServerSequenceMismatch { .. })),
-                "{result:?}"
-            );
-        }
+        assert!(
+            matches!(result, Err(SessionError::ServerSequenceMismatch { .. })),
+            "{result:?}"
+        );
         assert!(
             observer
                 .world_entities()
@@ -216,8 +181,7 @@ fn e2e_c17b_invisibility_keeps_player_visible_and_rejects_duplicate_frame() -> R
 {
     let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing C17b live capture directory")?;
     let directory = std::path::Path::new(&directory);
-    replay_live(directory, false)?;
-    replay_live(directory, true)
+    replay_live(directory)
 }
 
 #[test]

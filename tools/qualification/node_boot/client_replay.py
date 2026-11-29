@@ -136,8 +136,6 @@ def replay_cause(row, package, test, names, captures, server, log):
              if path.is_file() and path.stat().st_size}
     if not files or not names <= files:
         return "capture-missing"
-    if row == "C17b" and server != [("e2e_capture", "CAPTURED")]:
-        return "server-failed"
     if not package or not server:
         return "replay-not-run"
 
@@ -180,6 +178,8 @@ def replay_cause(row, package, test, names, captures, server, log):
     passed_test = re.search(rf"^test (?:\w+::)*{test} \.\.\. ok$", result.stdout, re.MULTILINE)
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
+    if row == "C17b" and server != [("e2e_capture", "CAPTURED")]:
+        return "server-failed"
     if len(server) != 1 or server[0] not in {("e2e_all", "PASS"), ("e2e_capture", "CAPTURED")}:
         return "server-failed"
     return None
