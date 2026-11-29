@@ -13,7 +13,7 @@ use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
 
 use oteryn_protocol_oteryn::{
-    ClientCommandValue, MessageType, decode_command_result,
+    ClientCommandValue, CommandStatus, MessageType, decode_command_result,
     decode_state_delta, decode_wire_envelope, encode_client_command,
 };
 
@@ -192,6 +192,21 @@ pub(super) async fn send(
         .await?;
     client.write_all(&frame).await?;
     Ok(())
+}
+
+pub(super) async fn command_reply(
+    client: &mut DuplexStream,
+    id: u64,
+) -> TestResult<(CommandStatus, Vec<u8>)> {
+    loop {
+        let frame = read(client).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        if envelope.message_type() == MessageType::CommandResult {
+            let result = decode_command_result(envelope.payload())?;
+            assert_eq!(result.command_id, id);
+            return Ok((result.status, result.payload.to_vec()));
+        }
+    }
 }
 
 pub(super) async fn read(client: &mut DuplexStream) -> TestResult<Vec<u8>> {
