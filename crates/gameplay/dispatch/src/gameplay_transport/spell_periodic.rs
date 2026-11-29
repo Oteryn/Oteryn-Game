@@ -388,6 +388,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 session,
             );
         }
+        if states
+            .get(&runtime, actor, session)?
+            .equipped_offence()
+            .helmet_tier
+            != 0
+        {
+            let in_pz = qualified_protection_zone(&mut runtime, self.movement_cells(), actor);
+            let pve_in_fight = self
+                .states
+                .attack
+                .lock()
+                .await
+                .in_fight_until(actor, session, now)
+                .is_some();
+            let _ = states.tick_helmet_momentum(&runtime, actor, session, now, in_pz, pve_in_fight);
+        }
         let state = states.get(&runtime, actor, session)?;
         if !crate::spell::actor_conditions::has_periodic_damage(state) {
             return states.tick_in_environment(

@@ -4,6 +4,7 @@
 //! vitals and cooldowns and the owner work item of one cast.
 
 mod activity_transfer;
+mod helmet_momentum;
 #[path = "novelty_item_owner.rs"]
 mod novelty_item_owner;
 #[path = "actor_spell/rotten_blood.rs"]
@@ -136,6 +137,7 @@ pub struct ChannelSpellStates {
     pub(super) prey: Vec<super::prey::LivePrey>,
     pub(in crate::gameplay_transport) elite_bounties: Vec<(ExactActorRef, GameSessionId, String)>,
     pub(super) hunting_stamina: Vec<super::hunting_stamina::LiveStamina>,
+    helmet_momentum: helmet_momentum::Rolls,
     pub(in crate::gameplay_transport) owner_wake: std::sync::Arc<tokio::sync::Notify>,
     pub(super) cooldown_generations: std::collections::BTreeMap<
         [u8; 16], (ExactActorRef, GameSessionId, u64),
@@ -347,6 +349,7 @@ impl Default for ChannelSpellStates {
             prey: Vec::new(),
             elite_bounties: Vec::new(),
             hunting_stamina: Vec::new(),
+            helmet_momentum: Default::default(),
             analyser: Default::default(),
             owner_wake: Default::default(),
             actors: Vec::new(),
@@ -863,6 +866,7 @@ impl ChannelSpellStates {
             return None;
         }
         let in_pz = qualified_protection_zone(runtime, cells, actor);
+        let _ = self.tick_helmet_momentum(runtime, actor, session, now, in_pz, false);
         let state = self.get_mut(runtime, actor, session)?;
         let has_dot = crate::spell::actor_conditions::has_periodic_damage(state);
         let facts = in_pz.map(|in_protection_zone| TickFacts {
