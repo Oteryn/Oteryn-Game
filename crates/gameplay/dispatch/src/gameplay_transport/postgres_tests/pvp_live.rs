@@ -75,3 +75,13 @@ fn pvp_paid_splash_diamond_shares_leech_with_player() -> TestResult {
 fn pvp_paid_splash_life_leeches_from_off_target_bounty() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(18))
 }
+
+#[test]
+fn pvp_paid_splash_releases_runtime_during_projectile_and_harm_reads() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(19))
+}
+
+#[test]
+fn pvp_paid_splash_releases_runtime_during_payment_and_harm_reads() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(20))
+}

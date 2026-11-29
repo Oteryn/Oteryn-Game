@@ -422,6 +422,31 @@ impl PlayerBatchPreflight {
         Ok(())
     }
 
+    /// Unrelated actor admission or departure can shift the vector while PvP SQL
+    /// runs. Relocate indices by exact identity without altering the staged states.
+    pub(in crate::gameplay_transport) fn reindex_pvp_swing(
+        &mut self,
+        states: &ChannelSpellStates,
+    ) -> Result<(), Error> {
+        if let Some((index, actor, session, _)) = &mut self.preprocessed_caster {
+            *index = states
+                .index(*actor, *session)
+                .ok_or(Error::SnapshotChanged)?;
+        }
+        for replacement in &mut self.replacements {
+            replacement.index = states
+                .index(replacement.actor, replacement.session)
+                .ok_or(Error::SnapshotChanged)?;
+        }
+        Ok(())
+    }
+
+    /// The PvP transaction has checked its environmental modifiers immediately
+    /// before COMMIT. Later creature movement cannot change the committed hit.
+    pub(in crate::gameplay_transport) fn seal_pvp_swing_environment(&mut self) {
+        self.wheel_shielding.clear();
+    }
+
     pub fn validate_current(
         &self,
         runtime: &ChannelRuntimeV1,

@@ -571,13 +571,6 @@ impl ChannelAttackStates {
     }
 
     /// An equipment move of `actor`: its swing weapon must be read again.
-    /// Clear the held target of `actor` in `session`, if it has an entry.
-    fn clear_target_of(&mut self, actor: ExactActorRef, session: GameSessionId) {
-        if let Some(index) = self.index(actor, session) {
-            self.entries[index].clear_target();
-        }
-    }
-
     pub fn forget_weapon(&mut self, actor: ExactActorRef, session: GameSessionId) {
         if let Some(index) = self.index(actor, session) {
             let entry = &mut self.entries[index];
@@ -1603,5 +1596,42 @@ mod weapon_tests {
 
     fn uuid(tag: u8) -> [u8; 16] {
         [1, 0, 0, 0, 0, 1, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag]
+    }
+}
+
+#[cfg(test)]
+pub(super) mod io_test {
+    use std::sync::Arc;
+    use tokio::sync::Notify;
+
+    #[derive(Clone, Copy, PartialEq, Eq)]
+    pub(crate) enum Phase {
+        Projectile,
+        Payment,
+        Pvp,
+    }
+
+    type Pause = (Phase, Arc<Notify>, Arc<Notify>);
+
+    thread_local! {
+        static PAUSE: std::cell::Cell<Option<Pause>> = const { std::cell::Cell::new(None) };
+    }
+
+    pub(crate) fn arm(phase: Phase) -> (Arc<Notify>, Arc<Notify>) {
+        let entered = Arc::new(Notify::new());
+        let resume = Arc::new(Notify::new());
+        PAUSE.set(Some((phase, entered.clone(), resume.clone())));
+        (entered, resume)
+    }
+
+    pub(crate) async fn pause(phase: Phase) {
+        if let Some((expected, entered, resume)) = PAUSE.take() {
+            if expected == phase {
+                entered.notify_one();
+                resume.notified().await;
+            } else {
+                PAUSE.set(Some((expected, entered, resume)));
+            }
+        }
     }
 }

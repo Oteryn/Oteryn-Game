@@ -107,3 +107,117 @@ pub async fn read_prepared_creature_tile_in_transaction(
         items,
     })
 }
+
+#[derive(Clone, PartialEq, Eq)]
+enum CombatTile {
+    Absent,
+    Blocked,
+    Present(SpellGroundTarget, crate::content::QualifiedSpellTile),
+    NeedsInitialization(SpellGroundTarget),
+}
+
+/// Static combat tile data captured under the live owners. SQL still qualifies
+/// mutable source cells and current Item rows using the same transaction.
+#[derive(Clone, PartialEq, Eq)]
+pub struct PreparedCombatTileRead {
+    binding: crate::foundation::ScopeRuntimeAssignmentBinding,
+    activation: u64,
+    digest: [u8; 32],
+    frame: [u8; 32],
+    map: [u8; 32],
+    position: MovementLocalPosition,
+    tile: CombatTile,
+}
+
+pub fn prepare_combat_tile_read<O: NativeWorldObjectRead + ?Sized>(
+    room: &crate::content::QualifiedNativeEntryRoom,
+    runtime: &ChannelRuntimeV1,
+    objects: &O,
+    position: MovementLocalPosition,
+) -> Result<PreparedCombatTileRead, NativeWorldReadError<O::Error>> {
+    let owner = qualified_static_owner(room, runtime, objects)?;
+    let address = || {
+        SpellGroundTarget::for_native_tile_read(room, runtime, position)
+            .map_err(NativeWorldReadError::GroundAddress)
+    };
+    let tile = match tile(room, position) {
+        Ok(None) => CombatTile::Absent,
+        Ok(Some(_)) | Err(NativeWorldReadError::MissingTileMetadata)
+            if matches!(owner, WorldStaticOwnerBorrow::Entry(_))
+                && owner.blocks_movement(position) =>
+        {
+            CombatTile::Blocked
+        }
+        Ok(Some(tile)) => CombatTile::Present(address()?, tile.into_owned()),
+        Err(NativeWorldReadError::MissingTileMetadata) if room.source_world().is_some() => {
+            CombatTile::NeedsInitialization(address()?)
+        }
+        Err(NativeWorldReadError::MissingTileMetadata) => CombatTile::Blocked,
+        Err(error) => return Err(error),
+    };
+    Ok(PreparedCombatTileRead {
+        binding: runtime.binding(),
+        activation: runtime.content_pin().activation_sequence(),
+        digest: runtime.content_pin().server_artifact_digest(),
+        frame: runtime.content_pin().frame_binding_digest(),
+        map: runtime.content_pin().map_revision_digest(),
+        position,
+        tile,
+    })
+}
+
+pub type ReadCombatTile<'a> = (
+    std::borrow::Cow<'a, crate::content::QualifiedSpellTile>,
+    &'a SpellGroundTarget,
+);
+
+impl PreparedCombatTileRead {
+    pub fn current_for<O: NativeWorldObjectRead + ?Sized>(
+        &self,
+        room: &crate::content::QualifiedNativeEntryRoom,
+        runtime: &ChannelRuntimeV1,
+        objects: &O,
+    ) -> bool {
+        prepare_combat_tile_read(room, runtime, objects, self.position)
+            .is_ok_and(|now| *self == now)
+    }
+
+    pub async fn read_in_transaction<'a>(
+        &'a self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        authority: &crate::durability::spell_item_transaction::SpellItemAuthority,
+        room: &'a crate::content::QualifiedNativeEntryRoom,
+    ) -> Result<Option<ReadCombatTile<'a>>, NativeWorldReadError<std::convert::Infallible>> {
+        use crate::durability::spell_item_transaction::check_transaction;
+        check_transaction(tx, authority)
+            .await
+            .map_err(NativeWorldReadError::Items)?;
+        if authority.runtime_scope() != self.binding.runtime_scope()
+            || authority.scope_generation() != self.binding.scope_generation().get()
+            || authority.compatible_content_digest() != self.digest
+            || room.compiled().server_digest() != self.digest
+            || room.frame_binding().digest() != self.frame
+            || room.map_revision_digest() != self.map
+            || room.movement_cells().scope().world_id != self.binding.world_id()
+        {
+            return Err(NativeWorldReadError::AuthorityMismatch);
+        }
+        match &self.tile {
+            CombatTile::Absent => Ok(None),
+            CombatTile::Blocked => Err(NativeWorldReadError::MissingTileMetadata),
+            CombatTile::Present(target, tile) => {
+                Ok(Some((std::borrow::Cow::Borrowed(tile), target)))
+            }
+            CombatTile::NeedsInitialization(target) => initialized_source_tile_in_transaction(
+                tx,
+                room,
+                self.binding,
+                self.digest,
+                self.position,
+                target,
+            )
+            .await
+            .map(|tile| tile.map(|tile| (tile, target))),
+        }
+    }
+}

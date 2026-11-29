@@ -307,7 +307,14 @@ async fn paid_splash(
     let before = health(owner, victim).await?;
     let now = owner.owner_now();
     crate::gameplay_transport::attack::ranged::lose_shot_ack_for(second_session);
-    owner.drain_auto_attacks_at(now).await;
+    let projectile_free = if mode == 19 {
+        runtime_free_during_swing_io(owner, now, crate::gameplay_transport::attack::io_test::Phase::Projectile).await?
+    } else if mode == 20 {
+        runtime_free_during_swing_io(owner, now, crate::gameplay_transport::attack::io_test::Phase::Payment).await?
+    } else {
+        owner.drain_auto_attacks_at(now).await;
+        true
+    };
     assert_eq!((count(71).await?, count(73).await?), (9, 9), "both shots committed");
     assert_eq!(health(owner, victim).await?, before, "the later payment fenced the pending splash");
     assert!(owner.spell_lane.acquire().await.is_err(), "later shot is parked");
@@ -332,7 +339,12 @@ async fn paid_splash(
     let creature_gain = gain(rat_damage, life + bounty_rate, mana);
     let after_creature = shooter_vitals().await?;
     let mut ack = arm(Point::AfterCommit);
-    owner.drain_auto_attacks_at(now).await;
+    let pvp_free = if matches!(mode, 19 | 20) {
+        runtime_free_during_swing_io(owner, now, crate::gameplay_transport::attack::io_test::Phase::Pvp).await?
+    } else {
+        owner.drain_auto_attacks_at(now).await;
+        true
+    };
     assert_eq!(ack.try_recv(), Ok(()));
     let parked = shooter_vitals().await?;
     assert_eq!(
@@ -369,7 +381,24 @@ async fn paid_splash(
         (after_player.health, after_player.mana)
     );
     assert_eq!((count(71).await?, count(73).await?), (9, 9));
+    assert_eq!((projectile_free, pvp_free), (true, true),
+        "the Channel runtime must be available during ranged and PvP SQL");
     Ok(())
+}
+
+async fn runtime_free_during_swing_io(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    now: oteryn_simulation_determinism::SemanticTimeMicros,
+    phase: crate::gameplay_transport::attack::io_test::Phase,
+) -> TestResult<bool> {
+    let (entered, resume) = crate::gameplay_transport::attack::io_test::arm(phase);
+    let (_, unlocked) = tokio::join!(owner.drain_auto_attacks_at(now), async {
+        let wait = tokio::time::timeout(Duration::from_secs(10), entered.notified()).await;
+        let unlocked = owner.runtime.try_lock().is_ok();
+        resume.notify_one();
+        wait.map(|()| unlocked)
+    });
+    Ok(unlocked?)
 }
 
 async fn seed_splash_bounty(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> TestResult {
@@ -533,7 +562,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         prepare_current_session(&h).await?;
         h.seed_pvp_target().await?;
         observer::admit(&h).await?;
-        if matches!(mode, 16..=18) {
+        if matches!(mode, 16..=20) {
             admit_splash_shooter(&h).await?;
         }
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -589,7 +618,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             room.map_revision_digest(),
             (2, if mode == 4 { 0 } else { 11 }, floor),
         );
-        let mut deps = if matches!(mode, 16..=18) {
+        let mut deps = if matches!(mode, 16..=20) {
             // Two shooters, an unarmoured victim, a rat and spawn admission headroom.
             Dependencies::with_content_and_capacity(
                 cp.clone(),
@@ -776,10 +805,10 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 generation: p.generation,
             }
         };
-        if matches!(mode, 15..=18) {
+        if matches!(mode, 15..=20) {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
-        if matches!(mode, 16..=18) {
+        if matches!(mode, 16..=20) {
             let second_shooter =
                 observer::initialize_peer(&deps, &owner, SPLASH_SECOND_SHOOTER, SPLASH_SECOND_SESSION)
                     .await?;

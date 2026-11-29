@@ -140,6 +140,18 @@ pub async fn current_colocated_party_character_in_transaction(
     {
         return Ok(None);
     }
+    current_colocated_party_session_in_transaction(tx, root, authority, binding, session).await
+}
+
+/// Journal half of the colocated read. The caller qualifies the current actor
+/// under its runtime owner before using these owned binding facts.
+pub(in crate::durability) async fn current_colocated_party_session_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    authority: &SpellItemAuthority,
+    binding: crate::foundation::ScopeRuntimeAssignmentBinding,
+    session: GameSessionId,
+) -> Result<Option<[u8; 16]>, DurabilityError> {
     let Some(row) = load_session_for_update(tx, session.as_bytes()).await? else {
         return Ok(None);
     };
