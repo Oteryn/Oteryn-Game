@@ -404,6 +404,7 @@ fn controlled_producer_proves_tls13_mtls_and_four_operations()
                     | Operation::PurchaseStoreOfferV1
                     | Operation::ReadStoreBalanceV1
                     | Operation::ListStoreOperationStatesV1
+                    | Operation::StorePreyV2(_)
                     | Operation::ReadStoreHistoryPageV1
                     | Operation::PublishWorldHighscoresV1
                     | Operation::PublishCharacterProfileV1
@@ -502,6 +503,7 @@ fn controlled_producer_proves_tls13_mtls_and_four_operations()
                 | Operation::PurchaseStoreOfferV1
                 | Operation::ReadStoreBalanceV1
                 | Operation::ListStoreOperationStatesV1
+                | Operation::StorePreyV2(_)
                 | Operation::ReadStoreHistoryPageV1
                 | Operation::PublishWorldHighscoresV1
                 | Operation::PublishCharacterProfileV1

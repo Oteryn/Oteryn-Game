@@ -64,3 +64,16 @@ impl DurabilityRoot {
         })).await?)
     }
 }
+
+/// Apply the offline Store slot-3 decision using the same permanent unlock table
+/// that Prey reads. The database requires this operation's same-transaction proof.
+pub(super) async fn grant_permanent_store_slot(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    operation: &str,
+) -> Result<(), DurabilityError> {
+    sqlx::query("SELECT game_store_prey_grant_slot($1::text::uuid)")
+        .bind(operation)
+        .execute(&mut **tx)
+        .await?;
+    Ok(())
+}

@@ -7,6 +7,11 @@ use super::{
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::{future::Future, pin::Pin, time::Duration};
+#[path = "store_prey_v2.rs"]
+pub mod prey_v2;
+#[cfg(test)]
+#[path = "store_prey_v2_tests.rs"]
+mod prey_v2_tests;
 #[path = "store_wire.rs"]
 mod wire;
 
@@ -34,6 +39,7 @@ pub(crate) const fn response_bytes_max(op: Operation) -> Option<usize> {
             DISPLAY_RESPONSE_BYTES
         }
         Operation::PurchaseStoreOfferV1 => PURCHASE_RESPONSE_BYTES,
+        Operation::StorePreyV2(route) => route.response_bytes(),
         Operation::ListPendingStoreOperationsV1 => LIST_RESPONSE_BYTES,
         Operation::ReadStoreOperationIntentV1 => INTENT_RESPONSE_BYTES,
         Operation::PublishStoreDeliveryReceiptV1 => RECEIPT_RESPONSE_BYTES,
@@ -289,6 +295,15 @@ pub trait StoreTransport: Send {
         operation: Operation,
         body: &'a str,
     ) -> BoxFuture<'a, Result<Vec<u8>, TransportFailure>>;
+
+    fn exchange_prey_evidence<'a>(
+        &'a mut self,
+        _route: prey_v2::Route,
+        _body: &'a str,
+        _evidence: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<u8>, TransportFailure>> {
+        Box::pin(async { Err(TransportFailure::InvalidResponse) })
+    }
 }
 
 pub struct MtlsStoreTransport {
@@ -329,6 +344,38 @@ impl StoreTransport for MtlsStoreTransport {
             classify_response(operation, status, raw, retry_after)
         })
     }
+
+    fn exchange_prey_evidence<'a>(
+        &'a mut self,
+        route: prey_v2::Route,
+        body: &'a str,
+        evidence: &'a str,
+    ) -> BoxFuture<'a, Result<Vec<u8>, TransportFailure>> {
+        Box::pin(async move {
+            let mut permit = self
+                .capacity
+                .try_queue()
+                .map_err(|_| TransportFailure::Unavailable)?;
+            permit
+                .try_activate()
+                .map_err(|_| TransportFailure::Unavailable)?;
+            let (status, raw, retry_after) = http1_mtls::exchange_prey_store_evidence(
+                &self.descriptor,
+                route,
+                body,
+                &mut permit,
+                evidence,
+            )
+            .await
+            .map_err(|error| match error {
+                SourceError::InvalidInput
+                | SourceError::CapacityExceeded
+                | SourceError::OversizedOk => TransportFailure::InvalidResponse,
+                _ => TransportFailure::Unavailable,
+            })?;
+            classify_response(Operation::StorePreyV2(route), status, raw, retry_after)
+        })
+    }
 }
 
 fn classify_response(
@@ -337,6 +384,10 @@ fn classify_response(
     raw: Vec<u8>,
     retry_after: Option<Duration>,
 ) -> Result<Vec<u8>, TransportFailure> {
+    if let Operation::StorePreyV2(route) = operation {
+        route.response_body(status, &raw, retry_after)?;
+        return Ok(raw);
+    }
     match status {
         200 => Ok(raw),
         404 if raw.is_empty()
@@ -367,6 +418,7 @@ fn classify_response(
 }
 
 pub struct StoreClient {
+    prey_v2: Option<prey_v2::Client>,
     coins: Option<crate::coins::CoinClient>,
     transport: Box<dyn StoreTransport>,
     source_authority: String,
@@ -376,9 +428,23 @@ impl StoreClient {
         Self {
             transport,
             source_authority,
+            prey_v2: None,
             coins: None,
         }
     }
+    pub fn with_prey_v2(mut self, prey_v2: Option<prey_v2::Client>) -> Self {
+        self.prey_v2 = prey_v2;
+        self
+    }
+
+    pub fn prey_v2(&mut self) -> Option<&mut prey_v2::Client> {
+        self.prey_v2.as_mut()
+    }
+
+    pub fn take_prey_v2(&mut self) -> Option<prey_v2::Client> {
+        self.prey_v2.take()
+    }
+
     pub fn with_coins(mut self, coins: Option<crate::coins::CoinClient>) -> Self {
         self.coins = coins;
         self

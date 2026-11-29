@@ -658,13 +658,59 @@ async fn character(operator: &Operator, mut arguments: Arguments) -> Outcome {
                 &notice,
                 restore_notice::RetryPolicy::default(),
             );
-            let report = if let Some(client) = store_client {
-                tokio::select! {
+            let report = if let Some(mut client) = store_client {
+                let mut prey = client.take_prey_v2();
+                let seal =
+                    if prey.is_some() {
+                        Some(store.seal_current().map_err(|error| {
+                            Failure::Rejected(format!("restore fence: {error:?}"))
+                        })?)
+                    } else {
+                        None
+                    };
+                let authority =
+                    if let Some(seal) = &seal {
+                        Some(operator.root.open_character_authority(seal).await.map_err(
+                            |error| Failure::Unavailable(format!("restore authority: {error:?}")),
+                        )?)
+                    } else {
+                        None
+                    };
+                let reconcile_prey = async {
+                    let (Some(peer), Some(authority)) = (prey.as_mut(), authority.as_ref()) else {
+                        return std::future::pending::<()>().await;
+                    };
+                    oteryn_gameplay_dispatch::gameplay_transport::run_prey_store_recovery(
+                        &operator.root,
+                        authority,
+                        peer,
+                    )
+                    .await;
+                };
+                let report = tokio::select! {
                     report = publish => report,
+                    () = reconcile_prey => return Err(Failure::Unavailable("Prey Store reconciliation ended".into())),
                     () = oteryn_gameplay_dispatch::gameplay_transport::run_retained_store_reconciliation(
                         &operator.root, client, generation,
                     ) => return Err(Failure::Unavailable("Store reconciliation ended".into())),
+                };
+                if matches!(&report.result, Ok(RestoreAck::Acknowledged { .. }))
+                    && let (Some(peer), Some(authority)) = (prey.as_mut(), authority.as_ref())
+                {
+                    oteryn_gameplay_dispatch::gameplay_transport::drain_prey_store_recovery(
+                        &operator.root,
+                        authority,
+                        peer,
+                    )
+                    .await
+                    .map_err(|_| {
+                        Failure::Unavailable(
+                            "Prey Store receipts remain unresolved; re-run with the same request"
+                                .into(),
+                        )
+                    })?;
                 }
+                report
             } else {
                 publish.await
             };
@@ -771,6 +817,55 @@ fn restore_store_client(
         &platform.client_key_file,
     )?)
     .map_err(|_| Failure::Input("platform.client_key_file".into()))?;
+    let prey = if let Some(prey) = &platform.prey_store_v2 {
+        let invalid = || Failure::Input("platform.prey_store_v2 identity".into());
+        let chain = certificates(&read(
+            "platform.prey_store_v2.client_certificate_file",
+            &prey.client_certificate_file,
+        )?)
+        .map_err(|_| invalid())?;
+        let own = webpki::EndEntityCert::try_from(chain.first().ok_or_else(invalid)?)
+            .map_err(|_| invalid())?;
+        let restore_chain = certificates(&read(
+            "restore.client_certificate_file",
+            &notice.client_certificate_file,
+        )?)
+        .map_err(|_| invalid())?;
+        for other in [&client, &restore_chain] {
+            let other = webpki::EndEntityCert::try_from(other.first().ok_or_else(invalid)?)
+                .map_err(|_| invalid())?;
+            if own.subject() == other.subject()
+                || own.subject_public_key_info() == other.subject_public_key_info()
+            {
+                return Err(invalid());
+            }
+        }
+        let key = PrivateKeyDer::from_pem_slice(&read(
+            "platform.prey_store_v2.client_key_file",
+            &prey.client_key_file,
+        )?)
+        .map_err(|_| invalid())?;
+        let descriptor = ProducerDescriptor::new(
+            prey.source_authority.clone(),
+            (platform.endpoint.ip().to_string(), platform.endpoint.port()),
+            platform.peer_name.clone(),
+            platform.peer_name.clone(),
+            roots.clone(),
+            chain,
+            key,
+        )
+        .map_err(|_| invalid())?;
+        Some(
+            oteryn_game_server::native_admission_source::store::prey_v2::Client::new(
+                Box::new(MtlsStoreTransport::new(descriptor)),
+                prey.source_authority.clone(),
+                prey.world_id.clone(),
+                false,
+            ),
+        )
+    } else {
+        None
+    };
     let store = ProducerDescriptor::new(
         platform.source_authority.clone(),
         (platform.endpoint.ip().to_string(), platform.endpoint.port()),
@@ -784,7 +879,8 @@ fn restore_store_client(
     Ok(StoreClient::new(
         Box::new(MtlsStoreTransport::new(store)),
         platform.source_authority.clone(),
-    ))
+    )
+    .with_prey_v2(prey))
 }
 
 fn restore_notice_descriptor(

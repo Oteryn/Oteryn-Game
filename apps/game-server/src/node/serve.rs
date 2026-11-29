@@ -496,6 +496,7 @@ struct Material {
     evidence: FreshEvidenceSource,
     intents: ProducerDescriptor,
     store: ProducerDescriptor,
+    prey_store_v2: Option<ProducerDescriptor>,
     /// Runtime-status identity and declared epoch; `None` disables reporting.
     runtime_status: Option<(std::sync::Arc<RuntimeStatusDescriptor>, u64)>,
     /// `ListCharactersForAccount` publisher: its identity, source authority
@@ -537,6 +538,7 @@ fn leaf_spki(chain: &[CertificateDer<'_>]) -> Option<Vec<u8>> {
 }
 
 const STORE_CLIENT_CERTIFICATE: &str = "platform.store.client_certificate_file";
+const PREY_STORE_CLIENT_CERTIFICATE: &str = "platform.prey_store_v2.client_certificate_file";
 const PLATFORM_ENV_IDENTITIES: [&str; 8] = [
     "OTERYN_PREMIUM_CLIENT_IDENTITY_PEM",
     "OTERYN_PLATFORM_SANCTION_STREAM_CLIENT_IDENTITY_PEM",
@@ -556,39 +558,56 @@ fn store_descriptor(
     gameplay_chain: &[CertificateDer<'static>],
     secret: impl Fn(&'static str, &Path, usize) -> Result<Vec<u8>, StartupError>,
 ) -> Result<ProducerDescriptor, BootError> {
-    let platform = &config.platform;
-    let Some(store) = &platform.store else {
+    let Some(store) = &config.platform.store else {
         return Ok(evidence.clone());
     };
+    dedicated_store_descriptor(
+        config,
+        endpoint,
+        roots,
+        gameplay_chain,
+        (STORE_CLIENT_CERTIFICATE, &store.client_certificate_file),
+        ("platform.store.client_key_file", &store.client_key_file),
+        "platform.store",
+        secret,
+    )
+}
+
+fn dedicated_store_descriptor(
+    config: &NodeConfig,
+    endpoint: &(String, u16),
+    roots: &[CertificateDer<'static>],
+    gameplay_chain: &[CertificateDer<'static>],
+    certificate: (&'static str, &Path),
+    key_file: (&'static str, &Path),
+    section: &'static str,
+    secret: impl Fn(&'static str, &Path, usize) -> Result<Vec<u8>, StartupError>,
+) -> Result<ProducerDescriptor, BootError> {
+    let platform = &config.platform;
     let read_chain = |key, path: &Path| {
         certificates(&secret(key, path, MAX_PEM_BYTES)?).map_err(|_| invalid(key))
     };
-    let chain = read_chain(STORE_CLIENT_CERTIFICATE, &store.client_certificate_file)?;
+    let chain = read_chain(certificate.0, certificate.1)?;
     let key = private_key(
-        "platform.store.client_key_file",
-        &secret(
-            "platform.store.client_key_file",
-            &store.client_key_file,
-            MAX_GAMEPLAY_KEY_BYTES,
-        )?,
+        key_file.0,
+        &secret(key_file.0, key_file.1, MAX_GAMEPLAY_KEY_BYTES)?,
     )?;
-    let own =
-        webpki::EndEntityCert::try_from(chain.first().ok_or_else(|| invalid("platform.store"))?)
-            .map_err(|_| invalid("platform.store"))?;
+    let own = webpki::EndEntityCert::try_from(chain.first().ok_or_else(|| invalid(section))?)
+        .map_err(|_| invalid(section))?;
     let check_identity = |key, other: &[CertificateDer<'_>]| {
         let other = webpki::EndEntityCert::try_from(other.first().ok_or_else(|| invalid(key))?)
             .map_err(|_| invalid(key))?;
         if own.subject() == other.subject()
             || own.subject_public_key_info() == other.subject_public_key_info()
         {
-            return Err(invalid("platform.store"));
+            return Err(invalid(section));
         }
         Ok(())
     };
     check_identity("listener.certificate_chain_file", gameplay_chain)?;
     for (key, path) in platform_client_identity_paths(config)
         .into_iter()
-        .filter(|(key, _)| *key != STORE_CLIENT_CERTIFICATE)
+        .filter(|(key, _)| *key != certificate.0)
     {
         check_identity(key, &read_chain(key, path)?)?;
     }
@@ -606,7 +625,7 @@ fn store_descriptor(
         chain,
         key,
     )
-    .map_err(|_| invalid("platform.store"))
+    .map_err(|_| invalid(section))
 }
 
 /// The projection identity is its own, never the evidence or status one (§3); the
@@ -1057,6 +1076,25 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
         &gameplay_chain,
         secret,
     )?;
+    let prey_store_v2 = platform
+        .prey_store_v2
+        .as_ref()
+        .map(|prey| {
+            dedicated_store_descriptor(
+                &config,
+                &endpoint,
+                &roots,
+                &gameplay_chain,
+                (PREY_STORE_CLIENT_CERTIFICATE, &prey.client_certificate_file),
+                (
+                    "platform.prey_store_v2.client_key_file",
+                    &prey.client_key_file,
+                ),
+                "platform.prey_store_v2",
+                secret,
+            )
+        })
+        .transpose()?;
     let intents = ProducerDescriptor::new(
         CHARACTER_BOOTSTRAP_INTENT_ISSUER.into(),
         endpoint,
@@ -1108,6 +1146,7 @@ fn load(config_path: &Path) -> Result<Material, BootError> {
         gameplay_chain,
         gameplay_key,
         store,
+        prey_store_v2,
         evidence: FreshEvidenceSource::new(evidence),
         intents,
         runtime_status,
@@ -3713,6 +3752,9 @@ fn platform_client_identity_paths(config: &NodeConfig) -> Vec<(&'static str, &Pa
     if let Some(v) = &platform.store {
         paths.push((STORE_CLIENT_CERTIFICATE, &v.client_certificate_file));
     }
+    if let Some(v) = &platform.prey_store_v2 {
+        paths.push((PREY_STORE_CLIENT_CERTIFICATE, &v.client_certificate_file));
+    }
     if let Some(v) = &platform.bootstrap_intents {
         paths.push((
             "platform.bootstrap_intents.client_certificate_file",
@@ -4150,6 +4192,18 @@ async fn boot_and_serve(
         "event=store_configuration store_purchases={}",
         config.store_purchases.as_str()
     );
+    let prey_store = || {
+        let descriptor = material.prey_store_v2.as_ref()?;
+        let prey = config.platform.prey_store_v2.as_ref()?;
+        Some(crate::native_admission_source::store::prey_v2::Client::new(
+            Box::new(
+                crate::native_admission_source::store::MtlsStoreTransport::new(descriptor.clone()),
+            ),
+            prey.source_authority.clone(),
+            prey.world_id.clone(),
+            prey.sales_enabled && prey.peer_selected,
+        ))
+    };
     let owners = GameplaySeamOwners {
         platform_enforcement_enabled: enforcement_clients.is_some(),
         cast,
@@ -4166,7 +4220,8 @@ async fn boot_and_serve(
                 ),
                 material.store.source_authority().to_owned(),
             )
-            .with_coins(coins),
+            .with_coins(coins)
+            .with_prey_v2(prey_store()),
         ),
         emit,
         root,
@@ -4256,7 +4311,8 @@ async fn boot_and_serve(
                 ),
             ),
             material.store.source_authority().to_owned(),
-        ),
+        )
+        .with_prey_v2(prey_store()),
     );
     first(
         first(first(serving, enforcement_owner), catalogue),

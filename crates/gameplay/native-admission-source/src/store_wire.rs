@@ -10,6 +10,12 @@ const INTENT_HEAD: &str =
 const ECHO: &str = "entitlement_id account_id product_id product_version unit_kind";
 const RECEIPT_HEAD: &str = "contract_version operation source_authority issuer_authority operation_kind operation_id binding_digest outcome result_code account_id entitlement_id product_id product_version";
 
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum Profile {
+    V1,
+    PreyV2,
+}
+
 pub(super) fn decimal(s: &str, zero: bool, max: u64) -> bool {
     (zero && s == "0")
         || (!s.is_empty()
@@ -53,8 +59,19 @@ fn check(ok: bool) -> Result<(), ProtocolError> {
         Err(ProtocolError::Malformed)
     }
 }
-fn primitive(k: &str, v: &Value, shape: &str) -> bool {
+fn primitive(profile: Profile, k: &str, v: &Value, shape: &str) -> bool {
     let s = v.as_str().unwrap_or("");
+    if profile == Profile::PreyV2 {
+        match k {
+            "contract_version" => return v.as_u64() == Some(2),
+            "operation" => return super::prey_v2::operation(shape) == Some(s),
+            "operation_kind" => return s == "DELIVER",
+            "unit_kind" => return one(s, "PREY_PERMANENT_SLOT PREY_WILDCARD"),
+            "offer_key" => return super::prey_v2::unit_kind(s).is_some(),
+            "quantity" if shape == "purchase-request" => return v.as_u64() == Some(1),
+            _ => {}
+        }
+    }
     match k {
         "contract_version" => v.as_u64() == Some(1),
         "operation" => s == operation(shape),
@@ -142,7 +159,34 @@ pub(super) fn operation(shape: &str) -> &'static str {
         _ => "",
     }
 }
-fn fields(shape: &str, v: &Value) -> Result<String, ProtocolError> {
+fn fields(profile: Profile, shape: &str, v: &Value) -> Result<String, ProtocolError> {
+    if profile == Profile::PreyV2 {
+        match shape {
+            "intent" => {
+                return Ok(format!(
+                    "{INTENT_HEAD} order_id entitlement_id account_id character_id world_id product_id product_version unit_kind catalog_revision offer_key grant_key grant_revision quantity issued_at_source audience"
+                ));
+            }
+            "receipt" | "decision" => {
+                let code = v["result_code"].as_str().ok_or(ProtocolError::Malformed)?;
+                let (quantity, valid) = match v["outcome"].as_str() {
+                    Some("COMMITTED") => ("delivered_quantity ", code == "STORE_OK"),
+                    Some("REJECTED") => ("", super::prey_v2::ReceiptCode::is_refusal(code)),
+                    _ => return Err(ProtocolError::Malformed),
+                };
+                check(valid)?;
+                let generation = if shape == "receipt" {
+                    "recovery_generation "
+                } else {
+                    ""
+                };
+                return Ok(format!(
+                    "{HEAD} issuer_authority operation_kind operation_id binding_digest outcome result_code account_id character_id world_id entitlement_id product_id product_version {quantity}{generation}decided_at"
+                ));
+            }
+            _ => {}
+        }
+    }
     Ok(match shape {
         "balance-request" => format!("{HEAD} account_id"),
         "history-request" => format!("{HEAD} account_id before_entry_id max_entries"),
@@ -203,7 +247,15 @@ fn fields(shape: &str, v: &Value) -> Result<String, ProtocolError> {
 }
 /// Encode in the contract's order while validating closed shapes and field types.
 pub(super) fn encode(shape: &str, v: &Value) -> Result<String, ProtocolError> {
-    let fields = fields(shape, v)?;
+    encode_profile(Profile::V1, shape, v)
+}
+
+pub(super) fn encode_profile(
+    profile: Profile,
+    shape: &str,
+    v: &Value,
+) -> Result<String, ProtocolError> {
+    let fields = fields(profile, shape, v)?;
     let object = v.as_object().ok_or(ProtocolError::Malformed)?;
     check(object.len() == fields.split_whitespace().count())?;
     let mut parts = Vec::new();
@@ -214,6 +266,7 @@ pub(super) fn encode(shape: &str, v: &Value) -> Result<String, ProtocolError> {
             "entries" => Some(("history-entry", 0, 32)),
             "pending" => Some(("pending-entry", 0, 32)),
             "operations" => Some(("state-entry", 0, 32)),
+            "units" if profile == Profile::PreyV2 => Some(("unit", 1, 1)),
             "units" => Some(("unit", 1, 8)),
             _ => None,
         };
@@ -222,11 +275,11 @@ pub(super) fn encode(shape: &str, v: &Value) -> Result<String, ProtocolError> {
             check((min..=max).contains(&array.len()))?;
             let rows = array
                 .iter()
-                .map(|v| encode(child, v))
+                .map(|v| encode_profile(profile, child, v))
                 .collect::<Result<Vec<_>, _>>()?;
             format!("[{}]", rows.join(","))
         } else {
-            check(primitive(k, value, shape))?;
+            check(primitive(profile, k, value, shape))?;
             serde_json::to_string(value).map_err(|_| ProtocolError::Malformed)?
         };
         parts.push(format!("\"{k}\":{encoded}"));
@@ -249,8 +302,17 @@ pub(super) fn encode(shape: &str, v: &Value) -> Result<String, ProtocolError> {
     Ok(raw)
 }
 pub(super) fn decode(shape: &str, raw: &[u8], max: usize) -> Result<Value, ProtocolError> {
+    decode_profile(Profile::V1, shape, raw, max)
+}
+
+pub(super) fn decode_profile(
+    profile: Profile,
+    shape: &str,
+    raw: &[u8],
+    max: usize,
+) -> Result<Value, ProtocolError> {
     super::plain(raw, max)?;
     let v: Value = serde_json::from_slice(raw).map_err(|_| ProtocolError::Malformed)?;
-    check(encode(shape, &v)?.as_bytes() == raw)?;
+    check(encode_profile(profile, shape, &v)?.as_bytes() == raw)?;
     Ok(v)
 }

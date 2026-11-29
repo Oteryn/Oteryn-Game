@@ -131,6 +131,7 @@ pub struct PlatformConfig {
     pub bootstrap_intents: Option<BootstrapIntentsConfig>,
     /// Optional dedicated client identity shared by Store purchase and delivery.
     pub store: Option<StoreConfig>,
+    pub prey_store_v2: Option<PreyStoreConfig>,
     /// `oteryn-game-list-characters-for-account-v1` §3. Absent: the
     /// projection publisher does not run. Endpoint, peer name and trust roots
     /// are those above.
@@ -208,6 +209,22 @@ pub struct BootstrapIntentsConfig {
 pub struct StoreConfig {
     pub client_certificate_file: PathBuf,
     pub client_key_file: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PreyStoreConfig {
+    pub client_certificate_file: PathBuf,
+    pub client_key_file: PathBuf,
+    pub capability: String,
+    pub contract_version: u8,
+    pub source_authority: String,
+    pub world_id: String,
+    /// Explicit selection installed by the Game and Platform operators.
+    #[serde(default)]
+    pub peer_selected: bool,
+    #[serde(default)]
+    pub sales_enabled: bool,
 }
 
 /// The Character Authority host's own projection identity (never the evidence
@@ -771,6 +788,20 @@ impl NodeConfig {
                 if !absolute(path) {
                     return reject(key);
                 }
+            }
+        }
+        if let Some(prey) = &platform.prey_store_v2 {
+            let (_, capability, revision) =
+                crate::native_admission_source::store::prey_v2::CAPABILITY;
+            if prey.capability != capability
+                || prey.contract_version != revision
+                || prey.source_authority != platform.source_authority
+                || prey.world_id != self.scope.world_id
+                || !absolute(&prey.client_certificate_file)
+                || !absolute(&prey.client_key_file)
+                || (prey.sales_enabled && !prey.peer_selected)
+            {
+                return reject("platform.prey_store_v2");
             }
         }
         if let Some(intents) = &platform.bootstrap_intents {

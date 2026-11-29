@@ -28,11 +28,16 @@ use std::sync::{Arc, LazyLock};
 mod catalogue;
 #[path = "store/browse.rs"]
 mod browse;
+#[path = "store/prey_outbox.rs"]
+mod prey_outbox;
 #[path = "store/prey_retry.rs"]
 mod prey_retry;
+#[path = "store/prey_v2.rs"]
+mod prey_v2;
+pub use prey_v2::price_list_pair as prey_store_price_list_pair;
 #[path = "store/receipt_outbox.rs"]
 pub(super) mod receipt_outbox;
-pub use receipt_outbox::{run_retained_store_reconciliation, run_store_receipt_outbox};
+pub use receipt_outbox::{drain_prey_store_recovery, run_prey_store_recovery, run_retained_store_reconciliation, run_store_receipt_outbox};
 #[path = "store/hireling.rs"]
 mod hireling;
 #[path = "store/inbox.rs"]
@@ -359,6 +364,11 @@ pub(super) async fn execute(
             let Ok(request) = wire::decode_catalogue_request(payload) else {
                 return REJECTED;
             };
+            if request.category == prey_v2::CATEGORY
+                && let Some(page) = prey_v2::catalogue(owner, admitted, &request).await
+            {
+                return wire::encode_catalogue_page(&page).map_or(REJECTED, |bytes| (CommandStatus::Accepted, bytes));
+            }
             let catalogue=if matches!(request.category.as_str(),"houses.hirelings"|"houses.hireling-dresses") {
                 if !admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::hireling::management::CAPABILITY_HIRELING_MANAGEMENT_V1) {return REJECTED}
                 HIRELING_CATALOGUE.as_ref()
@@ -378,6 +388,11 @@ pub(super) async fn execute(
             let Ok((request,customization)) = wire::decode_purchase_request_with_hireling(payload) else {
                 return REJECTED;
             };
+            if let Some(offer) = rules::prey_offer(&request.offer_key) {
+                if customization.is_some() { return REJECTED; }
+                let Some(result) = prey_v2::purchase(owner, admitted, &request, offer).await else { return REJECTED; };
+                return wire::encode_purchase_result(&result).map_or(REJECTED, |bytes| (CommandStatus::Accepted, bytes));
+            }
             let Some(catalogue)=catalogue_for_key(&request.offer_key) else {return REJECTED};
             let Some(result) = purchase(owner, admitted, catalogue, command_id, request,customization).await
             else {

@@ -59,6 +59,7 @@ pub enum Operation {
     ReadStoreBalanceV1,
     ReadStoreHistoryPageV1,
     ListStoreOperationStatesV1,
+    StorePreyV2(super::store::prey_v2::Route),
     /// World highscores snapshot (`oteryn-game-public-projections-v1` §4.1).
     PublishWorldHighscoresV1,
     /// Character profile snapshot (same contract, §4.2).
@@ -138,6 +139,7 @@ impl Operation {
             Self::ReadStoreBalanceV1 => super::store::BALANCE_PATH,
             Self::ReadStoreHistoryPageV1 => super::store::HISTORY_PATH,
             Self::ListStoreOperationStatesV1 => super::store::RECONCILE_PATH,
+            Self::StorePreyV2(route) => route.path(),
             Self::PublishWorldHighscoresV1 => super::public_projections::HIGHSCORES_PATH,
             Self::PublishCharacterProfileV1 => super::public_projections::PROFILE_PATH,
             Self::PublishWorldOnlineV1 => super::public_projections::ONLINE_PATH,
@@ -210,6 +212,7 @@ impl Operation {
             | Self::ReadStoreHistoryPageV1 => super::store::READ_REQUEST_BYTES,
             Self::PublishStoreDeliveryReceiptV1 => super::store::RECEIPT_REQUEST_BYTES,
             Self::PurchaseStoreOfferV1 => super::store::PURCHASE_REQUEST_BYTES,
+            Self::StorePreyV2(route) => route.request_bytes(),
             Self::PublishWorldHighscoresV1 => super::public_projections::HIGHSCORES_BYTES,
             Self::PublishCharacterProfileV1 => super::public_projections::PROFILE_BYTES,
             Self::PublishWorldOnlineV1 => super::public_projections::ONLINE_BYTES,

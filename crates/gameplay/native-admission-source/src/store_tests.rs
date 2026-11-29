@@ -763,3 +763,45 @@ fn storefix_purchase_rejects_duplicate_operation_ids() {
 fn storefix_purchase_rejects_wrong_unit_kind() {
     invalid_purchase_answer(2);
 }
+
+#[test]
+fn store_v1_bytes_unchanged_with_prey_v2_off() {
+    block_on(async {
+        let raw_intent = fixture("intent.deliver-premium-time.json");
+        let raw_receipt = fixture("receipt.deliver-premium-time.committed.json");
+        let expected_receipt: serde_json::Value = serde_json::from_slice(&raw_receipt).unwrap();
+        let (mut store, calls) = client(vec![
+            Ok(fixture("purchase-answer.accepted.json")),
+            Ok(raw_intent.clone()),
+            Ok(fixture("receipt-answer.valid.json")),
+        ]);
+
+        store.purchase(&request(), "PREMIUM_TIME").await.unwrap();
+        let intent = store.read_intent(OperationKind::Deliver, OP).await.unwrap();
+        assert_eq!(intent.binding_digest, digest(&raw_intent));
+        let parsed = wire::decode("intent", &raw_intent, INTENT_RESPONSE_BYTES).unwrap();
+        assert_eq!(
+            wire::encode("intent", &parsed).unwrap().as_bytes(),
+            raw_intent
+        );
+
+        let receipt = store
+            .delivery_receipt(
+                &intent,
+                expected_receipt["recovery_generation"].as_str().unwrap(),
+                expected_receipt["decided_at"].as_str().unwrap(),
+            )
+            .unwrap();
+        store.publish_receipt(&receipt).await.unwrap();
+        let calls = calls.lock().unwrap();
+        assert_eq!(calls.len(), 3);
+        assert_eq!(calls[0].0, Operation::PurchaseStoreOfferV1);
+        assert_eq!(
+            calls[0].1.as_bytes(),
+            fixture("purchase-request.valid.json")
+        );
+        assert_eq!(calls[1].0, Operation::ReadStoreOperationIntentV1);
+        assert_eq!(calls[2].0, Operation::PublishStoreDeliveryReceiptV1);
+        assert_eq!(calls[2].1.as_bytes(), raw_receipt);
+    });
+}
