@@ -6,11 +6,6 @@
 //! QUERY after one credited kill.
 use super::*;
 use oteryn_client_runtime::raw_feature::CommandStatus;
-use wire::{
-    bestiary::BestiaryRaceProgress,
-    charm::{CharmKind, CharmState, CharmView},
-};
-
 struct Replies {
     pre_mastery: Option<GatedCommandResult>,
     refusal_readback: Option<GatedCommandResult>,
@@ -25,35 +20,6 @@ struct Replies {
     points_before: u32,
     charm: u32,
     refusal_race: u32,
-}
-
-fn view(
-    kills: u32,
-    points: u32,
-) -> Result<wire::CharmProgressionReply, Box<dyn std::error::Error>> {
-    let nz = |value: u32| NonZeroU32::new(value).ok_or("zero");
-    Ok(wire::CharmProgressionReply {
-        outcome: wire::CharmProgressionOutcome::Query,
-        fee_gold: 0,
-        bestiary: vec![BestiaryRaceProgress {
-            race: nz(3)?,
-            kill_count: kills,
-            kill_thresholds: [10, 100, 500],
-        }],
-        charms: CharmView {
-            charms: vec![CharmState {
-                charm: nz(1)?,
-                kind: CharmKind::Major,
-                unlocked_stage: 0,
-                assigned_race: None,
-                next_stage_cost: 5,
-                effect_active: false,
-            }],
-            charm_points_available: points,
-            minor_charm_echoes_available: 0,
-            assignment_slot_limit: Some(nz(2)?),
-        },
-    })
 }
 
 type Error = Box<dyn std::error::Error>;
@@ -119,70 +85,44 @@ fn captured_reply(
 }
 
 fn replies() -> Result<Replies, Box<dyn std::error::Error>> {
-    if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let path = std::path::Path::new(&path);
-        let expected = std::fs::read_to_string(path.join("p01-expected.txt"))?;
-        let field = |key: &str| -> Result<&str, Error> {
-            expected
-                .lines()
-                .find_map(|line| line.strip_prefix(&format!("{key}=")))
-                .ok_or_else(|| format!("expected capture line {key} absent").into())
-        };
-        let session = field("session")?;
-        let durable_session = field("durable_session")?;
-        if session == durable_session {
-            return Err("relog capture reused the original session".into());
-        }
-        let mut previous = (0, 0);
-        let mut original =
-            |name| captured_reply(&path.join(name), session, &mut previous, field(name)?);
-        let durable = "p01-durable.json";
-        return Ok(Replies {
-            pre_mastery: Some(original("p01-pre-mastery.json")?),
-            initial: Some(original("p01-initial.json")?),
-            before: original("p01-before.json")?,
-            refused: original("p01-refused.json")?,
-            refusal_readback: Some(original("p01-refusal-readback.json")?),
-            after: original("p01-after.json")?,
-            durable: Some(captured_reply(
-                &path.join(durable),
-                durable_session,
-                &mut (0, 0),
-                field(durable)?,
-            )?),
-            race: field("race")?.parse()?,
-            kills_before: field("kills_before")?.parse()?,
-            kills_after: field("kills_after")?.parse()?,
-            points_before: field("points_before")?.parse()?,
-            charm: field("locked_charm")?.parse()?,
-            refusal_race: field("refusal_race")?.parse()?,
-        });
+    let path =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P01.client requires fresh captures")?;
+    let path = std::path::Path::new(&path);
+    let expected = std::fs::read_to_string(path.join("p01-expected.txt"))?;
+    let field = |key: &str| -> Result<&str, Error> {
+        expected
+            .lines()
+            .find_map(|line| line.strip_prefix(&format!("{key}=")))
+            .ok_or_else(|| format!("expected capture line {key} absent").into())
+    };
+    let session = field("session")?;
+    let durable_session = field("durable_session")?;
+    if session == durable_session {
+        return Err("relog capture reused the original session".into());
     }
-    let refused = wire::CharmProgressionReply {
-        outcome: wire::CharmProgressionOutcome::Assign(
-            wire::charm::CharmAssignDisposition::CharmLocked,
-        ),
-        ..view(4, 7)?
-    };
-    let fixture_reply = |reply: &wire::CharmProgressionReply| -> Result<_, Error> {
-        let payload =
-            wire::encode_charm_progression_reply(reply).map_err(|error| format!("{error:?}"))?;
-        Ok(result(CommandStatus::Accepted, &payload))
-    };
+    let mut previous = (0, 0);
+    let mut original =
+        |name| captured_reply(&path.join(name), session, &mut previous, field(name)?);
+    let durable = "p01-durable.json";
     Ok(Replies {
-        pre_mastery: None,
-        refusal_readback: None,
-        initial: None,
-        before: fixture_reply(&view(4, 7)?)?,
-        refused: fixture_reply(&refused)?,
-        after: fixture_reply(&view(5, 7)?)?,
-        durable: None,
-        race: 3,
-        kills_before: 4,
-        kills_after: 5,
-        points_before: 7,
-        charm: 1,
-        refusal_race: 3,
+        pre_mastery: Some(original("p01-pre-mastery.json")?),
+        initial: Some(original("p01-initial.json")?),
+        before: original("p01-before.json")?,
+        refused: original("p01-refused.json")?,
+        refusal_readback: Some(original("p01-refusal-readback.json")?),
+        after: original("p01-after.json")?,
+        durable: Some(captured_reply(
+            &path.join(durable),
+            durable_session,
+            &mut (0, 0),
+            field(durable)?,
+        )?),
+        race: field("race")?.parse()?,
+        kills_before: field("kills_before")?.parse()?,
+        kills_after: field("kills_after")?.parse()?,
+        points_before: field("points_before")?.parse()?,
+        charm: field("locked_charm")?.parse()?,
+        refusal_race: field("refusal_race")?.parse()?,
     })
 }
 
@@ -213,6 +153,7 @@ fn race_line(panel: &Panel, race: u32) -> Result<String, String> {
 }
 
 #[test]
+#[ignore = "requires fresh P01.client live captures"]
 fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::error::Error>> {
     let replies = replies()?;
     let before = wire::decode_charm_progression_reply(&replies.before.payload)
@@ -416,7 +357,8 @@ fn e2e_p01_full_replays_native_charm_journey() -> Result<(), Error> {
     use wire::CharmProgressionOutcome::{Assign, Query, Unlock};
     use wire::charm::{CharmAssignDisposition, CharmUnlockDisposition};
 
-    let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P01.full requires fresh captures")?;
+    let directory =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P01.full requires fresh captures")?;
     let path = std::path::PathBuf::from(directory);
     let manifest = std::fs::read_to_string(path.join("p01-full-expected.txt"))?;
     let field = |key: &str| -> Result<&str, Error> {
@@ -498,13 +440,10 @@ fn e2e_p01_full_replays_native_charm_journey() -> Result<(), Error> {
         assert_eq!(reply.fee_gold, 0);
         if suffix == "initial" {
             assert_eq!(reply.charms.charm_points_available, 400);
-            assert!(
-                reply
-                    .bestiary
-                    .iter()
-                    .any(|entry| entry.race == rat && entry.kill_count == 249
-                        && entry.kill_thresholds == [10, 100, 250] && !entry.is_complete())
-            );
+            assert!(reply.bestiary.iter().any(|entry| entry.race == rat
+                && entry.kill_count == 249
+                && entry.kill_thresholds == [10, 100, 250]
+                && !entry.is_complete()));
             assert!(
                 reply
                     .bestiary
@@ -525,7 +464,8 @@ fn e2e_p01_full_replays_native_charm_journey() -> Result<(), Error> {
         match suffix {
             "mastery" => {
                 assert!(reply.bestiary.iter().any(|entry| entry.race == rat
-                    && entry.kill_count == 250 && entry.kill_thresholds == [10, 100, 250]
+                    && entry.kill_count == 250
+                    && entry.kill_thresholds == [10, 100, 250]
                     && entry.is_complete()));
                 state.charms.charm_points_available = 405;
                 state

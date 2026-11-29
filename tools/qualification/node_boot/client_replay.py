@@ -146,13 +146,13 @@ def replay_cause(row, package, test, names, captures, server, log):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
     files = {path.name for path in captures.glob(f"{row.lower()}[-_.]*")
-             if path.is_file() and path.stat().st_size}
+             if path.is_file() and not path.is_symlink() and path.stat().st_size}
     if not files or not names <= files:
         return "capture-missing"
     if not package or not server:
         return "replay-not-run"
 
-    flags = ["--ignored"] if test == "e2e_p01_full_replays_native_charm_journey" else []
+    flags = ["--ignored"] if row in {"P01", "p01-full"} else []
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,

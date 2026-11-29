@@ -7,8 +7,8 @@ use oteryn_protocol_oteryn::charm::{CharmAssignDisposition, CharmKind};
 use oteryn_protocol_oteryn::charm_progression::{
     self as wire, CharmProgressionAction, CharmProgressionOutcome, CharmProgressionReply,
 };
-use std::fmt::Write as _;
 use std::collections::BTreeSet;
+use std::fmt::Write as _;
 use std::num::NonZeroU32;
 
 const DEADLINE: Duration = Duration::from_secs(1_800);
@@ -118,92 +118,39 @@ pub(super) async fn walk_rat_route(
     reserved: &BTreeSet<TilePos>,
     mut observe: impl FnMut(&SessionEvent),
 ) -> TestResult {
-    let mut remaining = VecDeque::from(path.to_vec());
-    let center = tile(client.world_spatial().actor_position)?;
-    let mut repairs = 0;
-    while let Some(direction) = remaining.pop_front() {
+    for &direction in path {
         let before = tile(client.world_spatial().actor_position)?;
         let landing =
             destination(world, before, direction).ok_or("P01 route step has no landing")?;
+        if reserved.contains(&landing) {
+            return Err(format!("P01 route enters reserved tile {landing:?}").into());
+        }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
         loop {
-            let occupants: Vec<_> = route_occupants(client)
-                .filter(|(at, _)| *at == landing)
-                .map(|(_, entity)| (entity.entity, entity.display_name))
-                .collect();
-            if !occupants.is_empty() {
-                let occupied = occupied_rat_route_tiles(client);
-                if let Some(path) = route_around_occupant(
-                    before,
-                    center,
-                    landing,
-                    &remaining,
-                    |at| !occupied.contains(&at) && !reserved.contains(&at),
-                    |at, step| destination(world, at, step),
-                ) {
-                    repairs += 1;
-                    if repairs > 8 {
-                        return Err("P01 exhausted eight occupied-tile route repairs".into());
-                    }
-                    evidence(&format!(
-                        "P01_ROUTE detour from={before:?} landing={landing:?} occupants={occupants:?} steps={}",
-                        path.len()
-                    ));
-                    remaining = path.into();
-                    break;
-                }
-                if tokio::time::Instant::now() >= deadline {
-                    return Err(format!(
-                        "P01 landing {landing:?} remained occupied by {occupants:?}"
-                    )
-                    .into());
-                }
-                evidence(&format!(
-                    "P01_ROUTE wait landing={landing:?} occupants={occupants:?}"
-                ));
-                client.service_liveness(VISIBILITY_TICK).await?;
-                client.take_events().iter().for_each(&mut observe);
-                continue;
+            let Some((_, occupant)) = route_occupants(client).find(|(at, _)| *at == landing) else {
+                break;
+            };
+            if tokio::time::Instant::now() >= deadline {
+                return Err(
+                    format!("P01 landing {landing:?} occupied by {:?}", occupant.entity).into(),
+                );
             }
-
-            let step = client.step(direction).await?;
-            let observed = tile(client.world_spatial().actor_position)?;
-            if step.status != CommandStatus::Accepted {
-                return Err(format!("P01 STEP {before:?} to {landing:?}: {step:?}").into());
-            }
-            match step.disposition {
-                StepDisposition::Moved if observed == landing => {
-                    verdict::Harness::global().progress("p01-walk");
-                    client.take_events().iter().for_each(&mut observe);
-                    client
-                        .service_liveness(Duration::from_millis(u64::from(step.step_wait_ms)))
-                        .await?;
-                    break;
-                }
-                StepDisposition::Blocked if observed == before => {
-                    client.service_liveness(VISIBILITY_TICK).await?;
-                    let occupants: Vec<_> = route_occupants(client)
-                        .filter(|(at, _)| *at == landing)
-                        .map(|(_, entity)| (entity.entity, entity.display_name))
-                        .collect();
-                    let map = client.session_mut().world_map_snapshot()
-                        .and_then(|map| map.tiles.into_iter().find(|entry| {
-                            tile(entry.position).is_ok_and(|at| at == landing)
-                        }));
-                    evidence(&format!(
-                        "P01_ROUTE blocked from={before:?} landing={landing:?} command_id={} sequence={} occupants={occupants:?} map={map:?}",
-                        step.command_id, step.result_server_sequence
-                    ));
-                    if tile(client.world_spatial().actor_position)? != before {
-                        return Err("P01 position changed after a blocked STEP".into());
-                    }
-                    return Err(format!("P01 first STEP blocked command_id={} sequence={}", step.command_id, step.result_server_sequence).into());
-                }
-                _ => return Err(format!(
-                    "P01 STEP from={before:?} expected={landing:?} observed={observed:?}: {step:?}"
-                ).into()),
-            }
+            client.service_liveness(VISIBILITY_TICK).await?;
+            client.take_events().iter().for_each(&mut observe);
         }
+        let step_wait_ms =
+            harness_support::route_step(client, direction, before, landing, |client| {
+                route_occupants(client)
+                    .filter(|(at, _)| *at == landing)
+                    .map(|(_, entity)| entity.entity)
+                    .collect()
+            })
+            .await?;
+        verdict::Harness::global().progress("p01-walk");
+        client.take_events().iter().for_each(&mut observe);
+        client
+            .service_liveness(Duration::from_millis(u64::from(step_wait_ms)))
+            .await?;
     }
     Ok(())
 }
@@ -233,6 +180,7 @@ async fn verify_rat_kill(
 
 async fn logout_from_protected_ground(
     client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
@@ -254,14 +202,16 @@ async fn logout_from_protected_ground(
     };
     let from = tile(client.world_spatial().actor_position)?;
     let occupied = occupied_rat_route_tiles(client);
-    let path = route_avoiding(world, from, protected, |at| !occupied.contains(&at) && !reserved.contains(&at))
-        .ok_or_else(|| format!("no walkable route from {from:?} to {PROTECTED_LOGOUT:?}"))?;
+    let path = route_avoiding(world, from, protected, |at| {
+        !occupied.contains(&at) && !reserved.contains(&at)
+    })
+    .ok_or_else(|| format!("no walkable route from {from:?} to {PROTECTED_LOGOUT:?}"))?;
     walk_rat_route(client, world, &path, &reserved, |_| {}).await?;
     let reached = tile(client.world_spatial().actor_position)?;
     if !protected(reached) {
         return Err(format!("client logout ground is not protected: {reached:?}").into());
     }
-    full_row_p01::logout_when_ready(client).await?;
+    full_row_p01::logout_when_ready(client, clients).await?;
     evidence(&format!(
         "P01_CHECK client-protected-logout PASS position={reached:?} first-attempt"
     ));
@@ -404,12 +354,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("incorrect Enflame refusal baseline: {locked:?}").into());
     }
-    let coins = client_row_e02::coin_refs()?;
-    let carried = client_row_e02::backpack_coins(&client, coins)?;
-    let bank = full_row_e06::bank_balance(clients, 1).await?;
-    if bank == 0 && carried == [0; 3] {
-        return Err("P01.client needs positive gold to detect a refused assignment debit".into());
-    }
+    let wallet = full_row_p01::refusal_wallet(&client, clients).await?;
     let refused = send(
         &mut client,
         CharmProgressionAction::Assign {
@@ -435,8 +380,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )
     .await?;
     if refusal_readback != expected_before
-        || client_row_e02::backpack_coins(&client, coins)? != carried
-        || full_row_e06::bank_balance(clients, 1).await? != bank
+        || full_row_p01::refusal_wallet(&client, clients).await? != wallet
     {
         return Err("post-ASSIGN Query, carried coins, or bank balance changed".into());
     }
@@ -473,12 +417,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     evidence("P01_CHECK client-second-rat-delta PASS one-to-two exact-views");
-    let relog_carried = client_row_e02::backpack_coins(&client, coins)?;
-    if full_row_e06::bank_balance(clients, 1).await? != bank {
-        return Err("P01.client bank changed before logout after the refusal".into());
+    if full_row_p01::refusal_wallet(&client, clients).await? != wallet {
+        return Err("P01.client wallet changed before logout after the refusal".into());
     }
     let old_session = client.join_snapshot().game_session_id;
-    logout_from_protected_ground(&mut client, world, &metadata.spawns).await?;
+    logout_from_protected_ground(&mut client, clients, world, &metadata.spawns).await?;
     drop(client);
     let mut fresh = connect_world(clients, 0x22).await?;
     if fresh.join_snapshot().game_session_id == old_session {
@@ -494,9 +437,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if durable != expected_after {
         return Err(format!("P01.client relog lost the changed views: {durable:?}").into());
     }
-    if client_row_e02::backpack_coins(&fresh, coins)? != relog_carried
-        || full_row_e06::bank_balance(clients, 1).await? != bank
-    {
+    if full_row_p01::refusal_wallet(&fresh, clients).await? != wallet {
         return Err("P01.client refused assignment changed the wallet across relog".into());
     }
     evidence("P01_CHECK client-refusal-durable-wallet PASS carried-and-bank-unchanged");

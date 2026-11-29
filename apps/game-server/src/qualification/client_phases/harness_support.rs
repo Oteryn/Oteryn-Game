@@ -183,6 +183,33 @@ async fn retry_busy_observed(
     }
 }
 
+/// Send one STEP and verify the planned landing. Record the original refusal before failing.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    before: super::TilePos,
+    landing: super::TilePos,
+    occupants: impl for<'a> Fn(&'a DevClientSession) -> Vec<EntityRef>,
+) -> TestResult<u32> {
+    let step = client.step(direction).await?;
+    let observed = super::tile(client.world_spatial().actor_position)?;
+    if step.status != CommandStatus::Accepted || step.disposition != super::StepDisposition::Moved {
+        super::evidence(&format!(
+            "ROUTE_STEP refusal from={before:?} landing={landing:?} command_id={} sequence={} status={:?} disposition={:?}",
+            step.command_id, step.result_server_sequence, step.status, step.disposition,
+        ));
+        if step.disposition == super::StepDisposition::Blocked {
+            let occupant = route_occupant(observed == before, occupants(client))?;
+            super::evidence(&format!("ROUTE_STEP blocked occupant={occupant:?}"));
+        }
+        return Err(format!("first STEP to {landing:?} failed: {step:?}").into());
+    }
+    if observed != landing {
+        return Err(format!("STEP expected {landing:?}, observed {observed:?}").into());
+    }
+    Ok(step.step_wait_ms)
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,

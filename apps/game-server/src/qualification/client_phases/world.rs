@@ -1,4 +1,6 @@
 //! Real-world journeys use the same pinned bundle and native content as `serve`.
+#[path = "harness_support.rs"]
+mod harness_support;
 use super::*;
 use crate::map::boot::BundleWorld;
 use crate::map::overlay::TilePos;

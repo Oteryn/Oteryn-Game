@@ -122,10 +122,16 @@ fn incoming_damage(event: &SessionEvent) -> impl Iterator<Item = IncomingDamage>
                 target,
                 primary,
                 ..
-            } = event.kind else {
+            } = event.kind
+            else {
                 return None;
             };
-            Some(IncomingDamage { sequence: frame.server_sequence, attacker, target, value: primary })
+            Some(IncomingDamage {
+                sequence: frame.server_sequence,
+                attacker,
+                target,
+                value: primary,
+            })
         })
     })
 }
@@ -158,7 +164,10 @@ impl CombatContacts {
     }
 }
 
-pub(super) async fn logout_when_ready(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn logout_when_ready(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+) -> TestResult {
     // Global monster combat lasts 60 seconds. Allow one domain 10 publication tick.
     let started = tokio::time::Instant::now();
     let deadline = started + Duration::from_secs(60) + client_row_p01::VISIBILITY_TICK;
@@ -202,9 +211,12 @@ pub(super) async fn logout_when_ready(client: &mut DevClientSession) -> TestResu
             .service_liveness(remaining.min(client_row_p01::VISIBILITY_TICK))
             .await?;
     }
-    let (result, detail, _, _) = logout_once(client).await?;
-    if result != Some(LogoutResult::Accepted) {
-        return Err(format!("logout refused: {detail}").into());
+    for event in client.take_events() {
+        reject_late_hunt_evidence(&event)?;
+    }
+    harness_support::asserted_logout(client, clients.url).await?;
+    for event in client.take_events() {
+        reject_late_hunt_evidence(&event)?;
     }
     Ok(())
 }
@@ -255,7 +267,10 @@ async fn retreat_from_spawn(
         at.floor != origin.floor || at.x.abs_diff(origin.x).max(at.y.abs_diff(origin.y)) > 11
     };
     for _ in 0..3 {
-        client.take_events().iter().for_each(|event| contacts.observe(event));
+        client
+            .take_events()
+            .iter()
+            .for_each(|event| contacts.observe(event));
         let from = tile(client.world_spatial().actor_position)?;
         let nearby = contacts.nearby(client, from.floor);
         let occupied = client_row_p01::occupied_rat_route_tiles(client);
@@ -265,12 +280,20 @@ async fn retreat_from_spawn(
             |at| clear_of(at, spawn) && nearby.values().all(|&point| clear_of(at, point)),
             |at| !occupied.contains(&at),
         )
-        .ok_or_else(|| format!("no walkable retreat from hunt at {from:?} aggressors={nearby:?}"))?;
+        .ok_or_else(|| {
+            format!("no walkable retreat from hunt at {from:?} aggressors={nearby:?}")
+        })?;
         client_row_p01::walk_rat_route(client, world, &retreat, &BTreeSet::new(), |event| {
             contacts.observe(event);
-        }).await?;
-        client.service_liveness(client_row_p01::VISIBILITY_TICK).await?;
-        client.take_events().iter().for_each(|event| contacts.observe(event));
+        })
+        .await?;
+        client
+            .service_liveness(client_row_p01::VISIBILITY_TICK)
+            .await?;
+        client
+            .take_events()
+            .iter()
+            .for_each(|event| contacts.observe(event));
         let reached = tile(client.world_spatial().actor_position)?;
         let remaining = contacts.nearby(client, reached.floor);
         evidence(&format!(
@@ -383,6 +406,22 @@ pub(super) async fn authored_target(
     }
 }
 
+fn require_empty_hands(client: &DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
+
+    if !client.inventory().is_some_and(|inventory| {
+        inventory.equipment.iter().all(|entry| {
+            !matches!(
+                entry.slot,
+                EquipmentSlot::LeftHand | EquipmentSlot::RightHand
+            )
+        })
+    }) {
+        return Err("P01 combat requires both hands empty".into());
+    }
+    Ok(())
+}
+
 pub(super) async fn prepare_unarmed(client: &mut DevClientSession) -> TestResult {
     use oteryn_dev_client::{ItemMoveDestination, ItemMoveIntent};
     use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
@@ -423,7 +462,10 @@ pub(super) async fn prepare_unarmed(client: &mut DevClientSession) -> TestResult
         evidence(&format!("P01_FIXTURE stowed hand={slot:?}"));
     }
     if !client.inventory().is_some_and(|inventory| {
-        inventory.equipment.iter().all(|entry| !hands.contains(&entry.slot))
+        inventory
+            .equipment
+            .iter()
+            .all(|entry| !hands.contains(&entry.slot))
     }) {
         return Err("P01 final inventory did not show both hands empty".into());
     }
@@ -443,7 +485,9 @@ async fn verify_server_rat_decay(
     clients: &SeamClients<'_>,
     actor: crate::foundation::ExactActorRef,
 ) -> TestResult {
-    let channel = actor.channel_id().ok_or("Rat corpse death did not occur in a Channel")?;
+    let channel = actor
+        .channel_id()
+        .ok_or("Rat corpse death did not occur in a Channel")?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let (item, reserved_ms, minted_ms, due_ms, transformed_ms): (String, i64, i64, i64, i64) =
         sqlx::query_as(
@@ -471,7 +515,9 @@ async fn verify_server_rat_decay(
         .bind(actor.actor_local_generation().to_string())
         .fetch_one(&mut database)
         .await?;
-    let elapsed_ms = transformed_ms.checked_sub(reserved_ms).ok_or("corpse time overflow")?;
+    let elapsed_ms = transformed_ms
+        .checked_sub(reserved_ms)
+        .ok_or("corpse time overflow")?;
     evidence(&format!(
         "P01_RAT_DECAY corpse={item} identity={:?} reservation_ms={reserved_ms} mint_ms={minted_ms} due_ms={due_ms} transform_ms={transformed_ms} minimum_death_to_transform_ms={elapsed_ms} authored_ms={RAT_FRESH_DECAY_MS}",
         actor.corpse_identity()
@@ -488,20 +534,31 @@ async fn verify_server_rat_decay(
 fn reject_late_hunt_evidence(event: &SessionEvent) -> TestResult {
     use oteryn_protocol_oteryn::analyser::{AnalyserFact, AnalyserImpact};
     use oteryn_protocol_oteryn::damage_element::DamageElement;
-    let unexpected = |fact: &AnalyserFact| matches!(
-        fact,
-        AnalyserFact::Kill { .. } | AnalyserFact::Experience { .. }
-            | AnalyserFact::Impact(AnalyserImpact::Damage { element: DamageElement::Fire, .. })
-    );
+    let unexpected = |fact: &AnalyserFact| {
+        matches!(
+            fact,
+            AnalyserFact::Kill { .. }
+                | AnalyserFact::Experience { .. }
+                | AnalyserFact::Impact(AnalyserImpact::Damage {
+                    element: DamageElement::Fire,
+                    ..
+                })
+        )
+    };
     let invalid = match event {
         SessionEvent::AnalyserFacts(frame) => frame.value.iter().any(unexpected),
-        SessionEvent::AnalyserAttributedFacts(frame) => frame.value.iter().any(|entry| unexpected(&entry.fact)),
+        SessionEvent::AnalyserAttributedFacts(frame) => {
+            frame.value.iter().any(|entry| unexpected(&entry.fact))
+        }
         SessionEvent::ChatLine(frame) => matches!(&frame.value,
             oteryn_protocol_oteryn::chat::ChatLine::System { text } if text.ends_with(" (enflame charm)")),
         _ => false,
     };
     if invalid {
-        return Err(format!("unexpected analyser credit or fire after the selected death: {event:?}").into());
+        return Err(format!(
+            "unexpected analyser credit or fire after the selected death: {event:?}"
+        )
+        .into());
     }
     Ok(())
 }
@@ -519,14 +576,25 @@ pub(super) async fn hunt_exact_creature(
     use oteryn_protocol_oteryn::analyser::{AnalyserFact, AnalyserImpact};
     use oteryn_protocol_oteryn::damage_element::DamageElement;
     if key == "oteryn:creature.troll" && matches!(observations, HuntEvidence::Principal(_)) {
-        let identity = target.entity.identity.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        let identity = target
+            .entity
+            .identity
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>();
         request_fixture_control(
             uuid_text(client.join_snapshot().game_session_id.as_bytes()),
             "--force-enflame",
             format!("{identity} {} 0:64", target.entity.generation),
-        ).await?;
-        evidence(&format!("P01_FIXTURE forced proc rolls for unassigned target={:?}", target.entity));
+        )
+        .await?;
+        evidence(&format!(
+            "P01_FIXTURE forced proc rolls for unassigned target={:?}",
+            target.entity
+        ));
     }
+    require_empty_hands(client)?;
+    let assigned = matches!(observations, HuntEvidence::Contacts(..));
     let old_corpses: Vec<_> = client
         .world_entities()
         .into_iter()
@@ -556,6 +624,7 @@ pub(super) async fn hunt_exact_creature(
     let mut experience = Vec::new();
     let (corpse, raw_xp, gained_xp) = loop {
         client.service_liveness(Duration::from_millis(100)).await?;
+        require_empty_hands(client)?;
         for event in client.take_events() {
             if let HuntEvidence::Contacts(_, contacts) = &mut observations {
                 contacts.observe(&event);
@@ -565,7 +634,8 @@ pub(super) async fn hunt_exact_creature(
                     if let oteryn_protocol_oteryn::chat::ChatLine::System { text } = delta.value
                         && text.ends_with(" (enflame charm)")
                     {
-                        if key != "oteryn:creature.troll"
+                        if !assigned
+                            || key != "oteryn:creature.troll"
                             || text
                                 != "A troll loses 1 hitpoint due to your attack. (enflame charm)"
                         {
@@ -586,10 +656,22 @@ pub(super) async fn hunt_exact_creature(
                         last_position = updated.position;
                         target_health_fell |= match (target.detail, updated.detail) {
                             (
-                                oteryn_dev_client::EntityDetail::Actor { health_percent: initial, .. }
-                                | oteryn_dev_client::EntityDetail::ActorWithIcons { health_percent: initial, .. },
-                                oteryn_dev_client::EntityDetail::Actor { health_percent: current, .. }
-                                | oteryn_dev_client::EntityDetail::ActorWithIcons { health_percent: current, .. },
+                                oteryn_dev_client::EntityDetail::Actor {
+                                    health_percent: initial,
+                                    ..
+                                }
+                                | oteryn_dev_client::EntityDetail::ActorWithIcons {
+                                    health_percent: initial,
+                                    ..
+                                },
+                                oteryn_dev_client::EntityDetail::Actor {
+                                    health_percent: current,
+                                    ..
+                                }
+                                | oteryn_dev_client::EntityDetail::ActorWithIcons {
+                                    health_percent: current,
+                                    ..
+                                },
                             ) => current < initial,
                             _ => false,
                         };
@@ -609,12 +691,19 @@ pub(super) async fn hunt_exact_creature(
                 SessionEvent::AnalyserAttributedFacts(delta) => {
                     for entry in &delta.value {
                         let Some(source) = &entry.charm else {
-                            if matches!(entry.fact, AnalyserFact::Impact(AnalyserImpact::Damage { element: DamageElement::Fire, .. })) {
+                            if matches!(
+                                entry.fact,
+                                AnalyserFact::Impact(AnalyserImpact::Damage {
+                                    element: DamageElement::Fire,
+                                    ..
+                                })
+                            ) {
                                 return Err("unattributed fire damage during the P01 hunt".into());
                             }
                             continue;
                         };
-                        if source.charm_key != "oteryn:charm.enflame"
+                        if !assigned
+                            || source.charm_key != "oteryn:charm.enflame"
                             || source.target != target.entity
                         {
                             return Err(format!(
@@ -654,7 +743,9 @@ pub(super) async fn hunt_exact_creature(
                     AnalyserFact::Impact(AnalyserImpact::Damage {
                         element: DamageElement::Fire,
                         ..
-                    }) if !fire_damage => return Err("unexpected fire damage during the P01 hunt".into()),
+                    }) if !fire_damage => {
+                        return Err("unexpected fire damage during the P01 hunt".into());
+                    }
                     AnalyserFact::Experience { raw, gained } => experience.push((raw, gained)),
                     _ => {}
                 }
@@ -789,7 +880,9 @@ pub(super) async fn hunt_exact_creature(
         .is_none_or(|view| view.container_handle != Some(handle))
     {
         client.service_liveness(Duration::from_millis(50)).await?;
-        for event in client.take_events() { reject_late_hunt_evidence(&event)?; }
+        for event in client.take_events() {
+            reject_late_hunt_evidence(&event)?;
+        }
         if tokio::time::Instant::now() >= deadline {
             return Err("hunt corpse container delta missing".into());
         }
@@ -806,15 +899,30 @@ pub(super) async fn hunt_exact_creature(
     let authored_loot: &[(u32, u32)] = if key == "oteryn:creature.rat" {
         &[(3607, 1), (3031, 4)]
     } else {
-        &[(3054, 1), (9689, 1), (23986, 1), (3412, 1), (3336, 1), (3003, 1),
-          (3552, 1), (3355, 1), (3277, 1), (3577, 1), (3268, 1), (3031, 12)]
+        &[
+            (3054, 1),
+            (9689, 1),
+            (23986, 1),
+            (3412, 1),
+            (3336, 1),
+            (3003, 1),
+            (3552, 1),
+            (3355, 1),
+            (3277, 1),
+            (3577, 1),
+            (3268, 1),
+            (3031, 12),
+        ]
     };
     let mut allowed = BTreeMap::new();
     for &(id, count) in authored_loot {
         allowed.insert(provisioning::item_reference(&items, id)?, count);
     }
     for entry in &entries {
-        if allowed.remove(&entry.item_definition_ref).is_none_or(|max| entry.count.get() > max) {
+        if allowed
+            .remove(&entry.item_definition_ref)
+            .is_none_or(|max| entry.count.get() > max)
+        {
             return Err(format!("unexpected corpse loot for {key}: {entry:?}").into());
         }
     }
@@ -868,10 +976,14 @@ pub(super) async fn hunt_exact_creature(
                 return Err("hunt loot inventory conservation failed".into());
             }
             client.service_liveness(Duration::from_millis(50)).await?;
-            for event in client.take_events() { reject_late_hunt_evidence(&event)?; }
+            for event in client.take_events() {
+                reject_late_hunt_evidence(&event)?;
+            }
         }
     }
-    client.service_liveness(client_row_p01::VISIBILITY_TICK).await?;
+    client
+        .service_liveness(client_row_p01::VISIBILITY_TICK)
+        .await?;
     for event in client.take_events() {
         reject_late_hunt_evidence(&event)?;
     }
@@ -953,7 +1065,7 @@ pub(super) async fn prepare_hunter(
         "p01-sorcerer".to_owned(),
     )
     .await?;
-    logout_when_ready(&mut setup).await?;
+    logout_when_ready(&mut setup, clients).await?;
     drop(setup);
     charm_fixture::seed(clients, scenario == "P01.full").await?;
     let mut client = if scenario == "P01.full" {
@@ -1029,8 +1141,49 @@ pub(super) async fn prepare_hunter(
     Ok(client)
 }
 
-async fn refusal_wallet(client: &DevClientSession, clients: &SeamClients<'_>) -> TestResult<([u64; 3], u64)> {
+pub(super) async fn refusal_wallet(
+    client: &DevClientSession,
+    clients: &SeamClients<'_>,
+) -> TestResult<([u64; 3], u64)> {
     let carried = client_row_e02::backpack_coins(client, client_row_e02::coin_refs()?)?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let durable: (i64, i64, i64) = sqlx::query_as(
+        "WITH RECURSIVE held(item) AS (
+            SELECT item_instance_id FROM game_item_container_slots
+             WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+            UNION
+            SELECT item_instance_id FROM game_character_equipment_slots
+             WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+            UNION
+            SELECT e.item_instance_id FROM held h JOIN (
+                SELECT item_instance_id, parent_item_instance_id FROM game_item_container_entries
+                 WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+                UNION ALL
+                SELECT item_instance_id, parent_item_instance_id FROM game_item_nested_entries
+                 WHERE world_id=encode($2,'hex')::uuid
+            ) e ON e.parent_item_instance_id=h.item
+        )
+        SELECT coalesce(sum(i.quantity) FILTER (WHERE i.definition_production_key='oteryn:item.tibia.i3031'),0)::bigint,
+               coalesce(sum(i.quantity) FILTER (WHERE i.definition_production_key='oteryn:item.tibia.i3035'),0)::bigint,
+               coalesce(sum(i.quantity) FILTER (WHERE i.definition_production_key='oteryn:item.tibia.i3043'),0)::bigint
+          FROM held h JOIN game_item_instances i ON i.item_instance_id=h.item
+         WHERE i.lifecycle=1 AND i.definition_family='Item'",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if carried
+        != [
+            u64::try_from(durable.0)?,
+            u64::try_from(durable.1)?,
+            u64::try_from(durable.2)?,
+        ]
+    {
+        return Err(
+            format!("P01 carried coin mismatch: client={carried:?} database={durable:?}").into(),
+        );
+    }
     let bank = full_row_e06::bank_balance(clients, 1).await?;
     if bank == 0 && carried == [0; 3] {
         return Err("P01.full requires positive gold to detect a refusal debit".into());
@@ -1070,8 +1223,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if rat.final_kill_threshold() != 250
         || *rat_points != 5
         || !initial.bestiary.iter().any(|entry| {
-            entry.race == race && entry.kill_count == 249
-                && entry.kill_thresholds == [10, 100, 250] && !entry.is_complete()
+            entry.race == race
+                && entry.kill_count == 249
+                && entry.kill_thresholds == [10, 100, 250]
+                && !entry.is_complete()
         })
         || initial.charms.charm_points_available != 400
     {
@@ -1083,8 +1238,19 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     prepare_unarmed(&mut client).await?;
-    let (_, target) =
-        authored_target(&mut client, world, &metadata.spawns, rat.key(), "Rat", Some(TilePos { x: 32491, y: 32169, floor: -7 })).await?;
+    let (_, target) = authored_target(
+        &mut client,
+        world,
+        &metadata.spawns,
+        rat.key(),
+        "Rat",
+        Some(TilePos {
+            x: 32491,
+            y: 32169,
+            floor: -7,
+        }),
+    )
+    .await?;
     let first_kill = hunt_exact_creature(
         &mut client,
         target,
@@ -1108,8 +1274,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         || first_kill.raw_xp != 5
         || first_kill.fire_damage
         || !current.bestiary.iter().any(|entry| {
-            entry.race == race && entry.kill_count == 250
-                && entry.kill_thresholds == [10, 100, 250] && entry.is_complete()
+            entry.race == race
+                && entry.kill_count == 250
+                && entry.kill_thresholds == [10, 100, 250]
+                && entry.is_complete()
         })
         || current != expected_mastery
     {
@@ -1227,10 +1395,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if incomplete_reply != expected_incomplete {
         return Err(format!("incomplete ASSIGN reply/delta mismatch: {incomplete_reply:?}").into());
     }
-    let readback = query(&mut client, "p01-full-incomplete-readback.json", &mut frames).await?;
+    let readback = query(
+        &mut client,
+        "p01-full-incomplete-readback.json",
+        &mut frames,
+    )
+    .await?;
     let mut expected_readback = unlocked.clone();
     expected_readback.outcome = CharmProgressionOutcome::Query;
-    if readback != expected_readback || refusal_wallet(&client, clients).await? != incomplete_wallet {
+    if readback != expected_readback || refusal_wallet(&client, clients).await? != incomplete_wallet
+    {
         return Err("incomplete refusal changed independent state or wallet".into());
     }
     evidence(
@@ -1266,11 +1440,16 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if assigned != expected_assigned {
         return Err(format!("ASSIGN reply/delta mismatch: {assigned:?}").into());
     }
-    let assigned_readback = query(&mut client, "p01-full-assigned-readback.json", &mut frames).await?;
+    let assigned_readback =
+        query(&mut client, "p01-full-assigned-readback.json", &mut frames).await?;
     let mut assigned_query = expected_assigned.clone();
     assigned_query.outcome = CharmProgressionOutcome::Query;
-    if assigned_readback != assigned_query || refusal_wallet(&client, clients).await? != assigned_wallet {
-        return Err("successful assignment changed wallet or disagreed with independent readback".into());
+    if assigned_readback != assigned_query
+        || refusal_wallet(&client, clients).await? != assigned_wallet
+    {
+        return Err(
+            "successful assignment changed wallet or disagreed with independent readback".into(),
+        );
     }
     evidence("P01_CHECK assign-unlocked PASS assignment-and-active-hook zero-wallet-debit");
 
@@ -1303,7 +1482,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         &metadata.spawns,
         troll_key,
         "Troll",
-        Some(TilePos { x: 32469, y: 32235, floor: -8 }),
+        Some(TilePos {
+            x: 32469,
+            y: 32235,
+            floor: -8,
+        }),
     )
     .await?;
     let target_identity = troll
@@ -1352,7 +1535,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
 
     row.at("wait-for-logout-block-and-relog");
     let old_session = client.join_snapshot().game_session_id;
-    logout_when_ready(&mut client).await?;
+    logout_when_ready(&mut client, clients).await?;
     evidence("P01_CHECK logout-block-cleared PASS first-attempt-logout-accepted");
     drop(client);
     let mut fresh = connect_world(clients, 0xa3).await?;
@@ -1360,7 +1543,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("fresh admission reused the old game session".into());
     }
     let durable = query(&mut fresh, "p01-full-durable.json", &mut frames).await?;
-    if durable != expected_durable {
+    if durable != expected_durable || refusal_wallet(&fresh, clients).await? != assigned_wallet {
         return Err(format!("fresh QUERY lost durable state: {durable:?}").into());
     }
     evidence("P01_CHECK logout-fresh-admission PASS exact-durable-views");
