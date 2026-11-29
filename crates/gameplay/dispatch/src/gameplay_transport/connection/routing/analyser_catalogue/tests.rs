@@ -12,7 +12,13 @@ impl FreshAdmissionAuthority for Authority {
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         Err(AdmissionRefusal::Unavailable)
     }
-    async fn analyser_npc_prices_query(&self, _: AdmittedSession, ids: &[u32]) -> Option<Vec<u8>> {
+    async fn analyser_npc_prices_query(
+        &self,
+        _: AdmittedSession,
+        ids: &[u32],
+        npc_sell_price: bool,
+    ) -> Option<Vec<u8>> {
+        assert!(!npc_sell_price);
         assert_eq!(ids, &[1, 2]);
         oteryn_protocol_oteryn::analyser_catalogue::encode_npc_prices(&[(1, Some(15)), (2, None)])
             .ok()
@@ -154,4 +160,118 @@ fn analyser_valuable_prices_route_requires_capability_and_returns_definition_pri
         assert_eq!(rows, vec![(1, Some(15)), (2, None)]);
         Ok(())
     })
+}
+
+#[test]
+fn supply_analyser_reports_npc_sell_price_without_trade_window() -> SupplyResult {
+    supply_prices("oteryn:item.tibia.i3577", Some(3))
+}
+
+#[test]
+fn absent_when_no_npc_sells_item() -> SupplyResult {
+    supply_prices("oteryn:item.tibia.i3415", None)
+}
+
+type SupplyResult = Result<(), Box<dyn std::error::Error + Send + Sync>>;
+
+fn supply_prices(key: &'static str, expected: Option<u64>) -> SupplyResult {
+    use oteryn_protocol_oteryn::analyser_catalogue as wire;
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> SupplyResult {
+            let (runtime, actor, session) =
+                crate::gameplay_transport::actor_spell::tests::runtime_with_player(31);
+            let offered =
+                crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
+            let admitted = AdmittedSession {
+                game_session_id: session,
+                world_id: runtime.binding().world_id(),
+                channel_id: runtime.binding().channel_id().ok_or("channel")?,
+                runtime_actor: Some(actor),
+                first_entry: FirstEntryOutcome::Positioned,
+                controller: None,
+                continuity: SessionContinuity {
+                    selected_capabilities: SelectedCapabilities::select(
+                        offered,
+                        &[CAPABILITY_ANALYSER_V1, CAPABILITY_ANALYSER_NPC_PRICES_V1],
+                    )
+                    .ok_or("NPC price selection")?,
+                    ..SessionContinuity::FRESH
+                },
+                item_fence: None,
+            };
+            let authority = SupplyAuthority::new(key)?;
+            let payload = wire::encode_npc_sell_price_request(&[1])?;
+            let reply = tokio::runtime::Builder::new_current_thread()
+                .build()?
+                .block_on(route(
+                    &authority,
+                    &admitted,
+                    oteryn_protocol_oteryn::ClientCommandView {
+                        command_id: 1,
+                        command_type: COMMAND_TYPE_ANALYSER_NPC_PRICES,
+                        payload: &payload,
+                    },
+                ));
+            let Dispatch::Reply(crate::foundation::CommandStatus::Accepted, reply) = reply else {
+                return Err("supply NPC price request rejected".into());
+            };
+            assert_eq!(wire::decode_npc_prices(&reply)?, [(1, expected)]);
+            Ok(())
+        })?
+        .join()
+        .map_err(|_| "supply price test thread panicked")?
+}
+
+struct SupplyAuthority {
+    book: crate::gameplay_transport::NpcTalkBook,
+    index: crate::content::item_ref::ItemDefinitionIndex,
+}
+
+impl SupplyAuthority {
+    fn new(key: &str) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        let catalogue = crate::content::NpcDataCatalogue::load(
+            std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
+            std::ffi::OsStr::new("world"),
+            crate::content::npc_catalogue_preproduction_limits(),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        let model = catalogue
+            .service_model_for_project()
+            .map_err(|e| format!("{e:?}"))?;
+        let index = crate::content::item_ref::ItemDefinitionIndex::decode(
+            format!(
+                r#"{{"schema":"OTERYN_NATIVE_ITEM_KEYS/v1","records":[["{key}","definition-r1"]]}}"#
+            )
+            .as_bytes(),
+        )?;
+        Ok(Self {
+            book: crate::gameplay_transport::NpcTalkBook::from_model(&model),
+            index,
+        })
+    }
+}
+
+impl FreshAdmissionAuthority for SupplyAuthority {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Unavailable)
+    }
+
+    async fn analyser_npc_prices_query(
+        &self,
+        _: AdmittedSession,
+        ids: &[u32],
+        npc_sell_price: bool,
+    ) -> Option<Vec<u8>> {
+        crate::gameplay_transport::analyser_catalogue::project_npc_prices(
+            &self.index,
+            &self.book,
+            ids,
+            npc_sell_price,
+        )
+    }
 }

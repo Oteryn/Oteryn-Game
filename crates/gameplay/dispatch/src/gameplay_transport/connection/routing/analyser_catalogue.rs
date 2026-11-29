@@ -2,7 +2,8 @@ use super::super::{AdmittedSession, FreshAdmissionAuthority};
 use super::Dispatch;
 use oteryn_protocol_oteryn::analyser::CAPABILITY_ANALYSER_V1;
 use oteryn_protocol_oteryn::analyser_catalogue::{
-    CAPABILITY_ANALYSER_NPC_PRICES_V1, COMMAND_TYPE_ANALYSER_NPC_PRICES, decode_request,
+    CAPABILITY_ANALYSER_NPC_PRICES_V1, COMMAND_TYPE_ANALYSER_NPC_PRICES, decode_npc_price_request,
+    decode_request,
 };
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -26,11 +27,18 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new());
     }
-    let Ok(ids) = decode_request(command.payload) else {
+    let request = if npc_prices {
+        decode_npc_price_request(command.payload)
+    } else {
+        decode_request(command.payload).map(|ids| (ids, false))
+    };
+    let Ok((ids, npc_sell_price)) = request else {
         return Dispatch::Reply(crate::foundation::CommandStatus::Rejected, Vec::new());
     };
     let reply = if npc_prices {
-        authority.analyser_npc_prices_query(*admitted, &ids).await
+        authority
+            .analyser_npc_prices_query(*admitted, &ids, npc_sell_price)
+            .await
     } else {
         authority.analyser_catalogue_query(*admitted, &ids).await
     };

@@ -1,5 +1,5 @@
 //! Read-only pinned item identity enrichment for the local hunting analysers.
-use super::{ComposedFreshAdmission, connection::AdmittedSession};
+use super::{ComposedFreshAdmission, NpcTalkBook, connection::AdmittedSession};
 use crate::content::item_ref::ItemDefinitionIndex;
 use oteryn_protocol_oteryn::analyser_catalogue::{ItemInfo, encode_reply};
 
@@ -22,11 +22,34 @@ fn project(
     }
     encode_reply(&rows).ok()
 }
+
+pub(super) fn project_npc_prices(
+    index: &ItemDefinitionIndex,
+    book: &NpcTalkBook,
+    ids: &[u32],
+    npc_sell_price: bool,
+) -> Option<Vec<u8>> {
+    let rows = ids
+        .iter()
+        .map(|&id| {
+            let (key, revision) = index.definition_at(std::num::NonZeroU32::new(id)?)?;
+            let price = if npc_sell_price {
+                book.lowest_sell_price(key, revision)
+            } else {
+                book.mean_buy_price(key, revision)
+            };
+            Some((id, price))
+        })
+        .collect::<Option<Vec<_>>>()?;
+    oteryn_protocol_oteryn::analyser_catalogue::encode_npc_prices(&rows).ok()
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn analyser_npc_prices_page(
         &self,
         admitted: AdmittedSession,
         ids: &[u32],
+        npc_sell_price: bool,
     ) -> Option<Vec<u8>> {
         let runtime = self.runtime.lock().await;
         if !super::battle_instinct_status::actor_is_current(&runtime, admitted) {
@@ -34,14 +57,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let index = super::item_ref_admission::pinned_index(&runtime, self.active_generation)?;
         let book = self.states.chat.npc_talk()?;
-        let rows = ids
-            .iter()
-            .map(|id| {
-                let (key, revision) = index.definition_at(std::num::NonZeroU32::new(*id)?)?;
-                Some((*id, book.mean_buy_price(key, revision)))
-            })
-            .collect::<Option<Vec<_>>>()?;
-        oteryn_protocol_oteryn::analyser_catalogue::encode_npc_prices(&rows).ok()
+        project_npc_prices(index, &book, ids, npc_sell_price)
     }
 
     pub(super) async fn analyser_catalogue_page(
@@ -78,6 +94,7 @@ macro_rules! authority_methods {
             &self,
             _admitted: $crate::gameplay_transport::AdmittedSession,
             _ids: &[u32],
+            _npc_sell_price: bool,
         ) -> impl std::future::Future<Output = Option<Vec<u8>>> {
             async { None }
         }
@@ -97,8 +114,10 @@ macro_rules! composed_methods {
             &self,
             admitted: connection::AdmittedSession,
             ids: &[u32],
+            npc_sell_price: bool,
         ) -> Option<Vec<u8>> {
-            self.analyser_npc_prices_page(admitted, ids).await
+            self.analyser_npc_prices_page(admitted, ids, npc_sell_price)
+                .await
         }
         async fn analyser_catalogue_query(
             &self,

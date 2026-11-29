@@ -15,6 +15,7 @@ mod questpc7_reward_bounds;
 mod regional_contacts;
 #[cfg(test)]
 mod regional_tests;
+mod sell_prices;
 mod source_dialogue;
 #[cfg(test)]
 mod source_dialogue_tests;
@@ -443,6 +444,7 @@ pub struct NpcTalkBook {
     /// it changes exactly when the content the offers come from changes. Never 0.
     catalogue_revision: u64,
     mean_buy_prices: HashMap<(String, String), u64>,
+    lowest_sell_prices: HashMap<(String, String), u64>,
 }
 
 fn mean_buy_prices(model: &NpcServiceModel) -> HashMap<(String, String), u64> {
@@ -568,6 +570,7 @@ impl NpcTalkBook {
             ..Self::default()
         };
         book.mean_buy_prices = mean_buy_prices(model);
+        book.lowest_sell_prices = sell_prices::lowest_sell_prices(model);
         for (reference, npc) in model.npcs() {
             book.display_names
                 .insert(reference.key.clone(), npc.name.clone());
