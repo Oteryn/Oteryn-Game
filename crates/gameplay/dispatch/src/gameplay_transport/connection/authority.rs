@@ -1241,6 +1241,19 @@ pub trait FreshAdmissionAuthority {
         std::future::ready(Err(crate::durability::DurabilityError::Unavailable))
     }
 
+    /// The sidecar skips a busy observation and can refresh on the next turn.
+    fn push_party_icons(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<
+        Output = Result<
+            Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        self.observe_party_icons(admitted)
+    }
+
     /// GUILD-EMBLEM-1: every positioned player's guild emblem relative to this session's
     /// character under capability 509. Unavailable reads produce no update.
     fn observe_guild_emblems(
