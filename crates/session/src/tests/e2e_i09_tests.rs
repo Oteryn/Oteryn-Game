@@ -453,7 +453,10 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
                             return Err("I09 original collision probe did not move".into());
                         }
                     }
-                    oteryn_protocol_oteryn::personal_map_marks::COMMAND_TYPE_PERSONAL_MAP_MARKS_QUERY
+                    oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY
+                    | oteryn_protocol_oteryn::battle_instinct_status::COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY
+                    | oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
+                    | oteryn_protocol_oteryn::personal_map_marks::COMMAND_TYPE_PERSONAL_MAP_MARKS_QUERY
                     | oteryn_protocol_oteryn::server_info::COMMAND_TYPE_SERVER_INFO_QUERY
                     | oteryn_protocol_oteryn::cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB
                     | oteryn_protocol_oteryn::daily_reward::returner::QUERY => {}
