@@ -160,8 +160,15 @@ mod journey {
             );
         }
         verify_corpse_after_relog(&mut database, clients, &custody, &original_bag, &contents, lethal_tile).await?;
+        let level: i64 = sqlx::query_scalar(
+            "SELECT level FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(clients.characters[0].as_slice())
+        .fetch_one(&mut database)
+        .await?;
         database.close().await?;
-        open_backpack(&mut client, &[]).await?;
+        let pending = open_backpack(&mut client, &[]).await?;
+        verify_relog_capacity(&client, level, pending)?;
         let client_session = client.session_mut();
         let (sequence, revision, payload) = client_session
             .raw_inventory_snapshot()
@@ -199,6 +206,43 @@ mod journey {
             &admission_frames,
             clients.characters[0],
         )
+    }
+
+    fn verify_relog_capacity(
+        client: &oteryn_dev_client::DevClientSession,
+        level: i64,
+        publications: Vec<oteryn_dev_client::SessionEvent>,
+    ) -> TestResult {
+        use oteryn_protocol_oteryn::inventory_capacity::{
+            CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
+        };
+        let capabilities = client.selected_capabilities();
+        if !capabilities.contains(&CAPABILITY_INVENTORY_CAPACITY_V1) {
+            return Err("C20b relog did not negotiate inventory capacity".into());
+        }
+        // Formulae revision 1205374: sorcerer capacity is 390 + 10 × level oz.
+        // D1199 adds 200 oz for Newhaven. The empty Bag (2853) weighs 8 oz.
+        let capacity = u64::try_from(level)?
+            .checked_mul(1_000)
+            .and_then(|gain| gain.checked_add(59_000))
+            .ok_or("C20b relog capacity overflow")?;
+        let carried = 800;
+        let expected = InventoryCapacity::from_carried(capacity, carried)
+            .ok_or("C20b relog capacity outside wire range")?;
+        let mut assertions =
+            harness_support::CapacityAssertions::new(capabilities, expected, carried, 1)?;
+        let mut observed = false;
+        for event in publications {
+            if let oteryn_dev_client::SessionEvent::InventoryCapacity(delta) = event {
+                assertions.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+                observed = true;
+            }
+        }
+        if !observed {
+            return Err("C20b relog omitted the first capacity publication".into());
+        }
+        evidence(&format!("C20b relog capacity level={level} expected={expected:?}"));
+        Ok(())
     }
 
     async fn require_level(
