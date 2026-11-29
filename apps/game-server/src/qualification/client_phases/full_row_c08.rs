@@ -1212,9 +1212,9 @@ pub(super) async fn travel_to_poison_spider(
     observed_spider: Option<(oteryn_dev_client::EntityRef, &mut std::collections::VecDeque<SessionEvent>)>,
 ) -> TestResult<oteryn_dev_client::EntityRef> {
     let approach = if observed_spider.is_some() {
-        // This approach stops northwest of the primary spawn, before crossing
-        // between the south and northeast members of the pack.
-        TilePos { x: 32461, y: 32224, floor: -7 }
+        // Close to melee range from the northwest without crossing between
+        // the south and northeast members of the pack.
+        TilePos { x: 32462, y: 32225, floor: -7 }
     } else {
         TilePos { x: 32464, y: 32225, floor: -7 }
     };
@@ -1251,6 +1251,12 @@ pub(super) async fn travel_to_poison_spider(
         return Err("C08 authored actor is not a creature".into());
     }
     if observed_spider.is_some() {
+        evidence(&format!("C08_CLIENT_MELEE_SITE player={here:?} primary={spider:?} primary_position={:?}", actor.position));
+        if actor.position.floor != here.floor
+            || actor.position.x.abs_diff(here.x).max(actor.position.y.abs_diff(here.y)) != 1
+        {
+            return Err("C08 client approach did not reach the primary spider's melee range".into());
+        }
         return Ok(spider);
     }
     // Let this exact aggressive creature close the distance over the wire.
