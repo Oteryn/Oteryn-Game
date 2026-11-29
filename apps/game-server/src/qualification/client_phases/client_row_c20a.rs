@@ -134,6 +134,7 @@ async fn capture_journey(
     let character = clients.characters[1];
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let custody = durable_collateral(&mut db, &character).await?;
+    let carried = global_carried_weight(&custody)?;
     let track_domain = oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG;
     let track = client
         .session_mut()
@@ -141,7 +142,7 @@ async fn capture_journey(
         .ok_or("C20a admission quest track snapshot missing")?
         .payload
         .clone();
-    let mut capacity = capacity_baseline(&client, CAPACITY_BEFORE)?;
+    let mut capacity = capacity_baseline(&client, CAPACITY_BEFORE, carried)?;
     let mut capacity_change = None;
     stats(client.session_mut(), BEFORE).await?;
     let home = world
@@ -406,7 +407,7 @@ async fn capture_journey(
     {
         return Err("C20a fresh-session quest track snapshot differs".into());
     }
-    let mut relog_capacity = capacity_baseline(&fresh, CAPACITY_AFTER)?;
+    let mut relog_capacity = capacity_baseline(&fresh, CAPACITY_AFTER, carried)?;
     stats(fresh.session_mut(), AFTER).await?;
     let durable: (i64, i64) = sqlx::query_as(
         "SELECT total_experience::bigint, level::bigint FROM game_character_progression_state
@@ -537,22 +538,63 @@ fn audit_events<E: std::borrow::Borrow<SessionEvent>>(
     Ok(())
 }
 
-fn capacity_baseline(client: &DevClientSession, capacity: u32) -> TestResult<CapacityAssertions> {
-    if client.inventory() != Some(&Default::default()) {
-        return Err("C20a expected an empty carried inventory at admission".into());
-    }
+fn capacity_baseline(
+    client: &DevClientSession,
+    capacity: u32,
+    carried: u64,
+) -> TestResult<CapacityAssertions> {
     CapacityAssertions::new(
         client.selected_capabilities(),
-        InventoryCapacity {
-            capacity,
-            free: capacity,
-        },
-        0,
+        InventoryCapacity::from_carried(u64::from(capacity), carried)
+            .ok_or("capacity out of range")?,
+        carried,
         client
             .last_server_sequence()
             .checked_add(1)
             .ok_or("capacity sequence overflow")?,
     )
+}
+
+fn global_carried_weight(custody: &[(String, String)]) -> TestResult<u64> {
+    // Values in centi-ounces from the native Tibia Global Cyclopedia capture and wiki cross-check.
+    // docs/reference/content-prep/item-cyclopedia-capture-1/items.jsonl
+    let mut total = 0_u64;
+    for (kind, row) in custody {
+        if kind == "track" {
+            continue;
+        }
+        let row: serde_json::Value = serde_json::from_str(row)?;
+        let instance = row.get(1).ok_or("C20a missing durable item instance")?;
+        let key = instance["definition_production_key"]
+            .as_str()
+            .ok_or("C20a item definition missing")?;
+        let weight = match key.strip_prefix("oteryn:item.tibia.i") {
+            Some("266" | "268") => 270,
+            Some("2854" | "3003" | "3559") => 1800,
+            Some("3031") => 1,
+            Some("3355") => 2200,
+            Some("3457") => 3500,
+            Some("3552") => 900,
+            Some("3561") => 2400,
+            Some("3578") => 520,
+            Some("21348") => 1500,
+            Some("21351") => 210,
+            Some("21400") => 1400,
+            Some("34017") => 500,
+            _ => return Err(format!("C20a missing Global unit weight for {key}").into()),
+        };
+        let quantity = instance["quantity"]
+            .as_u64()
+            .ok_or("C20a item quantity missing")?;
+        total = total
+            .checked_add(
+                quantity
+                    .checked_mul(weight)
+                    .ok_or("C20a item weight overflow")?,
+            )
+            .ok_or("C20a carried weight overflow")?;
+    }
+    Ok(total)
 }
 
 async fn durable_collateral(

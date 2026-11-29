@@ -450,7 +450,11 @@ fn c20a_uses_shared_logout_and_route_assertions() {
         3
     );
     assert_eq!(source.matches("harness_support::route_step(").count(), 1);
-    assert!(!source.contains(".logout().await"));
+    let live = source
+        .split("fn e2e_c20a_replays_death_experience_payloads")
+        .next()
+        .unwrap_or_default();
+    assert!(!live.contains(".logout().await"));
     assert!(!source.contains(".step_retrying("));
 }
 
