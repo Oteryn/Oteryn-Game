@@ -286,7 +286,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     ))?;
     let death = group.death;
     let placement = approach_chest(&mut client, clients).await?;
-    use super::client_row_w03::{assert_item_publications, durable_items, wire_cursor};
+    use super::client_row_w03::{
+        assert_collection_custody, assert_item_publications, durable_items, wire_cursor,
+    };
     use sqlx::Connection as _;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let character = &clients.characters[0];
@@ -349,6 +351,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
     let collect =
         boss_rewards::BossRewardsCommand::CollectAll(CollectAllRequest { death: Some(death) });
+    let collect_id = client.session_mut().next_command_id();
     let result = boss_rewards::send(client.session_mut(), &collect).await?;
     let collect_sequence = client.last_server_sequence();
     let collected = match result.reply {
@@ -431,10 +434,20 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=fresh-admission observed=inventory-or-reward-chest-changed".into());
     }
-    harness_support::asserted_logout(&mut fresh, clients.url).await?;
     if durable_items(&mut database, character).await? != durable_after {
         return Err("step=fresh-admission observed=unexpected-durable-inventory-custody".into());
     }
+    assert_collection_custody(
+        &mut database,
+        character,
+        session.as_bytes(),
+        collect_id,
+        &death,
+        placement,
+        &rows,
+    )
+    .await?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
     row.pass("fresh-admission-durable-state", after.entries.len());
 
     Err(format!("step=expiry-refusal observed=fresh-server-now:{} need=separate-uncollected-player-earned-death-past-seven-day-expiry source=crates/gameplay/durability/src/durability/reward_claim_mint/boss_reward/store.rs:21", after.now).into())

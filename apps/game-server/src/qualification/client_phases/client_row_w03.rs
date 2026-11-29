@@ -201,6 +201,61 @@ pub(super) async fn durable_items(
     Ok(rows)
 }
 
+pub(super) async fn assert_collection_custody(
+    database: &mut sqlx::PgConnection,
+    character: &[u8],
+    session: &[u8],
+    command: u64,
+    death: &[u8; 16],
+    placement: u64,
+    expected: &[oteryn_protocol_oteryn::boss_rewards::RewardRow],
+) -> TestResult {
+    let committed: Vec<(Vec<u8>, i32, i64, bool)> = sqlx::query_as(
+        "SELECT uuid_send(c.death_id), c.item_ordinal, i.quantity,
+                COALESCE(c.command_id::text=$2 AND c.character_id=encode($3,'hex')::uuid
+                AND r.status=0 AND r.source_placement=$4
+                AND p.character_id=c.character_id AND p.world_id=c.world_id
+                AND i.lifecycle=1 AND e.collected_transaction_id=c.transaction_id
+                AND NOT e.expired AND i.definition_production_key=e.definition_production_key
+                AND i.definition_revision_ref=e.definition_revision_ref
+                AND i.definition_family=e.definition_family
+                AND p.parent_item_instance_id=c.parent_item_instance_id
+                AND p.placement_ordinal=c.placement_ordinal
+                AND p.placed_transaction_id=c.transaction_id, false)
+         FROM game_boss_reward_item_collections c
+         LEFT JOIN game_boss_reward_collection_receipts r USING(game_session_id,command_id)
+         LEFT JOIN game_boss_reward_items e ON (e.character_id,e.world_id,e.death_id,e.item_ordinal)
+            =(c.character_id,c.world_id,c.death_id,c.item_ordinal)
+         LEFT JOIN game_item_instances i ON i.item_instance_id=c.item_instance_id
+         LEFT JOIN game_item_container_entries p ON p.item_instance_id=c.item_instance_id
+         WHERE c.game_session_id=encode($1,'hex')::uuid
+         ORDER BY c.item_ordinal",
+    )
+    .bind(session)
+    .bind(command.to_string())
+    .bind(character)
+    .bind(format!("oteryn:reward-chest.{placement}"))
+    .fetch_all(database)
+    .await?;
+    if !committed
+        .iter()
+        .map(|(death, ordinal, quantity, valid)| (death.as_slice(), *ordinal, *quantity, *valid))
+        .eq(expected.iter().map(|row| {
+            (
+                death.as_slice(),
+                i32::from(row.ordinal),
+                i64::from(row.quantity),
+                true,
+            )
+        }))
+    {
+        return Err(
+            format!("W03 collection custody disagrees with browsed items: {committed:?}").into(),
+        );
+    }
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = super::full_row_w03::connect_at_boss_approach(clients, 1, 0x06).await?;
     let prior = super::full_row_w03::open(&mut client).await?;
@@ -517,41 +572,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             return Err(format!("W03 unexpected durable collection receipts: {receipts:?}").into());
         }
     }
-    let committed: Vec<(Vec<u8>, i32, i64, bool)> = sqlx::query_as(
-        "SELECT uuid_send(c.death_id), c.item_ordinal, i.quantity,
-                i.lifecycle=1 AND e.collected_transaction_id=c.transaction_id
-                AND NOT e.expired AND i.definition_production_key=e.definition_production_key
-                AND i.definition_revision_ref=e.definition_revision_ref
-                AND i.definition_family=e.definition_family
-                AND p.parent_item_instance_id=c.parent_item_instance_id
-                AND p.placement_ordinal=c.placement_ordinal
-                AND p.placed_transaction_id=c.transaction_id
-         FROM game_boss_reward_item_collections c
-         JOIN game_boss_reward_items e USING(character_id,world_id,death_id,item_ordinal)
-         JOIN game_item_instances i ON i.item_instance_id=c.item_instance_id
-         JOIN game_item_container_entries p ON p.item_instance_id=c.item_instance_id
-         WHERE c.game_session_id=encode($1,'hex')::uuid
-         ORDER BY c.item_ordinal",
-    )
-    .bind(collection_session.as_bytes().as_slice())
-    .fetch_all(&mut database)
-    .await?;
-    if !committed
-        .iter()
-        .map(|(death, ordinal, quantity, valid)| (death.as_slice(), *ordinal, *quantity, *valid))
-        .eq(known_page.rows.iter().map(|row| {
-            (
-                earned.death.as_slice(),
-                i32::from(row.ordinal),
-                i64::from(row.quantity),
-                true,
-            )
-        }))
-    {
-        return Err(
-            format!("W03 collection custody disagrees with browsed items: {committed:?}").into(),
-        );
-    }
     let durable_after = durable_items(&mut database, character).await?;
     if !durable_before
         .iter()
@@ -573,12 +593,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("W03 collection inventory or chest changed on fresh admission".into());
     }
-    harness_support::asserted_logout(&mut verify, clients.url).await?;
     if durable_items(&mut database, character).await? != durable_after {
         return Err(
             "W03 collection changed PostgreSQL inventory custody after re-admission".into(),
         );
     }
+
+    assert_collection_custody(
+        &mut database,
+        character,
+        collection_session.as_bytes(),
+        reachable_id,
+        &earned.death,
+        placement,
+        &known_page.rows,
+    )
+    .await?;
+    harness_support::asserted_logout(&mut verify, clients.url).await?;
 
     let mut expected = format!(
         "session={}\nreturn_generation={return_generation}\nnext_command={next_command}\nreturn_sequence={return_sequence}\nopen={}|{}\nbrowse={}|{}\ncollect={}|{}\nnow={}\ngroups={}\n",
