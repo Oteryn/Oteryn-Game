@@ -466,7 +466,15 @@ async fn place_released_viewer(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
-fn require_projected_death(log: &str, session: &str, at: i64) -> TestResult {
+fn require_projected_deaths(
+    log: &str,
+    session: &str,
+    offset: u16,
+    limit: u16,
+    expected: &[i64],
+) -> TestResult {
+    let offset = format!("offset={offset}");
+    let limit = format!("limit={limit}");
     let session = format!("session={session}");
     let selected: Vec<_> = log
         .lines()
@@ -474,11 +482,18 @@ fn require_projected_death(log: &str, session: &str, at: i64) -> TestResult {
             let fields = || line.split_ascii_whitespace();
             fields().any(|field| field == "event=qualification_character_info_page")
                 && fields().any(|field| field == session)
-                && fields().any(|field| field == "offset=1")
-                && fields().any(|field| field == "limit=1")
+                && fields().any(|field| field == offset)
+                && fields().any(|field| field == limit)
         })
         .collect();
-    let death = format!("deaths={at}");
+    let death = format!(
+        "deaths={}",
+        expected
+            .iter()
+            .map(i64::to_string)
+            .collect::<Vec<_>>()
+            .join(",")
+    );
     if !matches!(selected.as_slice(), [line] if line.split_ascii_whitespace().any(|field| field == death))
     {
         return Err(format!("P12c expected exactly one populated projection for {session} selecting {death}, got {selected:?}").into());
@@ -490,14 +505,62 @@ fn require_projected_death(log: &str, session: &str, at: i64) -> TestResult {
 #[test]
 fn populated_character_info_projection_rejects_same_count_wrong_offset() -> TestResult {
     let log = "event=qualification_character_info_page session=abc offset=1 limit=1 deaths=31";
-    require_projected_death(log, "abc", 31)?;
-    assert!(require_projected_death(log, "abc", 21).is_err());
-    assert!(require_projected_death(log, "def", 31).is_err());
-    assert!(require_projected_death(&format!("{log}\n{log}"), "abc", 31).is_err());
+    require_projected_deaths(log, "abc", 1, 1, &[31])?;
+    assert!(require_projected_deaths(log, "abc", 1, 1, &[21]).is_err());
+    assert!(require_projected_deaths(log, "def", 1, 1, &[31]).is_err());
+    assert!(require_projected_deaths(&format!("{log}\n{log}"), "abc", 1, 1, &[31]).is_err());
+    for session in ["initial", "relog"] {
+        for (offset, expected) in [(0, &[41, 31, 21][..]), (1, &[31, 21][..])] {
+            let prefix = format!(
+                "event=qualification_character_info_page session={session} offset={offset} limit=50 deaths="
+            );
+            let correct = if offset == 0 { "41,31,21" } else { "31,21" };
+            require_projected_deaths(&format!("{prefix}{correct}"), session, offset, 50, expected)?;
+            let wrong = if offset == 0 {
+                ["41,31,11", "41,21,31", "41,31,31"]
+            } else {
+                ["31,11", "21,31", "31,31"]
+            };
+            for deaths in wrong {
+                assert!(
+                    require_projected_deaths(
+                        &format!("{prefix}{deaths}"),
+                        session,
+                        offset,
+                        50,
+                        expected
+                    )
+                    .is_err()
+                );
+            }
+        }
+    }
     Ok(())
 }
 
-async fn verify_populated_offset(client: &mut DevClientSession, values: &str) -> TestResult {
+fn verify_projection(
+    client: &DevClientSession,
+    offset: u16,
+    limit: u16,
+    expected: &[i64],
+) -> TestResult {
+    let node_log = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG")
+        .ok_or("P12c requires the live node projection log")?;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes()).replace('-', "");
+    require_projected_deaths(
+        &std::fs::read_to_string(node_log)?,
+        &session,
+        offset,
+        limit,
+        expected,
+    )
+}
+
+async fn verify_populated_offset(
+    client: &mut DevClientSession,
+    values: &str,
+    deaths: &[i64],
+) -> TestResult {
     let reply = send(
         client,
         info::CharacterInfoOperation::QuerySelf(
@@ -509,7 +572,8 @@ async fn verify_populated_offset(client: &mut DevClientSession, values: &str) ->
         &reply,
         &format!("{values}|deaths=2|kills=0"),
         "wide populated offset",
-    )
+    )?;
+    verify_projection(client, 1, 50, deaths)
 }
 
 async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> TestResult<String> {
@@ -559,18 +623,13 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     let query = send(&mut client, self_query).await?;
     let query_frame = frame(&mut client, &query)?;
     confirm_summary(&query, &full, "full self after death")?;
+    verify_projection(&client, 0, 50, &death_times)?;
     let page_query =
         info::CharacterInfoOperation::QuerySelf(info::PageRequest::new(1, 1).ok_or("offset page")?);
     let page = send(&mut client, page_query).await?;
     let page_frame = frame(&mut client, &page)?;
     confirm_summary(&page, &paged, "offset one after death")?;
-    let node_log = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG")
-        .ok_or("P12c requires the live node projection log")?;
-    require_projected_death(
-        &std::fs::read_to_string(node_log)?,
-        &session.replace('-', ""),
-        death_times[1],
-    )?;
+    verify_projection(&client, 1, 1, &death_times[1..2])?;
     evidence(&format!(
         "P12C_POPULATED_OFFSET offset=1 limit=1 selected_death={}",
         death_times[1]
@@ -625,7 +684,7 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     )?;
     full_row_p12c::logout(&mut peer, clients.url).await?;
 
-    verify_populated_offset(&mut client, &self_values).await?;
+    verify_populated_offset(&mut client, &self_values, &death_times[1..]).await?;
     full_row_p12c::verify_death_history(&mut client, &death_times).await?;
 
     full_row_p12c::logout(&mut client, clients.url).await?;
@@ -637,7 +696,8 @@ async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> Test
     let durable = send(&mut fresh, self_query).await?;
     let durable_frame = frame(&mut fresh, &durable)?;
     confirm_summary(&durable, &full, "fresh-session history")?;
-    verify_populated_offset(&mut fresh, &self_values).await?;
+    verify_projection(&fresh, 0, 50, &death_times)?;
+    verify_populated_offset(&mut fresh, &self_values, &death_times[1..]).await?;
     full_row_p12c::verify_death_history(&mut fresh, &death_times).await?;
     let (_, _, inventory_after_relog) =
         committed_inventory(clients.url, clients.characters[0]).await?;

@@ -362,7 +362,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         bytes.extend(titles.earned.into_iter().map(|(title, _)| title.id()));
         bytes.push(titles.selected.map_or(0, CharacterTitle::id));
         #[cfg(feature = "qualification-cast-evidence")]
-        if target == fence.character_id && page.offset == 1 && page.limit == 1 {
+        if target == fence.character_id
+            && matches!((page.offset, page.limit), (0, 50) | (1, 50) | (1, 1))
+        {
             let session = fence
                 .game_session_id
                 .as_bytes()
@@ -375,7 +377,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .collect::<Vec<_>>()
                 .join(",");
             super::operator_event(&format!(
-                "event=qualification_character_info_page session={session} offset=1 limit=1 deaths={deaths}"
+                "event=qualification_character_info_page session={session} offset={} limit={} deaths={deaths}",
+                page.offset, page.limit
             ));
         }
         CharacterInfoReply::Payload(bytes)
