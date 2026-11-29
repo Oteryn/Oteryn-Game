@@ -1655,12 +1655,12 @@ PY_W16_SELECTION
         fail "unexpected W16.client verdict before replay"
         return 1
       fi
-      sha256sum "${files[@]}" > "$w16_capture/capture.sha256"
+      sha256sum "${files[@]}" > "$w16_capture/capture.sha256" || return 1
       NODE_BOOT_W16_CAPTURE_DIR="$w16_capture" "${test_command[@]}" "$replay" \
-        "${test_separator[@]}" --ignored --exact --nocapture 2>&1 | tee "$replay_log"
-      grep -Fxq "test $replay ... ok" "$replay_log"
-      grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"
-      sha256sum --check --status "$w16_capture/capture.sha256"
+        "${test_separator[@]}" --ignored --exact --nocapture 2>&1 | tee "$replay_log" || return 1
+      grep -Fxq "test $replay ... ok" "$replay_log" || return 1
+      grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" || return 1
+      sha256sum --check --status "$w16_capture/capture.sha256" || return 1
       printf 'SEAM_EVIDENCE e2e_all scenario=W16.client status=PASS capture=%s replay=%s\n' "$w16_capture" "$replay_log"
     fi
     if [[ "$w16_full" == 1 ]]; then
