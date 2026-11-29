@@ -991,6 +991,12 @@ pub(super) async fn fixture_logout_retrying_busy_observed(
                 }
                 format!("logout attempt {attempt} failed: {error}")
             })?;
+            if outcome.result == Some(LogoutResult::Busy) {
+                evidence(&format!(
+                    "FIXTURE_LOGOUT_BUSY attempt={attempt} command_id={} server_sequence={}",
+                    outcome.command_id, outcome.result_server_sequence
+                ));
+            }
             let detail = format!("{outcome:?}");
             if let Some(observe) = observe.as_mut() {
                 observe(attempt, &format!("reply={detail}"));

@@ -197,14 +197,30 @@ async fn browse_reply(
     Ok(result)
 }
 
-async fn finish(client: &mut DevClientSession, phase: &str) -> TestResult {
+async fn assert_purchase_logout(client: &mut DevClientSession) -> TestResult {
     let trace = trace(client);
+    let outcome = client.session_mut().logout().await?;
+    evidence(&format!(
+        "G22_LOGOUT phase=purchase trace={trace} attempt=1 command_id={} server_sequence={} status={:?} result={:?}",
+        outcome.command_id, outcome.result_server_sequence, outcome.status, outcome.result
+    ));
+    if outcome.result != Some(LogoutResult::Accepted) {
+        return Err(
+            format!("step=logout phase=purchase trace={trace} observed={outcome:?}").into(),
+        );
+    }
+    Ok(())
+}
+
+async fn finish_fixture(client: &mut DevClientSession, phase: &str) -> TestResult {
+    let trace = trace(client);
+    let session = sqlx::types::Uuid::from_bytes(*client.join_snapshot().game_session_id.as_bytes());
     let (result, detail, _, _) = fixture_logout_retrying_busy_observed(
         client,
         Some(&mut |attempt, reply| {
             let reply = compact(reply);
             evidence(&format!(
-                "G22_LOGOUT phase={phase} trace={trace} attempt={attempt} {reply}"
+                "G22_LOGOUT phase={phase} session={session} trace={trace} attempt={attempt} {reply}"
             ));
         }),
     )
@@ -263,7 +279,7 @@ async fn purchase_journey(
         expected,
     ))
     .await;
-    let closed = verdict::observe(finish(&mut client, "purchase")).await;
+    let closed = verdict::observe(assert_purchase_logout(&mut client)).await;
     let (quotes, ranked, sword) = before?;
     closed?;
     drop(client);
@@ -288,7 +304,7 @@ async fn purchase_journey(
         Ok::<_, Box<dyn std::error::Error>>(())
     })
     .await;
-    let closed = verdict::observe(finish(&mut fresh, "purchase-readback")).await;
+    let closed = verdict::observe(finish_fixture(&mut fresh, "purchase-readback")).await;
     restored?;
     closed?;
     evidence("G22_CHECK fresh-store-readback PASS");

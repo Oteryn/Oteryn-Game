@@ -190,7 +190,7 @@ async fn journey(
         }
         Ok::<(), Box<dyn std::error::Error>>(())
     }.await;
-    let closed = super::finish(&mut fresh, "disconnect-readback").await;
+    let closed = super::finish_fixture(&mut fresh, "disconnect-readback").await;
     readback?;
     closed
 }
@@ -302,6 +302,6 @@ async fn relog(
     }
     // Recovery reclaims the old transport's session so the client can release it
     // normally. Then the player-facing re-confirmation happens on a fresh login.
-    super::finish(&mut resumed, "disconnect-recovery").await?;
+    super::finish_fixture(&mut resumed, "disconnect-recovery").await?;
     connect_character(clients, 0x89, BUYER).await
 }
