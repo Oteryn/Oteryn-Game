@@ -387,7 +387,7 @@ async fn walk_during_fresh_protection(
         let saw_damage = client
             .take_events()
             .iter()
-            .any(|event| incoming_damage(event, None));
+            .any(|event| incoming_damage(event, None) > 0);
         if lost_health || saw_damage {
             return Err("step=5 fresh-login observed=damage-during-route-to-rat".into());
         }
@@ -499,11 +499,25 @@ async fn wait_combat_state(
     }
 }
 
-fn incoming_damage(event: &SessionEvent, attacker_filter: Option<EntityRef>) -> bool {
+fn incoming_damage(event: &SessionEvent, attacker_filter: Option<EntityRef>) -> u64 {
     use oteryn_protocol_oteryn::analyser::{AnalyserDamageSource, AnalyserFact};
-    matches!(event, SessionEvent::AnalyserAttributedFacts(delta) if delta.value.iter().any(|hit|
-        attacker_filter.is_none_or(|attacker| hit.attacker == Some(attacker))
-            && matches!(&hit.fact, AnalyserFact::DamageInput { source: AnalyserDamageSource::Creature(_), .. })))
+    let SessionEvent::AnalyserAttributedFacts(delta) = event else {
+        return 0;
+    };
+    delta
+        .value
+        .iter()
+        .filter_map(|hit| match &hit.fact {
+            AnalyserFact::DamageInput {
+                source: AnalyserDamageSource::Creature(_),
+                value,
+                ..
+            } if attacker_filter.is_none_or(|attacker| hit.attacker == Some(attacker)) => {
+                Some(u64::from(value.get()))
+            }
+            _ => None,
+        })
+        .sum()
 }
 
 fn health(client: &DevClientSession) -> TestResult<u32> {
@@ -526,7 +540,7 @@ async fn require_quiet(
         if client
             .take_events()
             .iter()
-            .any(|event| incoming_damage(event, Some(monster)))
+            .any(|event| incoming_damage(event, Some(monster)) > 0)
             || health(client)? < before
         {
             return Err(format!("{step} observed=monster damage/HP loss before protection deadline need=no eligible monster target").into());
@@ -541,27 +555,45 @@ async fn require_quiet(
     }
 }
 
+fn exact_health_loss(before: u32, after: u32, attributed_damage: u64) -> bool {
+    attributed_damage > 0 && before.checked_sub(after).map(u64::from) == Some(attributed_damage)
+}
+
 async fn require_damage(
     client: &mut DevClientSession,
     monster: EntityRef,
     duration: Duration,
     step: &str,
 ) -> TestResult {
+    // Movement or liveness before this observation can already have applied
+    // damage to the client HP and left its corresponding facts in the queue.
+    let prior_damage = client
+        .take_events()
+        .iter()
+        .map(|event| incoming_damage(event, Some(monster)))
+        .sum::<u64>();
+    evidence(&format!(
+        "S15B_DAMAGE_BASELINE step={step} queued-rat-damage={prior_damage}"
+    ));
     let before = health(client)?;
     let deadline = tokio::time::Instant::now() + duration;
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    let mut frame = false;
+    let mut attributed_damage = 0;
     while tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(25)).await?;
-        frame |= client
+        attributed_damage += client
             .take_events()
             .iter()
-            .any(|event| incoming_damage(event, Some(monster)));
-        if frame && health(client)? < before {
+            .map(|event| incoming_damage(event, Some(monster)))
+            .sum::<u64>();
+        if exact_health_loss(before, health(client)?, attributed_damage) {
             return Ok(());
         }
     }
-    Err(format!("{step} observed=damage-frame:{frame},hp-before:{before},hp-after:{} need=monster-attributed damage frame and lower HP", health(client)?).into())
+    Err(format!(
+        "{step} observed=rat-damage:{attributed_damage},hp-before:{before},hp-after:{} need=Rat-attributed damage matching HP loss",
+        health(client)?
+    ).into())
 }
 
 async fn logout_after_combat(client: &mut DevClientSession) -> TestResult {
@@ -599,6 +631,15 @@ mod tests {
             Duration::from_secs(2)
         );
         assert_eq!(fresh_quiet_budget(Duration::from_secs(10)), Duration::ZERO);
+    }
+
+    #[test]
+    fn rat_damage_must_account_for_the_exact_health_loss() {
+        assert!(exact_health_loss(100, 96, 4));
+        assert!(!exact_health_loss(100, 93, 4));
+        assert!(!exact_health_loss(100, 98, 4));
+        assert!(!exact_health_loss(100, 100, 0));
+        assert!(!exact_health_loss(100, 101, 4));
     }
 
     #[test]
