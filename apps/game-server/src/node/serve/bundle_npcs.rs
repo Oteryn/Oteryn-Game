@@ -198,7 +198,34 @@ impl TimedNpcSpawns {
         root: &crate::durability::DurabilityRoot,
         world: crate::foundation::WorldId,
     ) -> Result<(), crate::durability::DurabilityError> {
-        self.event_contacts.refresh(root, world).await
+        if let Some(active) =
+            Self::read_event_contacts(root, world, self.has_event_contacts()).await?
+        {
+            self.set_event_contacts_active(active);
+        }
+        Ok(())
+    }
+
+    pub(super) fn has_event_contacts(&self) -> bool {
+        !self.event_contacts.is_empty()
+    }
+
+    pub(super) async fn read_event_contacts(
+        root: &crate::durability::DurabilityRoot,
+        world: crate::foundation::WorldId,
+        admitted: bool,
+    ) -> Result<Option<bool>, crate::durability::DurabilityError> {
+        if admitted {
+            return root
+                .world_change_active(world, event_contacts::EVENT)
+                .await
+                .map(Some);
+        }
+        Ok(None)
+    }
+
+    pub(super) fn set_event_contacts_active(&mut self, active: bool) {
+        self.event_contacts.set_active(active);
     }
 
     pub(super) fn set_brutus_present(&mut self, present: bool) {
@@ -1294,6 +1321,71 @@ pub(crate) mod tests {
                     .commit_cardinal(before, moved)
                     .expect("Talila walks");
             }
+        }
+    }
+
+    #[tokio::test(start_paused = true)]
+    async fn world_time_arrival_runs_while_presence_refresh_is_pending() -> Result<(), &'static str>
+    {
+        use oteryn_foundation::CancellationToken;
+        use std::cell::Cell;
+        use std::time::Duration;
+        use tokio::sync::{Mutex, Notify};
+        use tokio::time::{Instant, sleep};
+
+        let talila = "oteryn:npc.talila";
+        let valindara = "oteryn:npc.valindara";
+        let sunrise = at_minute(u64::from(crate::world_clock::SUNRISE_START));
+        let delay = Duration::from_millis(day_night::ARRIVAL_DELAY_MS);
+        let tick = Duration::from_millis(crate::world_clock::TIBIAN_MINUTE_MS);
+        let mut timed = TimedNpcSpawns::from_boot(Some(&timed_boot(&[talila, valindara])));
+        let mut runtime = channel_runtime();
+        timed
+            .tick(&mut runtime, sunrise - 1)
+            .ok_or("clock")?
+            .map_err(|_| "boot roster")?;
+        assert_eq!(timed_keys(&runtime), [talila]);
+        let runtime = Mutex::new(runtime);
+        let facts = BundleFacts::default();
+        let stop = CancellationToken::new();
+        let start = Instant::now();
+        let refreshes = Cell::new(0);
+        let refresh_pending = Notify::new();
+
+        let serving = super::super::supervision::timed_npc_loop(
+            &runtime,
+            timed,
+            Some(&facts),
+            &stop,
+            || Some(sunrise + u64::try_from(start.elapsed().as_millis()).ok()?),
+            async |_| {
+                refreshes.set(refreshes.get() + 1);
+                if refreshes.get() > 1 {
+                    refresh_pending.notify_one();
+                    std::future::pending::<()>().await;
+                }
+                (Ok(false), Ok(None))
+            },
+        );
+        let verify_arrival = async {
+            tokio::time::timeout(delay, refresh_pending.notified())
+                .await
+                .map_err(|_| "second refresh did not start")?;
+            let one_ms = Duration::from_millis(1);
+            sleep(delay - tick - one_ms).await;
+            assert!(timed_keys(&*runtime.lock().await).is_empty());
+            assert_eq!(facts.movement_effects_since(0).len(), 1);
+
+            sleep(one_ms).await;
+            assert_eq!(timed_keys(&*runtime.lock().await), [valindara]);
+            assert_eq!(facts.movement_effects_since(0).len(), 2);
+            assert_eq!(refreshes.get(), 2);
+            Ok(())
+        };
+        tokio::select! {
+            biased;
+            () = serving => Err("timed NPC loop stopped"),
+            result = verify_arrival => result,
         }
     }
 

@@ -227,12 +227,23 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
             ),
             both(
                 timed_npc_loop(
-                    root,
-                    material.world,
                     runtime,
                     timed_npcs,
                     map.map(|map| &map.facts),
                     &loops_stop,
+                    crate::world_clock::now_utc_ms,
+                    async |has_event_contacts| {
+                        // Crystal a_piece_of_cake_config.lua:456-483 uses a committed next-save
+                        // flag for Brutus. Read errors keep the last known presence.
+                        let brutus = root.cake_brutus_present(material.world).await;
+                        let contacts = bundle_npcs::TimedNpcSpawns::read_event_contacts(
+                            root,
+                            material.world,
+                            has_event_contacts,
+                        )
+                        .await;
+                        (brutus, contacts)
+                    },
                 ),
                 account_closure_offline_loop(
                     root,
@@ -380,19 +391,36 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
     world_reset::classify_exit(&reset_watch, serve_error)
 }
 
-async fn timed_npc_loop(
-    root: &DurabilityRoot,
-    world: WorldId,
+pub(super) async fn timed_npc_loop(
     runtime: &Mutex<ChannelRuntimeV1>,
     mut timed_npcs: bundle_npcs::TimedNpcSpawns,
     effects: Option<&crate::map::facts::BundleFacts>,
     stop: &CancellationToken,
+    now_utc_ms: impl Fn() -> Option<u64>,
+    refresh_presence: impl AsyncFn(
+        bool,
+    ) -> (
+        Result<bool, DurabilityError>,
+        Result<Option<bool>, DurabilityError>,
+    ),
 ) {
     if timed_npcs.is_empty() {
         return;
     }
     let mut tick =
         tokio::time::interval(Duration::from_millis(crate::world_clock::TIBIAN_MINUTE_MS));
+    let reconcile = async |timed_npcs: &mut bundle_npcs::TimedNpcSpawns| {
+        let mut runtime = runtime.lock().await;
+        let now = now_utc_ms()?;
+        if let Some(Err(error)) = timed_npcs.tick_with_effects(&mut runtime, now, effects) {
+            event(&format!(
+                "event=timed_npc_tick state=retry reason={error:?}"
+            ));
+        }
+        timed_npcs
+            .pending_arrival(now)
+            .map(|deadline| tokio::time::Instant::now() + Duration::from_millis(deadline - now))
+    };
     let mut arrival = None;
     loop {
         let arrival_tick = async {
@@ -401,37 +429,37 @@ async fn timed_npc_loop(
                 None => std::future::pending().await,
             }
         };
-        let Some(periodic) = first(first(tick.tick(), arrival_tick), stop.cancelled()).await else {
-            return;
-        };
-        if periodic.is_some() {
-            // Crystal data-global/scripts/lib/a_piece_of_cake_config.lua:456-483: a committed next-save
-            // flag controls appearance/removal; transient read failure keeps known state.
-            match root.cake_brutus_present(world).await {
-                Ok(present) => timed_npcs.set_brutus_present(present),
-                Err(_) => event("event=cake_brutus_projection state=retry"),
-            }
-            if timed_npcs
-                .refresh_event_contacts(root, world)
-                .await
-                .is_err()
-            {
-                event("event=npc_event_presence state=retry");
+        tokio::select! {
+            biased;
+            () = stop.cancelled() => return,
+            () = arrival_tick => {}
+            _ = tick.tick() => {
+                // Keep the same read in flight while servicing a due arrival.
+                let mut refresh = pin!(refresh_presence(timed_npcs.has_event_contacts()));
+                let (brutus, contacts) = loop {
+                    let Some(deadline) = arrival else {
+                        break refresh.await;
+                    };
+                    tokio::select! {
+                        biased;
+                        () = tokio::time::sleep_until(deadline) => {
+                            arrival = reconcile(&mut timed_npcs).await;
+                        }
+                        presence = refresh.as_mut() => break presence,
+                    }
+                };
+                match brutus {
+                    Ok(present) => timed_npcs.set_brutus_present(present),
+                    Err(_) => event("event=cake_brutus_projection state=retry"),
+                }
+                match contacts {
+                    Ok(Some(active)) => timed_npcs.set_event_contacts_active(active),
+                    Ok(None) => {}
+                    Err(_) => event("event=npc_event_presence state=retry"),
+                }
             }
         }
-        let mut runtime = runtime.lock().await;
-        let Some(now) = crate::world_clock::now_utc_ms() else {
-            arrival = None;
-            continue;
-        };
-        if let Some(Err(error)) = timed_npcs.tick_with_effects(&mut runtime, now, effects) {
-            event(&format!(
-                "event=timed_npc_tick state=retry reason={error:?}"
-            ));
-        }
-        arrival = timed_npcs
-            .pending_arrival(now)
-            .map(|deadline| tokio::time::Instant::now() + Duration::from_millis(deadline - now));
+        arrival = reconcile(&mut timed_npcs).await;
     }
 }
 
