@@ -979,12 +979,25 @@ class CloudRunSummaryTests(unittest.TestCase):
     def test_m01_replay_requires_the_exact_named_test(self):
         from unittest.mock import patch
 
-        from client_replay import M01_REPLAY, replay_cause
+        from client_replay import M01_REPLAY, m01_capture_matches, replay_cause
 
         with tempfile.TemporaryDirectory() as tmp:
             work = Path(tmp)
             for name in ("m01-run", "m01-complete"):
                 (work / name).write_text("fixture")
+            import hashlib
+            log = work / "node.log"
+            names = {"m01-run", "m01-complete"}
+            digest = hashlib.sha256(b"fixture").hexdigest()
+            log.write_text("".join(
+                f"SEAM_EVIDENCE M01_CAPTURE_FILE scenario=M01.client name={name} sha256={digest}\n"
+                for name in sorted(names)
+            ))
+            self.assertTrue(m01_capture_matches(log, "M01.client", work, names))
+            self.assertFalse(m01_capture_matches(log, "M01.full", work, names))
+            (work / "m01-run").write_text("same-head other capture")
+            self.assertFalse(m01_capture_matches(log, "M01.client", work, names))
+            (work / "m01-run").write_text("fixture")
             for name, count, ignored, expected in (
                 (M01_REPLAY, 1, 0, None),
                 ("other::replays_live_m01_receipts", 1, 0, "replay-failed"),
@@ -1000,14 +1013,31 @@ class CloudRunSummaryTests(unittest.TestCase):
                     with patch("client_replay.subprocess.run", return_value=result) as cargo:
                         with patch("builtins.print"):
                             cause = replay_cause(
-                                "M01", "oteryn-client-runtime", M01_REPLAY,
+                                "M01", "oteryn-dev-client", M01_REPLAY,
                                 {"m01-run", "m01-complete"}, work, 1,
-                                [("e2e_capture", "CAPTURED")], work / "node.log",
+                                [("e2e_capture", "CAPTURED")], log, "M01.client",
                             )
                     self.assertEqual(cause, expected)
                     self.assertEqual(cargo.call_args.args[0][6:], [
                         M01_REPLAY, "--", "--nocapture", "--ignored", "--exact",
                     ])
+
+    def test_m01_full_capture_cannot_pass_without_replay(self):
+        from client_replay import selected_rows
+
+        self.assertEqual(selected_rows("307:1")[0], {"M01.full"})
+        with tempfile.TemporaryDirectory() as tmp:
+            log = Path(tmp) / "node.log"
+            log.write_text(
+                "SEAM_EVIDENCE e2e_capture scenario=M01.full status=CAPTURED\n"
+                "NODE_BOOT_RESULT=NODE_BOOT_PASS\n"
+            )
+            result = subprocess.run(
+                ["bash", str(HERE / "cloud_run.sh"), "--summarize", str(log), "rows"],
+                capture_output=True, text=True, check=True,
+            )
+            self.assertIn("result=NODE_BOOT_FAIL", result.stdout)
+            self.assertIn("M01.full|FAIL|replay-not-run", result.stdout)
 
     def test_excluded_client_server_pass_has_no_replay_verdict(self):
         with tempfile.TemporaryDirectory() as tmp:

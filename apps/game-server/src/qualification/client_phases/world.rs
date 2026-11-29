@@ -1264,8 +1264,9 @@ pub(super) async fn journeys(
         )
         .into());
     }
-    let m01_row = 128;
-    let (result, logout, attempts, busy_timed_out) = if groups.runs("rows") && e2e_row_selected(m01_row) {
+    let m01_indices = [128, 307];
+    let m01_selected = m01_indices.into_iter().any(e2e_row_selected);
+    let (result, logout, attempts, busy_timed_out) = if groups.runs("rows") && m01_selected {
         // M01 must observe the first reply even during the shared entry precondition.
         logout_once(&mut client).await?
     } else {
@@ -2192,7 +2193,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(128) {
                 verdict::indexed("M01.client", async {
-                    client_row_m01::run_packet(clients).await;
+                    client_row_m01::run_packet(clients, "M01.client").await;
                     release_row_characters(clients).await
                 })
                 .await;
@@ -3415,6 +3416,13 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(306) {
                 full_e2ef20::greet_ten(clients, world, &metadata.npcs).await;
+            }
+            if e2e_row_selected(307) {
+                verdict::indexed("M01.full", async {
+                    client_row_m01::run_packet(clients, "M01.full").await;
+                    release_row_characters(clients).await
+                })
+                .await;
             }
         }
         for index in 0..clients.accounts.len() {

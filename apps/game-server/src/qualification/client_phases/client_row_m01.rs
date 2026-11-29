@@ -6,17 +6,18 @@ use oteryn_dev_client::client_runtime::target_move::{
 use oteryn_dev_client::native_session::GatedCommandResult;
 use oteryn_protocol_oteryn::target_move::*;
 
+#[allow(dead_code)] // The UI replay also uses this capture format.
 #[path = "../../../../../tools/qualification/e2e_all/m01_replay.rs"]
 mod m01_replay;
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::observe(journey(clients)).await {
-        Ok(()) => evidence("e2e_capture scenario=M01.client status=CAPTURED"),
+pub(super) async fn run_packet(clients: &SeamClients<'_>, scenario: &str) {
+    match verdict::observe(journey(clients, scenario)).await {
+        Ok(()) => evidence(&format!("e2e_capture scenario={scenario} status=CAPTURED")),
         Err(error) => {
             evidence(&format!("M01_CLIENT_CAPTURE_GAP {error}"));
-            evidence(
-                "e2e_all scenario=M01.client status=FAIL evidence=movement-relog-or-replay-failed",
-            );
+            evidence(&format!(
+                "e2e_all scenario={scenario} status=FAIL evidence=movement-relog-or-replay-failed",
+            ));
         }
     }
 }
@@ -26,16 +27,21 @@ struct Capture {
     run: String,
     batch: String,
     session: String,
+    scenario: String,
+    prefix: &'static str,
 }
 
 impl Capture {
-    fn start(client: &Client) -> TestResult<Self> {
+    fn start(client: &Client, scenario: &str) -> TestResult<Self> {
         let root = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
         let run = required("M01_CAPTURE_RUN")?;
         let batch = required("OTERYN_E2E_ROW_BATCH")?;
-        if run.is_empty() || run.contains(char::is_whitespace) || !m01_replay::selects_m01(&batch) {
+        if run.is_empty()
+            || run.contains(char::is_whitespace)
+            || !m01_replay::selects_m01(&batch, scenario)
+        {
             return Err(
-                "M01 requires a fresh run identity and a batch selecting M01.client".into(),
+                "M01 requires a fresh run identity and a batch selecting the M01 row".into(),
             );
         }
         let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
@@ -44,12 +50,14 @@ impl Capture {
             run,
             batch,
             session,
+            scenario: scenario.to_owned(),
+            prefix: m01_replay::capture_prefix(scenario)?,
         };
         capture.write(
             "run",
             format!(
-                "M01.client {} {} {}\n",
-                capture.batch, capture.run, capture.session
+                "{} {} {} {}\n",
+                capture.scenario, capture.batch, capture.run, capture.session
             )
             .as_bytes(),
         )?;
@@ -57,18 +65,54 @@ impl Capture {
     }
 
     fn write(&self, name: &str, bytes: &[u8]) -> TestResult {
+        use sha2::{Digest, Sha256};
         use std::io::Write;
+        let file = format!("{}-{name}", self.prefix);
         std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
-            .open(self.root.join(format!("m01-{name}")))?
+            .open(self.root.join(&file))?
             .write_all(bytes)?;
+        let digest: String = Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        evidence(&format!(
+            "M01_CAPTURE_FILE scenario={} name={file} sha256={digest}",
+            self.scenario
+        ));
+        Ok(())
+    }
+
+    fn walk_landings(&self, client: &mut Client, sequences: &[u64]) -> TestResult {
+        if sequences.len() != m01_replay::LANDINGS.len() {
+            return Err("M01 capture needs exactly four autowalk landings".into());
+        }
+        let native = client.session_mut();
+        let caps = native
+            .selected_capabilities()
+            .iter()
+            .map(u32::to_string)
+            .collect::<Vec<_>>();
+        self.write("capabilities", caps.join(" ").as_bytes())?;
+        for (name, sequence) in m01_replay::LANDINGS
+            .into_iter()
+            .zip(sequences.iter().copied())
+        {
+            let delta = native
+                .raw_world_entity_deltas()
+                .iter()
+                .find(|delta| delta.server_sequence == sequence)
+                .ok_or("M01 live landing delta no longer retained")?;
+            let mut bytes = format!("{} {sequence}\n", self.session).into_bytes();
+            bytes.extend_from_slice(&delta.payload);
+            self.write(name, &bytes)?;
+        }
         Ok(())
     }
 
     fn finish(self) -> TestResult {
-        self.write("complete", b"M01.client\n")?;
-        m01_replay::replay(&self.root, &self.run, &self.batch, &self.session)
+        self.write("complete", format!("{}\n", self.scenario).as_bytes())
     }
 
     async fn command(
@@ -79,7 +123,7 @@ impl Capture {
     ) -> TestResult<u64> {
         client.session_mut().capture_command_result();
         let response = match intent {
-            TargetMoveIntent::Walk(position) => send(client.session_mut(), position).await?,
+            TargetMoveIntent::Walk(position) => send(client.session_mut(), position).await,
             intent => {
                 let payload = encode_target_move_intent(intent)
                     .map_err(|error| format!("M01 {name} encode: {error:?}"))?;
@@ -92,7 +136,7 @@ impl Capture {
                             &payload,
                         )
                         .await?,
-                )?
+                )
             }
         };
         if !client.session_mut().take_duplicate_outcomes().is_empty() {
@@ -107,6 +151,10 @@ impl Capture {
             .take_command_result_capture()
             .ok_or("M01 command result frame was not retained")?;
         let (_, receipt) = GatedCommandResult::decode_wire_frame(&frame)?;
+        let response = response.map_err(|error| format!(
+            "M01 {name} malformed result command_id={} server_sequence={} status={:?} payload={:?}: {error}",
+            receipt.command_id, receipt.server_sequence, receipt.status, receipt.payload
+        ))?;
         if response != expected {
             return Err(format!(
                 "M01 {name} command_id={} server_sequence={} observed {response:?}, expected {expected:?}",
@@ -174,18 +222,7 @@ async fn step_once(
     };
     let before = own_motion(client).ok_or("M01 STEP forecast absent")?;
     let forecast = before.prewalk_ms[forecast_index];
-    let outcome = client.step(direction).await?;
-    if outcome.status != CommandStatus::Accepted
-        || outcome.disposition != StepDisposition::Moved
-        || position(client) != expected
-    {
-        return Err(format!(
-            "M01 STEP {direction:?} command_id={} server_sequence={} status={:?} disposition={:?} expected={expected:?} actual={:?}",
-            outcome.command_id, outcome.result_server_sequence, outcome.status, outcome.disposition,
-            position(client)
-        )
-        .into());
-    }
+    let outcome = harness_support::route_step(client, direction, expected).await?;
     let committed = own_motion(client).ok_or("M01 STEP motion absent")?;
     verify_step_duration(forecast, outcome.step_wait_ms, committed.step_duration_ms)?;
     if committed.translation_revision <= before.translation_revision {
@@ -240,9 +277,10 @@ async fn expect_path(
         oteryn_protocol_oteryn::world_spatial_entities::EntityRef,
         ActorPosition,
     )>,
-) -> TestResult {
+) -> TestResult<Vec<u64>> {
     use oteryn_dev_client::native_session::SessionEvent;
     let mut deadline = tokio::time::Instant::now() + LANDING_DEADLINE;
+    let mut sequences = Vec::with_capacity(landings.len());
     let mut previous = start;
     let mut remaining = landings;
     let mut peer_seen = peer_landing.is_none();
@@ -280,12 +318,13 @@ async fn expect_path(
                     format!("M01 {label} expected landing {expected:?}, observed {at:?}").into(),
                 );
             }
+            sequences.push(sequence);
             previous = at;
             remaining = rest;
             deadline = tokio::time::Instant::now() + LANDING_DEADLINE;
         }
         if remaining.is_empty() {
-            return Ok(());
+            return Ok(sequences);
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(
@@ -352,7 +391,8 @@ fn checked_events(
 async fn initial_capacity(
     client: &mut Client,
     expected: ActorPosition,
-) -> TestResult<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity> {
+    committed: oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity,
+) -> TestResult {
     use oteryn_dev_client::native_session::SessionEvent;
     // Initial advisory capacity is refreshed every five seconds and can be
     // deferred by the durability holder. No movement command has been sent.
@@ -378,11 +418,18 @@ async fn initial_capacity(
             }
         }
         if let Some(capacity) = capacity {
+            // In this capability set the admission snapshots end at sequence 3.
+            let mut assertions = harness_support::CapacityAssertions::capacity_baseline(
+                client.session_mut().selected_capabilities(),
+                committed,
+                4,
+            )?;
+            assertions.observe_capacity(capacity.value, capacity.server_sequence, &mut None)?;
             evidence(&format!(
                 "M01_CHECK initial-capacity PASS total={} free={} server_sequence={}",
                 capacity.value.capacity, capacity.value.free, capacity.server_sequence
             ));
-            return Ok(capacity.value);
+            return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
             return Err("M01 initial inventory capacity publication missing".into());
@@ -764,9 +811,9 @@ fn verify_walk_cancellation(log: &str, session: &str, command_id: u64) -> TestRe
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
+async fn journey(clients: &SeamClients<'_>, scenario: &str) -> TestResult {
     let mut client = connect_world(clients, 0x6d).await?;
-    let capture = Capture::start(&client)?;
+    let capture = Capture::start(&client, scenario)?;
     if position(&client) != temple(0) {
         return Err(format!("M01 town entry {:?}", position(&client)).into());
     }
@@ -780,18 +827,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .map_err(|_| "M01 custody verification database connect deadline")??;
     let custody = carried_items(&mut database, &clients.characters[1]).await?;
     let capacity = committed_capacity(&mut database, &clients.characters[1], &custody).await?;
-    if initial_capacity(&mut client, temple(0)).await? != capacity {
-        return Err(
-            format!("M01 first capacity does not equal committed baseline {capacity:?}").into(),
-        );
-    }
+    initial_capacity(&mut client, temple(0), capacity).await?;
     step_once(&mut client, StepDirection::North, temple(1)).await?;
     step_once(&mut client, StepDirection::North, temple(2)).await?;
     evidence("M01_CHECK step PASS landed=32369,32237,7 then 32369,32236,7");
     let receipt_sequence = capture
         .command(&mut client, "autowalk", TargetMoveIntent::Walk(temple(6)))
         .await?;
-    expect_path(
+    let walk_landings = expect_path(
         &mut client,
         "autowalk arrival",
         temple(2),
@@ -806,6 +849,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         &capture.session,
         &[32237, 32236, 32235, 32234, 32233, 32232],
     )?;
+    capture.walk_landings(&mut client, &walk_landings)?;
     evidence("M01_CHECK autowalk PASS landed=32369,32232,7");
 
     let receipt_sequence = capture
@@ -889,15 +933,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if position(&peer) != temple(0) {
         return Err(format!("M01 peer town entry {:?}", position(&peer)).into());
     }
-    let peer_capacity = super::mp::observations::while_servicing_liveness(
+    super::mp::observations::while_servicing_liveness(
         async {
             let custody = carried_items(&mut database, &clients.characters[0]).await?;
             let expected =
                 committed_capacity(&mut database, &clients.characters[0], &custody).await?;
-            Ok::<_, Box<dyn std::error::Error>>((
-                initial_capacity(&mut peer, temple(0)).await?,
-                expected,
-            ))
+            initial_capacity(&mut peer, temple(0), expected).await
         },
         async || {
             client.service_liveness(Duration::from_millis(25)).await?;
@@ -910,9 +951,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         },
     )
     .await??;
-    if peer_capacity.0 != peer_capacity.1 {
-        return Err(format!("M01 peer first capacity mismatch: {peer_capacity:?}").into());
-    }
     step_once(&mut peer, StepDirection::North, temple(1)).await?;
     evidence("M01_CHECK peer-step-north PASS landed=32369,32237,7");
     let entities = peer.world_entities().ok_or("M01 peer entity view")?;
@@ -1038,8 +1076,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if relog.inventory() != Some(&inventory) {
         return Err("M01 inventory changed across logout and relog".into());
     }
-    if initial_capacity(&mut relog, saved).await? != capacity {
-        return Err("M01 capacity changed across logout and relog".into());
+    initial_capacity(&mut relog, saved, capacity).await?;
+    let last_position = sqlx::query_as::<_, (i32, i32, i16)>(
+        "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut database);
+    let persisted = tokio::time::timeout(LANDING_DEADLINE, last_position).await??;
+    if persisted != (saved.x, saved.y, -saved.floor) {
+        return Err(
+            format!("M01 saved position expected {saved:?}, PostgreSQL has {persisted:?}").into(),
+        );
     }
     if carried_items(&mut database, &clients.characters[1]).await? != custody {
         return Err("M01 carried item custody changed across logout and relog".into());

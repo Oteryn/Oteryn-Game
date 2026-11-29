@@ -2,6 +2,7 @@
 """Gate node boot's selected client rows on their fresh Rust replays."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -61,14 +62,31 @@ def selected_rows(batch):
     return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())
 
 
+def requires_replay(scenario):
+    return scenario == "M01.full" or scenario.endswith(".client")
+
+
+def m01_capture_matches(log, scenario, captures, names):
+    records = re.findall(
+        rf"^SEAM_EVIDENCE M01_CAPTURE_FILE scenario={re.escape(scenario)} "
+        r"name=([a-z0-9-]+) sha256=([0-9a-f]{64})$",
+        log.read_text(errors="replace"), re.MULTILINE,
+    )
+    expected = dict(records)
+    return len(records) == len(expected) and expected.keys() == names and all(
+        hashlib.sha256((captures / name).read_bytes()).hexdigest() == digest
+        for name, digest in expected.items()
+    )
+
+
 def read_verdicts(log):
     verdicts = {}
     for line in log.read_text(errors="replace").splitlines():
         if match := SERVER_ROW.match(line):
             kind, scenario, status = match.groups()
-            if kind == "e2e_capture" and (not scenario.endswith(".client") or status != "CAPTURED"):
+            if kind == "e2e_capture" and (not requires_replay(scenario) or status != "CAPTURED"):
                 continue
-            if status == "CAPTURED" and not scenario.endswith(".client"):
+            if status == "CAPTURED" and not requires_replay(scenario):
                 continue
             verdicts.setdefault(scenario, []).append((kind, status))
     return verdicts
@@ -124,7 +142,7 @@ def replay_targets():
     return targets
 
 
-def replay_cause(row, package, test, names, captures, started_ns, server, log):
+def replay_cause(row, package, test, names, captures, started_ns, server, log, scenario=None):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
     files = set()
@@ -138,6 +156,11 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
             files.add(path.name)
     if not files or not names <= files:
         return "capture-missing"
+    if scenario is not None:
+        if files != names or not m01_capture_matches(log, scenario, captures, names):
+            return "capture-digest-mismatch"
+        if server != [("e2e_capture", "CAPTURED")]:
+            return "server-failed"
     if not package or not server:
         return "replay-not-run"
 
@@ -146,8 +169,10 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
                    "--lib", test, "--", "--nocapture"]
         if test == M01_REPLAY:
             command.extend(("--ignored", "--exact"))
+        replay_env = None if scenario is None else dict(os.environ, M01_REPLAY_SCENARIO=scenario)
         result = subprocess.run(
-            command, cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
+            command, cwd=ROOT, env=replay_env, stdout=subprocess.PIPE,
+            stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
         return "replay-not-run"
@@ -173,6 +198,8 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     passed_test = re.search(rf"^test {qualified_test} \.\.\. ok$", result.stdout, re.MULTILINE)
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
+    if scenario is not None and not m01_capture_matches(log, scenario, captures, names):
+        return "capture-digest-mismatch"
     if len(server) != 1 or server[0] not in {
         ("e2e_all", "PASS"), ("e2e_all", "CAPTURED"), ("e2e_capture", "CAPTURED"),
     }:
@@ -192,7 +219,7 @@ def main(log, batch, validate=False, started=None):
     if validate or failed:
         return failed
 
-    rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
+    rows = sorted(scenario for scenario in selected if requires_replay(scenario))
     if not rows:
         return 0
     capture_dir = os.environ.get("E2E_ALL_CAPTURE_DIR")
@@ -201,14 +228,24 @@ def main(log, batch, validate=False, started=None):
     targets = replay_targets()
     failed = False
     for scenario in rows:
-        row = scenario.removesuffix(".client")
+        row = scenario.split(".", 1)[0]
         module = f"e2e_{row.lower()}"
-        if scenario == "M01.client":
-            matches = [("oteryn-client-runtime", M01_REPLAY, {"m01-run", "m01-complete"})]
+        m01 = scenario in {"M01.client", "M01.full"}
+        if m01:
+            row = "m01" if scenario == "M01.client" else "m01full"
+            names = {f"{row}-{name}" for name in (
+                "run", "complete", "capabilities", "land-1", "land-2", "land-3", "land-4",
+                "autowalk", "return-walk", "interrupt-walk", "stop",
+                "turn-east", "turn-south", "turn-west", "turn-north", "follow", "stop-follow",
+            )}
+            matches = [("oteryn-dev-client", M01_REPLAY, names)]
         else:
             matches = targets.get(row.lower(), [])
         package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
-        cause = replay_cause(row, package, test, names, captures, started_ns, server_rows.get(scenario), log)
+        cause = replay_cause(
+            row, package, test, names, captures, started_ns, server_rows.get(scenario), log,
+            scenario if m01 else None,
+        )
         verdict = "FAIL" if cause else "PASS"
         detail = f" cause={cause} root={scenario}/replay" if cause else ""
         print(f"SEAM_EVIDENCE e2e_all scenario={scenario} status={verdict} "

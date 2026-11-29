@@ -184,6 +184,27 @@ async fn retry_busy_observed(
     }
 }
 
+/// Send one asserted route step and require its exact typed landing.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: oteryn_dev_client::native_session::StepDirection,
+    expected: oteryn_dev_client::native_session::ActorPosition,
+) -> TestResult<oteryn_dev_client::native_session::StepOutcome> {
+    use oteryn_dev_client::native_session::StepDisposition;
+    let outcome = client.step(direction).await?;
+    let actual = client.world_spatial().actor_position;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != StepDisposition::Moved
+        || actual != expected
+    {
+        return Err(format!(
+            "route STEP {direction:?} command_id={} server_sequence={} status={:?} disposition={:?} expected={expected:?} observed={actual:?}",
+            outcome.command_id, outcome.result_server_sequence, outcome.status, outcome.disposition
+        ).into());
+    }
+    Ok(outcome)
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 #[allow(dead_code)] // M01 asserts an unobstructed route and permits no detour.
 pub(super) fn route_occupant(
@@ -303,6 +324,23 @@ impl CapacityAssertions {
         })
     }
 
+    pub(super) fn capacity_baseline(
+        selected_capabilities: &[u32],
+        committed: InventoryCapacity,
+        initial_sequence: u64,
+    ) -> TestResult<Self> {
+        let carried = committed
+            .capacity
+            .checked_sub(committed.free)
+            .ok_or("committed free capacity exceeds total capacity")?;
+        Self::new(
+            selected_capabilities,
+            committed,
+            u64::from(carried),
+            initial_sequence,
+        )
+    }
+
     /// The row supplies the committed result of an asserted command as a
     /// one-use explanation. It cannot explain the admission publication.
     pub(in crate::qualification) fn observe_delta(
@@ -323,6 +361,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(super) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {

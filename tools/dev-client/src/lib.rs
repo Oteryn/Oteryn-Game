@@ -512,6 +512,9 @@ impl DevClientSession {
 }
 
 #[cfg(test)]
+mod e2e_m01;
+
+#[cfg(test)]
 #[path = "tests.rs"]
 mod tests;
 
