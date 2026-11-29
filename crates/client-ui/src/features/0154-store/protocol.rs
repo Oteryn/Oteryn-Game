@@ -72,6 +72,41 @@ pub fn history(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
         }),
     )
 }
+/// Translate the native confirm action into a command. An unresolved paid
+/// confirmation retains the original request bytes across reconnect.
+pub fn confirm_purchase(
+    panel: &mut StorePanel,
+    selection: usize,
+    confirmed: bool,
+) -> Option<ServerMechanicCommand> {
+    if panel.pending || !panel.selected {
+        return None;
+    }
+    panel.selected_offer = selection;
+    panel.purchase_confirmed = confirmed;
+    if confirmed && panel.confirmed_purchase.is_none() {
+        // CLIGAP-W09 accepted transport difference: retries reuse the confirmed
+        // Game transaction and quote until a decoded terminal result.
+        use sha2::{Digest, Sha256};
+        use std::sync::atomic::{AtomicU64, Ordering};
+        static SEQUENCE: AtomicU64 = AtomicU64::new(0);
+        let now = std::time::SystemTime::now()
+            .duration_since(std::time::UNIX_EPOCH)
+            .ok()?;
+        let mut hash = Sha256::new();
+        hash.update(now.as_nanos().to_be_bytes());
+        hash.update(std::process::id().to_be_bytes());
+        hash.update(SEQUENCE.fetch_add(1, Ordering::Relaxed).to_be_bytes());
+        panel
+            .purchase_request_id
+            .copy_from_slice(&hash.finalize()[..16]);
+        panel.purchase_request_id[..6].copy_from_slice(&now.as_millis().to_be_bytes()[10..]);
+        panel.purchase_request_id[6] = (panel.purchase_request_id[6] & 15) | 0x70;
+        panel.purchase_request_id[8] = (panel.purchase_request_id[8] & 63) | 0x80;
+    }
+    purchase(panel)
+}
+
 pub fn purchase(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
     if !panel.selected || panel.pending {
         return None;
@@ -257,7 +292,9 @@ pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
             })
         }
         _ => store::decode_purchase_result(&result.payload).map(|v| {
-            panel.confirmed_purchase = None;
+            if v.code != StorePurchaseCode::Pending {
+                panel.confirmed_purchase = None;
+            }
             if panel.pending_action == store::cosmetic_tokens::PURCHASE
                 && v.code == StorePurchaseCode::Accepted
             {

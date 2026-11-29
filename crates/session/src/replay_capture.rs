@@ -61,6 +61,62 @@ impl<S> Session<S> {
     }
 }
 
+/// Post-admission wire frames on one transport, anchored by ServerAccepted.
+#[derive(Debug)]
+pub struct WireTranscript {
+    pub admission: Vec<u8>,
+    pub snapshot_begin: Vec<u8>,
+    pub frames: Vec<TranscriptFrame>,
+    bytes: usize,
+}
+
+/// The transport's admitted GameSession accompanies frames whose envelope has
+/// only a connection generation and a sequence or command number.
+#[derive(Debug)]
+pub struct TranscriptFrame {
+    pub session: [u8; 16],
+    pub payload: Vec<u8>,
+}
+
+impl<S: SessionStream> Session<S> {
+    pub fn start_wire_transcript(&mut self) -> Result<(), SessionError> {
+        let begin = decode_wire_envelope(&self.join_begin_frame)?;
+        let snapshot = decode_snapshot_begin(begin.payload())?;
+        if self.admission_frame.is_empty()
+            || self.wire_transcript.is_some()
+            || self.next_command_id != self.first_command_id
+            || self.last_server_sequence != snapshot.target_server_sequence
+        {
+            return Err(std::io::Error::other("wire transcript requires fresh admission").into());
+        }
+        self.wire_transcript = Some(WireTranscript {
+            admission: self.admission_frame.clone(),
+            snapshot_begin: self.join_begin_frame.clone(),
+            frames: Vec::new(),
+            bytes: 0,
+        });
+        Ok(())
+    }
+
+    pub fn take_wire_transcript(&mut self) -> Option<WireTranscript> {
+        self.wire_transcript.take()
+    }
+
+    pub(super) fn record_wire(&mut self, frame: &[u8]) -> Result<(), SessionError> {
+        if let Some(transcript) = &mut self.wire_transcript {
+            transcript.bytes = transcript.bytes.saturating_add(frame.len());
+            if transcript.bytes > 8 * 1024 * 1024 || transcript.frames.len() >= 4096 {
+                return Err(std::io::Error::other("wire transcript capacity exceeded").into());
+            }
+            transcript.frames.push(TranscriptFrame {
+                session: *self.join_snapshot.game_session_id.as_bytes(),
+                payload: frame.to_vec(),
+            });
+        }
+        Ok(())
+    }
+}
+
 pub(super) const C16C_FILES: [&str; 3] =
     ["c16c-snapshot.bin", "c16c-deltas.bin", "c16c-expected.txt"];
 pub(super) const C16D_FILES: [&str; 3] = [

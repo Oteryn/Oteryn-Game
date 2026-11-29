@@ -19,6 +19,8 @@ pub enum StorePurchaseCode {
     PurchaseDisabled = 4,
     InsufficientBalance = 5,
     AccountRestricted = 6,
+    /// The debit is committed and the original confirmation awaits delivery.
+    Pending = 7,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -136,8 +138,11 @@ pub fn decode_purchase_request_with_hireling(
 }
 
 pub fn encode_purchase_result(value: &StorePurchaseResult) -> Result<Vec<u8>, StoreWireError> {
-    let accepted = value.code == StorePurchaseCode::Accepted;
-    if value.order_id.is_some() != accepted || value.operation_id.is_some() != accepted {
+    let paid = matches!(
+        value.code,
+        StorePurchaseCode::Accepted | StorePurchaseCode::Pending
+    );
+    if value.order_id.is_some() != paid || value.operation_id.is_some() != paid {
         return Err(StoreWireError::Malformed);
     }
     let mut out = Vec::new();
@@ -187,6 +192,7 @@ pub fn decode_purchase_result(input: &[u8]) -> Result<StorePurchaseResult, Store
         Some(4) => StorePurchaseCode::PurchaseDisabled,
         Some(5) => StorePurchaseCode::InsufficientBalance,
         Some(6) => StorePurchaseCode::AccountRestricted,
+        Some(7) => StorePurchaseCode::Pending,
         _ => return Err(StoreWireError::Malformed),
     };
     let result = StorePurchaseResult {
@@ -199,8 +205,29 @@ pub fn decode_purchase_result(input: &[u8]) -> Result<StorePurchaseResult, Store
 }
 
 #[cfg(test)]
-mod name_input_tests {
+mod tests {
     use super::*;
+
+    #[test]
+    fn paid_pending_requires_both_receipt_ids() -> Result<(), StoreWireError> {
+        let id = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16];
+        let result = StorePurchaseResult {
+            code: StorePurchaseCode::Pending,
+            order_id: Some(id),
+            operation_id: Some(id.map(|byte| byte ^ 1)),
+        };
+        let payload = encode_purchase_result(&result)?;
+        assert_eq!(decode_purchase_result(&payload), Ok(result));
+        assert_eq!(
+            decode_purchase_result(&payload[..20]),
+            Err(StoreWireError::Malformed)
+        );
+        assert_eq!(
+            decode_purchase_result(&payload[..2]),
+            Err(StoreWireError::Malformed)
+        );
+        Ok(())
+    }
 
     #[test]
     fn store_name_input_leaves_character_policy_to_the_server() {

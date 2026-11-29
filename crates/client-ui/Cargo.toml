@@ -12,6 +12,7 @@ category = "client-ui"
 release-role = "production"
 
 [dependencies]
+sha2.workspace = true
 serde_json.workspace = true
 oteryn-client-domain = { version = "=0.1.0", path = "../client-domain" }
 oteryn-client-runtime = { version = "=0.1.0", path = "../client-runtime" }
@@ -25,6 +26,7 @@ syn.workspace = true
 
 [dev-dependencies]
 oteryn-protocol-oteryn = { version = "=0.1.0", path = "../protocol-oteryn" }
+serde = { workspace = true, features = ["derive"] }
 serde_json.workspace = true
 sha2.workspace = true
 syn.workspace = true

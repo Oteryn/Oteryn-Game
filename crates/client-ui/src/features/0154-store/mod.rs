@@ -8,8 +8,8 @@ mod view;
 pub use coin_history::{CoinHistory, coin_history, coin_history_filter, coin_history_text};
 pub use input::{categories, open_key, select_category};
 pub use protocol::{
-    apply_result, catalogue, choose_payment, claim, command, confirmation_quote, history, purchase,
-    request,
+    apply_result, catalogue, choose_payment, claim, command, confirm_purchase, confirmation_quote,
+    history, purchase, request,
 };
 pub use state::{GiftDraft, StorePage, StorePanel, StoreSort};
 pub use view::{offer_preview, panel_text, token_purchase_disabled_reason, visible_offers};

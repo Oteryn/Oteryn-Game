@@ -135,6 +135,7 @@ impl<S: SessionStream> Session<S> {
         )
         .await?;
         session.bulletin = bulletin;
+        session.admission_frame = accepted;
         Ok(session)
     }
 
@@ -404,6 +405,7 @@ impl<S: SessionStream> Session<S> {
                 MessageType::SnapshotBegin => self.replace_snapshot(envelope.payload()).await?,
                 MessageType::StateDelta => {
                     let server_sequence = self.next_sequence(&envelope)?;
+                    self.record_wire(&frame)?;
                     let event = self
                         .apply_pushed_delta(server_sequence, envelope.payload())
                         .await?;

@@ -142,7 +142,7 @@ pub use oteryn_protocol_oteryn::{creature_push, target_move};
 /// Player-trade wire values for the selected native-client feature.
 pub use oteryn_protocol_oteryn::{player_trade, player_typing};
 pub use recovery::{Recovery, RecoveryState, check_resume_selection};
-pub use replay_capture::{REPLAY_DELTA_LIMIT, RawReplayDelta};
+pub use replay_capture::{REPLAY_DELTA_LIMIT, RawReplayDelta, TranscriptFrame, WireTranscript};
 mod chat_extended;
 mod guild_chat;
 mod private_channels;
@@ -404,6 +404,9 @@ pub struct Session<S> {
     /// `Some` exactly when capability 6 is selected.
     entities: Option<WorldEntities>,
     replay: replay_capture::ReplayRetention,
+    admission_frame: Vec<u8>,
+    join_begin_frame: Vec<u8>,
+    wire_transcript: Option<WireTranscript>,
     appearance: Option<appearance_state::AppearanceState>,
     chat_revision: u64,
     map_header: Option<oteryn_protocol_oteryn::world_map::MapViewHeader>,

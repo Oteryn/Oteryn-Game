@@ -28,13 +28,27 @@ impl<S: SessionStream> Session<S> {
         command_type: u32,
         payload: &[u8],
     ) -> Result<(GatedCommandResult, Vec<u8>), SessionError> {
+        self.gated_command_after_write(capability, command_type, payload, || {})
+            .await
+    }
+
+    /// Notify the caller once the entire command frame has been sent.
+    pub async fn gated_command_after_write(
+        &mut self,
+        capability: u32,
+        command_type: u32,
+        payload: &[u8],
+        sent: impl FnOnce(),
+    ) -> Result<(GatedCommandResult, Vec<u8>), SessionError> {
         self.ensure_usable()?;
         let owned = gated_routes()
             .any(|(id, commands, _)| id == capability && commands.contains(&command_type));
         if !owned || !self.is_selected(capability) {
             return Err(SessionError::CapabilityNotSelected { capability });
         }
-        let outcome = self.send_and_read_result(command_type, payload).await;
+        let outcome = self
+            .send_and_read_result_after_write(command_type, payload, sent)
+            .await;
         let result = self.poison_on_error(outcome)?;
         let frame = result.frame;
         let result = GatedCommandResult {

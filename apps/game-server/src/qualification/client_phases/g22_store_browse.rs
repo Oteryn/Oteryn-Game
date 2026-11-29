@@ -35,6 +35,8 @@ pub(super) struct Expected {
     purchase_plan: Vec<(String, u64)>,
     exercise_looks: BTreeMap<String, u32>,
     artwork: BTreeMap<String, wire::Artwork>,
+    offer_categories: BTreeMap<String, String>,
+    categories: Vec<wire::Category>,
 }
 
 #[derive(serde::Deserialize)]
@@ -202,6 +204,7 @@ impl Expected {
         let mut titles = BTreeMap::new();
         let mut artwork = BTreeMap::new();
         let mut exercise_looks = BTreeMap::new();
+        let mut offer_categories = BTreeMap::new();
         for document in [ITEM_CATALOGUE, COSMETICS, HIRELINGS] {
             let authored: Catalogue<GameOffer> = serde_json::from_slice(document)?;
             for offer in authored.offers.into_iter().filter(|offer| offer.enabled) {
@@ -213,6 +216,7 @@ impl Expected {
                     exercise_looks.insert(offer.key.clone(), expected_art.looks[0]);
                 }
                 artwork.insert(offer.key.clone(), expected_art);
+                offer_categories.insert(offer.key.clone(), offer.category);
                 if titles.insert(offer.key, offer.title).is_some() {
                     return Err("duplicate authored Global Store title".into());
                 }
@@ -225,6 +229,7 @@ impl Expected {
                 .ok_or("invalid authored blessing key")?;
             let key = format!("store:blessing:{key}");
             artwork.insert(key.clone(), wire::Artwork::default());
+            offer_categories.insert(key.clone(), "consumables.blessings".into());
             if titles.insert(key, blessing.name).is_some() {
                 return Err("duplicate authored Global blessing title".into());
             }
@@ -256,6 +261,7 @@ impl Expected {
         {
             return Err("invalid G22 live popularity purchase plan".into());
         }
+        let categories = authored_categories(offer_categories.values());
         Ok(Self {
             revision: Sha256::digest(PLATFORM_CATALOGUE)
                 .iter()
@@ -266,6 +272,8 @@ impl Expected {
             purchase_plan,
             exercise_looks,
             artwork,
+            offer_categories,
+            categories,
         })
     }
 
@@ -285,6 +293,95 @@ impl Expected {
     pub(super) fn sword_item_id(&self) -> TestResult<u16> {
         Ok(u16::try_from(self.exercise_looks[PURCHASE])?)
     }
+
+    pub(super) fn check_sword_quote(&self, quote: &store_wire::StorePurchaseRequest) -> TestResult {
+        if quote.offer_key != PURCHASE
+            || quote.catalog_revision != self.revision
+            || quote.price != SWORD_PRICE
+            || quote.currency != TIBIA_COIN
+        {
+            return Err(
+                "native confirmation differs from the authored Exercise Sword quote".into(),
+            );
+        }
+        Ok(())
+    }
+
+    pub(super) fn check_sword_search(&self, page: &wire::Page, balance: u64) -> TestResult {
+        if !matches!(page.products.as_slice(), [sword]
+            if sword.offer.offer_key == PURCHASE && self.matches_product(sword))
+            || !page.next.is_empty()
+            || !self.matches_page_metadata(page, balance)
+        {
+            return Err(
+                "featured search did not render exactly the authored Exercise Sword".into(),
+            );
+        }
+        Ok(())
+    }
+
+    fn matches_product(&self, product: &wire::Product) -> bool {
+        let key = &product.offer.offer_key;
+        self.artwork.get(key) == Some(&product.artwork)
+            && self.offer_categories.get(key) == Some(&product.category)
+            && self.prices.get(key) == Some(&product.offer.price)
+            && self.titles.get(key) == Some(&product.offer.title)
+            && product.offer.currency == TIBIA_COIN
+            && product.revision == self.revision
+    }
+
+    fn matches_page_metadata(&self, page: &wire::Page, balance: u64) -> bool {
+        page.categories == self.categories
+            && page.total == balance
+            && !page.transferable_known
+            && page.transferable == 0
+    }
+}
+
+fn authored_categories<'a>(
+    offer_categories: impl Iterator<Item = &'a String>,
+) -> Vec<wire::Category> {
+    let mut paths = BTreeSet::from([
+        "boosts",
+        "consumables",
+        "cosmetics",
+        "extras",
+        "premium-time",
+    ]);
+    for category in offer_categories {
+        let mut path = category.as_str();
+        loop {
+            paths.insert(path);
+            let Some((parent, _)) = path.rsplit_once('.') else {
+                break;
+            };
+            path = parent;
+        }
+    }
+    let mut categories = vec![wire::Category {
+        key: "featured".into(),
+        parent: String::new(),
+        title: "Home".into(),
+    }];
+    categories.extend(paths.into_iter().map(|path| {
+        let (parent, leaf) = path.rsplit_once('.').unwrap_or(("", path));
+        let title = leaf
+            .split('-')
+            .map(|word| {
+                let mut chars = word.chars();
+                chars.next().map_or_else(String::new, |first| {
+                    first.to_uppercase().collect::<String>() + chars.as_str()
+                })
+            })
+            .collect::<Vec<_>>()
+            .join(" ");
+        wire::Category {
+            key: path.into(),
+            parent: parent.into(),
+            title,
+        }
+    }));
+    categories
 }
 
 pub(super) struct PurchaseReceipt {
@@ -303,7 +400,7 @@ pub(super) async fn purchase_and_check(
         .map(|(key, count)| expected.prices[key] * count)
         .sum();
     let quotes = catalogue(client, expected, balance).await?;
-    let (_, products) = ranked(client, clients, expected, balance, false).await?;
+    let (_, products) = ranked(client, clients, expected, balance, false, false).await?;
     check_quotes(&quotes, &products, expected)?;
     check_sorts(client, expected, balance, &products, false).await?;
 
@@ -326,7 +423,7 @@ pub(super) async fn purchase_and_check(
     }
     evidence("G22_CHECK live-popularity-purchases PASS axe=1 bow=2 club=3 sword=1");
     let after = catalogue(client, expected, 0).await?;
-    let ranked = ranked(client, clients, expected, 0, true).await?;
+    let ranked = ranked(client, clients, expected, 0, true, false).await?;
     if ranked.1 != products || after.offers != quotes.offers {
         return Err("Store offer details changed after purchase".into());
     }
@@ -436,11 +533,12 @@ pub(super) async fn check_sword_inbox(
     .fetch_optional(&mut connection)
     .await?
     .ok_or("accepted Exercise Sword has no matching Game delivery receipt and Inbox location")?;
-    if !entries
+    let swords: Vec<_> = entries
         .iter()
-        .any(|entry| entry.item_id == item_id && entry.claim_key() == fulfilment)
-    {
-        return Err("purchased sword missing from the buyer's Store Inbox".into());
+        .filter(|entry| entry.item_id == item_id)
+        .collect();
+    if !matches!(swords.as_slice(), [entry] if entry.claim_key() == fulfilment) {
+        return Err("buyer Store Inbox must contain exactly one sword matching the receipt".into());
     }
     let source = check_sword_charges(&mut connection, instance, &key, &revision, item_id).await?;
     if !fresh {
@@ -513,36 +611,27 @@ fn native_full_charges(key: &str, revision: &str) -> TestResult<u32> {
 pub(super) async fn read_inbox(
     client: &mut DevClientSession,
 ) -> TestResult<Vec<store_wire::StoreInboxEntry>> {
-    Ok(inbox_reply(client).await?.0)
-}
-
-pub(super) async fn inbox_reply(
-    client: &mut DevClientSession,
-) -> TestResult<(Vec<store_wire::StoreInboxEntry>, Vec<u8>)> {
-    let (reply, frame) = super::send_reply_with_frame(
+    let reply = super::send_reply(
         client,
         store_wire::CAPABILITY_STORE_V1,
         store_wire::COMMAND_TYPE_STORE_INBOX_CLAIM,
-        store_wire::STORE_INBOX_QUERY,
+        &store_wire::encode_inbox_query(None),
     )
     .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("Store Inbox refused: {:?}", reply.status).into());
     }
-    let entries = store_wire::decode_inbox_entries(&reply.payload)
+    let page = store_wire::decode_inbox_page(&reply.payload)
         .map_err(|error| format!("Store Inbox decode: {error:?}"))?;
-    Ok((entries, frame))
+    if page.next.is_some() || page.lamp_definition.is_some() || page.claims_require_channel {
+        return Err("expected a complete channel Store Inbox page".into());
+    }
+    Ok(page.entries)
 }
 
 pub(super) async fn coin_history(
     client: &mut DevClientSession,
 ) -> TestResult<store_wire::CoinHistoryPage> {
-    Ok(coin_history_reply(client).await?.0)
-}
-
-pub(super) async fn coin_history_reply(
-    client: &mut DevClientSession,
-) -> TestResult<(store_wire::CoinHistoryPage, Vec<u8>)> {
     let mut panel = store_ui::StorePanel {
         open: true,
         selected: true,
@@ -553,7 +642,7 @@ pub(super) async fn coin_history_reply(
     if command.command_type != store_wire::COMMAND_TYPE_STORE_HISTORY_PAGE {
         return Err("Store History screen issued the wrong command".into());
     }
-    let (reply, frame) = super::send_reply_with_frame(
+    let reply = super::send_reply(
         client,
         command.capability,
         command.command_type,
@@ -571,7 +660,7 @@ pub(super) async fn coin_history_reply(
         .coin_history
         .page
         .ok_or("Store History screen did not load its ledger")?;
-    Ok((page, frame))
+    Ok(page)
 }
 
 pub(super) fn is_sword_debit(entry: &store_wire::CoinHistoryEntry, order: [u8; 16]) -> bool {
@@ -585,14 +674,26 @@ pub(super) fn is_sword_debit(entry: &store_wire::CoinHistoryEntry, order: [u8; 1
         && entry.created_at > 0
 }
 
-async fn check_coin_history(client: &mut DevClientSession, sword: &PurchaseReceipt) -> TestResult {
+pub(super) async fn check_coin_history(
+    client: &mut DevClientSession,
+    sword: &PurchaseReceipt,
+) -> TestResult {
     let page = coin_history(client).await?;
-    if !page
+    let sword_debits: Vec<_> = page
         .entries
         .iter()
-        .any(|entry| is_sword_debit(entry, sword.order))
+        .filter(|entry| {
+            entry.kind == "STORE_PURCHASE"
+                && (entry.offer_key.as_deref() == Some(PURCHASE)
+                    || entry.order_id == Some(sword.order))
+        })
+        .collect();
+    if !page.next_page_cursor.is_empty()
+        || !matches!(sword_debits.as_slice(), [entry] if is_sword_debit(entry, sword.order))
     {
-        return Err("Store History screen is missing the 25-coin Exercise Sword debit".into());
+        return Err(
+            "Store History screen must show exactly one 25-coin Exercise Sword debit".into(),
+        );
     }
     evidence("G22_CHECK player-coin-history PASS command=184 offer=store:exercise-sword debit=-25");
     Ok(())
@@ -604,6 +705,7 @@ pub(super) async fn ranked(
     expected: &Expected,
     balance: u64,
     purchased: bool,
+    extra_sword: bool,
 ) -> TestResult<Ranked> {
     let (popular, products) = featured(client, expected, 0, balance).await?;
     if products.len() != expected.prices.len()
@@ -629,11 +731,14 @@ pub(super) async fn ranked(
         .map(|(key, count)| Ok((key, u64::try_from(count)?)))
         .collect::<Result<_, std::num::TryFromIntError>>()?;
     // The summary is sparse. Every live purchase must contribute a stored count.
-    let expected_counts: BTreeMap<_, _> = if purchased {
+    let mut expected_counts: BTreeMap<_, _> = if purchased {
         expected.purchase_plan.iter().cloned().collect()
     } else {
         BTreeMap::new()
     };
+    if extra_sword {
+        *expected_counts.entry(PURCHASE.to_owned()).or_insert(0) += 1;
+    }
     if counts != expected_counts {
         return Err(format!(
             "featured popularity counts differ: expected {expected_counts:?}, observed {counts:?}"
@@ -677,20 +782,27 @@ async fn featured(
     let mut products = BTreeMap::new();
     for _ in 0..8 {
         let page = super::browse(client, sort, &cursor).await?;
-        if page.products.is_empty()
-            || !page.categories.iter().any(|category| {
-                category.key == EXERCISE_WEAPONS && category.parent == "consumables"
-            })
-            || page.total != balance
-            || page.transferable_known
+        let remaining = expected
+            .prices
+            .len()
+            .checked_sub(order.len())
+            .ok_or("extra featured products")?;
+        if remaining == 0
+            || page.products.len() != remaining.min(32)
+            || page.next.is_empty() != (remaining <= 32)
+            || !expected.matches_page_metadata(&page, balance)
         {
-            return Err(format!("invalid featured Store page for sort {sort}").into());
+            return Err(format!(
+                "invalid featured metadata or page boundary for sort {sort} after {} offers",
+                order.len()
+            )
+            .into());
         }
         for product in page.products {
             let key = product.offer.offer_key.clone();
-            if expected.artwork.get(&key) != Some(&product.artwork) {
+            if !expected.matches_product(&product) {
                 return Err(
-                    format!("featured Store artwork differs for {key} on sort {sort}").into(),
+                    format!("featured Store metadata differs for {key} on sort {sort}").into(),
                 );
             }
             order.push(key.clone());

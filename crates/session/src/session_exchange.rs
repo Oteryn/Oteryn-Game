@@ -190,6 +190,16 @@ impl<S: SessionStream> Session<S> {
         command_type: u32,
         payload: &[u8],
     ) -> Result<ReceivedResult, SessionError> {
+        self.send_and_read_result_after_write(command_type, payload, || {})
+            .await
+    }
+
+    pub(super) async fn send_and_read_result_after_write(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+        sent: impl FnOnce(),
+    ) -> Result<ReceivedResult, SessionError> {
         let command_id = self.next_command_id;
         // Consumed before the write: an attempted (possibly half-written) command's id is never
         // reused.
@@ -207,6 +217,8 @@ impl<S: SessionStream> Session<S> {
             write_frame(&mut self.stream, &frame),
         )
         .await?;
+        sent();
+        self.record_wire(&frame)?;
 
         loop {
             let (message_type, server_sequence, frame) =
@@ -375,6 +387,7 @@ impl<S: SessionStream> Session<S> {
                 continue;
             }
             if envelope.message_type() != MessageType::LivenessProbe {
+                self.record_wire(&frame)?;
                 return Ok(frame);
             }
             self.answer_probe(envelope.payload()).await?;

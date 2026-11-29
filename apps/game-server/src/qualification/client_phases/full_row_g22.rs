@@ -2,11 +2,10 @@
 //! A disposable Platform wallet funds real purchases, followed by a fresh-session readback.
 
 use super::*;
-use harness_support::{BoundedRetryAttempt, retry_busy_bounded};
 use oteryn_dev_client::{DevClientSession, native_session::GatedCommandResult};
+use oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::store::browse as wire;
-use oteryn_protocol_oteryn::{COMMAND_BUSY_REFUSAL, store::COMMAND_TYPE_STORE_PURCHASE};
 
 #[path = "g22_store_browse.rs"]
 mod g22_store_browse;
@@ -34,7 +33,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, capture: Option<&Path>
 
 pub(super) async fn capture_disconnect(clients: &SeamClients<'_>, root: &Path) -> TestResult {
     let expected = g22_store_browse::Expected::load()?;
-    g22_store_disconnect::run(clients, &expected, Some(root)).await
+    g22_store_disconnect::run(clients, &expected, Some(root), false).await
 }
 
 pub(super) fn compact(value: &str) -> String {
@@ -80,14 +79,26 @@ async fn send_reply_with_frame(
     payload: &[u8],
 ) -> TestResult<(GatedCommandResult, Vec<u8>)> {
     gate(client, capability)?;
-    let (reply, frame) = if command == COMMAND_TYPE_STORE_PURCHASE {
-        purchase_reply(client, payload).await?
-    } else {
-        browse_reply(client, capability, command, payload).await?
-    };
-    if !busy(&reply) {
-        client.service_liveness(Duration::from_millis(50)).await?;
+    let trace = trace(client);
+    let (reply, frame) = client
+        .session_mut()
+        .gated_command_with_frame(capability, command, payload)
+        .await?;
+    if reply.status == CommandStatus::Rejected {
+        let kind = if busy(&reply) {
+            "G22_BUSY"
+        } else {
+            "G22_REFUSAL"
+        };
+        log_reply(kind, command, 1, &reply, &frame, &trace);
+        if busy(&reply) {
+            print_store_server_lines(&trace).await;
+            return Err(
+                format!("Store command {command} refused Busy on its first attempt").into(),
+            );
+        }
     }
+    client.service_liveness(Duration::from_millis(50)).await?;
     if reply.status == CommandStatus::Rejected && reply.payload.is_empty() {
         return Err(
             format!("Store command {command} returned Rejected with an empty payload").into(),
@@ -126,75 +137,26 @@ fn trace(client: &mut DevClientSession) -> String {
     )
 }
 
-async fn purchase_reply(
-    client: &mut DevClientSession,
-    payload: &[u8],
-) -> TestResult<(GatedCommandResult, Vec<u8>)> {
-    let trace = trace(client);
-    Ok(client
-        .session_mut()
-        .gated_store_purchase(payload, |attempt, reply, frame| {
-            if reply.status == CommandStatus::Rejected {
-                let kind = if busy(reply) {
-                    "G22_BUSY"
-                } else {
-                    "G22_REFUSAL"
-                };
-                log_reply(
-                    kind,
-                    COMMAND_TYPE_STORE_PURCHASE,
-                    attempt,
-                    reply,
-                    frame,
-                    &trace,
-                );
-            }
-        })
-        .await?)
-}
+async fn print_store_server_lines(trace: &str) {
+    use tokio::io::AsyncBufReadExt;
 
-async fn browse_reply(
-    client: &mut DevClientSession,
-    capability: u32,
-    command: u32,
-    payload: &[u8],
-) -> TestResult<(GatedCommandResult, Vec<u8>)> {
-    let trace = trace(client);
-    let mut retrying = false;
-    let result = retry_busy_bounded(
-        4,
-        |(reply, _)| busy(reply),
-        async || {
-            if retrying {
-                client.service_liveness(Duration::from_millis(50)).await?;
-            }
-            let (reply, frame) = client
-                .session_mut()
-                .gated_command_with_frame(capability, command, payload)
-                .await?;
-            // Browse returns this Busy before reconciliation and any writes.
-            let state_unchanged = command == wire::COMMAND_TYPE && busy(&reply);
-            retrying = state_unchanged;
-            Ok(BoundedRetryAttempt {
-                reply: (reply, frame),
-                state_unchanged,
-                server_ts: None,
-            })
-        },
-        |attempt, observation| {
-            let (reply, frame) = &observation.reply;
-            if reply.status == CommandStatus::Rejected {
-                let kind = if busy(reply) {
-                    "G22_BUSY"
-                } else {
-                    "G22_REFUSAL"
-                };
-                log_reply(kind, command, attempt, reply, frame, &trace);
-            }
-        },
-    )
-    .await?;
-    Ok(result)
+    let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG") else {
+        return;
+    };
+    let Ok(file) = tokio::fs::File::open(path).await else {
+        return;
+    };
+    let trace = format!("trace={trace}");
+    let mut lines = tokio::io::BufReader::new(file).lines();
+    while let Ok(Some(line)) = lines.next_line().await {
+        if line.split_ascii_whitespace().any(|field| field == trace)
+            && line
+                .split_ascii_whitespace()
+                .any(|field| field.starts_with("event=store_"))
+        {
+            println!("{line}");
+        }
+    }
 }
 
 async fn finish_fixture(client: &mut DevClientSession, phase: &str) -> TestResult {
@@ -244,12 +206,8 @@ async fn browse(client: &mut DevClientSession, sort: u8, cursor: &str) -> TestRe
 
 async fn journey(clients: &SeamClients<'_>, capture: Option<&Path>) -> TestResult {
     let expected = g22_store_browse::Expected::load()?;
-    let primary = purchase_journey(clients, &expected).await;
-    // The disconnect buyer has its own wallet and Inbox. Exercise this leg even
-    // when the primary buyer fails, while retaining both legs' failure verdicts.
-    let disconnect = g22_store_disconnect::run(clients, &expected, capture).await;
-    primary?;
-    disconnect
+    purchase_journey(clients, &expected).await?;
+    g22_store_disconnect::run(clients, &expected, capture, true).await
 }
 
 async fn purchase_journey(
@@ -263,11 +221,11 @@ async fn purchase_journey(
         clients,
         expected,
     ))
-    .await;
+    .await?;
     let trace = trace(&mut client);
-    let closed = verdict::observe(harness_support::asserted_logout(&mut client, clients.url)).await;
-    let (quotes, ranked, sword) = before?;
-    let (_, reply, attempt, _) = closed?;
+    let (_, reply, attempt, _) =
+        verdict::observe(harness_support::asserted_logout(&mut client, clients.url)).await?;
+    let (quotes, ranked, sword) = before;
     evidence(&format!(
         "G22_LOGOUT phase=purchase trace={trace} attempt={attempt} reply={}",
         compact(&reply)
@@ -284,19 +242,20 @@ async fn purchase_journey(
             return Err("Store catalogue or Platform balance changed after relog".into());
         }
         evidence("G22_CHECK fresh-catalogue-balance PASS");
-        let restored = g22_store_browse::ranked(&mut fresh, clients, expected, 0, true).await?;
+        let restored =
+            g22_store_browse::ranked(&mut fresh, clients, expected, 0, true, false).await?;
         if restored != ranked {
             return Err("featured popularity order or catalogue changed after relog".into());
         }
         g22_store_browse::check_quotes(&reloaded_quotes, &restored.1, expected)?;
         g22_store_browse::check_sorts(&mut fresh, expected, 0, &restored.1, true).await?;
         g22_store_browse::check_sword_inbox(&mut fresh, clients, expected, &sword, true).await?;
+        g22_store_browse::check_coin_history(&mut fresh, &sword).await?;
         Ok::<_, Box<dyn std::error::Error>>(())
     })
     .await;
-    let closed = verdict::observe(finish_fixture(&mut fresh, "purchase-readback")).await;
     restored?;
-    closed?;
+    verdict::observe(finish_fixture(&mut fresh, "purchase-readback")).await?;
     evidence("G22_CHECK fresh-store-readback PASS");
     Ok(())
 }
