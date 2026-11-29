@@ -1100,18 +1100,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
             .await?;
     }
     let from = tile(client.world_spatial().actor_position)?;
-    evidence(&format!(
-        "p22d aggression-ended target={:?} idle_tile={from:?} sequence={}",
-        target.entity,
-        client.last_server_sequence(),
-    ));
-    wait_combat_clear(&mut client, &cast_log, aggression_start, server_ts).await?;
-    expect(
-        tile(client.world_spatial().actor_position)? == from,
-        "combat-lock-idle-tile",
-        from,
-    )?;
-
     let path = route(world, from, |at| is_logout_rest_tile(world, at))
         .ok_or("no route from the rat spawn to a protection zone")?;
     evidence(&format!(
@@ -1123,6 +1111,30 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
     expect(
         is_logout_rest_tile(world, sanctuary),
         "post-combat-protection-zone",
+        sanctuary,
+    )?;
+    // The wire does not expose each monster's chosen target. Require the
+    // stronger condition that no live creature is visible from the safe tile.
+    let visible_creatures: Vec<_> = client
+        .world_entities()
+        .ok_or("missing sanctuary creature view")?
+        .iter()
+        .filter(|entity| entity.kind == EntityKind::Creature)
+        .map(|entity| entity.entity)
+        .collect();
+    expect(
+        visible_creatures.is_empty(),
+        "sanctuary-no-visible-attacker",
+        visible_creatures,
+    )?;
+    evidence(&format!(
+        "p22d sanctuary-clear idle_tile={sanctuary:?} sequence={}",
+        client.last_server_sequence(),
+    ));
+    wait_combat_clear(&mut client, &cast_log, aggression_start, server_ts).await?;
+    expect(
+        tile(client.world_spatial().actor_position)? == sanctuary,
+        "combat-lock-idle-tile",
         sanctuary,
     )?;
     reject_tracker_pushes(&mut client, "tracker-before-logout")?;
