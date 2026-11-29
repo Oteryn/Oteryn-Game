@@ -9,12 +9,61 @@ use crate::durability::item_decay_retire::CorpseDecayFence;
 use crate::durability::item_mint::{
     GroundPlacement, ItemMintCause, ItemMintOutcome, ItemMintRequest, TypedDefinitionRef,
 };
+use crate::foundation::RuntimeScopeRefV1;
 
 use crate::gameplay_transport::{
-    ComposedFreshAdmission, source_item_cycle::SOURCE_OWNER_SWEEP_COMPLETE,
+    ComposedFreshAdmission, connection::AdmittedSession, source_item_cycle::SOURCE_OWNER_SWEEP_COMPLETE,
 };
 
-use std::{sync::Arc, time::Duration};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+use sqlx::types::Uuid;
+use std::{collections::BTreeSet, sync::Arc, time::Duration};
+
+pub(super) const BATCH_SCENARIO: &str = "qengine-rewards-corpse-decay-batch";
+
+pub(super) async fn qualify_batch(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
+        .ok_or("active native policies")?
+        .install_companion_policies(&mut *owner.runtime.lock().await)
+        .map_err(debug)?;
+    for command in 60000..60003 {
+        super::qengine_kill_stories_fixtures::death(owner, admitted, "oteryn:creature.orc", command)
+            .await?;
+    }
+    let (scope, corpses) = {
+        let runtime = owner.runtime.lock().await;
+        (runtime.binding().runtime_scope(), runtime.visible_corpses())
+    };
+    assert_eq!(corpses.len(), 3);
+    let before = retired_corpses(h, scope).await?;
+    let mut tx = h.pool.begin().await?;
+    for corpse in corpses {
+        age_past_corpse_retirement(&mut tx, corpse.item.item_instance_id).await?;
+    }
+    tx.commit().await?;
+    owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
+    owner.drain_source_item_deadlines().await;
+
+    let schedule = owner.root.read_scoped_corpse_decay_schedule(owner.character, scope)
+        .await.map_err(debug)?;
+    assert!(schedule.complete);
+    let [first, unrelated, last] = schedule.corpses.as_slice() else {
+        return Err("expected a three-corpse schedule".into());
+    };
+    for corpse in [first, unrelated, last] {
+        assert!(corpse.decay_at_unix_ms.is_some_and(|deadline| deadline <= schedule.database_now_unix_ms));
+    }
+    assert_eq!(owner.background_start("corpse", schedule.corpses.len()), 0);
+    let hunted = [first.corpse_item_instance_id, last.corpse_item_instance_id];
+    owner.drain_corpse_deadline_batch(hunted.len()).await;
+    assert_retired_corpses(h, scope, &before, &hunted).await
+}
 
 pub(super) async fn qualify(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
@@ -224,6 +273,8 @@ pub(super) async fn retire_hunted_corpses(
     h: &Harness,
     corpses: &[[u8; 16]],
 ) -> TestResult {
+    let scope = owner.runtime.lock().await.binding().runtime_scope();
+    let before = retired_corpses(h, scope).await?;
     let mut tx = h.pool.begin().await?;
     for &corpse in corpses {
         age_past_corpse_retirement(&mut tx, corpse).await?;
@@ -231,7 +282,7 @@ pub(super) async fn retire_hunted_corpses(
     tx.commit().await?;
     owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
     owner.drain_source_item_deadlines().await;
-    // A boss from an earlier hunt can reach its deadline before this batch.
+    // A refused pass can leave hunted corpses for the next attempt.
     let items: Vec<_> = corpses.iter().map(|id| id.to_vec()).collect();
     let mut remaining = corpses.len();
     let mut passes = 0;
@@ -245,6 +296,39 @@ pub(super) async fn retire_hunted_corpses(
         remaining = corpses.len() - usize::try_from(retired)?;
     }
     assert_eq!(remaining, 0, "the real decay owner must retire every hunted corpse");
+    assert_retired_corpses(h, scope, &before, corpses).await
+}
+
+async fn retired_corpses(h: &Harness, scope: RuntimeScopeRefV1) -> TestResult<BTreeSet<Uuid>> {
+    let ids = sqlx::query_scalar(
+        "SELECT r.item_instance_id
+         FROM game_item_decay_retire_receipts r
+         JOIN game_item_instances i USING(item_instance_id)
+         JOIN game_item_mint_receipts m USING(item_instance_id)
+         WHERE r.world_id = encode($1,'hex')::uuid
+           AND r.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid
+           AND r.instance_id IS NOT DISTINCT FROM encode($3,'hex')::uuid
+           AND m.loot_purpose_key = 'CORPSE_MATERIALIZATION' AND m.draw_ordinal = 0
+           AND i.lifecycle = 2",
+    )
+    .bind(scope.world_id().as_bytes().as_slice())
+    .bind(scope.channel_id().map(|id| id.as_bytes().to_vec()))
+    .bind(scope.instance_id().map(|id| id.to_vec()))
+    .fetch_all(&h.pool)
+    .await?;
+    Ok(ids.into_iter().collect())
+}
+
+async fn assert_retired_corpses(
+    h: &Harness,
+    scope: RuntimeScopeRefV1,
+    before: &BTreeSet<Uuid>,
+    hunted: &[[u8; 16]],
+) -> TestResult {
+    let after = retired_corpses(h, scope).await?;
+    let retired: BTreeSet<_> = after.difference(before).copied().collect();
+    let expected = hunted.iter().copied().map(Uuid::from_bytes).collect();
+    assert_eq!(retired, expected, "retirement batch must retire exactly the hunted corpses");
     Ok(())
 }
 

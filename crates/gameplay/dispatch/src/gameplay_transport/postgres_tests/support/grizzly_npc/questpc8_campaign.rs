@@ -641,6 +641,14 @@ async fn defeat_boss(
     assert_eq!(value(owner, authority, boss.kill_storage).await?, 1);
     let visits: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_grizzly_boss_entries WHERE character_id=encode($1,'hex')::uuid").bind(super::id(41).as_slice()).fetch_one(&h.pool).await?;
     assert!(visits > 0);
+    // Finish this boss's decay separately from later accelerated hunts. Its
+    // authored deadline can arrive during a long run of the campaign.
+    let corpse = owner.runtime.lock().await.bound_corpse(target.corpse_identity());
+    if let Some(corpse) = corpse {
+        super::super::corpse_decay_fixtures::retire_hunted_corpse(
+            owner, h, corpse.item.item_instance_id,
+        ).await?;
+    }
     Ok(())
 }
 

@@ -1,6 +1,7 @@
 //! D113/D135 and NIGHT-W1 decision 11: corpse deadlines are independent of ordinary Ground.
 use super::ComposedFreshAdmission;
 use crate::durability::item_decay_retire::CorpseDecayFence;
+use crate::durability::spell_owner_commit::SpellLanePermit;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// Called by the server's one-second item clock, including with no connected players.
@@ -10,8 +11,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.drain_corpse_deadline_batch(1).await;
     }
 
-    /// Share one bounded schedule observation across accelerated ticks. Each
-    /// attributed retirement still acquires and commits its own durable fences.
+    /// Reuse the lane permit across passes. Each pass reads a fresh schedule
+    /// and each retirement still re-proves the durable fences.
     pub(super) async fn drain_corpse_deadline_batch(&self, budget: usize) {
         self.root
             .with_background_operation(self.drain_corpse_deadline_unit(budget))
@@ -22,19 +23,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.spell_lane_permit().await else {
             return;
         };
-        let fence = {
-            let runtime = self.runtime.lock().await;
-            if runtime.binding().world_id() != self.world_id {
-                return;
-            }
-            let Ok(owner) = runtime.owner_fence() else {
-                return;
+        let mut batch_fence = None;
+        for _ in 0..budget {
+            let fence = {
+                let runtime = self.runtime.lock().await;
+                if runtime.binding().world_id() != self.world_id {
+                    return;
+                }
+                let Ok(owner) = runtime.owner_fence() else {
+                    return;
+                };
+                CorpseDecayFence {
+                    runtime_scope: runtime.binding().runtime_scope(),
+                    scope_ownership_generation: owner.generation(),
+                }
             };
-            CorpseDecayFence {
-                runtime_scope: runtime.binding().runtime_scope(),
-                scope_ownership_generation: owner.generation(),
+            if batch_fence.is_some_and(|previous| previous != fence) {
+                break;
             }
-        };
+            batch_fence = Some(fence);
+            if !self.drain_corpse_deadline_pass(&permit, fence).await {
+                break;
+            }
+        }
+    }
+
+    async fn drain_corpse_deadline_pass(
+        &self,
+        permit: &SpellLanePermit,
+        fence: CorpseDecayFence,
+    ) -> bool {
         let mut schedule = match self
             .root
             .read_scoped_corpse_decay_schedule(self.character, fence.runtime_scope)
@@ -43,7 +61,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(schedule) => schedule,
             Err(error) => {
                 super::operator_event(&format!("corpse_decay_read_deferred reason={error}"));
-                return;
+                return false;
             }
         };
         let mut live: Vec<_> = schedule
@@ -61,17 +79,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .collect();
         let start = self.background_start("corpse", due.len());
-        for (offset, corpse) in due
-            .iter()
-            .cycle()
-            .skip(start)
-            .take(budget.min(due.len()))
-            .enumerate()
-        {
+        let retired = if let Some(corpse) = due.get(start) {
             match self
                 .root
                 .retire_decayed_corpse(
-                    &permit,
+                    permit,
                     self.character,
                     self.holder,
                     fence,
@@ -85,14 +97,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.states.loop_ground.invalidate();
                     }
                     if let Ok(mut cursors) = self.states.background_cursors.lock() {
-                        cursors.insert("corpse", start + offset + 1);
+                        cursors.insert("corpse", start + 1);
                     }
+                    true
                 }
                 Err(error) => {
                     super::operator_event(&format!("corpse_decay_retire_deferred reason={error}"));
+                    false
                 }
             }
-        }
+        } else {
+            false
+        };
         // An incomplete page cannot prove absence. Rotate through bindings
         // outside it, checking one exact Ground row per pass under the same lane.
         let mut confirmed_absent = None;
@@ -158,6 +174,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &corpse.definition.revision_ref,
                 );
             }
+            return retired;
         }
+        false
     }
 }

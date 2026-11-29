@@ -1108,6 +1108,9 @@ pub(super) async fn exercise(
     if name == super::ordinary_corpse_decay_fixtures::MINT_SCENARIO {
         return Box::pin(super::ordinary_corpse_decay_fixtures::exercise_mint(owner, admitted, h)).await;
     }
+    if name == super::corpse_decay_fixtures::BATCH_SCENARIO {
+        return Box::pin(super::corpse_decay_fixtures::qualify_batch(owner, admitted, h)).await;
+    }
     if name == super::ordinary_corpse_slice2_fixtures::NAME {
         return Box::pin(super::ordinary_corpse_slice2_fixtures::exercise(owner, admitted, h)).await;
     }

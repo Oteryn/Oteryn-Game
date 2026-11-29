@@ -12,3 +12,8 @@ fn corpse_decay_real_kill_timer_retires_contents_preserves_ordinary_ground() -> 
 fn corpse_decay_timer_reconciles_retired_corpse_after_missed_runtime_update() -> TestResult {
     scenario_thread::run("corpse-decay-reconcile", || scenario_with_decay(Some(true)))
 }
+
+#[test]
+fn corpse_decay_batch_reselects_after_each_retirement() -> TestResult {
+    super::qengine_rewards_fixtures::scenario(super::corpse_decay_fixtures::BATCH_SCENARIO)
+}

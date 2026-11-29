@@ -391,19 +391,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             payload_binding: Vec::new(),
             fee_change: None,
         };
-        match self.commit_task_board(fence, request, None).await {
-            Ok(commit) => {
-                // A replay can recover an unobserved commit. A fresh receipt with
-                // no transition leaves the session's quest projection current.
-                if commit.replayed || commit.transition.is_some() {
-                    self.refresh_quest_session(session, false).await;
-                }
-                true
-            }
-            Err(_) => {
-                self.schedule_quest_refresh(session);
-                false
-            }
+        if self.commit_task_board(fence, request, None).await.is_ok() {
+            // XP and other owners can advance the character before a no-op
+            // credit. Callbacks need a current quest copy to publish their effects.
+            self.refresh_quest_session(session, false).await;
+            true
+        } else {
+            self.schedule_quest_refresh(session);
+            false
         }
     }
 }
