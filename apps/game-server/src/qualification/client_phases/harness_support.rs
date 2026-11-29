@@ -1,10 +1,8 @@
 //! Shared assertions for indexed qualification rows.
 
 use super::TestResult;
-// The merged fixture split removed this name while newer rows still import it.
-// Preserve those callers and apply the first-attempt mechanic assertion.
-pub(super) use super::logout_once as logout_retrying_busy;
-use oteryn_dev_client::native_session::{SessionError, read_frame};
+use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::native_session::{LogoutOutcome, SessionError, read_frame};
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use oteryn_protocol_oteryn::item_view::{
@@ -26,6 +24,26 @@ use oteryn_protocol_oteryn::{
 };
 use std::time::Duration;
 use tokio::io::AsyncRead;
+
+type MechanicLogoutReport = (Option<LogoutResult>, String, usize, bool);
+
+/// Indexed rows retain this entry point for mechanic assertions. Send one request.
+pub(super) async fn logout_retrying_busy(
+    client: &mut DevClientSession,
+) -> TestResult<MechanicLogoutReport> {
+    mechanic_logout_once(async || Ok(client.session_mut().logout().await?)).await
+}
+
+async fn mechanic_logout_once(
+    send: impl AsyncFnOnce() -> TestResult<LogoutOutcome>,
+) -> TestResult<MechanicLogoutReport> {
+    let outcome = send().await?;
+    let detail = format!("{outcome:?}");
+    if outcome.result == Some(LogoutResult::Busy) {
+        return Err(format!("mechanic logout refused Busy on first attempt: {detail}").into());
+    }
+    Ok((outcome.result, detail, 1, false))
+}
 
 /// A decoded reply and the row's observation of whether it changed state.
 // Row migrations are separate from the shared harness lane.
