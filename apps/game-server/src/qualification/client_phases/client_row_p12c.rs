@@ -12,7 +12,8 @@ pub(super) async fn connect_p12c(
 ) -> TestResult<DevClientSession> {
     use oteryn_protocol_oteryn::{
         attack, capability_tables, container_tree, cyclopedia_character, entity_names,
-        item_view, logout, npc_service, pvp_expert, trade_details, vip, world_interaction,
+        item_view, logout, native_map_cues, npc_service, presentation, pvp_expert,
+        trade_details, vip, world_interaction,
         world_map, world_object, world_spatial, world_spatial_entities,
     };
 
@@ -28,6 +29,7 @@ pub(super) async fn connect_p12c(
         attack::CAPABILITY_ATTACK_V1,
         world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
         logout::CAPABILITY_LOGOUT_V1,
+        presentation::CAPABILITY_PRESENTATION_V1,
         capability_tables::CAPABILITY_WORLD_SPATIAL_FIELDS,
         vip::CAPABILITY_VIP_V1,
         item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
@@ -36,6 +38,7 @@ pub(super) async fn connect_p12c(
         cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
         entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
         world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1,
+        native_map_cues::CAPABILITY_NATIVE_MAP_CUES_V1,
         cyclopedia_character::CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1,
         trade_details::CAPABILITY_TRADE_DETAILS_V1,
         info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
