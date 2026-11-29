@@ -21,6 +21,21 @@ client_status=0
     NODE_BOOT_WORLD=1 NODE_BOOT_SPELLS=0 bash tools/qualification/node_boot/run.sh
 ) 2>&1 | tee "$RUN/node.log" || node_status=$?
 
+# C01 readiness is only a server-stage result. Qualify it with its named test.
+if grep -qx 'SEAM_EVIDENCE C01_CAPTURE_READY' "$RUN/node.log"; then
+    source tools/qualification/e2e_all/c01_replay.sh
+    if run_c01_replay "$RUN/c01-replay.log" "$SERVER_CAPTURES" "$RUN/node.log"; then
+        echo 'SEAM_EVIDENCE e2e_all scenario=C01.client status=PASS seconds=0 evidence=shipped-replay' | tee -a "$RUN/node.log"
+        if grep -qx 'SEAM_EVIDENCE C01_FULL_READY' "$RUN/node.log" \
+            && ! grep -q 'scenario=C01.full status=FAIL' "$RUN/node.log"; then
+            echo 'SEAM_EVIDENCE e2e_all scenario=C01.full status=PASS seconds=0 evidence=shipped-replay' | tee -a "$RUN/node.log"
+        fi
+    else
+        client_status=1
+        echo 'SEAM_EVIDENCE e2e_all scenario=C01.client status=FAIL seconds=0 evidence=shipped-replay-failed' | tee -a "$RUN/node.log"
+    fi
+fi
+
 replay_suite() {
     local test_list="$RUN/$2.tests" ignored="$RUN/$2.ignored" output="$RUN/$2.log"
     local -a tests
@@ -63,21 +78,6 @@ replay_suite() {
         "$RUN"/oteryn-*.log || status=1
     exit "$status"
 ) 2>&1 | tee "$RUN/client.log" || client_status=$?
-
-# C01 readiness is only a server-stage result. Qualify it with its named test.
-if grep -qx 'SEAM_EVIDENCE C01_CAPTURE_READY' "$RUN/node.log"; then
-    source tools/qualification/e2e_all/c01_replay.sh
-    if run_c01_replay "$RUN/c01-replay.log"; then
-        echo 'SEAM_EVIDENCE e2e_all scenario=C01.client status=PASS seconds=0 evidence=shipped-replay' | tee -a "$RUN/node.log"
-        if grep -qx 'SEAM_EVIDENCE C01_FULL_READY' "$RUN/node.log" \
-            && ! grep -q 'scenario=C01.full status=FAIL' "$RUN/node.log"; then
-            echo 'SEAM_EVIDENCE e2e_all scenario=C01.full status=PASS seconds=0 evidence=shipped-replay' | tee -a "$RUN/node.log"
-        fi
-    else
-        client_status=1
-        echo 'SEAM_EVIDENCE e2e_all scenario=C01.client status=FAIL seconds=0 evidence=shipped-replay-failed' | tee -a "$RUN/node.log"
-    fi
-fi
 
 python3 tools/qualification/e2e_all/report.py \
     --matrix apps/game-server/src/qualification/SCENARIO_MATRIX.md \

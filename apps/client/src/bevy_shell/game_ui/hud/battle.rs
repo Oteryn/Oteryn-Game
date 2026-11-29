@@ -220,7 +220,6 @@ pub(super) fn project(
             action.command,
             Command::Attack(_)
                 | Command::Stop
-                | Command::Fight(_)
                 | Command::Chase(_)
                 | Command::Secure(_)
                 | Command::Expert(_)
@@ -496,7 +495,7 @@ mod combat_tests {
             for secure in [false, true] {
                 let controls = pvp_controls(ExpertFightModes {
                     modes: FightModes {
-                        fight_mode: FightMode::Balanced,
+                        fight_mode: oteryn_session::FightMode::Balanced,
                         chase: ChaseMode::Stand,
                         secure,
                     },

@@ -21,7 +21,7 @@ node_status=0
 bash tools/qualification/node_boot/run.sh 2>&1 | tee "$run/node.log" || node_status=$?
 [[ $(grep -cx 'SEAM_EVIDENCE C01_CAPTURE_READY' "$run/node.log") == 1 ]]
 source tools/qualification/e2e_all/c01_replay.sh
-run_c01_replay "$run/replay.log"
+run_c01_replay "$run/replay.log" "$run/captures" "$run/node.log"
 [[ "$node_status" == 0 ]]
 grep -q '^NODE_BOOT_RESULT=NODE_BOOT_PASS\( \|$\)' "$run/node.log"
 if grep -q 'scenario=C01.client status=FAIL' "$run/node.log"; then

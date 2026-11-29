@@ -1865,6 +1865,10 @@ def _outputs(root: Path = ROOT, *, include_prey: bool = True) -> dict[str, bytes
     import healing_global_overrides
 
     healing_global_overrides.apply_native_profiles(items)
+    from global_coin_weights import apply_weight as apply_coin_weight
+
+    for item in items["records"]:
+        apply_coin_weight(item, item["production_definition"]["production_key"])
     admit_portable_quest_items(root, items)
     import protected_loot_yields
 

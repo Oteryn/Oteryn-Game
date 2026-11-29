@@ -108,7 +108,7 @@ mod construction;
 mod activity_scope;
 #[cfg(test)]
 pub(crate) mod capture_test_support;
-#[cfg(test)]
+#[cfg(all(test, bevy_shell))]
 mod e2e_c01;
 mod end;
 #[path = "features/0233-touch-controls/mod.rs"]

@@ -1,6 +1,6 @@
 //! Replay the live C01 transport at the recorded command boundaries.
 use super::{play_channel, run_session};
-use oteryn_client_ui::battle::Action;
+use crate::bevy_shell::C01Hud;
 use oteryn_session::test_support::wire;
 use oteryn_session::{ActorCombatState, Admission, CharacterId, ChaseMode, FightMode, FightModes};
 use sha2::{Digest, Sha256};
@@ -51,6 +51,11 @@ async fn replay_c01_native_combat() -> Result<(), Error> {
             .collect::<Vec<_>>()
             .try_into()
             .map_err(|_| "C01 manifest arity")?;
+        require_current_admission(
+            &std::env::var("OTERYN_C01_ADMISSION")?,
+            character,
+            live_session,
+        )?;
         let path = std::path::Path::new(path).canonicalize()?;
         assert!(path.starts_with(&root));
         let character = super::capture_test_support::hex(&serde_json::Value::from(character))?;
@@ -141,12 +146,14 @@ async fn replay_c01_native_combat() -> Result<(), Error> {
             ..baseline
         };
         let (link, commands, outbox) = play_channel();
+        let mut hud = C01Hud::new(link)?;
         let client = async {
-            while link.battle_panel().combat.is_none() {
+            while hud.link()?.battle_panel().combat.is_none() {
                 tokio::task::yield_now().await;
             }
-            assert_eq!(link.battle_panel().combat, Some(baseline));
-            link.battle_request(Action::Chase(ChaseMode::Chase));
+            assert_eq!(hud.link()?.battle_panel().combat, Some(baseline));
+            hud.activate_chase()?;
+            let link = hud.link()?;
             loop {
                 if let Some(super::PlayEvent::Combat(report)) = link.poll() {
                     assert_eq!(
@@ -211,4 +218,22 @@ async fn replay_c01_native_combat() -> Result<(), Error> {
         Ok::<(), Error>(())
     })
     .await?
+}
+
+fn require_current_admission(expected: &str, character: &str, session: &str) -> Result<(), Error> {
+    if expected.split_once(' ') != Some((character, session)) {
+        return Err("C01 capture does not match this invocation's admission".into());
+    }
+    Ok(())
+}
+
+#[test]
+fn c01_prior_admission_is_rejected() -> Result<(), Error> {
+    let character = "01".repeat(16);
+    let current = "02".repeat(16);
+    let previous = "03".repeat(16);
+    let expected = format!("{character} {current}");
+    assert!(require_current_admission(&expected, &character, &previous).is_err());
+    assert!(require_current_admission(&expected, &previous, &current).is_err());
+    require_current_admission(&expected, &character, &current)
 }

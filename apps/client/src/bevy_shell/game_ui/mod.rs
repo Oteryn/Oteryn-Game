@@ -25,6 +25,8 @@ mod forge;
 pub(super) mod highscores;
 mod hotkeys;
 mod hud;
+#[cfg(test)]
+pub(crate) use hud::C01Hud;
 pub(in crate::bevy_shell) mod hud_panes;
 mod imbuement_tracker;
 mod imbuing;

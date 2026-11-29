@@ -86,14 +86,15 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     })
     .await??;
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
-    evidence("C01_RELOG fresh_session=true chase=stand target=none in_fight=false");
+    evidence(&format!(
+        "C01_RELOG fresh_session=true chase=stand target=none in_fight=false capacity={expected:?} carried={}",
+        committed.1
+    ));
     Ok(())
 }
 
 /// Read the qualification character's committed roots and all carried descendants.
 async fn capacity_baseline(clients: &SeamClients<'_>, index: usize) -> TestResult<(u64, u64)> {
-    use crate::content::ReferenceItemField::Known;
-    use crate::content::native_gameplay::ItemProfilesDocument;
     use sqlx::Connection;
 
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
@@ -138,34 +139,43 @@ async fn capacity_baseline(clients: &SeamClients<'_>, index: usize) -> TestResul
          WHERE i.world_id=encode($2,'hex')::uuid AND lifecycle=1",
     ).bind(character).bind(clients.world.as_slice()).fetch_all(&mut *tx).await?;
     tx.rollback().await?;
-    let profiles: ItemProfilesDocument = serde_json::from_slice(
-        &native_input()?
-            .item_profiles
-            .as_ref()
-            .ok_or("C01 item profiles missing")?
-            .bytes,
-    )?;
     let mut carried = 0_u64;
     for (key, revision, quantity) in rows {
-        let record = profiles
-            .records
-            .iter()
-            .find(|record| {
-                record.production_definition.production_key == key
-                    && record.production_definition.revision_ref == revision
-            })
-            .ok_or_else(|| format!("C01 capacity item profile missing for {key}/{revision}"))?;
-        let Known(physical) = &record.semantics.physical else {
-            return Err(format!("C01 capacity item physical facts missing for {key}").into());
-        };
-        let Known(weight) = physical.weight else {
-            return Err(format!("C01 capacity item weight missing for {key}").into());
-        };
+        let weight = global_weight(&key, &revision)
+            .ok_or_else(|| format!("C01 Global weight is not pinned for {key}/{revision}"))?;
         carried = carried
-            .checked_add(u64::from(weight) * u64::try_from(quantity)?)
+            .checked_add(weight.checked_mul(u64::try_from(quantity)?).ok_or("C01 item weight overflow")?)
             .ok_or("C01 carried weight overflow")?;
     }
+    evidence(&format!(
+        "FIXTURE row=C01.client vocation={vocation} level={level} capacity={capacity} carried={carried}"
+    ));
     Ok((capacity, carried))
+}
+
+// Current Global item weights in hundredths of an ounce for the Newhaven
+// Sorcerer kit and the unvocationed backpack. Gold Coin is 0.01 oz since
+// 15.12.c7d92c (TibiaWiki Gold Coin, Platinum Coin and Crystal Coin).
+fn global_weight(key: &str, revision: &str) -> Option<u64> {
+    if revision != "definition-r1" {
+        return None;
+    }
+    Some(match key.strip_prefix("oteryn:item.tibia.i")? {
+        "266" | "268" => 270,            // Health and mana potions
+        "2854" | "3003" | "3559" => 1800, // Backpack, rope and leather legs
+        "3031" => 1,
+        "3035" | "3043" => 10,
+        "3355" => 2200, // Leather helmet
+        "3457" => 3500, // Shovel
+        "3552" => 900,  // Leather boots
+        "3561" => 2400, // Jacket
+        "3578" => 520,  // Fish
+        "21348" => 1500, // Scorcher
+        "21351" => 210,  // Light stone shower rune
+        "21400" => 1400, // Spellbook of the novice
+        "34017" => 500, // Lit torch
+        _ => return None,
+    })
 }
 
 async fn verify_capacity_transcript(mut wire: &[u8], capacity: u64, carried: u64) -> TestResult {
@@ -290,12 +300,10 @@ async fn capture_wire(
         .create_new(true)
         .open(parent.join("c01.capture"))?;
     writeln!(manifest, "{}", path.display())?;
-    for bytes in [clients.characters[index].as_slice(), live.session.as_bytes().as_slice()] {
-        for byte in bytes {
-            write!(manifest, "{byte:02x}")?;
-        }
-        writeln!(manifest)?;
-    }
+    let hex = |bytes: &[u8]| bytes.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let character = hex(&clients.characters[index]);
+    let session = hex(live.session.as_bytes());
+    writeln!(manifest, "{character}\n{session}")?;
     writeln!(manifest, "{}", live.command_offset)?;
     writeln!(manifest, "{}", live.logout_offset)?;
     writeln!(manifest, "{} {}", live.command_id, live.logout_id)?;
@@ -304,6 +312,7 @@ async fn capture_wire(
         write!(manifest, "{byte:02x}")?;
     }
     writeln!(manifest)?;
+    evidence(&format!("C01_CAPTURE_ADMISSION {character} {session}"));
     Ok((live, (capacity, carried)))
 }
 

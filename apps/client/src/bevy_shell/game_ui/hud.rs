@@ -4,7 +4,7 @@ use crate::bevy_shell::game_ui::modal::ModalGuard;
 use bevy::{prelude::*, ui::InteractionDisabled, ui_widgets::Activate};
 use oteryn_client_ui::battle::Action;
 use oteryn_client_ui_bevy as source;
-use oteryn_session::{ChaseMode, EntityRef, FightMode};
+use oteryn_session::{ChaseMode, EntityRef};
 
 #[path = "hud/battle.rs"]
 mod battle;
@@ -34,7 +34,6 @@ struct HudAction {
 enum Command {
     Attack(EntityRef),
     Stop,
-    Fight(FightMode),
     Chase(ChaseMode),
     Secure(bool),
     Expert(u8),
@@ -73,7 +72,7 @@ fn project_expert_group(
     }
 }
 /// The combat column of the inventory widget (Inventory.qml): a 42 px column with the Stop
-/// button over 20x20 buttons in three rows, filled top to bottom.
+/// button over the 20x20 chase and PvP controls.
 const COMBAT_COLUMN: f32 = 42.;
 const COMBAT_BUTTON: f32 = 20.;
 #[derive(Component)]
@@ -257,7 +256,6 @@ fn activate(
             }
         }
         Command::Stop => play.link.battle_request(Action::Stop),
-        Command::Fight(mode) => play.link.battle_request(Action::Fight(mode)),
         Command::Chase(mode) => play.link.battle_request(Action::Chase(mode)),
         Command::Secure(secure) => battle::request_pvp(&play.link, Some(secure), None),
         Command::ToggleExpert => {
@@ -398,7 +396,6 @@ fn project(
     for (mut action, mut border, mut node) in &mut controls {
         action.generation = generation;
         let (selected, shown) = match action.command {
-            Command::Fight(mode) => (combat.is_some_and(|c| c.modes.fight_mode == mode), true),
             Command::Chase(mode) => (combat.is_some_and(|c| c.modes.chase == mode), true),
             Command::Secure(_) | Command::Expert(_) => match expert {
                 Some(state) => {
@@ -467,6 +464,8 @@ pub(super) fn status_line(
 #[cfg(test)]
 #[path = "hud/tests.rs"]
 mod tests;
+#[cfg(test)]
+pub(crate) use tests::C01Hud;
 
 #[derive(Component)]
 struct VipNameLabel {

@@ -475,6 +475,10 @@ def materialize_item_tree(reference, declarations, editor, sources):
     apply_global_potions(item_records)
     from crystal_equipment_profiles import apply_admissions as apply_crystal_equipment
     apply_crystal_equipment(item_records, ROOT)
+    from global_coin_weights import apply_weight as apply_coin_weight
+
+    for definition in item_records:
+        apply_coin_weight(definition, definition["identity"]["key"])
     from writable_item_profiles import old_paper_definition
     item_records.append(old_paper_definition(ROOT))
     from crystal_ordinary_items import extend_references as extend_door_references

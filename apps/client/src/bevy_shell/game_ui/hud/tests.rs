@@ -2,7 +2,7 @@ use super::*;
 use crate::{
     bevy_shell::owner::{ActivePlay, Phase},
     combat_input::{CombatCommand, PlayCommand},
-    play::{PlayView, play_channel},
+    play::{PlayLink, PlayView, play_channel},
 };
 use bevy::{asset::AssetPlugin, ui_widgets::Activate};
 use oteryn_session::{
@@ -56,14 +56,22 @@ fn app_with_vitals(vitals: Option<ActorVitals>) -> AppResult {
     app_with(true, vitals)
 }
 fn app_with(overlay: bool, vitals: Option<ActorVitals>) -> AppResult {
+    let (link, commands, outbox) = play_channel();
+    outbox.bevy_hud_fixture(&[row(7)], vitals);
+    Ok((
+        hud_app(link, overlay).map_err(|error| error.to_string())?,
+        commands,
+        outbox,
+    ))
+}
+
+fn hud_app(link: PlayLink, overlay: bool) -> Result<App, Box<dyn std::error::Error + Send + Sync>> {
     let mut app = App::new();
     app.insert_resource(DevOverlay(overlay));
     app.add_plugins((MinimalPlugins, AssetPlugin::default()))
         .init_asset::<Image>()
         .init_asset::<Font>();
-    let mut host = HostOwner::new(None)?;
-    let (link, commands, outbox) = play_channel();
-    outbox.bevy_hud_fixture(&[row(7)], vitals);
+    let mut host = HostOwner::new(None).map_err(|error| error.to_string())?;
     host.phase = Phase::Playing;
     host.play = Some(ActivePlay {
         view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
@@ -104,7 +112,7 @@ fn app_with(overlay: bool, vitals: Option<ActorVitals>) -> AppResult {
     app.add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
     app.update();
-    Ok((app, commands, outbox))
+    Ok(app)
 }
 #[test]
 fn battle_activate_reaches_real_command_owner_and_uses_server_vitals() -> TestResult {
@@ -134,6 +142,59 @@ fn battle_activate_reaches_real_command_owner_and_uses_server_vitals() -> TestRe
     // Tibia shows the current value only, not "42/100".
     assert_eq!(labels, [(false, "42".to_owned()), (true, "10".to_owned())]);
     Ok(())
+}
+
+#[test]
+fn gameplay_hud_omits_obsolete_fight_modes() -> TestResult {
+    let (mut app, _, _) = app()?;
+    assert_obsolete_fight_modes_absent(&mut app);
+    Ok(())
+}
+
+fn assert_obsolete_fight_modes_absent(app: &mut App) {
+    let obsolete = ["combat-offensive", "combat-balanced", "combat-defensive"];
+    let mut names = app.world_mut().query::<&Name>();
+    assert!(
+        names
+            .iter(app.world())
+            .all(|name| !obsolete.contains(&name.as_str())),
+        "obsolete fight-mode controls are mounted in the gameplay HUD"
+    );
+}
+
+pub(crate) struct C01Hud(App);
+
+impl C01Hud {
+    pub(crate) fn new(link: PlayLink) -> Result<Self, Box<dyn std::error::Error + Send + Sync>> {
+        Ok(Self(hud_app(link, false)?))
+    }
+
+    pub(crate) fn link(&self) -> Result<&PlayLink, &'static str> {
+        self.0
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .map(|play| &play.link)
+            .ok_or("C01 HUD lost its admitted play link")
+    }
+
+    pub(crate) fn activate_chase(
+        &mut self,
+    ) -> Result<(), Box<dyn std::error::Error + Send + Sync>> {
+        let app = &mut self.0;
+        app.update();
+        assert_obsolete_fight_modes_absent(app);
+        let chase = app.world_mut()
+            .query_filtered::<(Entity, &Name, &Node), (With<bevy::ui_widgets::Button>, Without<InteractionDisabled>)>()
+            .iter(app.world())
+            .find_map(|(entity, name, node)| {
+                (name.as_str() == "combat-chase" && node.display != Display::None).then_some(entity)
+            })
+            .ok_or("C01 Chase button is not rendered and enabled")?;
+        app.world_mut().trigger(Activate { entity: chase });
+        Ok(())
+    }
 }
 #[test]
 fn stale_or_modal_battle_actions_do_not_reach_current_session() -> TestResult {

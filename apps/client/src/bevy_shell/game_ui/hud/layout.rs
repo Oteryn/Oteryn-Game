@@ -236,21 +236,6 @@ pub(super) fn combat_column(commands: &mut Commands, skins: &Skins, equipment: E
         .insert((ExpertControls, Name::new("Expert PvP controls")));
     commands.entity(column).add_children(&[modes, toggle, pvp]);
     for (parent, command, key) in [
-        (
-            modes,
-            Command::Fight(FightMode::Offensive),
-            "combat-offensive",
-        ),
-        (
-            modes,
-            Command::Fight(FightMode::Balanced),
-            "combat-balanced",
-        ),
-        (
-            modes,
-            Command::Fight(FightMode::Defensive),
-            "combat-defensive",
-        ),
         (modes, Command::Chase(ChaseMode::Stand), "combat-stand"),
         (modes, Command::Chase(ChaseMode::Chase), "combat-chase"),
         (modes, Command::Secure(true), "combat-secure"),
