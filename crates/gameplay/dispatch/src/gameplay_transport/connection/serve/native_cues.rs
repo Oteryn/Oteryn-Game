@@ -39,7 +39,12 @@ pub(super) fn observation_snapshots(
                 rtt_ms: None,
                 entries: Vec::new(),
             })
-            .map_err(|_| ServeEnd::Disconnected)?,
+            .map_err(|error| {
+                command::disconnected(
+                    "native_cues.observation_snapshots.encode_snapshot",
+                    format_args!("{error:?}"),
+                )
+            })?,
         });
     }
     Ok(())
@@ -64,16 +69,23 @@ pub(super) async fn snapshot_observations<A: FreshAdmissionAuthority>(
         let native = authority
             .native_current_actor_map_cue_frame(actor, admitted.game_session_id)
             .await
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| {
+                command::disconnected("native_cues.snapshot_observations.map_cues", "none")
+            })?;
         let row = domains
             .iter_mut()
             .find(|row| {
                 row.domain_id
                     == oteryn_protocol_oteryn::presentation::STATE_DOMAIN_WORLD_PRESENTATION
             })
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| {
+                command::disconnected("native_cues.snapshot_observations.domain", "none")
+            })?;
         if !row.payload.is_empty() || !matches!(row.snapshot_type, 1 | 2) {
-            return Err(ServeEnd::Disconnected);
+            return Err(command::disconnected(
+                "native_cues.snapshot_observations.domain_shape",
+                "invalid",
+            ));
         }
         row.snapshot_type = if native {
             oteryn_protocol_oteryn::native_map_cues::SNAPSHOT_TYPE_NATIVE_MAP_CUE_BASIS_V1
@@ -140,17 +152,26 @@ pub(super) async fn refresh_house_effects<S: AsyncWrite + Unpin, A: FreshAdmissi
         } else {
             wire::encode_presentation_batch(&events)
         }
-        .map_err(|_| ServeEnd::Disconnected)?;
+        .map_err(|error| {
+            command::disconnected(
+                "native_cues.refresh_house_effects.encode_batch",
+                format_args!("{error:?}"),
+            )
+        })?;
         let revision = admitted
             .continuity
             .presentation_revision
             .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| {
+                command::disconnected("native_cues.refresh_house_effects.revision", "none")
+            })?;
         let sequence = admitted
             .continuity
             .server_sequence
             .checked_add(1)
-            .ok_or(ServeEnd::Disconnected)?;
+            .ok_or_else(|| {
+                command::disconnected("native_cues.refresh_house_effects.sequence", "none")
+            })?;
         let frame = encode_state_delta(
             admitted.continuity.connection_generation,
             sequence,
@@ -164,10 +185,18 @@ pub(super) async fn refresh_house_effects<S: AsyncWrite + Unpin, A: FreshAdmissi
             },
             &payload,
         )
-        .map_err(|_| ServeEnd::Disconnected)?;
-        write_frame(stream, &frame)
-            .await
-            .map_err(|_| ServeEnd::Disconnected)?;
+        .map_err(|error| {
+            command::disconnected(
+                "native_cues.refresh_house_effects.encode_delta",
+                format_args!("{error:?}"),
+            )
+        })?;
+        write_frame(stream, &frame).await.map_err(|error| {
+            command::disconnected(
+                "native_cues.refresh_house_effects.write_delta",
+                format_args!("{:?}", error.kind()),
+            )
+        })?;
         admitted.continuity.server_sequence = sequence;
         admitted.continuity.presentation_revision = revision;
     }
@@ -416,17 +445,22 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
             } else {
                 wire::encode_presentation_batch(&events)
             }
-            .map_err(|_| ServeEnd::Disconnected)?;
+            .map_err(|error| {
+                command::disconnected(
+                    "native_cues.refresh.encode_batch",
+                    format_args!("{error:?}"),
+                )
+            })?;
             let revision = session
                 .admitted
                 .continuity
                 .presentation_revision
                 .checked_add(1)
-                .ok_or(ServeEnd::Disconnected)?;
+                .ok_or_else(|| command::disconnected("native_cues.refresh.revision", "none"))?;
             let sequence = session
                 .sequence
                 .checked_add(1)
-                .ok_or(ServeEnd::Disconnected)?;
+                .ok_or_else(|| command::disconnected("native_cues.refresh.sequence", "none"))?;
             let frame = encode_state_delta(
                 session.generation,
                 sequence,
@@ -440,10 +474,18 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                 },
                 &payload,
             )
-            .map_err(|_| ServeEnd::Disconnected)?;
-            write_frame(stream, &frame)
-                .await
-                .map_err(|_| ServeEnd::Disconnected)?;
+            .map_err(|error| {
+                command::disconnected(
+                    "native_cues.refresh.encode_delta",
+                    format_args!("{error:?}"),
+                )
+            })?;
+            write_frame(stream, &frame).await.map_err(|error| {
+                command::disconnected(
+                    "native_cues.refresh.write_delta",
+                    format_args!("{:?}", error.kind()),
+                )
+            })?;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
             session.admitted.continuity.presentation_revision = revision;
@@ -478,11 +520,17 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                 )
             };
             let Some((sequence, frame, revision)) = encoded else {
-                return Err(ServeEnd::Disconnected);
+                return Err(command::disconnected(
+                    "native_cues.refresh.actor_delta",
+                    "none",
+                ));
             };
-            write_frame(stream, &frame)
-                .await
-                .map_err(|_| ServeEnd::Disconnected)?;
+            write_frame(stream, &frame).await.map_err(|error| {
+                command::disconnected(
+                    "native_cues.refresh.write_actor_delta",
+                    format_args!("{:?}", error.kind()),
+                )
+            })?;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
             session.admitted.continuity.chat_revision = revision;
