@@ -7,6 +7,7 @@ use crate::play::{
     mailbox::{SharedMailbox, lock},
 };
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
+use sha2::{Digest, Sha256};
 use std::{collections::BTreeMap, fmt::Write as _, fs, path::Path};
 
 type Error = Box<dyn std::error::Error>;
@@ -47,22 +48,67 @@ fn icon(entity: ([u8; 16], u64), shield: u8, skull: u8) -> wire::PartyIcon {
     }
 }
 
-fn load_capture(root: &Path) -> Result<Replay, Error> {
-    Ok(Replay {
-        invited: fs::read(root.join("s02-invited.bin"))?,
-        member: fs::read(root.join("s02-member.bin"))?,
-        leader: fs::read(root.join("s02-leader.bin"))?,
-        expected: fs::read_to_string(root.join("s02-expected.txt"))?,
-        extra: [
-            "invitee",
-            "member_push",
-            "leader_push",
-            "relog_leader",
-            "relog_peer",
-        ]
+const CAPTURE_FILES: [&str; 9] = [
+    "s02-invited.bin",
+    "s02-member.bin",
+    "s02-leader.bin",
+    "s02-invitee.bin",
+    "s02-member_push.bin",
+    "s02-leader_push.bin",
+    "s02-relog_leader.bin",
+    "s02-relog_peer.bin",
+    "s02-expected.txt",
+];
+
+fn capture_digest(bytes: &[u8]) -> String {
+    Sha256::digest(bytes)
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect()
+}
+
+fn captured_file(root: &Path, name: &str, digest: &str) -> Result<Vec<u8>, Error> {
+    let bytes = fs::read(root.join(name))?;
+    if capture_digest(&bytes) != digest {
+        return Err(format!("S02 {name} differs from the live capture").into());
+    }
+    Ok(bytes)
+}
+
+fn load_capture(root: &Path, digests: &str) -> Result<Replay, Error> {
+    let digests: Vec<_> = digests.split(':').collect();
+    if digests.len() != CAPTURE_FILES.len() {
+        return Err("S02 expected one live digest per file".into());
+    }
+    let [
+        invited,
+        member,
+        leader,
+        invitee,
+        member_push,
+        leader_push,
+        relog_leader,
+        relog_peer,
+        expected,
+    ] = CAPTURE_FILES
         .into_iter()
-        .map(|view| Ok((view, fs::read(root.join(format!("s02-{view}.bin")))?)))
-        .collect::<Result<_, Error>>()?,
+        .zip(digests)
+        .map(|(name, digest)| captured_file(root, name, digest))
+        .collect::<Result<Vec<_>, _>>()?
+        .try_into()
+        .map_err(|_| "S02 wrong live capture count")?;
+    Ok(Replay {
+        invited,
+        member,
+        leader,
+        expected: String::from_utf8(expected)?,
+        extra: BTreeMap::from([
+            ("invitee", invitee),
+            ("member_push", member_push),
+            ("leader_push", leader_push),
+            ("relog_leader", relog_leader),
+            ("relog_peer", relog_peer),
+        ]),
     })
 }
 
@@ -171,7 +217,8 @@ fn expected_views(rows: &str) -> Result<BTreeMap<&str, ExpectedView<'_>>, Error>
 fn e2e_s02_replays_party_shields_and_skulls() -> Result<(), Error> {
     let root =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("S02 live capture directory absent")?;
-    replay_party_shields_and_skulls(&load_capture(Path::new(&root))?, true)
+    let digests = std::env::var("S02_CAPTURE_DIGESTS")?;
+    replay_party_shields_and_skulls(&load_capture(Path::new(&root), &digests)?, true)
 }
 
 #[test]
@@ -183,8 +230,13 @@ fn e2e_s02_replays_two_icons_from_capture_files() -> Result<(), Error> {
     fs::write(root.join("s02-member.bin"), fixture.member)?;
     fs::write(root.join("s02-leader.bin"), fixture.leader)?;
     fs::write(root.join("s02-expected.txt"), fixture.expected)?;
+    let mut digests = Vec::new();
+    for name in &CAPTURE_FILES[..3] {
+        digests.push(capture_digest(&fs::read(root.join(name))?));
+    }
+    digests.resize(CAPTURE_FILES.len(), String::new());
     assert!(
-        load_capture(root).is_err(),
+        load_capture(root, &digests.join(":")).is_err(),
         "missing automatic frames must fail"
     );
     let capture = Replay {
@@ -195,6 +247,18 @@ fn e2e_s02_replays_two_icons_from_capture_files() -> Result<(), Error> {
         extra: BTreeMap::new(),
     };
     replay_party_shields_and_skulls(&capture, false)
+}
+
+#[test]
+fn live_capture_digest_rejects_substituted_frames() -> Result<(), Error> {
+    let capture = tempfile::tempdir()?;
+    let name = CAPTURE_FILES[0];
+    let digest = capture_digest(b"original");
+    fs::write(capture.path().join(name), b"original")?;
+    assert_eq!(captured_file(capture.path(), name, &digest)?, b"original");
+    fs::write(capture.path().join(name), b"same-head substitute")?;
+    assert!(captured_file(capture.path(), name, &digest).is_err());
+    Ok(())
 }
 
 fn replay_party_shields_and_skulls(replay: &Replay, live: bool) -> Result<(), Error> {
@@ -281,29 +345,41 @@ fn replay_party_shields_and_skulls(replay: &Replay, live: bool) -> Result<(), Er
         assert_ne!(session, [0; 16]);
         assert!(server_sequence > 0);
         let status = value(roles, &format!("{view}_status"))?.parse::<u32>()?;
-        match view {
-            "invited" => assert!(expected.icons.contains(&icon(peer, 2, 0))),
-            "invitee" => assert!(expected.icons.contains(&icon(leader, 1, 0))),
-            "relog_leader" | "relog_peer" => {
-                assert_eq!(expected.icons.len(), 2);
-                assert!(
-                    expected
-                        .icons
-                        .iter()
-                        .all(|icon| icon.shield == 0 && icon.skull == 0)
-                );
-            }
-            _ => {
-                assert!(expected.icons.contains(&icon(peer, 3, 0)));
-                if live {
-                    assert!(expected.icons.contains(&icon(leader, 4, 0)));
+        if live {
+            let exact = match view {
+                "invited" => [icon(leader, 4, 0), icon(peer, 2, 0)],
+                "invitee" => [icon(leader, 1, 0), icon(peer, 0, 0)],
+                "relog_leader" | "relog_peer" => {
+                    let fresh_leader = (
+                        identity(value(roles, "fresh_leader_identity")?)?,
+                        value(roles, "fresh_leader_generation")?.parse()?,
+                    );
+                    let fresh_peer = (
+                        identity(value(roles, "fresh_peer_identity")?)?,
+                        value(roles, "fresh_peer_generation")?.parse()?,
+                    );
+                    assert_ne!(fresh_leader, fresh_peer);
+                    [icon(fresh_leader, 0, 0), icon(fresh_peer, 0, 0)]
                 }
-            }
+                _ => [icon(leader, 4, 0), icon(peer, 3, 0)],
+            };
+            assert_eq!(expected.icons.len(), exact.len(), "{view} icon count");
+            assert!(
+                exact.iter().all(|icon| expected.icons.contains(icon)),
+                "{view} icon values"
+            );
+        } else if view == "invited" {
+            assert!(expected.icons.contains(&icon(peer, 2, 0)));
+        } else {
+            assert!(expected.icons.contains(&icon(peer, 3, 0)));
         }
         if push {
             assert_eq!((command_id, status), (0, 0));
             replay_push(mailbox, bytes, server_sequence)?;
             check_panel(mailbox, view, expected)?;
+            if live {
+                check_rendered_shields(mailbox, expected)?;
+            }
             continue;
         }
         assert!(command_id > 0);
@@ -350,6 +426,108 @@ fn replay_party_shields_and_skulls(replay: &Replay, live: bool) -> Result<(), Er
         };
         Outbox(mailbox.clone()).properties_result(&query, &result);
         check_panel(mailbox, view, expected)?;
+        if live {
+            check_rendered_shields(mailbox, expected)?;
+        }
+    }
+    Ok(())
+}
+
+// A headless shell tick consumes the same panel and emits the creature HUD sprites.
+fn check_rendered_shields(
+    mailbox: &SharedMailbox,
+    expected: &ExpectedView<'_>,
+) -> Result<(), Error> {
+    use crate::play::{PlayLink, PlayView};
+    use oteryn_renderer::TileCoord;
+    use oteryn_session::{ActorPosition, EntityDetail, EntityKind, WorldSpatialEntity};
+
+    let (commands, _requests) = tokio::sync::mpsc::unbounded_channel();
+    let link = PlayLink {
+        owns_session: false,
+        commands,
+        mailbox: mailbox.clone(),
+    };
+    let entities = expected
+        .icons
+        .iter()
+        .zip([3, 4])
+        .map(|(icon, x)| WorldSpatialEntity {
+            motion: None,
+            entity: icon.entity,
+            kind: EntityKind::Player,
+            position: ActorPosition { x, y: 3, floor: 0 },
+            display_name: None,
+            detail: EntityDetail::Actor {
+                direction: oteryn_session::StepDirection::South,
+                appearance_ref: 1,
+                health_percent: 100,
+            },
+        })
+        .collect();
+    let mut view = PlayView::new(TileCoord::new(0, 0), 0, &[])?.with_entities(entities)?;
+    view.tick(&link)
+        .map_err(|_| "S02 native presentation tick failed")?;
+    let atlas = view.scene().atlas();
+    let mut colors = Vec::new();
+    for quad in view
+        .scene()
+        .sprites()
+        .instances()
+        .iter()
+        .filter(|quad| quad.size == [1.5, 1.5])
+    {
+        let x = (quad.uv[0] * atlas.width() as f32) as usize;
+        let y = (quad.uv[1] * atlas.height() as f32) as usize;
+        let offset = (y * atlas.width() as usize + x) * 4;
+        colors.push(
+            atlas
+                .rgba()
+                .get(offset..offset + 3)
+                .ok_or("S02 invalid shield sprite UV")?,
+        );
+    }
+    let mut expected_colors = Vec::new();
+    for icon in &expected.icons {
+        let (color, pixels) = match icon.shield {
+            0 => continue,
+            1 => ([255, 255, 0], 18),
+            2 => ([0, 0, 255], 18),
+            3 => ([0, 0, 255], 36),
+            4 => ([255, 255, 0], 36),
+            _ => return Err("S02 unexpected shield in render oracle".into()),
+        };
+        expected_colors.extend(std::iter::repeat_n(color, pixels));
+    }
+    colors.sort_unstable();
+    expected_colors.sort_unstable();
+    assert_eq!(
+        colors,
+        expected_colors
+            .iter()
+            .map(|color| color.as_slice())
+            .collect::<Vec<_>>()
+    );
+    Ok(())
+}
+
+#[test]
+fn invitation_shields_render_the_observer_relative_colors() -> Result<(), Error> {
+    let mailbox = SharedMailbox::default();
+    let leader = ([1; 16], 1);
+    let peer = ([2; 16], 1);
+    for icons in [
+        vec![icon(leader, 1, 0), icon(peer, 0, 0)],
+        vec![icon(leader, 4, 0), icon(peer, 2, 0)],
+        vec![icon(leader, 4, 0), icon(peer, 3, 0)],
+        vec![icon(leader, 0, 0), icon(peer, 0, 0)],
+    ] {
+        let expected = ExpectedView {
+            icons,
+            summaries: Vec::new(),
+        };
+        lock(&mailbox).properties.party_skull.icons = expected.icons.clone();
+        check_rendered_shields(&mailbox, &expected)?;
     }
     Ok(())
 }

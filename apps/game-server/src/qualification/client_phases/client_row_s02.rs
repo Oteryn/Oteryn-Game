@@ -4,6 +4,7 @@ use oteryn_dev_client::client_runtime::party as runtime;
 use oteryn_dev_client::{DevClientSession, EntityRef};
 use oteryn_protocol_oteryn::{CommandStatus, party_skull};
 use runtime::party::PartyIntent;
+use sha2::{Digest, Sha256};
 
 const CAPTURES: [&str; 9] = [
     "s02-invited.bin",
@@ -19,7 +20,10 @@ const CAPTURES: [&str; 9] = [
 const REPLAY: &str =
     "play::feature_0134_party_skull::protocol::e2e_s02::e2e_s02_replays_party_shields_and_skulls";
 
-struct CaptureDirectory(std::path::PathBuf);
+struct CaptureDirectory {
+    path: std::path::PathBuf,
+    digests: std::collections::BTreeMap<&'static str, String>,
+}
 
 impl CaptureDirectory {
     fn new() -> TestResult<Self> {
@@ -27,17 +31,42 @@ impl CaptureDirectory {
         if !output.status.success() {
             return Err("S02 could not create a private capture directory".into());
         }
-        Ok(Self(std::str::from_utf8(&output.stdout)?.trim_end().into()))
+        Ok(Self {
+            path: std::str::from_utf8(&output.stdout)?.trim_end().into(),
+            digests: Default::default(),
+        })
+    }
+
+    fn write(&mut self, name: &'static str, bytes: impl AsRef<[u8]>) -> TestResult {
+        let bytes = bytes.as_ref();
+        let mut file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(self.path.join(name))?;
+        std::io::Write::write_all(&mut file, bytes)?;
+        self.digests.insert(name, hex(&Sha256::digest(bytes)));
+        Ok(())
     }
 }
 
 impl Drop for CaptureDirectory {
     fn drop(&mut self) {
-        let _ = std::fs::remove_dir_all(&self.0);
+        let _ = std::fs::remove_dir_all(&self.path);
     }
 }
 
 async fn replay(captures: CaptureDirectory) -> TestResult {
+    let digests = CAPTURES
+        .iter()
+        .map(|name| {
+            captures
+                .digests
+                .get(name)
+                .map(String::as_str)
+                .ok_or("S02 missing captured file digest")
+        })
+        .collect::<Result<Vec<_>, _>>()?
+        .join(":");
     let budget = Duration::from_secs(480);
     verdict::Harness::global().bounded_wait(tokio::time::Instant::now() + budget, "client replay");
     let output = tokio::task::spawn_blocking(
@@ -62,7 +91,8 @@ async fn replay(captures: CaptureDirectory) -> TestResult {
                     "--ignored",
                 ])
                 .current_dir(env!("CARGO_MANIFEST_DIR"))
-                .env("E2E_ALL_CAPTURE_DIR", &captures.0)
+                .env("E2E_ALL_CAPTURE_DIR", &captures.path)
+                .env("S02_CAPTURE_DIGESTS", digests)
                 .output()?;
             let stdout = std::str::from_utf8(&output.stdout)?;
             let test_line = format!("test {REPLAY} ... ok");
@@ -80,7 +110,7 @@ async fn replay(captures: CaptureDirectory) -> TestResult {
             }
             if let Some(export) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
                 for name in CAPTURES {
-                    std::fs::copy(captures.0.join(name), Path::new(&export).join(name))?;
+                    std::fs::copy(captures.path.join(name), Path::new(&export).join(name))?;
                 }
             }
             Ok(test_line)
@@ -126,10 +156,17 @@ async fn party(
             &command.payload,
         )
         .await?;
-    require_fresh_party_reply(reply.status)?;
+    if let Err(error) = require_fresh_party_reply(reply.status) {
+        evidence(&format!("S02_PARTY_REFUSAL {reply:?}"));
+        return Err(error);
+    }
     let operation = runtime::party::decode_party_result(&reply.payload)
         .map_err(|e| format!("party operation: {e:?}"))?;
     if operation.disposition != runtime::party::PartyDisposition::Ok {
+        evidence(&format!(
+            "S02_PARTY_REFUSAL {reply:?} disposition={:?}",
+            operation.disposition
+        ));
         return Err(format!("party refused: {:?}", operation.disposition).into());
     }
     Ok(operation)
@@ -394,7 +431,7 @@ async fn wait_for_pair_visibility(
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
+async fn journey(clients: &SeamClients<'_>, captures: &mut CaptureDirectory) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -458,7 +495,7 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
     if (invited_shield, invited_skull) != (2, 0) {
         return Err(format!("inviter icons observed={invited_shield}/{invited_skull}").into());
     }
-    std::fs::write(captures.join(CAPTURES[0]), invited_bytes)?;
+    captures.write(CAPTURES[0], invited_bytes)?;
 
     let state = party(&mut peer, None).await?;
     let leader_name = live_player_name(&leader, leader_ref)?;
@@ -511,8 +548,8 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
         )
         .into());
     }
-    std::fs::write(captures.join(CAPTURES[1]), member_bytes)?;
-    std::fs::write(captures.join(CAPTURES[2]), leader_bytes)?;
+    captures.write(CAPTURES[1], member_bytes)?;
+    captures.write(CAPTURES[2], leader_bytes)?;
     let expected = format!(
         "peer_identity={}\npeer_generation={}\nleader_identity={}\nleader_generation={}\ninvited_shield={invited_shield}\ninvited_skull={invited_skull}\nmember_shield={peer_shield}\nmember_skull={peer_skull}\nleader_shield={leader_shield}\nleader_skull={leader_skull}\n{invited_receipt}{member_receipt}{leader_receipt}{invitee_receipt}{member_push_receipt}{leader_push_receipt}",
         hex(&peer_ref.identity),
@@ -565,12 +602,13 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
         relog_leader,
         relog_peer,
     ]) {
-        std::fs::write(captures.join(name), bytes)?;
+        captures.write(name, bytes)?;
     }
-    std::fs::write(
-        captures.join("s02-expected.txt"),
+    captures.write(
+        "s02-expected.txt",
         format!(
-            "{expected}{relog_leader_receipt}{relog_peer_receipt}\n{invited_rows}{invitee_rows}{member_push_rows}{leader_push_rows}{member_rows}{leader_rows}{relog_leader_rows}{relog_peer_rows}"
+            "{expected}{relog_leader_receipt}{relog_peer_receipt}fresh_leader_identity={}\nfresh_leader_generation={}\nfresh_peer_identity={}\nfresh_peer_generation={}\n\n{invited_rows}{invitee_rows}{member_push_rows}{leader_push_rows}{member_rows}{leader_rows}{relog_leader_rows}{relog_peer_rows}",
+            hex(&leader_ref.identity), leader_ref.generation, hex(&peer_ref.identity), peer_ref.generation,
         ),
     )?;
     check_pending_events(&mut leader)?;
@@ -590,8 +628,8 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let start = std::time::Instant::now();
     let result = verdict::observe(async {
-        let captures = CaptureDirectory::new()?;
-        verdict::indexed_timeout(Duration::from_secs(120), journey(clients, &captures.0))
+        let mut captures = CaptureDirectory::new()?;
+        verdict::indexed_timeout(Duration::from_secs(120), journey(clients, &mut captures))
             .await
             .map_err(|_| "S02 live capture timed out")??;
         replay(captures).await

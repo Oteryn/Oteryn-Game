@@ -98,22 +98,58 @@ async fn party_with_receipt(
     intent: Option<PartyIntent>,
 ) -> TestResult<(u64, PartyDisposition, PartyResult)> {
     use oteryn_dev_client::client_runtime::party as runtime;
+    let query_only = intent.is_none();
     let command = match intent {
         Some(intent) => {
             runtime::PartyCommand::intent(intent).map_err(|e| format!("S02 party encode: {e:?}"))?
         }
         None => runtime::PartyCommand::query(),
     };
-    let (command_id, reply) = runtime::send_with_receipt(client.session_mut(), &command).await?;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            runtime::party::CAPABILITY_PARTY_V1,
+            command.kind,
+            &command.payload,
+        )
+        .await?;
     if reply.status != CommandStatus::Accepted {
-        return Err(format!("S02 party command status={:?}", reply.status).into());
+        return Err(format!("S02 party command refused: {reply:?}").into());
     }
-    let operation = runtime::party::decode_party_result(&reply.operation)
+    let operation = runtime::party::decode_party_result(&reply.payload)
         .map_err(|e| format!("S02 party operation: {e:?}"))?;
-    let view =
-        runtime::party::decode_party_result(reply.view.as_deref().ok_or("S02 party view absent")?)
+    if operation.disposition != PartyDisposition::Ok {
+        evidence(&format!(
+            "S02_PARTY_REFUSAL {reply:?} disposition={:?}",
+            operation.disposition
+        ));
+    }
+    let view = if query_only {
+        operation.clone()
+    } else {
+        let query = client
+            .session_mut()
+            .gated_command(
+                runtime::party::CAPABILITY_PARTY_V1,
+                runtime::party::COMMAND_TYPE_PARTY_QUERY,
+                &[],
+            )
+            .await?;
+        if query.status != CommandStatus::Accepted {
+            return Err(format!("S02 party readback refused: {query:?}").into());
+        }
+        let view = runtime::party::decode_party_result(&query.payload)
             .map_err(|e| format!("S02 party view: {e:?}"))?;
-    Ok((command_id, operation.disposition, view))
+        if view.disposition != PartyDisposition::Ok {
+            return Err(format!(
+                "S02 party readback refused: {query:?} disposition={:?}",
+                view.disposition
+            )
+            .into());
+        }
+        view
+    };
+    Ok((reply.command_id, operation.disposition, view))
 }
 
 async fn icons(client: &mut DevClientSession) -> TestResult<Vec<party_skull::PartyIcon>> {
