@@ -61,6 +61,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         key: u64,
         expected_revision: u64,
         cause: QuestCause,
+        progress_notified: &mut bool,
         fence: Option<CurrentCharacterGameplayFence>,
         slot: Option<&mut RevisionSlot>,
         observed_world: Option<&ObservedWorldCallback>,
@@ -1459,6 +1460,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     QuestTransitionOutcome::Committed(ref committed)
                     | QuestTransitionOutcome::AlreadyCommitted(ref committed),
                 ) => {
+                    if fresh && !*progress_notified {
+                        *progress_notified = self.queue_quest_progress_notice(session, committed);
+                    }
                     fresh_effects = fresh;
                     if fresh {
                         success_message = callback.committed_message(&committed.changes).map(str::to_owned);

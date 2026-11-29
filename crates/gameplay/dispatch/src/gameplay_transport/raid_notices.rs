@@ -31,6 +31,8 @@ struct Recipient {
     categorized: bool,
     soulpit_completion: Option<[u8; 16]>,
     queue: VecDeque<Arc<ServerNotification>>,
+    quest_log: bool,
+    quest_progress_frames: u64,
 }
 
 #[derive(Default)]
@@ -59,7 +61,7 @@ impl ServerMessageHub {
 
     #[cfg(test)]
     pub(super) fn join(&self, session: GameSessionId, connection_generation: u64) -> bool {
-        self.join_selected(session, connection_generation, false, false)
+        self.join_selected(session, connection_generation, false, false, false)
     }
 
     pub(super) fn join_selected(
@@ -68,6 +70,7 @@ impl ServerMessageHub {
         connection_generation: u64,
         boss_defeats: bool,
         categorized: bool,
+        quest_log: bool,
     ) -> bool {
         if connection_generation == 0 {
             return false;
@@ -103,6 +106,8 @@ impl ServerMessageHub {
                 categorized,
                 soulpit_completion: None,
                 queue: VecDeque::new(),
+                quest_log,
+                quest_progress_frames: 0,
             },
         );
         true
@@ -143,6 +148,20 @@ impl ServerMessageHub {
         self.changed.notify_waiters();
         true
     }
+    /// Enqueue one identical Advance message per qualifying game frame for this session.
+    pub(super) fn send_quest_progress(&self, session: GameSessionId) -> bool {
+        let Ok(mut state) = self.state.lock() else {
+            return false;
+        };
+        let Some(recipient) = state.recipients.get_mut(&session).filter(|r| r.quest_log) else {
+            return false;
+        };
+        recipient.quest_progress_frames = recipient.quest_progress_frames.saturating_add(1);
+        drop(state);
+        self.changed.notify_waiters();
+        true
+    }
+
     /// A selected peer uses the categorized surface even if its bounded queue is full.
     pub(super) fn send_team_finder(
         &self,
@@ -387,10 +406,11 @@ impl ServerMessageHub {
         if recipient.connection_generation != connection_generation {
             return None;
         }
-        recipient
-            .queue
-            .pop_front()
-            .map(|notice| notice.as_ref().clone())
+        if let Some(notice) = recipient.queue.pop_front() {
+            return Some(notice.as_ref().clone());
+        }
+        recipient.quest_progress_frames = recipient.quest_progress_frames.checked_sub(1)?;
+        Some(ServerMessage::Advance("Your questlog has been updated.".into()).into())
     }
 
     pub(super) async fn wait(&self, session: GameSessionId, connection_generation: u64) {
@@ -403,7 +423,7 @@ impl ServerMessageHub {
             if self.state.lock().is_ok_and(|state| {
                 state.recipients.get(&session).is_some_and(|recipient| {
                     recipient.connection_generation == connection_generation
-                        && !recipient.queue.is_empty()
+                        && (!recipient.queue.is_empty() || recipient.quest_progress_frames != 0)
                 })
             }) {
                 return;

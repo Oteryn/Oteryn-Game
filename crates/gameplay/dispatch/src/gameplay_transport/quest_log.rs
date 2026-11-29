@@ -153,6 +153,34 @@ impl QuestLogSource {
 }
 
 impl QuestLogLines {
+    pub(in crate::gameplay_transport) fn qualifies_progress(
+        &self,
+        receipt: &crate::durability::quest_state::CommittedQuestTransition,
+    ) -> bool {
+        let Some(quest) = self
+            .0
+            .catalogues()
+            .find(|catalogue| catalogue.content_revision() == receipt.pinned_content_revision)
+            .and_then(|catalogue| {
+                catalogue
+                    .quests()
+                    .iter()
+                    .find(|quest| quest.key == receipt.quest_key)
+            })
+        else {
+            return false;
+        };
+        receipt.changes.iter().any(|change| {
+            change.before != change.after
+                && (quest.start.as_ref().is_some_and(|(track, start)| {
+                    *track == change.track && change.before < *start && change.after >= *start
+                }) || quest.missions.iter().any(|mission| {
+                    mission.track == change.track
+                        && (mission.start_value..=mission.end_value).contains(&change.after)
+                }))
+        })
+    }
+
     /// `None` (the content does not load) when any quest's worst-case line is over the bound.
     pub fn new(content: QuestLogContent) -> Option<Self> {
         let fits = content.catalogues().all(|catalogue| {

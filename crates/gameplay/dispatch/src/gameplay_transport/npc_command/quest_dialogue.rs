@@ -500,6 +500,9 @@ pub(super) async fn apply(
         eprintln!("quest reward commit: {outcome:?}");
     }
     let newly_committed = matches!(&outcome, Ok(QuestTransitionOutcome::Committed(_)));
+    if let Ok(QuestTransitionOutcome::Committed(receipt)) = &outcome {
+        admission.queue_quest_progress_notice(command.game_session_id, receipt);
+    }
     match outcome {
         Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {
             #[cfg(test)]

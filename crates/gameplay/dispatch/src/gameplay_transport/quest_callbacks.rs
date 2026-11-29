@@ -1202,6 +1202,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         pending.key,
                         pending.revision,
                         pending.cause,
+                        &mut false,
                         Some(fence),
                         Some(&mut slot),
                         observation.as_ref(),
@@ -1671,6 +1672,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 resolved.placement_key,
                 target.expected_revision,
                 QuestCause::Use(original_use),
+                &mut false,
                 fence,
                 slot.as_mut(),
                 observation.as_ref(),
@@ -1719,9 +1721,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         origin: MovementPositionSnapshot,
         entered: MovementPositionSnapshot,
     ) -> MovementPositionSnapshot {
+        // The exit and entry callbacks belong to the same movement frame.
+        let mut progress_notified = false;
         let entered = if origin.position() != entered.position() {
-            self.step_quest_trigger(permit, actor, session, origin, entered, Trigger::StepOut)
-                .await
+            self.step_quest_trigger(
+                permit,
+                actor,
+                session,
+                origin,
+                entered,
+                Trigger::StepOut,
+                &mut progress_notified,
+            )
+            .await
         } else {
             entered
         };
@@ -1732,8 +1744,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let entered = self
             .step_dynamic_quest_portal(permit, actor, session, entered)
             .await;
-        self.step_quest_trigger(permit, actor, session, origin, entered, Trigger::StepIn)
-            .await
+        self.step_quest_trigger(
+            permit,
+            actor,
+            session,
+            origin,
+            entered,
+            Trigger::StepIn,
+            &mut progress_notified,
+        )
+        .await
     }
 
     #[allow(
@@ -1748,6 +1768,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         origin: MovementPositionSnapshot,
         entered: MovementPositionSnapshot,
         trigger: Trigger,
+        progress_notified: &mut bool,
     ) -> MovementPositionSnapshot {
         let Some(map) = self.bundle_map() else {
             return entered;
@@ -1968,6 +1989,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         *key,
                         revision,
                         cause,
+                        progress_notified,
                         fence,
                         slot.as_mut(),
                         observation.as_ref(),

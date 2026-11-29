@@ -485,8 +485,11 @@ mod connection {
     use oteryn_protocol_oteryn::world_object::{
         SNAPSHOT_TYPE_WORLD_OBJECT_OVERLAY_V1, STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
     };
+    use oteryn_protocol_oteryn::zones_nologout::{
+        CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage, ServerNotification,
+    };
     use oteryn_protocol_oteryn::{ClientCommandValue, encode_client_command};
-    use std::cell::RefCell;
+    use std::cell::{Cell, RefCell};
     use std::error::Error;
     use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
@@ -525,6 +528,8 @@ mod connection {
         version: RefCell<u64>,
         receipt: RefCell<Option<Facts>>,
         settled: RefCell<Option<tokio::sync::oneshot::Sender<()>>>,
+        notice_on_refresh: Cell<bool>,
+        pending_notice: Cell<bool>,
         reads: RefCell<Vec<Option<u64>>>,
         map_marks: Vec<oteryn_protocol_oteryn::quest_log::QuestMapMark>,
         content: QuestLogLines,
@@ -538,6 +543,8 @@ mod connection {
                 version: RefCell::new(1),
                 receipt: RefCell::new(None),
                 settled: RefCell::new(None),
+                notice_on_refresh: Cell::new(false),
+                pending_notice: Cell::new(false),
                 reads: RefCell::new(Vec::new()),
                 map_marks: Vec::new(),
                 content: content(),
@@ -584,6 +591,9 @@ mod connection {
             since: Option<u64>,
         ) -> QuestLogObservation {
             self.reads.borrow_mut().push(since);
+            if since.is_some() && self.notice_on_refresh.replace(false) {
+                self.pending_notice.set(true);
+            }
             let version = *self.version.borrow();
             let observation = match self.facts.borrow().clone() {
                 None => QuestLogObservation::Unavailable,
@@ -605,6 +615,18 @@ mod connection {
                 *self.version.borrow_mut() += 1;
             }
             observation
+        }
+
+        async fn server_messages_changed(&self, _admitted: AdmittedSession) {
+            if !self.pending_notice.get() {
+                std::future::pending::<()>().await;
+            }
+        }
+
+        fn take_server_notice(&self, _admitted: AdmittedSession) -> Option<ServerNotification> {
+            self.pending_notice
+                .replace(false)
+                .then(|| ServerMessage::Advance("Your questlog has been updated.".into()).into())
         }
     }
 
@@ -1087,20 +1109,19 @@ mod connection {
     }
 
     #[test]
-    fn quest_log_update_notice_once_per_frame() -> TestResult {
+    fn quest_log_reload_changes_tracker_without_an_advance_notice() -> TestResult {
         std::thread::Builder::new()
             .stack_size(64 << 20)
             .spawn(|| {
                 run(async {
-                    use oteryn_protocol_oteryn::zones_nologout::{
-                        CAPABILITY_ZONES_NOLOGOUT_V1, STATE_DOMAIN_SERVER_MESSAGES, ServerMessage,
-                        decode_server_message,
-                    };
+                    use oteryn_protocol_oteryn::zones_nologout::STATE_DOMAIN_SERVER_MESSAGES;
                     use oteryn_protocol_oteryn::{
                         MessageType, decode_state_delta, decode_wire_envelope,
                     };
 
-                    for (tomb, completed, notices) in [(1, 1, 1), (3, 2, 1), (1, 0, 0)] {
+                    // A reloaded copy may change the tracker without a new receipt.
+                    tokio::time::pause();
+                    for (tomb, completed) in [(1, 1), (3, 2), (1, 0)] {
                         let before =
                             Facts::with(&[(RATS_START, 1), (RATS_STAGE, 1), (TOMB_START, 1)]);
                         let mut committed = before.clone();
@@ -1140,7 +1161,7 @@ mod connection {
                             tokio::join!(exchange, capture)
                         })
                         .await?;
-                        let mut observed_notices = Vec::new();
+                        let mut notices = 0;
                         let mut done = 0;
                         for frame in frames? {
                             let envelope = decode_wire_envelope(&frame)?;
@@ -1149,10 +1170,7 @@ mod connection {
                             }
                             let delta = decode_state_delta(envelope.payload())?;
                             match delta.domain_id {
-                                STATE_DOMAIN_SERVER_MESSAGES => observed_notices.push(
-                                    decode_server_message(delta.payload)
-                                        .map_err(|error| format!("{error:?}"))?,
-                                ),
+                                STATE_DOMAIN_SERVER_MESSAGES => notices += 1,
                                 STATE_DOMAIN_QUEST_LOG => {
                                     done += decode_quest_log(delta.payload)
                                         .map_err(|error| format!("{error:?}"))?
@@ -1166,14 +1184,8 @@ mod connection {
                             }
                         }
                         assert_eq!(done, completed);
-                        assert_eq!(
-                            observed_notices,
-                            vec![
-                                ServerMessage::Advance("Your questlog has been updated.".into());
-                                notices
-                            ]
-                        );
-                        assert_eq!(ended(end)?.server_message_revision, u64::try_from(notices)?);
+                        assert_eq!(notices, 0);
+                        assert_eq!(ended(end)?.server_message_revision, 0);
                     }
                     Ok(())
                 })
@@ -1182,6 +1194,73 @@ mod connection {
             .join()
             .map_err(|_| "quest log notice test panicked")??;
         Ok(())
+    }
+
+    #[test]
+    fn quest_log_notice_respects_server_message_deadline_under_backpressure() -> TestResult {
+        notice_scenario(|| {
+            run(async {
+                use oteryn_protocol_oteryn::{MessageType, decode_state_delta, decode_wire_envelope};
+                tokio::time::pause();
+                let authority = QuestAuthority::new(Some(listed()));
+                *authority.receipt.borrow_mut() =
+                    Some(Facts::with(&[(RATS_START, 1), (RATS_STAGE, 2)]));
+                authority.notice_on_refresh.set(true);
+                let (mut server, mut client) = tokio::io::duplex(1);
+                let serve = serve_admitted(&mut server, notice_session()?, &authority, IDLE_LIVENESS);
+                tokio::pin!(serve);
+                let read_delta = async {
+                    loop {
+                        let length = client.read_u32().await?;
+                        let mut frame = vec![0; length as usize];
+                        client.read_exact(&mut frame).await?;
+                        let envelope = decode_wire_envelope(&frame)?;
+                        if envelope.message_type() == MessageType::StateDelta {
+                            let delta = decode_state_delta(envelope.payload())?;
+                            assert_eq!(delta.domain_id, STATE_DOMAIN_QUEST_LOG);
+                            return Ok::<_, Box<dyn Error>>(());
+                        }
+                    }
+                };
+                tokio::select! {
+                    result = read_delta => result?,
+                    end = &mut serve => return Err(format!("ended before quest delta: {end:?}").into()),
+                }
+                // Leave the peer open and stop reading. The notice cannot fit in the stream.
+                let end = tokio::time::timeout(
+                    IDLE_LIVENESS.interval + std::time::Duration::from_millis(1),
+                    &mut serve,
+                )
+                .await?;
+                let ConnectionEnd::AdmittedThenControlLost(admitted) = end else {
+                    return Err(format!("unexpected end: {end:?}").into());
+                };
+                assert_eq!(admitted.continuity.server_message_revision, 0);
+                assert!(!authority.pending_notice.get());
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })
+    }
+
+    fn notice_scenario(test: impl FnOnce() -> Result<(), String> + Send + 'static) -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(test)?
+            .join()
+            .map_err(|_| "quest notice test panicked")??;
+        Ok(())
+    }
+
+    fn notice_session() -> Result<AdmittedSession, Box<dyn Error>> {
+        let continuity = SessionContinuity {
+            quest_log: QuestLogContinuity {
+                tracked: TrackedQuests::new(&[RATS_INDEX]).ok_or("tracked")?,
+                ..QuestLogContinuity::FRESH
+            },
+            ..selected(&[CAPABILITY_QUEST_LOG_V1, CAPABILITY_ZONES_NOLOGOUT_V1])
+        };
+        session(continuity)
     }
 
     #[test]

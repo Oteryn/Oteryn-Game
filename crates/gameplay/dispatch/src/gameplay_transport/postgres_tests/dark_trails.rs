@@ -3,11 +3,18 @@ use super::classic_quests_fixtures::{install, progress, talk};
 use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
+use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
-use oteryn_gameplay_quests::quest::{dark_trails as quest, world_callbacks::Position};
+use oteryn_gameplay_quests::quest::{
+    dark_trails as quest,
+    log::{QuestJournal, QuestLogCatalogue, QuestLogContent, QuestLogKind, QuestLogMission, QuestLogQuest},
+    world_callbacks::Position,
+};
 use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
+use oteryn_protocol_oteryn::zones_nologout::{CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage};
 
 #[test]
 fn dark_trails_npc_flow_commits_once_and_fences_conversation_topics() -> TestResult {
@@ -89,13 +96,39 @@ fn scenario() -> TestResult {
         let mut owner = deps.owner(&h, &authority);
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
-        owner.quest_catalogue = Some(std::sync::Arc::new(
-            oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-                .map_err(debug)?
-                .catalogue()
-                .clone(),
-        ));
+        let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(debug)?;
+        let mission01 = format!("{}mission01", quest::TRACK_PREFIX);
+        let mission02 = format!("{}mission02", quest::TRACK_PREFIX);
+        let journal = QuestLogCatalogue::new(
+            lowered.catalogue(),
+            vec![QuestLogQuest {
+                key: quest::QUEST.into(),
+                title: "Dark Trails".into(),
+                kind: QuestLogKind::Storyline,
+                shown_in_quest_log: true,
+                start: Some((mission01.clone(), 1)),
+                hide_when_completed: false,
+                missions: [("Assistance", &mission01), ("Investigation", &mission02)]
+                    .into_iter()
+                    .map(|(name, track)| QuestLogMission {
+                        name: name.into(),
+                        track: track.clone(),
+                        start_value: 1,
+                        end_value: 2,
+                        journal: QuestJournal::None,
+                    })
+                    .collect(),
+            }],
+        ).map_err(debug)?;
+        owner.quest_log_content = QuestLogLines::new(QuestLogContent::new(journal, vec![]));
+        owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
         let mut admitted = deps.admitted;
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[16, CAPABILITY_ZONES_NOLOGOUT_V1],
+        ).ok_or("quest notice capabilities")?;
+        assert!(owner.server_messages_joined(admitted));
         admitted.first_entry = FirstEntryOutcome::Positioned;
         let fence = owner
             .current_quest_fence(admitted.game_session_id)
@@ -251,7 +284,6 @@ fn scenario() -> TestResult {
             book.replies["ezebeth-start"].lines
         );
         assert!(owner.resume_npc_bank(actor, command).await.is_none());
-        let mission01 = format!("{}mission01", quest::TRACK_PREFIX);
         assert_eq!(
             progress(&owner, &admitted, &authority, &mission01).await?,
             1
@@ -274,7 +306,7 @@ fn scenario() -> TestResult {
                 &owner,
                 &admitted,
                 &authority,
-                &format!("{}mission02", quest::TRACK_PREFIX)
+                &mission02
             )
             .await?,
             1
@@ -283,6 +315,16 @@ fn scenario() -> TestResult {
         let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_quest_receipts WHERE transition_key LIKE 'oteryn:quest-transition/dark-trails/%'")
             .fetch_one(&h.pool).await?;
         assert_eq!(count, 2, "exactly the two source mutations");
+        // Neither the journal nor tracker was opened. The two NPC command frames
+        // both committed before delivery, with two mission changes in the second
+        // frame and a receipt replay in the first.
+        let notices = std::iter::from_fn(|| owner.take_server_notice(admitted))
+            .map(|notice| notice.message)
+            .collect::<Vec<_>>();
+        assert_eq!(
+            notices,
+            vec![ServerMessage::Advance("Your questlog has been updated.".into()); 2],
+        );
         // The second adapter uses the same caller, with a separate context.
         talk(&mut owner, &admitted, rapanaio, 3020, "hi").await?;
         talk(&mut owner, &admitted, rapanaio, 3021, "yes").await?;

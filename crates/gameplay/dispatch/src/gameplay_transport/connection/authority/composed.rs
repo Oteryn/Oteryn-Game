@@ -659,6 +659,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
                 admitted.continuity.selected_capabilities.contains(
                     oteryn_protocol_oteryn::zones_nologout::CAPABILITY_SERVER_MESSAGE_CATEGORY_V1,
                 ),
+                admitted
+                    .continuity
+                    .selected_capabilities
+                    .contains(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1),
             )
     }
 

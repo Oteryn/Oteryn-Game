@@ -101,16 +101,7 @@ where
     if write_frame(stream, &frame).await.is_err() {
         return Err(ServeEnd::Disconnected);
     }
-    zones_nologout_transport::emit_message(
-        stream,
-        &mut session.admitted,
-        &mut session.sequence,
-        &oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
-            "Your questlog has been updated.".into(),
-        ),
-    )
-    .await
-    .ok_or(ServeEnd::Disconnected)
+    Ok(())
 }
 
 pub(super) async fn chat<S, A>(

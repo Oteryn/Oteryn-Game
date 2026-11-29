@@ -4,6 +4,17 @@ use super::quest_log::{QuestLogObservation, QuestLogSource};
 use super::{ComposedFreshAdmission, ExactActorRef, GameSessionId};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) fn queue_quest_progress_notice(
+        &self,
+        session: GameSessionId,
+        receipt: &crate::durability::quest_state::CommittedQuestTransition,
+    ) -> bool {
+        self.quest_log_content
+            .as_ref()
+            .is_some_and(|content| content.qualifies_progress(receipt))
+            && self.states.server_messages.send_quest_progress(session)
+    }
+
     pub(super) async fn quest_log_observation(
         &self,
         actor: ExactActorRef,
