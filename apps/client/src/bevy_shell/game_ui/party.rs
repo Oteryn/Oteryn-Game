@@ -213,8 +213,7 @@ fn member_click(
     {
         return;
     }
-    let (Kind::Member(handle), Some(panel), Some(play)) =
-        (control.kind, &state.snapshot, &mut owner.play)
+    let (Kind::Member(_), Some(_), Some(play)) = (control.kind, &state.snapshot, &mut owner.play)
     else {
         return;
     };
@@ -222,9 +221,7 @@ fn member_click(
         PointerButton::Secondary => {
             play.view.secondary_click_cancels_targeting(&play.link);
         }
-        PointerButton::Primary
-            if !disabled && !play.view.party_member_use_with(&play.link, panel, handle) =>
-        {
+        PointerButton::Primary if !disabled => {
             commands.trigger(Activate {
                 entity: event.entity,
             });
@@ -271,7 +268,12 @@ fn activate(
         }
         Kind::Close => return,
         Kind::Refresh => PartyViewAction::Request(Intent::Refresh),
-        Kind::Member(handle) => PartyViewAction::Member(handle),
+        Kind::Member(handle) => {
+            if play.view.party_member_use_with(&play.link, panel, handle) {
+                return;
+            }
+            PartyViewAction::Member(handle)
+        }
         Kind::Invitation(handle) => PartyViewAction::Invitation(handle),
         Kind::Join => PartyViewAction::Request(Intent::Join),
         Kind::Revoke(entity) => {

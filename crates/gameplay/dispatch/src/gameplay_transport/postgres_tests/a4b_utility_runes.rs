@@ -3,6 +3,7 @@ use super::death_ml_loss_composed_fixtures::{current_fence, production_generatio
 use super::fixture::{Harness, debug, id, run};
 use super::item_look_fixtures::{large_stack, seed_main_backpack};
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::domain::condition::{ConditionType, DotElement};
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
@@ -41,6 +42,11 @@ fn rune_use_bridge_ultimate_healing_heals_a_teammate() -> TestResult {
 }
 
 #[test]
+fn rune_use_bridge_antidote_clears_a_teammates_poison() -> TestResult {
+    large_stack(|| utility_rune(3153))
+}
+
+#[test]
 fn rune_use_bridge_sudden_death_refuses_a_teammate() -> TestResult {
     large_stack(|| utility_rune(3155))
 }
@@ -52,7 +58,7 @@ fn utility_rune(rune_id: u32) -> TestResult {
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "a4b_utility", false, false).await?;
         prepare_current_session(&h).await?;
-        let teammate_cast = matches!(rune_id, 3155 | 3160);
+        let teammate_cast = matches!(rune_id, 3153 | 3155 | 3160);
         if teammate_cast {
             h.seed_pvp_target().await?;
             super::appearance_change_postgres_fixtures::observer_visibility_tests::admit(&h)
@@ -255,6 +261,44 @@ fn utility_rune(rune_id: u32) -> TestResult {
                 .get_mut(&runtime, actor, session)
                 .ok_or("teammate state")?;
             state.set_health_for_test(1);
+            if rune_id == 3153 {
+                use oteryn_gameplay_foundation::foundation::condition::{
+                    ApplicationFacts, ConditionDefinition, DamageSchedule, DamageSegment,
+                };
+                let definition = ConditionDefinition::new_damage_schedule(
+                    "a4b.poison",
+                    1,
+                    DotElement::Poison,
+                    DamageSchedule::Fixed {
+                        delayed: true,
+                        segments: vec![DamageSegment {
+                            count: 100,
+                            interval_ms: 1000,
+                            amount: 1,
+                        }],
+                    },
+                )
+                .ok_or("poison definition")?;
+                let facts = ApplicationFacts {
+                    now: owner.owner_now().get(),
+                    base_speed: 220,
+                    mana_shield_capacity: 0,
+                    target_reentry_protected: false,
+                    source_reentry_protected: false,
+                    target_is_player: true,
+                    decision_root: &oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
+                        [91; 32],
+                    ),
+                    occurrence: oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(
+                        [92; 16],
+                    ),
+                };
+                let next = state
+                    .stage_owned_test_conditions(&[definition], &facts)
+                    .ok_or("stage poison")?;
+                assert!(poisoned(&next));
+                assert!(states.commit(&runtime, actor, session, next));
+            }
             Some((entity, actor, session))
         } else {
             None
@@ -301,7 +345,7 @@ fn utility_rune(rune_id: u32) -> TestResult {
             .await
             .ok_or("terminal USE")?;
         if let Some((_, target_actor, target_session)) = teammate {
-            let (expected_disposition, expected_quantity) = if rune_id == 3160 {
+            let (expected_disposition, expected_quantity) = if matches!(rune_id, 3153 | 3160) {
                 (UseDisposition::Committed, 1)
             } else {
                 // Tibia combat manual §5.3.11.h: default same-party damage is refused.
@@ -313,13 +357,14 @@ fn utility_rune(rune_id: u32) -> TestResult {
             assert_eq!(quantity, expected_quantity);
             let runtime = owner.runtime.lock().await;
             let states = owner.states.spell_states.lock().await;
-            let hp = states
+            let state = states
                 .get(&runtime, target_actor, target_session)
-                .ok_or("teammate state")?
-                .vitals()
-                .health;
+                .ok_or("teammate state")?;
+            let hp = state.vitals().health;
             if rune_id == 3160 {
                 assert!(hp > 1, "Ultimate Healing must restore teammate health");
+            } else if rune_id == 3153 {
+                assert!(!poisoned(state), "Antidote must remove teammate poison");
             } else {
                 assert_eq!(hp, 1, "Sudden Death must leave teammate health unchanged");
             }
@@ -410,4 +455,15 @@ fn utility_rune(rune_id: u32) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
+}
+
+fn poisoned(state: &crate::spell::cast::PlayerSpellState) -> bool {
+    state
+        .owned_conditions()
+        .instances()
+        .iter()
+        .any(|condition| {
+            condition.definition().condition_type()
+                == ConditionType::DamageOverTime(DotElement::Poison)
+        })
 }

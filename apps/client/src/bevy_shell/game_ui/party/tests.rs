@@ -171,6 +171,15 @@ fn command(
 
 #[test]
 fn rune_crosshair_uses_the_clicked_party_member_entity() -> Result {
+    rune_crosshair_uses_party_member_entity(false)
+}
+
+#[test]
+fn rune_crosshair_uses_the_focused_party_member_on_enter() -> Result {
+    rune_crosshair_uses_party_member_entity(true)
+}
+
+fn rune_crosshair_uses_party_member_entity(keyboard: bool) -> Result {
     use bevy::a11y::AccessibilityNode;
     use bevy::picking::{
         backend::HitData,
@@ -326,11 +335,40 @@ fn rune_crosshair_uses_the_clicked_party_member_entity() -> Result {
             .world_context_choose(&play.link, &menu, Action::UseRune)
     );
     assert!(play.link.use_with_armed());
-    click_row(&mut app, PointerButton::Primary);
+    if keyboard {
+        use bevy::input::{
+            ButtonState,
+            keyboard::{Key, KeyboardInput},
+        };
+        use bevy::input_focus::{FocusCause, FocusedInput, InputFocus};
+
+        let world = app.world_mut();
+        let window = world.spawn_empty().id();
+        world
+            .resource_mut::<InputFocus>()
+            .set(row, FocusCause::Navigated);
+        let focused = world.resource::<InputFocus>().get().ok_or("focused row")?;
+        world.trigger(FocusedInput::new(
+            focused,
+            KeyboardInput {
+                key_code: KeyCode::Enter,
+                logical_key: Key::Enter,
+                state: ButtonState::Pressed,
+                text: None,
+                repeat: false,
+                window,
+            },
+            window,
+        ));
+        world.flush();
+    } else {
+        click_row(&mut app, PointerButton::Primary);
+    }
     assert!(
         matches!(commands.try_recv(), Ok(PlayCommand::WorldContext(command)) if command == expected),
         "the rendered member row must send a use-on command for its exact entity"
     );
+    assert!(commands.try_recv().is_err());
     click_row(&mut app, PointerButton::Primary);
     assert!(commands.try_recv().is_err());
     let owner = app.world().non_send::<HostOwner>();

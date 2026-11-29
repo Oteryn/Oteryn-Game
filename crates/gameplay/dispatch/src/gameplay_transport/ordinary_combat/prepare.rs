@@ -447,7 +447,7 @@ async fn prepare_spatial(
                 .map(|c| c.actor)
                 .or_else(|| {
                     (held_target_profile
-                        || oteryn_gameplay_spell_rules::dispatch_plans::rune_use::ultimate_healing(
+                        || oteryn_gameplay_spell_rules::dispatch_plans::rune_use::player_support_rune(
                             spell,
                         )
                         || matches!(
