@@ -257,9 +257,12 @@ fn carried_weight(items: &[CarriedItem]) -> TestResult<u64> {
             "oteryn:item.tibia.i21400" => 1400, // Spellbook of the Novice
             "oteryn:item.tibia.i266" | "oteryn:item.tibia.i268" => 270, // Health and Mana Potion
             "oteryn:item.tibia.i2854" => 1800,  // Backpack
+            "oteryn:item.tibia.i3003" => 1800,  // Rope
             "oteryn:item.tibia.i3031" => 1,     // Gold Coin
+            "oteryn:item.tibia.i3276" => 3500,  // Hatchet
             "oteryn:item.tibia.i3355" => 2200,  // Leather Helmet
             "oteryn:item.tibia.i34017" => 500,  // Torch
+            "oteryn:item.tibia.i3457" => 3500,  // Shovel
             "oteryn:item.tibia.i3552" => 900,   // Leather Boots
             "oteryn:item.tibia.i3559" => 1800,  // Leather Legs
             "oteryn:item.tibia.i3561" => 2400,  // Jacket
