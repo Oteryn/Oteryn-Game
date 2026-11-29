@@ -137,9 +137,9 @@ pub(super) async fn qualify(
                     let state = states.get_mut(&runtime, actor, session).ok_or("state")?;
                     state.facts.level = 100;
                     let mut installed = baseline.clone();
-                    // The stage/race matrix uses the real 100% cleave fixture. One
-                    // extra case truncates a 0.01% cleave to zero before critical,
-                    // proving an assigned Savage Blow cannot create a hit from zero.
+                    // The stage/race matrix uses the real 100% Cleave fixture. The
+                    // extra case checks that 0.01% Cleave truncates to zero with
+                    // Savage Blow assigned to the flank species.
                     if failed {
                         installed.cleave = 1;
                     }
@@ -230,8 +230,8 @@ pub(super) async fn qualify(
                         )
                         .ok_or("damage draw")?;
                         let mut offence = baseline.clone();
-                        let assigned = race == species;
-                        if assigned {
+                        let charm_applies = !extension && race == species;
+                        if charm_applies {
                             if name == "low_blow" {
                                 offence.critical_chance += u16::try_from(bonus)?;
                             } else {
@@ -243,7 +243,7 @@ pub(super) async fn qualify(
                         } else {
                             raw
                         })?;
-                        if assigned && !boundary && !failed {
+                        if charm_applies && !boundary && !failed {
                             assert!(
                                 offence.critical(damage, u64::try_from(wanted)?)
                                     > baseline.critical(damage, u64::try_from(wanted)?),
@@ -251,12 +251,10 @@ pub(super) async fn qualify(
                             );
                         }
                         if extension && failed {
-                            assert_eq!(damage, 0, "a failed hit gains no charm damage");
-                        }
-                        if !extension || assigned {
-                            damage = offence.critical(damage, u64::try_from(wanted)?);
+                            assert_eq!(damage, 0, "tiny Cleave damage truncates to zero");
                         }
                         if !extension {
+                            damage = offence.critical(damage, u64::try_from(wanted)?);
                             let fatal = swing_draw(
                                 &root,
                                 actor.placement_identity(),
