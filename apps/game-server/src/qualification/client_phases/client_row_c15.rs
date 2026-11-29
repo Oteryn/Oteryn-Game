@@ -164,32 +164,63 @@ pub(super) async fn reach_rat(
 async fn require_combat_publication(
     client: &mut DevClientSession,
     after: u64,
+    changed_modes: Option<FightModes>,
     matches: impl FnOnce(oteryn_protocol_oteryn::attack::ActorCombatState) -> bool,
 ) -> TestResult {
     use oteryn_dev_client::SessionEvent;
+    use oteryn_protocol_oteryn::pvp_expert::CAPABILITY_PVP_EXPERT_V1;
+
+    let expert = changed_modes.filter(|_| {
+        client
+            .selected_capabilities()
+            .contains(&CAPABILITY_PVP_EXPERT_V1)
+    });
     let next = after
         .checked_add(1)
         .ok_or("C15 combat sequence exhausted")?;
+    let combat_sequence = next
+        .checked_add(u64::from(expert.is_some()))
+        .ok_or("C15 combat sequence exhausted")?;
     full_row_c15::check_hunt_events(client)?;
-    let events = client.wait_for_events(Duration::from_secs(5)).await?;
-    let mut first = None;
-    for event in events {
-        full_row_c15::check_hunt_event(&event)?;
-        if let SessionEvent::ActorCombatState(delta) = event
-            && delta.server_sequence >= next
-        {
-            if first.is_some() {
-                return Err(format!("C15 duplicate combat publication: {delta:?}").into());
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut expert_seen = false;
+    let mut combat = None;
+    while combat.is_none() {
+        let remaining = deadline
+            .checked_duration_since(tokio::time::Instant::now())
+            .ok_or("C15 missing first combat-state publication")?;
+        let events = client.wait_for_events(remaining).await?;
+        for event in events {
+            full_row_c15::check_hunt_event(&event)?;
+            match event {
+                SessionEvent::ExpertFightModes(delta) if delta.server_sequence >= next => {
+                    if expert_seen
+                        || delta.server_sequence != next
+                        || expert != Some(delta.value.modes)
+                    {
+                        return Err(format!(
+                            "C15 unexpected expert-fight-modes publication: {delta:?}"
+                        )
+                        .into());
+                    }
+                    expert_seen = true;
+                }
+                SessionEvent::ActorCombatState(delta) if delta.server_sequence >= next => {
+                    if combat.is_some()
+                        || delta.server_sequence != combat_sequence
+                        || expert.is_some() != expert_seen
+                    {
+                        return Err(format!("C15 first combat publication mismatch: expected sequence {combat_sequence}, got {delta:?}").into());
+                    }
+                    combat = Some(delta);
+                }
+                _ => {}
             }
-            first = Some(delta);
         }
     }
-    let first = first.ok_or("C15 missing first combat-state publication")?;
-    if first.server_sequence != next || !matches(first.value) {
-        return Err(format!(
-            "C15 first combat publication mismatch: expected sequence {next}, got {first:?}"
-        )
-        .into());
+    let combat = combat.ok_or("C15 missing first combat-state publication")?;
+    if !matches(combat.value) {
+        return Err(format!("C15 unexpected combat-state publication: {combat:?}").into());
     }
     Ok(())
 }
@@ -211,9 +242,12 @@ pub(super) async fn hunt(
     {
         return Err(format!("C15 offensive chase refused: {mode_reply:?}").into());
     }
-    require_combat_publication(client, mode_reply.result_server_sequence, |state| {
-        state.modes == modes && state.target.is_none()
-    })
+    require_combat_publication(
+        client,
+        mode_reply.result_server_sequence,
+        Some(modes),
+        |state| state.modes == modes && state.target.is_none(),
+    )
     .await?;
     let attack = client
         .session_mut()
@@ -223,7 +257,7 @@ pub(super) async fn hunt(
     {
         return Err(format!("C15 client ATTACK refused: {attack:?}").into());
     }
-    require_combat_publication(client, attack.result_server_sequence, |state| {
+    require_combat_publication(client, attack.result_server_sequence, None, |state| {
         state.modes == modes && state.target == Some(target.entity)
     })
     .await?;
