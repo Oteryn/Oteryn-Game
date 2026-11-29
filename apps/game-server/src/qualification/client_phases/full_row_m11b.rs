@@ -38,6 +38,23 @@ pub(super) fn isolated_batch() -> bool {
 
 const WORDS: &str = "exani tera";
 const MANA: u32 = 20;
+
+pub(super) async fn connect_caster(
+    clients: &SeamClients<'_>,
+    row: &str,
+    tag: u8,
+) -> TestResult<DevClientSession> {
+    evidence(&format!(
+        "FIXTURE row={row} profile=magic-rope vocation=sorcerer level=9"
+    ));
+    character_prep::Seeded {
+        profile: "magic-rope",
+        reason: "Magic Rope requires level 9",
+    }
+    .connect(clients, tag, 1)
+    .await
+}
+
 const ROPE_GROUNDS: &[u32] = &[
     386, 421, 7762, 12202, 12936, 14238, 17238, 23363, 21965, 21966, 21967, 21968,
 ];
@@ -264,7 +281,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let spots = rope_spots(&bytes)?;
-    let mut client = connect_character(clients, 0xb1, 1).await?;
+    let mut client = connect_caster(clients, "M11b.full", 0xb1).await?;
     let start = tile(client.world_spatial().actor_position)?;
     if isolated_batch() && start != APPROACH {
         return Err(format!("M11b fixture entered at {start:?}, expected {:?}", APPROACH).into());

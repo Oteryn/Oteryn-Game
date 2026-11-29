@@ -94,7 +94,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let spots = rope_spots(&bytes)?;
-    let mut client = connect_character(clients, 0xbb, 1).await?;
+    let mut client = full_row_m11b::connect_caster(clients, "M11b.client", 0xbb).await?;
     let start = tile(client.world_spatial().actor_position)?;
     if full_row_m11b::isolated_batch() && start != full_row_m11b::APPROACH {
         return Err(format!(
