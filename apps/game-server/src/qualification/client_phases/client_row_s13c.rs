@@ -370,27 +370,29 @@ async fn flow(clients: &SeamClients<'_>, strict: bool) -> TestResult<Observed> {
                            payload: &[u8]|
              -> TestResult<_> {
                 use std::io::Write;
-                let path = root.join(format!(
-                    "{role}-{}-{sequence}.bin",
-                    uuid_text(session.as_bytes())
-                ));
+                let name = format!("{role}-{}-{sequence}.bin", uuid_text(session.as_bytes()));
+                let path = root.join(&name);
                 std::fs::OpenOptions::new()
                     .create_new(true)
                     .write(true)
                     .open(&path)?
                     .write_all(payload)?;
-                Ok(path)
+                Ok(name)
             };
             let caster_file = capture("caster", caster_binding, &caster_effects)?;
             let member_file = capture("member", member_binding, &member_effects)?;
-            let caster_replay = std::fs::read(caster_file)?;
-            let member_replay = std::fs::read(member_file)?;
+            let caster_replay = std::fs::read(root.join(&caster_file))?;
+            let member_replay = std::fs::read(root.join(&member_file))?;
             if caster_replay != caster_effects || member_replay != member_effects {
                 return Err("session-bound capture differs from live response".into());
             }
             verify_panel(slot, &caster_replay, &member_replay)?;
+            std::fs::write(
+                root.join("s13c-expected.txt"),
+                format!("slot={slot}\ncaster={caster_file}\nmember={member_file}\n"),
+            )?;
             evidence(&format!(
-                "S13C_CLIENT_REPLAY caster_session={} caster_sequence={} member_session={} member_sequence={} status=PASS",
+                "S13C_CAPTURE caster_session={} caster_sequence={} member_session={} member_sequence={} status=PASS",
                 uuid_text(caster_binding.0.as_bytes()),
                 caster_binding.1,
                 uuid_text(member_binding.0.as_bytes()),
@@ -416,6 +418,7 @@ async fn flow(clients: &SeamClients<'_>, strict: bool) -> TestResult<Observed> {
                 saved_peer,
             )
             .await?;
+            replay_named(&root).await?;
             (caster_replay, member_replay)
         }
     };
@@ -531,6 +534,54 @@ fn verify_panel(slot: usize, caster: &[u8], member: &[u8]) -> TestResult {
                 format!("step=panel {who} did not retain its snapshot on refresh failure").into(),
             );
         }
+    }
+    Ok(())
+}
+
+async fn replay_named(root: &Path) -> TestResult {
+    const TEST: &str =
+        "party_effects::e2e_s13c::e2e_s13c_party_spell_condition_shows_on_both_members";
+    // The outer qualification Cargo invocation can hold the main build lock.
+    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let target = std::env::var_os("CARGO_TARGET_DIR")
+        .map(std::path::PathBuf::from)
+        .unwrap_or_else(|| workspace.join("target"));
+    let mut command = tokio::process::Command::new("cargo");
+    command
+        .kill_on_drop(true)
+        .env("CARGO_TARGET_DIR", target.join("s13c-client-replay"))
+        .current_dir(workspace)
+        .env("E2E_ALL_CAPTURE_DIR", root)
+        .args([
+            "test",
+            "--locked",
+            "-p",
+            "oteryn-client-ui",
+            "--lib",
+            TEST,
+            "--",
+            "--ignored",
+            "--exact",
+        ]);
+    let output = verdict::indexed_timeout(Duration::from_secs(600), command.output())
+        .await
+        .map_err(|_| "named S13c replay timed out")??;
+    let stdout = String::from_utf8(output.stdout)?;
+    let passed = output.status.success()
+        && stdout
+            .lines()
+            .any(|line| line == format!("test {TEST} ... ok"))
+        && stdout
+            .lines()
+            .any(|line| line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored;"));
+    evidence(&format!(
+        "S13C_NAMED_REPLAY capture={} status={} output={stdout:?} stderr={:?}",
+        root.display(),
+        if passed { "PASS" } else { "FAIL" },
+        String::from_utf8_lossy(&output.stderr)
+    ));
+    if !passed {
+        return Err("named S13c replay did not pass exactly one test".into());
     }
     Ok(())
 }
