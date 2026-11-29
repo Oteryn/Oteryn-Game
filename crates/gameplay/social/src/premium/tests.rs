@@ -316,6 +316,24 @@ fn at(now_us: i64) -> Option<TrustedNow> {
 }
 
 #[test]
+fn busy_fence_checkout_keeps_only_compatible_authority() {
+    let active = view(EntitlementState::Active, true);
+    let mut incoming = active.fence.as_ref().unwrap().latest.clone();
+    assert!(active.can_keep_fence(&incoming));
+    incoming.authority_issued_at_us += 1;
+    incoming.authority_valid_until_us += 1;
+    incoming.refresh_after_us += 1;
+    assert!(
+        !active.can_keep_fence(&incoming),
+        "same-revision contradiction"
+    );
+    incoming.authority_revision += 1;
+    assert!(active.can_keep_fence(&incoming), "unrestrictive renewal");
+    incoming.state = EntitlementState::Revoked;
+    assert!(!active.can_keep_fence(&incoming), "newer restriction");
+}
+
+#[test]
 fn only_proven_active_evidence_inside_its_interval_is_current() {
     use PremiumClass::*;
     let active = view(EntitlementState::Active, true);

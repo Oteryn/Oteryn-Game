@@ -51,7 +51,7 @@ fn vip_postgres_invite_observes_post_admission_grant_and_fails_closed() -> TestR
             outcome.map_err(|e| e.to_string())?;
             assert!(logs.iter().any(|line| {
                 line.contains("event=vip_premium_gate_refused")
-                    && line.contains("session=abababababababababababababababab")
+                    && line.contains("session=abababab-abab-abab-abab-abababababab")
                     && line.contains("command_id=1")
                     && line.contains("operation=FriendInvite")
                     && line.contains("premium_state=not_current")
@@ -88,6 +88,32 @@ fn vip_invite_on_demand_refresh_fails_fast_in_backoff() -> TestResult {
 }
 
 #[test]
+fn premium_gate_keeps_valid_snapshot_during_pull_backoff() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| {
+            scenario_with(Scenario::HolderBackoff { proven: true }).map_err(|e| e.to_string())?;
+            let mut outcome = Ok(());
+            let logs = oteryn_error_codes::capture(|| {
+                outcome = scenario_with(Scenario::HolderBackoff { proven: false });
+            });
+            outcome.map_err(|e| e.to_string())?;
+            assert!(logs.iter().any(|line| {
+                line.contains("event=vip_premium_gate_refused")
+                    && line.contains("premium_class=AuthorityUnavailable")
+                    && line.contains("snapshot_age_ms=unknown")
+            }));
+            Ok::<_, String>(())
+        })?
+        .join()
+        .map_err(|_| "VIP Premium holder backoff scenario panicked")??;
+    Ok(())
+}
+
+#[test]
 fn vip_invite_on_demand_refresh_skipped_when_snapshot_fresh() -> TestResult {
     check_refusal(Scenario::Fresh, "fresh_floor")
 }
@@ -96,6 +122,7 @@ fn vip_invite_on_demand_refresh_skipped_when_snapshot_fresh() -> TestResult {
 enum Scenario {
     Grant,
     Backoff,
+    HolderBackoff { proven: bool },
     Fresh,
 }
 
@@ -180,7 +207,7 @@ fn scenario_with(case: Scenario) -> TestResult {
         );
         let pki = TestPki::new();
         let producer = TestProducer::start(&pki, move |request| {
-            if case == Scenario::Backoff {
+            if matches!(case, Scenario::Backoff | Scenario::HolderBackoff { .. }) {
                 return Reply::json(snapshot(request, 7, &[]));
             }
             Reply::json(snapshot(
@@ -205,7 +232,8 @@ fn scenario_with(case: Scenario) -> TestResult {
         owner.premium_coordinator = Some(&coordinator);
         let pull_root = h.independent_root()?;
         assert!(pull_root.maintain_ready_once().await?);
-        owner.premium = PremiumRefresher::new(coordinator.consumer(), pull_root, Some(client));
+        owner.premium =
+            PremiumRefresher::new(coordinator.consumer(), pull_root.clone(), Some(client));
         deps.initialize(&owner).await;
         let current =
             crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
@@ -230,6 +258,11 @@ fn scenario_with(case: Scenario) -> TestResult {
         .await?;
 
         let account = id(40);
+        let initial_holder = if case == (Scenario::HolderBackoff { proven: false }) {
+            Some(pull_root.try_acquire_ready()?)
+        } else {
+            None
+        };
         owner.admit_premium(account, admitted.game_session_id);
         let consumer = coordinator.consumer();
         let wait_for_class = async |class| {
@@ -240,6 +273,39 @@ fn scenario_with(case: Scenario) -> TestResult {
             })
             .await
         };
+        if let Scenario::HolderBackoff { proven } = case {
+            let holder = if let Some(holder) = initial_holder {
+                holder
+            } else {
+                wait_for_class(PremiumClass::CurrentAuthority).await?;
+                let holder = pull_root.try_acquire_ready()?;
+                owner.admit_premium(account, admitted.game_session_id);
+                holder
+            };
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while owner
+                    .premium
+                    .refresh_on_demand(account, clock.read_current_window())
+                    .await
+                    != Err("backoff")
+                {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await?;
+            let code = invite(&owner, &mut admitted, 1).await?;
+            drop(holder);
+            assert_eq!(
+                code,
+                if proven { 1 } else { 9 },
+                "FriendInvite during Premium holder backoff"
+            );
+            owner.release_premium(account, admitted.game_session_id);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if case != Scenario::Grant {
             let code = if case == Scenario::Backoff {
                 wait_for_class(PremiumClass::CurrentAuthority).await?;

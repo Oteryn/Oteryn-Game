@@ -170,6 +170,36 @@ struct AccountView {
 }
 
 impl AccountView {
+    /// A blocked checkout may retain existing authority when the incoming snapshot proves
+    /// the same lifecycle facts and cannot shorten any of its time bounds.
+    fn can_keep_fence(&self, incoming: &PremiumEvidence) -> bool {
+        let Some(fence) = &self.fence else {
+            return true;
+        };
+        let kept = &fence.latest;
+        if incoming.entitlement_id != kept.entitlement_id
+            || incoming.state != kept.state
+            || incoming.lifecycle_revision != kept.lifecycle_revision
+            || incoming.effective_from_us != kept.effective_from_us
+            || incoming.effective_until_us != kept.effective_until_us
+        {
+            return false;
+        }
+        match incoming.authority_revision.cmp(&kept.authority_revision) {
+            std::cmp::Ordering::Less => false,
+            std::cmp::Ordering::Equal => {
+                incoming.authority_issued_at_us == kept.authority_issued_at_us
+                    && incoming.authority_valid_until_us == kept.authority_valid_until_us
+                    && incoming.refresh_after_us == kept.refresh_after_us
+            }
+            std::cmp::Ordering::Greater => {
+                incoming.authority_issued_at_us >= kept.authority_issued_at_us
+                    && incoming.authority_valid_until_us >= kept.authority_valid_until_us
+                    && incoming.refresh_after_us >= kept.refresh_after_us
+            }
+        }
+    }
+
     fn quarantine(&mut self, ticket: PullTicket) {
         if ticket.0 > self.proven_at {
             self.quarantined = true;
@@ -359,9 +389,19 @@ impl PremiumConsumer {
             }
         };
         let _publication = self.lock_snapshot_publication(account_id).await;
-        let Ok((outcome, hint)) = root.accept_premium_with_profile_b_hint(&evidence).await else {
-            self.update(account_id, |view| view.quarantine(ticket));
-            return IngestOutcome::FenceUnavailable;
+        let (outcome, hint) = match root.accept_premium_with_profile_b_hint(&evidence).await {
+            Ok(fenced) => fenced,
+            Err(error) => {
+                self.update(account_id, |view| {
+                    // RootUnavailable here is a refused checkout before the transaction.
+                    if !matches!(error, DurabilityError::RootUnavailable)
+                        || !view.can_keep_fence(&evidence)
+                    {
+                        view.quarantine(ticket);
+                    }
+                });
+                return IngestOutcome::FenceUnavailable;
+            }
         };
         self.update(account_id, |view| {
             view.profile_b_hint_revision = view.profile_b_hint_revision.max(hint);
@@ -404,22 +444,23 @@ impl PremiumConsumer {
     }
 
     /// Classification and age of the last retained snapshot for diagnostics.
-    /// Age is zero when there is no snapshot or trusted clock.
+    /// Age is unknown when either the snapshot or the trusted clock is missing.
     pub fn snapshot_diagnostics(
         &self,
         account: [u8; 16],
         now: Option<TrustedNow>,
-    ) -> (PremiumClass, u64) {
+    ) -> (PremiumClass, Option<u64>) {
         let accounts = self.lock();
         let view = accounts.get(&account);
         let age = now
             .zip(view.and_then(|view| view.fence.as_ref()))
-            .map_or(0, |(now, fence)| {
-                now.lower_us()
-                    .saturating_sub(fence.latest.authority_issued_at_us)
-                    / 1_000
+            .map(|(now, fence)| {
+                let delta = now
+                    .lower_us()
+                    .saturating_sub(fence.latest.authority_issued_at_us);
+                u64::try_from(delta / 1_000).unwrap_or(0)
             });
-        (classify(view, now), u64::try_from(age).unwrap_or(0))
+        (classify(view, now), age)
     }
 
     /// The one Premium read of Game (PREMIUM-DELIVERY-0 §6).
@@ -544,12 +585,15 @@ fn classify(view: Option<&AccountView>, now: Option<TrustedNow>) -> PremiumClass
     let Some(view) = view else {
         return PremiumClass::AuthorityUnavailable;
     };
-    if view.conflicting || view.quarantined || view.fence.as_ref().is_some_and(|f| f.conflicting) {
+    if view.conflicting {
         return PremiumClass::InvalidOrConflicting;
     }
     let Some(fence) = &view.fence else {
         return PremiumClass::AuthorityUnavailable;
     };
+    if view.quarantined || fence.conflicting {
+        return PremiumClass::InvalidOrConflicting;
+    }
     let e: &PremiumEvidence = &fence.latest;
     match e.state {
         EntitlementState::Revoked => return PremiumClass::Revoked,
