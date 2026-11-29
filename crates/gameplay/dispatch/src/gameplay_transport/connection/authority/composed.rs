@@ -296,7 +296,20 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     async fn observe_party_icons(
         &self,
         admitted: connection::AdmittedSession,
-    ) -> Option<Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>> {
+    ) -> Result<
+        Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
+        crate::durability::DurabilityError,
+    > {
+        self.query_party_skull(admitted).await
+    }
+
+    async fn push_party_icons(
+        &self,
+        admitted: connection::AdmittedSession,
+    ) -> Result<
+        Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
+        crate::durability::DurabilityError,
+    > {
         self.observe_party_skull(admitted).await
     }
 

@@ -1222,8 +1222,21 @@ pub trait FreshAdmissionAuthority {
     fn observe_party_icons(
         &self,
         _admitted: AdmittedSession,
-    ) -> impl Future<Output = Option<Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>>> {
-        std::future::ready(None)
+    ) -> impl Future<Output = Result<Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>, crate::durability::DurabilityError>> {
+        std::future::ready(Err(crate::durability::DurabilityError::Unavailable))
+    }
+
+    /// The sidecar skips a busy observation and can refresh on the next turn.
+    fn push_party_icons(
+        &self,
+        admitted: AdmittedSession,
+    ) -> impl Future<
+        Output = Result<
+            Vec<oteryn_protocol_oteryn::party_skull::PartyIcon>,
+            crate::durability::DurabilityError,
+        >,
+    > {
+        self.observe_party_icons(admitted)
     }
 
     /// GUILD-EMBLEM-1: every positioned player's guild emblem relative to this session's

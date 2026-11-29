@@ -5,6 +5,11 @@ use crate::durability::item_use::ItemUseError;
 use oteryn_gameplay_domain::domain::condition::ConflictKey;
 use oteryn_gameplay_foundation::foundation::condition::ConditionStore;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static BEFORE_CONDITION_CHECKPOINT: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 fn has_world_cake_regeneration(conditions: &ConditionStore<String>) -> bool {
     conditions
         .get(ConflictKey::Recovery)
@@ -90,8 +95,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> bool {
+        #[cfg(test)]
+        if let Ok(barrier) = BEFORE_CONDITION_CHECKPOINT.try_with(std::sync::Arc::clone) {
+            barrier.0.notify_one();
+            barrier.1.notified().await;
+        }
         let store = FreshAdmissionStore::from_root(self.root.clone());
-        let Ok((current, _)) = store.current_session_at(session).await else {
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let Ok((current, _)) = budget
+            .retry_durability("condition_session", || store.current_session_at(session))
+            .await
+        else {
             return false;
         };
         let Some(fence) = item_fence_of(current) else {
@@ -171,20 +185,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // Never retain runtime/player locks across the database await. The release
         // fence remains held, and SQL independently locks and proves the live lease.
-        match self
-            .root
-            .save_character_conditions(
-                self.character,
-                self.holder,
-                fence,
-                *self.channel_id.as_bytes(),
-                saved,
-            )
-            .await
-        {
-            Ok(()) | Err(ItemUseError::AuthorityRejected) => true,
-            Err(_) => false,
-        }
+        let result = budget
+            .retry_durability("condition_save", async || {
+                match self
+                    .root
+                    .save_character_conditions(
+                        self.character,
+                        self.holder,
+                        fence,
+                        *self.channel_id.as_bytes(),
+                        saved.clone(),
+                    )
+                    .await
+                {
+                    Err(ItemUseError::Unavailable(error)) => Err(error),
+                    result => Ok(result),
+                }
+            })
+            .await;
+        matches!(result, Ok(Ok(()) | Err(ItemUseError::AuthorityRejected)))
     }
 }
 
