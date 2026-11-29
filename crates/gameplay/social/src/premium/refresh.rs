@@ -12,7 +12,7 @@
 //! schedule and drops the in-memory view.
 
 use super::client::{PULL_TIMEOUT, PremiumSnapshotClient, PullFailure, fresh_nonce};
-use super::{IngestOutcome, PremiumConsumer, PullTicket};
+use super::{IngestOutcome, PremiumConsumer, PullTicket, TrustedNow};
 use crate::durability::DurabilityRoot;
 use std::collections::HashMap;
 use std::sync::{Arc, Mutex, PoisonError};
@@ -29,8 +29,10 @@ pub const REFRESH_LEAD: Duration = Duration::from_secs(5 * 60);
 pub const RETRY_BASE: Duration = Duration::from_secs(1);
 /// The backoff cap, which also bounds an honoured `Retry-After`.
 pub const RETRY_CAP: Duration = Duration::from_secs(60);
-/// An in-flight pull, one new pull, and one retry, with room for backoff and fencing.
-const DEMAND_TIMEOUT: Duration = Duration::from_secs(PULL_TIMEOUT.as_secs() * 3 + 3);
+/// Give one pull a second of headroom for scheduling and fencing.
+const DEMAND_TIMEOUT: Duration = PULL_TIMEOUT.saturating_add(Duration::from_secs(1));
+/// A recent snapshot already answers the gate. Suppress repeated pulls from denied invites.
+const DEMAND_REFRESH_FLOOR: Duration = Duration::from_secs(30);
 
 /// The delay after a successful pull: until [`REFRESH_LEAD`] before `refresh_after`, at least
 /// [`MIN_REFRESH_INTERVAL`].
@@ -160,36 +162,47 @@ impl PremiumRefresher {
     }
 
     /// Ask the existing account task for evidence from a pull started after this request.
-    /// The caller holds no transaction while waiting. Keep the task's normal failure backoff.
-    pub async fn refresh_on_demand(&self, account: [u8; 16]) -> Result<(), &'static str> {
+    /// The caller holds no transaction while waiting. Skip backoff and recently issued evidence.
+    pub async fn refresh_on_demand(
+        &self,
+        account: [u8; 16],
+        now: Option<TrustedNow>,
+    ) -> Result<(), &'static str> {
         if self.inner.client.is_none() {
             return Err("not_configured");
         }
-        let (mut after, mut completed) = {
+        let (after, mut completed) = {
             let schedules = self.schedules();
             let schedule = schedules.get(&account).ok_or("not_admitted")?;
-            let after = self.inner.consumer.ticket();
+            let consumer = self.consumer();
+            let latest = *schedule.completed.borrow();
+            match latest {
+                Some((_, Next::Retry(..))) => return Err("backoff"),
+                Some((_, Next::Refresh))
+                    if now.is_some()
+                        && consumer.refresh_after_us(account).is_some()
+                        && Duration::from_millis(consumer.snapshot_diagnostics(account, now).1)
+                            < DEMAND_REFRESH_FLOOR =>
+                {
+                    return Err("fresh_floor");
+                }
+                _ => {}
+            }
+            let after = consumer.ticket();
             schedule.requested.send_replace(Some(after));
             (after, schedule.completed.clone())
         };
-        let mut kind = "refresh_timeout";
-        let result = tokio::time::timeout(DEMAND_TIMEOUT, async {
-            for _ in 0..2 {
-                let observation = *completed
-                    .wait_for(|result| result.is_some_and(|(ticket, _)| ticket > after))
-                    .await
-                    .map_err(|_| "schedule_closed")?;
-                let (ticket, next) = observation.ok_or("schedule_closed")?;
-                after = ticket;
-                match next {
-                    Next::Refresh => return Ok(()),
-                    Next::Retry(failure, _) => kind = failure,
-                }
-            }
-            Err(kind)
-        })
-        .await;
-        result.unwrap_or(Err(kind))
+        let observation = *tokio::time::timeout(
+            DEMAND_TIMEOUT,
+            completed.wait_for(|result| result.is_some_and(|(ticket, _)| ticket > after)),
+        )
+        .await
+        .map_err(|_| "refresh_timeout")?
+        .map_err(|_| "schedule_closed")?;
+        match observation.ok_or("schedule_closed")?.1 {
+            Next::Refresh => Ok(()),
+            Next::Retry(failure, _) => Err(failure),
+        }
     }
 
     /// The account has no session left on this node: cancel its schedule and drop its view.
@@ -239,8 +252,8 @@ async fn run(
                 delay
             }
         };
-        // Reconnects and hints keep their existing wake path. Commands can advance a
-        // successful schedule, with a floor so repeated Free invites cannot spin the puller.
+        // Reconnects and hints keep their existing wake path. Pace command wakes on a
+        // successful schedule.
         let _idle = heartbeat.expected_idle();
         let wait = async {
             tokio::select! {
