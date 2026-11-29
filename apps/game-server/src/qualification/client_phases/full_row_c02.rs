@@ -289,8 +289,15 @@ pub(super) async fn buy(
         .session_mut()
         .read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1)
         .await?;
-    let window =
-        npc::decode_npc_trade_window(&delta.payload).map_err(|e| format!("trade-window:{e:?}"))?;
+    let details_selected = client
+        .selected_capabilities()
+        .contains(&oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+    let window = npc::decode_npc_trade_window_for(&delta.payload, details_selected)
+        .map_err(|error| format!("trade-window decode={error:?}"))?;
+    let (window_actor, catalogue_revision) = window.open.ok_or("trade-window closed window")?;
+    if window_actor != actor {
+        return Err("trade-window opened by the wrong NPC".into());
+    }
     let (index, offer) = window
         .offers
         .iter()
@@ -309,7 +316,7 @@ pub(super) async fn buy(
         client.session_mut(),
         &npc::NpcTradeIntent {
             npc_actor: actor,
-            catalogue_revision: window.open.ok_or("trade-window-closed")?.1,
+            catalogue_revision,
             offer_index: u32::try_from(index)?,
             side: offer.side,
             quantity,
