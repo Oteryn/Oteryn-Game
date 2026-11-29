@@ -95,12 +95,18 @@ fn vip_invite_on_demand_refresh_uses_last_pull_not_snapshot_age() -> TestResult 
     check_refusal(Scenario::OldSnapshot, "fresh_floor")
 }
 
+#[test]
+fn demand_during_inflight_pull_joins_result() -> TestResult {
+    check_refusal(Scenario::InFlightGrant, "fresh_floor")
+}
+
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Scenario {
     Grant,
     Backoff,
     Fresh,
     OldSnapshot,
+    InFlightGrant,
 }
 
 fn check_refusal(case: Scenario, pull_error: &'static str) -> TestResult {
@@ -225,7 +231,7 @@ fn scenario_with(case: Scenario) -> TestResult {
                     ("effective_until", Null),
                 ],
             ));
-            if case == Scenario::OldSnapshot {
+            if matches!(case, Scenario::OldSnapshot | Scenario::InFlightGrant) {
                 reply.delayed(Duration::from_secs(1))
             } else {
                 reply
@@ -266,7 +272,8 @@ fn scenario_with(case: Scenario) -> TestResult {
         .await?;
 
         let account = id(40);
-        if case == Scenario::OldSnapshot {
+        let paused = matches!(case, Scenario::OldSnapshot | Scenario::InFlightGrant);
+        if paused {
             tokio::time::pause();
         }
         let pull_start = Instant::now();
@@ -275,7 +282,7 @@ fn scenario_with(case: Scenario) -> TestResult {
         let wait_for_class = async |class| {
             wait_until(|| consumer.class(account, clock.read_current_window()) == class).await
         };
-        if case == Scenario::OldSnapshot {
+        if paused {
             wait_until(|| producer.requests().len() == 1).await?;
             // Offset the regular timer from the pull start.
             tokio::time::advance(Duration::from_secs(2)).await;
@@ -289,6 +296,38 @@ fn scenario_with(case: Scenario) -> TestResult {
                 tokio::time::timeout(Duration::from_secs(1), invite(&owner, &mut admitted, 1))
                     .await
                     .map_err(|_| "FriendInvite waited a full second in Premium backoff")??
+            } else if case == Scenario::InFlightGrant {
+                wait_for_class(PremiumClass::NoEntitlement).await?;
+                tokio::time::advance(Duration::from_secs(28)).await;
+                tokio::time::resume();
+                let code = invite(&owner, &mut admitted, 1).await?;
+                assert_eq!(producer.requests().len(), 1, "only the admission pull");
+                producer.script(|request| {
+                    Reply::json(snapshot(request, 8, &[])).delayed(Duration::from_secs(3))
+                });
+
+                tokio::time::pause();
+                let pull_due = pull_start + Duration::from_millis(60_010);
+                tokio::time::advance(pull_due.saturating_duration_since(Instant::now())).await;
+                wait_until(|| producer.requests().len() == 2).await?;
+                tokio::time::advance(Duration::from_millis(1490)).await;
+                assert_eq!(Instant::now() - pull_start, Duration::from_millis(61_500));
+                assert_eq!(
+                    consumer.class(account, clock.read_current_window()),
+                    PremiumClass::NoEntitlement
+                );
+                let (result, ()) = tokio::join!(
+                    biased;
+                    owner.premium.refresh_on_demand(account),
+                    async {
+                        tokio::time::advance(Duration::from_secs(2)).await;
+                        tokio::time::resume();
+                    }
+                );
+                assert_eq!(result, Ok(()), "the demand joins the pending grant");
+                assert_eq!(invite(&owner, &mut admitted, 2).await?, 1);
+                assert_eq!(producer.requests().len(), 2, "joining adds no pull");
+                code
             } else {
                 wait_for_class(PremiumClass::NoEntitlement).await?;
                 if case == Scenario::OldSnapshot {

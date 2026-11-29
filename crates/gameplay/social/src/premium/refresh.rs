@@ -71,6 +71,7 @@ enum Next {
 #[derive(Default)]
 struct PullStatus {
     started_at: Option<Instant>,
+    in_flight: bool,
     completed: Option<(PullTicket, Next)>,
 }
 
@@ -168,7 +169,7 @@ impl PremiumRefresher {
         );
     }
 
-    /// Ask the existing account task for evidence from a pull started after this request.
+    /// Join the active pull or ask the existing account task for a new pull.
     /// The caller holds no transaction while waiting. Respect backoff and the attempt floor.
     /// A queued pull beyond the caller's wait budget will run in the background.
     pub async fn refresh_on_demand(&self, account: [u8; 16]) -> Result<(), &'static str> {
@@ -179,27 +180,37 @@ impl PremiumRefresher {
             let schedules = self.schedules();
             let schedule = schedules.get(&account).ok_or("not_admitted")?;
             let latest = schedule.status.borrow();
-            if matches!(latest.completed, Some((_, Next::Retry(..)))) {
-                return Err("backoff");
-            }
-            let since_start = latest.started_at.map(|at| at.elapsed());
-            if since_start.is_some_and(|elapsed| elapsed < DEMAND_REFRESH_FLOOR) {
-                return Err("fresh_floor");
-            }
-            // Keep the status borrowed until the request is published. The worker
-            // publishes its start before taking a ticket, so it can serve this demand.
-            let after = self.consumer().ticket();
-            schedule.requested.send_replace(Some(after));
-            if since_start.is_some_and(|elapsed| {
-                MIN_REFRESH_INTERVAL.saturating_sub(elapsed) >= DEMAND_TIMEOUT
-            }) {
-                return Err("fresh_floor");
-            }
+            let after = if latest.in_flight {
+                // The next completion from this worker is the pull already in progress.
+                latest.completed.map(|(ticket, _)| ticket)
+            } else {
+                if matches!(latest.completed, Some((_, Next::Retry(..)))) {
+                    return Err("backoff");
+                }
+                let since_start = latest.started_at.map(|at| at.elapsed());
+                if since_start.is_some_and(|elapsed| elapsed < DEMAND_REFRESH_FLOOR) {
+                    return Err("fresh_floor");
+                }
+                // Keep the status borrowed until the request is published. The worker
+                // publishes its start before taking a ticket, so it can serve this demand.
+                let after = self.consumer().ticket();
+                schedule.requested.send_replace(Some(after));
+                if since_start.is_some_and(|elapsed| {
+                    MIN_REFRESH_INTERVAL.saturating_sub(elapsed) >= DEMAND_TIMEOUT
+                }) {
+                    return Err("fresh_floor");
+                }
+                Some(after)
+            };
             (after, schedule.status.clone())
         };
         let observation = tokio::time::timeout(
             DEMAND_TIMEOUT,
-            status.wait_for(|status| status.completed.is_some_and(|(ticket, _)| ticket > after)),
+            status.wait_for(|status| {
+                status
+                    .completed
+                    .is_some_and(|(ticket, _)| after.is_none_or(|after| ticket > after))
+            }),
         )
         .await
         .map_err(|_| "refresh_timeout")?
@@ -244,7 +255,10 @@ async fn run(
     loop {
         heartbeat.beat();
         let started_at = Instant::now();
-        results.send_modify(|status| status.started_at = Some(started_at));
+        results.send_modify(|status| {
+            status.started_at = Some(started_at);
+            status.in_flight = true;
+        });
         let ticket = inner.consumer.ticket();
         let next = pull(&inner, client, account_id, ticket).await;
         let delay = match next {
@@ -271,7 +285,10 @@ async fn run(
                 delay
             }
         };
-        results.send_modify(|status| status.completed = Some((ticket, next)));
+        results.send_modify(|status| {
+            status.completed = Some((ticket, next));
+            status.in_flight = false;
+        });
         // Pending demands share the deadline from this pull's start.
         let _idle = heartbeat.expected_idle();
         let wait = async {
