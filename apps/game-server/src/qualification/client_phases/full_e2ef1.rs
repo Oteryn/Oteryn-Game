@@ -868,6 +868,9 @@ mod e2ef1 {
         {
             return Err(format!("push result: {result:?}").into());
         }
+        if result.payload[1] != 1 {
+            evidence(&format!("M04_REFUSAL result={result:?}"));
+        }
         Ok(result.payload[1])
     }
     async fn m04(
@@ -875,9 +878,10 @@ mod e2ef1 {
         peer: &mut DevClientSession,
         world: &BundleWorld,
         bytes: &[u8],
+        clients: &SeamClients<'_>,
         checks: &mut Checks,
     ) -> TestResult {
-        let player = player_push(client, peer, world, checks).await;
+        let player = player_push(client, peer, world, clients, checks).await;
         if let Err(error) = &player {
             evidence(&format!("E2EF1_GAP row=M04 case=push-player error={error}"));
         }
@@ -895,7 +899,7 @@ mod e2ef1 {
                 at == TOWN
             })
             .ok_or("push-creature return route")?;
-            walk(client, world, &back).await
+            client_row_m04::walk_exact(client, world, &back).await
         }
         .await;
         player.and(creature).and(left)
@@ -904,6 +908,7 @@ mod e2ef1 {
         client: &mut DevClientSession,
         peer: &mut DevClientSession,
         world: &BundleWorld,
+        clients: &SeamClients<'_>,
         checks: &mut Checks,
     ) -> TestResult {
         let basis = spatial_basis::current(client)?;
@@ -919,7 +924,8 @@ mod e2ef1 {
                 })
         })
         .ok_or("adjacent push-player lane")?;
-        walk(peer, world, &path).await?;
+        client_row_m04::with_peer_liveness(client, client_row_m04::walk_exact(peer, world, &path))
+            .await?;
         let original = tile(peer.world_spatial().actor_position)?;
         let reference = own(peer)?.entity;
         until_with_peer(client, peer, |c| {
@@ -930,6 +936,14 @@ mod e2ef1 {
             })
         })
         .await?;
+        let occupied = own(client)?.entity;
+        if client
+            .world_entities()
+            .and_then(|entities| entities.get(&occupied))
+            .is_none_or(|entity| entity.position != position(here, basis))
+        {
+            return Err("M04 collision tile does not contain the pusher".into());
+        }
         if push(client, reference, here).await? != 5 {
             return Err("occupied push destination did not refuse NotEnoughRoom".into());
         }
@@ -940,9 +954,18 @@ mod e2ef1 {
             .filter_map(|d| destination(world, original, d))
             .find(|at| *at != here && distance(*at, here) == 1)
             .ok_or("free push landing")?;
+        let before_push = client.last_server_sequence();
         if push(client, reference, landing).await? != 1 {
             return Err("push-player did not move".into());
         }
+        client_row_m04::assert_first_push_publication(
+            client,
+            before_push,
+            0,
+            reference,
+            position(landing, basis),
+        )
+        .await?;
         until_with_peer(peer, client, |c| {
             c.world_spatial().actor_position == position(landing, basis)
         })
@@ -956,10 +979,11 @@ mod e2ef1 {
         })
         .await?;
         let saved = peer.world_spatial().actor_position;
-        let (result, logout, attempts, busy_timed_out) = super::logout_retrying_busy(peer).await?;
-        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err(format!("pushed peer logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
-        }
+        with_peer_liveness(client, async {
+            client_row_m04::logout_without_collateral(peer, clients.url).await?;
+            Ok(())
+        })
+        .await?;
         // The caller reconnects this peer after the row and checks this exact saved cell.
         evidence(&format!("E2EF1_PUSH_SAVED position={saved:?}"));
         checks.pass("push-player", (reference, original, landing));
@@ -973,13 +997,49 @@ mod e2ef1 {
     ) -> TestResult {
         let basis = spatial_basis::current(client)?;
         let metadata = oteryn_world_bundle::bundle::visit(bytes, |_, _| Ok(()))?;
-        travel_to_spawn(client, world, &metadata.spawns, "oteryn:creature.rat").await?;
+        let spawn_positions: Vec<_> = metadata
+            .spawns
+            .sources
+            .iter()
+            .flat_map(|source| {
+                source
+                    .points
+                    .iter()
+                    .filter(|point| {
+                        metadata
+                            .spawns
+                            .creatures
+                            .get(point.creature as usize)
+                            .is_some_and(|entry| entry.key == "oteryn:creature.rat")
+                    })
+                    .map(move |point| TilePos {
+                        x: point.x,
+                        y: point.y,
+                        floor: source.floor,
+                    })
+            })
+            .collect();
+        let from = tile(client.world_spatial().actor_position)?;
+        let path = route(world, from, |at| {
+            spawn_positions
+                .iter()
+                .any(|spawn| at.floor == spawn.floor && distance(at, *spawn) == 1)
+                && world
+                    .base()
+                    .tile(at.x, at.y, at.floor)
+                    .is_some_and(|tile| !tile.protection_zone())
+        })
+        .ok_or("M04 no route adjacent to an authored rat spawn")?;
+        client_row_m04::walk_exact(client, world, &path).await?;
         let here = tile(client.world_spatial().actor_position)?;
         let creature = client
             .world_entities()
             .and_then(|entities| {
                 entities.iter().find(|e| {
                     e.kind == EntityKind::Creature
+                        && e.display_name
+                            .as_ref()
+                            .is_some_and(|name| name.as_str().is_ok_and(|name| name == "Rat"))
                         && tile(e.position).is_ok_and(|at| distance(at, here) == 1)
                 })
             })
@@ -991,9 +1051,18 @@ mod e2ef1 {
             .filter_map(|d| destination(world, from, d))
             .find(|at| *at != here && distance(*at, from) == 1)
             .ok_or("creature push lane")?;
+        let before_push = client.last_server_sequence();
         if push(client, creature.entity, landing).await? != 1 {
             return Err("live creature push did not move".into());
         }
+        client_row_m04::assert_first_push_publication(
+            client,
+            before_push,
+            0,
+            creature.entity,
+            position(landing, basis),
+        )
+        .await?;
         until(client, |c| {
             c.world_entities().is_some_and(|entities| {
                 entities
@@ -1525,6 +1594,7 @@ mod e2ef1 {
                         peer.as_mut().ok_or("push peer missing")?,
                         world,
                         &bytes,
+                        clients,
                         &mut checks,
                     )
                     .await
@@ -1552,6 +1622,9 @@ mod e2ef1 {
                         connect_character(clients, 0xc0 + u8::try_from(ordinal)?, 0).await?;
                     let durable = peer.world_spatial().actor_position == saved
                         && peer.join_snapshot().game_session_id != previous;
+                    if *row == "M04" {
+                        client_row_m04::assert_saved_position(clients, 0, tile(saved)?).await?;
+                    }
                     let back =
                         route(world, tile(saved)?, |at| at == TOWN).ok_or("peer return route")?;
                     walk(&mut peer, world, &back).await?;
@@ -1560,13 +1633,20 @@ mod e2ef1 {
                 })
                 .await?;
             }
-            logout(&mut client).await?;
+            if *row == "M04" {
+                client_row_m04::logout_without_collateral(&mut client, clients.url).await?;
+            } else {
+                logout(&mut client).await?;
+            }
             drop(client);
             client = connect_world(clients, 0xb0 + u8::try_from(ordinal)?).await?;
             let durable = client.world_spatial().actor_position == saved
                 && client.join_snapshot().game_session_id != old_session
                 && inventory_signature(&client)? == inventory
                 && peer_durable;
+            if *row == "M04" {
+                client_row_m04::assert_saved_position(clients, 1, tile(saved)?).await?;
+            }
             if durable && required.contains(&"relogin") {
                 checks.pass("relogin", saved);
             }
@@ -1593,6 +1673,24 @@ mod e2ef1 {
         durable: bool,
     ) -> bool {
         let passed = result.is_ok() && durable && checks.complete(required);
+        if row == "M04" && passed {
+            let recorded = std::env::var_os("M04_CAPTURE_DIR").is_some_and(|directory| {
+                std::fs::OpenOptions::new()
+                    .write(true)
+                    .create_new(true)
+                    .open(Path::new(&directory).join("m04-full"))
+                    .is_ok()
+            });
+            verdicts.done.insert(row);
+            if recorded {
+                evidence("e2e_capture scenario=M04.full status=CAPTURED");
+            } else {
+                evidence(
+                    "e2e_all scenario=M04.full status=FAIL seconds=0.000 cause=client-replay-not-selected",
+                );
+            }
+            return recorded;
+        }
         let gaps: Vec<_> = required
             .iter()
             .filter(|case| !checks.passed.contains(**case))

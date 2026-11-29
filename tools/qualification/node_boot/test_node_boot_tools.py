@@ -440,6 +440,32 @@ class SeamPassThroughTests(unittest.TestCase):
                              result.stderr)
 
 
+class M04ReplayTests(unittest.TestCase):
+    def test_requires_fresh_capture_and_one_named_replay(self):
+        test_name = 'play::tests::feature_0082_creature_push::replay_m04_live_native_push'
+        for capture_present, result, expected in (
+            (False, 'ok. 1 passed; 0 failed; 0 ignored;', 1),
+            (True, 'ok. 0 passed; 0 failed; 0 ignored;', 1),
+            (True, 'ok. 1 passed; 0 failed; 0 ignored;', 0),
+        ):
+            with self.subTest(capture=capture_present, result=result), tempfile.TemporaryDirectory() as temp:
+                if capture_present:
+                    for name in ('m04-inbound.bin', 'm04-binding.json', 'm04-full'):
+                        Path(temp, name).write_text('capture')
+                script = textwrap.dedent(f'''                    set -Eeuo pipefail
+                    evidence() {{ printf '%s\n' "$*"; }}
+                    cargo() {{
+                        [[ "$*" == *'{test_name} -- --ignored --exact' ]]
+                        printf '%s\n' 'test {test_name} ... ok' 'test result: {result}'
+                    }}
+                    ''') + function('m04_replay') + f'\nm04_replay "{temp}"\n'
+                run = bash(script)
+                self.assertEqual(run.returncode, expected, run.stdout + run.stderr)
+                self.assertIn('scenario=M04.client status=' + ('PASS' if expected == 0 else 'FAIL'), run.stdout)
+                if expected == 0:
+                    self.assertIn('scenario=M04.full status=PASS', run.stdout)
+
+
 class StageDumpTests(unittest.TestCase):
     def run_stage(self, command):
         with tempfile.TemporaryDirectory() as temp:

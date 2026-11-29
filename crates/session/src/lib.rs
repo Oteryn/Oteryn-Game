@@ -459,7 +459,7 @@ use framing::*;
 pub use framing::{read_frame, write_frame};
 mod push_replay;
 pub use outcomes::*;
-pub use push_replay::replay_player_push;
+pub use push_replay::{PushReplayBinding, replay_player_push};
 
 /// Optional server-executed Gem modifier presentation.
 pub use oteryn_protocol_oteryn::gem_presentation;

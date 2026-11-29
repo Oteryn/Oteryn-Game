@@ -205,3 +205,152 @@ fn death_discards_queued_cl3_controls_without_discarding_logout()
     assert!(outbox.death_command(&mut commands).is_err());
     Ok(())
 }
+
+#[test]
+#[ignore = "requires this node boot invocation's M04 capture"]
+fn replay_m04_live_native_push() -> Result<(), String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| run_m04_replay().map_err(|error| error.to_string()))
+        .map_err(|error| error.to_string())?
+        .join()
+        .map_err(|_| "M04 replay thread failed".to_owned())?
+}
+
+fn run_m04_replay() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_session::{CharacterId, PushReplayBinding, replay_player_push};
+    use sha2::{Digest, Sha256};
+
+    #[derive(serde::Deserialize)]
+    struct Capture {
+        sha256: [u8; 32],
+        character: [u8; 16],
+        session: [u8; 16],
+        target: [u8; 16],
+        generation: u64,
+        before: [i32; 3],
+        landing: [i32; 3],
+        commands: [(u64, u64, u64); 4],
+        delta: u64,
+    }
+
+    let directory = std::path::PathBuf::from(
+        std::env::var_os("M04_CAPTURE_DIR").ok_or("M04 capture directory missing")?,
+    );
+    let frames = std::fs::read(directory.join("m04-inbound.bin"))?;
+    let capture: Capture =
+        serde_json::from_slice(&std::fs::read(directory.join("m04-binding.json"))?)?;
+    let digest: [u8; 32] = Sha256::digest(&frames).into();
+    if digest != capture.sha256 {
+        return Err("M04 capture digest mismatch".into());
+    }
+    let position = |[x, y, floor]: [i32; 3]| -> Result<ActorPosition, std::num::TryFromIntError> {
+        Ok(ActorPosition {
+            x,
+            y,
+            floor: i16::try_from(floor)?,
+        })
+    };
+    let before = position(capture.before)?;
+    let landing = position(capture.landing)?;
+    let target = EntityRef {
+        identity: capture.target,
+        generation: capture.generation,
+    };
+    let binding = PushReplayBinding {
+        character: CharacterId::decode(&capture.character)
+            .map_err(|error| format!("M04 character: {error:?}"))?,
+        session_id: capture.session,
+        target,
+        before,
+        landing,
+        command_boundaries: capture.commands,
+        delta_sequence: capture.delta,
+    };
+    let tile = |position: ActorPosition| TileCoord::new(position.x, position.y);
+    let (link, mut commands, outbox) = play_channel();
+    outbox.creature_push_initialize(true);
+    outbox.target_move_initialize(true);
+    tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?
+        .block_on(replay_player_push(
+            &frames,
+            binding,
+            |entities, own, destination| {
+                let mut view = PlayView::new(tile(own), own.floor, &[])?
+                    .with_entities(entities.iter().copied().collect())?;
+                for (at, state) in [
+                    (before, ButtonState::Pressed),
+                    (destination, ButtonState::Released),
+                ] {
+                    let [x, y] = view.scene().view().tile_to_screen(tile(at));
+                    if !view.world_pointer_input(
+                        &link,
+                        &[pointer(x as i32 + 1, y as i32 + 1)?, button(state)],
+                    )? {
+                        return Err("M04 native input did not consume the drag".into());
+                    }
+                }
+                let crate::combat_input::PlayCommand::ServerMechanic(stop) = commands.try_recv()?
+                else {
+                    return Err("M04 drag did not cancel target movement".into());
+                };
+                if (stop.capability, stop.command_type) != (64, 81) {
+                    return Err("M04 drag emitted the wrong target-movement command".into());
+                }
+                let crate::combat_input::PlayCommand::ServerMechanic(command) =
+                    commands.try_recv()?
+                else {
+                    return Err("M04 drag did not select the push command".into());
+                };
+                if (command.capability, command.command_type) != (82, 98)
+                    || commands.try_recv().is_ok()
+                {
+                    return Err("M04 drag emitted extra or unexpected commands".into());
+                }
+                Ok([stop.payload, command.payload])
+            },
+            |entities, appearances, reply| {
+                use oteryn_client_runtime::server_mechanic::ServerMechanicResponse;
+                outbox.creature_push_result(&ServerMechanicResponse {
+                    command_id: reply.command_id,
+                    status: reply.status,
+                    server_sequence: reply.server_sequence,
+                    payload: reply.payload.clone(),
+                });
+                let (expected, feedback) = if reply.payload == [8, 5] {
+                    (before, "Not enough room to push")
+                } else {
+                    (landing, "Creature pushed")
+                };
+                let own = entities
+                    .iter()
+                    .find(|entity| &entity.entity.identity == entities.own_identity())
+                    .ok_or("M04 own appearance is missing")?
+                    .position;
+                let mut view = PlayView::new(tile(own), own.floor, &[])?
+                    .with_entities(entities.iter().copied().collect())?;
+                view.set_own_identity(*entities.own_identity());
+                view.set_presentations(appearances)?;
+                if link.movement_feedback() != Some(feedback)
+                    || view
+                        .scene()
+                        .target_at(tile(expected))
+                        .and_then(|entry| entry.entity)
+                        != Some(target)
+                    || (expected == landing
+                        && view
+                            .scene()
+                            .target_at(tile(before))
+                            .and_then(|entry| entry.entity)
+                            == Some(target))
+                {
+                    return Err(
+                        "M04 native scene or push feedback disagrees with live result".into(),
+                    );
+                }
+                Ok(())
+            },
+        ))
+}

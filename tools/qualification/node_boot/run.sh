@@ -1599,9 +1599,33 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     test_dir="$GAME_SOURCE/apps/game-server"
     test_command=("$NODE_BOOT_LIBTEST" "qualification::$qualification" --ignored --exact --nocapture)
   fi
+  local m04_capture= batch="${OTERYN_E2E_ROW_BATCH:-0:15}" groups="${NODE_BOOT_E2E_ONLY:-}"
+  case ",${groups//[[:space:]]/}," in
+    ,,|*,rows,*)
+      if [[ "$NODE_BOOT_WORLD" == 1 && "$qualification" == node_boot_seam_against_running_node ]] \
+        && python3 - "$batch" <<'PY_M04_BATCH'
+import sys
+
+batch = sys.argv[1]
+if batch == "all":
+    sys.exit(0)
+try:
+    start, length = map(int, batch.split(":"))
+except ValueError:
+    sys.exit(1)
+sys.exit(not (0 <= start <= 131 < start + length))
+PY_M04_BATCH
+      then
+        m04_capture="$(mktemp -d "${work_parent:-${RUNNER_TEMP:-/tmp}}/m04-capture.XXXXXX")" || return 1
+        evidence "M04_CAPTURE_DIR path=$m04_capture"
+      fi
+      ;;
+  esac
   (
     cd "$test_dir"
+    if [[ -n "$m04_capture" ]]; then export M04_CAPTURE_DIR="$m04_capture"; fi
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \
@@ -1616,7 +1640,32 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}"
-  )
+  ) || return 1
+  [[ -z "$m04_capture" ]] || m04_replay "$m04_capture"
+}
+
+m04_replay() {
+  local capture=$1 replay_log="$1/replay.log" replay_started=$SECONDS
+  local test_name=play::tests::feature_0082_creature_push::replay_m04_live_native_push
+  if [[ -s "$capture/m04-inbound.bin" && -s "$capture/m04-binding.json" ]] \
+    && M04_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client --lib \
+      "$test_name" -- --ignored --exact >"$replay_log" 2>&1 \
+    && [[ "$(grep -Fxc "test $test_name ... ok" "$replay_log")" == 1 ]] \
+    && [[ "$(grep -Ec '^test result: ok[.] 1 passed; 0 failed; 0 ignored;' "$replay_log")" == 1 ]]; then
+    cat "$replay_log"
+    evidence "M04_REPLAY_PASS capture=$capture log=$replay_log"
+    printf 'SEAM_EVIDENCE e2e_all scenario=M04.client status=PASS seconds=%s\n' "$((SECONDS - replay_started))"
+    if [[ -f "$capture/m04-full" ]]; then
+      printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=M04.full status=PASS seconds=0.000'
+    fi
+  else
+    [[ ! -f "$replay_log" ]] || cat "$replay_log"
+    printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=M04.client status=FAIL seconds=0.000 cause=client-replay'
+    if [[ -f "$capture/m04-full" ]]; then
+      printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=M04.full status=FAIL seconds=0.000 cause=client-replay'
+    fi
+    return 1
+  fi
 }
 
 graceful_shutdown() { # ready=false first, socket removed
