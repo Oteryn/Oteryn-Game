@@ -12,6 +12,7 @@ struct MasterCapture {
     assignments: MasterAssignments,
     availability: GatedCommandResult,
     carried: GatedCommandResult,
+    depot_inbox: [GatedCommandResult; 2],
     locked: GatedCommandResult,
     relock: GatedCommandResult,
     mixed: GatedCommandResult,
@@ -125,6 +126,34 @@ fn captured() -> Result<Captured, Error> {
         carried_session,
         carried_frame,
     )?;
+    let [
+        (depot_command, depot_sequence, depot_frame),
+        (inbox_command, inbox_sequence, inbox_frame),
+    ]: [(u64, u64, serde_json::Value); 2] =
+        serde_json::from_slice(&std::fs::read(path.join("p04-master-depot-inbox.json"))?)?;
+    let depot = parse_live_result(
+        &serde_json::to_vec(&depot_frame)?,
+        carried_session,
+        depot_command,
+        depot_sequence,
+    )?;
+    let inbox = parse_live_result(
+        &serde_json::to_vec(&inbox_frame)?,
+        carried_session,
+        inbox_command,
+        inbox_sequence,
+    )?;
+    if !(carried.command_id < depot.command_id
+        && depot.command_id < inbox.command_id
+        && carried.server_sequence < depot.server_sequence
+        && depot.server_sequence < inbox.server_sequence
+        && depot.status == CommandStatus::Accepted
+        && inbox.status == CommandStatus::Accepted)
+    {
+        return Err(
+            "P04 Depot and Market Inbox replies were outside the carried session chain".into(),
+        );
+    }
     let start_session = at.split(',').next().ok_or("missing Master start session")?;
     let locked = read_live_result(&path.join("p04-master-locked.json"), start_session, locked)?;
     let (frame, item) = availability
@@ -183,6 +212,7 @@ fn captured() -> Result<Captured, Error> {
             )?)?,
             availability,
             carried,
+            depot_inbox: [depot, inbox],
             locked,
             relock,
             mixed,
@@ -597,6 +627,8 @@ fn verify_master_replay(master: MasterCapture, baseline: &Reply) -> Result<(), E
     let mut readmission = TaskBoardPanel::default();
     for (reply, count, previous_count) in [
         (&master.carried, 1, None),
+        (&master.depot_inbox[0], 1, Some(1)),
+        (&master.depot_inbox[1], 0, Some(1)),
         (&master.availability, 2, None),
         (&master.mixed, mixed_count, Some(2)),
     ] {

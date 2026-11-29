@@ -725,7 +725,7 @@ class P04ReplayTests(unittest.TestCase):
                   f'evidence={binding};period=20780;\n')
         names = ('p04-query.json', 'p04-refused.json', 'p04-readmission.json', 'p04-expected.txt',
                  'p04-master-query.json', 'p04-master-start.json', 'p04-master-readmission.json',
-                 'p04-master-availability.json', 'p04-master-carried.json', 'p04-master-locked.json', 'p04-master-mixed.json', 'p04-master-relog-locked.json', 'p04-master-assignments.json')
+                 'p04-master-availability.json', 'p04-master-carried.json', 'p04-master-depot-inbox.json', 'p04-master-locked.json', 'p04-master-mixed.json', 'p04-master-relog-locked.json', 'p04-master-assignments.json')
         test = 'e2e_p04_replays_query_and_refused_start_weekly'
         for evidence, count, missing, cause, invoked in [
             (marker, 1, None, 'replay-not-run', False),

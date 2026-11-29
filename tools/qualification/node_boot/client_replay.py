@@ -144,7 +144,7 @@ def replay_targets():
         "oteryn-client-ui", P04_TEST,
         {"p04-query.json", "p04-refused.json", "p04-readmission.json", "p04-expected.txt",
          "p04-master-query.json", "p04-master-start.json", "p04-master-readmission.json",
-         "p04-master-availability.json", "p04-master-carried.json", "p04-master-locked.json", "p04-master-mixed.json", "p04-master-relog-locked.json", "p04-master-assignments.json"},
+         "p04-master-availability.json", "p04-master-carried.json", "p04-master-depot-inbox.json", "p04-master-locked.json", "p04-master-mixed.json", "p04-master-relog-locked.json", "p04-master-assignments.json"},
     )]
     return targets
 

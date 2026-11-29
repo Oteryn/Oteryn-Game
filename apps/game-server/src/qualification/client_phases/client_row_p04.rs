@@ -622,6 +622,16 @@ pub(super) async fn durable_board(
     .await?)
 }
 
+fn verify_unchanged_board(
+    before: &Option<serde_json::Value>,
+    after: &Option<serde_json::Value>,
+) -> TestResult {
+    if before != after {
+        return Err("P04 board fields changed during refusal, logout or readmission".into());
+    }
+    Ok(())
+}
+
 async fn durable_experience(
     database: &mut sqlx::PgConnection,
     character: &[u8; 16],
@@ -741,6 +751,13 @@ async fn durable_stash(
     .await?)
 }
 
+fn verify_unchanged_stash(before: &StashCustody, after: &StashCustody) -> TestResult {
+    if before != after {
+        return Err("P04 Query changed unrelated Stash custody".into());
+    }
+    Ok(())
+}
+
 async fn stash_command(
     client: &mut DevClientSession,
     action: oteryn_protocol_oteryn::stash::StashAction,
@@ -757,6 +774,125 @@ async fn stash_command(
     }
     stash::decode_stash_reply(&result.payload)
         .map_err(|error| format!("P04 Stash decoder: {error:?}").into())
+}
+
+async fn observe_depot_then_market_inbox(
+    client: &mut DevClientSession,
+    database: &mut sqlx::PgConnection,
+    scope: &SeamClients<'_>,
+    board: &Reply,
+    item: u32,
+    entry: oteryn_protocol_oteryn::item_view::ItemEntry,
+) -> TestResult<oteryn_protocol_oteryn::item_view::ItemHandle> {
+    use oteryn_protocol_oteryn::{depot, depot_search, market::MarketRequest};
+    use super::full_row_e06::{bank_balance, command as market};
+    use super::full_row_e08::depot_intent;
+
+    let opened = depot_intent(client, depot::DepotIntent {
+        town: None, box_number: 1, page: 0, action: depot::DepotAction::Browse,
+    }).await?;
+    if opened.outcome != depot::DepotOutcome::Opened || opened.total != 0 || !opened.entries.is_empty() {
+        return Err(format!("P04 initial Depot box was not empty: {opened:?}").into());
+    }
+    let town = opened.town.ok_or("P04 Depot browse omitted its town")?;
+    let moved = depot_intent(client, depot::DepotIntent {
+        town: Some(town), box_number: 1, page: 0, action: depot::DepotAction::Deposit(entry.handle),
+    }).await?;
+    if moved.outcome != depot::DepotOutcome::Moved || moved.town != Some(town) {
+        return Err(format!("P04 Depot deposit refused: {moved:?}").into());
+    }
+
+    let character = uuid_text(&scope.characters[0]);
+    let world = uuid_text(&scope.world);
+    let key = format!("oteryn:item.tibia.i{item}");
+    let locations: Vec<(String, i64)> = sqlx::query_as(
+        "SELECT d.item_instance_id::text, i.quantity FROM game_item_character_depot_locations d
+         JOIN game_item_instances i USING(item_instance_id)
+         WHERE d.character_id=$1::uuid AND d.world_id=$2::uuid
+           AND d.town_id=$3 AND d.box_number=1 AND i.definition_production_key=$4
+         LIMIT 2",
+    ).bind(&character).bind(&world).bind(i32::from(town)).bind(&key)
+     .fetch_all(&mut *database).await?;
+    let [(instance, 1)] = locations.as_slice() else {
+        return Err(format!("P04 expected one assigned item in Depot: {locations:?}").into());
+    };
+    if stash_quantity(database, scope, item).await? != 0
+        || durable_delivery_amounts(&durable_carried(database, &scope.characters[0]).await?)?
+            .contains_key(&item)
+    {
+        return Err("P04 Depot case still has assigned items in carried inventory or Stash".into());
+    }
+    let stored = super::full_row_e09::depot_search(client, item).await?;
+    if !matches!(stored.results.as_slice(), [row] if row.depot == 1 && row.stash == 0 && row.inbox == 0) {
+        return Err(format!("P04 Depot-only source counts were wrong: {stored:?}").into());
+    }
+    let (depot_board, depot_frame, depot_wire) = send_live(client, 4, 0).await?;
+    verify_delivery_availability(board, &depot_board, item, 1)?;
+    evidence(&format!("P04_DELIVERY_DEPOT_ONLY item={item} instance={instance} current=1 command_id={} server_sequence={}", depot_frame.command_id, depot_frame.server_sequence));
+
+    let offer = market(client, MarketRequest {
+        action: 6, definition: entry.item_definition_ref.get(), offer: [0; 16],
+        amount: 1, price: 1, anonymous: false, page: 0,
+    }).await?;
+    if offer.code != 1 || offer.action != 6 || offer.offer == [0; 16] {
+        return Err(format!("P04 Market sell offer refused: {offer:?}").into());
+    }
+    let cancelled = market(client, MarketRequest {
+        action: 7, definition: 0, offer: offer.offer, amount: 0, price: 0, anonymous: false, page: 0,
+    }).await?;
+    if cancelled.code != 1 || cancelled.action != 7 || cancelled.offer != offer.offer
+        || bank_balance(scope, 0).await? != 0
+    {
+        return Err(format!("P04 Market cancel or exact 20-gold fee disagreed: {cancelled:?}").into());
+    }
+    let market_origin: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_item_character_inbox_locations l
+         JOIN game_character_inbox_deliveries d USING(item_instance_id,world_id,character_id,ordinal)
+         JOIN game_market_settlements s ON s.transaction_id::text=d.cause_ref
+         JOIN game_item_instances i USING(item_instance_id)
+         WHERE l.item_instance_id=$1::uuid AND l.character_id=$2::uuid
+           AND l.world_id=$3::uuid AND d.cause_kind='MARKET' AND s.offer_id=$4::uuid
+           AND i.quantity=1 AND i.definition_production_key=$5)",
+    ).bind(instance).bind(&character).bind(&world).bind(uuid_text(&offer.offer)).bind(&key)
+     .fetch_one(&mut *database).await?;
+    let stored = super::full_row_e09::depot_search(client, item).await?;
+    if !market_origin || !matches!(stored.results.as_slice(), [row] if row.depot == 0 && row.stash == 0 && row.inbox == 1)
+        || durable_delivery_amounts(&durable_carried(database, &scope.characters[0]).await?)?
+            .contains_key(&item)
+    {
+        return Err(format!("P04 exact sold item was not held only in Market Inbox: {stored:?}").into());
+    }
+    let (inbox_board, inbox_frame, inbox_wire) = send_live(client, 4, 0).await?;
+    verify_delivery_availability(board, &inbox_board, item, 0)?;
+    evidence(&format!("P04_DELIVERY_MARKET_INBOX_ONLY item={item} instance={instance} current=0 command_id={} server_sequence={}", inbox_frame.command_id, inbox_frame.server_sequence));
+
+    let session = client.join_snapshot().game_session_id;
+    capture("p04-master-depot-inbox.json", &serde_json::to_vec(&[
+        (depot_frame.command_id, depot_frame.server_sequence,
+            serde_json::from_slice::<serde_json::Value>(&frame_envelope(session.as_bytes(), &depot_wire)?)?),
+        (inbox_frame.command_id, inbox_frame.server_sequence,
+            serde_json::from_slice::<serde_json::Value>(&frame_envelope(session.as_bytes(), &inbox_wire)?)?),
+    ])?)?;
+
+    let payload = depot_search::encode_request(depot_search::Request::Retrieve { client_id: item, all: false })
+        .map_err(|error| format!("P04 Inbox retrieval input: {error:?}"))?;
+    let result = client.session_mut().gated_command(
+        depot_search::CAPABILITY_DEPOT_SEARCH_V1, depot_search::COMMAND_TYPE_DEPOT_SEARCH, &payload,
+    ).await?;
+    let reply = depot_search::decode_reply(&result.payload)
+        .map_err(|error| format!("P04 Inbox retrieval reply: {error:?}"))?;
+    if result.status != CommandStatus::Accepted || reply.outcome != depot_search::Outcome::Retrieved
+        || reply.retrieved != 1
+    {
+        return Err(format!("P04 Inbox retrieval refused: {result:?} {reply:?}").into());
+    }
+    let carried = durable_carried(database, &scope.characters[0]).await?;
+    if !carried.iter().any(|row| &row.0 == instance && row.3 == key && row.5 == 1) {
+        return Err("P04 retrieved item did not preserve the exact sold item identity".into());
+    }
+    client.inventory().and_then(|inventory| inventory.entries.iter().find(|item|
+        item.item_definition_ref == entry.item_definition_ref && item.count.get() == 1
+    )).map(|item| item.handle).ok_or_else(|| "P04 retrieved Inbox item absent from first inventory read".into())
 }
 
 async fn observe_positive_delivery(
@@ -791,18 +927,17 @@ async fn observe_positive_delivery(
     }
 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(bytes, &pin, WorldId::decode(&scope.world)?, ChannelId::decode(&scope.channel)?)?;
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| near_locker(world, at))
-        .ok_or("P04 no route to an authored Stash locker")?;
-    evidence(&format!("P04_STASH_ROUTE steps={}", path.len()));
-    for direction in path {
-        // Pace each step before sending its single asserted request.
-        client.service_liveness(Duration::from_secs(1)).await?;
-        super::harness_support::route_step(&mut client, world, direction).await?;
-        verdict::Harness::global().progress("p04-stash-step");
+    let banker = metadata.npcs.npcs.iter().find(|npc| npc.key == "oteryn:npc.naji")
+        .ok_or("P04 Market fee requires the authored Thais banker Naji")?;
+    let session = client.join_snapshot().game_session_id;
+    for profile in ["premium", "item-3031-20"] {
+        evidence(&format!("FIXTURE row=P04.client profile={profile} purpose=market-inbox-precondition"));
+        request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", uuid_text(session.as_bytes()),
+            "--profile", profile.to_owned()).await?;
     }
-
     evidence(&format!("FIXTURE row=P04.client item={item} quantity=1 phase=carried"));
     let session = client.join_snapshot().game_session_id;
     request_fixture_control_at(
@@ -818,22 +953,47 @@ async fn observe_positive_delivery(
     if stow_session == session {
         return Err("P04 stash preparation reused the mint session".into());
     }
+    let bank_actor = super::client_row_e02::approach(&mut client, world, banker).await?;
+    if !client.world_entities().and_then(|entities| entities.get(&bank_actor))
+        .is_some_and(|actor| actor.display_name.is_some_and(|name| name.as_str() == Ok("Naji")))
+    {
+        return Err("P04 Bank fixture did not bind the live Naji actor".into());
+    }
+    super::client_row_e01::talk(&mut client, bank_actor, "hi", None).await?;
+    let quote = super::client_row_e01::talk(&mut client, bank_actor, "deposit 20 gold", None).await?;
+    if !quote.lines.iter().any(|line| line == "Do you want to deposit 20 gold?") {
+        return Err(format!("P04 exact Market fee deposit quote absent: {quote:?}").into());
+    }
+    super::client_row_e01::talk(&mut client, bank_actor, "yes", None).await?;
+    if super::full_row_e06::bank_balance(scope, 0).await? != 20 {
+        return Err("P04 Market fee fixture did not fund exactly 20 bank gold".into());
+    }
+    let path = route(world, tile(client.world_spatial().actor_position)?, |at| near_locker(world, at))
+        .ok_or("P04 no route to an authored Stash locker")?;
+    evidence(&format!("P04_STASH_ROUTE steps={}", path.len()));
+    for direction in path {
+        // Pace each step before sending its single asserted request.
+        client.service_liveness(Duration::from_secs(1)).await?;
+        super::harness_support::route_step(&mut client, world, direction).await?;
+        verdict::Harness::global().progress("p04-stash-step");
+    }
+
     let item_ref = provisioning::item_reference(&provisioning::item_index()?, item)?;
     let entry = client.inventory()
         .and_then(|inventory| inventory.entries.iter().find(|entry| entry.item_definition_ref == item_ref))
-        .ok_or("P04 provisioned item missing from the reloaded backpack projection")?;
+        .copied().ok_or("P04 provisioned item missing from the reloaded backpack projection")?;
     if entry.count.get() != 1
         || durable_delivery_amounts(&durable_carried(database, character).await?)?.get(&item) != Some(&1)
     {
         return Err("P04 availability fixture did not provision exactly one carried item".into());
     }
-    let handle = entry.handle;
     if stash_quantity(database, scope, item).await? != 0 {
         return Err("P04 carried-only check found the item in Stash".into());
     }
     let (carried_board, carried_frame) = send(&mut client, 4, 0, "p04-master-carried.json").await?;
     verify_delivery_availability(board, &carried_board, item, 1)?;
     evidence(&format!("P04_DELIVERY_CARRIED item={item} carried=1 stash=0 current=1 sequence={}", carried_frame.server_sequence));
+    let handle = observe_depot_then_market_inbox(&mut client, database, scope, board, item, entry).await?;
     let opened = stash_command(&mut client, stash::StashAction::Browse).await?;
     if opened.outcome != stash::StashOutcome::Opened || opened.page != 0
         || opened.has_more || !opened.rows.is_empty()
@@ -877,8 +1037,17 @@ async fn observe_positive_delivery(
         return Err("P04 Stash amount did not survive distinct readmission".into());
     }
     verify_durable_carried(&carried, &durable_carried(database, character).await?)?;
+    let stash_before_query = durable_stash(database, scope).await?;
+    let board_before_query = durable_board(database, character).await?;
+    let experience_before_query = durable_experience(database, character).await?;
+    fresh.take_events();
     let (after, frame) = send(&mut fresh, 4, 0, "p04-master-availability.json").await?;
     verify_delivery_availability(board, &after, item, 2)?;
+    verify_durable_carried(&carried, &durable_carried(database, character).await?)?;
+    verify_unchanged_stash(&stash_before_query, &durable_stash(database, scope).await?)?;
+    verify_unchanged_board(&board_before_query, &durable_board(database, character).await?)?;
+    verify_experience(experience_before_query, durable_experience(database, character).await?)?;
+    verify_query_custody_events(fresh.take_events())?;
     let maximum = *delivery_oracle()?.get(&item).map(|(_, maximum)| maximum)
         .ok_or("P04 mixed delivery item has no authored maximum")?;
     evidence(&format!("FIXTURE row=P04.client item={item} quantity={maximum} phase=mixed"));
@@ -890,11 +1059,12 @@ async fn observe_positive_delivery(
     {
         return Err("P04 mixed delivery custody does not match its fixture".into());
     }
-    let mixed_stash = durable_stash(database, scope).await?;
-    let mixed_experience = durable_experience(database, character).await?;
-    let mixed_durable_board = durable_board(database, character).await?;
-    // Earlier events belong to the fixture and the preceding availability query.
-    fresh.take_events();
+    let mixed_stash = stash_before_query;
+    let mixed_experience = experience_before_query;
+    let mixed_durable_board = board_before_query;
+    verify_unchanged_stash(&mixed_stash, &durable_stash(database, scope).await?)?;
+    verify_unchanged_board(&mixed_durable_board, &durable_board(database, character).await?)?;
+    verify_experience(mixed_experience, durable_experience(database, character).await?)?;
     let (mixed_board, mixed_frame) = send(&mut fresh, 4, 0, "p04-master-mixed.json").await?;
     verify_delivery_availability(board, &mixed_board, item, maximum + 2)?;
     logout_released(&mut fresh, database).await?;
@@ -1157,9 +1327,14 @@ async fn verify_boundary(
             "p04-master-pool".to_owned(),
         ).await?;
     }
+    let board_before_start = durable_board(database, character).await?;
     let (start, frame) = send(&mut client, 5, 3, case.files[1]).await?;
     verify_start(&initial, &start, case.level)?;
     let committed_board = durable_board(database, character).await?;
+    if case.level == 399 {
+        verify_unchanged_board(&board_before_start, &committed_board)?;
+    }
+    let durable_baseline = if case.level == 399 { &board_before_start } else { &committed_board };
     if let Some(catalogue) = &catalogue {
         if !durable_stash(database, &clients).await?.is_empty() {
             return Err("P04 fresh Master character already has Stash custody".into());
@@ -1228,9 +1403,7 @@ async fn verify_boundary(
         experience_before,
         durable_experience(database, character).await?,
     )?;
-    if durable_board(database, character).await? != committed_board {
-        return Err("P04 board fields changed during refusal, logout or readmission".into());
-    }
+    verify_unchanged_board(durable_baseline, &durable_board(database, character).await?)?;
     let availability = if let Some(catalogue) = catalogue {
         let (refused, relog_lock) = send(&mut fresh, 5, 2, "p04-master-relog-locked.json").await?;
         verify_locked_difficulty(&after, &refused)?;
@@ -1240,6 +1413,7 @@ async fn verify_boundary(
         format!(";availability={proof};relock={},{}", relog_lock.command_id, relog_lock.server_sequence)
     } else {
         logout_released(&mut fresh, database).await?;
+        verify_unchanged_board(durable_baseline, &durable_board(database, character).await?)?;
         String::new()
     };
     evidence(&format!(
@@ -1369,6 +1543,20 @@ mod tests {
     }
 
     #[test]
+    fn p04_refusal_cannot_create_an_empty_durable_board() {
+        let empty_board = Some(serde_json::json!({"weekly": null}));
+        assert!(verify_unchanged_board(&None, &empty_board).is_err());
+    }
+
+    #[test]
+    fn p04_stash_only_query_cannot_credit_an_unassigned_item() {
+        let before = vec![("assigned".into(), "v1".into(), 2, "entry-1".into())];
+        let mut after = before.clone();
+        after.push(("unassigned".into(), "v1".into(), 1, "entry-2".into()));
+        assert!(verify_unchanged_stash(&before, &after).is_err());
+    }
+
+    #[test]
     fn p04_nonzero_availability_rejects_a_constant_zero_report() -> TestResult {
         let mut board = Reply {
             refusal: 0,
@@ -1388,11 +1576,15 @@ mod tests {
             current: 0,
             delivered: false,
         });
+        // A zero count when only Depot holds the item would be a false positive.
         assert!(verify_delivery_availability(&board, &board, 813, 1).is_err());
         let mut changed = board.clone();
         changed.weekly.deliveries[0].current = 1;
         assert!(verify_delivery_availability(&board, &changed, 813, 2).is_err());
         verify_delivery_availability(&board, &changed, 813, 1)?;
+        // A positive count when only Market Inbox holds the item must also fail.
+        assert!(verify_delivery_availability(&board, &changed, 813, 0).is_err());
+        verify_delivery_availability(&board, &board, 813, 0)?;
         // Ten carried plus two stashed for a requirement of ten.
         changed.weekly.deliveries[0].current = 10;
         assert!(verify_delivery_availability(&board, &changed, 813, 12).is_err());
