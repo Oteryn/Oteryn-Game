@@ -826,7 +826,8 @@ async fn open_nested_basket(
     if baskets.next().is_some() {
         return Err("C20c inventory contains multiple baskets".into());
     }
-    open_container(client, root).await?;
+    // The direct inventory already binds the parent and the exact child handle.
+    // Keep only the basket open so a gold debit cannot defer a second view's refresh.
     let view = open_container(client, child).await?;
     if view.parent_handle != Some(root) {
         return Err("C20c basket was not presented beneath the main backpack".into());
