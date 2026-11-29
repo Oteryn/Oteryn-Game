@@ -1607,9 +1607,9 @@ e02_replay() {
   replay_test=qualification::client_world::client_row_e02::shipped_replay::e02_shipped_client_replay
   local -a command
   if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
-    command=("$NODE_BOOT_LIBTEST" "$replay_test" --ignored --exact)
+    command=("$NODE_BOOT_LIBTEST" "$replay_test" --ignored --exact --nocapture)
   else
-    command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}" "$replay_test" -- --ignored --exact)
+    command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}" "$replay_test" -- --ignored --exact --nocapture)
   fi
   if ! replay_output="$(E02_LIVE_VARIANT="$variant" E02_LIVE_CAPTURE_BINDING="$binding" E02_LIVE_CAPTURE_SEAL="$seal" "${command[@]}")"; then
     printf '%s\n' "$replay_output"

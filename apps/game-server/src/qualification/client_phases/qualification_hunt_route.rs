@@ -166,12 +166,35 @@ pub(super) async fn qualification_acquire(
     dead_code,
     reason = "The Open PvP row uses the arena accounts prepared by node boot."
 )]
+#[allow(dead_code)] // Included by row modules with different provisioning needs.
 pub(super) async fn qualification_character(
     clients: &SeamClients<'_>,
     index: usize,
     tag: u8,
     name: &str,
     vocation: &str,
+) -> TestResult<[u8; 16]> {
+    qualification_character_with_reconciliation(clients, index, tag, name, vocation, true).await
+}
+
+#[allow(dead_code)] // E02 asserts one fixture invocation.
+pub(super) async fn qualification_character_once(
+    clients: &SeamClients<'_>,
+    index: usize,
+    tag: u8,
+    name: &str,
+    vocation: &str,
+) -> TestResult<[u8; 16]> {
+    qualification_character_with_reconciliation(clients, index, tag, name, vocation, false).await
+}
+
+async fn qualification_character_with_reconciliation(
+    clients: &SeamClients<'_>,
+    index: usize,
+    tag: u8,
+    name: &str,
+    vocation: &str,
+    reconcile_ambiguous: bool,
 ) -> TestResult<[u8; 16]> {
     let account = clients.accounts.get(index).ok_or("row account absent")?;
     let world = uuid_text(&clients.world);
@@ -243,7 +266,7 @@ pub(super) async fn qualification_character(
             // game-ops exit 7 is an ambiguous bootstrap result. Reconcile the
             // same intent while the original deadline still permits a retry.
             let backoff = Duration::from_millis(250);
-            if created.status.code() != Some(7)
+            if !reconcile_ambiguous || created.status.code() != Some(7)
                 || deadline.saturating_duration_since(std::time::Instant::now()) <= backoff
             {
                 return Ok::<_, std::io::Error>((created.status, attempts));

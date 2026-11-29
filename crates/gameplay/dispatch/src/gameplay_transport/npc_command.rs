@@ -1328,7 +1328,15 @@ pub(super) async fn npc_bank_talk(
     if !matches!(operation, BankNpcOperation::Transfer { .. }) && coins.is_none() {
         return reply("There is not enough room in your backpack.".into());
     }
-    let line = operation.prompt();
+    // Kepar's banking transcript falls back to Crystal 201189f8 bank_system.lua
+    // for these prompts. Keep the generic NPC bank wording for other contacts.
+    let line = match (npc_key.as_str(), &operation) {
+        ("oteryn:npc.kepar", BankNpcOperation::Deposit(amount)) =>
+            format!("Would you really like to deposit {amount} gold?"),
+        ("oteryn:npc.kepar", BankNpcOperation::Withdraw(amount)) =>
+            format!("Are you sure you wish to withdraw {amount} gold from your bank account?"),
+        _ => operation.prompt(),
+    };
     let Ok(confirmation) =
         BankConfirmation::new(operation, context, admission.owner_now().get() / 1000)
     else {
@@ -1520,21 +1528,29 @@ async fn completed_bank_talk(
     name: Option<crate::domain::character_name::CharacterName>,
 ) -> NpcTalkOutcome {
     let runtime = admission.runtime.lock().await;
-    let mut reply =
-        NpcConversations::bank_reply(intent, bank_completion_reply(request, outcome, name));
+    use crate::durability::bank::{BankRequest, BankResult};
+    let current = admission.states.npc_conversations
+        .current_bank(&admission.states.chat, &runtime, actor, session, intent);
     let record = match outcome {
         crate::durability::bank::BankOperationOutcome::Committed(record)
         | crate::durability::bank::BankOperationOutcome::Replayed(record) => record,
     };
+    let kepar = current.as_ref().is_some_and(|(_, _, key)| key == "oteryn:npc.kepar");
+    let line = match (kepar, record.result, request) {
+        (true, BankResult::Ok, BankRequest::Deposit(deposit)) => format!(
+            "Alright, we have added the amount of {} gold to your {{balance}}. You can {{withdraw}} your money anytime you want to.",
+            deposit.amount,
+        ),
+        (true, BankResult::Ok, BankRequest::Withdraw(withdrawal)) => format!(
+            "Here you are, {} gold. Please let me know if there is something else I can do for you.",
+            withdrawal.amount,
+        ),
+        _ => bank_completion_reply(request, outcome, name),
+    };
+    let mut reply = NpcConversations::bank_reply(intent, line);
     reply.inventory_changed = !record.coin_lines.is_empty();
     // A historical receipt does not reopen a conversation or restore a missing NPC actor.
-    if admission
-        .states
-        .npc_conversations
-        .current_bank(&admission.states.chat, &runtime, actor, session, intent)
-        .is_none()
-        && let Some(conversation) = reply.conversation.as_mut()
-    {
+    if current.is_none() && let Some(conversation) = reply.conversation.as_mut() {
         conversation.open = None;
     }
     reply

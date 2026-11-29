@@ -163,10 +163,18 @@ async fn refused_gold_exchange(
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let result: i16 = sqlx::query_scalar(
         "SELECT result FROM game_coin_exchange_receipts
-         WHERE game_session_id=$1::uuid AND command_id=$2::numeric",
+         WHERE game_session_id=$1::uuid AND command_id=$2::numeric
+           AND character_id=encode($3,'hex')::uuid AND world_id=encode($4,'hex')::uuid
+           AND npc_identity=$5 AND npc_generation=$6::numeric AND npc_key='oteryn:npc.kepar'
+           AND exchange=1 AND amount=$7::numeric AND inputs='[]'::jsonb AND outputs='[]'::jsonb",
     )
     .bind(session)
     .bind(command)
+    .bind(clients.characters[1].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(actor.identity.as_slice())
+    .bind(actor.generation.to_string())
+    .bind(amount.to_string())
     .fetch_one(&mut database)
     .await?;
     if result != 3 {
@@ -244,13 +252,13 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
         row.pass("insufficient-refusal", proof.coins);
 
         let deposited = bank_before.checked_add(10_000).ok_or("E02 bank balance overflow")?;
-        proof.prompts(&mut client, &dedicated, actor, &[("deposit all", "Do you want to deposit 10000 gold?")]).await?;
-        proof.confirm(&mut client, &dedicated, actor, "You have deposited 10000 gold.", [0, 0, 0], deposited).await?;
+        proof.prompts(&mut client, &dedicated, actor, &[("deposit all", "Would you really like to deposit 10000 gold?")]).await?;
+        proof.confirm(&mut client, &dedicated, actor, "Alright, we have added the amount of 10000 gold to your {balance}. You can {withdraw} your money anytime you want to.", [0, 0, 0], deposited).await?;
         refused_gold_exchange(&mut proof, &mut client, &dedicated, actor, 1, "1 platinum").await?;
         row.pass("bank-only-refusal", (proof.coins, proof.bank));
 
-        proof.prompts(&mut client, &dedicated, actor, &[("withdraw 100 gold", "Do you want to withdraw 100 gold?")]).await?;
-        proof.confirm(&mut client, &dedicated, actor, "You have withdrawn 100 gold.", [0, 1, 0], deposited - 100).await?;
+        proof.prompts(&mut client, &dedicated, actor, &[("withdraw 100 gold", "Are you sure you wish to withdraw 100 gold from your bank account?")]).await?;
+        proof.confirm(&mut client, &dedicated, actor, "Here you are, 100 gold. Please let me know if there is something else I can do for you.", [0, 1, 0], deposited - 100).await?;
         proof.prompts(&mut client, &dedicated, actor, &[("balance", &client_row_e02::balance_line(9900))]).await?;
         let old_session = client.join_snapshot().game_session_id;
         let sequence = client.last_server_sequence();

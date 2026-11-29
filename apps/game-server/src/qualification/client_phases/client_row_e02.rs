@@ -319,10 +319,10 @@ async fn committed_capacity(
     )
     .bind(clients.characters[1].as_slice())
     .fetch_one(&mut database).await?;
-    if vocation != "none" || level != 2 {
+    if vocation != "knight" || level != 1 {
         return Err(format!("unexpected E02 capacity precondition: {vocation} level {level}").into());
     }
-    // The admitted Newhaven character has Global's 600 oz at level 2, without a vocation.
+    // The pinned Newhaven capacity reference gives 600 oz for this level-one knight.
     let capacity = 60_000;
     let mut carried = 0;
     for (_, _, key, quantity, _, _, _) in items {
@@ -637,7 +637,7 @@ pub(super) async fn seed_coin_profile(
 
     let mut characters = clients.characters.to_vec();
     evidence(&format!("FIXTURE row={row} bootstrap={name:?} vocation=Knight"));
-    characters[1] = hunt_route::qualification_character(clients, 1, tag, name, "Knight").await?;
+    characters[1] = hunt_route::qualification_character_once(clients, 1, tag, name, "Knight").await?;
     let dedicated = SeamClients {
         characters: &characters,
         ..*clients
