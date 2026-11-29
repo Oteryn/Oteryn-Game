@@ -209,7 +209,8 @@ fn c09_acquires_frodo_after_he_wanders_from_placement() -> TestResult {
     };
     assert!(meat_seller_at(&entity, &[placement], player));
     entity.display_name = None;
-    assert!(meat_seller_at(&entity, &[placement], player));
+    assert!(!meat_seller_at(&entity, &[placement], player));
+    entity.display_name = Some(EntityDisplayName::new("Frodo").map_err(|_| "Frodo display name")?);
     entity.position.x -= 1;
     assert!(!meat_seller_at(&entity, &[placement], player));
     entity.position.x += 1;
@@ -333,6 +334,7 @@ pub(super) async fn buy_meat(
     {
         return Err(format!("unexpected Frodo meat offer: {offer:?}").into());
     }
+    let gold_before = super::full_row_c02::carried_gold(client)?;
     let before = quantity(client, reference)?;
     client.take_events();
     let reply = runtime::buy(
@@ -355,7 +357,12 @@ pub(super) async fn buy_meat(
         reference,
         before + u64::from(units) * u64::from(offer.count),
     )
-    .await
+    .await?;
+    let gold_after = super::full_row_c02::carried_gold(client)?;
+    if gold_before.checked_sub(gold_after) != Some(u64::from(units) * FRODO_MEAT_PRICE) {
+        return Err(format!("C09 incorrect gold debit: {gold_before}->{gold_after}").into());
+    }
+    Ok(())
 }
 
 pub(super) async fn damage_and_spend_mana(
@@ -373,7 +380,12 @@ pub(super) async fn damage_and_spend_mana(
         "oteryn:creature.poison_spider",
     )
     .await?;
-    client.session_mut().attack_target(None).await?;
+    let clear = client.session_mut().attack_target(None).await?;
+    if clear.status != CommandStatus::Accepted
+        || clear.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+    {
+        return Err(format!("C09 attack clear refused: {clear:?}").into());
+    }
     let (mana, mana_after) = spend_mana(client).await?;
     let before = *client.actor_vitals().ok_or("pre-combat vitals absent")?;
     client.take_events();
@@ -407,17 +419,15 @@ pub(super) async fn spend_mana(client: &mut DevClientSession) -> TestResult<(u32
         .ok_or("spell catalogue absent")?;
     let entries =
         catalog::decode_catalog(&snapshot.payload).map_err(|e| format!("catalogue reply={e:?}"))?;
-    let spell = ["utevo lux", "exura infir"]
-        .into_iter()
-        .find_map(|words| {
-            entries.iter().find(|entry| {
-                entry.available
-                    && entry.words == words
-                    && entry.mana > 0
-                    && entry.rune_item.is_none()
-            })
+    let spell = entries
+        .iter()
+        .find(|entry| {
+            entry.available
+                && entry.words == "utevo lux"
+                && entry.mana > 0
+                && entry.rune_item.is_none()
         })
-        .ok_or("need=available-Light-or-Magic-Patch-for-mana-deficit")?;
+        .ok_or("C09 requires Light for its mana deficit")?;
     let mana = client.actor_vitals().ok_or("pre-cast vitals absent")?.mana;
     let cast = client
         .cast_spell(

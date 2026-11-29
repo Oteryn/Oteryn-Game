@@ -622,15 +622,6 @@ fn near_locker(world: &BundleWorld, at: TilePos) -> bool {
     })
 }
 
-fn town_route_retry_delay(
-    disposition: StepDisposition,
-    stationary: bool,
-    attempt: u8,
-) -> Option<Duration> {
-    (disposition == StepDisposition::Rejected && stationary && attempt <= 5)
-        .then_some(Duration::from_millis(500))
-}
-
 struct HuntDeath {
     actor: crate::foundation::ExactActorRef,
     stamina: u16,
@@ -841,37 +832,18 @@ async fn walk_with_landing_budget(
     let mut blocked = std::collections::BTreeSet::new();
     while let Some(direction) = path.pop_front() {
         let before = client.world_spatial().actor_position;
-        let movement = async {
-            let mut outcome = client.step_retrying(direction).await?;
-            for attempt in 1..=6 {
-                if outcome.disposition != StepDisposition::Rejected
-                    || client.world_spatial().actor_position != before
-                {
-                    break;
-                }
-                evidence(&format!(
-                    "town_route step_rejected attempt={attempt} direction={direction:?} from={before:?} expected={:?} actual={:?}",
-                    landing(tile(before)?, direction),
-                    client.world_spatial().actor_position,
-                ));
-                let Some(delay) = town_route_retry_delay(
-                    outcome.disposition,
-                    client.world_spatial().actor_position == before,
-                    attempt,
-                ) else {
-                    break;
-                };
-                tokio::time::sleep(delay).await;
-                outcome = client.step_retrying(direction).await?;
-            }
-            TestResult::Ok(outcome)
-        };
+        let movement = async { TestResult::Ok(client.step(direction).await?) };
         let outcome = match step_budget {
             Some(budget) => tokio::time::timeout(budget, movement).await.map_err(|_| {
                 format!("town route step deadline direction={direction:?} from={before:?}")
             })?,
             None => movement.await,
         }?;
+        if outcome.disposition != StepDisposition::Moved {
+            evidence(&format!(
+                "town_route refusal direction={direction:?} from={before:?} outcome={outcome:?}"
+            ));
+        }
         let from = tile(before)?;
         let expected = landing(from, direction);
         if outcome.disposition == StepDisposition::Blocked
@@ -902,6 +874,9 @@ async fn walk_with_landing_budget(
                     &landing,
                 )
             {
+                evidence(&format!(
+                    "town_route occupant_detour from={from:?} occupied={occupied:?} route={detour:?}"
+                ));
                 path = detour.into();
                 continue;
             }
@@ -923,6 +898,9 @@ async fn walk_with_landing_budget(
             .into());
         }
         client.take_events();
+        if outcome.step_wait_ms != 0 {
+            tokio::time::sleep(Duration::from_millis(u64::from(outcome.step_wait_ms))).await;
+        }
     }
     Ok(())
 }
@@ -3501,7 +3479,9 @@ pub(super) async fn connect_character(
     tag: u8,
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
-    Ok(connect_character_with_capture(clients, tag, index, None).await?.0)
+    Ok(connect_character_with_capture(clients, tag, index, None)
+        .await?
+        .0)
 }
 
 async fn connect_character_with_capture(
@@ -3801,27 +3781,6 @@ fn qualification_nbfix_fresh_grants_for_reconnects_and_colliding_tags() -> TestR
         assert_eq!(attempt[8] >> 6, 2);
     }
     Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn qualification_nbroute_retries_only_stationary_rejections_with_a_bound() {
-    for attempt in 1..=6 {
-        assert_eq!(
-            town_route_retry_delay(StepDisposition::Rejected, true, attempt),
-            (attempt <= 5).then_some(Duration::from_millis(500)),
-        );
-        for disposition in [StepDisposition::Moved, StepDisposition::Blocked] {
-            assert_eq!(town_route_retry_delay(disposition, true, attempt), None);
-        }
-        for disposition in [
-            StepDisposition::Moved,
-            StepDisposition::Blocked,
-            StepDisposition::Rejected,
-        ] {
-            assert_eq!(town_route_retry_delay(disposition, false, attempt), None);
-        }
-    }
 }
 
 #[cfg(test)]

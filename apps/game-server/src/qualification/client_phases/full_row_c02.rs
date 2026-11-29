@@ -152,37 +152,38 @@ async fn wait_count(
     }
 }
 
+pub(super) fn carried_gold(client: &DevClientSession) -> TestResult<u64> {
+    let gold = [
+        (reference(3031)?, 1),
+        (reference(3035)?, 100),
+        (reference(3043)?, 10_000),
+    ];
+    Ok(client
+        .inventory()
+        .ok_or("gold-inventory-absent")?
+        .entries
+        .iter()
+        .map(|e| {
+            gold.iter()
+                .find(|(k, _)| *k == e.item_definition_ref)
+                .map_or(0, |(_, v)| u64::from(e.count.get()) * v)
+        })
+        .sum())
+}
+
 pub(super) async fn earn_gold(
     client: &mut DevClientSession,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     needed: u64,
 ) -> TestResult {
-    let gold = [
-        (reference(3031)?, 1),
-        (reference(3035)?, 100),
-        (reference(3043)?, 10_000),
-    ];
-    let value = |client: &DevClientSession| -> TestResult<u64> {
-        Ok(client
-            .inventory()
-            .ok_or("gold-inventory-absent")?
-            .entries
-            .iter()
-            .map(|e| {
-                gold.iter()
-                    .find(|(k, _)| *k == e.item_definition_ref)
-                    .map_or(0, |(_, v)| u64::from(e.count.get()) * v)
-            })
-            .sum())
-    };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    while value(client)? < needed {
+    while carried_gold(client)? < needed {
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
                 "gold-combat-budget:observed={}:needed={needed}",
-                value(client)?
+                carried_gold(client)?
             )
             .into());
         }

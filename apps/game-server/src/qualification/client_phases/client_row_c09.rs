@@ -39,6 +39,7 @@ async fn replay_capture(
     capture: &oteryn_dev_client::InboundCapture,
     session_id: &oteryn_protocol_oteryn::GameSessionId,
     sequences: (u64, u64, u64),
+    meat: std::num::NonZeroU32,
     expected: (ActorVitals, ActorVitals),
 ) -> TestResult {
     use oteryn_protocol_oteryn::actor_spell::encode_actor_vitals;
@@ -49,16 +50,16 @@ async fn replay_capture(
         .parent()
         .ok_or("node log directory missing")?
         .join("c09-replay");
-    std::fs::create_dir(&root)?;
     let bytes = capture.bytes().ok_or("C09 inbound transcript overflow")?;
     if bytes.is_empty() {
         return Err("C09 inbound transcript empty".into());
     }
-    std::fs::write(root.join("inbound.frames"), &bytes)?;
+    write_replay_capture(&root, &bytes)?;
     let binding = serde_json::to_string(&(
         character_id.as_bytes(),
         session_id.as_bytes(),
         sequences,
+        meat,
         encode_actor_vitals(&expected.0).map_err(|e| format!("C09 baseline: {e:?}"))?,
         encode_actor_vitals(&expected.1).map_err(|e| format!("C09 regeneration: {e:?}"))?,
         Sha256::digest(&bytes).to_vec(),
@@ -99,10 +100,11 @@ async fn c09_live_food_capture_replay() -> TestResult {
     use sha2::{Digest, Sha256};
 
     let root = Path::new(&required("C09_REPLAY_DIRECTORY")?).to_path_buf();
-    let (character, session, sequences, before, after, digest): (
+    let (character, session, sequences, meat, before, after, digest): (
         Vec<u8>,
         Vec<u8>,
         (u64, u64, u64),
+        std::num::NonZeroU32,
         Vec<u8>,
         Vec<u8>,
         Vec<u8>,
@@ -138,6 +140,14 @@ async fn c09_live_food_capture_replay() -> TestResult {
             != expected
     {
         return Err("C09 raw replay disagrees with the live session or vitals".into());
+    }
+    let inventory = replay.inventory().ok_or("C09 replay inventory absent")?;
+    if inventory
+        .entries
+        .iter()
+        .any(|item| item.item_definition_ref == meat)
+    {
+        return Err("C09 replay did not observe the meat debit".into());
     }
     evidence(&format!(
         "C09_REPLAY verified before={} use={} regenerated={}",
@@ -273,6 +283,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                         use_reply.result_server_sequence,
                         delta.server_sequence,
                     ),
+                    meat,
                     (before, delta.value),
                 )
                 .await?;
@@ -289,12 +300,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
 }
 
+fn write_replay_capture(root: &Path, bytes: &[u8]) -> TestResult {
+    std::fs::create_dir(root)?;
+    std::fs::write(root.join("inbound.frames"), bytes)?;
+    Ok(())
+}
+
 #[test]
 fn c09_missing_capture_directory_is_an_error() {
     let directory = Path::new(file!()).join("cannot-create-child-under-source");
-    assert!(write_packet(&directory, "capture.bin", b"frame").is_err());
-}
-fn write_packet(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
-    std::fs::write(root.join(name), bytes)
-        .map_err(|error| format!("capture-write-error {name}: {error}").into())
+    assert!(write_replay_capture(&directory, b"frame").is_err());
 }
