@@ -673,43 +673,62 @@ async fn move_equipment_inner(
             let Some(durable) = durable_move(request) else {
                 return refused(RejectionStage::EquipmentRequest);
             };
-            if house {
-                admission
-                    .root
-                    .commit_house_equipment_move(
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(session, command_id),
-                        &NativeItemWeights(native),
-                        durable,
-                        *admission.channel_id.as_bytes(),
-                    )
+            loop {
+                let result = if house {
+                    admission
+                        .root
+                        .commit_house_equipment_move(
+                            admission.character,
+                            admission.holder,
+                            &fence,
+                            CommandRef::new(session, command_id),
+                            &NativeItemWeights(native),
+                            durable,
+                            *admission.channel_id.as_bytes(),
+                        )
+                        .await
+                } else if hotkey {
+                    admission
+                        .root
+                        .commit_hotkey_equipment_move(
+                            admission.character,
+                            admission.holder,
+                            &fence,
+                            CommandRef::new(command.game_session_id, command_id),
+                            &NativeItemWeights(native),
+                            durable,
+                        )
+                        .await
+                } else {
+                    admission
+                        .root
+                        .commit_equipment_move(
+                            admission.character,
+                            admission.holder,
+                            &fence,
+                            CommandRef::new(command.game_session_id, command_id),
+                            &NativeItemWeights(native),
+                            durable,
+                        )
+                        .await
+                };
+                // RootUnavailable here is a failed holder checkout before opening
+                // the transaction. Any later storage error must go to replay.
+                if !matches!(
+                    result,
+                    Err(crate::durability::DurabilityError::RootUnavailable)
+                ) || !retry
+                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
                     .await
-            } else if hotkey {
-                admission
-                    .root
-                    .commit_hotkey_equipment_move(
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native),
-                        durable,
-                    )
-                    .await
-            } else {
-                admission
-                    .root
-                    .commit_equipment_move(
-                        admission.character,
-                        admission.holder,
-                        &fence,
-                        CommandRef::new(command.game_session_id, command_id),
-                        &NativeItemWeights(native),
-                        durable,
-                    )
-                    .await
+                {
+                    break result;
+                }
+                super::operator_event(&format!(
+                    "event=equipment_move_holder state=retry stage=checkout command_id={} error=RootUnavailable source={}:{}",
+                    command.command_id,
+                    file!(),
+                    line!(),
+                ));
             }
         }
     };
@@ -750,12 +769,26 @@ async fn move_equipment_inner(
             if refreshed {
                 EquipmentMoveResult::Committed
             } else {
+                super::operator_event(&format!(
+                    "event=equipment_move_unavailable stage=refresh command_id={} checkpointed={checkpointed} source={}:{}",
+                    command.command_id,
+                    file!(),
+                    line!(),
+                ));
                 EquipmentMoveResult::Unknown
             }
         }
         Ok(Err(EquipmentMoveRefusal::Rejected)) => refused(RejectionStage::EquipmentCommit),
         Ok(Err(refusal)) => EquipmentMoveResult::Refused(refusal),
-        Err(_) => EquipmentMoveResult::Unknown,
+        Err(error) => {
+            super::operator_event(&format!(
+                "event=equipment_move_unavailable stage=commit command_id={} error={error:?} source={}:{}",
+                command.command_id,
+                file!(),
+                line!(),
+            ));
+            EquipmentMoveResult::Unknown
+        }
     }
 }
 
