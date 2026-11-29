@@ -544,7 +544,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
     let target_session = uuid_text(target.join_snapshot().game_session_id.as_bytes());
     let initial_revision =
         with_peer_liveness(&mut caster, client_row_p17::privacy_revision(clients)).await?;
-    let denied_reply = with_peer_liveness(&mut caster, async {
+    let (initial, denied_reply) = with_peer_liveness(&mut caster, async {
         let initial = list(&mut target).await?;
         if matches!(initial.modes, 0 | 2) || !initial.players.is_empty() {
             return Err(format!(
@@ -560,7 +560,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
             return Err(format!("step 1 deny-all list mismatch: {denied:?}").into());
         }
         row.pass("deny-modes", 0_u8);
-        Ok(reply)
+        Ok((initial, reply))
     })
     .await?;
 
@@ -738,10 +738,17 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult<String>
         return Err(format!("step 8 denial lacked protected reply: {denied:?}").into());
     }
     row.pass("removed-cast-refusal", denied);
-    with_peer_liveness(
-        &mut caster,
-        harness_support::asserted_logout(&mut target, clients.url),
-    )
+    with_peer_liveness(&mut caster, async {
+        // The client row uses this same target when both selectors share a world.
+        if settings(&mut target, &[0, initial.modes]).await? != [1]
+            || list(&mut target).await? != initial
+        {
+            return Err("P17 target privacy settings were not restored".into());
+        }
+        client_row_p17::assert_persisted(clients, initial.modes, &[], initial_revision + 5).await?;
+        harness_support::asserted_logout(&mut target, clients.url).await?;
+        Ok(())
+    })
     .await?;
     let expected_wire = carried_wire(&caster)?;
     harness_support::asserted_logout(&mut caster, clients.url).await?;
