@@ -841,6 +841,22 @@ async fn prepare_fighter(
     Ok((fighter, expected))
 }
 
+async fn active_logout_lease(
+    database: &mut sqlx::PgConnection,
+    session: &[u8; 16],
+) -> TestResult<(Vec<u8>, String)> {
+    // The admission journal encodes ACTIVE as state 2.
+    Ok(sqlx::query_as(
+        "SELECT current_transport_ref, current_generation::text
+           FROM game_durability_reconnect_sessions
+          WHERE game_session_id=encode($1,'hex')::uuid AND session_state=2
+            AND current_transport_ref IS NOT NULL",
+    )
+    .bind(session.as_slice())
+    .fetch_one(database)
+    .await?)
+}
+
 fn validate_party_refusal(
     log: &str,
     session: &str,
@@ -1248,6 +1264,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             format!("step 5 expected one outgoing white-skull situation: {active:?}").into(),
         );
     }
+    let locked_session = a.join_snapshot().game_session_id;
+    let before_refusal = active_logout_lease(&mut database, locked_session.as_bytes()).await?;
     let in_fight = a.session_mut().logout().await?;
     if in_fight.status != CommandStatus::Rejected
         || !matches!(
@@ -1257,15 +1275,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("S02 locked logout expected InFight, observed {in_fight:?}").into());
     }
-    let still_live: bool = sqlx::query_scalar(
-        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
-          WHERE game_session_id=encode($1,'hex')::uuid AND session_state=1
-            AND current_transport_ref IS NOT NULL)",
-    )
-    .bind(a.join_snapshot().game_session_id.as_bytes().as_slice())
-    .fetch_one(&mut database)
-    .await?;
-    if !still_live {
+    let after_refusal = active_logout_lease(&mut database, locked_session.as_bytes()).await?;
+    if after_refusal != before_refusal {
         return Err(format!("S02 locked logout changed the live lease: {in_fight:?}").into());
     }
     evidence(&format!("S02_LOGOUT_LOCK refusal={in_fight:?} live=true"));
