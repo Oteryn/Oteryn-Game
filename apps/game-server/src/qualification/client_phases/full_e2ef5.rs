@@ -4535,9 +4535,25 @@ pub(super) async fn tile_item_client_capture(
     let product = provisioning::item_reference(&index, 3166)?;
     let blanks = rune_quantity(&client, blank)?.checked_sub(8).ok_or("C16d training needs eight carried blank runes")?;
     let products = rune_quantity(&client, product)?.checked_add(32).ok_or("C16d training item overflow")?;
-    for _ in 0..8 {
+    // Global Energy Wall conjures four runes for one blank, 1000 mana and five soul.
+    // https://tibia.fandom.com/wiki/Energy_Wall
+    if !matches!(training.mana, crate::spell::ManaCost::Fixed(1_000)) || training.soul != 5 {
+        return Err("C16d Energy Wall training has the wrong mana or soul cost".into());
+    }
+    for remaining_casts in (0..8).rev() {
         spell_ready(&mut client, training).await?;
-        player_spell(&mut client, book, words, oteryn_protocol_oteryn::actor_spell::SpellTarget::None, false).await?;
+        let cast = player_spell(
+            &mut client,
+            book,
+            words,
+            oteryn_protocol_oteryn::actor_spell::SpellTarget::None,
+            false,
+        )
+        .await?;
+        let receipt = inventory_quantity(&mut client, product, products - 4 * remaining_casts).await?;
+        if receipt <= cast.result_server_sequence || rune_quantity(&client, blank)? != blanks + remaining_casts {
+            return Err(format!("C16d training cast {} lacks exact live item exchange at sequence {receipt}", cast.command_id).into());
+        }
     }
     strict_tile_rejoin(
         &mut client,
@@ -4628,10 +4644,11 @@ async fn strict_tile_rejoin(
     {
         return Err("C16d relog did not retain position and paid vitals in a new session".into());
     }
-    if tile_inventory(client)? != inventory_before {
-        return Err(
-            "C16d fresh admission changed backpack, equipment, or carried item entries".into(),
-        );
+    let inventory_after = tile_inventory(client)?;
+    if inventory_after != inventory_before {
+        return Err(format!(
+            "C16d fresh admission changed carried entries: before={inventory_before:?} after={inventory_after:?}"
+        ).into());
     }
     let condition: Option<serde_json::Value> = sqlx::query_scalar(
         "SELECT snapshot FROM game_character_condition_snapshots
