@@ -987,7 +987,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let handle = invitation_handle(&invitation, &leader_name)?;
     let ai = icons(&mut a).await?;
     let bi = icons(&mut b).await?;
-    require_icons(&ai, [(a_ref, 4, 0), (b_ref, 2, 0)])?;
+    // The pending party already contains its leader. The invited peer remains unmarked.
+    require_icons(&ai, [(a_ref, 4, 2), (b_ref, 2, 0)])?;
     require_icons(&bi, [(a_ref, 1, 0), (b_ref, 0, 0)])?;
     row.pass("invite-shields", (reply, ai, bi));
 
