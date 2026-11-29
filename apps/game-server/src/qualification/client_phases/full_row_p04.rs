@@ -82,7 +82,10 @@ async fn send(
 ) -> TestResult<Reply> {
     let (reply, _, _) = client_row_p04::send_live(client, action, selection)
         .await
-        .map_err(|error| format!("task-board action={action} selection={selection}: {error}"))?;
+        .map_err(|error| {
+            verdict::record_error(error.as_ref());
+            verdict::context(format!("task-board action={action} selection={selection}: {error}"), error)
+        })?;
     Ok(reply)
 }
 
@@ -267,15 +270,7 @@ async fn run(
     }) {
         return Err("weekly-delivery did not recognize the exact carried fixture items".into());
     }
-    let handles: Vec<_> = delivery_inventory(&client)?
-        .entries
-        .iter()
-        .filter(|entry| entry.item_definition_ref == bag)
-        .map(|entry| entry.handle)
-        .collect();
-    for &handle in &handles {
-        open_delivery_bag(&mut client, handle).await?;
-    }
+    let handles = open_delivery_bags(&mut client, bag).await?;
     if carried_delivery_count(&mut client, reference, &handles)? != inventory_funded {
         return Err("weekly-delivery carried inventory differs from the required items".into());
     }
@@ -417,12 +412,15 @@ async fn run(
     let durable = client_row_p04::durable_board(&mut database, &clients.characters[0]).await?;
     let readmitted_custody =
         client_row_p04::durable_carried(&mut database, &clients.characters[0]).await?;
+    let readmitted_handles = open_delivery_bags(&mut fresh, bag).await?;
+    let readmitted_delivery_count = carried_delivery_count(&mut fresh, reference, &readmitted_handles)?;
     journey.check(
         8,
         persisted == reset
             && durable.as_ref() == Some(&committed)
-            && readmitted_custody == before_logout_custody,
-        (&reset, &persisted, readmitted_custody.len()),
+            && readmitted_custody == before_logout_custody
+            && readmitted_delivery_count == consumed,
+        (&reset, &persisted, readmitted_custody.len(), consumed, readmitted_delivery_count),
     );
     logout_once(&mut fresh).await?;
     Ok(())
@@ -454,6 +452,22 @@ fn delivery_reference(
         .definition_at(reference)
         .ok_or("weekly-delivery item definition is absent")?;
     Ok(reference)
+}
+
+async fn open_delivery_bags(
+    client: &mut oteryn_dev_client::DevClientSession,
+    reference: std::num::NonZeroU32,
+) -> TestResult<Vec<oteryn_protocol_oteryn::item_view::ItemHandle>> {
+    let handles: Vec<_> = delivery_inventory(client)?
+        .entries
+        .iter()
+        .filter(|entry| entry.item_definition_ref == reference)
+        .map(|entry| entry.handle)
+        .collect();
+    for &handle in &handles {
+        open_delivery_bag(client, handle).await?;
+    }
+    Ok(handles)
 }
 
 async fn open_delivery_bag(
