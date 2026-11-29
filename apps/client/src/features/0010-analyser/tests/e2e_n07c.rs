@@ -45,6 +45,14 @@ fn captured_events(e: &str) -> Result<Vec<SessionEvent>, Error> {
     if count == 0 {
         return Err("empty analyser event capture".into());
     }
+    if e.lines()
+        .filter(|line| line.starts_with("event_") && !line.starts_with("event_count="))
+        .count()
+        != count
+    {
+        return Err("analyser event count differs from the capture".into());
+    }
+    let mut previous = None;
     (0..count)
         .map(|index| {
             let fields: Vec<_> = value(e, &format!("event_{index}"))?.split(' ').collect();
@@ -64,6 +72,12 @@ fn captured_events(e: &str) -> Result<Vec<SessionEvent>, Error> {
             if server_sequence == 0 || new_revision <= base_revision {
                 return Err("invalid analyser event revisions".into());
             }
+            if let Some((last_sequence, last_revision)) = previous
+                && (server_sequence <= last_sequence || base_revision != last_revision)
+            {
+                return Err("discontinuous analyser event stream".into());
+            }
+            previous = Some((server_sequence, new_revision));
             use oteryn_session::analyser_transport::{
                 decode_analyser_facts, decode_attributed_analyser_facts,
             };
@@ -243,4 +257,15 @@ fn attributed_capture_retains_attacker_and_requires_selection() -> Result<(), Er
             .is_err()
     );
     Ok(())
+}
+
+#[test]
+fn capture_rejects_undeclared_and_discontinuous_events() {
+    let capture = "capture_kind=raw-analyser-v1\nattribution_selected=true\nevent_count=2\n\
+                   event_0=attributed 12 3 4 0a082206080110061802\n\
+                   event_1=attributed 14 4 5 0a082206080110061802\n";
+    assert!(captured_events(capture).is_ok());
+    assert!(captured_events(&capture.replace("event_count=2", "event_count=1")).is_err());
+    assert!(captured_events(&capture.replace("14 4 5", "14 5 6")).is_err());
+    assert!(captured_events(&capture.replace("14 4 5", "11 4 5")).is_err());
 }
