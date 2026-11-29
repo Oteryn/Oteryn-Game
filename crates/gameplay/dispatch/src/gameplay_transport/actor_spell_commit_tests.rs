@@ -935,6 +935,52 @@ fn analyser_committed_combat_emits_applied_damage_and_healing_once() {
 }
 
 #[test]
+fn analyser_credits_healing_in_paid_self_successor_once() {
+    use oteryn_protocol_oteryn::analyser::{AnalyserFact, AnalyserImpact, decode_analyser_facts};
+    let mut f = fixture();
+    f.batch.effects.clear();
+    let before = f
+        .states
+        .get(&f.runtime, f.caster, f.session)
+        .expect("caster");
+    let start = before.vitals().health;
+    f.next.apply_batch_leech(7, 0);
+    assert_eq!(f.next.vitals().health, start + 7);
+    f.batch.anchor = Some(f.next.payment_anchor_from(before).expect("paid successor"));
+    assert_eq!(
+        f.states.analyser.snapshot(f.caster, f.session, 1, None),
+        Some(false)
+    );
+    let staged = f
+        .runtime
+        .stage_spell_batch(&f.batch)
+        .expect("physical stage");
+    let proof = stage_player_batch(&f.runtime, &f.states, &f.batch, Some(f.next.clone()))
+        .expect("player stage");
+    let receipt = commit_owner_batch(&mut f.runtime, &mut f.states, staged, Some(proof))
+        .expect("committed self cast");
+    assert!(receipt.applied);
+    let bytes = f
+        .states
+        .analyser
+        .next(f.caster, f.session, 1)
+        .expect("committed self heal");
+    assert_eq!(
+        decode_analyser_facts(&bytes).expect("typed facts"),
+        [AnalyserFact::Impact(AnalyserImpact::Healing(
+            NonZeroU32::new(7).expect("positive heal")
+        ))]
+    );
+    let replay = f.runtime.stage_spell_batch(&f.batch).expect("replay stage");
+    assert!(
+        !commit_owner_batch(&mut f.runtime, &mut f.states, replay, None)
+            .expect("replay")
+            .applied
+    );
+    assert!(f.states.analyser.next(f.caster, f.session, 1).is_none());
+}
+
+#[test]
 fn global_spell_leech_uses_pre_overkill_damage_and_does_not_replay() {
     let mut f = fixture();
     f.batch.effects.truncate(1);

@@ -29,6 +29,7 @@ pub struct PlayerBatchPreflight {
     batch: OwnerCombatBatch,
     analyser_element: oteryn_protocol_oteryn::damage_element::DamageElement,
     analyser_leech: u32,
+    analyser_paid_healing: u32,
     analyser_parts: Vec<DamageSplit>,
     replacements: Vec<Replacement>,
     wheel_shielding: Vec<(ExactActorRef, u32)>,
@@ -877,6 +878,7 @@ fn stage_player_batch_inner(
     replacements
         .try_reserve(batch.effects.len().saturating_add(1))
         .map_err(|_| SpellCastDisposition::Rejected)?;
+    let mut analyser_paid_healing = 0;
     if let Some(anchor) = &batch.anchor {
         let session = batch.command.game_session_id();
         let before = states
@@ -886,6 +888,8 @@ fn stage_player_batch_inner(
         if !next.paid_successor_of(before, anchor) {
             return Err(SpellCastDisposition::Rejected);
         }
+        // A source self cast can heal in its paid successor before any batch effects.
+        analyser_paid_healing = next.vitals().health.saturating_sub(before.vitals().health);
         replacements.push(Replacement {
             index: states
                 .index(batch.caster, session)
@@ -1086,6 +1090,7 @@ fn stage_player_batch_inner(
         analyser_element,
         analyser_parts,
         analyser_leech: 0,
+        analyser_paid_healing,
         batch: batch.clone(),
         replacements,
         wheel_shielding,
@@ -1194,10 +1199,17 @@ pub fn install_owner_batch(
     if receipt.applied {
         let element = preflight.analyser_element;
         let leech = preflight.analyser_leech;
+        let paid_healing = preflight.analyser_paid_healing;
         let split = std::mem::take(&mut preflight.analyser_parts);
         let batch = preflight.install(runtime, states);
         states.owner_wake.notify_one();
         // Advisory allocation follows both owner installations.
+        states.analyser.impact(
+            batch.caster,
+            batch.command.game_session_id(),
+            paid_healing,
+            None,
+        );
         states.analyser_batch(runtime, &batch, &receipt, element, &split);
         states
             .analyser
