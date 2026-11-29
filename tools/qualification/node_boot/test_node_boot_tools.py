@@ -687,6 +687,22 @@ class CloudRunSummaryTests(unittest.TestCase):
                                     check=True, capture_output=True, text=True)
             self.assertEqual(result.stdout.strip(), str(work.resolve()))
 
+    def test_paralyze_batch_selects_both_rows_and_bypasses_retry_helpers(self):
+        phases = HERE.parents[2] / "apps/game-server/src/qualification/client_phases"
+        batch = (phases / "world.rs").read_text().split("if e2e_row_selected(102) {", 1)[1].split(
+            "if e2e_row_selected(103)", 1)[0]
+        self.assertIn("full_e2ef5::paralyze_row(clients, world).await", batch)
+        self.assertIn("client_row_c16b::run_packet(clients, world).await", batch)
+        client = (phases / "client_row_c16b.rs").read_text()
+        full = (phases / "full_e2ef5.rs").read_text().split("async fn paralyze(", 1)[1].split(
+            "fn barrier_parameters", 1)[0]
+        self.assertEqual(client.count("client.step(direction).await?"), 1)
+        self.assertEqual(client.count("client.session_mut().logout().await?"), 1)
+        for path in (client, full):
+            for retry in ("step_retrying(", "logout_retrying_busy(", "rune_cleanup(", "rune_rejoin(",
+                          "player_logout(", "seed_item_pair(", " walk("):
+                self.assertNotIn(retry, path)
+
     def test_paralyze_replay_never_qualifies_missing_capture_or_panel_only_evidence(self):
         cloud = (HERE / "cloud_run.sh").read_text()
         helper = cloud[cloud.index("replay_c16b()"):cloud.index("\nfailed=0")]
@@ -701,7 +717,8 @@ class CloudRunSummaryTests(unittest.TestCase):
                     log.write_text("SEAM_EVIDENCE e2e_all scenario=C16b.client status=CAPTURED evidence=live\n")
                     if have_capture:
                         (root / "c16b-condition.bin").write_bytes(b"fixture")
-                        (root / "c16b-expected.txt").write_text("fixture")
+                        with log.open("a") as stream:
+                            stream.write("SEAM_EVIDENCE C16B_CAPTURE sha256=" + "a" * 64 + "\n")
                     command = helper + textwrap.dedent("""
                         cargo() { printf '%s\n' 'test result: ok. 1 passed; 0 failed; 0 ignored;'; }
                         replay_c16b "$1/node.log" "$1" "$1/replay.log"

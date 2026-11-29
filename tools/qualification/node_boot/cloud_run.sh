@@ -112,13 +112,14 @@ trap 'interrupt_run 143' TERM
 
 # C16b's live capture verdict is provisional until the named replay runs.
 replay_c16b() {
-  local log=$1 capture=$2 replay=$3 verdict=FAIL evidence=missing-live-capture
-  if [[ $(awk '$1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
+  local log=$1 capture=$2 replay=$3 verdict=FAIL evidence=missing-live-capture digest
+  digest=$(sed -nE 's/^SEAM_EVIDENCE C16B_CAPTURE sha256=([a-f0-9]{64})$/\1/p' "$log")
+  if [[ "$digest" =~ ^[a-f0-9]{64}$ ]] && [[ $(awk '$1 == "SEAM_EVIDENCE" && $2 == "e2e_all" &&
       $3 == "scenario=C16b.client" && $4 == "status=CAPTURED" { count++ }
       END { print count + 0 }' "$log") == 1 ]] &&
-    [[ -s "$capture/c16b-condition.bin" && -s "$capture/c16b-expected.txt" ]]; then
+    [[ -s "$capture/c16b-condition.bin" ]]; then
     evidence=client-replay-failed
-    if E2E_ALL_CAPTURE_DIR="$capture" cargo test --locked -p oteryn-client-ui --lib \
+    if E2E_ALL_CAPTURE_DIR="$capture" OTERYN_C16B_CAPTURE_SHA256="$digest" cargo test --locked -p oteryn-client-ui --lib \
       replay_paralyze_condition_payload -- --ignored > "$replay" 2>&1 &&
       grep -qE '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay"; then
       verdict=PASS

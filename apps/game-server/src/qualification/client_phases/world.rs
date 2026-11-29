@@ -1806,6 +1806,10 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(102) {
+                if !groups.runs("f5") {
+                    full_e2ef5::paralyze_row(clients, world).await;
+                    release_row_characters(clients).await?;
+                }
                 verdict::indexed("C16b.client", async {
                     client_row_c16b::run_packet(clients, world).await;
                     release_row_characters(clients).await

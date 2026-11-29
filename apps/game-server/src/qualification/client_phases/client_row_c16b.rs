@@ -12,6 +12,71 @@ use oteryn_protocol_oteryn::condition_status::{
 };
 
 const PARALYSED_ICON: u8 = 14;
+const PARALYZE_LIFETIME: Duration = Duration::from_secs(6);
+
+pub(super) async fn walk_once_per_tile(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    path: &[StepDirection],
+) -> TestResult {
+    for &direction in path {
+        let wait = step_once(client, world, direction).await?;
+        if wait != 0 {
+            client
+                .service_liveness(Duration::from_millis(u64::from(wait)))
+                .await?;
+        }
+    }
+    Ok(())
+}
+
+async fn step_once(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+    direction: StepDirection,
+) -> TestResult<u32> {
+    let before = tile(client.world_spatial().actor_position)?;
+    let expected = destination(world, before, direction).ok_or("C16b invalid planned landing")?;
+    let outcome = client.step(direction).await?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != StepDisposition::Moved
+        || outcome.world_spatial_delta.is_none()
+        || tile(client.world_spatial().actor_position)? != expected
+    {
+        let occupants: Vec<_> = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|entities| entities.iter())
+            .filter(|entity| tile(entity.position).ok() == Some(expected))
+            .map(|entity| entity.entity)
+            .collect();
+        return Err(format!(
+            "C16b STEP failed from={before:?} expected={expected:?} actual={:?} occupants={occupants:?} outcome={outcome:?}",
+            client.world_spatial().actor_position
+        ).into());
+    }
+    verdict::Harness::global().progress("walk");
+    Ok(outcome.step_wait_ms)
+}
+
+pub(super) async fn logout_once(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::logout::LogoutResult;
+    let outcome = client.session_mut().logout().await?;
+    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+        return Err(format!("C16b first logout failed: {outcome:?}").into());
+    }
+    Ok(())
+}
+
+pub(super) async fn return_and_logout(
+    client: &mut oteryn_dev_client::DevClientSession,
+    world: &BundleWorld,
+) -> TestResult {
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route(world, from, |at| at == TOWN).ok_or("C16b town return route absent")?;
+    walk_once_per_tile(client, world, &path).await?;
+    logout_once(client).await
+}
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
     let result = verdict::indexed_timeout(
@@ -61,7 +126,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         "c16b-druid".into(),
     )
     .await?;
-    drop(caster);
+    logout_once(&mut caster).await?;
     caster = connect_character(&scoped, 0x16, 0).await?;
     if caster.join_snapshot().game_session_id == original
         || full_e2ef5::level(&mut caster).await? != 100
@@ -92,14 +157,14 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     .await?;
     capture(&mut caster, target, world, reference, capture_dir).await?;
     let cast_session = caster.join_snapshot().game_session_id;
-    drop(caster);
-    let fresh = connect_character(&scoped, 0x16, 0).await?;
+    return_and_logout(&mut caster, world).await?;
+    let mut fresh = connect_character(&scoped, 0x16, 0).await?;
     if fresh.join_snapshot().game_session_id == cast_session
         || full_e2ef5::rune_quantity(&fresh, reference)? != 0
     {
         return Err("C16b rune debit did not survive fresh admission".into());
     }
-    Ok(())
+    logout_once(&mut fresh).await
 }
 
 async fn capture(
@@ -118,7 +183,8 @@ async fn capture(
             full_e2ef5::rune_corridor(world, at).is_some()
         })
         .ok_or("C16b no reachable non-PZ equal-ground target corridor")?;
-        full_e2ef5::with_observer_liveness(caster, walk(&mut target, world, &path)).await?;
+        full_e2ef5::with_observer_liveness(caster, walk_once_per_tile(&mut target, world, &path))
+            .await?;
         let cells = full_e2ef5::rune_corridor(world, tile(target.world_spatial().actor_position)?)
             .ok_or("C16b target corridor vanished")?;
         let approach = route(world, tile(caster.world_spatial().actor_position)?, |at| {
@@ -131,7 +197,11 @@ async fn capture(
                     .is_some_and(|tile| !tile.protection_zone())
         })
         .ok_or("C16b caster cannot approach the independent target")?;
-        full_e2ef5::with_observer_liveness(&mut target, walk(caster, world, &approach)).await?;
+        full_e2ef5::with_observer_liveness(
+            &mut target,
+            walk_once_per_tile(caster, world, &approach),
+        )
+        .await?;
         caster.service_liveness(Duration::from_millis(50)).await?;
         let entity = target
             .world_entities()
@@ -142,6 +212,12 @@ async fn capture(
             })
             .map(|entity| entity.entity)
             .ok_or("C16b target own native entity absent")?;
+        if caster
+            .world_entities()
+            .is_none_or(|entities| !entities.iter().any(|entry| entry.entity == entity))
+        {
+            return Err("C16b intended target generation is not visible to the caster".into());
+        }
         if query(&mut target)
             .await?
             .1
@@ -151,9 +227,31 @@ async fn capture(
         {
             return Err("C16b target was paralysed before the cast".into());
         }
+        let forward =
+            route(world, cells[0], |at| at == cells[1]).ok_or("C16b baseline direction absent")?;
+        let reverse =
+            route(world, cells[1], |at| at == cells[0]).ok_or("C16b return direction absent")?;
+        let ([forward], [reverse]) = (forward.as_slice(), reverse.as_slice()) else {
+            return Err("C16b equal-ground trial must use adjacent cardinal steps".into());
+        };
+        let baseline = full_e2ef5::with_observer_liveness(caster, async {
+            let duration = step_once(&mut target, world, *forward).await?;
+            target
+                .service_liveness(Duration::from_millis(u64::from(duration)))
+                .await?;
+            walk_once_per_tile(&mut target, world, &[*reverse]).await?;
+            Ok(duration)
+        })
+        .await?;
+        if baseline == 0 {
+            return Err("C16b missing server pacing receipt for baseline".into());
+        }
         let payment = full_e2ef5::paralyze_payment(caster, reference)?;
         full_e2ef5::cast_rune(caster, spell, reference, Some(entity), None).await?;
-        let (payload, status) = query(&mut target).await?;
+        let latest_expiry = tokio::time::Instant::now() + PARALYZE_LIFETIME;
+        let (reply, status) = tokio::time::timeout_at(latest_expiry, query(&mut target))
+            .await
+            .map_err(|_| "C16b first condition reply missed the six-second bound")??;
         full_e2ef5::with_observer_liveness(&mut target, async {
             full_e2ef5::assert_paralyze_payment(caster, payment).await
         })
@@ -164,44 +262,89 @@ async fn capture(
         if condition.icon != PARALYSED_ICON || condition.sub_id != 0 {
             return Err(format!("C16b unexpected condition: {condition:?}").into());
         }
-        if condition.remaining_ms <= 0 {
+        if !(1..=6_000).contains(&condition.remaining_ms) {
             return Err(format!(
-                "C16b Paralysed has no positive duration: {}",
+                "C16b Paralysed duration outside 1..=6000 ms: {}",
                 condition.remaining_ms
             )
             .into());
         }
-        let seconds =
-            condition.remaining_ms / 1_000 + i64::from(condition.remaining_ms % 1_000 != 0);
-        use std::io::Write;
-        for (name, bytes) in [
-            ("c16b-condition.bin", payload),
-            (
-                "c16b-expected.txt",
-                format!("≪ Paralysed: {seconds}s\r\n").into_bytes(),
-            ),
-        ] {
-            std::fs::OpenOptions::new()
-                .write(true)
-                .create_new(true)
-                .open(capture_dir.join(name))?
-                .write_all(&bytes)?;
+        let slowed = tokio::time::timeout_at(
+            latest_expiry,
+            full_e2ef5::with_observer_liveness(caster, step_once(&mut target, world, *forward)),
+        )
+        .await
+        .map_err(|_| "C16b target step missed the active condition window")??;
+        if slowed <= baseline {
+            return Err(format!(
+                "C16b pacing did not slow: baseline_ms={baseline} slowed_ms={slowed}"
+            )
+            .into());
         }
+        use sha2::{Digest, Sha256};
+        use std::io::Write;
+        let capture_id = capture_dir
+            .file_name()
+            .and_then(|name| name.to_str())
+            .ok_or("C16b capture identifier absent")?;
+        let session = uuid_text(target.join_snapshot().game_session_id.as_bytes());
+        let mut capture = format!(
+            "{capture_id} {session} {} {}\n",
+            reply.command_id, reply.server_sequence
+        )
+        .into_bytes();
+        capture.extend_from_slice(&reply.payload);
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(capture_dir.join("c16b-condition.bin"))?
+            .write_all(&capture)?;
+        let digest: String = Sha256::digest(&capture)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect();
+        evidence(&format!("C16B_CAPTURE sha256={digest}"));
+        full_e2ef5::with_observer_liveness(caster, async {
+            target
+                .service_liveness(
+                    latest_expiry.saturating_duration_since(tokio::time::Instant::now()),
+                )
+                .await?;
+            if query(&mut target)
+                .await?
+                .1
+                .conditions
+                .iter()
+                .any(|condition| condition.icon == PARALYSED_ICON)
+            {
+                return Err("C16b Paralysed remained after six seconds".into());
+            }
+            let resumed = step_once(&mut target, world, *reverse).await?;
+            if resumed != baseline {
+                return Err(format!(
+                    "C16b pacing did not recover: baseline_ms={baseline} resumed_ms={resumed}"
+                )
+                .into());
+            }
+            target
+                .service_liveness(Duration::from_millis(u64::from(resumed)))
+                .await?;
+            Ok(())
+        })
+        .await?;
         Ok::<(), Box<dyn std::error::Error>>(())
     })
     .await;
-    let cleanup = verdict::observe(full_e2ef5::with_observer_liveness(
-        caster,
-        full_e2ef5::rune_cleanup(&mut target, world),
-    ))
-    .await;
     result.map_err(|_| "C16b journey exceeded 120s")??;
-    cleanup
+    full_e2ef5::with_observer_liveness(caster, return_and_logout(&mut target, world)).await
 }
 
 async fn query(
     client: &mut oteryn_dev_client::DevClientSession,
-) -> TestResult<(Vec<u8>, ConditionStatus)> {
+) -> TestResult<(
+    oteryn_dev_client::native_session::GatedCommandResult,
+    ConditionStatus,
+)> {
     let reply = client
         .session_mut()
         .gated_command(
@@ -218,5 +361,5 @@ async fn query(
         .into());
     }
     let status = ConditionStatus::decode(&reply.payload).ok_or("C16b malformed condition reply")?;
-    Ok((reply.payload, status))
+    Ok((reply, status))
 }

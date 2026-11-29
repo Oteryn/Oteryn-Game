@@ -1806,12 +1806,12 @@ pvp_character_bootstrap() { # two level-qualifiable Characters from real Platfor
 SELECT r.creation_vocation, r.starter_template_revision, p.projection_revision
 FROM game_character_roots r
 JOIN game_character_account_projections p USING (account_id)
-WHERE r.world_id = '$PVP_WORLD_ID' AND r.account_id IN ('${PVP_ACCOUNT_IDS[0]}', '${PVP_ACCOUNT_IDS[1]}')
+WHERE r.world_id = '$PVP_WORLD_ID' AND r.account_id IN ('${PVP_ACCOUNT_IDS[0]}', '${PVP_ACCOUNT_IDS[1]}', '$C16B_ACCOUNT')
 ORDER BY r.account_id;
 SQL
 )"
-  [[ "$births" == "knight|${INTERPRETATION[3]}|1"$'\n'"sorcerer|${INTERPRETATION[3]}|1" ]] || pvp_fail "PvP bootstrap vocation, starter or account projection readback"
-  evidence "pvp_characters=3 world=$PVP_WORLD_ID source=platform_intents path=pvp_control_socket retry=idempotent contract=4 starter=${INTERPRETATION[3]} births=knight,sorcerer projection_revision=1"
+  [[ "$births" == "knight|${INTERPRETATION[3]}|1"$'\n'"sorcerer|${INTERPRETATION[3]}|1"$'\n'"druid|${INTERPRETATION[3]}|1" ]] || pvp_fail "PvP bootstrap vocation, starter or account projection readback"
+  evidence "pvp_characters=3 world=$PVP_WORLD_ID source=platform_intents path=pvp_control_socket retry=idempotent contract=4 starter=${INTERPRETATION[3]} births=knight,sorcerer,druid projection_revision=1"
 }
 
 pvp_world_shutdown() { # the Open PvP World's node ends cleanly before the lifecycle probes

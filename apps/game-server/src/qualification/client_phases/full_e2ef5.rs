@@ -1116,39 +1116,57 @@ async fn rune_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
         ("C16b", PARALYZE_ACTIONS, 0xb0),
         ("C16a", BARRIER_ACTIONS, 0xb4),
     ] {
-        let mut row = Row::new(id, actions);
-        let watch = row.0.watch();
-        let result: TestResult = async {
-            let _row = watch.enter();
-            let mut client = admit_row(clients, tag, 1).await?;
-            let mut peer_cancelled = false;
-            let mut completed = false;
-            let deadline = format!("{id} 240s journey deadline; remaining actions unproven");
-            let result = watch
-                .bound(Duration::from_secs(240), deadline, async {
-                    let result = if id == "C16b" {
-                        paralyze(&mut row, &mut client, clients, world, &mut peer_cancelled).await
-                    } else {
-                        barriers(&mut row, &mut client, clients, world).await
-                    };
-                    completed = true;
-                    result
-                })
-                .await;
-            if !completed || peer_cancelled {
-                return result;
-            }
-            // Also close this admission on prerequisite failures and assertion errors.
-            let cleanup = rune_cleanup(&mut client, world).await;
-            if let Err(error) = &cleanup {
-                evidence(&format!("E2EF5_GAP {id} cleanup: {error}"));
-            }
-            result?;
-            cleanup
-        }
-        .await;
-        row.finish(result);
+        rune_row(clients, world, id, actions, tag).await;
     }
+}
+
+pub(super) async fn paralyze_row(clients: &SeamClients<'_>, world: &BundleWorld) {
+    rune_row(clients, world, "C16b", PARALYZE_ACTIONS, 0xb0).await;
+}
+
+async fn rune_row(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    id: &'static str,
+    actions: &'static [&'static str],
+    tag: u8,
+) {
+    let mut row = Row::new(id, actions);
+    let watch = row.0.watch();
+    let result: TestResult = async {
+        let _row = watch.enter();
+        let mut client = admit_row(clients, tag, 1).await?;
+        let mut peer_cancelled = false;
+        let mut completed = false;
+        let deadline = format!("{id} 240s journey deadline; remaining actions unproven");
+        let result = watch
+            .bound(Duration::from_secs(240), deadline, async {
+                let result = if id == "C16b" {
+                    paralyze(&mut row, &mut client, clients, world, &mut peer_cancelled).await
+                } else {
+                    barriers(&mut row, &mut client, clients, world).await
+                };
+                completed = true;
+                result
+            })
+            .await;
+        if !completed || peer_cancelled || (id == "C16b" && result.is_err()) {
+            return result;
+        }
+        // Also close this admission on prerequisite failures and assertion errors.
+        let cleanup = if id == "C16b" {
+            super::client_row_c16b::return_and_logout(&mut client, world).await
+        } else {
+            rune_cleanup(&mut client, world).await
+        };
+        if let Err(error) = &cleanup {
+            evidence(&format!("E2EF5_GAP {id} cleanup: {error}"));
+        }
+        result?;
+        cleanup
+    }
+    .await;
+    row.finish(result);
 }
 
 pub(super) async fn rune_cleanup(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
@@ -1708,6 +1726,17 @@ async fn rune_rejoin(
     let previous = client.join_snapshot().game_session_id;
     let position = client.world_spatial().actor_position;
     player_logout(client).await?;
+    rune_admit_again(client, clients, tag, expected, previous, position).await
+}
+
+async fn rune_admit_again(
+    client: &mut DevClientSession,
+    clients: &SeamClients<'_>,
+    tag: u8,
+    expected: &[(std::num::NonZeroU32, u64)],
+    previous: oteryn_protocol_oteryn::GameSessionId,
+    position: ActorPosition,
+) -> TestResult<u64> {
     *client = admit_row(clients, tag, 1).await?;
     if previous == client.join_snapshot().game_session_id
         || client.world_spatial().actor_position != position
@@ -1775,8 +1804,20 @@ async fn paralyze(
     let spell = book
         .rune(3165)
         .ok_or("C16b Paralyze rune not in pinned spell book")?;
-    let (reference, sequence) = seed_item_pair(client, clients, 3165).await?;
-    row.pass("seed-paralyze", sequence);
+    let reference = provisioning::item_reference(&provisioning::item_index()?, 3165)?;
+    if rune_quantity(client, reference)? != 0 {
+        return Err("C16b expected no rune before fixture".into());
+    }
+    let previous = client.join_snapshot().game_session_id;
+    character_prep::grant_item(client, 3165, 2).await?;
+    evidence("FIXTURE row=C16b.full item=3165 quantity=2");
+    super::client_row_c16b::logout_once(client).await?;
+    *client = admit_row(clients, 0xb0, 1).await?;
+    if client.join_snapshot().game_session_id == previous || rune_quantity(client, reference)? != 2 {
+        return Err("C16b fixture did not appear in the fresh admission".into());
+    }
+    general_stats_payload(client).await?;
+    row.pass("seed-paralyze", client.last_server_sequence());
     row.pass(
         "illegal-floor-no-cost",
         illegal_floor(client, reference).await?,
@@ -1787,7 +1828,7 @@ async fn paralyze(
     let result: TestResult = tokio::time::timeout(Duration::from_secs(140), async {
         let path = route(world, tile(peer.world_spatial().actor_position)?, |at| rune_corridor(world, at).is_some())
             .ok_or("C16b no reachable non-PZ equal-ground target corridor")?;
-        with_observer_liveness(client, walk(&mut peer, world, &path)).await?;
+        with_observer_liveness(client, super::client_row_c16b::walk_once_per_tile(&mut peer, world, &path)).await?;
         let cells = rune_corridor(world, tile(peer.world_spatial().actor_position)?)
             .ok_or("C16b target corridor vanished")?;
         let caster_path = route(world, tile(client.world_spatial().actor_position)?, |at|
@@ -1795,7 +1836,7 @@ async fn paralyze(
                 && at.x.abs_diff(cells[0].x).max(at.y.abs_diff(cells[0].y)) <= 3
                 && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone()))
             .ok_or("C16b caster cannot approach the independent target")?;
-        with_observer_liveness(&mut peer, walk(client, world, &caster_path)).await?;
+        with_observer_liveness(&mut peer, super::client_row_c16b::walk_once_per_tile(client, world, &caster_path)).await?;
         let target_level = level(&mut peer).await?;
         let ground = world.ground_speed(cells[0]);
         let baseline = with_observer_liveness(client, cadence_leg(&mut peer, &cells)).await?;
@@ -1804,7 +1845,7 @@ async fn paralyze(
         }
         let back = route(world, tile(peer.world_spatial().actor_position)?, |at| at == cells[0])
             .ok_or("C16b target cannot return to speed trial start")?;
-        with_observer_liveness(client, walk(&mut peer, world, &back)).await?;
+        with_observer_liveness(client, super::client_row_c16b::walk_once_per_tile(&mut peer, world, &back)).await?;
         row.pass("target-baseline", peer.last_server_sequence());
         client.service_liveness(Duration::from_millis(50)).await?;
         let target = peer.world_entities().and_then(|entities|
@@ -1839,19 +1880,23 @@ async fn paralyze(
         }
         row.pass("target-expiry", peer.last_server_sequence());
         row.pass("fresh-admission-rune-custody", with_observer_liveness(&mut peer,
-            rune_rejoin(client, clients, 0xb2, &[(reference, remaining)])).await?);
+            async {
+                let previous = client.join_snapshot().game_session_id;
+                let position = client.world_spatial().actor_position;
+                super::client_row_c16b::logout_once(client).await?;
+                rune_admit_again(client, clients, 0xb2, &[(reference, remaining)], previous, position).await
+            }).await?);
         Ok(())
     }).await.map_err(|_| {
         *peer_cancelled = true;
         "C16b independent-target journey exceeded 140s"
     })?;
-    // The second character is restored/closed even when a positive cast fails.
-    let cleanup = with_observer_liveness(client, rune_cleanup(&mut peer, world)).await;
-    if let Err(error) = &cleanup {
-        evidence(&format!("E2EF5_GAP C16b peer cleanup: {error}"));
-    }
     result?;
-    cleanup
+    with_observer_liveness(
+        client,
+        super::client_row_c16b::return_and_logout(&mut peer, world),
+    )
+    .await
 }
 
 fn barrier_parameters(spell: &crate::spell::SpellDefinition) -> TestResult<(u64, u64, [u32; 2])> {
