@@ -165,16 +165,16 @@ async fn claimed_item(clients: &SeamClients<'_>, offer: &[u8; 16]) -> TestResult
 // Use the journal's complete traversal, including equipment, depot, inbox and
 // both nested-container representations, with a stable per-instance comparison.
 async fn possession(clients: &SeamClients<'_>) -> TestResult<Vec<(String, String)>> {
-    const SNAPSHOT: &str = include_str!(concat!(
-        env!("CARGO_MANIFEST_DIR"),
-        "/../../crates/gameplay/durability/src/durability/journal/snapshot.sql"
-    ));
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let sql = format!(
-        "SELECT item_instance_id, row_to_json(snapshot)::text FROM ({SNAPSHOT}) snapshot
-         ORDER BY item_instance_id"
+    const SNAPSHOT: &str = concat!(
+        "SELECT item_instance_id, row_to_json(snapshot)::text FROM (",
+        include_str!(concat!(
+            env!("CARGO_MANIFEST_DIR"),
+            "/../../crates/gameplay/durability/src/durability/journal/snapshot.sql"
+        )),
+        ") snapshot ORDER BY item_instance_id"
     );
-    let rows: Vec<(String, String)> = sqlx::query_as(&sql)
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let rows: Vec<(String, String)> = sqlx::query_as(SNAPSHOT)
         .bind(uuid_text(&clients.characters[0]))
         .bind(uuid_text(&clients.world))
         .fetch_all(&mut database)
