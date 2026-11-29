@@ -4,7 +4,7 @@
 //! of the actual skull/group producer is a refusal before physical allocation.
 use super::*;
 use crate::durability::spell_item_transaction as item_tx;
-use crate::durability::spell_items_abi::SpellItemOperation;
+use crate::durability::spell_items_abi::{DurableCorpseReservation, SpellItemOperation};
 use crate::spell::companion_lifecycle::{AcquisitionOwnerFacts, CompanionSpawnReservation};
 
 pub(super) fn applicable(spell: &SpellDefinition) -> bool {
@@ -650,9 +650,9 @@ pub(super) async fn prepare_with_current_restrictions(
     let corpse = item_tx::prepare_corpse_in_transaction(tx, authority, &address, &definition)
         .await
         .map_err(|_| SpellCastDisposition::TargetIllegal)?;
-    let spawn = crate::spell::companion_lifecycle::prepare_animate_dead(
+    let spawn = prepare_corpse_spawn(
         runtime,
-        room.movement_cells(),
+        room,
         b.actor,
         b.session,
         crate::domain::CharacterId::from_bytes(b.character)
@@ -660,11 +660,7 @@ pub(super) async fn prepare_with_current_restrictions(
         profile,
         &corpse,
         current,
-    )
-    .map_err(|_| SpellCastDisposition::TargetIllegal)?;
-    if !spawn.consume_rune_charge() {
-        return reject();
-    }
+    )?;
     // The durable writer expands the reserved contents before retiring the root.
     let operations = vec![SpellItemOperation::ConsumeCorpse(corpse)];
     let mut batch=OwnerCombatBatch{caster:b.actor,attacker:CharacterId::decode(&b.character).map_err(|_|SpellCastDisposition::Rejected)?,current_lease_generation:b.lease_generation,command,occurrence:occurrence.clone().into(),anchor:Some(paid.anchor.clone()),now_us:Some(now),now_ms:now.get()/1000,effects:Vec::new(),deferred:None,binding:serde_json::to_vec(&json!({"intent":source_cast_intent(intent,rune),"source_definition":format!("{profile:?}"),"source_corpse_operations":format!("{operations:?}"),"source_prepared_spawn":format!("{spawn:?}"),"source_current_acquisition_restrictions":format!("{current:?}"),"source_current_group_revision":group.revision()})).map_err(|_|SpellCastDisposition::Rejected)?};
@@ -743,6 +739,46 @@ pub(super) async fn prepare_with_current_restrictions(
         spawn,
         restrictions: current.clone(),
     })
+}
+
+#[allow(clippy::too_many_arguments)]
+fn prepare_corpse_spawn(
+    runtime: &ChannelRuntimeV1,
+    room: &QualifiedNativeEntryRoom,
+    actor: ExactActorRef,
+    session: GameSessionId,
+    character: crate::domain::CharacterId,
+    profile: &crate::spell::native::CompiledNativeSpell,
+    corpse: &DurableCorpseReservation,
+    current: &AcquisitionOwnerFacts,
+) -> Result<CompanionSpawnReservation, SpellCastDisposition> {
+    let caster = runtime
+        .read_actor_position(actor)
+        .map_err(|_| SpellCastDisposition::Rejected)?
+        .position();
+    let target = corpse
+        .cell()
+        .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    if i32::from(caster.floor) != target.z
+        || caster.x.abs_diff(target.x).max(caster.y.abs_diff(target.y)) != 1
+    {
+        return Err(SpellCastDisposition::TargetIllegal);
+    }
+    let spawn = crate::spell::companion_lifecycle::prepare_animate_dead(
+        runtime,
+        room.movement_cells(),
+        actor,
+        session,
+        character,
+        profile,
+        corpse,
+        current,
+    )
+    .map_err(|_| SpellCastDisposition::TargetIllegal)?;
+    if !spawn.consume_rune_charge() {
+        return reject();
+    }
+    Ok(spawn)
 }
 
 #[derive(Debug)]
@@ -985,5 +1021,159 @@ mod restriction_authority_tests {
                 "substituted field {field}"
             );
         }
+    }
+}
+
+#[cfg(test)]
+mod animate_dead_tests {
+    use super::*;
+    use crate::content::{
+        ProjectV2AuthoringProfileData, native_gameplay::test_support::activated_with_loot_tables,
+    };
+    use crate::foundation::{ChannelContentPin, ChannelId, NodeId, WorldId};
+    use oteryn_gameplay_durability::durability::native_world_items::QualifiedItemDefinition;
+
+    type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+
+    fn id(tag: u8) -> [u8; 16] {
+        let mut bytes = [0; 16];
+        bytes[6] = 0x70;
+        bytes[8] = 0x80;
+        bytes[15] = tag;
+        bytes
+    }
+
+    fn debug(error: impl std::fmt::Debug) -> String {
+        format!("{error:?}")
+    }
+
+    fn prepare_at(
+        dx: i32,
+        dy: i32,
+    ) -> TestResult<Result<CompanionSpawnReservation, SpellCastDisposition>> {
+        let world = WorldId::decode(&id(1)).map_err(debug)?;
+        let (controller, pin) = activated_with_loot_tables(world, None);
+        let entry = pin.qualified_room();
+        let map = crate::map::spell_tiles::tests::movement_arena::world();
+        let at = map.start();
+        let start = crate::content::NativeEntryStart {
+            x: i32::from(at.x),
+            y: i32::from(at.y),
+            floor: -i16::from(at.floor),
+        };
+        let room = entry
+            .bundle_view(
+                map.movement_cells(entry.movement_cells()).map_err(debug)?,
+                map.frame_binding_digest(world),
+                map.map_revision_digest(),
+                start,
+            )
+            .ok_or("Animate Dead arena")?;
+        let native = controller
+            .active()
+            .and_then(|active| active.native_gameplay())
+            .ok_or("native gameplay")?;
+        let spell = native.spell_book().rune(3203).ok_or("Animate Dead Rune")?;
+        let Execution::NativeProfile(profile) = &spell.execution else {
+            return Err("Animate Dead native profile".into());
+        };
+        let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+            world,
+            ChannelId::decode(&id(2)).map_err(debug)?,
+            NodeId::decode(&id(3)).map_err(debug)?,
+            1,
+            1,
+            1,
+            "runtime-scope-assignment:1",
+            2,
+            ChannelContentPin::from_activation(
+                world,
+                pin.activation_sequence(),
+                pin.identity().server_artifact_digest(),
+                pin.identity().client_artifact_digest(),
+                room.frame_binding().digest(),
+                room.map_revision_digest(),
+                (start.x, start.y, start.floor),
+            ),
+        )
+        .map_err(debug)?;
+        runtime
+            .install_companion_policies(native.policies().clone())
+            .map_err(debug)?;
+        let session = GameSessionId::decode(&id(4)).map_err(debug)?;
+        let reserved = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let actor = runtime.commit_fresh_session(reserved).map_err(debug)?;
+        runtime
+            .initialize_first_entry_position(actor)
+            .map_err(debug)?;
+        let target = MovementLocalPosition {
+            x: start.x + dx,
+            y: start.y + dy,
+            floor: start.floor,
+        };
+        let address = SpellGroundTarget::from_native_owner(&room, &runtime, target)?;
+        let creature = native
+            .creature_profiles()
+            .records
+            .iter()
+            .find(|record| record.profile.target.key == "oteryn:creature.goldhanded_cultist")
+            .ok_or("corpse Creature profile")?;
+        let ProjectV2AuthoringProfileData::Creature(creature) = &creature.profile.data else {
+            return Err("expected Creature profile".into());
+        };
+        let corpse_ref = creature
+            .details
+            .as_ref()
+            .and_then(|details| details.corpse_item.as_ref())
+            .ok_or("Creature corpse definition")?;
+        let item = native
+            .item_policy(&corpse_ref.key, &corpse_ref.revision)
+            .ok_or("corpse Item policy")?;
+        let corpse = DurableCorpseReservation {
+            item_instance_id: id(5),
+            definition: QualifiedItemDefinition::from_native_policy(item)?.definition,
+            state_revision: 1,
+            top_down_ordinal: 1,
+            placement: address.placement(id(6).to_vec()),
+            mint_transaction_id: id(7),
+            quantity: 1,
+            contents: Vec::new(),
+        };
+        Ok(prepare_corpse_spawn(
+            &runtime,
+            &room,
+            actor,
+            session,
+            crate::domain::CharacterId::from_bytes(id(8)).map_err(debug)?,
+            profile,
+            &corpse,
+            &AcquisitionOwnerFacts {
+                mana: 0,
+                has_infinite_mana: false,
+                can_summon_all: false,
+                can_convince_all: false,
+                black_skull: false,
+            },
+        ))
+    }
+
+    #[test]
+    fn animate_dead_refuses_non_adjacent_corpse() -> TestResult {
+        let result = prepare_at(2, 0)?;
+        assert_eq!(
+            result
+                .as_ref()
+                .map(CompanionSpawnReservation::consume_rune_charge),
+            Err(&SpellCastDisposition::TargetIllegal)
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn animate_dead_adjacent_corpse_raises_skeleton() -> TestResult {
+        let spawn = prepare_at(1, 1)?.map_err(debug)?;
+        assert_eq!(spawn.creature_definition_key(), "oteryn:creature.skeleton");
+        assert!(spawn.consume_rune_charge());
+        Ok(())
     }
 }
