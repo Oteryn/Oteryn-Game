@@ -432,10 +432,10 @@ async fn i07_committed_maximum_capacity(
     })
 }
 
-fn require_stable_maximum_capacity(
+fn first_stable_maximum_capacity(
     client: &mut oteryn_dev_client::DevClientSession,
     expected: u32,
-) -> TestResult {
+) -> TestResult<Option<u64>> {
     use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
     use oteryn_protocol_oteryn::world_spatial_entities::{
         DeltaSidecar, EntityFields, decode_world_spatial_entities_delta_with_sidecar,
@@ -465,12 +465,28 @@ fn require_stable_maximum_capacity(
             first.get_or_insert(delta.server_sequence);
         }
     }
-    let first = first.ok_or("I07 no capacity frame through Accepted logout")?;
-    evidence(&format!(
-        "I07_MAXIMUM_CAPACITY session={} first_sequence={first} centi_ounces={expected}",
-        uuid_text(session.join_snapshot().game_session_id.as_bytes())
-    ));
-    Ok(())
+    Ok(first)
+}
+
+async fn await_maximum_capacity(
+    client: &mut oteryn_dev_client::DevClientSession,
+    expected: u32,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    loop {
+        if let Some(first) = first_stable_maximum_capacity(client, expected)? {
+            evidence(&format!(
+                "I07_MAXIMUM_CAPACITY_BASELINE session={} first_sequence={first} centi_ounces={expected}",
+                uuid_text(client.join_snapshot().game_session_id.as_bytes())
+            ));
+            return Ok(());
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("I07 no capacity frame within the admission observation window".into());
+        }
+        client.service_liveness(remaining.min(Duration::from_millis(250))).await?;
+    }
 }
 
 #[test]
@@ -987,6 +1003,7 @@ async fn run_journey(
     // First entry initializes durable progression before the capacity input is read.
     let maximum_capacity =
         i07_committed_maximum_capacity(&mut database, &clients.characters[1]).await?;
+    await_maximum_capacity(&mut client, maximum_capacity).await?;
     timing.enter("picker_grants");
     let initial_inventory = client
         .inventory()
@@ -1063,6 +1080,7 @@ async fn run_journey(
         return Err("I07 loot admission did not negotiate capability 672".into());
     }
     client.session_mut().enable_extended_world_entity_replay();
+    await_maximum_capacity(&mut client, maximum_capacity).await?;
     if client.join_snapshot().game_session_id == picker_seed_session {
         return Err("I07 picker inventory admission reused its provisioning session".into());
     }
@@ -1607,6 +1625,7 @@ async fn run_journey(
         return Err("I07 relog did not negotiate capability 672".into());
     }
     fresh.session_mut().enable_extended_world_entity_replay();
+    await_maximum_capacity(&mut fresh, maximum_capacity).await?;
     timing.enter("relog_loot_commands");
     if fresh.world_spatial().actor_position != admitted_position {
         return Err("I07 relog changed the locker-side loot anchor".into());
@@ -2281,6 +2300,7 @@ async fn run_journey(
     timing.enter("readback_admission");
     let mut readback = connect_world(clients, 0x07).await?;
     readback.session_mut().enable_extended_world_entity_replay();
+    await_maximum_capacity(&mut readback, maximum_capacity).await?;
     timing.enter("final_readback");
     let readback_session = readback.join_snapshot().game_session_id;
     if readback_session == original_session
@@ -2527,7 +2547,12 @@ async fn logout_events(
         "I07_LOGOUT_CLOSE session={} command_id={} server_sequence={} tls=close_notify",
         uuid_text(session.as_bytes()), logout.command_id, logout.result_server_sequence
     ));
-    require_stable_maximum_capacity(client, maximum_capacity)?;
+    let first = first_stable_maximum_capacity(client, maximum_capacity)?
+        .ok_or("I07 no capacity frame through Accepted logout")?;
+    evidence(&format!(
+        "I07_MAXIMUM_CAPACITY session={} first_sequence={first} centi_ounces={maximum_capacity}",
+        uuid_text(session.as_bytes())
+    ));
     Ok(client.take_events())
 }
 
