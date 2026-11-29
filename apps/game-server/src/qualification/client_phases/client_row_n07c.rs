@@ -239,7 +239,7 @@ async fn walk_rat_route(
     path: &[StepDirection],
     spawn_exclusions: &std::collections::BTreeSet<TilePos>,
     mut observe: impl FnMut(&mut DevClientSession) -> TestResult<bool>,
-) -> TestResult {
+) -> TestResult<Option<TilePos>> {
     let center = tile(client.world_spatial().actor_position)?;
     let mut path = VecDeque::from(path.to_vec());
     let mut detours = 0;
@@ -273,7 +273,7 @@ async fn walk_rat_route(
                 return Err("Rat route actor moved while observing a blocked step".into());
             }
             if observe(client)? {
-                return Ok(());
+                return Ok(None);
             }
             let view = client
                 .world_entities()
@@ -298,10 +298,7 @@ async fn walk_rat_route(
                 path = detour.into();
                 continue;
             }
-            return Err(format!(
-                "Rat route has no detour around {kind:?} {occupant:?} at {expected:?}"
-            )
-            .into());
+            return Ok(Some(expected));
         }
         if step.disposition != StepDisposition::Moved
             || step.world_spatial_delta.is_none()
@@ -319,10 +316,10 @@ async fn walk_rat_route(
                 .await?;
         }
         if observe(client)? {
-            return Ok(());
+            return Ok(None);
         }
     }
-    Ok(())
+    Ok(None)
 }
 
 fn adjacent_rat(
@@ -409,7 +406,7 @@ async fn travel_to_rat(
     )
     .ok_or("no reachable Rat spawn outside neighboring spawn tiles")?;
     evidence(&format!("N07C_RAT_ROUTE steps={}", path.len()));
-    walk_rat_route(client, world, &path, &spawn_exclusions, |client| {
+    let blocked = walk_rat_route(client, world, &path, &spawn_exclusions, |client| {
         drain_aggressors(client, aggressors)?;
         let at = tile(client.world_spatial().actor_position)?;
         let can_attack = world
@@ -419,6 +416,9 @@ async fn travel_to_rat(
         Ok(can_attack && adjacent_rat(client).is_some())
     })
     .await?;
+    if let Some(blocked) = blocked {
+        return Err(format!("Rat approach has no detour around {blocked:?}").into());
+    }
     Ok(spawn_exclusions)
 }
 
@@ -430,51 +430,72 @@ async fn retreat_for_logout(
     corpse: &OpenContainer,
     spawn_exclusions: &std::collections::BTreeSet<TilePos>,
 ) -> TestResult {
-    let Some(attacker) = live_aggressor(client, aggressors)? else {
-        return Ok(());
-    };
-    let from = tile(client.world_spatial().actor_position)?;
-    let view = client
-        .world_entities()
-        .ok_or("Rat retreat entity view missing")?;
-    let occupied: std::collections::BTreeSet<_> = view
-        .iter()
-        .filter(|entry| &entry.entity.identity != view.own_identity())
-        .filter_map(|entry| tile(entry.position).ok())
-        .collect();
-    let preferred = route_avoiding(
-        world,
-        from,
-        |at| is_logout_rest_tile(world, at),
-        |at| !occupied.contains(&at) && !spawn_exclusions.contains(&at),
-    );
-    let fallback_exclusions = std::collections::BTreeSet::new();
-    let (path, exclusions) = if let Some(path) = preferred {
-        (path, spawn_exclusions)
-    } else {
-        let path = route_avoiding(
-            world,
-            from,
-            |at| is_logout_rest_tile(world, at),
-            |at| !occupied.contains(&at),
-        )
-        .ok_or("Rat retreat has no reachable protection zone")?;
-        (path, &fallback_exclusions)
-    };
-    evidence(&format!(
-        "N07C_RAT_RETREAT attacker={attacker:?} steps={}",
-        path.len()
-    ));
-    walk_rat_route(client, world, &path, exclusions, |client| {
-        drain_rat_tail(client, aggressors, inventory_before, corpse)?;
-        let at = tile(client.world_spatial().actor_position)?;
-        let can_logout = world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|tile| !tile.no_logout());
-        Ok(can_logout && live_aggressor(client, aggressors)?.is_none())
-    })
-    .await
+    use crate::movement::interest::{VisibilityPosition, VisibilitySettings};
+
+    let mut blocked_steps = std::collections::BTreeSet::new();
+    for _ in 0..8 {
+        let Some(attacker) = live_aggressor(client, aggressors)? else {
+            return Ok(());
+        };
+        let from = tile(client.world_spatial().actor_position)?;
+        let view = client
+            .world_entities()
+            .ok_or("Rat retreat entity view missing")?;
+        let occupied: std::collections::BTreeSet<_> = view
+            .iter()
+            .filter(|entry| &entry.entity.identity != view.own_identity())
+            .filter_map(|entry| tile(entry.position).ok())
+            .collect();
+        let attacker_positions = aggressors
+            .iter()
+            .filter_map(|entity| view.get(entity))
+            .filter(|entry| entry.kind == EntityKind::Creature)
+            .map(|entry| {
+                VisibilityPosition::new(entry.position.x, entry.position.y, entry.position.floor)
+            })
+            .collect::<Result<Vec<_>, _>>()
+            .map_err(|error| format!("Rat retreat attacker position: {error:?}"))?;
+        let logout_tile = |at: TilePos| {
+            world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|tile| !tile.no_logout())
+        };
+        let goal = |at: TilePos| {
+            logout_tile(at)
+                && VisibilityPosition::new(i32::from(at.x), i32::from(at.y), -i16::from(at.floor))
+                    .is_ok_and(|position| {
+                        attacker_positions
+                            .iter()
+                            .all(|&enemy| !VisibilitySettings::REFERENCE.can_see(position, enemy))
+                    })
+        };
+        let preferred_exclusions = spawn_exclusions.union(&blocked_steps).copied().collect();
+        let plan = |exclusions: &std::collections::BTreeSet<TilePos>| {
+            route_avoiding(world, from, goal, |at| {
+                !occupied.contains(&at) && !exclusions.contains(&at)
+            })
+            .filter(|path| !path.is_empty())
+        };
+        let (path, exclusions) = plan(&preferred_exclusions)
+            .map(|path| (path, &preferred_exclusions))
+            .or_else(|| plan(&blocked_steps).map(|path| (path, &blocked_steps)))
+            .ok_or("Rat retreat has no reachable tile out of the observed attackers’ view")?;
+        evidence(&format!(
+            "N07C_RAT_RETREAT attacker={attacker:?} steps={}",
+            path.len()
+        ));
+        let blocked = walk_rat_route(client, world, &path, exclusions, |client| {
+            drain_rat_tail(client, aggressors, inventory_before, corpse)?;
+            let at = tile(client.world_spatial().actor_position)?;
+            Ok(logout_tile(at) && live_aggressor(client, aggressors)?.is_none())
+        })
+        .await?;
+        if let Some(blocked) = blocked {
+            blocked_steps.insert(blocked);
+        }
+    }
+    verify_no_aggressor(client, aggressors)
 }
 
 /// Fight the adjacent creature and collect every analyser fact the server pushes for the kill.
@@ -851,22 +872,34 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         &spawn_exclusions,
     )
     .await?;
-    let saved_position = client.world_spatial().actor_position;
-    verify_no_aggressor(&client, &aggressors)?;
     let combat_expiry = tokio::time::Instant::now() + Duration::from_secs(60);
     verdict::Harness::global().bounded_wait(combat_expiry, "pve-logout-lock");
-    while client
-        .session_mut()
-        .combat_state()
-        .is_none_or(|state| state.in_fight)
-    {
-        if tokio::time::Instant::now() >= combat_expiry {
-            return Err("Rat combat did not release the observed PvE logout lock".into());
+    tokio::time::timeout_at(combat_expiry, async {
+        loop {
+            retreat_for_logout(
+                &mut client,
+                world,
+                &mut aggressors,
+                &inventory_before,
+                &corpse,
+                &spawn_exclusions,
+            )
+            .await?;
+            if client
+                .session_mut()
+                .combat_state()
+                .is_some_and(|state| !state.in_fight)
+            {
+                return Ok::<(), Box<dyn std::error::Error>>(());
+            }
+            client.service_liveness(Duration::from_millis(200)).await?;
+            drain_rat_tail(&mut client, &mut aggressors, &inventory_before, &corpse)?;
         }
-        client.service_liveness(Duration::from_millis(200)).await?;
-        drain_rat_tail(&mut client, &mut aggressors, &inventory_before, &corpse)?;
-        verify_no_aggressor(&client, &aggressors)?;
-    }
+    })
+    .await
+    .map_err(|_| "Rat combat did not release the observed PvE logout lock")??;
+    verify_no_aggressor(&client, &aggressors)?;
+    let saved_position = client.world_spatial().actor_position;
     logout(&mut client).await?;
     drain_rat_tail(&mut client, &mut aggressors, &inventory_before, &corpse)?;
     if client.inventory() != Some(&inventory_before) {
