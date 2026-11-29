@@ -222,6 +222,8 @@ pub mod loyalty_skills;
 /// Quest log panel and input bindings.
 #[path = "features/0016-quest-log/mod.rs"]
 pub mod quest_log;
+#[path = "features/0577-quest-mission-tracking/protocol.rs"]
+pub mod quest_mission_tracking;
 
 /// Logout key intent mapping.
 pub mod logout {

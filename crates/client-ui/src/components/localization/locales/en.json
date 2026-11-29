@@ -1,4 +1,6 @@
 {
+ "Tracked missions ({})": "Tracked missions ({})",
+ "Tracking limit reached ({} missions)": "Tracking limit reached ({} missions)",
  "Assign at least one live spell or carried object.\n{}": "Assign at least one live spell or carried object.\n{}",
  "Multiaction saved": "Multiaction saved",
  "A multiaction holds at most three actions.": "A multiaction holds at most three actions.",

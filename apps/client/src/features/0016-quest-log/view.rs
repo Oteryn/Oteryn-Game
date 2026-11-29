@@ -1,6 +1,26 @@
 use crate::play::{PlayLink, mailbox::lock};
 use oteryn_client_ui::quest_log::QuestPanel;
 
+#[cfg(bevy_shell)]
+pub(super) fn mission_allowance(mailbox: &crate::play::mailbox::Mailbox) -> Option<usize> {
+    use oteryn_client_ui::quest_log::{MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS};
+    if !mailbox.quest.state.mission_tracking {
+        return None;
+    }
+    mailbox
+        .premium_game
+        .view
+        .current_quest_tracker_premium()
+        .map(|premium| {
+            if premium {
+                MAX_PREMIUM_TRACKED_MISSIONS
+            } else {
+                MAX_FREE_TRACKED_MISSIONS
+            }
+        })
+        .or(mailbox.quest.mission_tracking_cap)
+}
+
 impl PlayLink {
     #[must_use]
     pub fn quest_window_open(&self) -> bool {
@@ -38,11 +58,17 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn update_quest_snapshot(&self, snapshot: &mut QuestPanel) -> bool {
         let mailbox = lock(&self.mailbox);
-        if mailbox.quest == *snapshot {
-            return false;
+        let cap = mission_allowance(&mailbox);
+        let old_cap = std::mem::replace(
+            &mut snapshot.mission_tracking_cap,
+            mailbox.quest.mission_tracking_cap,
+        );
+        let changed = mailbox.quest != *snapshot || cap != old_cap;
+        if changed {
+            snapshot.clone_from(&mailbox.quest);
         }
-        snapshot.clone_from(&mailbox.quest);
-        true
+        snapshot.mission_tracking_cap = cap;
+        changed
     }
 
     #[cfg(bevy_shell)]
@@ -53,10 +79,14 @@ impl PlayLink {
     /// A consistent projection for the native feature window and recorded-frame tests.
     #[must_use]
     pub fn quest_panel(&self) -> QuestPanel {
-        let mut panel = lock(&self.mailbox).quest.clone();
-        if let Some(line) = panel
-            .tracker_selection
-            .and_then(|id| panel.state.log.tracked.iter().find(|l| l.quest_index == id))
+        let mailbox = lock(&self.mailbox);
+        let mut panel = mailbox.quest.clone();
+        #[cfg(bevy_shell)]
+        {
+            panel.mission_tracking_cap = mission_allowance(&mailbox);
+        }
+        if panel.tracker_selection.is_some()
+            && let Some(line) = panel.journal_line()
         {
             panel.state.log.view = Some(oteryn_client_ui::quest_log::QuestLogView::Line(
                 line.clone(),
@@ -67,6 +97,23 @@ impl PlayLink {
 }
 
 impl PlayLink {
+    #[cfg(bevy_shell)]
+    pub(crate) fn refresh_quest_allowance(&self) {
+        let should_refresh = {
+            let mailbox = lock(&self.mailbox);
+            let premium = &mailbox.premium_game;
+            mailbox.quest.state.mission_tracking
+                && (mailbox.quest.open || mailbox.quest.tracker_open)
+                && !premium.view.fresh()
+                && premium
+                    .started
+                    .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(30))
+        };
+        if should_refresh {
+            self.premium_overview_refresh();
+        }
+    }
+
     pub fn quest_tracker_visible(&self) -> bool {
         lock(&self.mailbox).quest.tracker_open
     }

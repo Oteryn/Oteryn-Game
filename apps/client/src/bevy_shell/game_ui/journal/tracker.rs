@@ -24,6 +24,7 @@ struct Windows {
     generation: Option<u64>,
     slots: [bool; 8],
     lines: Vec<(String, QuestLine)>,
+    status: String,
     full: bool,
 }
 pub(super) fn install(app: &mut App) {
@@ -46,10 +47,11 @@ fn project(
         windows.slots[0] = active.is_some();
         windows.generation = generation;
     }
-    let lines = active
-        .map(|p| {
-            let panel = p.link.quest_panel();
-            oteryn_client_ui::quest_log::tracker_lines(&panel)
+    let panel = active.map(|p| p.link.quest_panel());
+    let lines = panel
+        .as_ref()
+        .map(|panel| {
+            oteryn_client_ui::quest_log::tracker_lines(panel)
                 .into_iter()
                 .map(|line| {
                     let mut line = line.clone();
@@ -61,8 +63,16 @@ fn project(
                 .collect()
         })
         .unwrap_or_default();
+    let status = panel
+        .as_ref()
+        .filter(|panel| panel.state.mission_tracking)
+        .map_or_else(
+            String::new,
+            oteryn_client_ui::quest_log::mission_tracking_status,
+        );
     let full = !windows.slots.contains(&false);
-    let changed = windows.lines != lines || windows.full != full;
+    let changed = windows.lines != lines || windows.status != status || windows.full != full;
+    windows.status = status;
     windows.full = full;
     let mut mounted = [None; 8];
     for (entity, window) in &roots {
@@ -112,6 +122,15 @@ fn project(
                 .id()
         };
         source::dialog_caption(&mut commands, root, "Quest tracker", skins.font.clone());
+        if !windows.status.is_empty() {
+            let status = commands
+                .spawn(source::text(
+                    &windows.status,
+                    source::font(skins.font.clone(), false),
+                ))
+                .id();
+            commands.entity(root).add_child(status);
+        }
         let button = |commands: &mut Commands, kind, label: &str| {
             let entity = commands
                 .spawn((

@@ -28,6 +28,8 @@ impl Mailbox {
         self.spellbook_details.info.clear();
         self.chat.pending = false;
         self.quest_pending = false;
+        self.quest_tracking_accepted_at = None;
+        self.quest.pending_mission_tracking = false;
         self.animus.pending = Default::default();
         self.arena.pending = Default::default();
         self.boss_capture = Default::default();

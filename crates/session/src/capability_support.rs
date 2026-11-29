@@ -200,6 +200,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::item_view::CAPABILITY_CORPSE_CONTAINER_48_V1,
     // Party join and leave notices on domain 57 (576, requires 42 and 92).
     party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1,
+    quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1,
     oteryn_protocol_oteryn::npc_shop::CAPABILITY_NPC_SHOP_OPTIONS_V1,
     player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1,
     party::CAPABILITY_PARTY_REVOKE_V1,
@@ -229,6 +230,7 @@ const CLIENT_GATED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
     CAPABILITY_CONTAINER_TREE_V1,
     quest_log::CAPABILITY_QUEST_LOG_V1,
+    quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1,
     CAPABILITY_ATTACK_V1,
     oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
     oteryn_protocol_oteryn::world_clock::CAPABILITY_WORLD_LIGHT_V1,
@@ -424,7 +426,10 @@ mod hotkey_equip_tests {
 
 #[cfg(test)]
 mod native_advertisement_tests {
-    use super::CLIENT_SUPPORTED_CAPABILITIES;
+    use super::{
+        CLIENT_SUPPORTED_CAPABILITIES, gated_routes,
+        quest_log::{CAPABILITY_QUEST_MISSION_TRACKING_V1, COMMAND_TYPE_QUEST_MISSION_TRACK},
+    };
     use oteryn_protocol_oteryn::{
         ChannelId, CharacterId, ClientBootstrapValue, FoundationProtocolError, GameSessionId,
         ServerAcceptedValue, WorldId, decode_wire_envelope, encode_client_bootstrap,
@@ -440,6 +445,11 @@ mod native_advertisement_tests {
                 .all(|pair| pair[0] < pair[1]),
             "native capabilities must be strictly ascending without duplicates"
         );
+        assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&CAPABILITY_QUEST_MISSION_TRACKING_V1));
+        assert!(gated_routes().any(|(capability, commands, _)| {
+            capability == CAPABILITY_QUEST_MISSION_TRACKING_V1
+                && commands.contains(&COMMAND_TYPE_QUEST_MISSION_TRACK)
+        }));
         let id = |last: u8| {
             let mut bytes = [1; 16];
             bytes[6] = 0x70;

@@ -402,3 +402,77 @@ fn mark_buttons_refuse_a_quest_reply_that_has_not_been_drawn() -> Result {
     assert!(panel.pinned.is_empty() && panel.hidden.is_empty());
     Ok(())
 }
+
+#[test]
+fn journal_tracks_selected_mission_with_capability_577() -> Result {
+    use oteryn_session::quest_log::{
+        CAPABILITY_QUEST_MISSION_TRACKING_V1, COMMAND_TYPE_QUEST_MISSION_TRACK, TrackedMission,
+        decode_quest_mission_track, encode_quest_log_missions,
+    };
+    let (mut host, mut commands, outbox) = host()?;
+    let mut log = quest_state().log;
+    log.tracked = (0..10)
+        .map(|index| QuestLine {
+            quest_index: 73,
+            completed: false,
+            missions: vec![QuestMission {
+                mission_index: index + 2,
+                name: format!("Mission {}", index + 2),
+                text: String::new(),
+                done: false,
+            }],
+        })
+        .collect();
+    let snapshot = oteryn_session::GatedSnapshot {
+        domain_id: 16,
+        snapshot_type: 1,
+        revision: 1,
+        payload: encode_quest_log_missions(&log).map_err(|_| "mission snapshot")?,
+    };
+    let quest =
+        QuestState::from_snapshot(&[16, CAPABILITY_QUEST_MISSION_TRACKING_V1], Some(&snapshot))
+            .map_err(|_| "quest snapshot")?;
+    outbox.bevy_journal_quest_state(quest);
+    let link = &host.play.as_ref().ok_or("play")?.link;
+    link.quest_set_open(true);
+    assert!(link.quest_select_mission(73, 1));
+    let key = Key {
+        generation: host.generation(),
+        tab: Tab::Quests,
+    };
+    let mut state = State {
+        key: Some(key),
+        ..default()
+    };
+    assert!(actions::perform(
+        &mut host,
+        &mut state,
+        Action {
+            key,
+            kind: Kind::Track
+        },
+        &actions::Values::default(),
+    ));
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("expected mission tracking command".into());
+    };
+    assert_eq!(
+        (command.capability, command.kind),
+        (
+            CAPABILITY_QUEST_MISSION_TRACKING_V1,
+            COMMAND_TYPE_QUEST_MISSION_TRACK
+        )
+    );
+    let mut expected: Vec<_> = (2..12)
+        .map(|mission_index| TrackedMission {
+            quest_index: 73,
+            mission_index,
+        })
+        .collect();
+    expected.push(TrackedMission {
+        quest_index: 73,
+        mission_index: 1,
+    });
+    assert_eq!(decode_quest_mission_track(&command.payload), Ok(expected));
+    Ok(())
+}

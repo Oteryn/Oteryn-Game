@@ -611,3 +611,25 @@ fn mission_tracking_refusal_codec_requires_a_canonical_cap_field() {
         assert!(QuestMissionTrackRefusal::decode(malformed).is_err());
     }
 }
+
+#[test]
+fn quest_mission_tracker_refusals_fit_the_registered_result_bound() -> Result<(), serde_json::Error>
+{
+    let protocol: Value = serde_json::from_str(PROTOCOL_REGISTRY)?;
+    let bound = protocol["command_types"]
+        .as_array()
+        .and_then(|commands| {
+            commands
+                .iter()
+                .find(|entry| entry["id"] == COMMAND_TYPE_QUEST_MISSION_TRACK)
+        })
+        .and_then(|entry| entry["max_result_payload_bytes"].as_u64());
+    for cap in [MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS] {
+        let payload = QuestMissionTrackRefusal::TrackingCapReached { cap: cap as u32 }.encode();
+        assert!(
+            bound.is_some_and(|bound| payload.len() as u64 <= bound),
+            "{payload:?} exceeds {bound:?}"
+        );
+    }
+    Ok(())
+}

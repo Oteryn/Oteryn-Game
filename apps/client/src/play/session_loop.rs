@@ -233,6 +233,7 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                     outbox.performance_command_result(started.elapsed());
                     let mount_accepted = command.capability == 502 && result.status == oteryn_session::CommandStatus::Accepted;
                     match command.capability {
+                        oteryn_session::quest_log::CAPABILITY_QUEST_MISSION_TRACKING_V1 => outbox.quest_tracking_result(&result),
                         502 if !mount_accepted => outbox.mount_result(result.status),
                         7 => outbox.console_result(&result),
                         10 => outbox.analyser_result(&command, &result),

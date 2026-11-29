@@ -8,12 +8,14 @@ pub enum QuestRefusal {
     Malformed,
     RevisionMismatch,
     Rejected,
+    TrackingCapReached { cap: u32 },
     ReconciliationRequired,
 }
 
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct QuestState {
     pub selected: bool,
+    pub mission_tracking: bool,
     pub revision: Option<u64>,
     pub log: QuestLog,
     pub list: Vec<QuestListEntry>,
@@ -33,7 +35,12 @@ impl QuestState {
             QuestUpdate::Delta(delta) => self.apply(delta),
             QuestUpdate::Snapshot(snapshot) => {
                 self.require_selected()?;
-                *self = Self::from_snapshot(&[CAPABILITY_QUEST_LOG_V1], Some(snapshot))?;
+                let capabilities = [
+                    CAPABILITY_QUEST_LOG_V1,
+                    CAPABILITY_QUEST_MISSION_TRACKING_V1,
+                ];
+                let count = if self.mission_tracking { 2 } else { 1 };
+                *self = Self::from_snapshot(&capabilities[..count], Some(snapshot))?;
                 Ok(())
             }
         }
@@ -45,6 +52,7 @@ impl QuestState {
     ) -> Result<Self, QuestRefusal> {
         let mut state = Self {
             selected: selected.contains(&CAPABILITY_QUEST_LOG_V1),
+            mission_tracking: selected.contains(&CAPABILITY_QUEST_MISSION_TRACKING_V1),
             ..Self::default()
         };
         if !state.selected {
@@ -72,7 +80,12 @@ impl QuestState {
             return Err(QuestRefusal::RevisionMismatch);
         }
         // Session validates the bytes; validate typed input too before changing state.
-        encode_quest_log(&delta.value).map_err(wire_refusal)?;
+        if self.mission_tracking {
+            encode_quest_log_missions(&delta.value)
+        } else {
+            encode_quest_log(&delta.value)
+        }
+        .map_err(wire_refusal)?;
         self.replace(delta.value.clone());
         self.revision = Some(delta.new_revision);
         self.refusal = None;

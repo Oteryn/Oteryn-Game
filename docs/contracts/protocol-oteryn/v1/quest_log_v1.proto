@@ -125,10 +125,11 @@ message QuestMapMarkV1 {
 // including zero, in field order, with minimal varints. At most 350 bytes.
 // An empty message clears the set. Duplicate pairs, unlisted quests, invisible
 // missions and over-limit requests are rejected without replacing the set.
-// Crystal 201189f8 data/libs/functions/quests.lua:61–91 sets the allowance
-// to 10 for free accounts and 25 for Premium accounts. Current Premium is
-// checked for every replacement. Command 6318 shares the command 22 rate limit
-// and returns an empty result, followed by a whole-domain delta on acceptance.
+// The allowance is 5 for Free accounts and 20 for Premium accounts. Current
+// Premium is checked for every replacement. Command 6318 shares the command 22
+// rate limit. Acceptance has an empty result followed by a whole-domain delta.
+// Requests above the allowance within the 25-pair wire bound are rejected with
+// QuestMissionTrackRefusalV1 when the quest copy is available.
 // The mission selection follows the GameSession across connections and transfers.
 // Command 22's track alternative remains available to clients without 577.
 message QuestMissionTrackV1 {
@@ -137,4 +138,9 @@ message QuestMissionTrackV1 {
     uint32 mission_index = 2;
   }
   repeated Pair missions = 1;
+}
+
+// Optional rejected command 6318 result. At most two bytes.
+message QuestMissionTrackRefusalV1 {
+  uint32 tracking_cap_reached = 1; // 5 (Free) or 20 (Premium), explicitly present
 }

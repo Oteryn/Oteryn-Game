@@ -8,6 +8,9 @@ impl QuestState {
         let known = match query {
             QuestLogQuery::List | QuestLogQuery::ListOnly => true,
             QuestLogQuery::Quest { quest_index } => self.known(*quest_index),
+            QuestLogQuery::Track { .. } if self.mission_tracking => {
+                return Err(QuestRefusal::CapabilityNotSelected);
+            }
             QuestLogQuery::Track { quest_indexes } => quest_indexes.iter().all(|q| self.known(*q)),
         };
         if !known {

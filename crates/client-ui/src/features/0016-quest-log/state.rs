@@ -13,17 +13,39 @@ pub struct QuestPanel {
     pub list_search: String,
     pub list_sort: QuestSort,
     pub pending_query: Option<QuestLogQuery>,
+    pub pending_mission_tracking: bool,
+    pub mission_tracking_cap: Option<usize>,
     pub tracker: QuestTracker,
 }
 
 impl QuestPanel {
+    pub fn tracking_pending(&self) -> bool {
+        self.pending_query.is_some() || self.pending_mission_tracking
+    }
+
+    pub fn tracking_usage(&self) -> String {
+        let count = self.state.log.tracked.len();
+        if !self.state.mission_tracking {
+            format!("{count} / {MAX_TRACKED_QUESTS}")
+        } else if let Some(cap) = self.mission_tracking_cap {
+            format!("{count} / {cap}")
+        } else {
+            format!(
+                "{count} · {MAX_FREE_TRACKED_MISSIONS} Free / {MAX_PREMIUM_TRACKED_MISSIONS} Premium"
+            )
+        }
+    }
+
     pub fn journal_line(&self) -> Option<&QuestLine> {
         if let Some(line) = self.tracker_selection.and_then(|id| {
-            self.state
-                .log
-                .tracked
-                .iter()
-                .find(|line| line.quest_index == id)
+            self.state.log.tracked.iter().find(|line| {
+                line.quest_index == id
+                    && (!self.state.mission_tracking
+                        || line
+                            .missions
+                            .iter()
+                            .any(|m| Some(m.mission_index) == self.mission))
+            })
         }) {
             return Some(line);
         }

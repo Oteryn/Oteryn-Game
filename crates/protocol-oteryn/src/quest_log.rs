@@ -62,7 +62,13 @@ impl QuestMissionTrackRefusal {
     pub fn decode(payload: &[u8]) -> WireResult<Self> {
         let [cap] = read_uint32_fields(payload)?;
         let refusal = Self::TrackingCapReached { cap };
-        if refusal.encode() != payload {
+        if ![
+            MAX_FREE_TRACKED_MISSIONS as u32,
+            MAX_PREMIUM_TRACKED_MISSIONS as u32,
+        ]
+        .contains(&cap)
+            || refusal.encode() != payload
+        {
             return malformed();
         }
         Ok(refusal)

@@ -152,7 +152,7 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
     } else {
         "Select a quest to read its missions.".into()
     };
-    let status = if panel.pending_query.is_some() {
+    let status = if panel.tracking_pending() {
         "Waiting for server confirmation…".into()
     } else if panel.state.refusal.is_some() {
         quest_log::panel_text(panel)
@@ -162,7 +162,7 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
             .to_owned()
     } else {
         format!(
-            "{} quests · {} completed · {} hidden · {} tracked / 10 · Page {} / {}",
+            "{} quests · {} completed · {} hidden · {} tracked · Page {} / {}",
             visible.len(),
             panel.state.list.iter().filter(|q| q.completed).count(),
             panel
@@ -171,7 +171,7 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
                 .iter()
                 .filter(|q| panel.hidden.contains(&q.quest_index))
                 .count(),
-            panel.state.log.tracked.len(),
+            panel.tracking_usage(),
             page + 1,
             pages
         )

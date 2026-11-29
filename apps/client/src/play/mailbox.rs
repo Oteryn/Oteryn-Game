@@ -291,6 +291,7 @@ pub(super) struct Mailbox {
     pub(super) skills_layout: super::feature_0274_loyalty_skills::view::SkillsLayoutState,
     pub(super) quest: oteryn_client_ui::quest_log::QuestPanel,
     pub(super) quest_pending: bool,
+    pub(super) quest_tracking_accepted_at: Option<u64>,
     pub(super) quest_shutdown: bool,
     pub(super) stash: oteryn_client_ui::stash::StashPanel,
     pub(super) guild: oteryn_client_ui::guild::GuildPanel,

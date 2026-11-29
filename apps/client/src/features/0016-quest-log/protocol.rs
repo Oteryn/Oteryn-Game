@@ -1,5 +1,7 @@
 use crate::play::{Outbox, Pushed};
-use oteryn_client_runtime::quest_log::{QuestLog, QuestState, QuestUpdate};
+use oteryn_client_runtime::quest_log::{
+    QuestLog, QuestMissionTrackRefusal, QuestRefusal, QuestState, QuestUpdate,
+};
 use oteryn_session::{AppliedDelta, Session, SessionError, SessionStream};
 
 pub(in crate::play) fn quest_log(pushed: &mut Pushed, delta: AppliedDelta<QuestLog>) {
@@ -25,11 +27,17 @@ pub(in crate::play) async fn send<S: SessionStream>(
 impl Outbox {
     pub(in crate::play) fn quest_initialize(&self, state: QuestState) {
         let mut mailbox = crate::play::mailbox::lock(&self.0);
+        if mailbox.quest.pending_mission_tracking {
+            mailbox.quest_pending = false;
+            mailbox.quest_tracking_accepted_at = None;
+        }
         let panel = &mut mailbox.quest;
         panel.pinned.clear();
         panel.hidden.clear();
         panel.show_hidden = false;
         panel.tracker_selection = None;
+        panel.pending_mission_tracking = false;
+        panel.mission_tracking_cap = None;
         if matches!(
             &state.log.view,
             Some(oteryn_client_runtime::quest_log::QuestLogView::List(_))
@@ -37,6 +45,34 @@ impl Outbox {
             panel.tracker.observe(&state.list);
         }
         panel.state = state;
+    }
+
+    pub(in crate::play) fn quest_tracking_result(
+        &self,
+        result: &oteryn_session::GatedCommandResult,
+    ) {
+        use oteryn_session::CommandStatus;
+        let mut mailbox = crate::play::mailbox::lock(&self.0);
+        if !mailbox.quest.pending_mission_tracking {
+            return;
+        }
+        if result.status == CommandStatus::Accepted && result.payload.is_empty() {
+            mailbox.quest_tracking_accepted_at = Some(result.server_sequence);
+            return;
+        }
+        mailbox.quest.pending_mission_tracking = false;
+        mailbox.quest_pending = false;
+        let panel = &mut mailbox.quest;
+        panel.tracker.command_failed();
+        if result.status == CommandStatus::Rejected
+            && let Ok(QuestMissionTrackRefusal::TrackingCapReached { cap }) =
+                QuestMissionTrackRefusal::decode(&result.payload)
+        {
+            panel.mission_tracking_cap = Some(cap as usize);
+            panel.state.refusal = Some(QuestRefusal::TrackingCapReached { cap });
+        } else if let Err(refusal) = panel.state.record_result(result.status, &result.payload) {
+            panel.state.refusal = Some(refusal);
+        }
     }
 
     pub(in crate::play) fn quest_result(&self, result: &oteryn_session::GatedCommandResult) {
@@ -60,7 +96,7 @@ impl Outbox {
                         let prior = before_list(panel);
                         panel.tracker.observe(&list);
                         panel.state.list = list;
-                        panel.tracker.confirm(&panel.state.log.tracked);
+                        panel.tracker.confirm(&panel.state);
                         panel.state.refusal = None;
                         #[cfg(bevy_shell)]
                         if let Some(prior) = prior {
@@ -138,6 +174,17 @@ pub(in crate::play) fn reduce(
 ) {
     let panel = &mut mailbox.quest;
     for delta in deltas {
+        if mailbox
+            .quest_tracking_accepted_at
+            .is_some_and(|sequence| match &delta {
+                QuestUpdate::Delta(delta) => delta.server_sequence > sequence,
+                QuestUpdate::Snapshot(_) => true,
+            })
+        {
+            mailbox.quest_tracking_accepted_at = None;
+            mailbox.quest_pending = false;
+            panel.pending_mission_tracking = false;
+        }
         #[cfg(bevy_shell)]
         let prior = matches!(&delta, QuestUpdate::Delta(_))
             .then(|| before_list(panel))
@@ -161,14 +208,16 @@ pub(in crate::play) fn reduce(
         ) {
             panel.tracker.observe(&panel.state.list);
         }
-        panel.tracker.confirm(&panel.state.log.tracked);
+        panel.tracker.confirm(&panel.state);
         if panel.tracker_selection.is_some_and(|id| {
-            !panel
-                .state
-                .log
-                .tracked
-                .iter()
-                .any(|line| line.quest_index == id)
+            !panel.state.log.tracked.iter().any(|line| {
+                line.quest_index == id
+                    && (!panel.state.mission_tracking
+                        || line
+                            .missions
+                            .iter()
+                            .any(|mission| Some(mission.mission_index) == panel.mission))
+            })
         }) {
             panel.tracker_selection = None;
         }

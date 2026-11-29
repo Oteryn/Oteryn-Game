@@ -1,4 +1,6 @@
 [
+ "Tracked missions ({})",
+ "Tracking limit reached ({} missions)",
  "Assign at least one live spell or carried object.\n{}",
  "Multiaction ({} actions)",
  "Equip object {definition}",

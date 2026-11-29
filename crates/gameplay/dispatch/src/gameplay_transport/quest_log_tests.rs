@@ -788,7 +788,9 @@ mod connection {
         Ok(())
     }
 
-    fn track_at_and_over_cap(premium: bool, cap: u8) -> Result<(Vec<Vec<u8>>, usize), String> {
+    type CapScenario = (Vec<Vec<u8>>, usize);
+
+    fn track_at_and_over_cap(premium: bool, cap: u8) -> Result<CapScenario, String> {
         std::thread::Builder::new()
             .stack_size(64 << 20)
             .spawn(move || run_cap_scenario(premium, cap).map_err(|error| error.to_string()))
@@ -797,7 +799,7 @@ mod connection {
             .map_err(|_| "mission tracker test panicked".to_owned())?
     }
 
-    fn run_cap_scenario(premium: bool, cap: u8) -> Result<(Vec<Vec<u8>>, usize), Box<dyn Error>> {
+    fn run_cap_scenario(premium: bool, cap: u8) -> Result<CapScenario, Box<dyn Error>> {
         let mut authority = QuestAuthority::new(Some(listed()));
         authority.premium = premium;
         let missions = (0..=cap)
@@ -847,9 +849,27 @@ mod connection {
 
     #[test]
     fn quest_tracker_over_cap_returns_typed_refusal() -> TestResult {
+        use oteryn_protocol_oteryn::{
+            PROTOCOL_OTERYN_V1_REGISTRY_JSON, quest_log::COMMAND_TYPE_QUEST_MISSION_TRACK,
+        };
+        let registry: serde_json::Value = serde_json::from_str(PROTOCOL_OTERYN_V1_REGISTRY_JSON)?;
+        let bound = registry["command_types"]
+            .as_array()
+            .and_then(|commands| {
+                commands
+                    .iter()
+                    .find(|entry| entry["id"] == COMMAND_TYPE_QUEST_MISSION_TRACK)
+            })
+            .and_then(|entry| entry["max_result_payload_bytes"].as_u64())
+            .ok_or("missing mission tracking result bound")?;
         for (premium, cap) in [(false, 5), (true, 20)] {
             let (frames, _) = track_at_and_over_cap(premium, cap)?;
-            let refusal = encode_command_result(1, 3, 2, CommandStatus::Rejected, &[8, cap])?;
+            let payload = [8, cap];
+            let refusal = encode_command_result(1, 3, 2, CommandStatus::Rejected, &payload)?;
+            assert!(
+                payload.len() as u64 <= bound,
+                "encoded refusal exceeds the registered bound"
+            );
             assert!(frames.contains(&refusal), "missing cap refusal for {cap}");
         }
         Ok(())

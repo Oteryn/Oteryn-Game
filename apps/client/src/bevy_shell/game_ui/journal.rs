@@ -185,6 +185,10 @@ fn project(
         );
         return;
     }
+    if !owner.modal_active() && play.link.quest_window_open() {
+        play.link.refresh_quest_allowance();
+        play.link.quest_tracker_tick(std::time::Instant::now());
+    }
     let QuestCache {
         panel: quests,
         projection: cached_quests,

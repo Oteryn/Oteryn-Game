@@ -20,9 +20,9 @@ pub struct QuestTracker {
     added: BTreeSet<u32>,
     next_poll: Option<Instant>,
     next_change: Option<Instant>,
-    attempted: Option<(u64, Vec<u32>)>,
+    attempted: Option<(u64, Vec<TrackedMission>)>,
     generation: u64,
-    awaiting: Option<Vec<u32>>,
+    awaiting: Option<Vec<TrackedMission>>,
     needs_fresh_list: bool,
 }
 impl QuestTracker {
@@ -38,15 +38,16 @@ impl QuestTracker {
     }
 
     /// Consume every authoritative observation, even when several arrive between UI frames.
-    pub fn confirm(&mut self, tracked: &[QuestLine]) {
-        let confirmed: Vec<_> = tracked.iter().map(|q| q.quest_index).collect();
-        self.added.retain(|id| !confirmed.contains(id));
+    pub fn confirm(&mut self, state: &QuestState) {
+        let confirmed = selection(state, false);
+        self.added
+            .retain(|id| !confirmed.iter().any(|pair| pair.quest_index == *id));
         if self.awaiting.as_ref().is_some_and(|expected| {
             *expected == confirmed
                 || self.seen.as_ref().is_some_and(|seen| {
                     expected
                         .iter()
-                        .filter(|id| seen.contains(id))
+                        .filter(|pair| seen.contains(&pair.quest_index))
                         .copied()
                         .collect::<Vec<_>>()
                         == confirmed
@@ -77,8 +78,44 @@ impl QuestTracker {
         self.generation = self.generation.saturating_add(1);
     }
 }
-/// Automation returns commands; the confirmed tracked lines are never edited locally.
+#[derive(Debug, PartialEq, Eq)]
+pub enum TrackerRequest {
+    Query(QuestLogQuery),
+    Missions(Vec<TrackedMission>),
+}
+
+fn selection(state: &QuestState, remove_completed: bool) -> Vec<TrackedMission> {
+    let tracked = &state.log.tracked;
+    if state.mission_tracking {
+        tracked_missions(tracked, remove_completed).collect()
+    } else {
+        tracked
+            .iter()
+            .filter(|line| !remove_completed || !line.completed)
+            .map(|line| TrackedMission {
+                quest_index: line.quest_index,
+                mission_index: 0,
+            })
+            .collect()
+    }
+}
+
 pub fn tracker_query(panel: &mut QuestPanel, now: Instant) -> Option<QuestLogQuery> {
+    if panel.state.mission_tracking {
+        return None;
+    }
+    match tracker_request(panel, now, None)? {
+        TrackerRequest::Query(query) => Some(query),
+        TrackerRequest::Missions(_) => None,
+    }
+}
+
+/// Automation builds a replacement from confirmed selections and visible missions.
+pub fn tracker_request(
+    panel: &mut QuestPanel,
+    now: Instant,
+    cap: Option<usize>,
+) -> Option<TrackerRequest> {
     if !panel.state.selected {
         return None;
     }
@@ -86,53 +123,68 @@ pub fn tracker_query(panel: &mut QuestPanel, now: Instant) -> Option<QuestLogQue
     if !t.auto_add {
         t.added.clear();
     }
-    if t.needs_fresh_list {
-        if (t.auto_add || t.auto_remove) && t.next_poll.is_none_or(|at| now >= at) {
-            t.next_poll = Some(now + Duration::from_secs(5));
-            return Some(QuestLogQuery::ListOnly);
+    if !t.needs_fresh_list {
+        t.confirm(&panel.state);
+        let confirmed = selection(&panel.state, false);
+        let mut desired = selection(&panel.state, t.auto_remove);
+        let mission_tracking = panel.state.mission_tracking;
+        let limit = if mission_tracking {
+            cap.unwrap_or(MAX_PREMIUM_TRACKED_MISSIONS)
+        } else {
+            MAX_TRACKED_QUESTS
+        };
+        if t.awaiting.is_none() && t.next_change.is_none_or(|at| now >= at) {
+            if mission_tracking {
+                if let Some(id) = t.added.first().copied().filter(|_| desired.len() < limit) {
+                    let Some(QuestLogView::Line(line)) = panel.state.log.view.as_ref().filter(
+                        |view| matches!(view, QuestLogView::Line(line) if line.quest_index == id),
+                    ) else {
+                        t.next_change = Some(now + Duration::from_secs(1));
+                        return Some(TrackerRequest::Query(QuestLogQuery::Quest {
+                            quest_index: id,
+                        }));
+                    };
+                    if let Some(mission) = line.missions.iter().find(|mission| !mission.done) {
+                        desired.push(TrackedMission {
+                            quest_index: id,
+                            mission_index: mission.mission_index,
+                        });
+                    } else {
+                        t.added.remove(&id);
+                    }
+                }
+            } else {
+                for id in &t.added {
+                    if desired.len() >= limit {
+                        break;
+                    }
+                    let pair = TrackedMission {
+                        quest_index: *id,
+                        mission_index: 0,
+                    };
+                    if !desired.contains(&pair) {
+                        desired.push(pair);
+                    }
+                }
+            }
+            let attempt = (t.generation, desired.clone());
+            if desired != confirmed && t.attempted.as_ref() != Some(&attempt) {
+                t.awaiting = Some(desired.clone());
+                t.attempted = Some(attempt);
+                t.next_change = Some(now + Duration::from_secs(1));
+                return Some(if mission_tracking {
+                    TrackerRequest::Missions(desired)
+                } else {
+                    TrackerRequest::Query(QuestLogQuery::Track {
+                        quest_indexes: desired.into_iter().map(|pair| pair.quest_index).collect(),
+                    })
+                });
+            }
         }
-        return None;
-    }
-    t.confirm(&panel.state.log.tracked);
-    let confirmed: Vec<_> = panel
-        .state
-        .log
-        .tracked
-        .iter()
-        .map(|q| q.quest_index)
-        .collect();
-    let mut desired: Vec<_> = panel
-        .state
-        .log
-        .tracked
-        .iter()
-        .filter(|q| !t.auto_remove || !q.completed)
-        .map(|q| q.quest_index)
-        .collect();
-    for id in &t.added {
-        if desired.len() == MAX_TRACKED_QUESTS {
-            break;
-        }
-        if !desired.contains(id) {
-            desired.push(*id);
-        }
-    }
-    let attempt = (t.generation, desired.clone());
-    if t.awaiting.is_none()
-        && desired != confirmed
-        && t.attempted.as_ref() != Some(&attempt)
-        && t.next_change.is_none_or(|at| now >= at)
-    {
-        t.awaiting = Some(desired.clone());
-        t.attempted = Some(attempt);
-        t.next_change = Some(now + Duration::from_secs(1));
-        return Some(QuestLogQuery::Track {
-            quest_indexes: desired,
-        });
     }
     if (t.auto_add || t.auto_remove) && t.next_poll.is_none_or(|at| now >= at) {
         t.next_poll = Some(now + Duration::from_secs(5));
-        return Some(QuestLogQuery::ListOnly);
+        return Some(TrackerRequest::Query(QuestLogQuery::ListOnly));
     }
     None
 }

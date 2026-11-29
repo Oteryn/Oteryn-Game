@@ -1,4 +1,6 @@
 {
+ "Tracked missions ({})": "Spårade uppdrag ({})",
+ "Tracking limit reached ({} missions)": "Spårningsgränsen har nåtts ({} uppdrag)",
  "Assign at least one live spell or carried object.\n{}": "Tilldela minst en tillgänglig besvärjelse eller ett buret föremål.\n{}",
  "Multiaction saved": "Multiåtgärd sparad",
  "A multiaction holds at most three actions.": "En multiåtgärd rymmer högst tre åtgärder.",

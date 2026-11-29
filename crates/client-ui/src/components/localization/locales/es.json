@@ -1,4 +1,6 @@
 {
+ "Tracked missions ({})": "Misiones en seguimiento ({})",
+ "Tracking limit reached ({} missions)": "Límite de seguimiento alcanzado ({} misiones)",
  "Assign at least one live spell or carried object.\n{}": "Asigna al menos un hechizo disponible o un objeto que lleves.\n{}",
  "Multiaction saved": "Multiacción guardada",
  "A multiaction holds at most three actions.": "Una multiacción admite como máximo tres acciones.",

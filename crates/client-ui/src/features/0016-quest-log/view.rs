@@ -5,13 +5,19 @@ pub fn panel_text(panel: &QuestPanel) -> String {
     if !panel.state.selected {
         lines.push(tr!("Quest log unavailable in this session").into());
     }
-    if let Some(refusal) = panel.state.refusal {
+    if let Some(QuestRefusal::TrackingCapReached { cap }) = panel.state.refusal {
+        lines.push(lfmt!("Tracking limit reached ({} missions)", cap));
+    } else if let Some(refusal) = panel.state.refusal {
         lines.push(
             match refusal {
                 QuestRefusal::CapabilityNotSelected => tr!("Quest log unavailable in this session"),
                 QuestRefusal::UnknownQuest => tr!("Unknown quest; refresh the list"),
-                QuestRefusal::LimitExceeded => tr!("At most ten quests can be tracked"),
-                QuestRefusal::Rejected => tr!("Quest request refused; refresh the list"),
+                QuestRefusal::LimitExceeded if !panel.state.mission_tracking => {
+                    tr!("At most ten quests can be tracked")
+                }
+                QuestRefusal::LimitExceeded
+                | QuestRefusal::TrackingCapReached { .. }
+                | QuestRefusal::Rejected => tr!("Quest request refused; refresh the list"),
                 QuestRefusal::ReconciliationRequired => {
                     tr!("Quest request outcome unavailable; refresh the list")
                 }
@@ -56,10 +62,11 @@ pub fn panel_text(panel: &QuestPanel) -> String {
         }
         None => lines.push(tr!("Open the quest list").into()),
     }
-    lines.push(lfmt!(
-        "Tracked quests ({}/10)",
-        panel.state.log.tracked.len()
-    ));
+    lines.push(if panel.state.mission_tracking {
+        lfmt!("Tracked missions ({})", panel.tracking_usage())
+    } else {
+        lfmt!("Tracked quests ({}/10)", panel.state.log.tracked.len())
+    });
     for line in &panel.state.log.tracked {
         lines.push(panel.title(line.quest_index));
         for mission in &line.missions {
@@ -72,11 +79,18 @@ pub fn panel_text(panel: &QuestPanel) -> String {
 /// Independent tracker view, using confirmed lines and local visibility filters only.
 pub fn tracker_text(panel: &QuestPanel) -> String {
     let rows = tracker_lines(panel);
-    let mut text = lfmt!(
-        "Quest tracker — {} / {} tracked quests\r\n",
-        rows.len(),
-        panel.state.log.tracked.len()
-    );
+    let mut text = if panel.state.mission_tracking {
+        format!(
+            "{}\r\n",
+            lfmt!("Tracked missions ({})", panel.tracking_usage())
+        )
+    } else {
+        lfmt!(
+            "Quest tracker — {} / {} tracked quests\r\n",
+            rows.len(),
+            panel.state.log.tracked.len()
+        )
+    };
     if !panel.state.selected {
         text.push_str(tr!("Quest tracking unavailable in this session\r\n"));
     }
@@ -102,13 +116,24 @@ pub fn tracker_text(panel: &QuestPanel) -> String {
     if rows.is_empty() {
         text.push_str(tr!("No tracked quests match these filters\r\n"));
     }
-    if panel.pending_query.is_some() {
+    if panel.tracking_pending() {
         text.push_str(tr!("Waiting for server confirmation\r\n"));
     }
-    if panel.state.refusal.is_some() {
+    if let Some(QuestRefusal::TrackingCapReached { cap }) = panel.state.refusal {
+        text.push_str(&lfmt!("Tracking limit reached ({} missions)", cap));
+        text.push_str("\r\n");
+    } else if panel.state.refusal.is_some() {
         text.push_str(tr!(
             "Quest request refused; refresh the quest log to reconcile\r\n"
         ));
     }
     text
+}
+
+pub fn mission_tracking_status(panel: &QuestPanel) -> String {
+    if let Some(QuestRefusal::TrackingCapReached { cap }) = panel.state.refusal {
+        lfmt!("Tracking limit reached ({} missions)", cap)
+    } else {
+        lfmt!("Tracked missions ({})", panel.tracking_usage())
+    }
 }
