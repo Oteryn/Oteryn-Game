@@ -94,9 +94,7 @@ Parity evidence (read-only pinned sources):
   `src/utils/tools.cpp:1485-1486,1557-1558`,
   `src/server/network/protocol/protocollogin.cpp:61-70` (configured nonempty MOTD).
 
-The reference MOTD is on the legacy login response. This task places the configured
-text after Game admission in the native login snapshot, as requested, without adding
-a legacy login protocol or changing Platform identity ownership.
+Owner decision 2026-11-29: Use Tibia Global first, then TibiaWiki, then Crystal/Canary. After Game admission, the native client can query the configured MOTD through `SERVER_MODAL_QUERY` and acknowledge its sole `Ok` action through `SERVER_MODAL_ANSWER`. The client owns display and repeat suppression. The snapshot receipt tracks transport delivery.
 
 No database migration, map format change, world pin change, staff bypass, forced
 disconnect rule, arena implementation or new client command is part of this contract.
