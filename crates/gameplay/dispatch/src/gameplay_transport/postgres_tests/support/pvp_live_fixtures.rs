@@ -527,6 +527,8 @@ async fn protective_charges(h: &Harness) -> TestResult<Vec<(i16, i32, bool)>> {
     ).bind(id(180).as_slice()).bind(id(183).as_slice()).fetch_all(&h.pool).await?)
 }
 
+pub(super) const EXPERT_CONTEXT_RETRY: i16 = 22;
+
 pub(super) fn scenario(mode: i16) -> TestResult {
     scenario_with_presentation(mode, None)
 }
@@ -852,6 +854,11 @@ fn scenario_with_presentation(mode: i16, presentation: Option<bool>) -> TestResu
                 if env.message_type() == MessageType::SnapshotCommit {
                     break;
                 }
+            }
+            if mode == EXPERT_CONTEXT_RETRY {
+                expert_cases::context_retry(&mut client, &owner, &h.pool, actor, session).await?;
+                client.shutdown().await?;
+                return Ok::<_, Box<dyn std::error::Error>>(());
             }
             if (7..17).contains(&mode) {
                 let domains =
