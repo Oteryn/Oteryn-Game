@@ -341,6 +341,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
             .combat_state()
             .is_some_and(|state| state.in_fight),
     )?;
+    evidence(&format!("S09_STEP step=pz_logout command_id={command}"));
     let (outcome, frame) = harness_support::asserted_logout(&mut client, clients.url).await?;
     // The command reader applies every preceding combat-state frame before returning.
     require_combat_lock(
@@ -354,6 +355,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     let saved = saved_position(clients, &mut db).await?;
     require_logout_save(expected, &lease, &before, &saved)?;
     drop(client);
+    evidence("S09_STEP step=fresh_admission");
     let mut fresh = connect_character(clients, 0x46, 0).await?;
     if tile(fresh.world_spatial().actor_position)? != target
         || fresh.join_snapshot().game_session_id == session
@@ -379,6 +381,10 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     }
     evidence(&format!(
         "S09_RELOG session={fresh_session:?} tile={target:?} logout_block=clear target=none"
+    ));
+    evidence(&format!(
+        "S09_STEP step=fresh_logout command_id={}",
+        fresh.next_command_id()
     ));
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
     audit_frames(&mut fresh, Some(false))?;

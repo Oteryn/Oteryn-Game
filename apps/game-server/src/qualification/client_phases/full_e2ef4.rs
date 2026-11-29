@@ -193,7 +193,28 @@ pub(super) async fn run(
     row!(travel locker, "E07", E07, storage, clients);
     row!(travel town, "S01", S01, party, clients, world, spawns, rat_xp);
     row!("S03", S03, guild);
-    row!("S09", S09, logout, clients, world, spawns);
+    // S09 opens its own character session, even if an earlier F4 journey lost the primary.
+    let mut logout_row = Row::new("E2EF4", "S09", S09)
+        .evidence(EVIDENCE, EVIDENCE)
+        .gap_lines();
+    let mut completed = false;
+    let outcome = logout_row
+        .watch()
+        .bound(
+            Duration::from_secs(240),
+            "native-journey-deadline;remaining-assertions-unproven",
+            async {
+                let outcome =
+                    logout(&mut logout_row, client.as_mut(), clients, world, spawns).await;
+                completed = true;
+                outcome
+            },
+        )
+        .await;
+    if !completed {
+        *client = None;
+    }
+    finish_row(client, logout_row, outcome).await;
     row!("S18", S18, speech, clients, world);
     let Some(client) = client.as_mut() else {
         return;
@@ -1604,12 +1625,16 @@ async fn guild(row: &mut Row, client: &mut DevClientSession) -> TestResult {
 
 async fn logout(
     row: &mut Row,
-    client: &mut DevClientSession,
+    client: Option<&mut DevClientSession>,
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult {
-    keep_alive(client, logout_peer(row, clients, world, spawns)).await
+    let journey = logout_peer(row, clients, world, spawns);
+    match client {
+        Some(primary) => keep_alive(primary, journey).await,
+        None => journey.await,
+    }
 }
 
 async fn logout_peer(
@@ -1626,17 +1651,10 @@ async fn logout_peer(
         .tile(tile(position)?.x, tile(position)?.y, tile(position)?.floor)
         .is_some_and(|t| t.protection_zone())
     {
-        let (_, cleanup, attempts, busy_timed_out) = super::logout_retrying_busy(&mut peer).await?;
-        return Err(format!("logout peer is not on authored PZ tile: cleanup={cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
+        return Err("logout peer is not on authored PZ tile".into());
     }
     let session = peer.join_snapshot().game_session_id;
-    let (result, logout, attempts, busy_timed_out) = super::logout_retrying_busy(&mut peer).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!(
-            "PZ logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}"
-        )
-        .into());
-    }
+    super::harness_support::asserted_logout(&mut peer, clients.url).await?;
     row.pass("pz-logout", "authored-PZ-native-logout-accepted");
     drop(peer);
     let mut peer = connect_character(clients, 0x84, 0).await?;
@@ -1658,11 +1676,9 @@ async fn logout_peer(
         if let Some(path) = no_logout {
             walk(&mut peer, world, &path).await?;
             let response = peer.session_mut().logout().await?;
-            if response.status != CommandStatus::Rejected || response.result.is_some() {
-                return Err(format!("nologout: expected rejection with no result, observed {response:?}").into());
-            }
-            peer.service_liveness(Duration::from_millis(25)).await?;
-            row.pass("nologout", "authored-no-logout-rejected-and-session-live");
+            return Err(format!(
+                "nologout: server protocol has no distinct NOLOGOUT result; observed {response:?}"
+            ).into());
         } else {
             evidence("E2EF4_GAP S09 nologout: no reachable authored NOLOGOUT tile; source:crates/gameplay/dispatch/src/gameplay_transport/logout.rs:153");
         }
@@ -1672,7 +1688,13 @@ async fn logout_peer(
         }
         client_hunt::hunt(&mut peer).await?;
         let response = peer.session_mut().logout().await?;
-        if !matches!(response.result, Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { retry_after_ms }) if retry_after_ms > 0) {
+        evidence(&format!(
+            "S09_FULL_LOGOUT_REFUSAL command_id={} server_sequence={} status={:?} result={:?}",
+            response.command_id, response.result_server_sequence, response.status, response.result
+        ));
+        if response.status != CommandStatus::Rejected
+            || !matches!(response.result, Some(oteryn_protocol_oteryn::logout::LogoutResult::InFight { retry_after_ms }) if retry_after_ms > 0)
+        {
             return Err(format!("fight-refusal: expected InFight after real kill, observed {response:?}").into());
         }
         row.pass("fight-refusal", "real-combat-logout-in-fight-with-retry");
