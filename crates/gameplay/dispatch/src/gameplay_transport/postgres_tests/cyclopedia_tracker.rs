@@ -688,7 +688,7 @@ fn scenario() -> TestResult {
                     },
                 )
                 .await
-                .ok_or("remove")?;
+                .map_err(|reason| format!("remove: {reason:?}"))?;
             assert!(removed.entries.is_empty());
         }
         let rows: i64 =

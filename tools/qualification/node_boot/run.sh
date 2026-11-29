@@ -1157,16 +1157,16 @@ replay_p22a() {
   local capture=$1 log=$2 replay_log=$3 live_status=$4
   local test=play::tests::feature_0197_cyclopedia_tracker::e2e_p22a_replays_live_tracker_controls
   local started=$SECONDS
-  local manifest="$replay_log.sha256"
   local files=("$capture"/p22a-*.bin)
   if [[ "$live_status" == 0 && ${#files[@]} == 7 && -s "$capture/p22a-3-commands.bin" ]] &&
     [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P22a\.client status=CAPTURED ' "$log") == 1 ]] &&
     [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P22a\.full status=CAPTURED ' "$log") == 1 ]] &&
-    sha256sum "${files[@]}" >"$manifest" &&
+    [[ $(wc -l <"$capture/p22a.sha256") == 7 ]] &&
+    (cd "$capture" && sha256sum --check --status p22a.sha256) &&
     E2E_ALL_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --exact --ignored >"$replay_log" 2>&1 &&
     grep -Fqx "test $test ... ok" "$replay_log" &&
     grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" &&
-    sha256sum --check --status "$manifest"; then
+    (cd "$capture" && sha256sum --check --status p22a.sha256); then
     for scenario in P22a.client P22a.full; do
       printf 'SEAM_EVIDENCE e2e_all scenario=%s status=PASS seconds=%s evidence=capture-replayed\n' "$scenario" "$((SECONDS - started))"
     done
@@ -1202,16 +1202,17 @@ stage() { # name prerequisite... -- function
   fi
   local p22a_capture=
   if [[ "$name" == seam_stages ]] && p22a_selected; then
-    p22a_capture=$(mktemp -d "$WORK/p22a-capture.XXXXXX")
+    p22a_capture=$(mktemp -d "${E2E_ALL_CAPTURE_DIR:-$WORK}/p22a-capture.XXXXXX")
+    evidence "scenario=P22a.client capture_dir=$p22a_capture replay_log=$p22a_capture/replay.log"
   fi
   set +e
   ( set -Eeuo pipefail; source "$VARS"
-    if [[ -n "$p22a_capture" ]]; then export E2E_ALL_CAPTURE_DIR="$p22a_capture"; fi
+    if [[ -n "$p22a_capture" ]]; then export OTERYN_P22A_CAPTURE_DIR="$p22a_capture"; fi
     "$@"
   ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
   if [[ -n "$p22a_capture" ]]; then
-    replay_p22a "$p22a_capture" "$WORK/stage-$name.log" "$WORK/p22a-replay.log" "$rc" |
+    replay_p22a "$p22a_capture" "$WORK/stage-$name.log" "$p22a_capture/replay.log" "$rc" |
       tee -a "$WORK/stage-$name.log"
     if [[ ${PIPESTATUS[0]} != 0 ]]; then rc=1; fi
   fi

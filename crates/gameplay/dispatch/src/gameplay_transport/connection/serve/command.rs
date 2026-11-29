@@ -335,6 +335,18 @@ where
             },
             outcome.inventory_changed,
         )
+    } else if guard_deferred
+        && session.selected_capabilities.command_selected(command.command_type)
+        && matches!(
+            command.command_type,
+            oteryn_protocol_oteryn::cyclopedia_tracker::COMMAND_TYPE_BESTIARY_TRACKER
+                | oteryn_protocol_oteryn::cyclopedia_tracker::COMMAND_TYPE_BOSSTIARY_TRACKER
+        )
+    {
+        Dispatch::Reply(
+            CommandStatus::Rejected,
+            vec![oteryn_protocol_oteryn::cyclopedia_tracker::TrackerRefusal::Busy as u8],
+        )
     } else if input_permit.is_none()
         || !session
             .admitted

@@ -17,10 +17,7 @@ use bevy::{
     ui::InteractionDisabled,
     ui_widgets::{Activate, TextInput},
 };
-use oteryn_client_ui::{
-    cyclopedia_tracker::{CyclopediaTrackerPanel, Intent, TrackerSort, tracker_rows},
-    task_board::creature_name,
-};
+use oteryn_client_ui::cyclopedia_tracker::{CyclopediaTrackerPanel, Intent, TrackerSort, widget_rows};
 use oteryn_client_ui_bevy as source;
 
 #[derive(Clone, PartialEq, Eq)]
@@ -111,21 +108,7 @@ pub(in crate::bevy_shell) fn toggle(owner: &mut HostOwner, boss: bool) {
     owner.settings.apply(preferences);
 }
 fn view(panel: &CyclopediaTrackerPanel, boss: bool) -> View {
-    let rows = tracker_rows(panel, boss)
-        .into_iter()
-        .map(|entry| {
-            (
-                entry.creature_key.clone(),
-                format!(
-                    "{}: {}/{} kills{}",
-                    creature_name(&entry.creature_key),
-                    entry.kill_count,
-                    entry.thresholds[2],
-                    if entry.completed { " (complete)" } else { "" }
-                ),
-            )
-        })
-        .collect();
+    let rows = widget_rows(panel, boss);
     let busy = panel.tracker_busy(boss);
     View {
         rows,

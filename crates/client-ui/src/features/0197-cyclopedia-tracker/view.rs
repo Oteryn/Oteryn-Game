@@ -94,6 +94,26 @@ pub fn tracker_rows(
     rows
 }
 
+/// The native Bestiary and Bosstiary widget's keyed, rendered rows.
+#[must_use]
+pub fn widget_rows(panel: &CyclopediaTrackerPanel, boss: bool) -> Vec<(String, String)> {
+    tracker_rows(panel, boss)
+        .into_iter()
+        .map(|entry| {
+            (
+                entry.creature_key.clone(),
+                format!(
+                    "{}: {}/{} kills{}",
+                    crate::task_board::creature_name(&entry.creature_key),
+                    entry.kill_count,
+                    entry.thresholds[2],
+                    if entry.completed { " (complete)" } else { "" }
+                ),
+            )
+        })
+        .collect()
+}
+
 fn remaining_to_stage(entry: &oteryn_client_runtime::cyclopedia_tracker::TrackerEntry) -> u32 {
     entry
         .thresholds

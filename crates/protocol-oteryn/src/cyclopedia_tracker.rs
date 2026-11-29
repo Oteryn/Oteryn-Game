@@ -21,6 +21,26 @@ pub const MAX_TRACKED: usize = crate::bestiary::MAX_BESTIARY_VIEW_ENTRIES;
 /// Kill count, three thresholds and the completed byte of one entry, after its key.
 const ENTRY_FIXED_BYTES: usize = 1 + 4 + 3 * 4 + 1;
 
+/// One-byte payload carried by a rejected tracker command.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[repr(u8)]
+pub enum TrackerRefusal {
+    Malformed = 1,
+    UnknownCreature = 2,
+    Busy = 3,
+    Unavailable = 4,
+}
+
+pub fn decode_refusal(payload: &[u8]) -> Option<TrackerRefusal> {
+    match payload {
+        [1] => Some(TrackerRefusal::Malformed),
+        [2] => Some(TrackerRefusal::UnknownCreature),
+        [3] => Some(TrackerRefusal::Busy),
+        [4] => Some(TrackerRefusal::Unavailable),
+        _ => None,
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum TrackerAction {
     Remove,

@@ -91,6 +91,7 @@ mod presentation;
 mod quest_log_transport;
 mod refusal_details;
 mod replacement_snapshot;
+pub mod qualification_replay;
 mod session_access;
 pub use oteryn_protocol_oteryn::refusal_detail;
 mod session_commands;

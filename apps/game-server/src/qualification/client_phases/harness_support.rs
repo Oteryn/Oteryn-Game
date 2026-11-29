@@ -291,6 +291,13 @@ impl CapacityAssertions {
         })
     }
 
+    pub(super) fn require_admission_publication(&self) -> TestResult<()> {
+        if self.fields.inventory_capacity && self.last.is_none() {
+            return Err("missing admission capacity frame before logout".into());
+        }
+        Ok(())
+    }
+
     /// The row supplies the committed result of an asserted command as a
     /// one-use explanation. It cannot explain the admission publication.
     pub(in crate::qualification) fn observe_delta(
@@ -410,9 +417,7 @@ pub(in crate::qualification) async fn drain_through_logout(
                     {
                         return Err("logout was not accepted".into());
                     }
-                    if capacity.fields.inventory_capacity && capacity.last.is_none() {
-                        return Err("missing admission capacity frame before logout".into());
-                    }
+                    capacity.require_admission_publication()?;
                     frames.push(frame);
                     return Ok(frames);
                 }
@@ -489,6 +494,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
@@ -544,44 +550,5 @@ pub(in crate::qualification) fn server_damage_oracle(
     Ok(())
 }
 
-#[allow(dead_code)]
-pub(in crate::qualification) type ReplaySession<'a, 'wire> =
-    oteryn_dev_client::native_session::Session<
-        tokio::io::Join<&'a mut &'wire [u8], &'a mut Vec<u8>>,
-    >;
-
-/// Admit over the captured wire bytes using the production decoder and Session. The row
-/// supplies the shipped UI driver and its rendered result. Use original capture admission
-/// parameters and exclude the sensitive ClientBootstrap bytes from `expected_commands`.
-#[allow(dead_code)]
-pub(in crate::qualification) async fn replay_production_path<R>(
-    server_wire: &[u8],
-    expected_commands: &[u8],
-    admission: oteryn_dev_client::native_session::Admission<'_>,
-    drive_ui: impl AsyncFnOnce(&mut ReplaySession<'_, '_>) -> TestResult<R>,
-) -> TestResult<R> {
-    if server_wire.is_empty() || expected_commands.is_empty() {
-        return Err("production replay requires captured server frames and client commands".into());
-    }
-    let mut unread = server_wire;
-    let mut outgoing = Vec::new();
-    let rendered = {
-        let transport = tokio::io::join(&mut unread, &mut outgoing);
-        let mut session =
-            oteryn_dev_client::native_session::Session::admit(transport, admission).await?;
-        drive_ui(&mut session).await?
-    };
-    if !unread.is_empty() {
-        return Err(format!(
-            "production replay left {} unread server bytes",
-            unread.len()
-        )
-        .into());
-    }
-    let mut sent = outgoing.as_slice();
-    read_frame(&mut sent).await?; // Session's ClientBootstrap.
-    if sent != expected_commands {
-        return Err("production replay client commands differ from the capture".into());
-    }
-    Ok(rendered)
-}
+#[allow(unused_imports)]
+pub(in crate::qualification) use oteryn_dev_client::native_session::qualification_replay::replay_production_path;

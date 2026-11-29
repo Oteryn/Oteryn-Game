@@ -5,10 +5,10 @@
 //! list survives logout and restart. A Bosstiary change needs a credited kill of that boss,
 //! for add and remove alike (protocolgame.cpp:2790). The tracker is not progression: it moves
 //! no CharacterRevision and uses the item-only fence, whose root lock serializes writers.
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
-use super::character_progression::assert_item_only_fence;
+use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence, observe_recovery_fence};
+use super::character_progression::{assert_item_only_fence, observe_fenced_root};
 use super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
+    begin_observation_transaction, begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
 };
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
@@ -53,12 +53,24 @@ impl DurabilityRoot {
         let node = node.clone();
         let change = change.map(|(action, key)| (action, key.to_owned()));
         self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
-            let mut tx = begin_semantic_transaction(holder, deadline).await?;
-            assert_recovery_fence(&mut tx, &recovery).await?;
-            lock_admission_relations(&mut tx).await?;
-            if assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
-                return Ok(None);
-            }
+            // A pure tracker read needs the same authority proofs as a write, evaluated in
+            // one consistent snapshot. Taking the writer locks adds avoidable contention.
+            let mut tx = if change.is_none() {
+                let mut tx = begin_observation_transaction(holder, deadline).await?;
+                observe_recovery_fence(&mut tx, &recovery).await?;
+                if observe_fenced_root(&mut tx, &fence, None, &node).await?.is_err() {
+                    return Ok(None);
+                }
+                tx
+            } else {
+                let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                assert_recovery_fence(&mut tx, &recovery).await?;
+                lock_admission_relations(&mut tx).await?;
+                if assert_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
+                    return Ok(None);
+                }
+                tx
+            };
             let character = fence.character_id.as_bytes().as_slice();
             if let Some((action, key)) = &change {
                 if kind == TrackerKind::Bosstiary {
@@ -90,7 +102,11 @@ impl DurabilityRoot {
                 .map_err(|_| DurabilityError::InvalidStoredState)?;
             let rows: Vec<(String, i64)> = sqlx::query_as(LIST)
                 .bind(character).bind(kind as i16).bind(limit).fetch_all(&mut *tx).await?;
-            commit_semantic_transaction(tx, deadline).await?;
+            if change.is_some() {
+                commit_semantic_transaction(tx, deadline).await?;
+            } else {
+                tx.rollback().await?;
+            }
             rows.into_iter()
                 .map(|(creature_key, kill_count)| {
                     let kill_count = u64::try_from(kill_count).map_err(|_| DurabilityError::InvalidStoredState)?;

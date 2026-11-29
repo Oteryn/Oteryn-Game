@@ -18,8 +18,8 @@ use crate::domain::bosstiary::{kill_thresholds, progress};
 use crate::durability::cyclopedia_tracker::{TrackedCreature, TrackerKind};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use oteryn_protocol_oteryn::cyclopedia_tracker::{
-    COMMAND_TYPE_BESTIARY_TRACKER, COMMAND_TYPE_BOSSTIARY_TRACKER, TrackerEntry, TrackerRequest,
-    TrackerSnapshot,
+    COMMAND_TYPE_BESTIARY_TRACKER, COMMAND_TYPE_BOSSTIARY_TRACKER, TrackerEntry, TrackerRefusal,
+    TrackerRequest, TrackerSnapshot,
 };
 
 macro_rules! authority_methods {
@@ -30,9 +30,12 @@ macro_rules! authority_methods {
             _command_type: u32,
             _request: oteryn_protocol_oteryn::cyclopedia_tracker::TrackerRequest,
         ) -> impl std::future::Future<
-            Output = Option<oteryn_protocol_oteryn::cyclopedia_tracker::TrackerSnapshot>,
+            Output = Result<
+                oteryn_protocol_oteryn::cyclopedia_tracker::TrackerSnapshot,
+                oteryn_protocol_oteryn::cyclopedia_tracker::TrackerRefusal,
+            >,
         > {
-            async { None }
+            async { Err(oteryn_protocol_oteryn::cyclopedia_tracker::TrackerRefusal::Unavailable) }
         }
 
         /// The domain 98 join snapshot; `None` is a server fault.
@@ -64,7 +67,10 @@ macro_rules! composed_methods {
             admitted: $crate::gameplay_transport::connection::AdmittedSession,
             command_type: u32,
             request: oteryn_protocol_oteryn::cyclopedia_tracker::TrackerRequest,
-        ) -> Option<oteryn_protocol_oteryn::cyclopedia_tracker::TrackerSnapshot> {
+        ) -> Result<
+            oteryn_protocol_oteryn::cyclopedia_tracker::TrackerSnapshot,
+            oteryn_protocol_oteryn::cyclopedia_tracker::TrackerRefusal,
+        > {
             self.execute_cyclopedia_tracker(admitted, command_type, request)
                 .await
         }
@@ -75,8 +81,11 @@ macro_rules! composed_methods {
         ) -> Option<Vec<u8>> {
             $crate::gameplay_transport::AdmissionRetryBudget::for_command(self.root)
                 .retry_unavailable(async || {
-                    self.cyclopedia_tracker_domain_snapshot(admitted).await
-                        .ok_or($crate::gameplay_transport::connection::AdmissionRefusal::Unavailable)
+                    self.cyclopedia_tracker_domain_snapshot(admitted)
+                        .await
+                        .ok_or(
+                            $crate::gameplay_transport::connection::AdmissionRefusal::Unavailable,
+                        )
                 })
                 .await
                 .ok()
@@ -277,13 +286,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         admitted: AdmittedSession,
         command_type: u32,
         request: TrackerRequest,
-    ) -> Option<TrackerSnapshot> {
+    ) -> Result<TrackerSnapshot, TrackerRefusal> {
         let kind = match command_type {
             COMMAND_TYPE_BESTIARY_TRACKER => TrackerKind::Bestiary,
             COMMAND_TYPE_BOSSTIARY_TRACKER => TrackerKind::Bosstiary,
-            _ => return None,
+            _ => return Err(TrackerRefusal::Malformed),
         };
-        let fence = current_fence(&admitted)?;
+        let fence = current_fence(&admitted).ok_or(TrackerRefusal::Unavailable)?;
         let rewards = self.reward_table();
         let change = match &request {
             TrackerRequest::Read => None,
@@ -291,17 +300,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 action,
                 creature_key,
             } => {
-                stages(rewards, kind, creature_key, 0)?;
+                stages(rewards, kind, creature_key, 0).ok_or(TrackerRefusal::UnknownCreature)?;
                 Some((*action, creature_key.as_str()))
             }
         };
-        let _permit = self.spell_lane_permit().await?;
+        let _permit = self.spell_lane_permit().await.ok_or(TrackerRefusal::Busy)?;
         let tracked = self
             .root
             .cyclopedia_tracker(self.character, self.holder, fence, kind, change)
             .await
-            .ok()??;
-        Some(snapshot(rewards, kind, tracked))
+            .map_err(|error| match error {
+                crate::durability::DurabilityError::RootUnavailable => TrackerRefusal::Busy,
+                _ => TrackerRefusal::Unavailable,
+            })?
+            .ok_or(TrackerRefusal::Unavailable)?;
+        Ok(snapshot(rewards, kind, tracked))
     }
 }
 

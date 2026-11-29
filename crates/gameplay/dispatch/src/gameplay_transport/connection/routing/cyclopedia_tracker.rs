@@ -2,9 +2,9 @@ use super::super::{AdmittedSession, FreshAdmissionAuthority};
 use super::Dispatch;
 use crate::foundation::CommandStatus;
 use oteryn_protocol_oteryn::ClientCommandView;
-use oteryn_protocol_oteryn::cyclopedia_tracker::{decode_request, encode_snapshot};
+use oteryn_protocol_oteryn::cyclopedia_tracker::{TrackerRefusal, decode_request, encode_snapshot};
 
-/// A malformed payload or a refused change is `Rejected` with no payload; an accepted command
+/// A refused command carries its typed reason; an accepted command
 /// answers with the refreshed tracker. An unencodable refresh is a server fault.
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
@@ -12,16 +12,27 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
 ) -> Option<Dispatch> {
     let Some(request) = decode_request(command.payload) else {
-        return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
+        return Some(refused(command, TrackerRefusal::Malformed));
     };
     match authority
         .cyclopedia_tracker(*admitted, command.command_type, request)
         .await
     {
-        Some(snapshot) => Some(Dispatch::Reply(
+        Ok(snapshot) => Some(Dispatch::Reply(
             CommandStatus::Accepted,
             encode_snapshot(&snapshot)?,
         )),
-        None => Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new())),
+        Err(reason) => Some(refused(command, reason)),
     }
+}
+
+fn refused(command: ClientCommandView<'_>, reason: TrackerRefusal) -> Dispatch {
+    crate::gameplay_transport::operator_event(&format!(
+        "event=cyclopedia_tracker_refused command_type={} command_id={} reason={reason:?} source={}:{}",
+        command.command_type,
+        command.command_id,
+        file!(),
+        line!()
+    ));
+    Dispatch::Reply(CommandStatus::Rejected, vec![reason as u8])
 }

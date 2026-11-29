@@ -1,47 +1,194 @@
-//! P22a (Crystal Cyclopedia bestiary tracker add/remove), driven through the native session:
-//! 1. Admit the node-boot character and require the tracker capability (197).
-//! 2. Read the bestiary tracker, add a known race, and require the accepted refreshed list to
-//!    contain it; an unknown race key must be refused.
-//! 3. Read it again, require the bosstiary list not to contain the race, remove it and require
-//!    the accepted refreshed list and a later read to drop it.
-//! 4. Log out; the logout must be accepted.
+//! P22a: track and untrack the Rat across committed logouts.
 use super::*;
-use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::{CommandStatus, cyclopedia_tracker as tr};
+use oteryn_dev_client::{DevClientSession, WireCapture};
+use oteryn_protocol_oteryn::{
+    CommandStatus, MessageType, cyclopedia_tracker as tr, decode_state_delta, decode_wire_envelope,
+    inventory_capacity::InventoryCapacity,
+};
+use sha2::{Digest, Sha256};
+use sqlx::{Connection, PgConnection};
+use std::io::Write;
 
 const RAT: &str = "oteryn:creature.rat";
+const UNKNOWN: &str = "oteryn:creature.no-such-race-p22a";
+const BEST: u32 = tr::COMMAND_TYPE_BESTIARY_TRACKER;
+const BOSS: u32 = tr::COMMAND_TYPE_BOSSTIARY_TRACKER;
 
-fn selected(client: &DevClientSession) -> TestResult {
+fn tracker(boss: bool, rat: bool) -> tr::TrackerSnapshot {
+    // Rat is Trivial and Common. Global's ordinary Trivial stages are 10, 100 and 250.
+    // https://tibia.fandom.com/wiki/Rat
+    // https://tibia.fandom.com/wiki/Template:Bestiary_Table
+    tr::TrackerSnapshot {
+        boss,
+        entries: rat
+            .then(|| tr::TrackerEntry {
+                creature_key: RAT.into(),
+                kill_count: 0,
+                thresholds: [10, 100, 250],
+                completed: false,
+            })
+            .into_iter()
+            .collect(),
+    }
+}
+
+async fn enter(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    rat: bool,
+    capture: &WireCapture,
+) -> TestResult<DevClientSession> {
+    let mut client = connect_character_recorded(clients, tag, 1, Some(capture.clone())).await?;
+    let session = client.session_mut();
+    let joined = session
+        .gated_snapshot(tr::STATE_DOMAIN_CYCLOPEDIA_TRACKER)
+        .and_then(|snapshot| tr::decode_domain_snapshot(&snapshot.payload));
     expect(
-        client
-            .selected_capabilities()
-            .contains(&tr::CAPABILITY_CYCLOPEDIA_TRACKER_V1),
-        "capability",
-        "needed=capability-197-selected-at-join",
+        joined == Some((tracker(false, rat), tracker(true, false))),
+        "join-tracker",
+        joined,
+    )?;
+    Ok(client)
+}
+
+async fn committed(db: &mut PgConnection, character: &str, rat: bool) -> TestResult {
+    let entries: Vec<(i16, String)> = sqlx::query_as(
+        "SELECT tracker_kind, creature_key FROM game_character_cyclopedia_tracker
+         WHERE character_id=$1::uuid ORDER BY tracker_kind, creature_key",
+    )
+    .bind(character)
+    .fetch_all(&mut *db)
+    .await?;
+    let expected: Vec<_> = rat.then(|| (1, RAT.to_owned())).into_iter().collect();
+    expect(entries == expected, "postgres-trackers", entries)?;
+    let kills: Option<i64> = sqlx::query_scalar(
+        "SELECT kill_count FROM game_character_bestiary_progress
+         WHERE character_id=$1::uuid AND race_key=$2",
+    )
+    .bind(character)
+    .bind(RAT)
+    .fetch_optional(db)
+    .await?;
+    expect(kills.is_none(), "postgres-rat-kills", kills)
+}
+
+type Custody = Vec<(String, i64, String, String)>;
+
+async fn custody(db: &mut PgConnection, character: &str) -> TestResult<Custody> {
+    Ok(sqlx::query_as(
+        "WITH RECURSIVE edges AS (
+           SELECT item_instance_id, parent_item_instance_id, to_jsonb(e) AS location
+             FROM game_item_container_entries e
+           UNION ALL
+           SELECT item_instance_id, parent_item_instance_id, to_jsonb(e)
+             FROM game_item_nested_entries e
+         ), carried AS (
+           SELECT item_instance_id, to_jsonb(s) AS location FROM game_item_container_slots s
+            WHERE character_id=$1::uuid
+           UNION ALL
+           SELECT item_instance_id, to_jsonb(s) FROM game_character_equipment_slots s
+            WHERE character_id=$1::uuid
+           UNION ALL
+           SELECT s.item_instance_id, to_jsonb(s) FROM game_item_character_inbox_locations s
+            JOIN game_item_instances i USING (item_instance_id)
+            WHERE s.character_id=$1::uuid AND i.definition_production_key='oteryn:item.tibia.i23721'
+           UNION ALL
+           SELECT e.item_instance_id, e.location FROM carried c
+            JOIN edges e ON e.parent_item_instance_id=c.item_instance_id
+         )
+         SELECT i.definition_production_key, i.quantity, to_jsonb(i)::text, c.location::text
+           FROM carried c JOIN game_item_instances i USING (item_instance_id)
+          ORDER BY item_instance_id",
+    )
+    .bind(character)
+    .fetch_all(db)
+    .await?)
+}
+
+async fn capacity_baseline(
+    db: &mut PgConnection,
+    character: &str,
+    items: &Custody,
+) -> TestResult<(InventoryCapacity, u64)> {
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level::bigint, COALESCE(b.vocation, 'none')
+           FROM game_character_progression_state p LEFT JOIN game_character_build_state b USING(character_id)
+          WHERE p.character_id=$1::uuid",
+    ).bind(character).fetch_one(db).await?;
+    // The default Node Boot Sorcerer profile starts at 600 oz and gains Global's 10 oz per level.
+    // https://tibia.fandom.com/wiki/Capacity and https://tibia.fandom.com/wiki/Sorcerer
+    expect(
+        vocation == "sorcerer" && level >= 1,
+        "capacity-profile",
+        (&vocation, level),
+    )?;
+    let capacity = 60_000 + (u64::try_from(level)? - 1) * 1_000;
+    let mut carried = 0;
+    for (key, quantity, _, _) in items {
+        // Tibia Fandom item weights in centi-ounces. Scorcher uses the Crystal
+        // Newhaven starter item weight where the Global archive has no entry.
+        let unit = match key.strip_prefix("oteryn:item.tibia.i") {
+            Some("21348") => 1_500,     // Scorcher
+            Some("21400") => 1_400,     // Spellbook of the Novice
+            Some("34017") => 500,       // Lit Torch
+            Some("3355") => 2_200,      // Leather Helmet
+            Some("3561") => 2_400,      // Jacket
+            Some("3559") => 1_800,      // Leather Legs
+            Some("3552") => 900,        // Leather Boots
+            Some("2854") => 1_800,      // Backpack
+            Some("3003") => 1_800,      // Rope
+            Some("3457") => 3_500,      // Shovel
+            Some("268" | "266") => 270, // Mana Potion and Health Potion
+            Some("3031") => 1,          // Gold Coin
+            Some("3578") => 2_000,      // Ham
+            Some("21351") => 210,       // Light Stone Shower Rune
+            _ => return Err(format!("P22a has no independent weight for {key}").into()),
+        };
+        carried += unit * u64::try_from(*quantity)?;
+    }
+    Ok((
+        InventoryCapacity::from_carried(capacity, carried).ok_or("invalid capacity baseline")?,
+        carried,
+    ))
+}
+
+fn capacity_assertions(
+    client: &mut DevClientSession,
+    (capacity, carried): (InventoryCapacity, u64),
+) -> TestResult<harness_support::CapacityAssertions> {
+    let session = client.session_mut();
+    expect(
+        session.selected_capabilities().contains(
+            &oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1,
+        ),
+        "capacity-capability",
+        session.selected_capabilities(),
+    )?;
+    harness_support::CapacityAssertions::new(
+        session.selected_capabilities(),
+        capacity,
+        carried,
+        session.last_server_sequence() + 1,
     )
 }
 
-/// One tracker command; the reply snapshot is `None` for an empty refusal payload.
-async fn call(
-    client: &mut DevClientSession,
-    command: u32,
-    request: &tr::TrackerRequest,
-) -> TestResult<(CommandStatus, Option<tr::TrackerSnapshot>)> {
-    let payload =
-        tr::encode_request(request).ok_or("step=encode;observed=request-not-encodable")?;
-    let reply = client
-        .session_mut()
-        .gated_command(tr::CAPABILITY_CYCLOPEDIA_TRACKER_V1, command, &payload)
-        .await?;
-    let snapshot = if reply.payload.is_empty() {
-        None
-    } else {
-        Some(
-            tr::decode_snapshot(&reply.payload)
-                .ok_or("step=decode;observed=undecodable-tracker-snapshot")?,
-        )
-    };
-    Ok((reply.status, snapshot))
+fn client_custody(client: &DevClientSession) -> TestResult<oteryn_dev_client::CharacterInventory> {
+    let mut inventory = client
+        .inventory()
+        .ok_or("missing admission inventory")?
+        .clone();
+    // Wire handles are scoped to one admission; PostgreSQL checks persistent identities.
+    let handle = std::num::NonZeroU64::MIN;
+    if let Some(bag) = inventory.main_backpack.as_mut() {
+        bag.handle = handle;
+    }
+    for entry in &mut inventory.entries {
+        entry.handle = handle;
+    }
+    for slot in &mut inventory.equipment {
+        slot.item.handle = handle;
+    }
+    Ok(inventory)
 }
 
 fn change(action: tr::TrackerAction, key: &str) -> tr::TrackerRequest {
@@ -51,103 +198,251 @@ fn change(action: tr::TrackerAction, key: &str) -> tr::TrackerRequest {
     }
 }
 
-fn has(snapshot: &tr::TrackerSnapshot, key: &str) -> bool {
-    snapshot
-        .entries
-        .iter()
-        .any(|entry| entry.creature_key == key)
-}
-
-fn accepted(
+struct Exchange<'a> {
+    step: &'a str,
     command: u32,
-    status: CommandStatus,
-    snapshot: Option<tr::TrackerSnapshot>,
-    step: &str,
-) -> TestResult<tr::TrackerSnapshot> {
-    expect(status == CommandStatus::Accepted, step, status)?;
-    let snapshot = snapshot.ok_or_else(|| format!("step={step};observed=missing-snapshot"))?;
-    expect(
-        snapshot.boss == (command == tr::COMMAND_TYPE_BOSSTIARY_TRACKER),
+    request: tr::TrackerRequest,
+    rat: bool,
+    refusal: Option<tr::TrackerRefusal>,
+}
+
+async fn call(client: &mut DevClientSession, exchange: Exchange<'_>) -> TestResult {
+    let Exchange {
         step,
-        "wrong-tracker-kind",
+        command,
+        request,
+        rat,
+        refusal,
+    } = exchange;
+    let payload = tr::encode_request(&request).ok_or("invalid tracker request")?;
+    let session = client.session_mut();
+    let reply = session
+        .gated_command(tr::CAPABILITY_CYCLOPEDIA_TRACKER_V1, command, &payload)
+        .await?;
+    let reason = tr::decode_refusal(&reply.payload);
+    evidence(&format!(
+        "P22a step={step} command_id={} server_sequence={} status={:?} refusal={reason:?}",
+        reply.command_id, reply.server_sequence, reply.status,
+    ));
+    match refusal {
+        Some(expected) => expect(
+            reply.status == CommandStatus::Rejected && reason == Some(expected),
+            step,
+            &reply,
+        )?,
+        None => {
+            let observed = tr::decode_snapshot(&reply.payload);
+            expect(
+                reply.status == CommandStatus::Accepted
+                    && observed == Some(tracker(command == BOSS, rat)),
+                step,
+                (&reply, observed),
+            )?;
+        }
+    }
+    check_events(client)
+}
+
+fn check_events(client: &mut DevClientSession) -> TestResult {
+    use oteryn_dev_client::native_session::SessionEvent;
+    let session = client.session_mut();
+    let duplicates = session.take_duplicate_outcomes();
+    expect(duplicates.is_empty(), "duplicate-reply", duplicates)?;
+    for event in session.take_events() {
+        let collateral = match &event {
+            SessionEvent::Inventory(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::AchievementEarned(_)
+            | SessionEvent::ItemEffects(_) => true,
+            _ if event.domain_id() == tr::STATE_DOMAIN_CYCLOPEDIA_TRACKER => true,
+            _ => false,
+        };
+        expect(!collateral, "unexpected-tracker-side-effect", event)?;
+    }
+    Ok(())
+}
+
+async fn read(client: &mut DevClientSession, step: &str, command: u32, rat: bool) -> TestResult {
+    call(
+        client,
+        Exchange {
+            step,
+            command,
+            request: tr::TrackerRequest::Read,
+            rat,
+            refusal: None,
+        },
+    )
+    .await
+}
+
+async fn leave(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+    harness_support::asserted_logout(client, clients.url).await?;
+    check_events(client)
+}
+
+fn write_capture(
+    directory: &Path,
+    manifest: &mut std::fs::File,
+    name: &str,
+    bytes: &[u8],
+) -> TestResult {
+    let mut file = std::fs::File::options()
+        .write(true)
+        .create_new(true)
+        .open(directory.join(name))?;
+    file.write_all(bytes)?;
+    file.sync_all()?;
+    writeln!(manifest, "{:x}  {name}", Sha256::digest(bytes))?;
+    Ok(())
+}
+
+async fn save_session(
+    directory: &Path,
+    phase: usize,
+    manifest: &mut std::fs::File,
+    capture: &WireCapture,
+    mut capacity: harness_support::CapacityAssertions,
+) -> TestResult {
+    let wire = capture.take();
+    expect(
+        !wire.server.is_empty() && !wire.commands.is_empty(),
+        "capture-empty",
+        phase,
     )?;
-    Ok(snapshot)
+    let mut unread = wire.server.as_slice();
+    while !unread.is_empty() {
+        let frame = oteryn_dev_client::native_session::read_frame(&mut unread).await?;
+        let envelope = decode_wire_envelope(&frame)?;
+        if envelope.message_type() == MessageType::StateDelta {
+            let delta = decode_state_delta(envelope.payload())?;
+            capacity.observe_delta(delta, envelope.server_sequence(), &mut None)?;
+        }
+    }
+    capacity.require_admission_publication()?;
+    write_capture(
+        directory,
+        manifest,
+        &format!("p22a-{phase}-server.bin"),
+        &wire.server,
+    )?;
+    write_capture(
+        directory,
+        manifest,
+        &format!("p22a-{phase}-commands.bin"),
+        &wire.commands,
+    )
 }
-
-async fn read(client: &mut DevClientSession, command: u32) -> TestResult<tr::TrackerSnapshot> {
-    let (status, list) = call(client, command, &tr::TrackerRequest::Read).await?;
-    accepted(command, status, list, "read")
-}
-
-const UNKNOWN: &str = "oteryn:creature.no-such-race-p22a";
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
-    let mut client = connect_world(clients, 0xd1).await?;
-    selected(&client)?;
-    let best = tr::COMMAND_TYPE_BESTIARY_TRACKER;
-    let boss = tr::COMMAND_TYPE_BOSSTIARY_TRACKER;
-    let baseline = read(&mut client, best).await?;
-    expect(
-        !has(&baseline, RAT) && !has(&baseline, UNKNOWN),
-        "baseline",
-        &baseline,
+    let directory = std::env::var_os("OTERYN_P22A_CAPTURE_DIR")
+        .ok_or("P22a requires a fresh capture directory")?;
+    let directory = Path::new(&directory);
+    let capture = WireCapture::default();
+    let mut manifest = std::fs::File::options()
+        .write(true)
+        .create_new(true)
+        .open(directory.join("p22a.sha256"))?;
+    write_capture(
+        directory,
+        &mut manifest,
+        "p22a-character.bin",
+        &clients.characters[1],
     )?;
-    let baseline_bosses = read(&mut client, boss).await?;
+    let mut db = PgConnection::connect(clients.url).await?;
+    let character = uuid_text(&clients.characters[1]);
+    committed(&mut db, &character, false).await?;
+
+    let mut client = enter(clients, 0xd1, false, &capture).await?;
+    let inventory = client_custody(&client)?;
+    let items = custody(&mut db, &character).await?;
+    expect(!items.is_empty(), "starter-custody", &items)?;
+    let initial_capacity = capacity_baseline(&mut db, &character, &items).await?;
+    let capacity = capacity_assertions(&mut client, initial_capacity)?;
+    read(&mut client, "baseline-bestiary", BEST, false).await?;
+    read(&mut client, "baseline-bosstiary", BOSS, false).await?;
+    call(
+        &mut client,
+        Exchange {
+            step: "add",
+            command: BEST,
+            request: change(tr::TrackerAction::Add, RAT),
+            rat: true,
+            refusal: None,
+        },
+    )
+    .await?;
+    read(&mut client, "read-after-add", BEST, true).await?;
+    read(&mut client, "bosstiary-after-add", BOSS, false).await?;
+    call(
+        &mut client,
+        Exchange {
+            step: "unknown-race",
+            command: BEST,
+            request: change(tr::TrackerAction::Add, UNKNOWN),
+            rat: true,
+            refusal: Some(tr::TrackerRefusal::UnknownCreature),
+        },
+    )
+    .await?;
+    read(&mut client, "bestiary-after-unknown", BEST, true).await?;
+    read(&mut client, "bosstiary-after-unknown", BOSS, false).await?;
+
+    leave(&mut client, clients).await?;
+    save_session(directory, 1, &mut manifest, &capture, capacity).await?;
+    let mut client = enter(clients, 0xd3, true, &capture).await?;
     expect(
-        !has(&baseline_bosses, RAT),
-        "boss-baseline",
-        &baseline_bosses,
+        client_custody(&client)? == inventory,
+        "relog-inventory",
+        &inventory,
     )?;
-
-    let (status, list) = call(&mut client, best, &change(tr::TrackerAction::Add, RAT)).await?;
-    let added = accepted(best, status, list, "add")?;
-    let mut other_entries = added.clone();
-    other_entries
-        .entries
-        .retain(|entry| entry.creature_key != RAT);
     expect(
-        added.entries.len() == baseline.entries.len() + 1 && other_entries == baseline,
-        "add",
-        &added,
+        custody(&mut db, &character).await? == items,
+        "relog-custody",
+        &items,
     )?;
-    let list = read(&mut client, best).await?;
-    expect(list == added, "read-after-add", &list)?;
-    let bosses = read(&mut client, boss).await?;
-    expect(bosses == baseline_bosses, "bosstiary-isolated", &bosses)?;
+    let capacity = capacity_assertions(&mut client, initial_capacity)?;
+    committed(&mut db, &character, true).await?;
+    read(&mut client, "relog-with-entry", BEST, true).await?;
+    read(&mut client, "relog-bosstiary", BOSS, false).await?;
+    call(
+        &mut client,
+        Exchange {
+            step: "remove",
+            command: BEST,
+            request: change(tr::TrackerAction::Remove, RAT),
+            rat: false,
+            refusal: None,
+        },
+    )
+    .await?;
+    read(&mut client, "bestiary-after-remove", BEST, false).await?;
+    read(&mut client, "bosstiary-after-remove", BOSS, false).await?;
 
-    let (status, _) = call(&mut client, best, &change(tr::TrackerAction::Add, UNKNOWN)).await?;
-    expect(status == CommandStatus::Rejected, "unknown-race", status)?;
-    let list = read(&mut client, best).await?;
-    expect(list == added, "unknown-race-state", &list)?;
-
-    logout(&mut client).await?;
-    let mut client = connect_world(clients, 0xd3).await?;
-    selected(&client)?;
-    let list = read(&mut client, best).await?;
-    expect(list == added, "relog-with-entry", &list)?;
-    let bosses = read(&mut client, boss).await?;
+    leave(&mut client, clients).await?;
+    save_session(directory, 2, &mut manifest, &capture, capacity).await?;
+    let mut client = enter(clients, 0xd4, false, &capture).await?;
     expect(
-        bosses == baseline_bosses,
-        "relog-bosstiary-isolated",
-        &bosses,
+        client_custody(&client)? == inventory,
+        "relog-inventory",
+        &inventory,
     )?;
-
-    let (status, list) = call(&mut client, best, &change(tr::TrackerAction::Remove, RAT)).await?;
-    let removed = accepted(best, status, list, "remove")?;
-    expect(removed == baseline, "remove", &removed)?;
-    let list = read(&mut client, best).await?;
-    expect(list == baseline, "read-after-remove", &list)?;
-
-    logout(&mut client).await?;
-    let mut client = connect_world(clients, 0xd4).await?;
-    selected(&client)?;
-    let list = read(&mut client, best).await?;
-    expect(list == baseline, "relog-after-remove", &list)?;
-    logout(&mut client).await?;
-    Ok((
-        "PASS",
-        "add-read-relog-remove-relog-and-unknown-refusal-validated".to_owned(),
-    ))
+    expect(
+        custody(&mut db, &character).await? == items,
+        "relog-custody",
+        &items,
+    )?;
+    let capacity = capacity_assertions(&mut client, initial_capacity)?;
+    committed(&mut db, &character, false).await?;
+    read(&mut client, "relog-after-remove", BEST, false).await?;
+    read(&mut client, "relog-bosstiary-after-remove", BOSS, false).await?;
+    leave(&mut client, clients).await?;
+    save_session(directory, 3, &mut manifest, &capture, capacity).await?;
+    evidence(
+        "e2e_capture scenario=P22a.client status=CAPTURED evidence=p22a-server-and-command-streams",
+    );
+    Ok(("CAPTURED", "exact-trackers-and-committed-relogs".to_owned()))
 }
 
 type Verdict = (&'static str, String);
@@ -188,27 +483,5 @@ fn expect(ok: bool, step: &str, observed: impl std::fmt::Debug) -> TestResult {
         Ok(())
     } else {
         Err(format!("step={step};observed={observed:?}").into())
-    }
-}
-
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    expect(
-        reply.result == Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted),
-        "logout",
-        reply.result,
-    )
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-
-    #[test]
-    fn token_has_no_whitespace_and_is_bounded() {
-        let value = token(&format!("step=a b\tc\n{}", "x".repeat(400)));
-        assert!(!value.contains(char::is_whitespace));
-        assert!(value.len() <= 240);
-        assert!(value.starts_with("step=a-b-c-"));
     }
 }

@@ -36,7 +36,7 @@ pub use oteryn_session::{
     SessionEvent, StepOutcome, UseOutcome, WorldEntities, WorldSpatialEntitiesDelta,
     WorldSpatialEntity,
 };
-use oteryn_session_tcp::{TcpAdapterError, TcpConnect, TcpTlsStream};
+use oteryn_session_tcp::{TcpAdapterError, TcpConnect};
 use rustls::pki_types::CertificateDer;
 use std::error::Error as StdError;
 use std::fmt;
@@ -48,6 +48,9 @@ use std::time::{Duration, Instant};
 pub use oteryn_client_runtime as client_runtime;
 pub use oteryn_client_ui as client_ui;
 pub use oteryn_session as native_session;
+
+mod wire_capture;
+pub use wire_capture::{CapturedWire, DevTransport, WireCapture};
 
 /// Everything `connect_and_join` needs to admit with one grant and read its join snapshot.
 #[derive(Debug, Clone, Copy)]
@@ -235,6 +238,14 @@ pub async fn connect_and_join(request: JoinRequest<'_>) -> Result<JoinSnapshot, 
 /// `connect_and_join`'s full join, but keeps the admitted connection: see
 /// `oteryn_session::Session` for the sequence, revision and liveness discipline it carries.
 pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSession, DevClientError> {
+    connect_recorded_session(request, None).await
+}
+
+/// Admit over real TLS, optionally retaining application frames for client replay.
+pub async fn connect_recorded_session(
+    request: JoinRequest<'_>,
+    capture: Option<WireCapture>,
+) -> Result<DevClientSession, DevClientError> {
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(TcpConnect {
         address: request.address,
@@ -245,12 +256,10 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
     .await
     .map_err(|error| contextualize_transport(error, started))?;
     let mut supported_capabilities = CLIENT_SUPPORTED_CAPABILITIES.to_vec();
-    supported_capabilities
-        .push(oteryn_protocol_oteryn::cyclopedia_tracker::CAPABILITY_CYCLOPEDIA_TRACKER_V1);
     supported_capabilities.sort_unstable();
     supported_capabilities.dedup();
     let session = Session::admit(
-        stream,
+        DevTransport::new(stream, capture),
         Admission {
             appearance_items: None,
             schema_revision: request.schema_revision,
@@ -279,7 +288,7 @@ pub async fn resume_session(
     let stream = oteryn_session_tcp::connect(transport)
         .await
         .map_err(|error| contextualize_transport(error, started))?;
-    let session = Session::resume(stream, previous, recovery)
+    let session = Session::resume(DevTransport::new(stream, None), previous, recovery)
         .await
         .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
     Ok(DevClientSession { session, started })
@@ -292,7 +301,7 @@ pub use oteryn_session_tcp::TcpConnect as RecoveryTransport;
 /// dev client's error type. Dropping it closes the connection.
 #[derive(Debug)]
 pub struct DevClientSession {
-    session: Session<TcpTlsStream>,
+    session: Session<DevTransport>,
     started: Instant,
 }
 
@@ -324,7 +333,7 @@ impl DevClientSession {
 
     /// The session used by the native feature adapters. Qualification code deliberately uses
     /// this instead of manufacturing command frames or decoding replies itself.
-    pub fn session_mut(&mut self) -> &mut Session<TcpTlsStream> {
+    pub fn session_mut(&mut self) -> &mut Session<DevTransport> {
         &mut self.session
     }
 
