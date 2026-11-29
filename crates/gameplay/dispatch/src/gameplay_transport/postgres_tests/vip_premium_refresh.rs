@@ -73,12 +73,52 @@ fn vip_postgres_invite_observes_post_admission_grant_and_fails_closed() -> TestR
                     .filter(|line| line.contains("event=premium_snapshot_pull_failed")
                         && line.contains("pull_error=http_503"))
                     .count(),
-                2
+                1
             );
             Ok::<_, String>(())
         })?
         .join()
         .map_err(|_| "VIP Premium refresh scenario panicked")??;
+    Ok(())
+}
+
+#[test]
+fn vip_invite_on_demand_refresh_fails_fast_in_backoff() -> TestResult {
+    check_refusal(Scenario::Backoff, "backoff")
+}
+
+#[test]
+fn vip_invite_on_demand_refresh_skipped_when_snapshot_fresh() -> TestResult {
+    check_refusal(Scenario::Fresh, "fresh_floor")
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Scenario {
+    Grant,
+    Backoff,
+    Fresh,
+}
+
+fn check_refusal(case: Scenario, pull_error: &'static str) -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(move || {
+            let mut outcome = Ok(());
+            let logs = oteryn_error_codes::capture(|| outcome = scenario_with(case));
+            outcome.map_err(|e| e.to_string())?;
+            let field = format!("pull_error={pull_error}");
+            assert!(logs.iter().any(|line| {
+                line.contains("event=vip_premium_gate_refused")
+                    && line.contains("command_id=1")
+                    && line.ends_with(&field)
+            }));
+            Ok::<_, String>(())
+        })?
+        .join()
+        .map_err(|_| "VIP Premium refusal scenario panicked")??;
     Ok(())
 }
 
@@ -106,7 +146,11 @@ async fn invite(
 }
 
 fn scenario() -> TestResult {
-    run(async |admin| {
+    scenario_with(Scenario::Grant)
+}
+
+fn scenario_with(case: Scenario) -> TestResult {
+    run(async move |admin| {
         reset();
         let h =
             Harness::create_with_admission_seed(admin, "vip_premium_refresh", true, false).await?;
@@ -119,7 +163,7 @@ fn scenario() -> TestResult {
             .await
             .initialize_first_entry_position(deps.actor)
             .map_err(debug)?;
-        let now = ISSUED + 60_000_000;
+        let now = ISSUED + if case == Scenario::Fresh { 10_000_000 } else { 60_000_000 };
         let clock = Arc::new(Clock(AtomicI64::new(now)));
         let activation = PremiumActivation {
             activation_id: "vip-premium-refresh".into(),
@@ -135,7 +179,10 @@ fn scenario() -> TestResult {
             Some(h.root.clone()),
         );
         let pki = TestPki::new();
-        let producer = TestProducer::start(&pki, |request| {
+        let producer = TestProducer::start(&pki, move |request| {
+            if case == Scenario::Backoff {
+                return Reply::json(snapshot(request, 7, &[]));
+            }
             Reply::json(snapshot(
                 request,
                 7,
@@ -185,6 +232,37 @@ fn scenario() -> TestResult {
         let account = id(40);
         owner.admit_premium(account, admitted.game_session_id);
         let consumer = coordinator.consumer();
+        let wait_for_class = async |class| {
+            tokio::time::timeout(Duration::from_secs(10), async {
+                while consumer.class(account, clock.read_current_window()) != class {
+                    tokio::task::yield_now().await;
+                }
+            })
+            .await
+        };
+        if case != Scenario::Grant {
+            let code = if case == Scenario::Backoff {
+                wait_for_class(PremiumClass::CurrentAuthority).await?;
+                producer.script(|_| Reply::status(503).header("Retry-After", "60"));
+                owner.admit_premium(account, admitted.game_session_id);
+                wait_for_class(PremiumClass::AuthorityUnavailable).await?;
+                tokio::time::timeout(Duration::from_secs(1), invite(&owner, &mut admitted, 1))
+                    .await
+                    .map_err(|_| "FriendInvite waited a full second in Premium backoff")??
+            } else {
+                wait_for_class(PremiumClass::NoEntitlement).await?;
+                let code = invite(&owner, &mut admitted, 1).await?;
+                assert_eq!(producer.requests().len(), 1, "only the admission pull");
+                code
+            };
+            assert_eq!(code, 10);
+            owner.release_premium(account, admitted.game_session_id);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
+
         tokio::time::timeout(Duration::from_secs(10), async {
             while consumer.class(account, clock.read_current_window()) != PremiumClass::NoEntitlement {
                 tokio::time::sleep(Duration::from_millis(10)).await;

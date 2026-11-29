@@ -170,7 +170,8 @@ pub(super) async fn execute(
                 let pull_error = if refreshed {
                     None
                 } else {
-                    match owner.premium.refresh_on_demand(account).await {
+                    let now = owner.premium_coordinator.and_then(|coordinator| coordinator.read_now());
+                    match owner.premium.refresh_on_demand(account, now).await {
                         Ok(()) => {
                             refreshed = true;
                             continue;
@@ -213,10 +214,10 @@ fn log_premium_refusal(
         account,
         owner.premium_coordinator.and_then(|coordinator| coordinator.read_now()),
     );
-    let (state, error) = match pull_error {
-        Some(kind) => ("pull_failed", kind),
-        _ if class == PremiumClass::StaleWithinBound => ("stale", "none"),
-        _ => ("not_current", "none"),
+    let state = match pull_error {
+        Some(kind) if kind != "fresh_floor" => "pull_failed",
+        _ if class == PremiumClass::StaleWithinBound => "stale",
+        _ => "not_current",
     };
     let trace = super::connection::diagnostic_connection_trace()
         .map(super::format_connection_trace);
@@ -228,6 +229,6 @@ fn log_premium_refusal(
             .field("operation", FieldValue::Owned(format!("{operation:?}")))
             .field("premium_state", FieldValue::Token(state))
             .field("snapshot_age_ms", FieldValue::U64(age))
-            .field("pull_error", FieldValue::Token(error)),
+            .field("pull_error", FieldValue::Token(pull_error.unwrap_or("none"))),
     );
 }
