@@ -143,7 +143,11 @@ pub(super) async fn bigint_boundary(
         let command = admitted.continuity.next_command_id;
         let claimed = full_board(owner, admitted, 9, 0, "").await?;
         assert_eq!(
-            (claimed.refusal, claimed.bounty.state, claimed.bounty.rerolls),
+            (
+                claimed.refusal,
+                claimed.bounty.state,
+                claimed.bounty.rerolls
+            ),
             (0, 1, u64::try_from(balance)?)
         );
         assert_eq!(
@@ -154,7 +158,10 @@ pub(super) async fn bigint_boundary(
             (claimed.points, claimed.soulseals),
             (before.points, before.soulseals)
         );
-        assert_eq!(experience(harness).await?, before_xp + i64::try_from(task.experience)?);
+        assert_eq!(
+            experience(harness).await?,
+            before_xp + i64::try_from(task.experience)?
+        );
         assert_eq!(token_balance(harness).await?, balance);
         assert_eq!(token_entries(harness).await?, entries);
         assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_task_board_token_sources WHERE character_id=encode($1,'hex')::uuid")
@@ -166,7 +173,10 @@ pub(super) async fn bigint_boundary(
         let committed = value_snapshot(harness).await?;
         let replay = serve_from(owner, admitted, command, &[full_request(9, 0, "")]).await?;
         assert_eq!(replay[0].1, CommandStatus::DuplicateReplay);
-        assert_eq!(wire::full::decode_reply(&replay[0].2).map_err(debug)?, claimed);
+        assert_eq!(
+            wire::full::decode_reply(&replay[0].2).map_err(debug)?,
+            claimed
+        );
         assert_eq!(value_snapshot(harness).await?, committed);
     }
     println!(
@@ -181,7 +191,11 @@ pub(super) async fn bigint_boundary(
         let command = admitted.continuity.next_command_id;
         let claimed = full_board(owner, admitted, 9, 0, "").await?;
         assert_eq!(
-            (claimed.refusal, claimed.bounty.state, claimed.bounty.rerolls),
+            (
+                claimed.refusal,
+                claimed.bounty.state,
+                claimed.bounty.rerolls
+            ),
             (0, 1, 10)
         );
         assert_eq!(token_balance(harness).await?, 10);

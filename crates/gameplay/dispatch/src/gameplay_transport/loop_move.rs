@@ -79,7 +79,8 @@ impl ItemLoopContent for NativeItemWeights<'_> {
                 | "oteryn:item.tibia.i8140"
                 | "oteryn:item.tibia.i8141"
                 | "oteryn:item.tibia.i8106"
-        ) {
+        ) && !crate::durability::item_loop_move::rat_drag_stage(&definition.production_key)
+        {
             return None;
         }
         let mut facts = generation_item_facts(self.0, definition).ok()?;
@@ -300,7 +301,7 @@ pub struct LoopGroundOverlay {
     facts: HashMap<[u8; 16], EntryFacts>,
     ordinals: HashMap<[u8; 16], u64>,
     native_pickup_cells: HashMap<[u8; 16], Vec<u8>>,
-    source_plain_corpses: HashSet<[u8; 16]>,
+    retirement_tracked_corpses: HashSet<[u8; 16]>,
     field_pin: ([u8; 32], [u8; 32], u64),
     taken_sources: std::collections::BTreeSet<u64>,
     ground_push_definition: Option<NonZeroU32>,
@@ -355,11 +356,19 @@ impl LoopGroundOverlay {
         let mut facts = HashMap::new();
         let mut ordinals = HashMap::new();
         let mut native_pickup_cells = HashMap::new();
-        let mut source_plain_corpses = HashSet::new();
+        let mut retirement_tracked_corpses = HashSet::new();
         for entry in items {
             let ordinal = entry.stack_ordinal;
             let mut item = entry.item;
             let committed_corpse = entry.native_corpse && entry.field_collision.is_none();
+            let dragged_rat = committed_corpse
+                && crate::durability::item_loop_move::rat_drag_stage(
+                    &item.definition.production_key,
+                )
+                && item
+                    .ground
+                    .corpse_ref
+                    .starts_with(crate::durability::item_loop_move::ITEM_LOOP_DROP_REF_PREFIX);
             // A native MINT uses runtime coordinates. After an ordinary loop
             // move, the same nonportable corpse uses the loop's map coordinates.
             let native_axes = entry.field_collision.is_some()
@@ -471,8 +480,8 @@ impl LoopGroundOverlay {
                 overlay.add_ground(item)
             };
             if added.is_ok() {
-                if entry.source_plain_corpse {
-                    source_plain_corpses.insert(id);
+                if entry.source_plain_corpse || dragged_rat {
+                    retirement_tracked_corpses.insert(id);
                 }
                 facts.insert(id, entry_facts);
                 ordinals.insert(id, ordinal);
@@ -486,7 +495,7 @@ impl LoopGroundOverlay {
             facts,
             ordinals,
             native_pickup_cells,
-            source_plain_corpses,
+            retirement_tracked_corpses,
             field_pin,
             taken_sources: Default::default(),
             ground_push_definition,
@@ -602,6 +611,7 @@ impl<F: MapFacts> MapFacts for LoopGroundFacts<'_, F> {
 
 #[derive(Debug, Default)]
 struct CacheState {
+    synchronize_sculpture: bool,
     epoch: u64,
     current: Option<Arc<LoopGroundOverlay>>,
     cask_collision: Option<CaskCollisionPin>,
@@ -634,7 +644,24 @@ impl Drop for GroundChange<'_> {
     }
 }
 
+/// A failed or cancelled write may still commit Ground custody.
+pub(super) struct SculptureGroundChange<'a>(&'a LoopGroundCache);
+
+impl Drop for SculptureGroundChange<'_> {
+    fn drop(&mut self) {
+        if let Ok(mut state) = self.0.state.lock() {
+            state.synchronize_sculpture = true;
+            state.epoch = state.epoch.wrapping_add(1);
+            state.current = None;
+        }
+    }
+}
+
 impl LoopGroundCache {
+    pub(super) fn sculpture_change(&self) -> SculptureGroundChange<'_> {
+        SculptureGroundChange(self)
+    }
+
     /// A drop or pickup may have changed the Ground: the next read rebuilds.
     pub fn invalidate(&self) {
         if let Ok(mut state) = self.state.lock() {
@@ -677,7 +704,7 @@ impl LoopGroundCache {
 
     /// The complete scoped corpse read also reconciles an ambiguous retirement.
     /// Only representation metadata is compared; Ground custody stays in Items.
-    pub(super) fn reconcile_plain_corpses(
+    pub(super) fn reconcile_retired_corpses(
         &self,
         scope: crate::foundation::RuntimeScopeRefV1,
         live: &[[u8; 16]],
@@ -686,7 +713,7 @@ impl LoopGroundCache {
             && state.current.as_ref().is_some_and(|current| {
                 current.overlay.runtime_scope() == scope
                     && current
-                        .source_plain_corpses
+                        .retirement_tracked_corpses
                         .iter()
                         .any(|item| !live.contains(item))
             })
@@ -696,11 +723,17 @@ impl LoopGroundCache {
         }
     }
 
-    fn cached(&self) -> (u64, Option<Arc<LoopGroundOverlay>>) {
+    fn cached(&self) -> (u64, Option<Arc<LoopGroundOverlay>>, bool) {
         self.state
             .lock()
-            .map(|state| (state.epoch, state.current.clone()))
-            .unwrap_or((0, None))
+            .map(|state| {
+                (
+                    state.epoch,
+                    state.current.clone(),
+                    state.synchronize_sculpture,
+                )
+            })
+            .unwrap_or((0, None, false))
     }
 
     fn store(&self, epoch: u64, built: &Arc<LoopGroundOverlay>) {
@@ -708,6 +741,7 @@ impl LoopGroundCache {
             && state.epoch == epoch
         {
             state.current = Some(built.clone());
+            state.synchronize_sculpture = false;
         }
     }
 }
@@ -831,7 +865,7 @@ pub async fn loop_ground(
             ),
         )
     };
-    let (epoch, cached) = admission.states.loop_ground.cached();
+    let (epoch, cached, synchronize_sculpture) = admission.states.loop_ground.cached();
     if let Some(cached) = cached.filter(|cached| {
         cached.field_pin == field_pin
             && cached.overlay.runtime_scope() == scope
@@ -842,7 +876,16 @@ pub async fn loop_ground(
     let index = index?;
     let items = projection_read(
         admission.root,
-        async || admission.root.read_item_loop_ground_for_scope(scope).await,
+        async || {
+            if synchronize_sculpture {
+                admission
+                    .root
+                    .read_item_loop_ground_after_sculpture(scope)
+                    .await
+            } else {
+                admission.root.read_item_loop_ground_for_scope(scope).await
+            }
+        },
         super::root_holder_busy,
     )
     .await?;
@@ -1150,6 +1193,13 @@ pub(super) async fn move_loop_item_with_house_capacity(
         .as_ref()
         .and_then(|ground| ground.ground_entry(&item))
         .map(|(pos, _)| (i32::from(pos.x), i32::from(pos.y), i16::from(pos.floor)));
+    let rat_corpse = ground.as_ref().and_then(|ground| {
+        let MapDefinition::Item(reference) = ground.facts.get(&item)?.definition else {
+            return None;
+        };
+        let (key, _) = index?.definition_at(reference)?;
+        Some(crate::durability::item_loop_move::rat_drag_stage(key))
+    }) == Some(true);
     let actor_at = pins.as_ref().map(|(_, at, ..)| *at);
     let pickup_cell = match (pickup, actor_at) {
         (Some(cell), Some(at)) if in_reach(at, cell) => {
@@ -1168,7 +1218,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
             let Some((base, at, content_revision, placement_context)) = &pins else {
                 return refused(LoopMoveRefusal::NotSupported);
             };
-            if let Some(mailbox) = mailbox {
+            if !rat_corpse && let Some(mailbox) = mailbox {
                 if !in_reach(*at, (to.x, to.y, to.floor)) {
                     return LoopMoveResult::TooFar;
                 }
@@ -1180,7 +1230,29 @@ pub(super) async fn move_loop_item_with_house_capacity(
                     return posted;
                 }
             }
-            match drop_cell(base, *at, to) {
+            let cell = if rat_corpse {
+                // Crystal 201189f8 item.hpp:331 and game.cpp:2054: floor-only
+                // items have a two-tile throw range, with a clear source-to-target path.
+                const THROW_RANGE: u32 = 2;
+                if at.2 != to.floor
+                    || at.0.abs_diff(to.x) > THROW_RANGE
+                    || at.1.abs_diff(to.y) > THROW_RANGE
+                {
+                    return LoopMoveResult::TooFar;
+                }
+                let clear = ground
+                    .as_deref()
+                    .zip(admission.bundle_map())
+                    .zip(pickup)
+                    .is_some_and(|((scene, map), from)| rat_throw_clear(scene, map, from, to));
+                if !clear {
+                    return refused(LoopMoveRefusal::Blocked);
+                }
+                source_drop_cell(base, *at, to)
+            } else {
+                drop_cell(base, *at, to)
+            };
+            match cell {
                 Ok(spatial_position) => LoopDestination::Ground(LoopGround {
                     spatial_position,
                     map_revision: map_revision(base),
@@ -1379,6 +1451,20 @@ pub(super) async fn move_loop_item_with_house_capacity(
             .browse_fields
             .committed_move(request.item, destination);
     }
+    if rat_corpse
+        && matches!(committed, Ok(Ok(receipt)) if !receipt.replayed)
+        && let LoopTarget::Ground(to) = request.target
+        && let Some(floor) = to.floor.checked_neg()
+    {
+        let _ = admission.runtime.lock().await.relocate_bound_corpse(
+            item,
+            crate::foundation::MovementLocalPosition {
+                x: to.x,
+                y: to.y,
+                floor,
+            },
+        );
+    }
     if touches_ground && !matches!(committed, Ok(Err(_))) {
         admission.states.loop_ground.invalidate();
     }
@@ -1399,6 +1485,42 @@ pub(super) async fn move_loop_item_with_house_capacity(
         Ok(Err(refusal)) => LoopMoveResult::Refused(refusal),
         Err(_) => LoopMoveResult::Unknown,
     }
+}
+
+fn rat_throw_clear(
+    scene: &LoopGroundOverlay,
+    map: &crate::map::boot::BundleMap,
+    from: (i32, i32, i16),
+    to: WorldTilePosition,
+) -> bool {
+    use crate::foundation::MovementLocalPosition;
+    let start = MovementLocalPosition {
+        x: from.0,
+        y: from.1,
+        floor: from.2,
+    };
+    let end = MovementLocalPosition {
+        x: to.x,
+        y: to.y,
+        floor: to.floor,
+    };
+    crate::spell::world_execution::source_sight_steps(start, end).is_ok_and(|steps| {
+        let facts = scene.facts(&map.facts);
+        steps.into_iter().all(|(position, exempt)| {
+            if exempt {
+                return true;
+            }
+            let (Ok(x), Ok(y), Ok(floor)) = (
+                u16::try_from(position.x),
+                u16::try_from(position.y),
+                i8::try_from(position.floor),
+            ) else {
+                return false;
+            };
+            view::compose_tile(scene.overlay(), &facts, TilePos { x, y, floor })
+                .is_ok_and(|tile| view::RoofFacts::of(tile.as_ref()).look_through)
+        })
+    })
 }
 
 /// The 10-byte cell of a drop onto `to`: a base tile of the bundle in reach of the actor at
@@ -1435,6 +1557,14 @@ pub(super) fn source_drop_cell(
     if from.2 != to.floor || from.0.abs_diff(to.x) > 32 || from.1.abs_diff(to.y) > 32 {
         return Err(LoopMoveResult::TooFar);
     }
+    checked_source_drop_cell(base, from, to)
+}
+
+fn checked_source_drop_cell(
+    base: &WorldBase,
+    from: (i32, i32, i16),
+    to: WorldTilePosition,
+) -> Result<Vec<u8>, LoopMoveResult> {
     let source = (
         u16::try_from(from.0),
         u16::try_from(from.1),
@@ -1455,6 +1585,36 @@ pub(super) fn source_drop_cell(
     Ok(ground_cell(to.x, to.y, to.floor))
 }
 
+#[derive(Clone, Copy)]
+pub(super) enum SourceItemOrigin {
+    Door(TilePos),
+    Rope(TilePos),
+}
+
+impl SourceItemOrigin {
+    fn tile(self) -> TilePos {
+        match self {
+            Self::Door(tile) | Self::Rope(tile) => tile,
+        }
+    }
+
+    fn drop_cell(self, base: &WorldBase, to: WorldTilePosition) -> Result<Vec<u8>, LoopMoveResult> {
+        let from = self.tile();
+        let cell = (i32::from(from.x), i32::from(from.y), i16::from(from.floor));
+        match self {
+            Self::Door(_) => source_drop_cell(base, cell, to),
+            Self::Rope(_) => {
+                let dx = cell.0.abs_diff(to.x);
+                let dy = cell.1.abs_diff(to.y);
+                if to.floor != cell.2 + 1 || dx > 1 || dy > 1 || (dx == 0 && dy == 0) {
+                    return Err(LoopMoveResult::TooFar);
+                }
+                checked_source_drop_cell(base, cell, to)
+            }
+        }
+    }
+}
+
 /// A qualified source script uses the existing item-loop receipt/custody writer.
 /// Its caller holds the lane and proves the authored source/destination pair;
 /// voluntary moves retain their ordinary one-cell reach check.
@@ -1468,9 +1628,10 @@ pub(super) async fn relocate_source_item(
     actor: ExactActorRef,
     command: UseCommand,
     item: ItemKey,
-    from: TilePos,
+    origin: SourceItemOrigin,
     to: TilePos,
 ) -> LoopMoveResult {
+    let from = origin.tile();
     let destination = oteryn_protocol_oteryn::item_view::WorldTilePosition {
         x: i32::from(to.x),
         y: i32::from(to.y),
@@ -1488,7 +1649,7 @@ pub(super) async fn relocate_source_item(
                 slot: None,
             },
             permit,
-            Some(from),
+            Some(origin),
         )
         .await;
     }
@@ -1519,13 +1680,9 @@ pub(super) async fn relocate_source_item(
         let Some(map) = admission.bundle_map() else {
             return LoopMoveResult::Refused(LoopMoveRefusal::NotSupported);
         };
-        let Some(ground) = source_drop_cell(
-            map.overlay.base(),
-            (i32::from(from.x), i32::from(from.y), i16::from(from.floor)),
-            destination,
-        )
-        .ok() else {
-            return LoopMoveResult::Refused(LoopMoveRefusal::Blocked);
+        let ground = match origin.drop_cell(map.overlay.base(), destination) {
+            Ok(cell) => cell,
+            Err(refusal) => return refusal,
         };
         (
             native,

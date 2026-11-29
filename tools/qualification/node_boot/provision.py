@@ -1,16 +1,50 @@
 """Root-only node-boot control request; carries no proof or database credential."""
 
 import argparse
+import json
 import re
 import socket
 import time
 import uuid
 
 
-PROFILES = ("explorer", "knight", "paladin", "sorcerer", "druid", "monk", "knight-underlevel", "c05-exiva", "w09-aid-audit", "w09-kooldown", "w10-primal", "w20b-light", "s13-party", "s08-knight", "s08-sorcerer", "f5-c17a", "f5-c17c", "f5-c13", "f5-c18a", "f5-c17d", "c11-unassigned", "c11-knight", "c12-monk", "premium")
+PROFILES = (
+    "c05-exiva",
+    "c11-knight",
+    "c11-unassigned",
+    "c12-monk",
+    "c16c-sorcerer",
+    "druid",
+    "explorer",
+    "f5-c13",
+    "f5-c17a",
+    "f5-c17c",
+    "f5-c17d",
+    "f5-c18a",
+    "i12",
+    "knight",
+    "knight-underlevel",
+    "levitate",
+    "magic-rope",
+    "monk",
+    "paladin",
+    "premium",
+    "s08-knight",
+    "s08-sorcerer",
+    "s13-party",
+    "sorcerer",
+    "w09-aid-audit",
+    "w09-kooldown",
+    "w10-primal",
+    "w20b-light",
+)
 CREATURE_KEY = re.compile(r"[A-Za-z0-9:._/-]{1,128}")
 NAMED_ITEM = re.compile(r"item-([1-9][0-9]{0,9})-(?:[1-9]|1[0-9]|20)")
 SPAWNED = re.compile(rb"spawned [0-9a-f]{32} [0-9]+\n")
+FORGE_SPAWN = re.compile(
+    r"[A-Za-z0-9:._/-]{1,128} -?[0-9]{1,10} -?[0-9]{1,10} -?[0-9]{1,5}"
+    r" (?:influenced [1-5]|fiendish)"
+)
 
 
 def _request(socket_path, line, limit):
@@ -60,14 +94,33 @@ def spawn(socket_path, session, creature_key):
     Returns the node answer `spawned <entity identity hex> <generation>`; a refusal raises with
     the exact `rejected reason=<token>` answer.
     """
+    if not CREATURE_KEY.fullmatch(creature_key):
+        raise ValueError("invalid qualification spawn request")
+    return _spawn(socket_path, session, "spawn", creature_key)
+
+
+def spawn_forge(socket_path, session, arguments):
+    """Place a classified creature at the requested local x, y, floor."""
+    if not FORGE_SPAWN.fullmatch(arguments):
+        raise ValueError("invalid qualification Forge spawn request")
+    _, x, y, floor, *_ = arguments.split(" ")
+    if not (
+        -(2**31) <= int(x) < 2**31
+        and -(2**31) <= int(y) < 2**31
+        and -(2**15) <= int(floor) < 2**15
+    ):
+        raise ValueError("invalid qualification Forge spawn position")
+    return _spawn(socket_path, session, "spawn-forge", arguments)
+
+
+def _spawn(socket_path, session, command, arguments):
     identifier = uuid.UUID(session)
     if (
         identifier.version != 7
         or str(identifier) != session
-        or not CREATURE_KEY.fullmatch(creature_key)
     ):
         raise ValueError("invalid qualification spawn request")
-    answer = bytes(_request(socket_path, f"spawn {session} {creature_key}\n", 128))
+    answer = bytes(_request(socket_path, f"{command} {session} {arguments}\n", 128))
     if not SPAWNED.fullmatch(answer):
         raise RuntimeError(
             f"node refused qualification spawn: node_answer={answer[:128]!r} "
@@ -86,6 +139,32 @@ def inspect_damage(socket_path, session, target):
     return answer.decode("ascii").rstrip("\n")
 
 
+def inspect_forge(socket_path, session):
+    identifier = uuid.UUID(session)
+    if identifier.version != 7 or str(identifier) != session:
+        raise ValueError("invalid qualification Forge census session")
+    limit = 128 * 1024
+    answer = _request(socket_path, f"inspect-forge {session}\n", limit)
+    if len(answer) > limit:
+        raise RuntimeError("qualification Forge census exceeded response limit")
+    if answer.startswith(b"rejected "):
+        raise RuntimeError(f"node refused qualification Forge census: {bytes(answer[:128])!r}")
+    census = json.loads(answer)
+    if not isinstance(census, list):
+        raise RuntimeError("qualification Forge census is not an array")
+    return census
+
+
+def arm_taming_draw(socket_path, session, command):
+    identifier = uuid.UUID(session)
+    if identifier.version != 7 or str(identifier) != session or not 0 < command < 2**64:
+        raise ValueError("invalid qualification taming draw request")
+    answer = bytes(_request(socket_path, f"qualify-taming-draw {session} {command}\n", 64))
+    if answer != b"armed\n":
+        raise RuntimeError(f"node refused qualification taming draw: {answer[:64]!r}")
+    return "armed"
+
+
 if __name__ == "__main__":
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--socket", required=True)
@@ -93,11 +172,20 @@ if __name__ == "__main__":
     group = parser.add_mutually_exclusive_group(required=True)
     group.add_argument("--profile")
     group.add_argument("--spawn", metavar="CREATURE_KEY")
+    group.add_argument("--spawn-forge", metavar='"KEY X Y FLOOR {influenced STACKS|fiendish}"')
+    group.add_argument("--taming-draw", type=int, metavar="COMMAND_ID")
     group.add_argument("--inspect-damage", metavar="TARGET")
+    group.add_argument("--inspect-forge", action="store_true")
     args = parser.parse_args()
     if args.spawn is not None:
         print(spawn(args.socket, args.session, args.spawn))
+    elif args.spawn_forge is not None:
+        print(spawn_forge(args.socket, args.session, args.spawn_forge))
+    elif args.taming_draw is not None:
+        print(arm_taming_draw(args.socket, args.session, args.taming_draw))
     elif args.inspect_damage is not None:
         print(inspect_damage(args.socket, args.session, args.inspect_damage))
+    elif args.inspect_forge:
+        print(json.dumps(inspect_forge(args.socket, args.session), separators=(",", ":")))
     else:
         provision(args.socket, args.session, args.profile)

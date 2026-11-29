@@ -107,33 +107,47 @@ async fn place_fixture(scope: &SeamClients<'_>, from: TilePos, to: TilePos) -> T
          WHERE character_id=encode($4,'hex')::uuid AND world_id=encode($5,'hex')::uuid
            AND tile_x=$6 AND tile_y=$7 AND tile_floor=$8",
     )
-    .bind(i32::from(to.x)).bind(i32::from(to.y)).bind(-i16::from(to.floor))
-    .bind(scope.characters[0].as_slice()).bind(scope.world.as_slice())
-    .bind(i32::from(from.x)).bind(i32::from(from.y)).bind(-i16::from(from.floor))
-    .execute(&mut db).await?;
+    .bind(i32::from(to.x))
+    .bind(i32::from(to.y))
+    .bind(-i16::from(to.floor))
+    .bind(scope.characters[0].as_slice())
+    .bind(scope.world.as_slice())
+    .bind(i32::from(from.x))
+    .bind(i32::from(from.y))
+    .bind(-i16::from(from.floor))
+    .execute(&mut db)
+    .await?;
     if updated.rows_affected() != 1 {
         return Err(format!("W09 fixture placement missing saved tile {from:?}").into());
     }
-    evidence(&format!("FIXTURE row=W09.full input=placement from={from:?} to={to:?}"));
+    evidence(&format!(
+        "FIXTURE row=W09.full input=placement from={from:?} to={to:?}"
+    ));
     Ok(())
 }
 
 async fn carried_gold(client: &mut DevClientSession) -> TestResult<u64> {
-    Ok(oteryn_dev_client::client_runtime::npc_shop::balances(client.session_mut())
-        .await?.ok_or("W09 promotion balance absent")?.carried_gold)
+    Ok(
+        oteryn_dev_client::client_runtime::npc_shop::balances(client.session_mut())
+            .await?
+            .ok_or("W09 promotion balance absent")?
+            .carried_gold,
+    )
 }
 
-async fn gift_remaining_ms(client: &mut DevClientSession, capture_label: Option<&str>) -> TestResult<u64> {
+async fn gift_remaining_ms(
+    client: &mut DevClientSession,
+    capture_label: Option<&str>,
+) -> TestResult<u64> {
     use oteryn_protocol_oteryn::wheel_presentation as wheel;
 
-    let (reply, capture) = oteryn_dev_client::capture_qualification_exchange(client
-        .session_mut()
-        .gated_command(
+    let (reply, capture) =
+        oteryn_dev_client::capture_qualification_exchange(client.session_mut().gated_command(
             wheel::CAPABILITY_WHEEL_PRESENTATION_V1,
             wheel::COMMAND_TYPE_WHEEL_GIFT_OF_LIFE_STATUS,
             &[],
-        )
-    ).await;
+        ))
+        .await;
     let reply = reply?;
     if reply.status != CommandStatus::Accepted
         || reply.payload.len() != wheel::GIFT_OF_LIFE_STATUS_BYTES
@@ -141,13 +155,26 @@ async fn gift_remaining_ms(client: &mut DevClientSession, capture_label: Option<
         return Err(format!("W09 Gift of Life status refused or malformed: {reply:?}").into());
     }
     if reply.payload[0] != 1 {
-        return Err(format!("W09 expected active Gift of Life stage 1, got {}", reply.payload[0]).into());
+        return Err(format!(
+            "W09 expected active Gift of Life stage 1, got {}",
+            reply.payload[0]
+        )
+        .into());
     }
     if let (Some(label), Some(dir)) = (capture_label, std::env::var_os("E2E_ALL_CAPTURE_DIR")) {
         let dir = std::path::PathBuf::from(dir);
-        std::fs::write(dir.join(format!("w09-gift-{label}-server.bin")), capture.inbound)?;
-        std::fs::write(dir.join(format!("w09-gift-{label}-client.bin")), capture.outbound)?;
-        std::fs::write(dir.join(format!("w09-gift-{label}-session.bin")), client.join_snapshot().game_session_id.as_bytes())?;
+        std::fs::write(
+            dir.join(format!("w09-gift-{label}-server.bin")),
+            capture.inbound,
+        )?;
+        std::fs::write(
+            dir.join(format!("w09-gift-{label}-client.bin")),
+            capture.outbound,
+        )?;
+        std::fs::write(
+            dir.join(format!("w09-gift-{label}-session.bin")),
+            client.join_snapshot().game_session_id.as_bytes(),
+        )?;
     }
     Ok(u64::from_le_bytes(reply.payload[1..].try_into()?))
 }
@@ -302,38 +329,71 @@ async fn cast_with_busy_retry(
         {
             return Err(format!("W09 typed Busy changed cast state: {result:?}").into());
         }
-        evidence(&format!("W09_CAST_BUSY spell={spell} command={command} sequence={} attempt={attempt}/3", result.result_server_sequence));
+        evidence(&format!(
+            "W09_CAST_BUSY spell={spell} command={command} sequence={} attempt={attempt}/3",
+            result.result_server_sequence
+        ));
     }
     Err("W09 typed cast Busy exhausted three attempts".into())
 }
 
-async fn cast_paid(client: &mut DevClientSession, spell: NonZeroU32, mana_cost: u32) -> TestResult<Vec<SessionEvent>> {
+async fn cast_paid(
+    client: &mut DevClientSession,
+    spell: NonZeroU32,
+    mana_cost: u32,
+) -> TestResult<Vec<SessionEvent>> {
     let before_sequence = client.last_server_sequence();
-    let mut before = client.actor_vitals().copied().ok_or("W09 caster vitals missing")?;
+    let mut before = client
+        .actor_vitals()
+        .copied()
+        .ok_or("W09 caster vitals missing")?;
     let (_, _, cast) = cast_with_busy_retry(client, spell).await?;
     let events = client.take_events();
     // The transport can deliver a regeneration frame before the cast result.
     // Use that exact wire state when it is the immediate predecessor of the debit.
-    let prior = events.iter().filter_map(|event| match event {
-        SessionEvent::ActorVitals(delta)
-            if delta.server_sequence > before_sequence
-                && delta.server_sequence < cast.result_server_sequence => Some(delta),
-        _ => None,
-    }).max_by_key(|delta| delta.server_sequence);
+    let prior = events
+        .iter()
+        .filter_map(|event| match event {
+            SessionEvent::ActorVitals(delta)
+                if delta.server_sequence > before_sequence
+                    && delta.server_sequence < cast.result_server_sequence =>
+            {
+                Some(delta)
+            }
+            _ => None,
+        })
+        .max_by_key(|delta| delta.server_sequence);
     if let Some(delta) = prior {
-        if cast.actor_vitals_delta.as_ref().map(|debit| debit.base_revision) != Some(delta.new_revision) {
+        if cast
+            .actor_vitals_delta
+            .as_ref()
+            .map(|debit| debit.base_revision)
+            != Some(delta.new_revision)
+        {
             return Err("W09 pre-cast vitals revision does not precede the debit".into());
         }
         before = delta.value;
-        evidence(&format!("W09_CHECK cast-prestate command={} sequence={} revision={} mana={}", cast.command_id, delta.server_sequence, delta.new_revision, before.mana));
+        evidence(&format!(
+            "W09_CHECK cast-prestate command={} sequence={} revision={} mana={}",
+            cast.command_id, delta.server_sequence, delta.new_revision, before.mana
+        ));
     }
-    let expected_mana = before.mana.checked_sub(mana_cost)
+    let expected_mana = before
+        .mana
+        .checked_sub(mana_cost)
         .ok_or("W09 insufficient mana for cooldown probe")?;
     if cast.status != CommandStatus::Accepted
         || cast.disposition != SpellCastDisposition::Cast
-        || cast.actor_vitals_delta.as_ref().map(|delta| delta.value.mana) != Some(expected_mana)
+        || cast
+            .actor_vitals_delta
+            .as_ref()
+            .map(|delta| delta.value.mana)
+            != Some(expected_mana)
     {
-        return Err(format!("W09 spell {spell} did not spend {mana_cost} mana: before={before:?} cast={cast:?}").into());
+        return Err(format!(
+            "W09 spell {spell} did not spend {mana_cost} mana: before={before:?} cast={cast:?}"
+        )
+        .into());
     }
     Ok(events)
 }
@@ -550,7 +610,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     request_fixture_control(
         uuid_text(preparation_session.as_bytes()),
         "--profile",
-        "w09-aid-audit".into(),
+        "w09-aid-audit".to_owned(),
     )
     .await?;
     use_item(
@@ -584,31 +644,63 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
-    let world = load_world(bytes, &pin, WorldId::decode(&scope.world)?, ChannelId::decode(&scope.channel)?)?;
+    let world = load_world(
+        bytes,
+        &pin,
+        WorldId::decode(&scope.world)?,
+        ChannelId::decode(&scope.channel)?,
+    )?;
     let cast_tile = tile(client.world_spatial().actor_position)?;
-    let placement = metadata.npcs.npcs.iter()
+    let placement = metadata
+        .npcs
+        .npcs
+        .iter()
         .find(|npc| npc.key == "oteryn:npc.king_tibianus")
         .and_then(|npc| npc.placements.first())
         .ok_or("W09 compiled King Tibianus placement absent")?;
-    let king_tile = TilePos { x: placement.x, y: placement.y, floor: placement.floor };
+    let king_tile = TilePos {
+        x: placement.x,
+        y: placement.y,
+        floor: placement.floor,
+    };
     let nearest = std::cell::Cell::new(cast_tile);
-    let goal_distance = |at: TilePos| (
-        at.floor.abs_diff(king_tile.floor),
-        at.x.abs_diff(king_tile.x).max(at.y.abs_diff(king_tile.y)),
+    let goal_distance = |at: TilePos| {
+        (
+            at.floor.abs_diff(king_tile.floor),
+            at.x.abs_diff(king_tile.x).max(at.y.abs_diff(king_tile.y)),
+        )
+    };
+    let original_route = find_route(
+        cast_tile,
+        |at| goal_distance(at) <= (0, 3),
+        |at, direction| {
+            if goal_distance(at) < goal_distance(nearest.get()) {
+                nearest.set(at);
+            }
+            destination(world, at, direction).filter(|next| map_journey::in_town(*next, cast_tile))
+        },
     );
-    let original_route = find_route(cast_tile, |at| goal_distance(at) <= (0, 3), |at, direction| {
-        if goal_distance(at) < goal_distance(nearest.get()) {
-            nearest.set(at);
-        }
-        destination(world, at, direction).filter(|next| map_journey::in_town(*next, cast_tile))
-    });
     let nearest = nearest.get();
-    let frontier = [StepDirection::North, StepDirection::East, StepDirection::South, StepDirection::West]
-        .map(|direction| (direction, destination(world, nearest, direction)));
-    evidence(&format!("W09_ROUTE start={cast_tile:?} king={king_tile:?} nearest={nearest:?} frontier={frontier:?} search={:?}", original_route.as_ref().map(Vec::len)));
-    let castle_tile = TilePos { y: king_tile.y + 1, ..king_tile };
-    if !world.base().tile(castle_tile.x, castle_tile.y, castle_tile.floor)
-        .is_some_and(|cell| cell.walkable()) || !world.enterable(castle_tile)
+    let frontier = [
+        StepDirection::North,
+        StepDirection::East,
+        StepDirection::South,
+        StepDirection::West,
+    ]
+    .map(|direction| (direction, destination(world, nearest, direction)));
+    evidence(&format!(
+        "W09_ROUTE start={cast_tile:?} king={king_tile:?} nearest={nearest:?} frontier={frontier:?} search={:?}",
+        original_route.as_ref().map(Vec::len)
+    ));
+    let castle_tile = TilePos {
+        y: king_tile.y + 1,
+        ..king_tile
+    };
+    if !world
+        .base()
+        .tile(castle_tile.x, castle_tile.y, castle_tile.floor)
+        .is_some_and(|cell| cell.walkable())
+        || !world.enterable(castle_tile)
     {
         return Err(format!("W09 designated castle placement is blocked: {castle_tile:?}").into());
     }
@@ -618,10 +710,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if tile(client.world_spatial().actor_position)? != castle_tile {
         return Err("W09 admission did not honor castle placement".into());
     }
-    let king = full_row_p20::approach_npc(&mut client, world, &metadata.npcs, "oteryn:npc.king_tibianus").await?;
+    let king = full_row_p20::approach_npc(
+        &mut client,
+        world,
+        &metadata.npcs,
+        "oteryn:npc.king_tibianus",
+    )
+    .await?;
     let before = carried_gold(&mut client).await?;
-    if full_row_p20::talk(&mut client, king, "hi").await?.is_empty()
-        || full_row_p20::talk(&mut client, king, "promotion").await? != ["Do you want to be promoted for 20000 gold coins?"]
+    if full_row_p20::talk(&mut client, king, "hi")
+        .await?
+        .is_empty()
+        || full_row_p20::talk(&mut client, king, "promotion").await?
+            != ["Do you want to be promoted for 20000 gold coins?"]
         || full_row_p20::talk(&mut client, king, "yes").await? != ["You are now promoted."]
     {
         return Err("W09 Master Sorcerer promotion was refused".into());
@@ -659,14 +760,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     };
     let payload = wheel::encode_wheel_request(&allocation)
         .map_err(|error| format!("W09 Wheel fixture encoding: {error:?}"))?;
-    let reply = client.session_mut().gated_command(
-        wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
-        wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
-        &payload,
-    ).await?;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            wheel::CAPABILITY_WHEEL_ALLOCATION_V1,
+            wheel::COMMAND_TYPE_WHEEL_ALLOCATION,
+            &payload,
+        )
+        .await?;
     let saved = wheel::decode_wheel_reply(&reply.payload)
         .map_err(|error| format!("W09 Wheel fixture reply: {error:?}"))?;
-    if reply.status != CommandStatus::Accepted || saved.refused || saved.revision != 1 || saved.points != points {
+    if reply.status != CommandStatus::Accepted
+        || saved.refused
+        || saved.revision != 1
+        || saved.points != points
+    {
         return Err(format!("W09 Gift of Life allocation failed: {saved:?}").into());
     }
     let gift_input = u64::try_from(GIFT_INPUT_MICROS)? / 1_000;
@@ -701,7 +809,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let first_cast = tokio::time::Instant::now();
     let cast_events = cast_paid(&mut client, spell, 250).await?;
     *expected.entry(wand).or_default() += 1;
-    let cooldowns = assert_cast_cooldowns(&mut client, spell, first_cast, 1_800_000, false, cast_events).await?;
+    let cooldowns = assert_cast_cooldowns(
+        &mut client,
+        spell,
+        first_cast,
+        1_800_000,
+        false,
+        cast_events,
+    )
+    .await?;
     wait_inventory(&mut client, &expected).await?;
     let mut client = reconnect_cooldowns(client, &scope, cooldowns).await?;
     if quantities(&client)? != expected {
@@ -807,16 +923,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let (used_at, committed_at, commit_us, support_deadline_us, publication_ms) = reset?;
     if let Some(dir) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let dir = std::path::PathBuf::from(dir);
-        std::fs::write(dir.join("w09-aid-receipt.txt"), format!("{commit_us} {support_deadline_us} {publication_ms}"))?;
+        std::fs::write(
+            dir.join("w09-aid-receipt.txt"),
+            format!("{commit_us} {support_deadline_us} {publication_ms}"),
+        )?;
         std::fs::write(dir.join("w09-aid-server.bin"), capture.inbound)?;
         std::fs::write(dir.join("w09-aid-client.bin"), capture.outbound)?;
-        std::fs::write(dir.join("w09-aid-session.bin"), client.join_snapshot().game_session_id.as_bytes())?;
+        std::fs::write(
+            dir.join("w09-aid-session.bin"),
+            client.join_snapshot().game_session_id.as_bytes(),
+        )?;
     }
     expected.insert(aid, 1);
     wait_inventory(&mut client, &expected).await?;
     let gift_after = gift_remaining_ms(&mut client, Some("after")).await?;
     if gift_after != gift_before {
-        return Err(format!("W09 Aid changed the paused Gift timer: {gift_before} -> {gift_after} ms").into());
+        return Err(format!(
+            "W09 Aid changed the paused Gift timer: {gift_before} -> {gift_after} ms"
+        )
+        .into());
     }
     evidence(&format!(
         "W09_CHECK aid-debit=one gift-before-ms={gift_before} gift-after-ms={gift_after}"
@@ -824,8 +949,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 
     let stance_recast = tokio::time::Instant::now();
     let cast_events = cast_paid(&mut client, stance, 400).await?;
-    let [new_stance, _] =
-        assert_cast_cooldowns(&mut client, stance, stance_recast, 30_000, true, cast_events).await?;
+    let [new_stance, _] = assert_cast_cooldowns(
+        &mut client,
+        stance,
+        stance_recast,
+        30_000,
+        true,
+        cast_events,
+    )
+    .await?;
     if stance_cast.elapsed() >= Duration::from_secs(30) {
         return Err("W09 Master of Thunder recast did not precede natural Stance expiry".into());
     }
@@ -835,8 +967,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let second_cast = tokio::time::Instant::now();
     let cast_events = cast_paid(&mut client, spell, 250).await?;
-    let [new_conjure, new_support] =
-        assert_cast_cooldowns(&mut client, spell, second_cast, 1_800_000, false, cast_events).await?;
+    let [new_conjure, new_support] = assert_cast_cooldowns(
+        &mut client,
+        spell,
+        second_cast,
+        1_800_000,
+        false,
+        cast_events,
+    )
+    .await?;
     let mut durable_cooldowns = [
         new_conjure,
         new_stance,
@@ -893,7 +1032,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if gift_remaining_ms(&mut fresh, Some("relog")).await? != gift_after {
         return Err("W09 fresh admission changed the persisted Gift of Life remainder".into());
     }
-    evidence(&format!("W09_CHECK gift-stage=1 paused-and-persisted-ms={gift_after}"));
+    evidence(&format!(
+        "W09_CHECK gift-stage=1 paused-and-persisted-ms={gift_after}"
+    ));
     use_item(&mut fresh, cube, missing).await?;
     if quantities(&fresh)? != settled {
         return Err("W09 missing Cube refusal changed inventory".into());
@@ -1002,7 +1143,8 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     // The journey includes multiple full admissions. The mechanic checks enforce their own
     // exact cooldown deadlines against live frames.
     let result =
-        verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients))).await;
+        verdict::indexed_timeout(Duration::from_secs(240), verdict::observe(journey(clients)))
+            .await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "reset-and-cube-transform".to_owned()),
         Ok(Err(error)) => ("FAIL", error.to_string()),

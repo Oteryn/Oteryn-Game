@@ -65,13 +65,18 @@ pub(super) async fn finish_fault_witness(harness: &Harness, minimum: i64) -> Tes
     sqlx::query("DROP SEQUENCE task_board_test_fault_hits")
         .execute(&harness.pool)
         .await?;
-    assert!(called && calls >= minimum, "injected trigger was not reached: {called}/{calls}");
+    assert!(
+        called && calls >= minimum,
+        "injected trigger was not reached: {called}/{calls}"
+    );
     Ok(())
 }
 
 fn run_fault(name: &str, scenario: fn() -> TestResult) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        eprintln!("<TASK_BOARD> POSTGRES_CASE_SKIPPED: {name}: OTERYN_TEST_POSTGRES_ADMIN_URL is not set");
+        eprintln!(
+            "<TASK_BOARD> POSTGRES_CASE_SKIPPED: {name}: OTERYN_TEST_POSTGRES_ADMIN_URL is not set"
+        );
         return Ok(());
     }
     super::super::kill_reward_e2e_fixtures::scenario_thread::run(name, scenario)
@@ -99,7 +104,8 @@ fn task_board_real_dispatch_stash_audit_event_mismatch_rolls_back_and_disconnect
 }
 
 #[test]
-fn task_board_real_dispatch_stash_audit_envelope_mismatch_rolls_back_and_disconnects() -> TestResult {
+fn task_board_real_dispatch_stash_audit_envelope_mismatch_rolls_back_and_disconnects() -> TestResult
+{
     run_fault("task-board-stash-envelope-rollback", || {
         scenario_with_fault(Some(RollbackFault::StashAuditEnvelope))
     })
@@ -113,7 +119,8 @@ fn task_board_real_dispatch_talisman_mint_fee_rolls_back_and_disconnects() -> Te
 }
 
 #[test]
-fn task_board_real_dispatch_cosmetic_participant_omission_rolls_back_and_disconnects() -> TestResult {
+fn task_board_real_dispatch_cosmetic_participant_omission_rolls_back_and_disconnects() -> TestResult
+{
     run_fault("task-board-cosmetic-rollback", || {
         scenario_with_fault(Some(RollbackFault::CosmeticGrant))
     })

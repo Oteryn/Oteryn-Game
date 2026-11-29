@@ -20,16 +20,33 @@ async fn eligible_fixture(
     admitted: &AdmittedSession,
 ) -> TestResult {
     let policy = progression_case::policy(owner, harness).await?;
-    let threshold = policy.thresholds.iter().find(|row| row.level == 51)
-        .ok_or("admitted level51 threshold")?.minimum_experience.get();
+    let threshold = policy
+        .thresholds
+        .iter()
+        .find(|row| row.level == 51)
+        .ok_or("admitted level51 threshold")?
+        .minimum_experience
+        .get();
     progression_case::award_total(owner, harness, admitted, threshold, 51, 64_998).await?;
-    let fence = owner.current_quest_fence(admitted.game_session_id).await
-        .map_err(|()| "Wheel fixture fence")?.ok_or("Wheel fixture fence")?;
-    let build = owner.root.read_character_build_state(owner.character, fence.character_id)
-        .await.map_err(debug)?;
-    assert_eq!(build.vocation(), "monk", "preserve the accepted build receipt");
+    let fence = owner
+        .current_quest_fence(admitted.game_session_id)
+        .await
+        .map_err(|()| "Wheel fixture fence")?
+        .ok_or("Wheel fixture fence")?;
+    let build = owner
+        .root
+        .read_character_build_state(owner.character, fence.character_id)
+        .await
+        .map_err(debug)?;
+    assert_eq!(
+        build.vocation(),
+        "monk",
+        "preserve the accepted build receipt"
+    );
     let mut tx = harness.pool.begin().await?;
-    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query("SET LOCAL session_replication_role=replica")
+        .execute(&mut *tx)
+        .await?;
     sqlx::query("INSERT INTO game_character_promotions(character_id,purchase_occurrence_id) VALUES(encode($1,'hex')::uuid,game_character_uuid_v7()) ON CONFLICT(character_id) DO NOTHING")
         .bind(id(41).as_slice()).execute(&mut *tx).await?;
     tx.commit().await?;

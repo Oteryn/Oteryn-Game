@@ -7,17 +7,24 @@ use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
 use crate::foundation::{ChannelContentPin, CharacterLease};
+use crate::gameplay_transport::actor_spell::NativeCastDispatch;
 use crate::gameplay_transport::connection::{AdmissionRefusal, FreshAdmissionAuthority};
+use crate::gameplay_transport::spell_access_facts::{
+    AccessFactsError, CurrentSpellAccessOwner, owner_registration,
+};
 use crate::gameplay_transport::{AdmissionRetryBudget, SeamRooms};
 use crate::spell::cast::CharacterCastFacts;
+use crate::spell::owned_cast_facts::{AccessProjections, CastFactsBinding};
 use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use oteryn_protocol_oteryn::presentation as cooldown_wire;
 use std::num::NonZeroU32;
+use std::sync::atomic::{AtomicU64, Ordering};
 
 #[path = "magic2_conjure/relog.rs"]
 mod relog;
 
 const BLANK: &str = "oteryn:item.tibia.i3147";
+const LIGHT_MISSILE: &str = "oteryn:item.tibia.i3174";
 const MISSILE: &str = "oteryn:item.tibia.i3198";
 const WAND: &str = "oteryn:item.tibia.i25760";
 const CAST_TIME_MS: u64 = 1_000;
@@ -27,6 +34,7 @@ enum Case {
     FullBag,
     MissingBag,
     MissingReagent,
+    PreparationClock,
     WandInventory,
     WandCooldowns,
     WandRelog { expired: bool },
@@ -52,6 +60,31 @@ fn conjure_wand_publishes_one_inventory_delta_and_debits_mana_once() -> TestResu
 }
 
 #[test]
+fn c10_light_magic_missile_conjure_uses_preparation_clock_postgres() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    large_stack(|| scenarios(&[Case::PreparationClock], false))
+}
+
+struct AdvanceDuringAccess<'a> {
+    clock: &'a AtomicU64,
+    ready_at: u64,
+}
+
+impl owner_registration::Registered for AdvanceDuringAccess<'_> {}
+impl CurrentSpellAccessOwner for AdvanceDuringAccess<'_> {
+    fn read_current(
+        &self,
+        _: &CastFactsBinding,
+        _: u64,
+    ) -> Result<AccessProjections, AccessFactsError> {
+        self.clock.store(self.ready_at + 1, Ordering::Relaxed);
+        Ok(AccessProjections::default())
+    }
+}
+
+#[test]
 fn conjure_publishes_spell_and_group_cooldown_cue() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -71,7 +104,15 @@ fn w09_conjure_relog_round_trips_first_spell_and_vitals_frames() -> TestResult {
         return Ok(());
     };
     drop(admin);
-    large_stack(|| scenarios(&[Case::WandRelog { expired: false }, Case::WandRelog { expired: true }], false))
+    large_stack(|| {
+        scenarios(
+            &[
+                Case::WandRelog { expired: false },
+                Case::WandRelog { expired: true },
+            ],
+            false,
+        )
+    })
 }
 
 fn scenarios(cases: &[Case], combat_room_only: bool) -> TestResult {
@@ -87,7 +128,15 @@ fn scenarios(cases: &[Case], combat_room_only: bool) -> TestResult {
             )),
         )?;
         for &case in cases {
-            scenario(admin.clone(), world, &controller, &pin, case, combat_room_only).await?;
+            scenario(
+                admin.clone(),
+                world,
+                &controller,
+                &pin,
+                case,
+                combat_room_only,
+            )
+            .await?;
         }
         Ok(())
     })
@@ -103,9 +152,13 @@ async fn scenario(
     case: Case,
     combat_room_only: bool,
 ) -> TestResult {
+    let cooldown_clock = matches!(case, Case::PreparationClock);
     let full = matches!(case, Case::FullBag);
     let missing_reagent = matches!(case, Case::MissingReagent);
-    let wand = matches!(case, Case::WandInventory | Case::WandCooldowns | Case::WandRelog { .. });
+    let wand = matches!(
+        case,
+        Case::WandInventory | Case::WandCooldowns | Case::WandRelog { .. }
+    );
     let h = Harness::create_with_admission_seed(admin, "magic2_conjure", true, false).await?;
     eprintln!("POSTGRES_STARTED MAGIC-2 conjure full={full}");
     let recovery = if matches!(case, Case::WandRelog { .. }) {
@@ -125,16 +178,19 @@ async fn scenario(
     let active = controller.active().ok_or("active")?;
     let native = active.native_gameplay().ok_or("native gameplay")?;
     let room = pin.qualified_room();
-    let channel_pin = || ChannelContentPin::from_activation(
-        world,
-        pin.activation_sequence(),
-        pin.identity().server_artifact_digest(),
-        pin.identity().client_artifact_digest(),
-        pin.frame_binding().digest(),
-        room.map_revision_digest(),
-        (2, 11, -7),
-    );
-    let deps = Dependencies::with_content(channel_pin(), room.clone(), native.spell_book().clone())?;
+    let channel_pin = || {
+        ChannelContentPin::from_activation(
+            world,
+            pin.activation_sequence(),
+            pin.identity().server_artifact_digest(),
+            pin.identity().client_artifact_digest(),
+            pin.frame_binding().digest(),
+            room.map_revision_digest(),
+            (2, 11, -7),
+        )
+    };
+    let deps =
+        Dependencies::with_content(channel_pin(), room.clone(), native.spell_book().clone())?;
     let actor = deps.actor;
     let session = deps.admitted.game_session_id;
     {
@@ -165,9 +221,13 @@ async fn scenario(
     }
     let formula = native.training_formula().ok_or("training formula")?;
     let (vocation_key, vocation) = match case {
-        Case::FullBag | Case::MissingReagent => ("druid", crate::spell::Vocation::Druid),
+        Case::FullBag | Case::MissingReagent | Case::PreparationClock => {
+            ("druid", crate::spell::Vocation::Druid)
+        }
         Case::MissingBag => ("paladin", crate::spell::Vocation::Paladin),
-        Case::WandInventory | Case::WandCooldowns | Case::WandRelog { .. } => ("sorcerer", crate::spell::Vocation::Sorcerer),
+        Case::WandInventory | Case::WandCooldowns | Case::WandRelog { .. } => {
+            ("sorcerer", crate::spell::Vocation::Sorcerer)
+        }
     };
     let build =
         convert_vocation(formula, &DurableBuildState::default(), vocation_key).map_err(debug)?;
@@ -219,6 +279,9 @@ async fn scenario(
         entries.extend(std::iter::repeat_n(("oteryn:item.tibia.i3607", 1), 18));
         seed_main_backpack(&h, &entries).await?;
     }
+    if cooldown_clock {
+        seed_main_backpack(&h, &[(BLANK, 2)]).await?;
+    }
     if missing_reagent || wand {
         seed_main_backpack(&h, &[]).await?;
     }
@@ -245,6 +308,7 @@ async fn scenario(
     // Without a bag, use a reagent-free spell so the failure reaches the destination writer.
     let intent = find(match case {
         Case::FullBag | Case::MissingReagent => 3198,
+        Case::PreparationClock => 3174,
         Case::MissingBag => 3447,
         Case::WandInventory | Case::WandCooldowns | Case::WandRelog { .. } => 25760,
     })?;
@@ -306,7 +370,9 @@ async fn scenario(
                 relog::expire_saved_cooldowns(&h).await?;
             }
             let deps = Dependencies::with_content(
-                channel_pin(), room.clone(), native.spell_book().clone(),
+                channel_pin(),
+                room.clone(),
+                native.spell_book().clone(),
             )?;
             let mut fresh = deps.owner(&h, &authority);
             fresh.active_generation = Some(active);
@@ -341,6 +407,45 @@ async fn scenario(
             .ok()
     };
     let before = owner.observe_vitals(actor, session).await.ok_or("vitals")?;
+    if cooldown_clock {
+        let clock = &owner.states.test_owner_time;
+        let now = owner.owner_now().get();
+        clock.store(now + 1, Ordering::Relaxed);
+        let first = cast(2).await.ok_or("first Light Magic Missile cast")?;
+        assert_eq!(first.disposition, SpellCastDisposition::Cast);
+        let after = owner
+            .observe_vitals(actor, session)
+            .await
+            .ok_or("paid vitals")?;
+        assert_eq!(after.1.soul, before.1.soul - 1);
+        let (spell, _) = native
+            .spell_book()
+            .source_indexed(intent.spell)
+            .ok_or("spell")?;
+        let ready_at = now + spell.cooldown_micros;
+        assert_eq!(spell.cooldown_micros, 2_000_000);
+        clock.store(ready_at, Ordering::Relaxed); // One microsecond before expiry.
+        let access = AdvanceDuringAccess { clock, ready_at };
+        let refused = owner
+            .cast_world_items(actor, session, 3, &intent, &access)
+            .await;
+        let NativeCastDispatch::Outcome(refused) = refused else {
+            return Err("second Light Magic Missile cast did not settle".into());
+        };
+        assert_eq!(
+            refused.disposition,
+            SpellCastDisposition::CoolingDown,
+            "a cast prepared before expiry refuses even when its access read crosses expiry"
+        );
+        assert_eq!(owner.observe_vitals(actor, session).await, Some(after));
+        assert_eq!(quantity(&h, BLANK).await?, 1);
+        assert_eq!(quantity(&h, LIGHT_MISSILE).await?, 10);
+        assert_eq!(receipt_count(&h).await?, 1);
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
+    }
     if full {
         let holder = h.root.try_acquire_ready().map_err(debug)?;
         assert!(
@@ -540,7 +645,10 @@ async fn assert_wand_on_wire(
                     match delta.domain_id {
                         cooldown_wire::STATE_DOMAIN_ACTOR_COOLDOWNS => {
                             assert_eq!((delta.base_revision, delta.new_revision), (0, 1));
-                            assert_eq!(delta.delta_type, cooldown_wire::DELTA_TYPE_ACTOR_COOLDOWNS_V1);
+                            assert_eq!(
+                                delta.delta_type,
+                                cooldown_wire::DELTA_TYPE_ACTOR_COOLDOWNS_V1
+                            );
                             cooldowns.push(
                                 cooldown_wire::decode_actor_cooldowns(delta.payload)
                                     .map_err(debug)?,
@@ -569,7 +677,9 @@ async fn assert_wand_on_wire(
         if check_cooldowns {
             use cooldown_wire::{ActorCooldown, ActorCooldownKind};
             let [cue] = cooldowns.as_slice() else {
-                return Err("expected one committed cooldown delta and none on duplicate replay".into());
+                return Err(
+                    "expected one committed cooldown delta and none on duplicate replay".into(),
+                );
             };
             assert_eq!(cue.server_now_ms, CAST_TIME_MS);
             assert_eq!(
@@ -588,7 +698,10 @@ async fn assert_wand_on_wire(
                 ]
             );
         } else {
-            assert!(cooldowns.is_empty(), "presentation capability was not selected");
+            assert!(
+                cooldowns.is_empty(),
+                "presentation capability was not selected"
+            );
         }
         assert_eq!(mana, [before.mana - 250], "one debit of exactly 250 mana");
         assert_eq!(
@@ -635,7 +748,10 @@ async fn assert_wand_on_wire(
                 .ok_or("resume omitted the negotiated cooldown domain")?;
             client.shutdown().await?;
             assert_eq!(snapshot.server_now_ms, live.server_now_ms + 500);
-            assert_eq!(snapshot.entries, live.entries, "resume keeps the original deadlines");
+            assert_eq!(
+                snapshot.entries, live.entries,
+                "resume keeps the original deadlines"
+            );
             Ok(())
         };
         let ((), result): ((), TestResult) =
@@ -662,7 +778,8 @@ async fn read_join_cooldowns(
         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
         match envelope.message_type() {
             MessageType::SnapshotChunk => {
-                let (_, bytes) = decode_snapshot_chunk_framing(envelope.payload()).map_err(debug)?;
+                let (_, bytes) =
+                    decode_snapshot_chunk_framing(envelope.payload()).map_err(debug)?;
                 body.extend_from_slice(bytes);
             }
             MessageType::SnapshotCommit => break,
@@ -677,8 +794,13 @@ async fn read_join_cooldowns(
         return Ok(None);
     };
     assert_eq!(domain.revision, 0);
-    assert_eq!(domain.snapshot_type, cooldown_wire::SNAPSHOT_TYPE_ACTOR_COOLDOWNS_V1);
-    Ok(Some(cooldown_wire::decode_actor_cooldowns(domain.payload).map_err(debug)?))
+    assert_eq!(
+        domain.snapshot_type,
+        cooldown_wire::SNAPSHOT_TYPE_ACTOR_COOLDOWNS_V1
+    );
+    Ok(Some(
+        cooldown_wire::decode_actor_cooldowns(domain.payload).map_err(debug)?,
+    ))
 }
 
 async fn receipt_count(h: &Harness) -> TestResult<i64> {

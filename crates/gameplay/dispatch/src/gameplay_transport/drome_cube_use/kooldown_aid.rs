@@ -5,7 +5,6 @@
 use super::super::*;
 use crate::durability::item_use::concoction::kooldown_aid::{KOOLDOWN_AID_KEY, KooldownAidOutcome};
 use crate::gameplay_transport::item_craft::retry_item_use_holder;
-use oteryn_protocol_oteryn::presentation::ActorCooldown;
 
 const RESET_TEXT: &str = "Your spells are no longer on cooldown.";
 
@@ -54,7 +53,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|gate| gate.cube_pending.clone())
         };
         let retry = AdmissionRetryBudget::for_command(self.root);
-        match retry_item_use_holder(&retry, async || {
+        match retry_cube_read(&retry, "kooldown_aid_receipt", || async {
             self.root
                 .read_kooldown_aid_receipt(self.character, fence, command_ref, binding)
                 .await
@@ -62,13 +61,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await
         {
             Ok(true) => {
-                let cooldown_clearance = self
-                    .finish_kooldown_aid(actor, command, binding, UseDisposition::Committed)
+                self.finish_kooldown_aid(actor, command, binding, UseDisposition::Committed)
                     .await?;
-                return Ok(Some(UseOutcome {
-                    cooldown_clearance,
-                    ..outcome(UseDisposition::Committed)
-                }));
+                return Ok(Some(outcome(UseDisposition::Committed)));
             }
             Ok(false) => {}
             Err(ItemUseError::Unavailable(_)) => return Err(()),
@@ -286,8 +281,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
         };
-        let cooldown_clearance = self
-            .finish_kooldown_aid(actor, command, binding, disposition)
+        self.finish_kooldown_aid(actor, command, binding, disposition)
             .await?;
         if let Some(ms) = remaining_ms {
             let seconds = ms.div_ceil(1000);
@@ -299,10 +293,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )),
             );
         }
-        Ok(UseOutcome {
-            cooldown_clearance,
-            ..outcome(disposition)
-        })
+        Ok(outcome(disposition))
     }
 
     /// No await between applying the runtime effect and releasing its retained PREPARE.
@@ -313,7 +304,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         binding: [u8; 32],
         disposition: UseDisposition,
-    ) -> Result<Option<Vec<ActorCooldown>>, ()> {
+    ) -> Result<(), ()> {
         {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
@@ -327,12 +318,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         && pending.binding() == Some(binding)
                 });
             if !ours {
-                return Ok(None);
+                return Ok(());
             }
         }
         if disposition != UseDisposition::Committed {
             self.finish_cube(actor, command, disposition).await;
-            return Ok(None);
+            return Ok(());
         }
         let fence = command.item_fence.ok_or(())?;
         // Re-prove the current item fence even when the receipt's source is consumed.
@@ -344,61 +335,104 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| ())?;
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
+        let applied = self.apply_kooldown_aid(
+            &runtime,
+            &mut states,
+            actor,
+            command.game_session_id,
+            command.command_id,
+        )?;
+        drop(states);
+        drop(runtime);
+        if applied {
+            self.kooldown_aid_notice(command.game_session_id);
+        }
+        Ok(())
+    }
+
+    pub(in crate::gameplay_transport) fn finish_resumed_kooldown_aid(
+        &self,
+        runtime: &crate::foundation::ChannelRuntimeV1,
+        states: &mut crate::gameplay_transport::actor_spell::ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> bool {
+        let command = states
+            .item_uses
+            .0
+            .iter()
+            .find(|(present, held, _)| *present == actor && *held == session)
+            .and_then(|(_, _, gate)| gate.cube_pending.as_ref())
+            .filter(|pending| pending.recovered_concoction)
+            .map(|pending| pending.request.command_id);
+        command.is_some_and(|command| {
+            self.apply_kooldown_aid(runtime, states, actor, session, command) == Ok(true)
+        })
+    }
+
+    fn apply_kooldown_aid(
+        &self,
+        runtime: &crate::foundation::ChannelRuntimeV1,
+        states: &mut crate::gameplay_transport::actor_spell::ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        command: u64,
+    ) -> Result<bool, ()> {
         if runtime.owner_fence().is_err()
             || !runtime
-                .player_control_facts(actor, command.game_session_id)
+                .player_control_facts(actor, session)
                 .is_ok_and(|facts| facts.control_loss.is_none())
             || states.is_dead(actor)
-            || !states.spell_idle(&runtime, actor, command.game_session_id)
-            || pinned_index(&runtime, self.active_generation).is_none()
+            || !states.spell_idle(runtime, actor, session)
+            || pinned_index(runtime, self.active_generation).is_none()
         {
             return Err(());
         }
         let actor_index = states
             .actors
             .iter()
-            .position(|(present, session, _)| {
-                *present == actor && *session == command.game_session_id
-            })
+            .position(|(present, held, _)| *present == actor && *held == session)
             .ok_or(())?;
         // The source-qualified reset helper is intentionally independent of casting Focus:
         // it must not spend Harmony, heal, arm a stance or rearm any spell cooldown.
         if !states
             .item_uses
-            .gate(&runtime, actor, command.game_session_id)
-            .is_some_and(|gate| gate.finish_cube(command.command_id, disposition))
+            .gate(runtime, actor, session)
+            .is_some_and(|gate| gate.finish_cube(command, UseDisposition::Committed))
         {
-            return Ok(None);
+            return Ok(false);
         }
         let (_, _, state) = states.actors.get_mut(actor_index).ok_or(())?;
         let committed_at = self.owner_now();
         operator_event(&format!(
             "event=kooldown_aid_receipt session={} command={} commit_us={} support_deadline_us={}",
-            crate::gameplay_transport::format_connection_trace(*command.game_session_id.as_bytes()),
-            command.command_id,
+            crate::gameplay_transport::format_connection_trace(*session.as_bytes()),
+            command,
             committed_at.get(),
             state
                 .cooldowns
                 .group_ready_at("support")
                 .map_or(0, |deadline| deadline.get()),
         ));
-        let mut clearance = crate::gameplay_transport::spell_catalog::active_cooldowns(
-            self.spells,
-            &state.cooldowns,
-            committed_at.get(),
-        );
-        for entry in &mut clearance {
-            entry.expires_at_ms = 0;
-        }
+        let before = state.cooldowns.clone();
         clear_kooldown_cooldowns(&mut state.cooldowns, committed_at);
+        states.record_cooldown_changes(
+            runtime,
+            actor,
+            session,
+            &before,
+            &states.actors[actor_index].2.cooldowns,
+            None,
+        );
         states.owner_wake.notify_one();
-        drop(states);
-        drop(runtime);
+        Ok(true)
+    }
+
+    pub(in crate::gameplay_transport) fn kooldown_aid_notice(&self, session: GameSessionId) {
         self.states.tutorial_sessions.notice(
-            command.game_session_id,
+            session,
             oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::StatusText(RESET_TEXT.into()),
         );
-        Ok(Some(clearance))
     }
 }
 

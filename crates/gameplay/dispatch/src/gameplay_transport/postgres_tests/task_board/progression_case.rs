@@ -56,7 +56,8 @@ pub(super) async fn award_total(
         .checked_sub(before.total_experience.get())
         .filter(|amount| *amount > 0)
         .ok_or("XP fixture must advance, never rewind, the current total")?;
-    let occurrence = ExperienceRewardOccurrence::from_bytes(death_occurrence(tag)).map_err(debug)?;
+    let occurrence =
+        ExperienceRewardOccurrence::from_bytes(death_occurrence(tag)).map_err(debug)?;
     let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
     let outcome = slot
         .commit_experience(
@@ -87,7 +88,9 @@ pub(super) async fn award_total(
     assert_eq!(experience(harness).await?, total);
     assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_xp_receipts WHERE character_id=encode($1,'hex')::uuid AND reward_occurrence_id=encode($2,'hex')::uuid")
         .bind(id(41).as_slice()).bind(occurrence.as_bytes().as_slice()).fetch_one(&harness.pool).await?,1);
-    owner.refresh_quest_session(admitted.game_session_id, true).await;
+    owner
+        .refresh_quest_session(admitted.game_session_id, true)
+        .await;
     Ok(())
 }
 
@@ -140,7 +143,9 @@ pub(super) async fn fixture_vocation(
     }
     // The same qualified profile/pin used by the existing PARTY-XP fixture.
     let formula = crate::spell::mana_training::CompiledTrainingFormula::from_profile(
-        include_bytes!("../../../../../../../tools/content-schema/native-gameplay/build-training.json"),
+        include_bytes!(
+            "../../../../../../../tools/content-schema/native-gameplay/build-training.json"
+        ),
         "content-1",
     )
     .map_err(debug)?;
@@ -197,10 +202,14 @@ pub(super) async fn pending_experience_case(
         .get();
     // The earlier Wheel case legitimately reached level 51. Advance to a known later
     // threshold instead of rewriting the level/XP tip underneath its receipts.
-    let initial = next.checked_sub(FIRST_REWARD).ok_or("level60 starting XP")?;
+    let initial = next
+        .checked_sub(FIRST_REWARD)
+        .ok_or("level60 starting XP")?;
     award_total(owner, harness, admitted, initial, 60, 64_997).await?;
-    let before_paid = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_xp_receipts")
-        .fetch_one(&harness.pool).await?;
+    let before_paid =
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_xp_receipts")
+            .fetch_one(&harness.pool)
+            .await?;
     let fence = owner
         .current_quest_fence(session)
         .await
@@ -294,8 +303,16 @@ pub(super) async fn pending_experience_case(
         Some(NEXT_REWARD)
     );
     let obligations = [
-        first.transition.as_ref().and_then(|transition| transition.experience).ok_or("first XP obligation")?,
-        second.transition.as_ref().and_then(|transition| transition.experience).ok_or("second XP obligation")?,
+        first
+            .transition
+            .as_ref()
+            .and_then(|transition| transition.experience)
+            .ok_or("first XP obligation")?,
+        second
+            .transition
+            .as_ref()
+            .and_then(|transition| transition.experience)
+            .ok_or("second XP obligation")?,
     ];
     for (request, expected) in [(first_request, first.view), (second_request, second.view)] {
         let replay = slot
@@ -318,11 +335,21 @@ pub(super) async fn pending_experience_case(
     // A forced reload uses the same path as admission/reconnect and pays the two
     // original obligations. Reloading it again cannot create another award.
     owner.refresh_quest_session(session, true).await;
-    assert_eq!(experience(harness).await?, initial + FIRST_REWARD + 2 * NEXT_REWARD);
+    assert_eq!(
+        experience(harness).await?,
+        initial + FIRST_REWARD + 2 * NEXT_REWARD
+    );
     owner.refresh_quest_session(session, true).await;
-    assert_eq!(experience(harness).await?, initial + FIRST_REWARD + 2 * NEXT_REWARD);
-    assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_xp_receipts")
-        .fetch_one(&harness.pool).await?,before_paid+2);
+    assert_eq!(
+        experience(harness).await?,
+        initial + FIRST_REWARD + 2 * NEXT_REWARD
+    );
+    assert_eq!(
+        sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_xp_receipts")
+            .fetch_one(&harness.pool)
+            .await?,
+        before_paid + 2
+    );
     for obligation in obligations {
         assert_eq!(sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_character_xp_receipts WHERE character_id=encode($1,'hex')::uuid AND reward_occurrence_id=encode($2,'hex')::uuid")
             .bind(id(41).as_slice()).bind(obligation.occurrence.as_bytes().as_slice()).fetch_one(&harness.pool).await?,1);
@@ -331,5 +358,59 @@ pub(super) async fn pending_experience_case(
     println!(
         "<TASK_BOARD> POSTGRES_CASE_COMPLETED: sequential_completion_and_pending_xp_reload_once"
     );
+    Ok(())
+}
+
+pub(super) async fn higher_tier_achievement_cases(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    admitted: &AdmittedSession,
+) -> TestResult {
+    use super::super::achievement_granters::{assert_progress, seed_progress};
+
+    let monsterhunter = "oteryn:achievement/monsterhunter";
+    let taskmaster = "oteryn:achievement/taskmaster";
+    let source = "oteryn:task-board";
+    seed_progress(h, monsterhunter, 199).await?;
+    seed_progress(h, taskmaster, 498).await?;
+    // Historical partially finished boards at each difficulty. The terminal
+    // kills, progression writes and replay go through the production owner.
+    let mut data = fixture_board_data(h).await?;
+    for (difficulty, tag, key, progress, granted) in [
+        (1, 65_010, monsterhunter, 200, true),
+        (2, 65_011, taskmaster, 499, false),
+        (3, 65_012, taskmaster, 500, true),
+    ] {
+        let weekly = data.weekly.as_mut().ok_or("weekly board")?;
+        weekly.difficulty = difficulty;
+        weekly.finished = false;
+        weekly.any_required = (u32::from(difficulty) + 1) * 1_000;
+        weekly.any_kills = weekly.any_required;
+        let task = weekly.kills.first_mut().ok_or("specific weekly task")?;
+        task.current = task.required - 1;
+        let race = task.race.clone();
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx)
+            .await?;
+        sqlx::query("UPDATE game_character_task_boards SET body=$2 WHERE character_id=encode($1,'hex')::uuid")
+            .bind(id(41).as_slice()).bind(serde_json::to_value(&data)?)
+            .execute(&mut *tx).await?;
+        tx.commit().await?;
+        let fence = owner
+            .current_quest_fence(admitted.game_session_id)
+            .await
+            .map_err(|()| "fence read")?
+            .ok_or("current fence")?;
+        let occurrence = death_occurrence(tag);
+        assert!(owner.credit_task_board_kill(fence, &race, occurrence).await);
+        let grant = assert_progress(h, key, progress, granted, source).await?;
+        assert!(owner.credit_task_board_kill(fence, &race, occurrence).await);
+        assert_eq!(
+            assert_progress(h, key, progress, granted, source).await?,
+            grant
+        );
+        data = fixture_board_data(h).await?;
+    }
     Ok(())
 }

@@ -23,6 +23,15 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         admitted.continuity.selected_capabilities.as_slice(),
         command.payload,
     );
+    let ledger = authority.session_commands();
+    let reference = crate::foundation::CommandId::new(command.command_id)
+        .ok()
+        .map(|id| crate::foundation::CommandRef::new(admitted.game_session_id, id));
+    if decoded.is_ok()
+        && let (Some(ledger), Some(reference)) = (ledger, reference)
+    {
+        ledger.remember_use_wire(reference, command.payload)?;
+    }
     // A harvest can have sent its durable write before an opaque error or timeout.
     if let Ok(UseIntent {
         target: UseTarget::WorldObject(target),
@@ -76,6 +85,13 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             command_id: command.command_id,
             item_fence: admitted.item_fence,
         };
+        let receipt = ledger.zip(reference);
+        if let Some((ledger, reference)) = receipt {
+            ledger.set_use_receipt(
+                reference,
+                Some(transport::session_ingress::UseReceipt::Drome),
+            );
+        }
         match tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_drome_cube(actor, use_command, intent.clone(), source),
@@ -83,13 +99,15 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         .await
         {
             Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
-            Ok(Ok(None)) => {}
-            Ok(Err(())) | Err(_) => {
-                // A retained Cube or Kooldown Aid write may have committed without an ACK.
-                if authority.drome_use_unresolved(actor, use_command).await {
-                    return None;
+            Ok(Ok(None)) => {
+                if let Some((ledger, reference)) = receipt {
+                    ledger.set_use_receipt(reference, None);
                 }
-                return Some(Dispatch::Use(UseOutcome::rejected()));
+            }
+            Ok(Err(())) | Err(_) => {
+                transport::operator_event("drome_cube_use failed: owner_unavailable_or_deadline");
+                // The receipt read may have failed before identifying its owner.
+                return None;
             }
         }
     }
@@ -122,19 +140,27 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         && intent.use_with.is_none()
         && intent.use_with_map_item.is_none()
         && intent.use_with_position.is_none()
-        && matches!(intent.target, UseTarget::Item(_) | UseTarget::WorldObject(_))
-        && admitted.continuity.selected_capabilities.contains(
-            oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1,
+        && matches!(
+            intent.target,
+            UseTarget::Item(_) | UseTarget::WorldObject(_)
         )
-        && admitted.continuity.selected_capabilities.contains(
-            oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
-        )
+        && admitted
+            .continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::server_modal::CAPABILITY_SERVER_MODAL_V1)
+        && admitted
+            .continuity
+            .selected_capabilities
+            .contains(oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1)
     {
         let resolved = match intent.target {
             UseTarget::Item(handle) => item_view.as_ref().and_then(|view| view.resolve(handle)),
             _ => None,
         };
-        if let Some(outcome) = authority.server_modal_offer_bed(*admitted, intent.target.clone(), resolved).await {
+        if let Some(outcome) = authority
+            .server_modal_offer_bed(*admitted, intent.target.clone(), resolved)
+            .await
+        {
             return Some(Dispatch::Use(outcome));
         }
     }
@@ -315,7 +341,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             Ok(Err(()))
                 if matches!(
                     intent.use_with_map_item,
-                    Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(_))
+                    Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(
+                        _
+                    ))
                 ) =>
             {
                 // Base-object USE cannot reach the taming write or the two-carried-item
@@ -340,14 +368,16 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             Some(view),
             Some(views),
         ) => match view.resolve(*handle) {
-            Some(key) => authority
-                .observe_container_with_house_capacity(
-                    actor,
-                    admitted.item_fence,
-                    key,
-                    views.house_capacity_v2(),
-                )
-                .await,
+            Some(key) => {
+                authority
+                    .observe_container_with_house_capacity(
+                        actor,
+                        admitted.item_fence,
+                        key,
+                        views.house_capacity_v2(),
+                    )
+                    .await
+            }
             None => None,
         },
         _ => None,

@@ -105,18 +105,39 @@ pub(super) async fn canonical_delivery_refs_use_active_catalogue(
     admitted.continuity.selected_capabilities = bounty_update_capabilities()?;
     let updated = full_board(owner, admitted, 4, 0, "").await?;
     admitted.continuity.selected_capabilities = previous;
-    let native = owner.active_generation.and_then(|generation| generation.native_gameplay())
+    let native = owner
+        .active_generation
+        .and_then(|generation| generation.native_gameplay())
         .ok_or("active native catalogue")?;
     let index = native.item_index().ok_or("item index")?;
-    assert_eq!(updated.weekly.deliveries.len(), legacy.weekly.deliveries.len());
+    assert_eq!(
+        updated.weekly.deliveries.len(),
+        legacy.weekly.deliveries.len()
+    );
     let mut differs_from_donor = false;
-    for (old, new) in legacy.weekly.deliveries.iter().zip(&updated.weekly.deliveries) {
-        let policy = native.item_policy_for_source_id(old.item).ok_or("delivery policy")?;
+    for (old, new) in legacy
+        .weekly
+        .deliveries
+        .iter()
+        .zip(&updated.weekly.deliveries)
+    {
+        let policy = native
+            .item_policy_for_source_id(old.item)
+            .ok_or("delivery policy")?;
         let definition = &policy.record().production_definition;
-        let expected = index.definition_ref(&definition.family, &definition.production_key, &definition.revision_ref)
-            .ok_or("definition reference")?.get();
+        let expected = index
+            .definition_ref(
+                &definition.family,
+                &definition.production_key,
+                &definition.revision_ref,
+            )
+            .ok_or("definition reference")?
+            .get();
         assert_eq!(new.item, expected);
-        assert_eq!((new.current, new.required, new.delivered), (old.current, old.required, old.delivered));
+        assert_eq!(
+            (new.current, new.required, new.delivered),
+            (old.current, old.required, old.delivered)
+        );
         differs_from_donor |= expected != old.item;
     }
     assert!(differs_from_donor);
@@ -148,7 +169,10 @@ pub(super) async fn daily_bounty_token_dispatch_claims_once_per_reset(
     admitted: &mut AdmittedSession,
 ) -> TestResult {
     let first = admitted.continuity.next_command_id;
-    assert_eq!(daily_bounty_claim(owner, admitted, first).await?.0, CommandStatus::Rejected);
+    assert_eq!(
+        daily_bounty_claim(owner, admitted, first).await?.0,
+        CommandStatus::Rejected
+    );
     admitted.continuity.selected_capabilities = bounty_update_capabilities()?;
 
     let before = full_board(owner, admitted, 4, 0, "").await?;
@@ -157,35 +181,53 @@ pub(super) async fn daily_bounty_token_dispatch_claims_once_per_reset(
     let (status, payload) = daily_bounty_claim(owner, admitted, first).await?;
     assert_eq!(status, CommandStatus::Accepted);
     let claimed = wire::full::decode_reply(&payload).map_err(debug)?;
-    assert_eq!((claimed.refusal, claimed.bounty.rerolls), (0, before.bounty.rerolls + 1));
+    assert_eq!(
+        (claimed.refusal, claimed.bounty.rerolls),
+        (0, before.bounty.rerolls + 1)
+    );
     assert!(claimed.bounty.daily_reroll_at > before.bounty.daily_reroll_at);
-    assert_eq!(daily_bounty_claim(owner, admitted, first).await?, (CommandStatus::DuplicateReplay, payload));
+    assert_eq!(
+        daily_bounty_claim(owner, admitted, first).await?,
+        (CommandStatus::DuplicateReplay, payload)
+    );
 
     let next = admitted.continuity.next_command_id;
     let (status, payload) = daily_bounty_claim(owner, admitted, next).await?;
     assert_eq!(status, CommandStatus::Accepted);
     let refused = wire::full::decode_reply(&payload).map_err(debug)?;
-    assert_eq!((refused.refusal, refused.bounty), (5, claimed.bounty.clone()));
+    assert_eq!(
+        (refused.refusal, refused.bounty),
+        (5, claimed.bounty.clone())
+    );
 
     fixture_next_reset(harness).await?;
     let next = admitted.continuity.next_command_id;
     let mut stale = *admitted;
     let mut fence = stale.item_fence.ok_or("item fence")?;
-    fence.connection_generation = ConnectionGeneration::new(fence.connection_generation.get() + 1).map_err(debug)?;
+    fence.connection_generation =
+        ConnectionGeneration::new(fence.connection_generation.get() + 1).map_err(debug)?;
     stale.item_fence = Some(fence);
     // Exercise the Task Board fence before the transport reserves the next CommandId.
     // A replacement transport would close on the stale fence during Bank reconciliation.
     let claim = full_request(wire::full::ACTION_CLAIM_DAILY_BOUNTY_TOKEN, 0, "");
     assert!(matches!(
         owner
-            .task_board_wire(stale, next, wire::full::COMMAND_CLAIM_DAILY_BOUNTY_TOKEN, &claim)
+            .task_board_wire(
+                stale,
+                next,
+                wire::full::COMMAND_CLAIM_DAILY_BOUNTY_TOKEN,
+                &claim
+            )
             .await,
         crate::gameplay_transport::task_board::TaskBoardReply::Rejected
     ));
     let (status, payload) = daily_bounty_claim(owner, admitted, next).await?;
     assert_eq!(status, CommandStatus::Accepted);
     let after_reset = wire::full::decode_reply(&payload).map_err(debug)?;
-    assert_eq!((after_reset.refusal, after_reset.bounty.rerolls), (0, claimed.bounty.rerolls + 1));
+    assert_eq!(
+        (after_reset.refusal, after_reset.bounty.rerolls),
+        (0, claimed.bounty.rerolls + 1)
+    );
     assert!(after_reset.bounty.daily_reroll_at > claimed.bounty.daily_reroll_at);
     Ok(())
 }
@@ -444,9 +486,15 @@ pub(super) async fn delivery_cases(
         // Each closed fault variant gets its own admitted session. SQL consists
         // solely of these fixture literals, never external or formatted input.
         let statement = match fault {
-            RollbackFault::StashAuditMissing => "CREATE FUNCTION task_board_test_stash_audit_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('task_board_test_fault_hits'); RETURN NULL; END $$;",
-            RollbackFault::StashAuditEvent => "CREATE FUNCTION task_board_test_stash_audit_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('task_board_test_fault_hits'); NEW.event_id:=game_character_uuid_v7(); RETURN NEW; END $$;",
-            RollbackFault::StashAuditEnvelope => "CREATE FUNCTION task_board_test_stash_audit_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('task_board_test_fault_hits'); NEW.envelope:=NEW.envelope||decode('00','hex'); NEW.envelope_sha256:=sha256(NEW.envelope); RETURN NEW; END $$;",
+            RollbackFault::StashAuditMissing => {
+                "CREATE FUNCTION task_board_test_stash_audit_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('task_board_test_fault_hits'); RETURN NULL; END $$;"
+            }
+            RollbackFault::StashAuditEvent => {
+                "CREATE FUNCTION task_board_test_stash_audit_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('task_board_test_fault_hits'); NEW.event_id:=game_character_uuid_v7(); RETURN NEW; END $$;"
+            }
+            RollbackFault::StashAuditEnvelope => {
+                "CREATE FUNCTION task_board_test_stash_audit_fault() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN PERFORM nextval('task_board_test_fault_hits'); NEW.envelope:=NEW.envelope||decode('00','hex'); NEW.envelope_sha256:=sha256(NEW.envelope); RETURN NEW; END $$;"
+            }
             _ => return Err("delivery rollback requires a stash audit fault".into()),
         };
         let before_values = token_case::value_snapshot(harness).await?;
@@ -472,7 +520,10 @@ pub(super) async fn delivery_cases(
             "missing or mismatched stash audit rolls back all delivery participants"
         );
         assert_eq!(token_case::value_snapshot(harness).await?, before_values);
-        assert_eq!(delivery_custody_snapshot(harness, &item.key).await?, before_custody);
+        assert_eq!(
+            delivery_custody_snapshot(harness, &item.key).await?,
+            before_custody
+        );
         let after_participants: (i64, i64, i64, i64) = sqlx::query_as("SELECT (SELECT count(*) FROM game_task_board_receipts),(SELECT count(*) FROM game_quest_callback_consumptions),(SELECT count(*) FROM game_task_board_stash_sources),(SELECT count(*) FROM game_character_stash_audit_outbox)")
             .fetch_one(&harness.pool).await?;
         assert_eq!(after_participants, before_participants);
@@ -625,9 +676,10 @@ pub(super) async fn item_shop_and_talisman_cases(
             .fetch_one(&harness.pool)
             .await?;
     if inject_mint_failure {
-        let before_audit = sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_audit_outbox")
-            .fetch_one(&harness.pool)
-            .await?;
+        let before_audit =
+            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_audit_outbox")
+                .fetch_one(&harness.pool)
+                .await?;
         let before_grants =
             sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_task_board_item_grants")
                 .fetch_one(&harness.pool)
@@ -680,9 +732,11 @@ pub(super) async fn item_shop_and_talisman_cases(
             i64::try_from(initial.points)?
         );
         assert_eq!(
-            sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_character_inbox_locations")
-                .fetch_one(&harness.pool)
-                .await?,
+            sqlx::query_scalar::<_, i64>(
+                "SELECT count(*) FROM game_item_character_inbox_locations"
+            )
+            .fetch_one(&harness.pool)
+            .await?,
             before_items
         );
         assert_eq!(

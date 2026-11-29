@@ -20,13 +20,19 @@ fn coutfit_wayland_loads_verified_scrap_exchanges() -> TestResult {
         assert_eq!(exchange.take[0].count, amount);
         let reward = exchange.outfit.as_ref().ok_or("outfit reward")?;
         assert_eq!((reward.outfit.as_str(), reward.addons), (outfit, addon));
-        let requirements = exchange.requirements.as_ref().ok_or("Wayland requirements")?;
+        let requirements = exchange
+            .requirements
+            .as_ref()
+            .ok_or("Wayland requirements")?;
         assert_eq!(requirements.min_level, 1000);
         assert!(requirements.premium);
         assert!(requirements.completed_quests.is_empty());
         if addon > 0 {
             assert_eq!(exchange.requires_outfits, [outfit]);
-            assert_eq!(exchange.forbids_addons.as_slice(), std::slice::from_ref(reward));
+            assert_eq!(
+                exchange.forbids_addons.as_slice(),
+                std::slice::from_ref(reward)
+            );
         }
     }
     Ok(())
@@ -40,8 +46,8 @@ fn coutfit_source_items_qualify_for_their_exact_earned_outfit() -> TestResult {
     let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../../content/spells.manifest.json");
     let input = NativeGameplayInput::from_manifest(&manifest).map_err(super::debug)?;
-    let cosmetics = cosmetics_fixture::decode_cosmetics(&input.cosmetics.bytes)
-        .map_err(super::debug)?;
+    let cosmetics =
+        cosmetics_fixture::decode_cosmetics(&input.cosmetics.bytes).map_err(super::debug)?;
     let catalogue = item_cosmetics::catalogue().ok_or("item cosmetics catalogue")?;
     for (item, outfit, addon) in [
         (40578, "ancient_aucar", 0),
@@ -53,7 +59,11 @@ fn coutfit_source_items_qualify_for_their_exact_earned_outfit() -> TestResult {
         let key = format!("oteryn:item.tibia.i{item}");
         let outfit = format!("oteryn:outfit.{outfit}");
         let rule = item_cosmetics::rule(&key).ok_or(key.clone())?;
-        assert!(item_cosmetics::source_policy_allows(rule, Some(&cosmetics), &key));
+        assert!(item_cosmetics::source_policy_allows(
+            rule,
+            Some(&cosmetics),
+            &key
+        ));
         assert_eq!(rule.mode, Mode::Direct);
         assert!(rule.premium);
         item_cosmetics::qualify_rule(catalogue, rule, &cosmetics).map_err(super::debug)?;
@@ -61,17 +71,20 @@ fn coutfit_source_items_qualify_for_their_exact_earned_outfit() -> TestResult {
             return Err("item must have a single deterministic choice".into());
         };
         assert_eq!(choice.grants, [choice.owned.as_str()]);
-        let grant = item_cosmetics::resolve(catalogue, &cosmetics, &choice.owned)
-            .map_err(super::debug)?;
-        assert_eq!((grant.cosmetic_key.as_str(), grant.addon), (outfit.as_str(), addon));
+        let grant =
+            item_cosmetics::resolve(catalogue, &cosmetics, &choice.owned).map_err(super::debug)?;
+        assert_eq!(
+            (grant.cosmetic_key.as_str(), grant.addon),
+            (outfit.as_str(), addon)
+        );
         if addon == 0 {
             assert!(choice.required.is_empty());
         } else {
             let [base] = choice.required.as_slice() else {
                 return Err("addon must require its exact base outfit".into());
             };
-            let base = item_cosmetics::resolve(catalogue, &cosmetics, base)
-                .map_err(super::debug)?;
+            let base =
+                item_cosmetics::resolve(catalogue, &cosmetics, base).map_err(super::debug)?;
             assert_eq!((base.cosmetic_key, base.addon), (outfit, 0));
         }
     }

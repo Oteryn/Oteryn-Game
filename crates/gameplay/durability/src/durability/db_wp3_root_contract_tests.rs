@@ -419,11 +419,15 @@ fn foreground_preference_is_shared_only_by_clones_without_requesting_maintenance
     let demand = root.foreground_demand()?;
     let now = Instant::now();
     assert_eq!(
-        clone.holder_priority.background(now, ROOT_RECOVERY_WINDOW, || Some(())),
+        clone
+            .holder_priority
+            .background(now, ROOT_RECOVERY_WINDOW, || Some(())),
         None
     );
     assert_eq!(
-        other.holder_priority.background(now, ROOT_RECOVERY_WINDOW, || Some(())),
+        other
+            .holder_priority
+            .background(now, ROOT_RECOVERY_WINDOW, || Some(())),
         Some(())
     );
     assert!(matches!(
@@ -437,8 +441,15 @@ fn foreground_preference_is_shared_only_by_clones_without_requesting_maintenance
         clone.try_issue_background_semantic_pass(),
         Err(DurabilityError::RootUnavailable)
     ));
-    assert!(root.has_ready_demand(), "a real ready miss must request recovery");
-    assert_eq!(root.pool.size(), 0, "neither admission creates a connection");
+    assert!(
+        root.has_ready_demand(),
+        "a real ready miss must request recovery"
+    );
+    assert_eq!(
+        root.pool.size(),
+        0,
+        "neither admission creates a connection"
+    );
     Ok(())
 }
 

@@ -1069,6 +1069,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             FamiliarActorEnd::GraceExpiry(epoch) => FamiliarCleanEndProof::GraceExpiry(epoch),
         };
         #[cfg(test)]
+        super::super::logout::pause_logout_checkout("familiar_write").await;
+        #[cfg(test)]
         let held_for_test = FAMILIAR_CLEAN_END_FAULT
             .try_with(|fault| {
                 (*fault == Some(false))

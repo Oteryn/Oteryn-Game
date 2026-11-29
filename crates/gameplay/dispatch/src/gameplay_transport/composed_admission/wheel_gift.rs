@@ -41,6 +41,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
+        if generation.is_some_and(|generation| {
+            !states.current_cooldown_transport(actor, session, generation)
+        }) {
+            return false;
+        }
         let Some(state) = states.get_mut(&runtime, actor, session) else {
             return false;
         };
