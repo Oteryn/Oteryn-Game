@@ -130,6 +130,9 @@ async fn drain_keeps_every_frame_through_logout() -> TestResult {
         frames
     );
     assert_eq!(stream, framed_next);
+    assert!(require_logout_eof(&mut stream).await.is_err());
+    assert!(require_logout_eof(&mut &framed_next[..1]).await.is_err());
+    require_logout_eof(&mut &[][..]).await?;
     Ok(())
 }
 

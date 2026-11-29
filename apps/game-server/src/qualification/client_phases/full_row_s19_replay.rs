@@ -37,7 +37,7 @@ pub(super) fn capture(clients: &SeamClients<'_>, sender: &Speaker, streams: [Vec
         return Ok(());
     };
     let directory = Path::new(&directory);
-    // The reference comes from the live sender's authoritative join, independently of CHAT.
+    // The reference binds the live sender's join actor to its durable character name.
     let reference = Reference {
         head: head()?,
         sender_character: clients.characters[SENDER],
@@ -100,12 +100,37 @@ mod tests {
         Ok(client.take_events())
     }
 
-    fn verify_set(events: impl Iterator<Item = SessionEvent>, speaker: ChatSpeaker, expected: &[bool]) -> TestResult {
+    fn verify_set(
+        events: impl Iterator<Item = SessionEvent>,
+        speaker: ChatSpeaker,
+        expected: &[bool],
+        receipts: Option<&[GatedCommandResult]>,
+    ) -> TestResult {
+        if receipts.is_some_and(|receipts| receipts.len() != expected.len()) {
+            return Err("S19 replay needs one sender receipt per expected typing update".into());
+        }
         let mut proof = TypingProof::default();
         let mut actual = events.filter_map(typing_delta);
-        for &typing in expected {
-            let delta = actual.next().ok_or_else(|| format!("S19 replay missing typing={typing}"))?;
-            proof.transition(delta, speaker, typing)?;
+        for (index, &typing) in expected.iter().enumerate() {
+            let delta = actual
+                .next()
+                .ok_or_else(|| format!("S19 replay missing typing={typing}"))?;
+            if let Some(receipts) = receipts {
+                let receipt = &receipts[index];
+                if receipts
+                    .get(index + 1)
+                    .is_some_and(|next| delta.server_sequence >= next.server_sequence)
+                {
+                    return Err(format!(
+                        "S19 replay typing for command {} followed the next receipt",
+                        receipt.command_id
+                    )
+                    .into());
+                }
+                proof.transition_after(delta, speaker, typing, receipt.server_sequence)?;
+            } else {
+                proof.transition(delta, speaker, typing)?;
+            }
         }
         if actual.next().is_some() {
             return Err("S19 replay contains extra typing deltas".into());
@@ -114,38 +139,64 @@ mod tests {
     }
 
     async fn replay(directory: &Path) -> TestResult {
-        let reference: Reference = serde_json::from_slice(&std::fs::read(directory.join(REFERENCE))?)?;
+        let reference: Reference =
+            serde_json::from_slice(&std::fs::read(directory.join(REFERENCE))?)?;
         let game_head = head()?;
-        assert_eq!(reference.head, game_head, "S19 capture belongs to another commit");
+        assert_eq!(
+            reference.head, game_head,
+            "S19 capture belongs to another commit"
+        );
         let [sender, before, after] = STREAMS.map(|name| std::fs::read(directory.join(name)));
         let expected = Speaker {
-            entity: EntityRef { identity: reference.sender_identity, generation: reference.sender_generation },
+            entity: EntityRef {
+                identity: reference.sender_identity,
+                generation: reference.sender_generation,
+            },
             name: reference.sender_name,
         };
         let speaker = expected.on_wire()?;
 
         let mut sender = admit(sender?, reference.sender_character).await?;
-        assert_eq!(Speaker::from_admission(&sender)?, expected);
+        assert_eq!(Speaker::from_admission(&sender, expected.name.clone())?, expected);
+        say_marker(&mut sender, CHAT_MARKER).await?;
+        let mut receipts = Vec::new();
         for typing in BEFORE_RELOG {
-            set_typing(&mut sender, typing).await?;
+            receipts.push(set_typing(&mut sender, typing).await?);
         }
-        say_marker(&mut sender).await?;
+        say_marker(&mut sender, OFFLINE_MARKER).await?;
+        say_marker(&mut sender, CHAT_MARKER).await?;
         for typing in AFTER_RELOG {
-            set_typing(&mut sender, typing).await?;
+            receipts.push(set_typing(&mut sender, typing).await?);
         }
-        let expected_sender = [BEFORE_RELOG, AFTER_RELOG].concat();
-        verify_set(through_logout(&mut sender).await?.into_iter(), speaker, &expected_sender)?;
+        let expected_sender = [BEFORE_RELOG.as_slice(), AFTER_RELOG.as_slice()].concat();
+        let events = through_logout(&mut sender).await?;
+        let mut chat = events.iter().filter(|event| matches!(event, SessionEvent::ChatLine(_))).cloned();
+        assert!(clean_through_marker(&mut chat, &expected, OFFLINE_MARKER)?);
+        verify_set(
+            events.into_iter(),
+            speaker,
+            &expected_sender,
+            Some(&receipts),
+        )?;
 
         let mut before = admit(before?, reference.observer_character).await?;
         expected.visible_to(&before)?;
-        verify_set(through_logout(&mut before).await?.into_iter(), speaker, &BEFORE_RELOG)?;
+        let mut events = through_logout(&mut before).await?.into_iter();
+        assert!(clean_through_marker(&mut events, &expected, CHAT_MARKER)?, "S19 replay is missing the first observer chat marker");
+        verify_set(events, speaker, &BEFORE_RELOG, None)?;
 
         let mut after = admit(after?, reference.observer_character).await?;
-        assert_ne!(before.join_snapshot().game_session_id, after.join_snapshot().game_session_id);
+        assert_ne!(
+            before.join_snapshot().game_session_id,
+            after.join_snapshot().game_session_id
+        );
         expected.visible_to(&after)?;
         let mut events = through_logout(&mut after).await?.into_iter();
-        assert!(clean_through_marker(&mut events, speaker)?, "S19 replay is missing the relog chat marker");
-        verify_set(events, speaker, &AFTER_RELOG)?;
+        assert!(
+            clean_through_marker(&mut events, &expected, CHAT_MARKER)?,
+            "S19 replay is missing the relog chat marker"
+        );
+        verify_set(events, speaker, &AFTER_RELOG, None)?;
         println!("QUALIFICATION_REPLAY_HEAD={game_head}");
         Ok(())
     }
