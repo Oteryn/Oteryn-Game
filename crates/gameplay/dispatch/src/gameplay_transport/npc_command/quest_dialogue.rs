@@ -129,8 +129,13 @@ pub(super) struct Step {
 }
 
 impl Step {
-    pub(super) fn discard_offer_if_preserved(mut self, offer: &str) -> Self {
-        if self.next_topic.is_none() && self.topic.value.as_deref() == Some(offer) {
+    pub(super) fn retire_offer_on_topic_exit(mut self, offer: &str) -> Self {
+        if self.topic.value.as_deref() == Some(offer)
+            && self
+                .next_topic
+                .as_ref()
+                .is_none_or(|next| next == &Topic::default())
+        {
             self.next_topic = Some(Topic::default());
             self.clear_topic_before_transition = true;
         }

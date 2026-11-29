@@ -2,7 +2,19 @@ use super::quest_dialogue::{Choice, Topic};
 use oteryn_gameplay_quests::quest::hive_access::{BUY, FAVOUR};
 use std::collections::BTreeMap;
 
-pub(super) fn select(text: &str, topic: &Topic, tracks: &BTreeMap<String, i64>) -> Option<Choice> {
+pub(super) fn offer_keyword(text: &str) -> bool {
+    matches!(
+        text,
+        "reward" | "rewards" | "pheromone" | "pheromones" | "pheronome" | "permit"
+    )
+}
+
+pub(super) fn select(
+    text: &str,
+    topic: &Topic,
+    tracks: &BTreeMap<String, i64>,
+    hive_open: bool,
+) -> Option<Choice> {
     let offered = topic.value.as_deref() == Some(BUY);
     let (transition, next_topic, reply) = match text {
         "yes" if offered => (
@@ -11,12 +23,18 @@ pub(super) fn select(text: &str, topic: &Topic, tracks: &BTreeMap<String, i64>) 
             "Your scent will last seven days. You can always leave the inner rooms.",
         ),
         "no" if offered => (None, Topic::default(), "Very well."),
-        "reward" | "rewards" | "pheromone" | "pheromones" | "pheronome" | "permit" => {
+        _ if offer_keyword(text) => {
             if tracks.get(FAVOUR).copied().unwrap_or(0) < 50 {
                 (
                     None,
                     Topic::default(),
                     "Complete missions to earn fifty Favour Points before buying the seven-day scent.",
+                )
+            } else if !hive_open {
+                (
+                    None,
+                    Topic::default(),
+                    "I can only treat your scent once the Hive starts opening.",
                 )
             } else {
                 (
@@ -46,21 +64,36 @@ mod tests {
     fn hive_scent_requires_an_offer_and_confirmation() -> Result<(), &'static str> {
         let tracks = BTreeMap::from([(FAVOUR.into(), 50)]);
         let idle = Topic::default();
-        assert!(select("yes", &idle, &tracks).is_none());
-        for keyword in ["reward", "pheromone", "pheromones", "pheronome", "permit"] {
-            let offer = select(keyword, &idle, &tracks).ok_or("missing Hive scent offer")?;
+        assert!(select("yes", &idle, &tracks, true).is_none());
+        for keyword in [
+            "reward",
+            "rewards",
+            "pheromone",
+            "pheromones",
+            "pheronome",
+            "permit",
+        ] {
+            let offer = select(keyword, &idle, &tracks, true).ok_or("missing Hive scent offer")?;
             assert_eq!(offer.transition, None);
             let pending = offer.next_topic.ok_or("missing confirmation topic")?;
-            let decline = select("no", &pending, &tracks).ok_or("missing decline")?;
+            let decline = select("no", &pending, &tracks, true).ok_or("missing decline")?;
             assert_eq!(decline.transition, None);
             assert_eq!(decline.next_topic, Some(idle.clone()));
-            let confirm = select("yes", &pending, &tracks).ok_or("missing confirmation")?;
+            let confirm = select("yes", &pending, &tracks, true).ok_or("missing confirmation")?;
             assert_eq!(confirm.transition.as_deref(), Some(BUY));
             assert_eq!(confirm.next_topic, Some(idle.clone()));
         }
-        let insufficient = select("reward", &idle, &BTreeMap::new()).ok_or("missing refusal")?;
+        let insufficient =
+            select("reward", &idle, &BTreeMap::new(), true).ok_or("missing refusal")?;
         assert_eq!(insufficient.transition, None);
-        assert_eq!(insufficient.next_topic, Some(idle));
+        assert_eq!(insufficient.next_topic, Some(idle.clone()));
+        let closed = select("reward", &idle, &tracks, false).ok_or("missing closed-Hive reply")?;
+        assert_eq!(closed.transition, None);
+        assert_eq!(closed.next_topic, Some(idle));
+        assert_eq!(
+            closed.reply,
+            ["I can only treat your scent once the Hive starts opening."]
+        );
         Ok(())
     }
 }

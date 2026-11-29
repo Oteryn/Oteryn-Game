@@ -840,12 +840,26 @@ async fn hive_journey(
     owner.refresh_quest_session(admitted.game_session_id, false).await;
     // Each sequence stays on one wire connection and within the NPC talk rate limit.
     let earned = hive_access::favour_reward(4) + hive_access::favour_reward(5);
-    for words in [
-        &["hi", "reward", "report", "yes"][..],
-        &["hi", "reward", "mission", "yes"], // No completed mission remains.
-        &["hi", "reward", "antenna", "yes"], // Refused at stage two.
-        &["hi", "reward", "kollos", "yes"],
-        &["Hi", "Rewards", "Yes"], // Documented Orockle purchase transcript.
+    let set_hive_stage = |stage: i32| async move {
+        // Simulate the Hive closing/reopening while this NPC conversation stays live.
+        sqlx::query("UPDATE game_world_change_counters SET state=jsonb_set(state,'{stage}',to_jsonb($1::integer)) WHERE world_id=encode($2,'hex')::uuid AND change_key=$3")
+            .bind(stage).bind(world.as_bytes().as_slice()).bind(kind.key()).execute(&h.pool).await?;
+        assert_eq!(
+            h.root.world_changes(world, 2).await?.ok_or("Hive stage")?.counter_stages[kind.index()],
+            u8::try_from(stage)?,
+        );
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    for (words, closed_after) in [
+        (&["hi", "reward", "report", "yes"][..], None),
+        (&["hi", "reward", "mission", "yes"], None), // No completed mission remains.
+        (&["hi", "reward", "antenna", "yes"], None), // Refused at stage two.
+        (&["hi", "reward", "kollos", "yes"], None),
+        (&["hi", "reward", "yes", "yes"], Some(0)), // Closed before the quote.
+        (&["hi", "reward", "yes", "yes"], Some(1)), // Closed before confirmation.
+        (&["hi", "reward", "trade", "yes"], None),
+        (&["hi", "reward", "offers", "yes"], None),
+        (&["Hi", "Rewards", "Yes"], None), // Documented Orockle purchase transcript.
     ] {
         owner.clock_origin = owner
             .clock_origin
@@ -863,23 +877,47 @@ async fn hive_journey(
                 Ok((command, 7, payload))
             })
             .collect::<TestResult<_>>()?;
+        let before = admitted.continuity.npc;
         let results = super::questl2_fixture::wire_sequence_observed(
             owner, admitted, commands, async |index, _| {
                 if index == 1 {
                     assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
+                }
+                if closed_after == Some(index) {
+                    set_hive_stage(1).await?;
+                } else if closed_after.is_some() && index == 2 {
+                    set_hive_stage(2).await?;
                 }
                 Ok(())
             },
         )
         .await?;
         assert_eq!(results.len(), words.len());
-        for (&word, result) in words.iter().zip(results) {
-            let expected = if word == "antenna" {
+        for (index, (&word, result)) in words.iter().zip(results).enumerate() {
+            let expected = if word == "antenna" || (closed_after == Some(1) && index == 2) {
                 NpcIntentDisposition::Rejected
             } else {
                 NpcIntentDisposition::Ok
             };
-            assert_eq!(decode_npc_intent_result(&result).map_err(debug)?, expected);
+            assert_eq!(
+                decode_npc_intent_result(&result).map_err(debug)?,
+                expected,
+                "{words:?} closed_after={closed_after:?} at {index}",
+            );
+        }
+        if matches!(words[2], "trade" | "offers") {
+            // The initial snapshot sends a closed window. The keyword must send a shop delta.
+            assert!(
+                admitted.continuity.npc.window_revision > before.window_revision + 1,
+                "{words:?} must open Orockle's shop",
+            );
+        }
+        if closed_after == Some(1) {
+            // The snapshot and all four commands must send dialogue, including the refusal.
+            assert_eq!(
+                admitted.continuity.npc.conversation_revision,
+                before.conversation_revision + 1 + u64::try_from(words.len())?,
+            );
         }
         if words.len() == 4 {
             assert_eq!(value(h, hive_access::PURCHASED).await?, 0, "{words:?}");
