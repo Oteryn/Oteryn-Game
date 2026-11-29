@@ -3,6 +3,66 @@
 use super::*;
 
 use super::poll::Next;
+use oteryn_protocol_oteryn::{read_varint, skip_field};
+use std::{fmt::Write, io};
+use tokio_rustls::rustls;
+
+fn frame_read_error_event(frames: &FrameReader, error: &io::Error) -> String {
+    let (bytes_read, body) = frames.partial_frame();
+    let tls = error
+        .get_ref()
+        .and_then(|source| source.downcast_ref::<rustls::Error>());
+    let (kind, closed_by) = match (error.kind(), tls) {
+        (_, Some(rustls::Error::AlertReceived(_))) => ("tls_alert", "peer_tls_alert"),
+        (_, Some(_)) => ("decode", "local_refusal"),
+        (io::ErrorKind::UnexpectedEof, _) => ("eof", "peer_eof"),
+        (io::ErrorKind::ConnectionReset, _) => ("reset", "peer_reset"),
+        // A full prefix without a body means the reader refused the frame length.
+        (io::ErrorKind::InvalidData, _) if bytes_read == 4 && body.is_none() => {
+            ("length_limit", "local_refusal")
+        }
+        _ => ("unknown", "unknown"),
+    };
+    frame_error_event(kind, closed_by, bytes_read, body)
+}
+
+fn frame_decode_error_event(body: &[u8], error: FoundationProtocolError) -> String {
+    let kind = match error {
+        FoundationProtocolError::UnknownMessageType => "unknown_frame_type",
+        FoundationProtocolError::BootstrapLimitExceeded
+        | FoundationProtocolError::PayloadLimitExceeded
+        | FoundationProtocolError::SnapshotLimitExceeded => "length_limit",
+        _ => "decode",
+    };
+    frame_error_event(kind, "local_refusal", 4 + body.len(), Some(body))
+}
+
+fn frame_error_event(
+    kind: &str,
+    closed_by: &str,
+    bytes_read: usize,
+    body: Option<&[u8]>,
+) -> String {
+    let mut event =
+        format!("event=frame_error kind={kind} closed_by={closed_by} bytes_read={bytes_read}");
+    if let Some(frame_type) = body.and_then(frame_type) {
+        let _ = write!(event, " frame_type={frame_type}");
+    }
+    event
+}
+
+// Read only the envelope's message_type field. The rest can be absent or truncated.
+fn frame_type(body: &[u8]) -> Option<u32> {
+    let mut cursor = 0;
+    while cursor < body.len() {
+        let key = read_varint(body, &mut cursor).ok()?;
+        if key == 8 {
+            return u32::try_from(read_varint(body, &mut cursor).ok()?).ok();
+        }
+        skip_field(body, &mut cursor, (key & 7) as u8).ok()?;
+    }
+    None
+}
 
 pub(super) struct Input {
     pub(super) frame: Vec<u8>,
@@ -54,7 +114,12 @@ where
         match command_session_matches(frame, session.admitted, session.require_session_binding) {
             Ok(false) => return Ok(None),
             Ok(true) => {}
-            Err(error) => return Err(close(stream, session.admitted, error).await),
+            Err(error) => {
+                if matches!(&next, Next::Frame(Ok(_))) {
+                    operator_event(&frame_decode_error_event(frame, error));
+                }
+                return Err(close(stream, session.admitted, error).await);
+            }
         }
     }
     let buffered_original = matches!(&next, Next::StepDue);
@@ -79,10 +144,7 @@ where
             .await
             {
                 Ok(Some(())) => Ok(None),
-                Ok(None) => Err(command::disconnected(
-                    "inbound.receive_inner.server_messages_drain",
-                    "none",
-                )),
+                Ok(None) => Err(ServeEnd::Disconnected),
                 Err(_) => Err(ServeEnd::ControlLost("server_message_timeout")),
             };
         }
@@ -152,32 +214,22 @@ where
         }
         Next::Frame(Ok(frame)) => (frame, false, tokio::time::Instant::now()),
         Next::Frame(Err(error)) => {
-            return Err(command::disconnected(
-                "inbound.receive_inner.read_frame",
-                format_args!("{:?}", error.kind()),
-            ));
+            operator_event(&frame_read_error_event(&session.frames, &error));
+            return Err(ServeEnd::Disconnected);
         }
         Next::Probe => {
             // Idle work (including the durable logout) stays within the existing database
             // pass deadline. Timeout follows ordinary control-loss reconciliation.
             match tokio::time::timeout(crate::durability::DB_PASS_DEADLINE, async {
                 if authority.account_closure_check(session.admitted).await {
-                    return Err(command::disconnected(
-                        "inbound.receive_inner.account_closed",
-                        "closed",
-                    ));
+                    return Err(ServeEnd::Disconnected);
                 }
                 idle::tick(stream, authority, session).await
             })
             .await
             {
                 Ok(result) => result?,
-                Err(_) => {
-                    return Err(command::disconnected(
-                        "inbound.receive_inner.idle_checks_timeout",
-                        "elapsed",
-                    ));
-                }
+                Err(_) => return Err(ServeEnd::Disconnected),
             }
             let probe = match session.liveness.tick() {
                 Ok(probe_id) => encode_liveness_probe(session.generation, probe_id),
@@ -185,27 +237,18 @@ where
                     return Err(ServeEnd::ControlLost("liveness_missed"));
                 }
                 Err(LivenessEnd::ProbesExhausted) => {
-                    return Err(command::disconnected(
-                        "inbound.receive_inner.probe_ids",
-                        "exhausted",
-                    ));
+                    return Err(ServeEnd::Disconnected);
                 }
             };
-            let probe = probe.map_err(|error| {
-                command::disconnected(
-                    "inbound.receive_inner.encode_probe",
-                    format_args!("{error:?}"),
-                )
-            })?;
+            let Ok(probe) = probe else {
+                return Err(ServeEnd::Disconnected);
+            };
             // A peer that does not consume even one small probe within a cadence is not
             // in control; an unbounded write would also stall the cadence itself.
             match tokio::time::timeout(session.policy.interval, write_frame(stream, &probe)).await {
                 Ok(Ok(())) => {}
-                Ok(Err(error)) => {
-                    return Err(command::disconnected(
-                        "inbound.receive_inner.write_probe",
-                        format_args!("{:?}", error.kind()),
-                    ));
+                Ok(Err(_)) => {
+                    return Err(ServeEnd::Disconnected);
                 }
                 Err(_) => return Err(ServeEnd::ControlLost("probe_write_timeout")),
             }
@@ -220,14 +263,10 @@ where
                     &mut session.sequence,
                 )
                 .await
-                .ok_or_else(|| {
-                    command::disconnected("inbound.receive_inner.server_save_countdown", "none")
-                })?;
+                .ok_or(ServeEnd::Disconnected)?;
                 super::party_membership::refresh(stream, authority, session)
                     .await
-                    .ok_or_else(|| {
-                        command::disconnected("inbound.receive_inner.party_membership", "none")
-                    })?;
+                    .ok_or(ServeEnd::Disconnected)?;
                 super::native_cues::refresh(stream, authority, session).await?;
                 achievement_notices::refresh(stream, authority, session).await
             };
