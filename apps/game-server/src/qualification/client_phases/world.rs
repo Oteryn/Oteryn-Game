@@ -327,6 +327,8 @@ include!("full_e2ef19_mount.rs");
 include!("full_e2ef18_mount.rs");
 include!("full_e2ef20_mount.rs");
 include!("full_e2ef5_mount.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 #[path = "map_journey.rs"]
 mod map_journey;
 include!("native_content.rs");
@@ -1092,9 +1094,7 @@ pub(super) async fn journeys(
         .into());
     }
     if groups.runs("rows") && e2e_row_selected(96) {
-        let outcome = client.session_mut().logout().await?;
-        evidence(&format!("C11_INITIAL_LOGOUT attempt=1 reply={outcome:?}"));
-        require_c11_initial_logout(outcome.result)?;
+        harness_support::asserted_logout(&mut client, clients.url).await?;
     } else {
         let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
@@ -3843,23 +3843,4 @@ fn qualification_town_route_detours_around_live_wolf() -> TestResult {
     assert_eq!(detour, [North, East, East, South]);
     assert!(route_around_occupant(from, wolf, &VecDeque::new(), |_| true, landing).is_none());
     Ok(())
-}
-
-fn require_c11_initial_logout(
-    result: Option<oteryn_protocol_oteryn::logout::LogoutResult>,
-) -> TestResult {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-    if result != Some(LogoutResult::Accepted) {
-        return Err(format!("C11 first town entry logout refused on attempt 1: {result:?}").into());
-    }
-    Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn c11_initial_logout_rejects_busy_and_missing_results() {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-    assert!(require_c11_initial_logout(Some(LogoutResult::Accepted)).is_ok());
-    assert!(require_c11_initial_logout(Some(LogoutResult::Busy)).is_err());
-    assert!(require_c11_initial_logout(None).is_err());
 }

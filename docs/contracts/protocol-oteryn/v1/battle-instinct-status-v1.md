@@ -18,7 +18,9 @@ Empty payload (zero bytes). Nonempty payloads are rejected.
 Exactly nine bytes: canonical boolean `active` (0 or 1), then little-endian `u32`
 `melee` and `shielding` bonuses. Inactive replies must have both bonuses zero.
 Active with zero bonuses means the perk is eligible but its adjacent-creature
-threshold is not met. Unknown or stale state is refused, never rendered as active.
+threshold is not met. A negotiated query with a non-empty request returns Rejected
+with byte `01` (malformed). Unavailable or stale actor authority returns Rejected
+with byte `02` (status unavailable).
 The client retains the last confirmed reply on refusal or malformed bytes and
 clears it on session end. Refresh uses the existing session command queue.
 

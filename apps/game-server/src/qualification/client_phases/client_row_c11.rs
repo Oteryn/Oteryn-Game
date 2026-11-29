@@ -1,10 +1,13 @@
 //! Live Wheel persistence and Battle Instinct threshold for the native client replay.
 
-use super::client_row_e02::{backpack_coins, coin_refs, wait_coins};
-use super::full_row_c11::{admitted_vocation, approach_npc, talk, wheel_command};
+use super::client_row_e02::{backpack_coins, coin_refs};
+use super::full_row_c11::{
+    admitted_vocation, talk, talk_with_receipt, walk_asserted, wheel_command,
+    wheel_command_with_receipt,
+};
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_protocol_oteryn::{battle_instinct_status as wire, logout::LogoutResult, wheel};
+use oteryn_protocol_oteryn::{battle_instinct_status as wire, wheel};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
 use std::io::Write;
@@ -20,10 +23,10 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 async fn query(
     client: &mut DevClientSession,
     expected: wire::BattleInstinctStatus,
-) -> TestResult<(u64, u64, u32, Vec<u8>)> {
-    let reply = client
+) -> TestResult<(u64, Vec<u8>)> {
+    let (reply, frame) = client
         .session_mut()
-        .gated_command(
+        .gated_command_with_frame(
             wire::CAPABILITY_BATTLE_INSTINCT_STATUS_V1,
             wire::COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY,
             &[],
@@ -33,12 +36,7 @@ async fn query(
         return Err(format!("Battle Instinct query refused: {reply:?}").into());
     }
     require_status(&reply.payload, expected)?;
-    Ok((
-        reply.command_id,
-        reply.server_sequence,
-        reply.status as u32,
-        reply.payload,
-    ))
+    Ok((reply.server_sequence, frame))
 }
 
 fn require_status(payload: &[u8], expected: wire::BattleInstinctStatus) -> TestResult {
@@ -76,23 +74,31 @@ fn c11_threshold_rejects_always_inactive_and_zero_bonus() -> TestResult {
 async fn relog(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-    placement: (&str, TilePos),
-) -> TestResult {
+    label: &str,
+    target: TilePos,
+    stage: bool,
+    max_capacity: u64,
+) -> TestResult<(
+    harness_support::CapacityAssertions,
+    Vec<oteryn_dev_client::SessionEvent>,
+)> {
     let from = tile(client.world_spatial().actor_position)?;
     let old = client.join_snapshot().game_session_id;
-    let outcome = client.session_mut().logout().await?;
-    evidence(&format!("C11_KNIGHT_LOGOUT attempt=1 reply={outcome:?}"));
-    if outcome.result != Some(LogoutResult::Accepted) {
-        return Err(format!("C11 Knight first logout refused: {outcome:?}").into());
+    harness_support::asserted_logout(client, clients.url).await?;
+    if stage {
+        stage_position(clients, from, target).await?;
+        evidence(&format!(
+            "FIXTURE_PLACEMENT row=C11.client placement={label} from={from:?} to={target:?}"
+        ));
     }
-    wait_character_released(clients, 1).await?;
-    let (label, target) = placement;
-    stage_position(clients, from, target).await?;
-    evidence(&format!(
-        "C11_FIXTURE placement={label} from={from:?} to={target:?}"
-    ));
     let previous_premium = premium_evidence(clients).await?;
     *client = connect_character(clients, 0xcd, 1).await?;
+    let mut capacity = harness_support::capacity_baseline(
+        client,
+        max_capacity,
+        stored_carried_weight(&persisted_inventory(clients).await?)?,
+        client.last_server_sequence(),
+    )?;
     let observed = tile(client.world_spatial().actor_position)?;
     if observed != target {
         return Err(format!(
@@ -127,7 +133,26 @@ async fn relog(
             "C11 Platform Premium evidence did not advance for {label} from {previous_premium:?}"
         )
     })??;
-    Ok(())
+    use oteryn_dev_client::SessionEvent;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    let mut events = client.take_events();
+    loop {
+        let mut published = false;
+        for event in &events {
+            if let SessionEvent::InventoryCapacity(delta) = event {
+                capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+                published = true;
+            }
+        }
+        if published {
+            return Ok((capacity, events));
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C11 admission did not publish capacity".into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+        events.extend(client.take_events());
+    }
 }
 
 async fn premium_evidence(clients: &SeamClients<'_>) -> TestResult<Option<(i64, i16, i64)>> {
@@ -255,7 +280,9 @@ async fn spawn_adjacent(
 ) -> TestResult {
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let reply = request_spawn(session, "oteryn:creature.rat".into()).await?;
-    evidence(&format!("C11_FIXTURE adjacent_rat reply={reply}"));
+    evidence(&format!(
+        "FIXTURE row=C11.client adjacent_rat reply={reply}"
+    ));
     let actor = parse_spawned_entity(&reply)?;
     if !expected.insert(actor) {
         return Err("C11 spawn reused a previous actor".into());
@@ -279,7 +306,6 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C11 fresh capture directory missing")?;
     let run = required("C11_CAPTURE_RUN")?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
         bytes,
@@ -307,7 +333,9 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         "c11-knight".into(),
     )
     .await?;
+    evidence("FIXTURE row=C11.client profile=c11-knight level=625 vocation=knight");
     character_prep::grant_item(&client, 3043, 2).await?;
+    evidence("FIXTURE row=C11.client item=3043 quantity=2 purpose=promotion-funding");
     // Authored King: (32311,32172,z=6). Stage on the adjacent throne-room floor.
     let throne = TilePos {
         x: 32311,
@@ -325,7 +353,18 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    relog(&mut client, clients, ("throne-room", throne)).await?;
+    // Global Knight capacity at level 625, in centi-ounces, with the Newhaven base.
+    const KNIGHT_CAPACITY: u64 = (625 * 25 + 470) * 100;
+    let (mut promotion_capacity, admission_events) = relog(
+        &mut client,
+        clients,
+        "throne-room",
+        throne,
+        true,
+        KNIGHT_CAPACITY,
+    )
+    .await?;
+    check_item_publications(admission_events, None)?;
     let (vocation, level) = admitted_vocation(&mut client).await?;
     if Some(vocation) != oteryn_protocol_oteryn::cyclopedia_character::vocation_id("knight")
         || level != 625
@@ -334,16 +373,37 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             format!("C11 preparation expected level-625 Knight: {vocation}/{level}").into(),
         );
     }
-    let king = approach_npc(
-        &mut client,
-        world,
-        &metadata.npcs,
-        "oteryn:npc.king_tibianus",
-    )
-    .await?;
+    let king_position =
+        spatial_basis::current(&mut client)?.position(TilePos { y: 32172, ..throne });
+    let entities = client
+        .world_entities()
+        .ok_or("C11 missing NPC admission view")?;
+    let kings: Vec<_> = entities
+        .iter()
+        .filter(|entry| {
+            entry.kind == oteryn_dev_client::EntityKind::Npc
+                && entry
+                    .display_name
+                    .as_ref()
+                    .and_then(|name| name.as_str().ok())
+                    == Some("King Tibianus")
+        })
+        .collect();
+    let [king] = kings.as_slice() else {
+        return Err("C11 expected one visible King Tibianus".into());
+    };
+    if king.position != king_position {
+        return Err(format!(
+            "C11 King Tibianus at unexpected position: {:?}",
+            king.position
+        )
+        .into());
+    }
+    let king = king.entity;
+    // Global NPC transcript: https://www.tibiawiki.com.br/wiki/King_Tibianus
     let greeting = talk(&mut client, king, "Hail King").await?;
-    if greeting.is_empty() {
-        return Err("C11 King Tibianus command=Hail King observed=[]".into());
+    if greeting != ["I greet thee, my loyal subject."] {
+        return Err(format!("C11 King Tibianus command=Hail King observed={greeting:?}").into());
     }
     let quote = talk(&mut client, king, "promotion").await?;
     if quote != ["Do you want to be promoted for 20000 gold coins?"] {
@@ -358,18 +418,35 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             format!("C11 promotion requires exactly 20,050 carried gold: {before_fee:?}").into(),
         );
     }
-    let confirmation = talk(&mut client, king, "yes").await?;
+    require_stable_combat_publications(&mut client, &mut promotion_capacity)?;
+    let mut durable_inventory = persisted_inventory(clients).await?;
+    let previous_item_count = durable_inventory.len();
+    durable_inventory.retain(|(_, definition, _, _, _, _)| definition != "oteryn:item.tibia.i3043");
+    if previous_item_count != durable_inventory.len() + 1 {
+        return Err("C11 expected one persisted crystal coin stack".into());
+    }
+    let mut remaining_inventory = client
+        .inventory()
+        .ok_or("C11 missing pre-promotion inventory")?
+        .clone();
+    remaining_inventory
+        .entries
+        .retain(|item| item.item_definition_ref != coins[2]);
+    let promotion_session = client.join_snapshot().game_session_id;
+    // Global promotion fee: https://tibia.fandom.com/wiki/Vocation_Promotion
+    let (promotion_command, confirmation, promotion_frame) =
+        talk_with_receipt(&mut client, king, "yes").await?;
     if confirmation != ["You are now promoted."] {
         return Err(format!("C11 King Tibianus command=yes observed={confirmation:?}").into());
     }
-
-    wait_coins(
+    require_committed_publication(
         &mut client,
-        coins,
-        expected_remainder,
-        "C11 promotion debit",
+        &mut promotion_capacity,
+        harness_support::CapacityChange::from_command(&promotion_frame, promotion_command, -20)?,
+        Some(&remaining_inventory),
     )
     .await?;
+    require_inventory(&client, &remaining_inventory)?;
     evidence("C11_PROMOTION_FEE carried_before=20050 carried_after=50 charged=20000");
 
     query(&mut client, wire::BattleInstinctStatus::default()).await?;
@@ -380,6 +457,7 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         points: [0; 36],
         vessels: None,
     };
+    let occurrence = v7(0xcd, 1);
     let before = wheel_command(&mut client, &read).await?;
     if before.refused || before.points != [0; 36] {
         return Err(format!("C11 expected clean eligible Wheel: {before:?}").into());
@@ -388,11 +466,12 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     for (slot, capacity) in [(15, 50), (9, 75), (8, 100), (7, 150), (1, 200)] {
         points[slot - 1] = capacity;
     }
-    let saved = wheel_command(
+    require_stable_combat_publications(&mut client, &mut promotion_capacity)?;
+    let (saved, allocation_command, allocation_frame) = wheel_command_with_receipt(
         &mut client,
         &wheel::WheelAllocationRequest {
             action: 1,
-            occurrence: v7(0xcd, 1),
+            occurrence,
             expected_revision: before.revision,
             points,
             vessels: None,
@@ -402,9 +481,19 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     if saved.refused
         || saved.points != points
         || Some(saved.revision) != before.revision.checked_add(1)
-        || wheel_command(&mut client, &read).await? != saved
     {
         return Err(format!("C11 exact Wheel allocation failed: {saved:?}").into());
+    }
+    require_committed_publication(
+        &mut client,
+        &mut promotion_capacity,
+        harness_support::CapacityChange::from_command(&allocation_frame, allocation_command, 0)?
+            .with_max_delta(25_000),
+        None,
+    )
+    .await?;
+    if wheel_command(&mut client, &read).await? != saved {
+        return Err("C11 Wheel readback disagrees with the committed allocation".into());
     }
     let eligible = wire::BattleInstinctStatus {
         active: true,
@@ -413,17 +502,65 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     };
     query(&mut client, eligible).await?;
     let combat = combat_staging_tile(world)?;
-    relog(&mut client, clients, ("combat", combat)).await?;
+    require_stable_combat_publications(&mut client, &mut promotion_capacity)?;
+    walk_asserted(
+        &mut client,
+        world,
+        "C11 combat staging",
+        |at| at == combat,
+        |client| require_stable_combat_publications(client, &mut promotion_capacity),
+    )
+    .await?;
+    // The 50-point dedication slice adds 5 ounces per point.
+    let (mut capacity, admission_events) = relog(
+        &mut client,
+        clients,
+        "combat",
+        combat,
+        false,
+        KNIGHT_CAPACITY + 25_000,
+    )
+    .await?;
+    check_item_publications(admission_events, None)?;
     if wheel_command(&mut client, &read).await? != saved {
         return Err("C11 exact Wheel allocation failed to survive relog".into());
     }
-    if backpack_coins(&client, coins)? != expected_remainder {
+    let relogged_inventory = client
+        .inventory()
+        .ok_or("C11 missing relogged inventory")?
+        .clone();
+    if backpack_coins(&client, coins)? != expected_remainder
+        || normalized_inventory(relogged_inventory.clone())
+            != normalized_inventory(remaining_inventory)
+    {
         return Err("C11 promotion debit did not survive relog".into());
     }
+    let (vocation, level) = admitted_vocation(&mut client).await?;
+    if Some(vocation) != oteryn_protocol_oteryn::cyclopedia_character::vocation_id("elite_knight")
+        || level != 625
+    {
+        return Err(format!(
+            "C11 expected persisted level-625 Elite Knight, got {vocation}/{level}"
+        )
+        .into());
+    }
+    require_persisted(
+        clients,
+        promotion_session.as_bytes(),
+        promotion_command,
+        king,
+        &occurrence,
+        points,
+    )
+    .await?;
     query(&mut client, eligible)
         .await
         .map_err(|error| format!("C11 post-relog eligibility: {error}"))?;
+    if persisted_inventory(clients).await? != durable_inventory {
+        return Err("C11 persisted inventory differs beyond the burned crystal coin stack".into());
+    }
     evidence("C11_DURABILITY promotion_coins=50 wheel_allocation=exact perk_eligible=true");
+    require_stable_combat_publications(&mut client, &mut capacity)?;
     let mut creatures = adjacent_creatures(&client)?;
     if !creatures.is_empty() {
         return Err(
@@ -432,7 +569,9 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     }
     for _ in 0..4 {
         spawn_adjacent(&mut client, &mut creatures).await?;
+        require_stable_combat_publications(&mut client, &mut capacity)?;
     }
+    // Global four/five threshold and bonuses: https://www.tibiawiki.com.br/wiki/Wheel_of_Destiny
     let four = query(&mut client, eligible).await?;
     if adjacent_creatures(&client)? != creatures {
         return Err("C11 exact four actors did not remain adjacent during the query".into());
@@ -458,12 +597,14 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
             &[0],
         )
         .await?;
-    if rejected.status != CommandStatus::Rejected || !rejected.payload.is_empty() {
-        return Err(
-            format!("C11 malformed query did not return empty Rejected: {rejected:?}").into(),
-        );
+    evidence(&format!("C11_MALFORMED_REFUSAL {rejected:?}"));
+    if rejected.status != CommandStatus::Rejected || rejected.payload != wire::MALFORMED_QUERY {
+        return Err(format!(
+            "C11 malformed query did not return the typed malformed refusal: {rejected:?}"
+        )
+        .into());
     }
-    query(
+    let recovered = query(
         &mut client,
         wire::BattleInstinctStatus {
             active: true,
@@ -473,19 +614,22 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
 
+    wait_for_logout_eligibility(&mut client, &mut capacity).await?;
+    require_stable_combat_publications(&mut client, &mut capacity)?;
+    require_inventory(&client, &relogged_inventory)?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    require_stable_combat_publications(&mut client, &mut capacity)?;
+    require_inventory(&client, &relogged_inventory)?;
+    if persisted_inventory(clients).await? != durable_inventory {
+        return Err("C11 combat phase changed durable inventory".into());
+    }
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let capture = serde_json::to_vec(&serde_json::json!({
         "run": run,
         "session": session,
-        "four": [four.0, four.1],
-        "four_status": four.2,
-        "four_payload": four.3,
-        "five": [five.0, five.1],
-        "five_status": five.2,
-        "five_payload": five.3,
-        "rejected": [rejected.command_id, rejected.server_sequence],
-        "rejected_status": rejected.status as u32,
-        "rejected_payload": rejected.payload,
+        "four": four.1,
+        "five": five.1,
+        "recovered": recovered.1,
     }))?;
     let digest = Sha256::digest(&capture)
         .iter()
@@ -494,7 +638,273 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     std::fs::File::create_new(Path::new(&dir).join("c11-capture.json"))?.write_all(&capture)?;
     evidence(&format!(
         "C11_CAPTURED run={run} session={session} sequences={},{},{} digest={digest}",
-        four.1, five.1, rejected.server_sequence
+        four.0, five.0, recovered.0
     ));
     Ok(())
+}
+
+fn require_inventory(
+    client: &DevClientSession,
+    expected: &oteryn_protocol_oteryn::item_view::CharacterInventory,
+) -> TestResult {
+    let observed = client
+        .inventory()
+        .ok_or("C11 missing character inventory")?;
+    if observed != expected {
+        return Err(
+            format!("C11 inventory mismatch: expected {expected:?}, got {observed:?}").into(),
+        );
+    }
+    Ok(())
+}
+
+async fn require_persisted(
+    clients: &SeamClients<'_>,
+    session: &[u8],
+    command: u64,
+    king: oteryn_dev_client::EntityRef,
+    occurrence: &[u8; 16],
+    points: [u16; 36],
+) -> TestResult {
+    use sqlx::Connection as _;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let character = clients.characters[1].as_slice();
+    let purchase: Vec<(i64, i64, i64, i64)> = sqlx::query_as(
+        "SELECT r.fee_gold_units, f.burned_gold_units, f.change_gold_units, f.bank_debit_gold_units
+         FROM game_character_npc_purchase_receipts r
+         JOIN game_character_promotions p USING (character_id, purchase_occurrence_id)
+         JOIN game_item_fee_burns f ON f.transaction_id = r.fee_transaction_id
+         WHERE r.character_id=encode($1,'hex')::uuid
+           AND r.account_id=$2::uuid AND r.command_session_id=encode($3,'hex')::uuid
+           AND r.command_id=$4::text::numeric AND r.npc_identity=$5
+           AND r.npc_generation=$6::text::numeric AND r.npc_key='oteryn:npc.king_tibianus'",
+    )
+    .bind(character)
+    .bind(clients.accounts[1].as_str())
+    .bind(session)
+    .bind(command.to_string())
+    .bind(king.identity.as_slice())
+    .bind(king.generation.to_string())
+    .fetch_all(&mut db)
+    .await?;
+    if purchase != [(20_000, 20_000, 0, 0)] {
+        return Err(format!("C11 persisted promotion debit mismatch: {purchase:?}").into());
+    }
+    let stored: Option<(i64, i32, Vec<i16>)> = sqlx::query_as(
+        "SELECT w.wheel_revision::bigint, w.allocated_total, r.slots_after
+         FROM game_character_wheel_state w JOIN game_character_wheel_receipts r
+           ON r.character_id=w.character_id AND r.wheel_occurrence_id=w.last_wheel_occurrence_id
+         WHERE w.character_id=encode($1,'hex')::uuid
+           AND r.wheel_occurrence_id=encode($2,'hex')::uuid AND r.kind='ALLOCATION'",
+    )
+    .bind(character)
+    .bind(occurrence.as_slice())
+    .fetch_optional(&mut db)
+    .await?;
+    let vocation: Option<String> = sqlx::query_scalar(
+        "SELECT vocation FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character)
+    .fetch_optional(&mut db)
+    .await?;
+    if vocation.as_deref() != Some("elite_knight") {
+        return Err(format!("C11 persisted vocation mismatch: {vocation:?}").into());
+    }
+    let slots: Vec<(i16, i16)> = sqlx::query_as(
+        "SELECT slot, points FROM game_character_wheel_slots
+         WHERE character_id=encode($1,'hex')::uuid ORDER BY slot",
+    )
+    .bind(character)
+    .fetch_all(&mut db)
+    .await?;
+    let expected_points = points.map(|value| value as i16);
+    let expected_slots: Vec<_> = (1..=36_i16)
+        .zip(expected_points)
+        .filter(|(_, points)| *points != 0)
+        .collect();
+    if stored != Some((1, 575, expected_points.to_vec())) || slots != expected_slots {
+        return Err(
+            format!("C11 persisted Wheel mismatch: state={stored:?} slots={slots:?}").into(),
+        );
+    }
+    db.close().await?;
+    Ok(())
+}
+
+type StoredItem = (String, String, String, i64, String, String);
+
+async fn persisted_inventory(clients: &SeamClients<'_>) -> TestResult<Vec<StoredItem>> {
+    use sqlx::Connection as _;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let items = sqlx::query_as(
+        "WITH RECURSIVE carried (item_id, parent, ordinal) AS (
+             SELECT item_instance_id, 'backpack'::text, '0'::text
+             FROM game_item_container_slots WHERE character_id=encode($1,'hex')::uuid
+             UNION ALL
+             SELECT item_instance_id, 'equipment', slot::text
+             FROM game_character_equipment_slots WHERE character_id=encode($1,'hex')::uuid
+         ), inventory (item_id, parent, ordinal) AS (
+             SELECT * FROM carried
+             UNION ALL
+             SELECT child.item_instance_id, child.parent_item_instance_id::text, child.ordinal
+             FROM inventory i
+             JOIN (
+                 SELECT item_instance_id, parent_item_instance_id, placement_ordinal::text AS ordinal
+                 FROM game_item_container_entries WHERE character_id=encode($1,'hex')::uuid
+                 UNION ALL
+                 SELECT item_instance_id, parent_item_instance_id, placement_ordinal::text
+                 FROM game_item_nested_entries
+             ) child ON child.parent_item_instance_id=i.item_id
+         )
+         SELECT item_instance_id::text, definition_production_key, definition_revision_ref,
+                quantity, parent, ordinal
+         FROM inventory JOIN game_item_instances ON item_instance_id=item_id
+         ORDER BY item_instance_id",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_all(&mut db)
+    .await?;
+    db.close().await?;
+    Ok(items)
+}
+
+fn normalized_inventory(
+    mut inventory: oteryn_protocol_oteryn::item_view::CharacterInventory,
+) -> oteryn_protocol_oteryn::item_view::CharacterInventory {
+    for item in inventory
+        .main_backpack
+        .iter_mut()
+        .chain(&mut inventory.entries)
+        .chain(inventory.equipment.iter_mut().map(|entry| &mut entry.item))
+    {
+        item.handle = std::num::NonZeroU64::MIN;
+    }
+    inventory
+}
+
+pub(super) fn require_no_item_events(client: &mut DevClientSession) -> TestResult {
+    check_item_events(client, None).map(|_| ())
+}
+
+fn check_item_events(
+    client: &mut DevClientSession,
+    mut allowed_inventory: Option<&oteryn_protocol_oteryn::item_view::CharacterInventory>,
+) -> TestResult<bool> {
+    let observed_inventory =
+        check_item_publications(client.take_events(), allowed_inventory.take())?;
+    let duplicates = client.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("C11 duplicate replies: {duplicates:?}").into());
+    }
+    Ok(observed_inventory)
+}
+
+fn check_item_publications(
+    events: Vec<oteryn_dev_client::SessionEvent>,
+    mut allowed_inventory: Option<&oteryn_protocol_oteryn::item_view::CharacterInventory>,
+) -> TestResult<bool> {
+    use oteryn_dev_client::SessionEvent;
+    let mut observed_inventory = false;
+    for event in events {
+        match event {
+            SessionEvent::Inventory(ref delta)
+                if allowed_inventory.take() == Some(&delta.value) =>
+            {
+                observed_inventory = true;
+            }
+            SessionEvent::Inventory(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::AchievementEarned(_) => {
+                return Err(format!("C11 unexpected publication: {event:?}").into());
+            }
+            _ => {}
+        }
+    }
+    Ok(observed_inventory)
+}
+
+fn require_stable_combat_publications(
+    client: &mut DevClientSession,
+    capacity: &mut harness_support::CapacityAssertions,
+) -> TestResult {
+    let events = client.take_events();
+    for event in &events {
+        if let oteryn_dev_client::SessionEvent::InventoryCapacity(delta) = event {
+            capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+        }
+    }
+    check_item_publications(events, None)?;
+    Ok(())
+}
+
+fn stored_carried_weight(items: &[StoredItem]) -> TestResult<u64> {
+    items.iter().try_fold(0, |total, (_, key, _, count, _, _)| {
+        // The capacity protocol publishes committed composition weights. The
+        // staged Gold Coin definition uses 0.10 oz, while current Global lists 0.01 oz.
+        let weight = match key.strip_prefix("oteryn:item.tibia.i") {
+            Some("266" | "268") => 270,
+            Some("2854" | "3003" | "3559") => 1800,
+            Some("3031" | "3043") => 10,
+            Some("3272") => 1500,
+            Some("3355") => 2200,
+            Some("34017") => 500,
+            Some("3412") => 4000,
+            Some("3457") => 3500,
+            Some("3552") => 900,
+            Some("3561") => 2400,
+            Some("3578") => 520,
+            _ => return Err(format!("C11 unexpected carried item: {key}").into()),
+        };
+        Ok(total + u64::try_from(*count)? * weight)
+    })
+}
+
+async fn require_committed_publication(
+    client: &mut DevClientSession,
+    capacity: &mut harness_support::CapacityAssertions,
+    change: harness_support::CapacityChange,
+    mut inventory: Option<&oteryn_protocol_oteryn::item_view::CharacterInventory>,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
+    let mut change = Some(change);
+    loop {
+        let events = client.take_events();
+        for event in &events {
+            if let oteryn_dev_client::SessionEvent::InventoryCapacity(delta) = event {
+                capacity.observe_capacity(delta.value, delta.server_sequence, &mut change)?;
+            }
+        }
+        if check_item_publications(events, inventory)? {
+            inventory = None;
+        }
+        if change.is_none() && inventory.is_none() {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C11 command failed to publish its committed capacity or inventory".into());
+        }
+        client.service_liveness(Duration::from_millis(20)).await?;
+    }
+}
+
+async fn wait_for_logout_eligibility(
+    client: &mut DevClientSession,
+    capacity: &mut harness_support::CapacityAssertions,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(65);
+    loop {
+        require_stable_combat_publications(client, capacity)?;
+        if client
+            .session_mut()
+            .combat_state()
+            .is_some_and(|state| !state.in_fight)
+        {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("C11 combat lock did not release before logout".into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+    }
 }

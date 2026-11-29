@@ -4,6 +4,11 @@ pub const CAPABILITY_BATTLE_INSTINCT_STATUS_V1: u32 = 278;
 pub const COMMAND_TYPE_BATTLE_INSTINCT_STATUS_QUERY: u32 = 494;
 pub const MAX_BATTLE_INSTINCT_STATUS_REPLY_BYTES: usize = 9;
 
+/// Typed rejection for a query with a non-empty request payload.
+pub const MALFORMED_QUERY: &[u8] = &[1];
+/// Typed rejection when the admitted actor or its authority is unavailable.
+pub const STATUS_UNAVAILABLE: &[u8] = &[2];
+
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct BattleInstinctStatus {
     /// Current Wheel eligibility, independent of whether enough creatures are adjacent.

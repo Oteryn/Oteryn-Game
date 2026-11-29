@@ -646,7 +646,7 @@ INSERT INTO premium_audit(request_id, actor_id, account_id, event_name)
 VALUES (:'account', :'account', :'account', 'products.premium_granted');
 COMMIT;
 SQL_C11_PREMIUM
-  evidence "row=C11.client fixture=premium source=platform-ledger grants=1"
+  evidence "FIXTURE row=C11.client premium=86400s source=platform-ledger grants=1"
 fi
 if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_LIFECYCLE" == native_reference && "$NODE_BOOT_D150_LEGACY" == 0 ]]; then
   seed_mp_accounts

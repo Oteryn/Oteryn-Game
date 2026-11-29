@@ -409,7 +409,7 @@ async fn knight_journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult 
         )
         .await
     {
-        Ok(reply) if reply.status == CommandStatus::Rejected => {
+        Ok(reply) if reply.status == CommandStatus::Rejected && reply.payload == wire::MALFORMED_QUERY => {
             row.pass("malformed-refusal", reply.status)
         }
         Ok(reply) => row.fail("malformed-refusal", format!("reply={reply:?}")),
@@ -428,21 +428,42 @@ async fn battle_status(client: &mut DevClientSession) -> TestResult<oteryn_proto
 }
 
 pub(super) async fn wheel_command(client: &mut DevClientSession, request: &oteryn_protocol_oteryn::wheel::WheelAllocationRequest) -> TestResult<oteryn_protocol_oteryn::wheel::WheelAllocationReply> {
+    Ok(wheel_command_with_receipt(client, request).await?.0)
+}
+
+pub(super) async fn wheel_command_with_receipt(
+    client: &mut DevClientSession,
+    request: &oteryn_protocol_oteryn::wheel::WheelAllocationRequest,
+) -> TestResult<(oteryn_protocol_oteryn::wheel::WheelAllocationReply, u64, Vec<u8>)> {
     use oteryn_protocol_oteryn::wheel;
     let payload = wheel::encode_wheel_request(request).map_err(|error| format!("Wheel request: {error:?}"))?;
-    let reply = client.session_mut().gated_command(wheel::CAPABILITY_WHEEL_ALLOCATION_V1, wheel::COMMAND_TYPE_WHEEL_ALLOCATION, &payload).await?;
+    let (reply, frame) = client.session_mut()
+        .gated_command_with_frame(wheel::CAPABILITY_WHEEL_ALLOCATION_V1, wheel::COMMAND_TYPE_WHEEL_ALLOCATION, &payload)
+        .await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("Wheel command refused: {reply:?}").into());
     }
-    wheel::decode_wheel_reply(&reply.payload).map_err(|error| format!("Wheel reply: {error:?}").into())
+    let decoded = wheel::decode_wheel_reply(&reply.payload)
+        .map_err(|error| format!("Wheel reply: {error:?}"))?;
+    Ok((decoded, reply.command_id, frame))
 }
 
 // Search the served production graph. Dawnport can lie outside the shared town route radius.
-async fn walk_to(
+pub(super) async fn walk_to(
     client: &mut DevClientSession,
     world: &BundleWorld,
     label: &str,
     goal: impl Fn(TilePos) -> bool,
+) -> TestResult {
+    walk_asserted(client, world, label, goal, super::client_row_c11::require_no_item_events).await
+}
+
+pub(super) async fn walk_asserted(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    label: &str,
+    goal: impl Fn(TilePos) -> bool,
+    mut observe: impl FnMut(&mut DevClientSession) -> TestResult,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
     let path = find_route(from, goal, |at, direction| {
@@ -455,19 +476,12 @@ async fn walk_to(
         let before = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, before, direction).ok_or("C11 route landing disappeared")?;
-        let reply = client.step(direction).await?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if reply.status != CommandStatus::Accepted
-            || reply.disposition != StepDisposition::Moved
-            || actual != expected
-        {
-            return Err(format!("STEP to {label}: from={before:?} expected={expected:?} actual={actual:?} disposition={:?}", reply.disposition).into());
-        }
+        let reply = harness_support::route_step(client, direction, before, expected, label).await?;
         verdict::Harness::global().progress("C11 walk");
         if reply.step_wait_ms != 0 {
             client.service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms))).await?;
         }
-        client.take_events();
+        observe(client)?;
     }
     Ok(())
 }
@@ -517,20 +531,29 @@ pub(super) async fn talk(
     npc: oteryn_dev_client::EntityRef,
     text: &str,
 ) -> TestResult<Vec<String>> {
+    Ok(talk_with_receipt(client, npc, text).await?.1)
+}
+
+pub(super) async fn talk_with_receipt(
+    client: &mut DevClientSession,
+    npc: oteryn_dev_client::EntityRef,
+    text: &str,
+) -> TestResult<(u64, Vec<String>, Vec<u8>)> {
     use oteryn_protocol_oteryn::npc_service as wire;
     let payload = wire::encode_npc_talk_intent(&wire::NpcTalkIntent {
         npc_actor: npc,
         text: text.into(),
     })
     .map_err(|error| format!("NPC {text} encode: {error:?}"))?;
-    let reply = client
+    let (reply, frame) = client
         .session_mut()
-        .gated_command(
+        .gated_command_with_frame(
             wire::CAPABILITY_NPC_SERVICE_V1,
             wire::COMMAND_TYPE_NPC_TALK_INTENT,
             &payload,
         )
         .await?;
+    evidence(&format!("C11_NPC text={text:?} reply={reply:?}"));
     let disposition = wire::decode_npc_intent_result(&reply.payload)
         .map_err(|error| format!("NPC {text} decode: {error:?}"))?;
     if reply.status != CommandStatus::Accepted || disposition != wire::NpcIntentDisposition::Ok {
@@ -553,7 +576,7 @@ pub(super) async fn talk(
         if conversation.open.map(|(actor, _)| actor) != Some(npc) {
             return Err(format!("NPC {text} conversation belongs to another actor").into());
         }
-        return Ok(conversation.lines);
+        return Ok((reply.command_id, conversation.lines, frame));
     }
 }
 

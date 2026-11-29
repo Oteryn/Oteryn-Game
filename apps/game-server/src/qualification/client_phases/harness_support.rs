@@ -211,6 +211,7 @@ pub(in crate::qualification) struct AllowedDelta<'a> {
 pub(in crate::qualification) struct CapacityChange {
     after_sequence: u64,
     weight_delta: i64,
+    max_delta: i64,
     command_id: Option<u64>,
 }
 
@@ -236,8 +237,14 @@ impl CapacityChange {
         Ok(Self {
             after_sequence: envelope.server_sequence(),
             weight_delta,
+            max_delta: 0,
             command_id: Some(command_id),
         })
+    }
+
+    pub(super) fn with_max_delta(mut self, max_delta: i64) -> Self {
+        self.max_delta = max_delta;
+        self
     }
 
     pub(in crate::qualification) fn from_fixture(
@@ -254,6 +261,7 @@ impl CapacityChange {
         Ok(Self {
             after_sequence,
             weight_delta,
+            max_delta: 0,
             command_id: None,
         })
     }
@@ -311,6 +319,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(super) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -338,9 +355,11 @@ impl CapacityAssertions {
                     .carried
                     .checked_add_signed(change.weight_delta)
                     .ok_or("capacity weight delta overflow")?;
-                let expected =
-                    InventoryCapacity::from_carried(u64::from(previous.capacity), carried)
-                        .ok_or("capacity expected value out of range")?;
+                let maximum = u64::from(previous.capacity)
+                    .checked_add_signed(change.max_delta)
+                    .ok_or("capacity maximum delta overflow")?;
+                let expected = InventoryCapacity::from_carried(maximum, carried)
+                    .ok_or("capacity expected value out of range")?;
                 if current != expected {
                     return Err(format!("capacity command={:?} after_sequence={} expected {expected:?}, got {current:?}", change.command_id, change.after_sequence).into());
                 }
@@ -489,6 +508,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
@@ -584,4 +604,45 @@ pub(in crate::qualification) async fn replay_production_path<R>(
         return Err("production replay client commands differ from the capture".into());
     }
     Ok(rendered)
+}
+
+/// Bind the admission-side publication to the snapshot boundary and committed weight.
+pub(super) fn capacity_baseline(
+    client: &DevClientSession,
+    max_capacity: u64,
+    carried: u64,
+    snapshot_sequence: u64,
+) -> TestResult<CapacityAssertions> {
+    let expected = InventoryCapacity::from_carried(max_capacity, carried)
+        .ok_or("admission capacity exceeds wire bound")?;
+    CapacityAssertions::new(
+        client.selected_capabilities(),
+        expected,
+        carried,
+        snapshot_sequence
+            .checked_add(1)
+            .ok_or("capacity sequence overflow")?,
+    )
+}
+
+/// Sends one asserted movement command and checks the planned landing.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: oteryn_dev_client::native_session::StepDirection,
+    before: super::TilePos,
+    expected: super::TilePos,
+    label: &str,
+) -> TestResult<oteryn_dev_client::StepOutcome> {
+    let reply = client.step(direction).await?;
+    let observed = super::tile(client.world_spatial().actor_position)?;
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != oteryn_dev_client::native_session::StepDisposition::Moved
+        || observed != expected
+    {
+        return Err(format!(
+            "route step {label} {before:?} -> {expected:?}, observed {observed:?}: {reply:?}"
+        )
+        .into());
+    }
+    Ok(reply)
 }

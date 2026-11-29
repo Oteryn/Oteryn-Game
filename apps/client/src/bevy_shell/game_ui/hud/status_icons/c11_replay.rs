@@ -24,67 +24,94 @@ type Error = Box<dyn std::error::Error + Send + Sync>;
 struct Capture {
     run: String,
     session: String,
-    four: [u64; 2],
-    four_status: u32,
-    four_payload: Vec<u8>,
-    five: [u64; 2],
-    five_status: u32,
-    five_payload: Vec<u8>,
-    rejected: [u64; 2],
-    rejected_status: u32,
-    rejected_payload: Vec<u8>,
+    four: Vec<u8>,
+    five: Vec<u8>,
+    recovered: Vec<u8>,
 }
 
-fn validated_capture(bytes: &[u8], expected: &str, run: &str) -> Result<Capture, Error> {
+fn decode_reply(bytes: &[u8]) -> Result<(u64, GatedCommandResult), Error> {
+    use oteryn_protocol_oteryn::{
+        Direction, MessageType, decode_command_result, decode_wire_envelope,
+    };
+    let envelope = decode_wire_envelope(bytes)?;
+    envelope.validate(Direction::ServerToClient, true)?;
+    if envelope.message_type() != MessageType::CommandResult {
+        return Err("C11 capture is missing its command result envelope".into());
+    }
+    let result = decode_command_result(envelope.payload())?;
+    Ok((
+        envelope.connection_generation(),
+        GatedCommandResult {
+            command_id: result.command_id,
+            server_sequence: envelope.server_sequence(),
+            status: result.status,
+            payload: result.payload.to_vec(),
+        },
+    ))
+}
+
+fn validated_capture(
+    bytes: &[u8],
+    expected: &str,
+    run: &str,
+) -> Result<VecDeque<GatedCommandResult>, Error> {
     let capture: Capture = serde_json::from_slice(bytes)?;
     let digest = Sha256::digest(bytes)
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect::<String>();
-    let [four, five, rejected] = [capture.four[1], capture.five[1], capture.rejected[1]];
+    let (generation, four) = decode_reply(&capture.four)?;
+    let (five_generation, five) = decode_reply(&capture.five)?;
+    let (recovered_generation, recovered) = decode_reply(&capture.recovered)?;
     let binding = format!(
-        "run={} session={} sequences={four},{five},{rejected} digest={digest}",
-        capture.run, capture.session,
+        "run={} session={} sequences={},{},{} digest={digest}",
+        capture.run,
+        capture.session,
+        four.server_sequence,
+        five.server_sequence,
+        recovered.server_sequence,
     );
     if capture.run != run || binding != expected {
         return Err("C11 capture does not match the live run evidence".into());
     }
-    if capture.four[0] == 0
-        || four == 0
-        || !(four < five && five < rejected)
-        || !(capture.four[0] < capture.five[0] && capture.five[0] < capture.rejected[0])
-        || capture.four_status != CommandStatus::Accepted as u32
-        || capture.five_status != CommandStatus::Accepted as u32
-        || capture.rejected_status != CommandStatus::Rejected as u32
-        || !capture.rejected_payload.is_empty()
+    if generation != five_generation
+        || generation != recovered_generation
+        || four.command_id == 0
+        || four.server_sequence == 0
+        || !(four.command_id < five.command_id && five.command_id < recovered.command_id)
+        || !(four.server_sequence < five.server_sequence
+            && five.server_sequence < recovered.server_sequence)
+        || [&four, &five, &recovered]
+            .iter()
+            .any(|reply| reply.status != CommandStatus::Accepted)
+        || recovered.payload != five.payload
     {
-        return Err("C11 capture has invalid reply order or refusal payload".into());
+        return Err("C11 capture has invalid replay reply identity or order".into());
     }
-    Ok(capture)
+    Ok(VecDeque::from([four, five, recovered]))
 }
 
 #[test]
 fn c11_capture_rejects_swapped_runs_and_mutated_bytes() -> Result<(), Error> {
-    let bytes = br#"{"run":"run-one","session":"session-one","four":[1,4],"four_status":1,"four_payload":[1],"five":[2,5],"five_status":1,"five_payload":[2],"rejected":[3,6],"rejected_status":2,"rejected_payload":[]}"#;
-    let digest = Sha256::digest(bytes)
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect::<String>();
-    let binding = format!("run=run-one session=session-one sequences=4,5,6 digest={digest}");
-    validated_capture(bytes, &binding, "run-one")?;
-    assert!(validated_capture(bytes, &binding, "run-two").is_err());
-    assert!(
-        validated_capture(
-            bytes,
-            &binding.replace("session-one", "session-two"),
-            "run-one"
-        )
-        .is_err()
-    );
-    assert!(validated_capture(bytes, &binding.replace("4,5,6", "4,5,7"), "run-one").is_err());
-    let mut changed = bytes.to_vec();
+    use oteryn_protocol_oteryn::encode_command_result;
+    let frame = |sequence, command, payload: &[u8]| {
+        encode_command_result(1, sequence, command, CommandStatus::Accepted, payload)
+    };
+    let bytes = serde_json::to_vec(&serde_json::json!({
+        "run": "one",
+        "session": "fixture",
+        "four": frame(4, 1, &[1])?,
+        "five": frame(5, 2, &[2])?,
+        "recovered": frame(6, 3, &[2])?,
+    }))?;
+    let digest = Sha256::digest(&bytes);
+    let binding = format!("run=one session=fixture sequences=4,5,6 digest={digest:x}");
+    assert_eq!(validated_capture(&bytes, &binding, "one")?.len(), 3);
+    assert!(validated_capture(&bytes, &binding, "two").is_err());
+    assert!(validated_capture(&bytes, &binding.replace("4,5,6", "4,5,7"), "one").is_err());
+    let mut changed = bytes;
     changed.push(b' ');
-    assert!(validated_capture(&changed, &binding, "run-one").is_err());
+    assert!(validated_capture(&changed, &binding, "one").is_err());
     Ok(())
 }
 
@@ -157,35 +184,9 @@ fn c11_live_native_replay() -> Result<(), Error> {
             runtime.block_on(async move {
                 let (mut app, commands, outbox) =
                     super::super::super::tests::app().map_err(|error| error.to_string())?;
-                let responses = [
-                    (capture.four, capture.four_payload),
-                    (capture.five, capture.five_payload),
-                ];
-                let mut results = VecDeque::from(responses.map(
-                    |([command_id, server_sequence], payload)| GatedCommandResult {
-                        command_id,
-                        server_sequence,
-                        status: CommandStatus::Accepted,
-                        payload,
-                    },
-                ));
-                let [command_id, server_sequence] = capture.rejected;
-                results.push_back(GatedCommandResult {
-                    command_id,
-                    server_sequence,
-                    status: CommandStatus::Rejected,
-                    payload: capture.rejected_payload,
-                });
-                // A client-side decoder fault, separate from the live refusal evidence.
-                results.push_back(GatedCommandResult {
-                    command_id: command_id.checked_add(1).ok_or("C11 command id overflow")?,
-                    server_sequence: server_sequence.checked_add(1).ok_or("C11 sequence overflow")?,
-                    status: CommandStatus::Accepted,
-                    payload: vec![2],
-                });
                 let delivered = Arc::new(AtomicUsize::new(0));
                 let peer = CapturedPeer {
-                    replies: results,
+                    replies: capture,
                     delivered: Arc::clone(&delivered),
                 };
                 let task = tokio::spawn(run_session(peer, commands, outbox));
@@ -218,15 +219,9 @@ fn c11_live_native_replay() -> Result<(), Error> {
                         .iter()
                         .any(|key| key == "Battle Instinct")
                 );
-                let owner = app.world().non_send::<HostOwner>();
-                assert!(
-                    owner
-                        .play
-                        .as_ref()
-                        .ok_or("native play link missing")?
-                        .link
-                        .battle_instinct_status_input(std::slice::from_ref(&input))
-                );
+                app.world_mut()
+                    .non_send_mut::<HostOwner>()
+                    .route_input(std::slice::from_ref(&input), false);
                 // The first HUD projection queues its normal refresh, which consumes the five-actor reply.
                 for (melee, shielding, label, state) in
                     [(0, 0, "Instinct ready", "Eligible"), (1, 6, "Instinct", "Active")]
@@ -247,13 +242,17 @@ fn c11_live_native_replay() -> Result<(), Error> {
                         }
                     })
                     .await?;
+                    app.update();
+                    use bevy::prelude::{Display, Node, Text, With};
+                    let mut panels = app.world_mut().query_filtered::<
+                        (&Text, &Node), With<super::super::BattleInstinctPanel>,
+                    >();
+                    let (text, node) = panels.single(app.world())?;
+                    assert_eq!(node.display, Display::Flex);
                     assert_eq!(
-                        oteryn_client_ui::battle_instinct_status::panel_text(
-                            &link(&app).ok_or("native play link missing")?,
-                        ),
+                        text.0,
                         format!("Battle Instinct: {state}\r\nMelee: +{melee}\r\nShielding: +{shielding}\r\n")
                     );
-                    app.update();
                     assert!(
                         keys(&mut app)
                             .map_err(|error| error.to_string())?
@@ -267,37 +266,22 @@ fn c11_live_native_replay() -> Result<(), Error> {
                             .any(|icon| icon.key == "Battle Instinct" && icon.label == label)
                     }));
                 }
-                for (count, failure) in [(3, "live refusal"), (4, "accepted malformed payload")] {
-                    app.world()
-                        .non_send::<HostOwner>()
-                        .play
-                        .as_ref()
-                        .ok_or("native play link missing")?
-                        .link
-                        .battle_instinct_status_request();
-                    let panel = tokio::time::timeout(Duration::from_secs(3), async {
-                        loop {
-                            if let Some(panel) = link(&app)
-                                && !panel.pending
-                                && delivered.load(Ordering::Relaxed) == count
-                            {
-                                break panel;
-                            }
-                            tokio::task::yield_now().await;
-                        }
-                    })
-                    .await?;
-                    assert_eq!(
-                        panel.snapshot,
-                        Some(wire::BattleInstinctStatus { active: true, melee: 1, shielding: 6 }),
-                        "{failure}"
-                    );
-                    assert_eq!(
-                        oteryn_client_ui::battle_instinct_status::panel_text(&panel),
-                        "Battle Instinct could not be refreshed. Try Refresh.",
-                        "{failure}"
-                    );
-                }
+                app.world_mut()
+                    .non_send_mut::<HostOwner>()
+                    .route_input(std::slice::from_ref(&input), false);
+                tokio::time::timeout(Duration::from_secs(3), async {
+                    while delivered.load(Ordering::Relaxed) != 3
+                        || !link(&app).is_some_and(|panel| {
+                            !panel.pending && panel.error.is_none()
+                                && panel.snapshot == Some(wire::BattleInstinctStatus {
+                                    active: true, melee: 1, shielding: 6,
+                                })
+                        })
+                    {
+                        tokio::task::yield_now().await;
+                    }
+                })
+                .await?;
                 let owner = app.world().non_send::<HostOwner>();
                 owner
                     .play

@@ -46,14 +46,19 @@ where
 /// drop, a use, an NPC trade) makes the next visibility tick reread the capacity.
 pub(super) fn reread_after_command(
     session: &mut ServeState,
-    command_type: u32,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     dispatch: &Dispatch,
 ) {
-    use oteryn_protocol_oteryn::{mail, player_trade};
+    use oteryn_protocol_oteryn::{mail, player_trade, wheel};
+    let command_type = command.command_type;
     let committed_transfer = match dispatch {
         Dispatch::Reply(CommandStatus::Accepted, payload) => {
             (command_type == u32::from(mail::COMMAND_TYPE_MAIL)
                 && payload.as_slice() == [mail::MailOutcome::Posted as u8])
+                || (command_type == wheel::COMMAND_TYPE_WHEEL_ALLOCATION
+                    && wheel::decode_wheel_request(command.payload)
+                        .is_ok_and(|request| request.action != 0)
+                    && wheel::decode_wheel_reply(payload).is_ok_and(|reply| !reply.refused))
                 || (command_type == player_trade::COMMAND_TYPE_PLAYER_TRADE_INTENT
                     && payload.as_slice() == [8, player_trade::ResultCode::Completed as u8])
         }

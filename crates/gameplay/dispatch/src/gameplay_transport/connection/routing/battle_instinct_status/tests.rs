@@ -241,13 +241,13 @@ fn battle_instinct_route_reads_the_current_actor_and_rejects_stale_and_unselecte
                     stale.item_fence = Some(stale_fence);
                     assert!(matches!(
                         route(&authority, &stale, command).await,
-                        Dispatch::Reply(crate::foundation::CommandStatus::Rejected, _)
+                        Dispatch::Reply(crate::foundation::CommandStatus::Rejected, payload) if payload == super::STATUS_UNAVAILABLE
                     ));
                     let mut invalid = command;
                     invalid.payload = &[0];
                     assert!(matches!(
                         route(&authority, &admitted, invalid).await,
-                        Dispatch::Reply(crate::foundation::CommandStatus::Rejected, _)
+                        Dispatch::Reply(crate::foundation::CommandStatus::Rejected, payload) if payload == super::MALFORMED_QUERY
                     ));
                     assert_eq!(authority.calls.get(), 4);
                     admitted.continuity.selected_capabilities = SelectedCapabilities::NONE;

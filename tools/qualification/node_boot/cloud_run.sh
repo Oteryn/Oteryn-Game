@@ -118,6 +118,26 @@ for group in "$@"; do
   started=$SECONDS
   status=0
   capture_env=()
+  if [[ "$group" == rows ]]; then
+    batch=${OTERYN_E2E_ROW_BATCH-0:15}
+    if [[ "$batch" == all ]] || python3 - "$batch" <<'PY_C11_BATCH'
+import re
+import sys
+
+match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", sys.argv[1])
+if match is None:
+    sys.exit(1)
+start, length = map(int, match.groups())
+sys.exit(0 if start <= 96 < start + length else 1)
+PY_C11_BATCH
+    then
+      if [[ "$batch" != 96:1 ]]; then
+        printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=C11.client status=FAIL evidence=requires-exact-selector-96:1'
+        failed=1
+        continue
+      fi
+    fi
+  fi
   if [[ "$group" == rows && ${OTERYN_E2E_ROW_BATCH:-} == 96:1 ]]; then
     capture_dir="$(mktemp -d "$work_dir/c11.XXXXXX")" || exit 1
     capture_run="${capture_dir##*/}"
@@ -133,10 +153,13 @@ for group in "$@"; do
     if [[ "$status" == 0 && ${#captures[@]} == 1 && "${captures[0]}" == "run=$capture_run "* ]] &&
         ! grep -q '^SEAM_EVIDENCE e2e_all scenario=C11.client status=' "$log" &&
         env "${capture_env[@]}" "C11_CAPTURE_EVIDENCE=${captures[0]}" \
-          cargo test --locked -p oteryn-client --features bevy-shell --lib c11_live_native_replay \
-          -- --ignored --nocapture > "$capture_dir/replay.log" 2>&1 &&
+          cargo test --locked -p oteryn-client --features bevy-shell --lib \
+          bevy_shell::game_ui::hud::status_icons::tests::c11_replay::c11_live_native_replay \
+          -- --exact --ignored --nocapture > "$capture_dir/replay.log" 2>&1 &&
         grep -Eq '^test .*::c11_live_native_replay \.\.\. ok$' "$capture_dir/replay.log" &&
         grep -q '^test result: ok\. 1 passed; 0 failed;' "$capture_dir/replay.log"; then
+      printf 'C11_REPLAY run=%s capture=%s log=%s status=PASS\n' \
+        "$capture_run" "$capture_dir/c11-capture.json" "$capture_dir/replay.log" | tee -a "$log"
       printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=C11.client status=PASS evidence=wheel-relog-four-five-native-hud-live-replay' >> "$log"
     else
       if ! grep -q '^SEAM_EVIDENCE e2e_all scenario=C11.client status=FAIL ' "$log"; then
