@@ -1577,6 +1577,7 @@ async fn saved_house_join_handoff(h: &Harness, after_commit: bool) -> TestResult
     use crate::gameplay_transport::house_transfer::{
         SAVED_HOUSE_JOIN_BARRIER, SavedHouseJoinBarrier,
     };
+    use crate::gameplay_transport::world_spatial::{StepDirection, StepDisposition};
     use std::{
         sync::Arc,
         time::{Duration, Instant},
@@ -1600,6 +1601,16 @@ async fn saved_house_join_handoff(h: &Harness, after_commit: bool) -> TestResult
     let (inside, status, _) = drive(&owner, source, false).await?;
     assert_eq!(status, CommandStatus::Accepted);
     owner.active_generation = content.active();
+    // The entry handoff stands on the closed threshold. Save a walkable
+    // interior position that the fresh-admission placement guard can restore.
+    let (step, _) = owner
+        .house_paced_step(
+            inside.runtime_actor.ok_or("House actor")?,
+            inside.game_session_id,
+            StepDirection::East,
+        )
+        .await;
+    assert_eq!(step.disposition, StepDisposition::Moved);
     assert_eq!(owner.write_due_last_positions(true).await, 0);
     let controller = inside.controller.ok_or("House controller")?;
     assert_eq!(
@@ -1687,12 +1698,10 @@ async fn saved_house_join_handoff(h: &Harness, after_commit: bool) -> TestResult
         );
         Ok::<_, Box<dyn std::error::Error>>(())
     };
-    let (ended, blocked) = tokio::time::timeout(budget + Duration::from_secs(3), async {
-        tokio::join!(admit, block)
+    let ((ended, pending), ()) = tokio::time::timeout(budget + Duration::from_secs(3), async {
+        tokio::try_join!(admit, block)
     })
-    .await?;
-    let (ended, pending) = ended?;
-    blocked?;
+    .await??;
     let error = crate::gameplay_transport::tcp_tls::read_frame(&mut client).await?;
     let envelope = decode_wire_envelope(&error).map_err(debug)?;
     assert_eq!(envelope.connection_generation(), 0);
