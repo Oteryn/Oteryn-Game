@@ -145,6 +145,12 @@ pub async fn observe_holder_checkout_refusal<F: Future>(
         .await
 }
 
+/// Return the owner site for a refused checkout, preserving a refusal without an owner.
+pub async fn observe_refused_checkout<F: Future>(future: F) -> (F::Output, Option<Option<Site>>) {
+    let (result, refusal) = observe_holder_checkout_refusal(future).await;
+    (result, refusal.map(|refusal| refusal.owner.map(|owner| owner.caller)))
+}
+
 fn holder_context() -> Option<HolderContext> {
     HOLDER_CONTEXT.try_with(Cell::get).ok()
 }

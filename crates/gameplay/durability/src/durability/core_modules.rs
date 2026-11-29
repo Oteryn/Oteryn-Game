@@ -179,7 +179,7 @@ pub use db::with_stalled_commit_response;
 pub use db::{
     DB_PASS_DEADLINE, DurabilityRoot, DurabilityRootConfig, ForegroundDemand, HolderCheckoutOwner,
     HolderCheckoutRefusal, HolderWaiter, IssuedSemanticPass, ROOT_RECOVERY_WINDOW,
-    observe_holder_checkout_refusal, set_holder_session_generations, with_holder_session,
+    observe_holder_checkout_refusal, observe_refused_checkout, set_holder_session_generations, with_holder_session,
     with_holder_trace,
 };
 pub use schema::{MigrationExecutor, SchemaCompatibility};
