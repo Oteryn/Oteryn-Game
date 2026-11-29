@@ -133,13 +133,14 @@ pub(super) async fn exercise(
         NpcIntentDisposition::Ok
     );
     assert_eq!(
-        talk(owner, admitted, jorge, 6015, "An Abacus, please").await?,
+        talk(owner, admitted, jorge, 6015, "A music box or an Abacus, please").await?,
         NpcIntentDisposition::Ok
     );
     assert_eq!(count(h, 19083).await?, 4, "consume exactly twenty across carried stacks");
     assert_eq!(count(h, 19151).await?, 1);
+    assert_eq!(count(h, 23677).await?, 0, "the source table lists the abacus first");
     assert_eq!(progress(owner, admitted).await?, 1);
-    talk(owner, admitted, jorge, 6015, "An Abacus, please").await?;
+    talk(owner, admitted, jorge, 6015, "A music box or an Abacus, please").await?;
     assert_eq!(
         count(h, 19083).await?,
         4,

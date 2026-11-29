@@ -1,5 +1,5 @@
--- MINT and carried drops count all live Ground corpse roots, including
--- permanent remains, while holding the same scope cap lock.
+-- Permanent Ground-only butterfly remains cannot release a corpse slot.
+-- Keep the shared MINT/drop limit on the other live corpse stages.
 CREATE FUNCTION game_corpse_ground_cap_recount(p_world UUID,p_channel UUID,p_instance UUID)
 RETURNS BIGINT LANGUAGE sql VOLATILE AS $$
     SELECT count(*) FROM game_item_ground_locations g
@@ -8,6 +8,7 @@ RETURNS BIGINT LANGUAGE sql VOLATILE AS $$
     WHERE g.world_id=p_world AND g.channel_id IS NOT DISTINCT FROM p_channel
       AND g.instance_id IS NOT DISTINCT FROM p_instance
       AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0
+      AND i.definition_production_key<>'oteryn:item.tibia.i4378'
       AND i.lifecycle=1 AND m.transaction_id=i.minted_transaction_id
 $$;
 
@@ -715,14 +716,21 @@ LANGUAGE sql STABLE STRICT AS $$
         JOIN game_corpse_source_races race ON race.item_instance_id=i.item_instance_id
           AND race.mint_transaction_id=i.minted_transaction_id
         JOIN game_item_mint_receipts m ON m.item_instance_id=i.item_instance_id AND m.transaction_id=i.minted_transaction_id
-        JOIN game_runtime_scope_assignments a ON a.scope_key=decode('01','hex')||uuid_send(g.world_id)||uuid_send(g.channel_id)
-        WHERE i.item_instance_id=p_item AND g.scope_kind=1 AND g.instance_id IS NULL
+        JOIN game_runtime_scope_assignments a ON a.scope_key=CASE g.scope_kind
+            WHEN 1 THEN decode('01','hex')||uuid_send(g.world_id)||uuid_send(g.channel_id)
+            WHEN 2 THEN game_activity_scope_key(g.world_id,g.instance_id) END
+        WHERE i.item_instance_id=p_item
           AND a.state=1 AND a.ownership_generation=p_generation AND g.runtime_scope_ownership_generation<p_generation
           AND m.death_world_id=g.world_id AND m.materialized_at IS NOT NULL
           AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0
           AND (game_ordinary_corpse_loop_ground(p_item) OR (
-              m.death_scope_kind=1 AND m.death_channel_id=g.channel_id AND m.death_scope_ownership_generation=g.runtime_scope_ownership_generation
-              AND g.corpse_ref=uuid_send(m.death_world_id)||uuid_send(m.death_channel_id)
+              (m.death_scope_kind,m.death_channel_id,m.death_instance_id)
+                IS NOT DISTINCT FROM (g.scope_kind,g.channel_id,g.instance_id)
+              AND m.death_scope_ownership_generation=g.runtime_scope_ownership_generation
+              AND g.corpse_ref=CASE
+                WHEN g.scope_kind=1 THEN uuid_send(g.world_id)||uuid_send(g.channel_id)
+                WHEN octet_length(g.corpse_ref)=61 THEN uuid_send(g.world_id)||convert_to('instance:','UTF8')||uuid_send(g.instance_id)
+                ELSE decode('02','hex')||uuid_send(g.world_id)||uuid_send(g.instance_id) END
                 ||game_activity_native_step_u64(m.death_scope_ownership_generation)
                 ||substring(int8send(m.death_actor_local_id) from 5 for 4)
                 ||game_activity_native_step_u64(m.death_actor_local_generation))))

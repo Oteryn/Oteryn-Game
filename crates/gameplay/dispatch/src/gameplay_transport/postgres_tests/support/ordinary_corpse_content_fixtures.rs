@@ -55,6 +55,25 @@ pub(super) async fn exercise(
         "the blue butterfly remains ordinary Ground custody"
     );
 
+    super::qengine_kill_stories_fixtures::death_actor(
+        owner,
+        admitted,
+        "oteryn:creature.pink_butterfly",
+        60_002,
+    )
+    .await?;
+    let counted: i64 = sqlx::query_scalar(
+        "SELECT game_corpse_ground_cap_recount(g.world_id,g.channel_id,g.instance_id)
+         FROM game_item_ground_locations g JOIN game_item_instances i USING(item_instance_id)
+         WHERE i.definition_production_key='oteryn:item.tibia.i4378'",
+    )
+    .fetch_one(&h.pool)
+    .await?;
+    assert_eq!(
+        counted, 2,
+        "only the acid blob and fresh blue butterfly occupy slots"
+    );
+
     let policies: Vec<(Vec<i32>, Vec<i64>)> = serde_json::from_str(include_str!(concat!(
         env!("CARGO_MANIFEST_DIR"),
         "/../../../imports/crystalserver/ordinary-corpses/decay.json"
