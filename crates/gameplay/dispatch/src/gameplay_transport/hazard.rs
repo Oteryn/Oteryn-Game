@@ -19,12 +19,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> Result<(), super::AdmissionRefusal> {
         use super::AdmissionRefusal::Rejected;
         let actor = admitted.runtime_actor.ok_or(Rejected)?;
-        let fence = super::character_gameplay_fence::current_once(
-            self, admitted.game_session_id, false,
-        )
-        .await
-        .map_err(super::post_entry_checkout_refusal)?
-        .ok_or(Rejected)?;
+        let fence =
+            super::character_gameplay_fence::current_once(self, admitted.game_session_id, false)
+                .await
+                .map_err(super::post_entry_checkout_refusal)?
+                .ok_or(Rejected)?;
         let (_, selected, _) = self
             .root
             .character_hazard(self.character, self.holder, fence, None)
@@ -33,8 +32,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .ok_or(Rejected)?;
         let mut runtime = self.runtime.lock().await;
         let frame = qualified_source_frame(&runtime, self.movement_cells()).unwrap_or("");
-        runtime.install_hazard_world_frame(actor, admitted.game_session_id, frame).map_err(|_| Rejected)?;
-        runtime.install_hazard_level(actor, admitted.game_session_id, selected).map_err(|_| Rejected)?;
+        runtime
+            .install_hazard_world_frame(actor, admitted.game_session_id, frame)
+            .map_err(|_| Rejected)?;
+        runtime
+            .install_hazard_level(actor, admitted.game_session_id, selected)
+            .map_err(|_| Rejected)?;
         Ok(())
     }
 
@@ -114,6 +117,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 GuildReply::Payload(response)
             }
+            Err(crate::durability::character_progression::CharacterProgressionError::HazardLevelLocked) => GuildReply::Payload(wire::LEVEL_LOCKED.to_vec()),
             Ok(None) => GuildReply::Rejected,
             Err(_) => GuildReply::Unavailable,
         }
@@ -196,7 +200,10 @@ pub(super) fn qualified_source_frame<'a>(
     cells: &'a super::NativeEntryMovementCells,
 ) -> Option<&'a str> {
     use sha2::{Digest, Sha256};
-    if !matches!(cells.index(), crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(_)) {
+    if !matches!(
+        cells.index(),
+        crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(_)
+    ) {
         return None;
     }
     let scope = cells.scope();
@@ -205,7 +212,8 @@ pub(super) fn qualified_source_frame<'a>(
     if frame != "oteryn:frame/world-bundle-v3"
         || scope.world_id.as_bytes() != pin.world_id().as_bytes()
         || scope.generation_digest != pin.server_artifact_digest()
-        || <[u8; 32]>::from(Sha256::digest(scope.map_revision.as_str().as_bytes())) != pin.map_revision_digest()
+        || <[u8; 32]>::from(Sha256::digest(scope.map_revision.as_str().as_bytes()))
+            != pin.map_revision_digest()
     {
         return None;
     }

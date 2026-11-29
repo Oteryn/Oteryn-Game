@@ -145,6 +145,7 @@ pub enum CharacterProgressionError {
     CharacterRevisionMismatch,
     ProgressionContextMismatch,
     ConflictingOccurrence,
+    HazardLevelLocked,
     /// A committed death's respawn is still pending (the character is not
     /// playable), so no second death can commit.
     RespawnPending,
@@ -184,6 +185,7 @@ impl std::fmt::Display for CharacterProgressionError {
             Self::ConflictingOccurrence => {
                 formatter.write_str("occurrence was reused with different semantics")
             }
+            Self::HazardLevelLocked => formatter.write_str("Hazard level is locked"),
             Self::RespawnPending => formatter.write_str("a Character respawn is still pending"),
             Self::HeldBlessingsMismatch => {
                 formatter.write_str("death intent blessings are not the held blessings")
@@ -488,19 +490,23 @@ async fn check_session_fence(
            AND character_lease_generation = $6::text::numeric(20,0) \
            AND scope_ownership_generation = $7::text::numeric(20,0) \
            AND session_state IN (1,2) FOR SHARE";
-    let sql = if lock { sql } else { sql.trim_end_matches(" FOR SHARE") };
+    let sql = if lock {
+        sql
+    } else {
+        sql.trim_end_matches(" FOR SHARE")
+    };
     let session = sqlx::query(sql)
-    .bind(fence.game_session_id.as_bytes().as_slice())
-    .bind(fence.character_id.as_bytes().as_slice())
-    .bind(world_id.as_bytes().as_slice())
-    .bind(channel_id.as_ref().map(|id| id.as_slice()))
-    .bind(fence.connection_generation.get().to_string())
-    .bind(fence.character_lease_generation.to_string())
-    .bind(fence.scope_ownership_generation.get().to_string())
-    .bind(session_kind)
-    .bind(instance_id.as_ref().map(|id| id.as_slice()))
-    .fetch_optional(&mut **tx)
-    .await?;
+        .bind(fence.game_session_id.as_bytes().as_slice())
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(world_id.as_bytes().as_slice())
+        .bind(channel_id.as_ref().map(|id| id.as_slice()))
+        .bind(fence.connection_generation.get().to_string())
+        .bind(fence.character_lease_generation.to_string())
+        .bind(fence.scope_ownership_generation.get().to_string())
+        .bind(session_kind)
+        .bind(instance_id.as_ref().map(|id| id.as_slice()))
+        .fetch_optional(&mut **tx)
+        .await?;
     let Some(session) = session else {
         return Ok(Err(CharacterProgressionError::AuthorityRejected));
     };
@@ -617,19 +623,23 @@ async fn check_runtime_scope_fence(
            AND a.holder_registration_revision = $6::text::numeric(20,0) \
            AND g.ready AND g.ownership_generation = a.ownership_generation \
          FOR SHARE OF a, g";
-    let sql = if lock { sql } else { sql.trim_end_matches(" FOR SHARE OF a, g") };
+    let sql = if lock {
+        sql
+    } else {
+        sql.trim_end_matches(" FOR SHARE OF a, g")
+    };
     let assignment = sqlx::query(sql)
-    .bind(assignment_key.as_slice())
-    .bind(scope.world_id().as_bytes().as_slice())
-    .bind(channel_id.as_ref().map(|id| id.as_slice()))
-    .bind(generation.get().to_string())
-    .bind(fact.node_id().as_bytes().as_slice())
-    .bind(fact.registration_revision().to_string())
-    .bind(instance_id.as_ref().map(|id| id.as_slice()))
-    .bind(i16::from(assignment_key[0]))
-    .bind(runtime_key.as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
+        .bind(assignment_key.as_slice())
+        .bind(scope.world_id().as_bytes().as_slice())
+        .bind(channel_id.as_ref().map(|id| id.as_slice()))
+        .bind(generation.get().to_string())
+        .bind(fact.node_id().as_bytes().as_slice())
+        .bind(fact.registration_revision().to_string())
+        .bind(instance_id.as_ref().map(|id| id.as_slice()))
+        .bind(i16::from(assignment_key[0]))
+        .bind(runtime_key.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     if assignment.is_none() {
         return Ok(false);
     }
@@ -702,7 +712,14 @@ pub(super) async fn observe_fenced_root(
     std::result::Result<FencedCharacterRoot, CharacterProgressionError>,
     DurabilityError,
 > {
-    check_fenced_root(tx, fence, expected_revision, node, CharacterRootLock::Observe).await
+    check_fenced_root(
+        tx,
+        fence,
+        expected_revision,
+        node,
+        CharacterRootLock::Observe,
+    )
+    .await
 }
 
 /// Reuse the item fence predicates as of a read-only database snapshot.
@@ -734,10 +751,13 @@ async fn check_fenced_root(
     std::result::Result<FencedCharacterRoot, CharacterProgressionError>,
     DurabilityError,
 > {
-    let account_text = match check_session_fence(tx, fence, node, !matches!(lock, CharacterRootLock::Observe)).await? {
-        Ok(account_text) => account_text,
-        Err(error) => return Ok(Err(error)),
-    };
+    let account_text =
+        match check_session_fence(tx, fence, node, !matches!(lock, CharacterRootLock::Observe))
+            .await?
+        {
+            Ok(account_text) => account_text,
+            Err(error) => return Ok(Err(error)),
+        };
     let world_id = fence.runtime_scope.world_id();
 
     let sql = "SELECT account_id::text, world_id::text, character_revision::text, \
@@ -752,9 +772,9 @@ async fn check_fenced_root(
     };
     // Both fragments are fixed SQL, and the Character id remains a bind.
     let root = sqlx::query(sqlx::AssertSqlSafe(format!("{sql}{root_lock}")))
-    .bind(fence.character_id.as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
+        .bind(fence.character_id.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
     let Some(root) = root else {
         return Ok(Err(CharacterProgressionError::AuthorityRejected));
     };

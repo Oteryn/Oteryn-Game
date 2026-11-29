@@ -134,7 +134,11 @@ fn replay_probes(root: Option<&Path>, original: bool) -> Result<(), Error> {
             CommandStatus::Accepted
         };
         let (unlocked, selected) = hazard_state;
-        let expected_payload: &[u8] = if refused { &[] } else { &[unlocked, selected] };
+        let expected_payload: &[u8] = if refused {
+            hazard::LEVEL_LOCKED
+        } else {
+            &[unlocked, selected]
+        };
         let probe = match root {
             Some(root) if original => Probe::load_original(root, key)?,
             Some(root) => Probe::load(root, key)?,
@@ -178,18 +182,8 @@ fn replay_probes(root: Option<&Path>, original: bool) -> Result<(), Error> {
             None => Intent::HazardQuery,
         };
         let confirmed = panel.summary.clone();
-        let command = if refused {
-            // The UI fences a known locked level. Simulate sending it without bounds,
-            // then restore the confirmed state so the refusal must preserve it.
-            assert!(request(&mut panel, intent).is_none());
-            let bounds = panel.hazard.take();
-            let command = request(&mut panel, intent);
-            panel.hazard = bounds;
-            command
-        } else {
-            request(&mut panel, intent)
-        }
-        .ok_or_else(|| format!("{key}: no Hazard request"))?;
+        let command =
+            request(&mut panel, intent).ok_or_else(|| format!("{key}: no Hazard request"))?;
         assert_eq!(command.capability, 117, "{key}");
         assert_eq!(command.kind, hazard::COMMAND_TYPE_HAZARD, "{key}");
         assert_eq!(command.payload, probe.request, "{key}");
@@ -199,10 +193,7 @@ fn replay_probes(root: Option<&Path>, original: bool) -> Result<(), Error> {
         assert_eq!(panel.hazard, Some(hazard_state), "{key}");
         assert!(!panel.pending, "{key}");
         if refused {
-            assert_eq!(
-                panel.feedback,
-                Some("The server refused the boss status query")
-            );
+            assert_eq!(panel.feedback, Some("Locked"));
             assert_eq!(panel.summary, confirmed);
         } else {
             assert_eq!(panel.feedback, None, "{key}");
@@ -254,17 +245,17 @@ fn e2e_w10_keeps_base_level_one_selection_and_refusal_without_bounds() -> Result
     let confirmed = panel.summary.clone();
 
     panel.fields[2] = "2".into();
-    assert!(request(&mut panel, Intent::HazardSelect).is_none());
-    panel.hazard = None;
     let command = request(&mut panel, Intent::HazardSelect).ok_or("locked select request")?;
     assert_eq!(command.payload, [2]);
-    let refusal = fixture(2, Some(2), CommandStatus::Rejected, Vec::new());
-    assert!(!apply_result(&mut panel, &refusal.reply));
-    assert_eq!(panel.hazard, None);
-    assert_eq!(
-        panel.feedback,
-        Some("The server refused the boss status query")
+    let refusal = fixture(
+        2,
+        Some(2),
+        CommandStatus::Rejected,
+        hazard::LEVEL_LOCKED.to_vec(),
     );
+    assert!(!apply_result(&mut panel, &refusal.reply));
+    assert_eq!(panel.hazard, Some((1, 1)));
+    assert_eq!(panel.feedback, Some("Locked"));
     assert_eq!(panel.summary, confirmed);
     assert!(!panel.pending);
 
@@ -341,7 +332,7 @@ fn write_capture() -> Result<TempDir, Error> {
         ("initial", &[][..], 1_u32, &[1, 1][..]),
         ("query", &[], 1, &[2, 1]),
         ("select", &[2], 1, &[2, 2]),
-        ("locked", &[3], 2, &[]),
+        ("locked", &[3], 2, hazard::LEVEL_LOCKED),
         ("unchanged", &[], 1, &[2, 2]),
         ("relog", &[], 1, &[2, 2]),
     ]

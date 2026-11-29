@@ -64,11 +64,35 @@ async fn probe(
     Ok(())
 }
 
-async fn logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
-    let (result, detail, _, _) = logout_once(client).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("W10.client first logout refused: {detail}").into());
+async fn assert_durable(clients: &SeamClients<'_>, expected: (i16, i16, i64)) -> TestResult {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let recorded: (i16, i16, i64) = sqlx::query_as(
+        "SELECT unlocked, selected, (SELECT count(*) FROM game_character_hazard_receipts r
+         WHERE r.character_id=h.character_id)
+         FROM game_character_hazard h WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if recorded != expected {
+        return Err(
+            format!("W10 durable Hazard expected {expected:?}, observed {recorded:?}").into(),
+        );
     }
+    if expected.2 == 1 {
+        let receipt: (i16, Vec<u8>, bool) = sqlx::query_as(
+            "SELECT selected_requested, result,
+                    COALESCE(committed_character_revision = original_character_revision + 1, false)
+             FROM game_character_hazard_receipts WHERE character_id=encode($1,'hex')::uuid",
+        )
+        .bind(clients.characters[0].as_slice())
+        .fetch_one(&mut db)
+        .await?;
+        if receipt != (2, vec![2, 2], true) {
+            return Err(format!("W10 select did not commit its exact change: {receipt:?}").into());
+        }
+    }
+    evidence(&format!("W10_DURABLE hazard={recorded:?}"));
     Ok(())
 }
 
@@ -78,6 +102,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let world = full_row_w10::primal_world(clients)?;
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W10_ACCOUNT").await?;
     let clients = &dedicated.clients(clients);
+    evidence("FIXTURE W10.client profile=w10-primal level=500");
     character_prep::declare_seeded(
         "W10.client",
         "level=500",
@@ -91,9 +116,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "w10-primal".into(),
     )
     .await?;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     full_row_w10::stage_primal_challenger(clients).await?;
+    evidence("FIXTURE_PLACEMENT W10.client primal approach=(33548,32751,-14)");
     let mut client = connect_character(clients, 0xd1, 0).await?;
     if client.join_snapshot().game_session_id == session
         || tile(client.world_spatial().actor_position)?
@@ -120,6 +146,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         &[1, 1],
     )
     .await?;
+    assert_durable(clients, (1, 1, 0)).await?;
     full_row_w10::defeat_primal(&mut client).await?;
     probe(
         &mut client,
@@ -130,6 +157,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         &[2, 1],
     )
     .await?;
+    assert_durable(clients, (2, 1, 0)).await?;
     probe(
         &mut client,
         root,
@@ -139,13 +167,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         &[2, 2],
     )
     .await?;
+    assert_durable(clients, (2, 2, 1)).await?;
     probe(
         &mut client,
         root,
         "locked",
         &[3],
         CommandStatus::Rejected,
-        &[],
+        wire::hazard::LEVEL_LOCKED,
     )
     .await?;
     probe(
@@ -157,15 +186,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         &[2, 2],
     )
     .await?;
+    assert_durable(clients, (2, 2, 1)).await?;
     if client.join_snapshot().game_session_id != instance_session {
         return Err("Hazard probes crossed an Instance session boundary".into());
     }
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut client = connect_character(clients, 0xd2, 0).await?;
     if client.join_snapshot().game_session_id == instance_session {
         return Err("Hazard durability check reused the original game session".into());
     }
+    assert_durable(clients, (2, 2, 1)).await?;
     probe(
         &mut client,
         root,
@@ -175,7 +206,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         &[2, 2],
     )
     .await?;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     capture(
         root,
         "w10-expected.txt",

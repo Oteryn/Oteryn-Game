@@ -74,7 +74,7 @@ fn accepted(step: u8, reply: (CommandStatus, Vec<u8>), expected: [u8; 2]) -> Ste
 }
 
 fn rejected(step: u8, reply: (CommandStatus, Vec<u8>)) -> StepResult {
-    if reply.0 != CommandStatus::Rejected || !reply.1.is_empty() {
+    if reply.0 != CommandStatus::Rejected || reply.1 != hazard::LEVEL_LOCKED {
         return Err(failed(
             step,
             format!("status={:?},payload={:?}", reply.0, reply.1),
@@ -731,7 +731,7 @@ mod tests {
     fn hazard_reply_checks_require_exact_status_and_delta() {
         assert!(accepted(1, (CommandStatus::Accepted, vec![1, 1]), [1, 1]).is_ok());
         assert!(accepted(1, (CommandStatus::Accepted, vec![2, 1]), [1, 1]).is_err());
-        assert!(rejected(2, (CommandStatus::Rejected, Vec::new())).is_ok());
+        assert!(rejected(2, (CommandStatus::Rejected, hazard::LEVEL_LOCKED.to_vec())).is_ok());
         assert!(rejected(2, (CommandStatus::Accepted, Vec::new())).is_err());
     }
 }

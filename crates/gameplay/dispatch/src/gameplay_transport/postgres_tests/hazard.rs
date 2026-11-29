@@ -122,7 +122,10 @@ fn scenario() -> TestResult {
         );
         assert_eq!(
             exchange(&owner, &mut admitted, 2, &[2]).await?,
-            (CommandStatus::Rejected, vec![])
+            (
+                CommandStatus::Rejected,
+                oteryn_protocol_oteryn::hazard::LEVEL_LOCKED.to_vec()
+            )
         );
         // Administrative seed represents earned unlocks; no client packet grants them.
         let mut seed = h.pool.begin().await?;
@@ -235,23 +238,38 @@ fn scenario() -> TestResult {
         for _ in 0..2 {
             sqlx::raw_sql(include_str!(
                 "../../../../../../apps/game-server/migrations/0332_character_hazard.sql"
-            )).execute(&mut *historical).await?;
+            ))
+            .execute(&mut *historical)
+            .await?;
         }
         historical.rollback().await?;
         for migration in [
-            include_str!("../../../../../../apps/game-server/migrations/0708_primal_hazard_unlock.sql"),
-            include_str!("../../../../../../apps/game-server/migrations/0709_character_soul_war.sql"),
-            include_str!("../../../../../../apps/game-server/migrations/0710_rotten_blood_quest.sql"),
-            include_str!("../../../../../../apps/game-server/migrations/0711_endgame_terminal_outcomes.sql"),
+            include_str!(
+                "../../../../../../apps/game-server/migrations/0708_primal_hazard_unlock.sql"
+            ),
+            include_str!(
+                "../../../../../../apps/game-server/migrations/0709_character_soul_war.sql"
+            ),
+            include_str!(
+                "../../../../../../apps/game-server/migrations/0710_rotten_blood_quest.sql"
+            ),
+            include_str!(
+                "../../../../../../apps/game-server/migrations/0711_endgame_terminal_outcomes.sql"
+            ),
         ] {
             let mut replay_migration = h.pool.begin().await?;
-            sqlx::raw_sql(migration).execute(&mut *replay_migration).await?;
+            sqlx::raw_sql(migration)
+                .execute(&mut *replay_migration)
+                .await?;
             replay_migration.commit().await?;
         }
         let replayed_guard: String = sqlx::query_scalar(
             "SELECT pg_get_functiondef('game_character_progression_consistency_guard()'::regprocedure)",
         ).fetch_one(&h.pool).await?;
-        assert_eq!(replayed_guard, current_guard, "migration replay preserves every receipt owner");
+        assert_eq!(
+            replayed_guard, current_guard,
+            "migration replay preserves every receipt owner"
+        );
         let access: (bool,bool,bool) = sqlx::query_as("SELECT has_table_privilege('oteryn_game_runtime','game_character_hazard','SELECT'),has_table_privilege('oteryn_game_runtime','game_character_hazard','UPDATE'),has_table_privilege('oteryn_game_runtime','game_character_hazard','DELETE')").fetch_one(&h.pool).await?;
         assert_eq!(access, (true, true, false));
         eprintln!(

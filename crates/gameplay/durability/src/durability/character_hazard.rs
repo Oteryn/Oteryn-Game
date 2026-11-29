@@ -49,7 +49,7 @@ impl DurabilityRoot {
                     if receipt.try_get::<i16,_>("selected_requested")? != requested as i16 { return Ok(Err(CharacterProgressionError::ConflictingOccurrence)); }
                     response = receipt.try_get("result")?;
                 } else {
-                    if requested > unlocked as u16 { return Ok(Ok(None)); }
+                    if requested > unlocked as u16 { return Ok(Err(CharacterProgressionError::HazardLevelLocked)); }
                     let state = sqlx::query("SELECT character_revision::text,level,total_experience,profile_revision,ruleset_revision,content_revision,simulation_revision,evidence_revision,declaration_revision,policy_revision,reward_revision FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
                         .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
                     if numeric_u64(&state,"character_revision")? != root.revision || !state_matches_root(&state,&root) { return Err(DurabilityError::InvalidStoredState); }

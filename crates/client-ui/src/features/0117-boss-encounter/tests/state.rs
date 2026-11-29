@@ -378,7 +378,8 @@ fn hazard_panel_shows_unlocked_levels_and_blocks_locked_selection() {
     assert!(text.contains("Selected level 2 of 5 unlocked"));
     assert!(text.contains("Enter"));
     p.fields[2] = "6".into();
-    assert!(request(&mut p, Intent::HazardSelect).is_none());
+    assert!(request(&mut p, Intent::HazardSelect).is_some());
+    p.pending = false;
     p.fields[2] = "5".into();
     assert!(request(&mut p, Intent::HazardSelect).is_some());
 }

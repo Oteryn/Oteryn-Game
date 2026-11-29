@@ -18,6 +18,9 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             )
             .await
         {
+            GuildReply::Payload(bytes) if bytes == oteryn_protocol_oteryn::hazard::LEVEL_LOCKED => {
+                Dispatch::Reply(crate::foundation::CommandStatus::Rejected, bytes)
+            }
             GuildReply::Payload(bytes) => {
                 Dispatch::Reply(crate::foundation::CommandStatus::Accepted, bytes)
             }

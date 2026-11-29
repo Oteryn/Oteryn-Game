@@ -10,7 +10,9 @@ pub(super) fn command(panel: &BossEncounterPanel, intent: Intent) -> Option<Feat
                 Intent::HazardRaise => panel.hazard?.1.checked_add(1)?,
                 _ => panel.fields[2].parse::<u8>().ok()?,
             };
-            if panel.hazard.is_some_and(|(unlocked, _)| level > unlocked) {
+            if !matches!(intent, Intent::HazardSelect)
+                && panel.hazard.is_some_and(|(unlocked, _)| level > unlocked)
+            {
                 return None;
             }
             let bytes = vec![level];

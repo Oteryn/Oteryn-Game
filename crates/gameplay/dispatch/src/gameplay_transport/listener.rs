@@ -391,6 +391,13 @@ where
             ),
         },
     };
+    if matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)) {
+        let _ = tokio::time::timeout(
+            Duration::from_secs(2),
+            tokio::io::AsyncWriteExt::shutdown(&mut stream),
+        )
+        .await;
+    }
     report_transport_close(&end, served, admit_started.elapsed(), trace);
     if let ConnectionEnd::AdmittedThenClosed(session, _)
     | ConnectionEnd::AdmittedThenDisconnected(session)

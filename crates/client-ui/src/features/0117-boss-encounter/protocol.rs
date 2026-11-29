@@ -292,7 +292,16 @@ pub fn apply_result(panel: &mut BossEncounterPanel, result: &GatedCommandResult)
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        panel.feedback = Some(tr!("The server refused the boss status query"));
+        panel.feedback = Some(
+            if panel.pending_kind == boss_encounter::hazard::COMMAND_TYPE_HAZARD
+                && result.status == CommandStatus::Rejected
+                && result.payload == boss_encounter::hazard::LEVEL_LOCKED
+            {
+                tr!("Locked")
+            } else {
+                tr!("The server refused the boss status query")
+            },
+        );
         return false;
     }
     if panel.pending_kind != boss_encounter::COMMAND_TYPE_BOSS_COOLDOWNS {

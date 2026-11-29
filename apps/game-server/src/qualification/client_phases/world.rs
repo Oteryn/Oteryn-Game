@@ -1,5 +1,7 @@
 //! Real-world journeys use the same pinned bundle and native content as `serve`.
 use super::*;
+#[path = "harness_support.rs"]
+mod harness_support;
 use crate::map::boot::BundleWorld;
 use crate::map::overlay::TilePos;
 use std::collections::{BTreeMap, VecDeque};
@@ -1038,6 +1040,8 @@ async fn logout_attempts(
 #[cfg(test)]
 mod logout_attempt_tests {
     use super::*;
+    #[path = "harness_support.rs"]
+    mod harness_support;
 
     #[test]
     fn required_mechanic_reply_rejects_nonaccepted_status() {
