@@ -1,7 +1,8 @@
 //! Read timed values and paired forms only from the admitted native generation.
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{
-    ReferenceItemField, ReferenceItemTarget, ReferenceTemporalMode, ReferenceTransformKind,
+    ReferenceItemField, ReferenceItemSemantics, ReferenceItemTarget, ReferenceTemporalMode,
+    ReferenceTransformKind,
 };
 use crate::domain::timed_item_host::resolve_timed_definition;
 use crate::durability::item_mint::TypedDefinitionRef;
@@ -47,6 +48,12 @@ fn transform(
     })
 }
 
+pub(super) fn has_equip_target(semantics: &ReferenceItemSemantics) -> bool {
+    matches!(&semantics.use_transform, ReferenceItemField::Known(transforms)
+        if transforms.targets.iter().any(|entry| entry.kind == ReferenceTransformKind::Equip
+            && matches!(entry.target, ReferenceItemField::Known(_))))
+}
+
 /// Equipped forms are resolved from the same admitted pair as their timed budget.
 /// Custody retains the base definition and instance; the active form is a worn view.
 pub(super) fn equipped_definition(
@@ -57,10 +64,7 @@ pub(super) fn equipped_definition(
         return None;
     }
     let policy = native.item_policy(&definition.production_key, &definition.revision_ref)?;
-    let paired = matches!(&policy.record().semantics.use_transform, ReferenceItemField::Known(transforms)
-        if transforms.targets.iter().any(|entry| entry.kind == ReferenceTransformKind::Equip
-            && matches!(entry.target, ReferenceItemField::Known(_))));
-    if paired {
+    if has_equip_target(&policy.record().semantics) {
         let active = transform(native, definition, ReferenceTransformKind::Equip)?;
         if native
             .item_policy(&active.production_key, &active.revision_ref)
