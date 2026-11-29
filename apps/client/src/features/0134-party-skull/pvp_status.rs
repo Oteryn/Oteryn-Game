@@ -8,6 +8,7 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
     panel.incoming_situations = None;
     panel.incoming_ids = None;
     panel.incoming_attackers.clear();
+    panel.outgoing_remaining_ms = None;
     panel.unjustified = None;
     panel.skull_timer = None;
     panel.black_limits_milli = None;
@@ -49,6 +50,14 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
                 Some((id, attacker, s.remaining_ms))
             }),
     );
+    if panel.situation_attacker {
+        panel.outgoing_remaining_ms = status
+            .situations
+            .iter()
+            .filter(|situation| !situation.incoming)
+            .map(|situation| situation.remaining_ms)
+            .max();
+    }
     let mut incoming: Vec<_> = status
         .situations
         .iter()

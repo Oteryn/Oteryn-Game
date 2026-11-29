@@ -12,12 +12,28 @@ const AGGRESSION_LIFETIME: Duration = Duration::from_secs(70);
 
 type Placement = [u8; 16];
 type Hit = (Option<EntityRef>, Instant);
-type SituationKey = (u64, Placement);
 
 struct CapturedHit {
     placement: Placement,
     received: Instant,
     first_failed_at: Option<Instant>,
+    possible_prior_situation: bool,
+}
+
+impl CapturedHit {
+    fn can_pair(&self, requested_at: Instant, replied_at: Instant, remaining_ms: u64) -> bool {
+        if self.first_failed_at.is_none() {
+            return true;
+        }
+        let start_bounds = AGGRESSION_LIFETIME
+            .checked_sub(Duration::from_millis(remaining_ms))
+            .and_then(|age| Some((requested_at.checked_sub(age)?, replied_at.checked_sub(age)?)));
+        start_bounds.is_some_and(|(earliest, latest)| {
+            // Damage receipts have no situation ID. If an earlier situation may
+            // have been active at the hit, preserve a possibly distinct incoming one.
+            latest <= self.received || (!self.possible_prior_situation && earliest <= self.received)
+        })
+    }
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
@@ -40,7 +56,9 @@ impl LegacySignal {
 pub(super) struct Engagements {
     observed_at: Option<Instant>,
     status: Option<Vec<u64>>,
-    placed_status: Option<HashSet<SituationKey>>,
+    seen_situations: Option<HashSet<u64>>,
+    outgoing_until: Option<Instant>,
+    incoming_until: Vec<(Placement, Instant)>,
     legacy_unpaired: Vec<(LegacySignal, Instant)>,
     captured_hits: Vec<CapturedHit>,
     unpaired_situations: Vec<Placement>,
@@ -103,28 +121,29 @@ impl Engagements {
 
             // Statuses that arrive first can pair with later hits until the next reply.
             self.unpaired_situations.clear();
-            let current = panel.incoming_attackers.iter().map(|&(id, attacker, _)| (id, attacker)).collect();
-            if let Some(mut previous) = self.placed_status.replace(current)
-                && enabled
-            {
-                let requested_at = panel.status_requested_at.unwrap_or(at);
-                for (id, attacker, remaining_ms) in &panel.incoming_attackers {
-                    if previous.insert((*id, *attacker)) {
-                        // The request time avoids adding reply transit time to the inferred start.
-                        let started_at = AGGRESSION_LIFETIME
-                            .checked_sub(Duration::from_millis(*remaining_ms))
-                            .and_then(|age| requested_at.checked_sub(age));
-                        if let Some(index) = self.captured_hits.iter().position(|hit| {
-                            hit.placement == *attacker
-                                && (hit.first_failed_at.is_none()
-                                    || started_at.is_some_and(|start| start <= hit.received))
-                        }) {
-                            self.captured_hits.remove(index);
-                        } else {
-                            self.unpaired_situations.push(*attacker);
-                            started += 1;
-                        }
-                    }
+            self.outgoing_until = panel
+                .outgoing_remaining_ms
+                .and_then(|ms| at.checked_add(Duration::from_millis(ms)));
+            self.incoming_until.clear();
+            let baseline = self.seen_situations.is_none();
+            let seen = self.seen_situations.get_or_insert_with(HashSet::new);
+            let requested_at = panel.status_requested_at.unwrap_or(at).min(at);
+            for &(id, attacker, remaining_ms) in &panel.incoming_attackers {
+                if let Some(until) = at.checked_add(Duration::from_millis(remaining_ms)) {
+                    self.incoming_until.push((attacker, until));
+                }
+                if !seen.insert(id) || baseline || !enabled {
+                    continue;
+                }
+                // Snapshot identity decides repeat captures. Age is only for relating a
+                // newly seen ID to a hit receipt that did not carry one.
+                if let Some(index) = self.captured_hits.iter().position(|hit| {
+                    hit.placement == attacker && hit.can_pair(requested_at, at, remaining_ms)
+                }) {
+                    self.captured_hits.remove(index);
+                } else {
+                    self.unpaired_situations.push(attacker);
+                    started += 1;
                 }
             }
             self.captured_hits.clear();
@@ -150,6 +169,10 @@ impl Engagements {
                     placement,
                     received,
                     first_failed_at: panel.status_failed_at.filter(|&at| received <= at),
+                    possible_prior_situation: self.outgoing_until.is_some_and(|until| received < until)
+                        || self.incoming_until.iter().any(|&(attacker, until)| {
+                            attacker == placement && received < until
+                        }),
                 });
             }
             1
