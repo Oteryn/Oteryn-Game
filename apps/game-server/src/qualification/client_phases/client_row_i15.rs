@@ -142,6 +142,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("I15 equipment read reused the equip session".into());
     }
     assert_active_ring(client.inventory(), base, active)?;
+    let capacity_before_hit = admission_capacity(&mut client).await?;
 
     let start = tile(client.world_spatial().actor_position)?;
     let navigation_world = world.clone();
@@ -229,6 +230,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 
     let mut client = connect_character(&clients, 0xb2, 0).await?;
     assert_active_ring(client.inventory(), base, active)?;
+    let capacity_after_hit = admission_capacity(&mut client).await?;
+    if capacity_after_hit != capacity_before_hit {
+        return Err(format!("I15 capacity changed across the field hit: {capacity_before_hit:?} -> {capacity_after_hit:?}").into());
+    }
     let durable_position = tile(client.world_spatial().actor_position)?;
     let durable_vitals = client
         .actor_vitals()
@@ -331,6 +336,34 @@ fn assert_active_ring(
         return Err("I15 expected exactly one active Energy Ring 3088 on fresh admission".into());
     }
     Ok(())
+}
+
+async fn admission_capacity(
+    client: &mut DevClientSession,
+) -> TestResult<oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity> {
+    // Complete the admission publication before issuing a movement command.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let mut baseline = None;
+    loop {
+        for event in client.take_events() {
+            match event {
+                SessionEvent::InventoryCapacity(delta) if baseline.is_none() => {
+                    baseline = Some(delta.value);
+                }
+                event => reject_item_changes([event])?,
+            }
+        }
+        if let Some(capacity) = baseline {
+            return Ok(capacity);
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("I15 admission capacity was not published before movement".into());
+        }
+        client
+            .service_liveness(remaining.min(Duration::from_millis(50)))
+            .await?;
+    }
 }
 
 fn reject_item_changes(events: impl IntoIterator<Item = SessionEvent>) -> TestResult {
