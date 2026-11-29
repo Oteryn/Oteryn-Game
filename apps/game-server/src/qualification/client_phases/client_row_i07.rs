@@ -827,60 +827,70 @@ async fn run_journey(
             started.elapsed().as_millis(),
         ));
     }
-    // The control-socket completion can precede the gameplay inventory publication.
-    // Check the publications for the granted inputs before asserting a clean logout.
-    let mut published = 0;
-    while published < missing.len() {
-        let remaining = budget
-            .deadline
-            .borrow()
-            .saturating_duration_since(tokio::time::Instant::now());
-        for event in client.wait_for_events(remaining).await? {
-            use oteryn_dev_client::SessionEvent;
-            match event {
-                SessionEvent::Inventory(delta) => {
-                    let inventory = delta.value;
-                    let added = inventory
-                        .entries
-                        .len()
-                        .saturating_sub(initial_inventory.entries.len());
-                    if added <= published
-                        || added > missing.len()
-                        || inventory.main_backpack != initial_inventory.main_backpack
-                        || inventory.equipment != initial_inventory.equipment
-                        || inventory.entries[added..] != initial_inventory.entries
-                        || !inventory.entries[..added]
-                            .iter()
-                            .map(|entry| (entry.item_definition_ref.get(), entry.count.get()))
-                            .eq(missing[..added]
-                                .iter()
-                                .rev()
-                                .map(|&(_, definition)| (definition, 1)))
-                    {
-                        return Err(format!(
-                            "I07 unexpected picker grant publication: {inventory:?}"
-                        )
-                        .into());
-                    }
-                    published = added;
-                }
-                SessionEvent::OpenContainer(_) | SessionEvent::ContainerViews(_) => {
-                    return Err(
-                        format!("I07 picker grants changed container views: {event:?}").into(),
-                    );
-                }
-                _ => {}
-            }
-        }
-    }
     timing.enter("picker_logout");
     let picker_seed_session = client.join_snapshot().game_session_id;
-    require_logout(&mut client).await?;
+    // Fixture completion and its optional inventory publication arrive on different sockets.
+    // Correlate both queued and late publications with the exact explicitly granted inputs.
+    let mut events = client.take_events();
+    events.extend(logout_events(&mut client).await?);
+    let mut published = 0;
+    for event in events {
+        if let oteryn_dev_client::SessionEvent::Inventory(delta) = event {
+            let inventory = delta.value;
+            let added = inventory
+                .entries
+                .len()
+                .saturating_sub(initial_inventory.entries.len());
+            if added <= published
+                || added > missing.len()
+                || inventory.main_backpack != initial_inventory.main_backpack
+                || inventory.equipment != initial_inventory.equipment
+                || inventory.entries[added..] != initial_inventory.entries
+                || !inventory.entries[..added]
+                    .iter()
+                    .map(|entry| (entry.item_definition_ref.get(), entry.count.get()))
+                    .eq(missing[..added]
+                        .iter()
+                        .rev()
+                        .map(|&(_, definition)| (definition, 1)))
+            {
+                return Err(
+                    format!("I07 unexpected picker grant publication: {inventory:?}").into(),
+                );
+            }
+            published = added;
+        } else if logout_custody_event(&event) {
+            return Err(format!("I07 picker grants changed unrelated custody: {event:?}").into());
+        }
+    }
     drop(client);
     timing.enter("loot_admission");
     let mut client = connect_world(clients, 0x07).await?;
     if client.join_snapshot().game_session_id == picker_seed_session {
         return Err("I07 picker inventory admission reused its provisioning session".into());
+    }
+    let picker_inventory = client
+        .inventory()
+        .ok_or("I07 picker relog inventory missing")?;
+    let expected_picker_entries = missing
+        .iter()
+        .rev()
+        .map(|&(_, definition)| (definition, 1))
+        .chain(
+            initial_inventory
+                .entries
+                .iter()
+                .map(|entry| (entry.item_definition_ref.get(), entry.count.get())),
+        );
+    if !picker_inventory
+        .entries
+        .iter()
+        .map(|entry| (entry.item_definition_ref.get(), entry.count.get()))
+        .eq(expected_picker_entries)
+    {
+        return Err(
+            "I07 picker relog inventory differs from the exact grant and baseline entries".into(),
+        );
     }
     let admitted_position = client.world_spatial().actor_position;
     if tile(admitted_position)? != TOWN {
@@ -2192,41 +2202,50 @@ async fn run_journey(
     Ok(())
 }
 
-async fn require_logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
+fn logout_custody_event(event: &oteryn_dev_client::SessionEvent) -> bool {
     use oteryn_protocol_oteryn::{
         container_tree::STATE_DOMAIN_CONTAINER_VIEWS,
         item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER},
         npc_service::{STATE_DOMAIN_NPC_CONVERSATION, STATE_DOMAIN_NPC_TRADE_WINDOW},
         quest_log::STATE_DOMAIN_QUEST_LOG,
     };
+    matches!(
+        event.domain_id(),
+        STATE_DOMAIN_CHARACTER_INVENTORY
+            | STATE_DOMAIN_CONTAINER_VIEWS
+            | STATE_DOMAIN_OPEN_CONTAINER
+            | STATE_DOMAIN_NPC_CONVERSATION
+            | STATE_DOMAIN_NPC_TRADE_WINDOW
+            | STATE_DOMAIN_QUEST_LOG
+    )
+}
 
-    // The session exchange applies and queues every delta preceding the correlated reply.
+async fn require_logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
     // Events already read by the preceding steps are outside the logout exchange.
     let _ = client.take_events();
+    for event in logout_events(client).await? {
+        if logout_custody_event(&event) {
+            return Err(format!("I07 unexpected publication through logout: {event:?}").into());
+        }
+    }
+    Ok(())
+}
+
+async fn logout_events(
+    client: &mut oteryn_dev_client::DevClientSession,
+) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
+    // The session exchange applies and queues every delta preceding the correlated reply.
     let logout = client.session_mut().logout().await?;
     let duplicates = client.session_mut().take_duplicate_outcomes();
     if !duplicates.is_empty() {
         return Err(format!("I07 duplicate command results through logout: {duplicates:?}").into());
-    }
-    for event in client.take_events() {
-        if matches!(
-            event.domain_id(),
-            STATE_DOMAIN_CHARACTER_INVENTORY
-                | STATE_DOMAIN_CONTAINER_VIEWS
-                | STATE_DOMAIN_OPEN_CONTAINER
-                | STATE_DOMAIN_NPC_CONVERSATION
-                | STATE_DOMAIN_NPC_TRADE_WINDOW
-                | STATE_DOMAIN_QUEST_LOG
-        ) {
-            return Err(format!("I07 unexpected publication through logout: {event:?}").into());
-        }
     }
     if logout.status != CommandStatus::Accepted
         || logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
         return Err(format!("I07 first-attempt logout refused: {logout:?}").into());
     }
-    Ok(())
+    Ok(client.take_events())
 }
 
 async fn require_quiver(
