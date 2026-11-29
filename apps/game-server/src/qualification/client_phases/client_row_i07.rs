@@ -400,6 +400,89 @@ async fn require_routes(
     Ok(())
 }
 
+// Tibia Global's capacity formula, in centi-ounces, for the I07 fixture vocations.
+fn i07_maximum_capacity(level: i64, vocation: &str) -> Option<u32> {
+    let level = u32::try_from(level).ok().filter(|level| *level > 0)?;
+    let (gain, base) = match vocation {
+        "none" => (2_000_u32, 56_000_u32),
+        "sorcerer" | "druid" => (1_000, 59_000),
+        "paladin" if level >= 8 => (2_000, 51_000),
+        "knight" | "monk" if level >= 8 => (2_500, 47_000),
+        "paladin" | "knight" | "monk" => (1_000, 59_000),
+        _ => return None,
+    };
+    gain.checked_mul(level)?.checked_add(base)
+}
+
+async fn i07_committed_maximum_capacity(
+    database: &mut sqlx::PgConnection,
+    character: &[u8],
+) -> TestResult<u32> {
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, COALESCE(b.vocation,'none')
+         FROM game_character_progression_state p
+         LEFT JOIN game_character_build_state b USING (character_id)
+         WHERE p.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character)
+    .fetch_one(database)
+    .await?;
+    i07_maximum_capacity(level, &vocation).ok_or_else(|| {
+        format!("I07 invalid capacity oracle level={level} vocation={vocation}").into()
+    })
+}
+
+fn require_stable_maximum_capacity(
+    client: &mut oteryn_dev_client::DevClientSession,
+    expected: u32,
+) -> TestResult {
+    use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
+    use oteryn_protocol_oteryn::world_spatial_entities::{
+        DeltaSidecar, EntityFields, decode_world_spatial_entities_delta_with_sidecar,
+    };
+    let session = client.session_mut();
+    let selected = session.selected_capabilities();
+    if !selected.contains(&CAPABILITY_INVENTORY_CAPACITY_V1) {
+        return Err("I07 admission omitted capacity capability".into());
+    }
+    let fields = EntityFields::selected(selected);
+    let (_, _, deltas) = session
+        .world_entity_replay()
+        .ok_or("I07 capacity audit has an incomplete entity delta chain")?;
+    let mut first = None;
+    for delta in deltas {
+        let (_, _, sidecar) =
+            decode_world_spatial_entities_delta_with_sidecar(&delta.payload, fields)
+                .map_err(|error| format!("I07 capacity audit delta decode: {error:?}"))?;
+        if let Some(DeltaSidecar::InventoryCapacity(capacity)) = sidecar {
+            if capacity.capacity != expected {
+                return Err(format!(
+                    "I07 maximum capacity mismatch at sequence {}: expected={expected} actual={}",
+                    delta.server_sequence, capacity.capacity
+                )
+                .into());
+            }
+            first.get_or_insert(delta.server_sequence);
+        }
+    }
+    let first = first.ok_or("I07 no capacity frame through Accepted logout")?;
+    evidence(&format!(
+        "I07_MAXIMUM_CAPACITY session={} first_sequence={first} centi_ounces={expected}",
+        uuid_text(session.join_snapshot().game_session_id.as_bytes())
+    ));
+    Ok(())
+}
+
+#[test]
+fn i07_capacity_oracle_covers_vocation_and_rookie_boundary() {
+    assert_eq!(i07_maximum_capacity(1, "none"), Some(58_000));
+    assert_eq!(i07_maximum_capacity(8, "sorcerer"), Some(67_000));
+    assert_eq!(i07_maximum_capacity(7, "paladin"), Some(66_000));
+    assert_eq!(i07_maximum_capacity(8, "paladin"), Some(67_000));
+    assert_eq!(i07_maximum_capacity(9, "paladin"), Some(69_000));
+    assert_eq!(i07_maximum_capacity(0, "paladin"), None);
+}
+
 async fn place_released_picker_at_locker(
     database: &mut sqlx::PgConnection,
     clients: &SeamClients<'_>,
@@ -898,8 +981,10 @@ async fn run_journey(
         ChannelId::decode(&clients.channel)?,
     )?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let maximum_capacity = i07_committed_maximum_capacity(&mut database, &clients.characters[1]).await?;
     timing.enter("picker_admission");
     let mut client = connect_world(clients, 0x07).await?;
+    client.session_mut().enable_extended_world_entity_replay();
     timing.enter("picker_grants");
     let initial_inventory = client
         .inventory()
@@ -933,7 +1018,7 @@ async fn run_journey(
     // Fixture completion and its optional inventory publication arrive on different sockets.
     // Correlate both queued and late publications with the exact explicitly granted inputs.
     let mut events = client.take_events();
-    events.extend(logout_events(&mut client, &mut database).await?);
+    events.extend(logout_events(&mut client, &mut database, maximum_capacity).await?);
     let mut published = 0;
     for event in events {
         if let oteryn_dev_client::SessionEvent::Inventory(delta) = event {
@@ -1512,7 +1597,7 @@ async fn run_journey(
         None
     };
     timing.enter("loot_logout");
-    require_logout(&mut client, &mut database).await?;
+    require_logout(&mut client, &mut database, maximum_capacity).await?;
     drop(client);
     timing.enter("relog_admission");
     let mut fresh = connect_world(clients, 0x07).await?;
@@ -2186,13 +2271,14 @@ async fn run_journey(
     evidence("I07_STACK_CAP_REPEAT moved=2 skipped=1");
     timing.enter("corpse_logout");
     require_no_loot_custody_events(
-        logout_events(&mut fresh, &mut database).await?,
+        logout_events(&mut fresh, &mut database, maximum_capacity).await?,
         before_nearby,
         capture.previous,
     )?;
     drop(fresh);
     timing.enter("readback_admission");
     let mut readback = connect_world(clients, 0x07).await?;
+    readback.session_mut().enable_extended_world_entity_replay();
     timing.enter("final_readback");
     let readback_session = readback.join_snapshot().game_session_id;
     if readback_session == original_session
@@ -2338,7 +2424,7 @@ async fn run_journey(
         ));
     }
     timing.enter("final_logout");
-    require_logout(&mut readback, &mut database).await?;
+    require_logout(&mut readback, &mut database, maximum_capacity).await?;
     timing.record("complete");
     evidence(
         "I07_LOOT_CUSTODY final_relog=true exact_ids_counts_slots=true pouch=inbox backpack=equipped click_sibling=retained skip_listed=retained",
@@ -2394,10 +2480,11 @@ fn logout_custody_event(event: &oteryn_dev_client::SessionEvent) -> bool {
 async fn require_logout(
     client: &mut oteryn_dev_client::DevClientSession,
     database: &mut sqlx::PgConnection,
+    maximum_capacity: u32,
 ) -> TestResult {
     // Events already read by the preceding steps are outside the logout exchange.
     let _ = client.take_events();
-    for event in logout_events(client, database).await? {
+    for event in logout_events(client, database, maximum_capacity).await? {
         if logout_custody_event(&event) {
             return Err(format!("I07 unexpected publication through logout: {event:?}").into());
         }
@@ -2408,6 +2495,7 @@ async fn require_logout(
 async fn logout_events(
     client: &mut oteryn_dev_client::DevClientSession,
     database: &mut sqlx::PgConnection,
+    maximum_capacity: u32,
 ) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
     // The session exchange applies and queues every delta preceding the correlated reply.
     let logout = client.session_mut().logout().await?;
@@ -2433,6 +2521,7 @@ async fn logout_events(
         return Err(format!("I07 release absent at Accepted logout: session={session:?} {logout:?}").into());
     }
     client.session_mut().drain_through_logout(logout).await?;
+    require_stable_maximum_capacity(client, maximum_capacity)?;
     evidence(&format!(
         "I07_LOGOUT_CLOSE session={} command_id={} server_sequence={} tls=close_notify",
         uuid_text(session.as_bytes()), logout.command_id, logout.result_server_sequence
