@@ -157,19 +157,22 @@ pub(super) async fn acquire_from(
     } else {
         walk(client, world, &path).await?;
     }
-    let entities = client.world_entities().ok_or("seller entity view absent")?;
-    let mut actors = entities.iter().filter(|entity| {
-        entity.kind == oteryn_dev_client::EntityKind::Npc
-            && seller.is_none_or(|(_, name, _, _)| entity.display_name.is_some_and(|value| value.as_str() == Ok(name)))
-            && npc.placements.iter().filter(|p| placed(p)).any(|p| {
-                entity.position.x == i32::from(p.x) && entity.position.y == i32::from(p.y)
-                    && entity.position.floor == -i16::from(p.floor)
-            })
-    });
-    let actor = actors.next().map(|entry| entry.entity).ok_or("seller not visible after walk")?;
-    if seller.is_some() && actors.next().is_some() {
-        return Err("expected exactly one named purchase actor".into());
-    }
+    let actor = {
+        let entities = client.world_entities().ok_or("seller entity view absent")?;
+        let mut actors = entities.iter().filter(|entity| {
+            entity.kind == oteryn_dev_client::EntityKind::Npc
+                && seller.is_none_or(|(_, name, _, _)| entity.display_name.is_some_and(|value| value.as_str() == Ok(name)))
+                && npc.placements.iter().filter(|p| placed(p)).any(|p| {
+                    entity.position.x == i32::from(p.x) && entity.position.y == i32::from(p.y)
+                        && entity.position.floor == -i16::from(p.floor)
+                })
+        });
+        let actor = actors.next().map(|entry| entry.entity).ok_or("seller not visible after walk")?;
+        if seller.is_some() && actors.next().is_some() {
+            return Err("expected exactly one named purchase actor".into());
+        }
+        actor
+    };
     let unit_price = seller.map(|(_, _, _, price)| price);
     for text in ["hi", "trade"] {
         let reply = runtime::talk(client.session_mut(), &wire::NpcTalkIntent { npc_actor: actor, text: text.into() }).await?;
