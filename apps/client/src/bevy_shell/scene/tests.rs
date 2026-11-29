@@ -154,6 +154,41 @@ fn real_edge_labels_reuse_dense_projected_entities() -> TestResult {
         .add_systems(Update, project);
     app.world_mut().spawn((Window::default(), PrimaryWindow));
     app.update();
+    #[cfg(feature = "qualification-i09")]
+    {
+        let source_count = {
+            let owner = app.world().non_send::<HostOwner>();
+            owner
+                .play
+                .as_ref()
+                .ok_or("active scene")?
+                .view
+                .scene()
+                .sprites()
+                .instances()
+                .len()
+        };
+        let index = (0..source_count)
+            .find(|&index| qualification_quad_is_projected(app.world_mut(), index))
+            .ok_or("production scene never submitted an overlay quad")?;
+        let layer_one: Vec<_> = app
+            .world_mut()
+            .query_filtered::<Entity, With<WorldQuad>>()
+            .iter(app.world())
+            .collect();
+        for entity in &layer_one {
+            app.world_mut()
+                .entity_mut(*entity)
+                .insert(Visibility::Hidden);
+        }
+        assert!(!qualification_quad_is_projected(app.world_mut(), index));
+        for entity in layer_one {
+            app.world_mut()
+                .entity_mut(entity)
+                .insert(Visibility::Inherited);
+        }
+        assert!(qualification_quad_is_projected(app.world_mut(), index));
+    }
     let first = app.world().resource::<SceneCache>().entities.clone();
     assert_eq!(first.len(), expected.len());
     app.update();

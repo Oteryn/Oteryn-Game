@@ -6,7 +6,7 @@ use super::*;
 #[cfg(feature = "qualification-i09")]
 use oteryn_dev_client::{
     DevClientSession,
-    world_interaction::{Action, Command, Selection, Target},
+    world_interaction::{self, Action, Command, Selection, Target},
 };
 #[cfg(feature = "qualification-i09")]
 use oteryn_protocol_oteryn::world_map::{self, MapDefinition, MapOrigin};
@@ -200,6 +200,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             )),
         }),
     };
+    let Target::Object(object) = &command.target else {
+        return Err("I09 Rotate expectation is not a world object".into());
+    };
+    let stale_payload = world_interaction::world_object::encode_use_intent(object)
+        .map_err(|error| format!("I09 stale probe encoding: {error:?}"))?;
+    let mut unselected = command.clone();
+    unselected.selection = None;
+    let session = client.session_mut();
+    let next = session.next_command_id();
+    if world_interaction::send_framed(session, &unselected, true).await? != "Target changed"
+        || session.next_command_id() != next
+    {
+        return Err("I09 missing Rotate selection crossed the production send guard".into());
+    }
+    evidence("I09_MENU_ASSERTION missing-selection=Target-changed no-command-sent");
     let inventory = client.session_mut().inventory().cloned();
     let actor = client.world_spatial().actor_position;
     let initial_session = client.join_snapshot().game_session_id;
@@ -285,6 +300,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     require_unique_chair(&delta.value.tiles, target, item)?;
+    // This protocol-boundary probe complements the native menu refusal above.
+    let stale = client
+        .session_mut()
+        .world_context_use(&stale_payload)
+        .await?;
+    let (payload, detail) =
+        oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&stale.payload)
+            .map_err(|error| format!("I09 stale refusal detail: {error:?}"))?;
+    let disposition = world_interaction::world_object::decode_use_result(payload);
+    if stale.status != CommandStatus::Accepted
+        || disposition != Ok(world_interaction::world_object::UseDisposition::StaleState)
+        || detail.is_some()
+    {
+        return Err(format!("I09 stale Rotate expected Accepted/StaleState, got {stale:?}, {disposition:?}, {detail:?}").into());
+    }
+    evidence(&format!(
+        "I09_STALE_PROBE command_id={} reply_sequence={} disposition=StaleState",
+        stale.command_id, stale.server_sequence
+    ));
     assert_chair(&mut client, target, item)?;
     probe_chair_collision(&mut client, world, approach, at).await?;
     assert_chair(&mut client, target, item)?;
@@ -317,9 +351,39 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         if relogged.session_mut().inventory() != inventory.as_ref() {
             return Err("I09 relog changed character inventory".into());
         }
-        let relog_id = uuid_text(relogged.join_snapshot().game_session_id.as_bytes());
-        let cleanup = relogged.session_mut().logout().await?;
-        require_clean_logout("relog", cleanup)?;
+        let relog_session = relogged.join_snapshot().game_session_id;
+        let relog_id = uuid_text(relog_session.as_bytes());
+        // Logout of the rotating session is asserted exactly once above.
+        // This second session has already supplied the relog assertions.
+        for attempt in 1..=4 {
+            let cleanup = relogged.session_mut().logout().await?;
+            if !can_retry_relog_cleanup(cleanup, attempt) {
+                require_clean_logout("relog cleanup", cleanup)?;
+                break;
+            }
+            if relogged.join_snapshot().game_session_id != relog_session
+                || relogged.world_spatial().actor_position != position
+                || relogged.session_mut().inventory() != inventory.as_ref()
+            {
+                return Err("I09 Busy relog cleanup changed client state".into());
+            }
+            assert_chair(&mut relogged, target, item)?;
+            require_release_state(&mut database, &relog_id, clients.characters[1], false).await?;
+            let db_server_ms: i64 = sqlx::query_scalar(
+                "SELECT (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint",
+            )
+            .fetch_one(&mut database)
+            .await?;
+            evidence(&format!(
+                "I09_RETRY step=relog-cleanup reason=Busy attempt={} server_sequence={} db_server_ms={db_server_ms}",
+                attempt + 1,
+                cleanup.result_server_sequence
+            ));
+            relogged
+                .service_liveness(Duration::from_millis(250))
+                .await?;
+        }
+        require_release_state(&mut database, &relog_id, clients.characters[1], true).await?;
         relogged
             .session_mut()
             .qualification_require_logout_eof()
@@ -455,6 +519,13 @@ fn require_unique_chair(
     Ok(())
 }
 
+#[cfg(any(feature = "qualification-i09", test))]
+fn can_retry_relog_cleanup(outcome: oteryn_dev_client::LogoutOutcome, attempt: usize) -> bool {
+    attempt < 4
+        && outcome.status == CommandStatus::Rejected
+        && outcome.result == Some(LogoutResult::Busy)
+}
+
 fn require_clean_logout(phase: &str, outcome: oteryn_dev_client::LogoutOutcome) -> TestResult {
     if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
         return Err(format!("I09 {phase} first logout refused: {outcome:?}").into());
@@ -583,6 +654,14 @@ fn i09_logout_gate_keeps_refusal_details() -> TestResult {
         status: CommandStatus::Accepted,
         result: Some(LogoutResult::Accepted),
     };
+    assert!(!can_retry_relog_cleanup(accepted, 1));
+    let busy = oteryn_dev_client::LogoutOutcome {
+        status: CommandStatus::Rejected,
+        result: Some(LogoutResult::Busy),
+        ..accepted
+    };
+    assert!(can_retry_relog_cleanup(busy, 1));
+    assert!(!can_retry_relog_cleanup(busy, 4));
     assert!(require_clean_logout("initial", accepted).is_ok());
     for (result, detail) in [
         (Some(LogoutResult::Busy), "Busy"),
@@ -599,6 +678,10 @@ fn i09_logout_gate_keeps_refusal_details() -> TestResult {
             result,
             ..accepted
         };
+        assert_eq!(
+            can_retry_relog_cleanup(refusal, 1),
+            result == Some(LogoutResult::Busy)
+        );
         let Err(error) = require_clean_logout("initial", refusal) else {
             return Err("I09 logout gate accepted a refusal".into());
         };

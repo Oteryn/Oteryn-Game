@@ -373,6 +373,7 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
     let mut committed = false;
     let mut logged_out = false;
     let mut rotated_item = None;
+    let mut stale_refused = false;
     for frame in &frames[joined..] {
         frame.validate(Direction::ServerToClient, true)?;
         if frame.connection_generation() != generation {
@@ -433,10 +434,22 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
                 committed = true;
             } else if let Some(sent) = sent.filter(|_| sequence < logout_sequence) {
                 match sent.command_type {
+                    oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => {
+                        let (payload, detail) = session.item_result_payload(result.payload)?;
+                        if stale_refused || sequence <= delta_sequence
+                            || sent.payload != rotation_command.payload
+                            || result.status != CommandStatus::Accepted
+                            || decode_use_result(payload) != Ok(UseDisposition::StaleState)
+                            || detail.is_some()
+                        {
+                            return Err("I09 original downstream stale Rotate did not return StaleState".into());
+                        }
+                        stale_refused = true;
+                    }
                     world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
                         let direction = world_spatial::decode_step_intent(sent.payload)
                             .map_err(SessionError::from)?;
-                        if sequence <= delta_sequence || step_directions.next() != Some(direction) {
+                        if !stale_refused || sequence <= delta_sequence || step_directions.next() != Some(direction) {
                             return Err("I09 original collision probe sent an unexpected step".into());
                         }
                         let (payload, detail) = session.item_result_payload(result.payload)?;
@@ -566,6 +579,7 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
     let expected_chair =
         |tiles: &[MapTile]| has_unique_chair(tiles, target, ordinal, &rotated_item);
     if !logged_out
+        || !stale_refused
         || next_command.next().is_some()
         || step_directions.next().is_some()
         || !session
@@ -575,10 +589,20 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
         return Err("I09 original session did not retain the exact chair through logout".into());
     }
 
+    // Negative codec probe on the reconstructed live state, after all wire checks.
+    assert_malformed_map_is_atomic(
+        &mut session,
+        last_sequence
+            .checked_add(1)
+            .ok_or("I09 probe sequence overflow")?,
+    )?;
+
+    eprintln!("I09_REPLAY_ASSERTION valid-envelope-malformed-domain-17=atomic");
     let relog_bytes = std::fs::read(root.join("i09-relog-frames.bin"))?;
     let relog_frames =
         validate_envelopes(root, "i09-relog-envelopes.json", &relog_bytes, relog_id)?;
-    let (relogged, _) = admit_original(&relog_bytes, &relog_frames, relog_id).await?;
+    let (mut relogged, relog_joined) =
+        admit_original(&relog_bytes, &relog_frames, relog_id).await?;
     if relogged.world_spatial().actor_position != saved
         || !relogged
             .world_map_snapshot()
@@ -587,6 +611,64 @@ async fn replay_original(root: &Path) -> Result<(), BoxError> {
         return Err(
             "I09 original relog state differs from the saved position or rotated chair".into(),
         );
+    }
+    let mut relog_sequence = relogged.last_server_sequence();
+    let first_cleanup = relogged.next_command_id();
+    let mut cleanup_attempt = 0_u64;
+    let mut cleanup_accepted = false;
+    for frame in &relog_frames[relog_joined..] {
+        frame.validate(Direction::ServerToClient, true)?;
+        if frame.connection_generation() != relogged.connection_generation || cleanup_accepted {
+            return Err("I09 unexpected frame after relog cleanup or across connections".into());
+        }
+        let sequence = frame.server_sequence();
+        if sequence != 0 {
+            if relog_sequence.checked_add(1) != Some(sequence) {
+                return Err("I09 relog frame sequence is discontinuous".into());
+            }
+            relog_sequence = sequence;
+        }
+        match frame.message_type() {
+            MessageType::LivenessProbe => {}
+            MessageType::StateDelta => match decode_state_delta(frame.payload())?.domain_id {
+                world_map::STATE_DOMAIN_WORLD_MAP_VIEW => {
+                    map_transport::apply(&mut relogged, sequence, frame.payload())?;
+                    if !relogged
+                        .world_map_snapshot()
+                        .is_some_and(|map| expected_chair(&map.tiles))
+                    {
+                        return Err("I09 relog update changed the rotated chair".into());
+                    }
+                }
+                oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+                | oteryn_protocol_oteryn::item_view::STATE_DOMAIN_OPEN_CONTAINER
+                | oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS => {
+                    return Err("I09 item change during relog cleanup".into());
+                }
+                _ => {}
+            },
+            MessageType::CommandResult => {
+                use oteryn_protocol_oteryn::logout::{LogoutResult, decode_logout_result};
+                let result = decode_command_result(frame.payload())?;
+                if Some(result.command_id) != first_cleanup.checked_add(cleanup_attempt)
+                    || cleanup_attempt >= 4
+                {
+                    return Err("I09 relog cleanup command ID or retry bound violated".into());
+                }
+                cleanup_attempt += 1;
+                match (result.status, decode_logout_result(result.payload)) {
+                    (CommandStatus::Accepted, Ok(LogoutResult::Accepted)) => {
+                        cleanup_accepted = true
+                    }
+                    (CommandStatus::Rejected, Ok(LogoutResult::Busy)) if cleanup_attempt < 4 => {}
+                    _ => return Err("I09 unexpected typed relog cleanup result".into()),
+                }
+            }
+            _ => return Err("I09 unexpected relog cleanup frame type".into()),
+        }
+    }
+    if !cleanup_accepted {
+        return Err("I09 relog cleanup terminal receipt missing".into());
     }
     let observer_bytes = std::fs::read(root.join("i09-observer-frames.bin"))?;
     let observer_frames = validate_envelopes(
@@ -651,8 +733,11 @@ fn decode_original_commands(
         commands.insert(command.command_id, command);
         transcript = &transcript[end..];
     }
-    if uses != 1 {
-        return Err(format!("I09 expected one written Rotate, found {uses} USE commands").into());
+    if uses != 2 {
+        return Err(format!(
+            "I09 expected native Rotate and the downstream stale probe, found {uses} USE commands"
+        )
+        .into());
     }
     Ok(commands)
 }
@@ -787,7 +872,7 @@ fn assert_malformed_map_is_atomic<S: SessionStream>(
     let header = session.map_header;
     let revisions = session.gated_revisions.clone();
     let framed = encode_state_delta(
-        1,
+        session.connection_generation,
         sequence,
         domain,
         snapshot.revision,

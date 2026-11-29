@@ -106,6 +106,7 @@ pub async fn rotate_live_chair<S: SessionStream + Send>(
     );
     app.insert_resource(skins);
     super::super::game_ui::install_qualification_projection(&mut app);
+    super::super::scene::install_qualification(&mut app);
     let (session, observed, trace) = TRACE
         .scope(RefCell::new(Trace::default()), async move {
             let (session, observed) = tokio::join!(
@@ -251,11 +252,13 @@ async fn observe_rotation(
     let mut feedback_at = None;
     let mut clicked = false;
     let mut original_menu = None;
+    let mut original_ready_at = None;
     loop {
         let ui_started = Instant::now();
         app.update();
         let ui_elapsed = ui_started.elapsed();
-        let mut rotated = false;
+        let mut rotated = None;
+        let mut original = None;
         let ready_to_click = {
             let mut owner = app.world_mut().non_send_mut::<HostOwner>();
             let play = owner.play.as_mut().ok_or("I09 native play missing")?;
@@ -282,8 +285,7 @@ async fn observe_rotation(
                     })?;
                 }
                 if rotate_presented(feedback_seen, orientation) {
-                    textures.check(&play.view, target, true)?;
-                    rotated = true;
+                    rotated = Some(textures.check(&play.view, target, true)?);
                 }
                 false
             } else if play.link.qualification_scope_ready(session_id) {
@@ -292,13 +294,16 @@ async fn observe_rotation(
                         "I09 native Rotate pre-state differs: orientation={orientation:?} feedback={feedback:?}"
                     ).into());
                 }
-                textures.check(&play.view, target, false)?;
+                original = Some(textures.check(&play.view, target, false)?);
                 true
             } else {
                 false
             }
         };
-        if rotated && visible_terminal_feedback(&mut app) {
+        if rotated.is_some_and(|index| {
+            super::super::scene::qualification_quad_is_projected(app.world_mut(), index)
+        }) && visible_terminal_feedback(&mut app)
+        {
             let displayed_at = Instant::now();
             require_display_window(
                 feedback_at.ok_or("I09 feedback timestamp missing")?,
@@ -318,6 +323,16 @@ async fn observe_rotation(
             return Ok(displayed_at);
         }
         if ready_to_click {
+            let start = *original_ready_at.get_or_insert_with(Instant::now);
+            if start.elapsed() >= Duration::from_secs(5) {
+                return Err("I09 original chair never reached the shipped projection".into());
+            }
+        }
+        if ready_to_click
+            && original.is_some_and(|index| {
+                super::super::scene::qualification_quad_is_projected(app.world_mut(), index)
+            })
+        {
             crate::bevy_shell::input::hits::qualification_right_click(&mut app, tile)?;
             let owner = app.world().non_send::<HostOwner>();
             let Some(Request {
@@ -585,7 +600,7 @@ impl ChairTextures {
         Ok(Self { original, rotated })
     }
 
-    fn check(&self, view: &PlayView, target: ActorPosition, rotated: bool) -> Result {
+    fn check(&self, view: &PlayView, target: ActorPosition, rotated: bool) -> Result<usize> {
         let scene = view.scene();
         let tile = scene
             .view()
@@ -595,13 +610,14 @@ impl ChairTextures {
         } else {
             (&self.original, &self.rotated)
         };
-        let mut expected_count = 0;
+        let mut expected_indices = Vec::new();
         let mut forbidden_count = 0;
         for (range, floor) in scene.floor_quad_ranges() {
             if *floor != target.floor {
                 continue;
             }
-            for quad in &scene.sprites().instances()[range.clone()] {
+            for index in range.clone() {
+                let quad = &scene.sprites().instances()[index];
                 let atlas = scene.unlit_atlas();
                 let width = atlas.width() as usize;
                 let height = atlas.height() as usize;
@@ -619,26 +635,27 @@ impl ChairTextures {
                             == texture.pixels[row * cell * 4..(row + 1) * cell * 4]
                     })
                 };
-                expected_count += usize::from(
-                    chair_quad_at_placement(
-                        quad.position,
-                        quad.size,
-                        tile,
-                        expected.offset,
-                        scene.view().tile_px(),
-                    ) && matches(expected),
-                );
+                if chair_quad_at_placement(
+                    quad.position,
+                    quad.size,
+                    tile,
+                    expected.offset,
+                    scene.view().tile_px(),
+                ) && matches(expected)
+                {
+                    expected_indices.push(index);
+                }
                 let overlaps = (quad.position[0] - tile[0]).abs() < quad.size[0]
                     && (quad.position[1] - tile[1]).abs() < quad.size[1];
                 forbidden_count += usize::from(overlaps && matches(forbidden));
             }
         }
-        if (expected_count, forbidden_count) != (1, 0) {
+        if expected_indices.len() != 1 || forbidden_count != 0 {
             return Err(format!(
-                "I09 native chair texture mismatch rotated={rotated} expected={expected_count} forbidden={forbidden_count}"
+                "I09 native chair texture mismatch rotated={rotated} expected={} forbidden={forbidden_count}", expected_indices.len()
             ).into());
         }
-        Ok(())
+        Ok(expected_indices[0])
     }
 }
 

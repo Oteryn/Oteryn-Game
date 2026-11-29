@@ -312,3 +312,171 @@ fn project_quad(
     );
     Some((sprite, transform))
 }
+
+#[cfg(feature = "qualification-i09")]
+pub(super) fn install_qualification(app: &mut App) {
+    app.init_resource::<SceneCache>()
+        .init_resource::<Time>()
+        .init_resource::<Assets<Image>>()
+        .init_resource::<Assets<Mesh>>()
+        .init_resource::<Assets<ColorMaterial>>()
+        .add_systems(Update, project);
+}
+
+/// Checks the actual submitted entities/assets after the production projection runs.
+#[cfg(feature = "qualification-i09")]
+pub(super) fn qualification_quad_is_projected(world: &mut World, index: usize) -> bool {
+    use bevy::{mesh::VertexAttributeValues, window::PrimaryWindow};
+    let Some(owner) = world.get_non_send::<HostOwner>() else {
+        return false;
+    };
+    let Some(play) = &owner.play else {
+        return false;
+    };
+    let scene = play.view.scene();
+    let Some(quad) = scene.sprites().instances().get(index) else {
+        return false;
+    };
+    let Some(window) = world
+        .iter_entities()
+        .find(|entity| entity.contains::<PrimaryWindow>())
+        .and_then(|entity| entity.get::<Window>())
+    else {
+        return false;
+    };
+    let cache = world.resource::<SceneCache>();
+    let Some(image) = cache.atlas_image() else {
+        return false;
+    };
+    let atlas = scene.atlas();
+    if world
+        .resource::<Assets<Image>>()
+        .get(image)
+        .and_then(|asset| asset.data.as_deref())
+        != Some(atlas.rgba())
+    {
+        return false;
+    }
+    let (width, height) = scene.view().viewport_px();
+    let clip_size = Vec2::new(width as f32, height as f32);
+    let viewport = world.resource::<WorldViewport>();
+    let size = if viewport.size.x > 0 {
+        viewport.size.as_vec2()
+    } else {
+        Vec2::new(
+            window.physical_width() as f32,
+            window.physical_height() as f32,
+        )
+    };
+    let viewport = QuadViewport {
+        size,
+        offset: ((size - clip_size) * 0.5).floor(),
+        clip_size,
+        scale: window.scale_factor(),
+        scroll: play
+            .view
+            .camera_offset(std::time::Instant::now())
+            .map_or(Vec2::ZERO, Vec2::from),
+    };
+    let lighting = &scene.sprites().lighting;
+    let tint = lighting.quad_tint(quad, index, QuadLayer::Overlay);
+    let Some((expected, transform)) = project_quad(
+        quad,
+        tint,
+        scene.tiles().instances().len() + index,
+        image,
+        atlas,
+        viewport,
+    ) else {
+        return false;
+    };
+    let layer = RenderLayers::layer(1);
+    if lighting.sources.is_empty() {
+        return world.iter_entities().any(|entity| {
+            entity.contains::<WorldQuad>()
+                && entity.get::<RenderLayers>() == Some(&layer)
+                && entity.get::<Visibility>() != Some(&Visibility::Hidden)
+                && entity.get::<Transform>() == Some(&transform)
+                && entity.get::<Sprite>().is_some_and(|sprite| {
+                    sprite.image == expected.image
+                        && sprite.rect == expected.rect
+                        && sprite.custom_size == expected.custom_size
+                        && sprite.color.alpha() > 0.
+                })
+        });
+    }
+
+    let mut vertices = smooth::Vertices::default();
+    vertices.push(
+        lighting,
+        quad,
+        index,
+        QuadLayer::Overlay,
+        (&expected, transform, viewport),
+    );
+    let expected_mesh = vertices.mesh();
+    let meshes = world.resource::<Assets<Mesh>>();
+    let materials = world.resource::<Assets<ColorMaterial>>();
+    world.iter_entities().any(|entity| {
+        if entity.get::<RenderLayers>() != Some(&layer)
+            || entity.get::<Visibility>() == Some(&Visibility::Hidden)
+            || entity.get::<Transform>() != Some(&Transform::IDENTITY)
+            || !entity
+                .get::<MeshMaterial2d<ColorMaterial>>()
+                .and_then(|material| materials.get(&material.0))
+                .is_some_and(|material| {
+                    material.texture.as_ref() == Some(image) && material.color.alpha() > 0.
+                })
+        {
+            return false;
+        }
+        let Some(mesh) = entity.get::<Mesh2d>().and_then(|mesh| meshes.get(&mesh.0)) else {
+            return false;
+        };
+        let (
+            Some(VertexAttributeValues::Float32x3(positions)),
+            Some(VertexAttributeValues::Float32x3(wanted)),
+        ) = (
+            mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+            expected_mesh.attribute(Mesh::ATTRIBUTE_POSITION),
+        )
+        else {
+            return false;
+        };
+        let (
+            Some(VertexAttributeValues::Float32x2(uv)),
+            Some(VertexAttributeValues::Float32x2(wanted_uv)),
+        ) = (
+            mesh.attribute(Mesh::ATTRIBUTE_UV_0),
+            expected_mesh.attribute(Mesh::ATTRIBUTE_UV_0),
+        )
+        else {
+            return false;
+        };
+        let Some(VertexAttributeValues::Float32x4(colors)) = mesh.attribute(Mesh::ATTRIBUTE_COLOR)
+        else {
+            return false;
+        };
+        let (Some(indices), Some(wanted_indices)) = (mesh.indices(), expected_mesh.indices())
+        else {
+            return false;
+        };
+        let indices: Vec<_> = indices.iter().collect();
+        positions
+            .windows(wanted.len())
+            .enumerate()
+            .any(|(start, actual)| {
+                actual == wanted
+                    && uv.get(start..start + wanted.len()) == Some(wanted_uv)
+                    && colors
+                        .get(start..start + wanted.len())
+                        .is_some_and(|colors| colors.iter().all(|c| c[3] > 0.))
+                    && indices.windows(wanted_indices.len()).any(|actual| {
+                        actual
+                            .iter()
+                            .copied()
+                            .eq(wanted_indices.iter().map(|i| start + i))
+                    })
+            })
+    })
+}
