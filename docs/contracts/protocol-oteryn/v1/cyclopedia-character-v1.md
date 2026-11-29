@@ -66,8 +66,9 @@ session fence; a foreign query reads its most recent permitted observation.
 | 9 | Defence | the same observation, with live defence and protection facts |
 | 10 | Misc | the same observation, including blessings and active Wealth Duplex |
 
-Tabs 2 and 3 page the last 30 days (`HISTORY_WINDOW_MS`), newest first; tabs 4
-and 5 page by key. Tabs 1, 6, 7, 8, 9 and 10 ignore the page.
+Tab 2 pages the last 30 days of participation (`HISTORY_WINDOW_MS`), and tab 3
+pages the last 70 days of PvP kills (`PVP_KILL_HISTORY_WINDOW_MS`), newest first.
+Tabs 4 and 5 page by key. Tabs 1, 6, 7, 8, 9 and 10 ignore the page.
 
 ## Character tab reply
 

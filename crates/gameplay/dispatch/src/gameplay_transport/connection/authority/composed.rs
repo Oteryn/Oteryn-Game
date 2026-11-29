@@ -1713,6 +1713,23 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.observe_actor_vitals(actor, game_session_id).await
     }
 
+    async fn vitals_publication_current(
+        &self,
+        actor: ExactActorRef,
+        admitted: AdmittedSession,
+    ) -> bool {
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
+        runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+            && states.current_cooldown_transport(
+                actor,
+                admitted.game_session_id,
+                admitted.continuity.connection_generation,
+            )
+    }
+
     async fn observe_join_vitals(
         &self,
         actor: ExactActorRef,

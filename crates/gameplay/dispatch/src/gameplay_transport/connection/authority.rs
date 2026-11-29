@@ -1646,6 +1646,15 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// Validates the actor and transport after the refresh has collected its vitals.
+    fn vitals_publication_current(
+        &self,
+        _actor: ExactActorRef,
+        _admitted: AdmittedSession,
+    ) -> impl Future<Output = bool> {
+        async { true }
+    }
+
     fn observe_join_vitals(
         &self,
         actor: ExactActorRef,

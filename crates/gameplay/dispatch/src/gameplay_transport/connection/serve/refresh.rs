@@ -49,6 +49,14 @@ where
     else {
         return Ok(());
     };
+    // The tick can capture lethal vitals before the activity owner retires the
+    // actor. Recheck after the other awaited work, including for the fallback.
+    if !authority
+        .vitals_publication_current(session.actor, session.admitted)
+        .await
+    {
+        return Ok(());
+    }
     let Some((delta_sequence, delta)) = vitals_delta(
         session.generation,
         session.sequence,

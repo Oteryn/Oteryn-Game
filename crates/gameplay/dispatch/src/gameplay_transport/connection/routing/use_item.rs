@@ -107,19 +107,24 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         if let Some((ledger, reference)) = receipt {
             ledger.set_use_receipt(reference, Some(transport::session_ingress::UseReceipt::Drome));
         }
-        match tokio::time::timeout(
+        let timed = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_drome_cube(actor, use_command, intent.clone(), source),
         )
-        .await
-        {
-            Ok(Ok(Some(outcome))) => return Some(Dispatch::Use(outcome)),
-            Ok(Ok(None)) => {
+        .await;
+        // Drop the cancelled owner future and its guards before reading its gate.
+        let outcome = match timed {
+            Ok(outcome) => outcome,
+            Err(_) => authority.drome_use_after_timeout(actor, use_command).await,
+        };
+        match outcome {
+            Ok(Some(outcome)) => return Some(Dispatch::Use(outcome)),
+            Ok(None) => {
                 if let Some((ledger, reference)) = receipt {
                     ledger.set_use_receipt(reference, None);
                 }
             }
-            Ok(Err(())) | Err(_) => {
+            Err(()) => {
                 transport::operator_event("drome_cube_use failed: owner_unavailable_or_deadline");
                 // The receipt read may have failed before identifying its owner.
                 return None;

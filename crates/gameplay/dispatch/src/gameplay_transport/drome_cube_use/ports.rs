@@ -16,6 +16,18 @@ macro_rules! authority_methods {
         > {
             async { Ok(None) }
         }
+
+        /// Classifies cancellation after the route deadline. Without owner
+        /// evidence, retain the command for receipt recovery.
+        fn drome_use_after_timeout(
+            &self,
+            _actor: $crate::foundation::ExactActorRef,
+            _command: $crate::gameplay_transport::connection::UseCommand,
+        ) -> impl std::future::Future<
+            Output = Result<Option<$crate::gameplay_transport::connection::UseOutcome>, ()>,
+        > {
+            async { Err(()) }
+        }
     };
 }
 pub(in crate::gameplay_transport) use authority_methods;
@@ -37,6 +49,14 @@ macro_rules! composed_methods {
             }
             self.use_drome_cube_impl(actor, command, intent, source)
                 .await
+        }
+
+        async fn drome_use_after_timeout(
+            &self,
+            actor: $crate::foundation::ExactActorRef,
+            command: $crate::gameplay_transport::connection::UseCommand,
+        ) -> Result<Option<$crate::gameplay_transport::connection::UseOutcome>, ()> {
+            self.drome_preflight_unavailable(actor, command).await
         }
     };
 }

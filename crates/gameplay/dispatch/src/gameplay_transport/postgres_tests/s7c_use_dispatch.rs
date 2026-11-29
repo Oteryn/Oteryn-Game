@@ -59,6 +59,7 @@ const RAT: &str = "oteryn:creature.rat";
 enum Case {
     Gold,
     CubeShort,
+    SpellLaneBusy,
     CubeExhausted,
     AidProbeExhausted,
     OrdinaryUse,
@@ -104,6 +105,14 @@ fn s7c_cube_use_survives_a_short_holder_checkout() -> TestResult {
         return Ok(());
     };
     run(admin, Case::CubeShort)
+}
+
+#[test]
+fn s7c_fresh_carried_use_rejects_at_the_spell_lane_deadline() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run(admin, Case::SpellLaneBusy)
 }
 
 #[test]
@@ -235,6 +244,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
     let (label, entries): (_, &[(&str, i64)]) = match case {
         Case::Gold => ("s7c_gold", &[(GOLD, 100), (GOLD, 99)]),
         Case::CubeShort => ("s7c_cube_short", &[(DROME_CUBE_KEY, 1)]),
+        Case::SpellLaneBusy => ("s7c_use_lane_busy", &[(DROME_CUBE_KEY, 1)]),
         Case::CubeExhausted => ("s7c_cube_exhausted", &[(DROME_CUBE_KEY, 1)]),
         Case::AidProbeExhausted => ("s7c_aid_probe_exhausted", &[(DROME_CUBE_KEY, 1)]),
         Case::OrdinaryUse => ("s7c_i14_use", &[(MEAT, 1), (POTION, 1)]),
@@ -259,7 +269,11 @@ async fn scenario(admin: String, case: Case) -> TestResult {
 async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResult {
     let recovery = if matches!(
         case,
-        Case::Gold | Case::CubeShort | Case::OrdinaryUse | Case::ScrollWithoutCapability
+        Case::Gold
+            | Case::CubeShort
+            | Case::SpellLaneBusy
+            | Case::OrdinaryUse
+            | Case::ScrollWithoutCapability
     ) {
         prepare_current_session(h).await?;
         None
@@ -478,6 +492,30 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
                 client.shutdown().await?;
                 Ok(None)
             }
+            Case::SpellLaneBusy => {
+                let cube = definition(DROME_CUBE_KEY)?;
+                let target = UseTarget::Item(
+                    inventory
+                        .iter()
+                        .find(|item| item.item_definition_ref == cube)
+                        .ok_or("carried Cube")?
+                        .handle,
+                );
+                let permit = owner.spell_lane.acquire().await.map_err(|_| "held lane")?;
+                send_use(&mut client, 1, 1, target.clone()).await?;
+                tokio::time::pause();
+                let result = read_use(&mut client, 1).await;
+                tokio::time::resume();
+                assert_eq!(result?, (CommandStatus::Rejected, UseDisposition::Rejected));
+                drop(permit);
+                send_use(&mut client, 1, 2, target).await?;
+                assert_eq!(
+                    read_use(&mut client, 2).await?,
+                    (CommandStatus::Accepted, UseDisposition::Committed),
+                );
+                client.shutdown().await?;
+                Ok(None)
+            }
             Case::CubeExhausted | Case::AidProbeExhausted => {
                 let target = UseTarget::ItemByDefinition(definition(DROME_CUBE_KEY)?);
                 for status in [CommandStatus::Rejected, CommandStatus::DuplicateReplay] {
@@ -580,6 +618,13 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
         }
         Case::CubeShort => {
             assert_eq!(retained.continuity.next_command_id, 2);
+            assert_eq!(
+                count(h, "SELECT count(*) FROM game_drome_cube_uses").await?,
+                1
+            );
+        }
+        Case::SpellLaneBusy => {
+            assert_eq!(retained.continuity.next_command_id, 3);
             assert_eq!(
                 count(h, "SELECT count(*) FROM game_drome_cube_uses").await?,
                 1
@@ -789,10 +834,8 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     }
 
     async fn observe_visible_entities(&self, actor: ExactActorRef) -> Option<ChannelEntities> {
-        if matches!(self.case, Case::OrdinaryUse) {
-            return self.owner.observe_visible_entities(actor).await;
-        }
-        None
+        // Every case negotiates world-spatial entities for the join snapshot.
+        self.owner.observe_visible_entities(actor).await
     }
 
     async fn observe_character_inventory(
@@ -911,6 +954,14 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         result
     }
 
+    async fn drome_use_after_timeout(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+    ) -> Result<Option<UseOutcome>, ()> {
+        self.owner.drome_use_after_timeout(actor, command).await
+    }
+
     async fn use_drome_cube(
         &self,
         actor: ExactActorRef,
@@ -941,6 +992,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
                 return using.await;
             }
             Case::Gold
+            | Case::SpellLaneBusy
             | Case::CoinCommitted
             | Case::CoinNotApplied
             | Case::ScrollDefinitionCommitted

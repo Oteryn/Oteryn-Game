@@ -1,6 +1,10 @@
 /// A monk actor whose first periodic Serene evaluation changes Serene (SPELL-D8 §8.2).
+#[derive(Default)]
 struct SereneAuthority {
     ticks: Cell<usize>,
+    lethal_tick: bool,
+    retire_after_tick: bool,
+    retired: Cell<bool>,
 }
 
 impl FreshAdmissionAuthority for SereneAuthority {
@@ -20,7 +24,15 @@ impl FreshAdmissionAuthority for SereneAuthority {
         _actor: ExactActorRef,
         _game_session_id: GameSessionId,
     ) -> Option<(u64, ActorVitals)> {
+        if self.retire_after_tick && self.ticks.get() > 0 {
+            self.retired.set(true);
+            return None;
+        }
         Some((1, SERENE_VITALS))
+    }
+
+    async fn vitals_publication_current(&self, _: ExactActorRef, _: AdmittedSession) -> bool {
+        !self.retired.get()
     }
 
     async fn tick_vitals(
@@ -33,6 +45,11 @@ impl FreshAdmissionAuthority for SereneAuthority {
         Some((
             2,
             ActorVitals {
+                health: if self.lethal_tick {
+                    0
+                } else {
+                    SERENE_VITALS.health
+                },
                 serene: false,
                 ..SERENE_VITALS
             },
@@ -47,9 +64,7 @@ fn the_serene_cadence_publishes_a_changed_vitals_delta() -> Result<(), Box<dyn E
     use super::super::actor_spell::tests as spell;
     run(async {
         let (_runtime, actor, session) = spell::runtime_with_player(0x71);
-        let authority = SereneAuthority {
-            ticks: Cell::new(0),
-        };
+        let authority = SereneAuthority::default();
         let admitted = AdmittedSession {
             game_session_id: session,
             world_id: WorldId::decode(&uuid_v7(0x60))?,
@@ -267,4 +282,85 @@ fn admitted_cast_pays_once_publishes_vitals_and_a_retry_expires() -> Result<(), 
         );
         Ok(())
     })
+}
+
+#[test]
+fn lethal_tick_vitals_publish_only_for_the_current_actor() -> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| run(lethal_tick_vitals_scenario()).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "lethal vitals scenario panicked")??;
+    Ok(())
+}
+
+async fn lethal_tick_vitals_scenario() -> Result<(), Box<dyn Error>> {
+    tokio::time::pause();
+    for retire_after_tick in [false, true] {
+        let world_id = WorldId::decode(&uuid_v7(0x60))?;
+        let channel_id = ChannelId::decode(&uuid_v7(0x61))?;
+        let admitted = AdmittedSession {
+            game_session_id: GameSessionId::decode(&uuid_v7(0x71))?,
+            world_id,
+            channel_id,
+            runtime_actor: Some(ExactActorRef::transport_fixture(world_id, channel_id)),
+            first_entry: FirstEntryOutcome::Positioned,
+            controller: None,
+            continuity: SessionContinuity::FRESH,
+            item_fence: None,
+        };
+        let authority = SereneAuthority {
+            lethal_tick: true,
+            retire_after_tick,
+            ..SereneAuthority::default()
+        };
+        let (mut server, mut client) = tokio::io::duplex(1 << 16);
+        let serving = async {
+            let end = serve_admitted(&mut server, admitted, &authority, IDLE_LIVENESS).await;
+            drop(server);
+            end
+        };
+        let reading = async {
+            let mut reader = FrameReader::default();
+            let mut vitals_deltas = 0;
+            let mut saw_probe_after_tick = false;
+            loop {
+                let bytes = reader.next(&mut client).await?;
+                let frame = decode_wire_envelope(&bytes)?;
+                if frame.message_type() == MessageType::StateDelta {
+                    let delta = oteryn_protocol_oteryn::decode_state_delta(frame.payload())?;
+                    if delta.domain_id == STATE_DOMAIN_ACTOR_VITALS {
+                        let vitals = oteryn_protocol_oteryn::actor_spell::decode_actor_vitals(
+                            delta.payload,
+                        )
+                        .map_err(|_| "lethal vitals payload")?;
+                        assert_eq!(vitals.health, 0);
+                        vitals_deltas += 1;
+                    }
+                }
+                if frame.message_type() == MessageType::LivenessProbe {
+                    if saw_probe_after_tick {
+                        break;
+                    }
+                    saw_probe_after_tick = authority.ticks.get() > 0;
+                    let probe = oteryn_protocol_oteryn::decode_liveness_probe(frame.payload())?;
+                    let ack =
+                        oteryn_protocol_oteryn::encode_liveness_ack(ADMITTED_GENERATION, probe, 0)?;
+                    client.write_u32(u32::try_from(ack.len())?).await?;
+                    client.write_all(&ack).await?;
+                }
+            }
+            drop(client);
+            assert_eq!(authority.retired.get(), retire_after_tick);
+            assert_eq!(vitals_deltas, usize::from(!retire_after_tick));
+            Ok::<_, Box<dyn Error>>(())
+        };
+        let (end, read) = tokio::time::timeout(IDLE_LIVENESS.interval * 4, async {
+            tokio::join!(serving, reading)
+        })
+        .await?;
+        read?;
+        assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+    }
+    Ok(())
 }

@@ -77,13 +77,22 @@ where
 impl ComposedFreshAdmission<'_, '_, '_> {
     // A failed preflight can settle a fresh USE. A retained attempt for this
     // command still needs its receipt before the ingress ledger can settle it.
-    async fn drome_preflight_unavailable(
+    pub(in crate::gameplay_transport) async fn drome_preflight_unavailable(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
     ) -> Result<Option<UseOutcome>, ()> {
         let runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
+        if command.item_fence.is_some_and(|fence| {
+            !states.current_cooldown_transport(
+                actor,
+                command.game_session_id,
+                fence.connection_generation.get(),
+            )
+        }) {
+            return Err(());
+        }
         let gate = states
             .item_uses
             .gate(&runtime, actor, command.game_session_id)
@@ -92,7 +101,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .cube_pending
             .as_ref()
             .is_some_and(|pending| pending.request.command_id == command.command_id)
-            || gate.last.is_some_and(|(id, _)| id == command.command_id)
+            || gate.last.is_some_and(|(id, _)| id >= command.command_id)
         {
             return Err(());
         }

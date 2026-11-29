@@ -861,6 +861,20 @@ mod tests {
     }
 
     #[test]
+    fn cyclopedia_character_tab_docs_match_global_history_windows() {
+        const DAY_MS: i64 = 24 * 60 * 60 * 1_000;
+        let contract =
+            include_str!("../../../docs/contracts/protocol-oteryn/v1/cyclopedia-character-v1.md");
+        let windows = format!(
+            "Tab 2 pages the last {} days of participation (`HISTORY_WINDOW_MS`), and tab 3\n\
+             pages the last {} days of PvP kills (`PVP_KILL_HISTORY_WINDOW_MS`), newest first.",
+            HISTORY_WINDOW_MS / DAY_MS,
+            PVP_KILL_HISTORY_WINDOW_MS / DAY_MS,
+        );
+        assert!(contract.contains(&windows));
+    }
+
+    #[test]
     fn aggregate_rejects_out_of_window_native_results() {
         let request = PageRequest {
             offset: 0,
