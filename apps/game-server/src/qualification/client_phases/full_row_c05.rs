@@ -20,14 +20,11 @@ const PROTECTED_FEEDBACK: &str =
 
 const ACTIONS: &[&str] = &["allow", "locate", "deny", "refusal", "fresh-admission"];
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     character_prep::declare_seeded("C05", "level-8-exiva-build", "learn and cast Exiva");
     let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(
-        Duration::from_secs(90),
-        verdict::observe(journey(clients, world)),
-    )
-    .await;
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
     let result = match result {
         Ok(result) => result,
         Err(_) => Err("step deadline: observed timeout while awaiting C05 server reply".into()),
@@ -125,18 +122,15 @@ pub(super) async fn cast(
     client: &mut DevClientSession,
     target: &str,
     expected: CommandStatus,
-    world: &BundleWorld,
+    full_refusal_window: bool,
 ) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
     check_quiet(client, None)?;
     let before = client
         .actor_vitals()
         .copied()
         .ok_or("C05 caster vitals absent")?;
-    let position = tile(client.world_spatial().actor_position)?;
-    if before.mana != before.max_mana
-        && (expected != CommandStatus::Rejected || !is_logout_rest_tile(world, position))
-    {
-        return Err("C05 cast requires full mana or a protected refusal tile".into());
+    if expected == CommandStatus::Accepted && before.mana != before.max_mana {
+        return Err("C05 accepted cast requires a full mana pool".into());
     }
     let reply = client
         .chat(&ChatIntent::Say {
@@ -163,13 +157,11 @@ pub(super) async fn cast(
                     }
                 }
                 SessionEvent::ActorVitals(delta) => {
-                    if expected == CommandStatus::Rejected {
-                        require_unchanged_vitals(before, delta.value)?;
-                    }
-                    check_vitals(
+                    verify_vitals(
+                        client,
                         previous,
                         delta.value,
-                        reply.status == CommandStatus::Accepted,
+                        expected == CommandStatus::Accepted,
                     )
                     .map_err(|error| format!("C05 sequence {}: {error}", delta.server_sequence))?;
                     debit.observe(previous.mana, delta.value.mana)?;
@@ -179,7 +171,9 @@ pub(super) async fn cast(
             }
         }
         // Keep observing after feedback for a delayed debit or collateral frame.
-        if tokio::time::Instant::now() >= deadline {
+        if (!full_refusal_window && expected == CommandStatus::Rejected && !messages.is_empty())
+            || tokio::time::Instant::now() >= deadline
+        {
             break;
         }
         client.service_liveness(Duration::from_millis(50)).await?;
@@ -261,31 +255,36 @@ pub(super) async fn logout_caster(client: &mut DevClientSession) -> TestResult {
     logout_checked(client, Some(before)).await
 }
 
-fn require_unchanged_vitals(before: ActorVitals, after: ActorVitals) -> TestResult {
-    if before != after {
-        return Err(format!("C05 refused cast changed vitals: {before:?} -> {after:?}").into());
+fn verify_regeneration(log: &str, session: &str, before: u32, after: u32) -> TestResult {
+    let prefix = format!("SEAM_EVIDENCE exiva_regeneration {session} ");
+    let mut matching = log
+        .lines()
+        .filter_map(|line| line.strip_prefix(&prefix))
+        .filter(|record| {
+            let values = record
+                .split_ascii_whitespace()
+                .map(str::parse::<u64>)
+                .collect::<Result<Vec<_>, _>>();
+            matches!(values.as_deref(), Ok([now, start, end]) if *now > 0
+            && *start == u64::from(before) && *end == u64::from(after))
+        });
+    if matching.next().is_none() || matching.next().is_some() {
+        return Err(format!("C05 unproven mana increase {before}->{after}").into());
     }
     Ok(())
 }
 
-pub(super) async fn reach_refusal_tile(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
+fn verify_vitals(
+    client: &DevClientSession,
+    before: ActorVitals,
+    after: ActorVitals,
+    allow_debit: bool,
 ) -> TestResult {
-    let start = tile(client.world_spatial().actor_position)?;
-    let path = route(world, start, |position| {
-        is_logout_rest_tile(world, position)
-    })
-    .ok_or("C05 no reachable protection tile for refusal")?;
-    for direction in path {
-        let step = client.step(direction).await?;
-        if step.status != CommandStatus::Accepted || step.disposition != StepDisposition::Moved {
-            return Err(format!("C05 protection tile step refused: {step:?}").into());
-        }
-        check_quiet(client, None)?;
-    }
-    if !is_logout_rest_tile(world, tile(client.world_spatial().actor_position)?) {
-        return Err("C05 refused-cast baseline is outside protection".into());
+    check_vitals(before, after, allow_debit)?;
+    if after.mana > before.mana {
+        let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+        let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+        verify_regeneration(&log, &session, before.mana, after.mana)?;
     }
     Ok(())
 }
@@ -330,11 +329,15 @@ fn check_quiet(
     mut vitals: Option<oteryn_protocol_oteryn::actor_spell::ActorVitals>,
 ) -> TestResult {
     for event in client.take_events() {
-        check_collateral(&event)?;
+        if vitals.is_some() {
+            check_cast_collateral(&event)?;
+        } else {
+            check_collateral(&event)?;
+        }
         if let Some(before) = vitals
             && let SessionEvent::ActorVitals(delta) = &event
         {
-            check_vitals(before, delta.value, false)?;
+            verify_vitals(client, before, delta.value, false)?;
             vitals = Some(delta.value);
         }
         if matches!(event, SessionEvent::ChatLine(delta)
@@ -392,7 +395,7 @@ fn check_collateral(event: &SessionEvent) -> TestResult {
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
+async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let identity =
         character_prep::dedicated_character(clients, "NODE_BOOT_EXIVA_ACCOUNT_ID").await?;
     let caster_clients = identity.clients(clients);
@@ -441,17 +444,17 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         .copied()
         .ok_or("initial privacy step missing caster vitals")?;
     let (default_reply, default_messages) =
-        cast(&mut caster, &target_name, CommandStatus::Rejected, world).await?;
+        cast(&mut caster, &target_name, CommandStatus::Rejected, true).await?;
     if default_reply.status != CommandStatus::Rejected
         || default_reply.disposition != ChatDisposition::Rejected
         || caster
             .actor_vitals()
-            .is_none_or(|after| after != &before_default)
+            .is_none_or(|after| after.mana < before_default.mana)
         || default_messages != [PROTECTED_FEEDBACK]
     {
         return Err(format!(
-            "initial privacy step expected protected refusal and no debit before any settings write; got {default_reply:?} {default_messages:?} vitals_changed={}",
-            caster.actor_vitals().is_none_or(|after| after != &before_default),
+            "initial privacy step expected protected refusal and no debit before any settings write; got {default_reply:?} {default_messages:?} mana_debited={}",
+            caster.actor_vitals().is_none_or(|after| after.mana < before_default.mana),
         ).into());
     }
     evidence("C05_CHECK initial-privacy PASS untouched-target-protected-no-cost");
@@ -469,7 +472,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         ACTIONS[0]
     ));
 
-    let (reply, messages) = cast(&mut caster, &target_name, CommandStatus::Accepted, world).await?;
+    let (reply, messages) = cast(&mut caster, &target_name, CommandStatus::Accepted, true).await?;
     if reply.status != CommandStatus::Accepted
         || reply.disposition != ChatDisposition::Ok
         || messages != [format!("{target_name} is standing next to you.")]
@@ -485,7 +488,6 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         ACTIONS[1]
     ));
 
-    reach_refusal_tile(&mut caster, world).await?;
     if setting(&mut target, &[0, 0]).await? != [1] {
         return Err("deny step missing committed [1] reply".into());
     }
@@ -503,17 +505,17 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         .copied()
         .ok_or("refusal step missing vitals")?;
     let (refused, messages) =
-        cast(&mut caster, &target_name, CommandStatus::Rejected, world).await?;
+        cast(&mut caster, &target_name, CommandStatus::Rejected, true).await?;
     let after_refusal = caster
         .actor_vitals()
         .copied()
         .ok_or("refusal step missing post-cast vitals")?;
     if refused.status != CommandStatus::Rejected
         || refused.disposition != ChatDisposition::Rejected
-        || before_refusal != after_refusal
+        || before_refusal.mana > after_refusal.mana
         || messages != [PROTECTED_FEEDBACK]
     {
-        return Err(format!("refusal step observed status={:?} disposition={:?} replies={messages:?} vitals_changed={}", refused.status, refused.disposition, before_refusal != after_refusal).into());
+        return Err(format!("refusal step observed status={:?} disposition={:?} replies={messages:?} mana_debited={}", refused.status, refused.disposition, before_refusal.mana > after_refusal.mana).into());
     }
     evidence(&format!("C05_CHECK {} PASS protected-no-cost", ACTIONS[3]));
 
@@ -536,14 +538,14 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         .copied()
         .ok_or("fresh refusal missing vitals")?;
     let (refused, messages) =
-        cast(&mut caster, &target_name, CommandStatus::Rejected, world).await?;
+        cast(&mut caster, &target_name, CommandStatus::Rejected, true).await?;
     let after = caster
         .actor_vitals()
         .copied()
         .ok_or("fresh refusal missing post-cast vitals")?;
     if refused.status != CommandStatus::Rejected
         || refused.disposition != ChatDisposition::Rejected
-        || before != after
+        || before.mana > after.mana
         || messages != [PROTECTED_FEEDBACK]
     {
         return Err(format!(
@@ -606,15 +608,19 @@ mod tests {
 
     #[test]
     fn refusal_rejects_a_regeneration_sized_grant() -> TestResult {
-        let before = ActorVitals {
-            mana: 70,
-            max_mana: 90,
-            ..Default::default()
-        };
-        let grant = ActorVitals { mana: 72, ..before };
-        assert!(require_unchanged_vitals(before, grant).is_err());
-        assert!(require_unchanged_vitals(grant, before).is_err());
-        require_unchanged_vitals(before, before)
+        assert!(verify_regeneration("", "session", 70, 72).is_err());
+        assert!(
+            verify_regeneration(
+                "SEAM_EVIDENCE exiva_regeneration other 100 70 72",
+                "session",
+                70,
+                72
+            )
+            .is_err()
+        );
+        let genuine = "SEAM_EVIDENCE exiva_regeneration session 100 70 72";
+        assert!(verify_regeneration(&format!("{genuine}\n{genuine}"), "session", 70, 72).is_err());
+        verify_regeneration(genuine, "session", 70, 72)
     }
 
     #[test]

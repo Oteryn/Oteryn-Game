@@ -1156,7 +1156,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(8) {
                 verdict::indexed("C05.full", async {
-                    full_row_c05::run_packet(clients, world).await;
+                    full_row_c05::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;
@@ -1735,7 +1735,7 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(92) {
                 verdict::indexed("C05.client", async {
-                    client_row_c05::run_packet(clients, world).await;
+                    client_row_c05::run_packet(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;

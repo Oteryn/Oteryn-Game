@@ -896,6 +896,20 @@ impl ChannelSpellStates {
             return None;
         }
         let publish = cycle.publish_vitals;
+        #[cfg(feature = "qualification-cast-evidence")]
+        if cycle.regenerated_mana > 0
+            && state.vitals().max_mana == 90
+            && state.vitals().mana.checked_add(cycle.regenerated_mana)
+                == Some(cycle.next.vitals().mana)
+        {
+            eprintln!(
+                "SEAM_EVIDENCE exiva_regeneration {} {} {} {}",
+                super::canonical_uuid(session.as_bytes()),
+                now.get(),
+                state.vitals().mana,
+                cycle.next.vitals().mana
+            );
+        }
         *state = cycle.next;
         publish.then(|| (state.revision(), state.vitals()))
     }

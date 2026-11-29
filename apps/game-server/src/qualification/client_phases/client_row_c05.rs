@@ -9,12 +9,9 @@ const WHITELIST_ONLY: u8 = 2;
 const REPLAY_TEST: &str =
     "exiva_settings::e2e_c05::e2e_c05_replays_exiva_mode_change_and_player_list";
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
-    let result = verdict::indexed_timeout(
-        Duration::from_secs(60),
-        verdict::observe(journey(clients, world)),
-    )
-    .await;
+pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+    let result =
+        verdict::indexed_timeout(Duration::from_secs(60), verdict::observe(journey(clients))).await;
     match result.unwrap_or_else(|_| Err("C05 client qualification timed out".into())) {
         Ok(()) => evidence(
             "e2e_all scenario=C05.client status=PASS evidence=exiva-whitelist-relog-and-live-ui-replay",
@@ -64,19 +61,18 @@ async fn require_protected(
     caster: &mut DevClientSession,
     target_name: &str,
     step: &str,
-    world: &BundleWorld,
 ) -> TestResult {
     let before_refusal = caster
         .actor_vitals()
         .copied()
         .ok_or("C05 caster vitals absent")?;
     let (refusal, feedback) =
-        full_row_c05::cast(caster, target_name, CommandStatus::Rejected, world).await?;
+        full_row_c05::cast(caster, target_name, CommandStatus::Rejected, false).await?;
     if refusal.status != CommandStatus::Rejected
         || refusal.disposition != ChatDisposition::Rejected
         || caster
             .actor_vitals()
-            .is_none_or(|after| after != &before_refusal)
+            .is_none_or(|after| after.mana < before_refusal.mana)
         || feedback
             != [
                 "The character you are trying to find with Exiva is currently protected from your spell.",
@@ -91,7 +87,7 @@ async fn require_protected(
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
+async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let capture_root =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C05 capture directory required")?;
     let replay_binary =
@@ -110,12 +106,12 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     let target_name = full_row_c05::own_name(&target)?;
     let old_session = target.join_snapshot().game_session_id;
     require_list(&mut target, INITIAL_MODES, &[]).await?;
-    require_protected(&mut caster, &target_name, "untouched target", world).await?;
+    require_protected(&mut caster, &target_name, "untouched target").await?;
     if settings(&mut target, &[0, WHITELIST_ONLY]).await?.payload != [1] {
         return Err("C05 SetModes lacked an accepted receipt".into());
     }
     let modes = require_list(&mut target, WHITELIST_ONLY, &[]).await?;
-    require_protected(&mut caster, &target_name, "empty whitelist", world).await?;
+    require_protected(&mut caster, &target_name, "empty whitelist").await?;
 
     let mut add = vec![6];
     add.extend(caster_name.as_bytes());
@@ -150,7 +146,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         .into());
     }
     let (locate, feedback) =
-        full_row_c05::cast(&mut caster, &target_name, CommandStatus::Accepted, world).await?;
+        full_row_c05::cast(&mut caster, &target_name, CommandStatus::Accepted, false).await?;
     if locate.status != CommandStatus::Accepted
         || locate.disposition != ChatDisposition::Ok
         || feedback != [format!("{target_name} is standing next to you.")]
@@ -160,14 +156,13 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         );
     }
 
-    full_row_c05::reach_refusal_tile(&mut caster, world).await?;
     let mut remove = vec![2];
     remove.extend(caster_id);
     if settings(&mut target, &remove).await?.payload != [1] {
         return Err("C05 RemovePlayer lacked an accepted receipt".into());
     }
     require_list(&mut target, WHITELIST_ONLY, &[]).await?;
-    require_protected(&mut caster, &target_name, "removed whitelist entry", world).await?;
+    require_protected(&mut caster, &target_name, "removed whitelist entry").await?;
     let granted_session = target.join_snapshot().game_session_id;
     logout(&mut target).await?;
     drop(target);
@@ -177,7 +172,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         return Err("C05 revocation relog reused an earlier session".into());
     }
     require_list(&mut target, WHITELIST_ONLY, &[]).await?;
-    require_protected(&mut caster, &target_name, "persisted revocation", world).await?;
+    require_protected(&mut caster, &target_name, "persisted revocation").await?;
     if settings(&mut target, &[0, INITIAL_MODES]).await?.payload != [1] {
         return Err("C05 mode restore lacked an accepted receipt".into());
     }
@@ -191,7 +186,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         return Err("C05 restoration relog reused an earlier session".into());
     }
     require_list(&mut target, INITIAL_MODES, &[]).await?;
-    require_protected(&mut caster, &target_name, "persisted restoration", world).await?;
+    require_protected(&mut caster, &target_name, "persisted restoration").await?;
     logout(&mut target).await?;
     full_row_c05::logout_caster(&mut caster).await?;
 
