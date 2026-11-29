@@ -169,7 +169,7 @@ async fn refused_gold_exchange(
            AND exchange=1 AND amount=$7::numeric AND inputs='[]'::jsonb AND outputs='[]'::jsonb",
     )
     .bind(session)
-    .bind(command)
+    .bind(&command)
     .bind(clients.characters[1].as_slice())
     .bind(clients.world.as_slice())
     .bind(actor.identity.as_slice())
@@ -177,6 +177,10 @@ async fn refused_gold_exchange(
     .bind(amount.to_string())
     .fetch_one(&mut database)
     .await?;
+    evidence(&format!(
+        "E02_REFUSAL command_id={command} server_sequence={} receipt_result={result}",
+        client.last_server_sequence()
+    ));
     if result != 3 {
         return Err(format!("step=insufficient-coins observed=code:{result}").into());
     }
