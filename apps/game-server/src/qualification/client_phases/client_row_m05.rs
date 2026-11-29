@@ -489,7 +489,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::observe(async {
+    let result: TestResult = verdict::observe(async {
         use sha2::{Digest, Sha256};
         use std::io::Write;
         let capture = PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);

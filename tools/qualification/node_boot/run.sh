@@ -1207,6 +1207,7 @@ row_capture_directory() {
 
 m05_client_replay() {
   local captures=$1 stage_log=$2 started=$3 log="$1/m05.replay.log" before after wire character
+  local replay_started=$SECONDS
   [[ "$(grep -c '^SEAM_EVIDENCE e2e_capture scenario=M05\.client status=CAPTURED ' "$stage_log")" == 1 ]] ||
     { fail "M05.client missing unique live capture verdict"; return 1; }
   [[ -s "$captures/m05.wire" && "$captures/m05.wire" -nt "$started" &&
@@ -1227,7 +1228,8 @@ m05_client_replay() {
     [[ "$(grep -c '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$log")" == 1 ]] &&
     [[ "$(grep -c '^M05_NATIVE_REPLAY status=PASS transitions=4$' "$log")" == 1 ]] ||
     { fail "M05.client exact native replay did not pass"; return 1; }
-  evidence "e2e_all scenario=M05.client status=PASS capture=$captures/m05.wire replay_log=$log"
+  printf 'SEAM_EVIDENCE e2e_all scenario=M05.client status=PASS seconds=%d.000 capture=%s replay_log=%s\n' \
+    "$((SECONDS - replay_started))" "$captures/m05.wire" "$log"
 }
 
 stage() { # name prerequisite... -- function
@@ -1269,7 +1271,7 @@ stage() { # name prerequisite... -- function
   if [[ $rc == 0 && -n "$row_capture_dir" && "$(m05_row_selected)" == M05.client ]]; then
     if ! m05_client_replay "$row_capture_dir" "$WORK/stage-$name.log" "$capture_started"; then
       rc=1
-      evidence "e2e_all scenario=M05.client status=FAIL evidence=missing-or-failed-native-replay"
+      printf '%s\n' 'SEAM_EVIDENCE e2e_all scenario=M05.client status=FAIL seconds=0.000 evidence=missing-or-failed-native-replay'
     fi
   fi
   pg_observability_dump "$name" "$rc"
