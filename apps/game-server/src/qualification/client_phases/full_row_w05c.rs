@@ -256,11 +256,12 @@ pub(super) async fn admit_weekday(
     tag: u8,
 ) -> TestResult<DevClientSession> {
     let mut initial = connect_character(clients, tag, 0).await?;
-    character_prep::grant_premium(&initial).await?;
     logout(&mut initial).await?;
     drop(initial);
     seed_trader_final_mission_precondition(clients).await?;
-    admit_staged(clients, staging_tile(world, target)?, target, tag).await
+    let client = admit_staged(clients, staging_tile(world, target)?, target, tag).await?;
+    character_prep::grant_premium(&client).await?;
+    Ok(client)
 }
 
 fn accepted_move(status: CommandStatus, disposition: StepDisposition) -> bool {
