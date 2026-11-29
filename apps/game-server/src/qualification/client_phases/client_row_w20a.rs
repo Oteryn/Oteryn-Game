@@ -9,8 +9,8 @@ use oteryn_protocol_oteryn::world_clock::{
 // pins the UTC epoch and the wire light curve and publication policy.
 const TIBIAN_MINUTE_MS: u64 = 2_500;
 const CLOCK_DELTA_WAIT: Duration = Duration::from_secs(165);
-// The longest constant-light stretch is the 570-minute day plateau.
-const JOURNEY_WAIT: Duration = Duration::from_secs(25 * 60 + 45);
+// The longest constant-light stretch is the 630-minute night plateau.
+const JOURNEY_WAIT: Duration = Duration::from_secs(27 * 60 + 30);
 
 fn capture(name: &str, bytes: &[u8]) -> TestResult {
     use std::io::Write;
@@ -184,10 +184,28 @@ async fn journey(
 }
 
 async fn capture_journey(clients: &SeamClients<'_>) -> TestResult<String> {
-    let (result, transcript) =
-        oteryn_dev_client::native_session::capture_inbound_frames(journey(clients)).await;
-    let (mut client, expected, observed) = result?;
-    harness_support::asserted_logout(&mut client, clients.url).await?;
+    let (result, transcript) = oteryn_dev_client::native_session::capture_inbound_frames(async {
+        let (mut client, mut expected, observed) = journey(clients).await?;
+        let (sequence, probe) = client.session_mut().frame_marker();
+        expected.push_str(&format!(
+            "logout_sequence={sequence}\nlogout_probe={probe}\n"
+        ));
+        harness_support::asserted_logout(&mut client, clients.url).await?;
+        for event in client.take_events() {
+            if matches!(
+                event,
+                SessionEvent::WorldClock(_)
+                    | SessionEvent::Inventory(_)
+                    | SessionEvent::ContainerViews(_)
+                    | SessionEvent::OpenContainer(_)
+            ) {
+                return Err(format!("unexpected event through W20a logout: {event:?}").into());
+            }
+        }
+        Ok::<_, Box<dyn std::error::Error>>((expected, observed))
+    })
+    .await;
+    let (expected, observed) = result?;
     capture("w20a-inbound.bin", &transcript)?;
     capture("w20a-expected.txt", expected.as_bytes())?;
     Ok(observed)

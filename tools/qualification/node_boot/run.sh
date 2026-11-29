@@ -1152,13 +1152,13 @@ w20a_replay() {
   fi
   if grep -q '^SEAM_EVIDENCE e2e_capture scenario=W20a\.client status=CAPTURED ' "$stage_log" &&
     output=$(E2E_ALL_CAPTURE_DIR="$capture_dir" cargo +1.100.0 test --locked \
-      -p oteryn-session --lib "$case_name" -- --exact) &&
+      -p oteryn-session --lib "$case_name" -- --ignored --exact) &&
     grep -Fxq "test $case_name ... ok" <<< "$output" &&
     grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' <<< "$output"; then
-    printf '%s\n' "$output"
+    printf '%s\n' "$output" | tee "$capture_dir/w20a-replay.log"
     printf 'SEAM_EVIDENCE e2e_all scenario=W20a.client status=PASS seconds=%s evidence=live-capture-replayed\n' "$((SECONDS - started))"
   else
-    printf '%s\n' "${output:-}"
+    printf '%s\n' "${output:-}" | tee "$capture_dir/w20a-replay.log"
     printf 'SEAM_EVIDENCE e2e_all scenario=W20a.client status=FAIL seconds=%s evidence=live-capture-replay-failed\n' "$((SECONDS - started))"
   fi
 }

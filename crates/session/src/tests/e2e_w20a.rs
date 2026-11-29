@@ -54,11 +54,8 @@ fn text(clock: WorldClock) -> String {
 async fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
     let transcript = std::fs::read(directory.join("w20a-inbound.bin"))?;
     let expected = std::fs::read_to_string(directory.join("w20a-expected.txt"))?;
-    let (idle, _peer) = tokio::io::duplex(1);
-    // Keep the recorded connection open after its last frame so the idle reader can
-    // return its queued events at the ordinary idle deadline.
-    let inbound = tokio::io::AsyncReadExt::chain(transcript.as_slice(), idle);
-    let stream = tokio::io::join(inbound, tokio::io::sink());
+    let mut unread = transcript.as_slice();
+    let stream = tokio::io::join(&mut unread, tokio::io::sink());
     let mut session =
         Session::admit(stream, admission_with(CLIENT_SUPPORTED_CAPABILITIES)?).await?;
     let snapshot = session
@@ -78,10 +75,18 @@ async fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
         .map_err(|error| format!("{error:?}"))?
         .light_level;
     let mut changed_light = false;
+    let marker = (
+        value(&expected, "logout_sequence")?.parse()?,
+        value(&expected, "logout_probe")?.parse()?,
+    );
     let mut observed = 0;
-    while observed < delta_count {
-        let events = session.wait_for_events(Duration::from_secs(1)).await?;
-        for event in events {
+    while session.last_server_sequence() < marker.0 {
+        let next = session
+            .last_server_sequence()
+            .checked_add(1)
+            .ok_or("W20a sequence overflow")?;
+        session.service_through_sequence(next).await?;
+        for event in session.take_events() {
             let SessionEvent::WorldClock(delta) = event else {
                 continue;
             };
@@ -103,6 +108,8 @@ async fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
             );
         }
     }
+    session.service_through_marker(marker).await?;
+    assert!(session.take_events().is_empty());
     assert_eq!(observed, delta_count);
     assert!(changed_light, "W20a replay must exhibit changing light");
     let first_sequence = value(&expected, "delta1_sequence")?.parse::<u64>()?;
@@ -153,10 +160,23 @@ async fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
         ))
     ));
     assert_eq!(revision(&session), Some(last_revision));
+    let logout = session.logout().await?;
+    assert_eq!(logout.status, CommandStatus::Accepted);
+    assert_eq!(
+        logout.result,
+        Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+    );
+    session.drain_through_logout(logout).await?;
+    drop(session);
+    assert!(
+        unread.is_empty(),
+        "W20a replay must exhaust original frames"
+    );
     Ok(())
 }
 
 #[test]
+#[ignore = "requires the fresh W20a node-boot capture"]
 fn e2e_w20a_world_clock_replay() -> Result<(), BoxError> {
     let path =
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("W20a live capture directory missing")?;

@@ -358,34 +358,86 @@ impl<S: SessionStream> Session<S> {
                 Ok(Ok(0)) => return Err(io::Error::from(io::ErrorKind::UnexpectedEof).into()),
                 Ok(Ok(_)) => {}
             }
-            let frame = bounded(
-                self.deadline,
-                "idle frame",
-                read_frame_after(&mut self.stream, first[0]),
-            )
-            .await?;
-            self.last_received = tokio::time::Instant::now();
-            let envelope = decode_wire_envelope(&frame)?;
-            envelope.validate(Direction::ServerToClient, true)?;
-            self.check_generation(&envelope)?;
-            if let Some(error) = self.terminal_protocol_error(&envelope)? {
-                return Err(error);
+            self.apply_idle_frame(first[0]).await?;
+        }
+    }
+
+    /// Sequence and most recent acknowledged probe at a live input boundary.
+    pub fn frame_marker(&self) -> (u64, u64) {
+        (self.last_server_sequence, self.last_probe_id)
+    }
+
+    /// Process pushed frames through an exact server sequence using the live idle dispatcher.
+    pub async fn service_through_sequence(&mut self, sequence: u64) -> Result<(), SessionError> {
+        self.service_to_marker(sequence, None).await
+    }
+
+    /// Process both pushed data and unsequenced probes before a recorded input.
+    pub async fn service_through_marker(
+        &mut self,
+        (sequence, probe): (u64, u64),
+    ) -> Result<(), SessionError> {
+        self.service_to_marker(sequence, Some(probe)).await
+    }
+
+    async fn service_to_marker(
+        &mut self,
+        sequence: u64,
+        probe: Option<u64>,
+    ) -> Result<(), SessionError> {
+        self.ensure_usable()?;
+        let deadline = tokio::time::Instant::now() + self.deadline;
+        let outcome = tokio::time::timeout_at(deadline, async {
+            loop {
+                if self.last_server_sequence > sequence
+                    || probe.is_some_and(|target| self.last_probe_id > target)
+                {
+                    return Err(io::Error::other("passed the specified frame marker").into());
+                }
+                if self.last_server_sequence == sequence
+                    && probe.is_none_or(|target| self.last_probe_id == target)
+                {
+                    return Ok(());
+                }
+                let mut first = [0];
+                self.stream.read_exact(&mut first).await?;
+                self.apply_idle_frame(first[0]).await?;
             }
-            match envelope.message_type() {
-                MessageType::LivenessProbe => self.answer_probe(envelope.payload()).await?,
-                MessageType::SnapshotBegin => self.replace_snapshot(envelope.payload()).await?,
-                MessageType::StateDelta => {
-                    let server_sequence = self.next_sequence(&envelope)?;
-                    let event = self.apply_state_delta(server_sequence, envelope.payload())?;
-                    self.queue_event(event)?;
-                }
-                actual => {
-                    return Err(SessionError::UnexpectedMessage {
-                        expected: MessageType::LivenessProbe,
-                        actual,
-                    });
-                }
+        })
+        .await
+        .unwrap_or(Err(SessionError::Timeout("server frame marker")));
+        self.poison_on_error(outcome)
+    }
+
+    async fn apply_idle_frame(&mut self, first: u8) -> Result<(), SessionError> {
+        let frame = bounded(
+            self.deadline,
+            "idle frame",
+            read_frame_after(&mut self.stream, first),
+        )
+        .await?;
+        self.last_received = tokio::time::Instant::now();
+        let envelope = decode_wire_envelope(&frame)?;
+        envelope.validate(Direction::ServerToClient, true)?;
+        self.check_generation(&envelope)?;
+        if let Some(error) = self.terminal_protocol_error(&envelope)? {
+            return Err(error);
+        }
+        match envelope.message_type() {
+            MessageType::LivenessProbe => self.answer_probe(envelope.payload()).await?,
+            MessageType::SnapshotBegin => self.replace_snapshot(envelope.payload()).await?,
+            MessageType::StateDelta => {
+                let server_sequence = self.next_sequence(&envelope)?;
+                let event = self.apply_state_delta(server_sequence, envelope.payload())?;
+                self.queue_event(event)?;
+            }
+            actual => {
+                return Err(SessionError::UnexpectedMessage {
+                    expected: MessageType::LivenessProbe,
+                    actual,
+                });
             }
         }
+        Ok(())
     }
 }
