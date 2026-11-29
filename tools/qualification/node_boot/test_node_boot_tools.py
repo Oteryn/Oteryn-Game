@@ -767,6 +767,29 @@ class CloudRunSummaryTests(unittest.TestCase):
                 self.assertEqual(len(verdicts), 1)
                 self.assertIn('status=PASS' if passed else 'status=FAIL', verdicts[0])
 
+    def test_p16_full_requires_one_explicit_pass(self):
+        cloud = (HERE / "cloud_run.sh").read_text()
+        helper = cloud[cloud.index("require_p16_full_pass()"):cloud.index('if [[ ${1:-} == --summarize ]]')]
+        full = "SEAM_EVIDENCE e2e_all scenario=P16.full status="
+        passed = full + "PASS seconds=2\n"
+        failed = full + "FAIL seconds=2\n"
+        for log, code in (
+            ("NODE_BOOT_RESULT=NODE_BOOT_PASS\n", 1),
+            (passed.replace(".full", ".client"), 1),
+            (failed, 1),
+            (passed + failed, 1),
+            (passed + passed, 1),
+            (passed, 0),
+        ):
+            with self.subTest(log=log), tempfile.TemporaryDirectory() as temp:
+                path = Path(temp, "node.log")
+                path.write_text(log)
+                result = subprocess.run(
+                    ["bash", "-c", helper + '\nrequire_p16_full_pass "$1"', "test", str(path)],
+                    capture_output=True,
+                )
+                self.assertEqual(result.returncode, code, result.stderr)
+
     def test_p16_replay_requires_one_bound_capture_and_executed_test(self):
         cloud = (HERE / "cloud_run.sh").read_text()
         helper = cloud[cloud.index("replay_eremo_capture()"):cloud.index('if [[ ${1:-} == --summarize ]]')]

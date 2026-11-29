@@ -134,6 +134,16 @@ replay_eremo_capture() {
   return 1
 }
 
+require_p16_full_pass() {
+  awk '
+    $1 == "SEAM_EVIDENCE" && $2 == "e2e_all" && $3 == "scenario=P16.full" {
+      rows++
+      if ($4 == "status=PASS") passed++
+    }
+    END { exit !(rows == 1 && passed == 1) }
+  ' "$1"
+}
+
 if [[ ${1:-} == --summarize ]]; then
   [[ $# == 3 && -r "$2" && "$3" =~ ^[a-z0-9_]+$ ]] || blocked invalid_summary_arguments
   summarize "$2" "$3"
@@ -207,6 +217,12 @@ for group in "$@"; do
   fi
   if (( eremo_replay )) && ! replay_eremo_capture "$log" "$capture_dir" "$work_dir/$index-eremo.log"; then
     status=1
+  fi
+  if [[ "$group" == p16 || "$group" == f6 ]] || (( eremo_replay )); then
+    if ! require_p16_full_pass "$log"; then
+      printf 'CLOUD_RUN group=%s error=required_P16.full_pass_missing_or_invalid\n' "$group" >&2
+      status=1
+    fi
   fi
   summarize "$log" "$group" "$((SECONDS - started))" "$status" || failed=1
   [[ "$status" == 0 ]] || failed=1

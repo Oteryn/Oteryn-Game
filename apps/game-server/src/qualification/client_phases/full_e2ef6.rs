@@ -850,18 +850,24 @@ mod resting_tests {
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
-    loop {
-        let logout = client.session_mut().logout().await?;
-        match logout.result {
-            Some(LogoutResult::Accepted) => return Ok(()),
-            Some(LogoutResult::Busy | LogoutResult::InFight { .. })
-                if tokio::time::Instant::now() < deadline => {}
-            _ => return Err(format!("E2EF6 logout did not settle: {logout:?}").into()),
+    tokio::time::timeout(Duration::from_secs(70), async {
+        while client
+            .session_mut()
+            .combat_state()
+            .is_some_and(|state| state.in_fight)
+        {
+            client.service_liveness(Duration::from_millis(100)).await?;
         }
-        client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
+        TestResult::Ok(())
+    })
+    .await
+    .map_err(|_| "E2EF6 combat lock did not clear before logout")??;
+    let outcome = client.session_mut().logout().await?;
+    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+        evidence(&format!("E2EF6_LOGOUT_REFUSED {outcome:?}"));
+        return Err(format!("E2EF6 first logout refused: {outcome:?}").into());
     }
+    Ok(())
 }
 
 async fn relog(client: &mut DevClientSession, clients: &SeamClients<'_>, tag: u8) -> TestResult {
@@ -1668,33 +1674,25 @@ async fn service_talk(
         text: text.into(),
     })
     .map_err(|error| format!("service talk encode: {error:?}"))?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let reply = loop {
-        let reply = client
-            .session_mut()
-            .gated_command(
-                wire::CAPABILITY_NPC_SERVICE_V1,
-                wire::COMMAND_TYPE_NPC_TALK_INTENT,
-                &payload,
-            )
-            .await?;
-        let disposition = wire::decode_npc_intent_result(&reply.payload)
-            .map_err(|error| format!("service reply: {error:?}"))?;
-        if disposition == wire::NpcIntentDisposition::RateLimited
-            && tokio::time::Instant::now() < deadline
-        {
-            client.service_liveness(Duration::from_millis(50)).await?;
-            continue;
-        }
-        if reply.status != CommandStatus::Accepted || disposition != wire::NpcIntentDisposition::Ok
-        {
-            return Err(format!(
-                "player service prerequisite blocked: {text}: {reply:?} disposition={disposition:?}"
-            )
-            .into());
-        }
-        break reply;
-    };
+    client.service_liveness(Duration::from_millis(260)).await?;
+    let reply = client
+        .session_mut()
+        .gated_command(
+            wire::CAPABILITY_NPC_SERVICE_V1,
+            wire::COMMAND_TYPE_NPC_TALK_INTENT,
+            &payload,
+        )
+        .await?;
+    let disposition = wire::decode_npc_intent_result(&reply.payload)
+        .map_err(|error| format!("service reply for {text:?}: {reply:?} decode={error:?}"))?;
+    if reply.status != CommandStatus::Accepted || disposition != wire::NpcIntentDisposition::Ok {
+        evidence(&format!(
+            "E2EF6_NPC_TALK_REFUSED text={text:?} {reply:?} disposition={disposition:?}"
+        ));
+        return Err(format!(
+            "player service prerequisite blocked on first talk: {text}: {reply:?} disposition={disposition:?}"
+        ).into());
+    }
     loop {
         let delta = client
             .session_mut()
