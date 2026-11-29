@@ -97,7 +97,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 build.skills()[family - 1]
             };
-            super::skill_progress::project_skill(formula, build.vocation(), family, level, progress)
+            super::skill_progress::project_skill(formula, build.vocation(), family, level, progress, build.legacy_mana())
         });
         let loyalty_levels = std::array::from_fn(|family| {
             let skill = skills[family];
@@ -108,6 +108,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 skill.level,
                 skill.progress,
                 points,
+                build.legacy_mana(),
             )
         });
         let equipment = self

@@ -197,15 +197,16 @@ impl DurabilityRoot {
                     }
                     let row = sqlx::query(concat!(
                         "SELECT b.vocation, ", family_columns!("b.", ""),
-                        ", COALESCE(l.loyalty_points,0)::bigint AS loyalty_points, p.level, p.total_experience, p.profile_revision, p.ruleset_revision, p.content_revision ",
+                        ", br.command_binding AS build_binding, COALESCE(l.loyalty_points,0)::bigint AS loyalty_points, p.level, p.total_experience, p.profile_revision, p.ruleset_revision, p.content_revision ",
                         "FROM game_character_roots r ",
                         "LEFT JOIN game_character_build_state b USING(character_id) ",
                         "LEFT JOIN game_account_loyalty_projections l ON l.account_id=r.account_id ",
                         "LEFT JOIN game_character_progression_state p USING(character_id) ",
+                        "LEFT JOIN game_character_build_receipts br ON br.build_occurrence_id = b.last_build_occurrence_id ",
                         "WHERE r.character_id=encode($1,'hex')::uuid"
                     )).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut *tx).await?;
                     let build = if row.try_get::<Option<String>, _>("vocation")?.is_some() {
-                        DurableBuildState::stored(&row, "vocation", "")?
+                        DurableBuildState::stored_with_mana_policy(&row)?
                     } else {
                         DurableBuildState::default()
                     };
@@ -282,15 +283,15 @@ impl DurabilityRoot {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     let state = sqlx::query(concat!(
-                        "SELECT vocation, ",
-                        family_columns!("", ""),
-                        " FROM game_character_build_state \
-                          WHERE character_id = encode($1,'hex')::uuid"
+                        "SELECT b.vocation, ", family_columns!("b.", ""),
+                        ", r.command_binding AS build_binding FROM game_character_build_state b
+                          LEFT JOIN game_character_build_receipts r ON r.build_occurrence_id = b.last_build_occurrence_id
+                          WHERE b.character_id = encode($1,'hex')::uuid"
                     ))
                     .bind(character_id.as_bytes().as_slice())
                     .fetch_optional(&mut *tx)
                     .await?
-                    .map(|row| DurableBuildState::stored(&row, "vocation", ""))
+                    .map(|row| DurableBuildState::stored_with_mana_policy(&row))
                     .transpose()?
                     .unwrap_or_default();
                     crate::durability::db::commit_semantic_read(tx, deadline).await?;
@@ -361,6 +362,8 @@ fn decode_receipt(
     row: &sqlx::postgres::PgRow,
 ) -> std::result::Result<CommittedBuildChange, DurabilityError> {
     let invalid = |_| DurabilityError::InvalidStoredState;
+    let binding: Vec<u8> = row.try_get("command_binding")?;
+    let (legacy_before, legacy_after) = mana_policies(Some(&binding));
     Ok(CommittedBuildChange {
         occurrence: BuildOccurrence(uuid_text(row.try_get("build_occurrence_id")?)?),
         character_id: CharacterId::from_bytes(uuid_text(row.try_get("character_id")?)?)
@@ -378,9 +381,11 @@ fn decode_receipt(
         cause: BuildCause::parse(row.try_get("cause")?)
             .ok_or(DurabilityError::InvalidStoredState)?,
         before: DurableBuildState::stored_array(row, "vocation_before", "families_before")?
-            .ok_or(DurabilityError::InvalidStoredState)?,
+            .ok_or(DurabilityError::InvalidStoredState)?
+            .with_legacy_mana(legacy_before),
         after: DurableBuildState::stored_array(row, "vocation_after", "families_after")?
-            .ok_or(DurabilityError::InvalidStoredState)?,
+            .ok_or(DurabilityError::InvalidStoredState)?
+            .with_legacy_mana(legacy_after),
         pruned_stance: row.try_get("stance_before")?,
     })
 }

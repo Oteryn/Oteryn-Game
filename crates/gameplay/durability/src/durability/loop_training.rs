@@ -2,7 +2,7 @@
 use crate::durability::db::commit_semantic_read;
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_build::{
-    self, BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState,
+    self, BuildCause, BuildChangeRequest, BuildOccurrence, load_build_for_update,
 };
 use super::character_progression::{CurrentCharacterGameplayFence, assert_gameplay_fence};
 use super::db::{
@@ -109,15 +109,6 @@ async fn replay(
         })
     })
     .transpose()
-}
-
-pub(super) async fn load_build(
-    tx: &mut Transaction<'_, Postgres>,
-    character: CharacterId,
-) -> Result<DurableBuildState, DurabilityError> {
-    sqlx::query("SELECT vocation, magic_level, mana_spent, fist_level, fist_tries, club_level, club_tries, sword_level, sword_tries, axe_level, axe_tries, distance_level, distance_tries, shielding_level, shielding_tries, fishing_level, fishing_tries FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid FOR UPDATE")
-        .bind(character.as_bytes().as_slice()).fetch_optional(&mut **tx).await?
-        .map(|row| DurableBuildState::stored(&row,"vocation", "")).transpose().map(|state| state.unwrap_or_default())
 }
 
 async fn insert_marker(
@@ -252,7 +243,7 @@ impl DurabilityRoot {
                 let request=super::character_progression::ProgressionInitializationRequest {context:policy.context.clone(),policy_revision:policy.policy_revision.clone(),reward_revision:policy.reward_revision.clone(),policy};
                 super::character_progression::initialize_in_transaction(&mut tx,&node,fence,&request).await?.map_err(unavailable)?;
             }
-            let before=load_build(&mut tx,fence.character_id).await?;
+            let before=load_build_for_update(&mut tx,fence.character_id).await?;
             let offline=offline_training_state::load(&mut tx,fence.character_id.as_bytes()).await?;
             // The immediate predecessor is an explicit immutable DB-stamped session relation.
             // The latest build-carrying receipt must be that predecessor's logout marker.
@@ -275,11 +266,11 @@ impl DurabilityRoot {
                     after=add_gain(&before,&context.formula,family,gain).map_err(unavailable)?;
                     let old=if family==0 { before.magic() } else { before.skills()[family-1] };
                     let new=if family==0 { after.magic() } else { after.skills()[family-1] };
-                    let percent=|pair:(u16,u64)| -> Result<u64,DurabilityError> {
-                        let required=context.formula.required(before.vocation(),family,pair.0+1).ok_or(DurabilityError::Unavailable)?;
+                    let percent=|pair:(u16,u64), legacy| -> Result<u64,DurabilityError> {
+                        let required=context.formula.stored_required(legacy,before.vocation(),family,pair.0+1).ok_or(DurabilityError::Unavailable)?;
                         u64::try_from(u128::from(pair.1)*u128::from(context.rates.percent_scale)/u128::from(required.max(1))).map_err(unavailable)
                     };
-                    if old.0!=new.0 || percent(old)?!=percent(new)? {
+                    if old.0!=new.0 || percent(old,before.legacy_mana())?!=percent(new,after.legacy_mana())? {
                         after=add_gain(&after,&context.formula,6,u64::from(plan.training_seconds/context.rates.offline_divisors[6])).map_err(unavailable)?;
                     }
                 }
@@ -350,7 +341,7 @@ impl TrainingLogout {
         {
             return Err(DurabilityError::Unavailable);
         }
-        let before = load_build(tx, self.fence.character_id).await?;
+        let before = load_build_for_update(tx, self.fence.character_id).await?;
         let offline = offline_training_state::load(tx, self.fence.character_id.as_bytes()).await?;
         let occurrence = occurrence(
             self.fence.character_id,

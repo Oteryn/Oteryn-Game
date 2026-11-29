@@ -27,12 +27,25 @@ fn dawnport_trial_tiles_switch_all_five_vocations_and_back_and_refuse_level_twen
         return Ok(());
     }
     let started = std::time::Instant::now();
-    super::kill_reward_e2e_fixtures::scenario_thread::run("dawnport-trial", scenario)?;
+    super::kill_reward_e2e_fixtures::scenario_thread::run("dawnport-trial", || scenario(None))?;
     eprintln!(
         "S16C_PG_CASE_EXECUTED elapsed_ms={}",
         started.elapsed().as_millis()
     );
     Ok(())
+}
+
+#[test]
+fn dawnport_trial_reloads_mana_paid_under_the_historical_curve_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("legacy-mana-trial", || {
+        for (vocation, expected) in [("monk", (1, 2079)), ("none", (2, 1600))] {
+            scenario(Some((vocation, expected)))?;
+        }
+        Ok(())
+    })
 }
 
 /// Ground at x 0..=7; x 2..=6 carry the trial action ids 25008, 25005, 25000, 25006, 25007.
@@ -170,7 +183,7 @@ async fn receipts(h: &Harness) -> TestResult<i64> {
     .await?)
 }
 
-fn scenario() -> TestResult {
+fn scenario(legacy: Option<(&str, (u16, u64))>) -> TestResult {
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "dawnport_trial", false, false).await?;
         let request = prepare_current_session(&h).await?;
@@ -233,6 +246,32 @@ fn scenario() -> TestResult {
         let progression = owner
             .progression_binding(session)
             .ok_or("progression binding")?;
+        if let Some((vocation, _)) = legacy {
+            use crate::durability::character_build::{
+                BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
+            };
+            let formula = active.native_gameplay().and_then(|native| native.training_formula())
+                .ok_or("training formula")?;
+            let mut fence = owner.current_quest_fence(session).await
+                .map_err(|()| "fence read")?.ok_or("fence")?;
+            if vocation != "none" {
+                let before = DurableBuildState::default();
+                let after = convert_vocation(formula, &before, vocation)?;
+                h.root.commit_character_build(&authority, &h.node, fence,
+                    BuildChangeRequest {
+                        occurrence: BuildOccurrence::from_bytes(id(92))?,
+                        cause: BuildCause::VocationChoice,
+                        before, after, pruned_stance: None,
+                    }, formula,
+                ).await?;
+                fence = owner.current_quest_fence(session).await
+                    .map_err(|()| "fence read")?.ok_or("fence")?;
+            }
+            super::legacy_mana_fixture::training(
+                (&h.root, &authority, &h.node), &h.pool, fence,
+                BuildOccurrence::from_bytes(id(93))?, formula, (2, 0),
+            ).await?;
+        }
         // The fixture has no durably activated equipment catalogue (as in the first-vocation
         // case); admit the Character and its vitals through the production first entry.
         owner.active_generation = None;
@@ -264,6 +303,27 @@ fn scenario() -> TestResult {
             );
         }
         use StepDirection::{East, West};
+        if let Some((_, expected)) = legacy {
+            assert_eq!(
+                step(&mut owner, &h, actor, session, East, 2).await?,
+                (Vocation::Knight, "knight".into())
+            );
+            let reloaded = h.root.read_character_build_state(&authority, fence.character_id).await?;
+            assert_eq!(reloaded.magic(), expected);
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            assert_eq!(
+                states.get(&runtime, actor, session).ok_or("live Knight")?.character_facts().magic_level,
+                u32::from(expected.0),
+            );
+            drop(states);
+            drop(runtime);
+            eprintln!("LEGACY_MANA_TRIAL_POSTGRES_CASE_EXECUTED {expected:?}");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         // The first step needs no vocation (Crystal tileStep's first-step branch).
         let mut expected = 0;
         for (x, vocation, key) in [

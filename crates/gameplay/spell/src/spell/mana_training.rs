@@ -82,6 +82,7 @@ impl LiveManaTraining {
             self.durable.vocation(),
             self.durable.magic(),
             self.pending_mana,
+            self.durable.legacy_mana(),
             self.durable.skills(),
             self.pending_skills,
         )
@@ -153,11 +154,11 @@ impl LiveManaTraining {
         if formula.required(vocation, 0, 1).is_none() {
             return Err(TrainingError::UnknownVocation);
         }
-        let magic = advance(
+        let (magic, legacy) = advance_magic(
             formula,
             vocation,
-            0,
             self.durable.magic(),
+            self.durable.legacy_mana(),
             live.pending_mana,
         );
         let mut advanced = magic.0 != self.durable.magic().0;
@@ -179,7 +180,8 @@ impl LiveManaTraining {
             return Ok(TrainingStage::Live(live));
         }
         let after = DurableBuildState::new(vocation, magic, skills)
-            .map_err(|_| TrainingError::InvalidBuild)?;
+            .map_err(|_| TrainingError::InvalidBuild)?
+            .with_legacy_mana(legacy);
         // A cast leaves the skill tries pending in their original checkpoint window, so casting
         // never postpones them: the next tick past that window banks them.
         let (pending_skills, checkpoint_started_micros) = if with_skills || !skills_pending {
@@ -226,7 +228,9 @@ impl LiveManaTraining {
 
 /// Bank `pending` onto `(level, progress)` of `family` (0 magic, 1..=7 the skills): every level
 /// the formula reaches advances; progress saturates at the stored bound.
-pub use oteryn_gameplay_progression::mana_training::{advance, level_due, skill_level_due};
+pub use oteryn_gameplay_progression::mana_training::{
+    advance, advance_magic, level_due, skill_level_due,
+};
 
 impl PreparedManaTraining {
     pub fn commit(

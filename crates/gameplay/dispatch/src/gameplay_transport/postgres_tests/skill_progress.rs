@@ -196,6 +196,7 @@ fn scenario() -> TestResult {
             (CommandStatus::DuplicateReplay, display_bytes)
         );
         sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1)").bind(id(41).as_slice()).execute(&h.pool).await?;
+        let paladin_build = h.root.read_character_build_state(&authority, fence.character_id).await?;
         {
             let runtime = deps.runtime.lock().await;
             let mut states = owner.states.spell_states.lock().await;
@@ -215,13 +216,7 @@ fn scenario() -> TestResult {
                 0,
             )
             .ok_or("player state")?;
-            state
-                .load_owned_build(&crate::durability::character_build::DurableBuildState::new(
-                    "paladin",
-                    (30, 0),
-                    [(100, 0); 7],
-                )?)
-                .map_err(debug)?;
+            state.load_owned_build(&paladin_build).map_err(debug)?;
         }
         let (live_status, live_bytes) =
             exchange(&owner, &mut display_admitted, 5, 640, &[]).await?;
@@ -261,10 +256,10 @@ fn scenario() -> TestResult {
         for (family, skill) in zero.skills.into_iter().enumerate() {
             assert_eq!(
                 Some(skill.required),
-                formula.required("paladin", family, skill.level + 1)
+                formula.stored_required(true, "paladin", family, skill.level + 1)
             );
         }
-        let magic_required = formula.required("paladin", 0, 31).ok_or("magic required")?;
+        let magic_required = formula.legacy_mana_required("paladin", 31).ok_or("magic required")?;
         let sword_required = formula
             .required("paladin", 3, 101)
             .ok_or("sword required")?;
@@ -302,6 +297,34 @@ fn scenario() -> TestResult {
             revision, before_revision,
             "read never advances CharacterRevision"
         );
+        // An untouched Monk save can still bank 2,040 of the pre-b46 2,079
+        // mana. Loyalty needs the same old paid value when projecting onto Wiki levels.
+        owner.active_generation = Some(active);
+        for (level, mana) in [(1_i32, 2040_i64), (2, 388)] {
+            let mut tx = h.pool.begin().await?;
+            sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+            sqlx::query("UPDATE game_character_build_state SET vocation='monk',magic_level=$1,mana_spent=$2 WHERE character_id=encode($3,'hex')::uuid")
+                .bind(level).bind(mana).bind(id(41).as_slice()).execute(&mut *tx).await?;
+            tx.commit().await?;
+            let (status, bytes) = exchange(&owner, &mut admitted, u64::try_from(level)? * 2 + 7, kind, &[]).await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            let trained = SkillProgressSnapshot::decode(&bytes).ok_or("legacy magic progress")?;
+            display_admitted.continuity = admitted.continuity;
+            display_admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                &[OfferedCapability { id: 370, requires: &[] }], &[370],
+            ).ok_or("display capability")?;
+            let (status, bytes) = exchange(&owner, &mut display_admitted, u64::try_from(level)? * 2 + 8, 640, &[]).await?;
+            assert_eq!(status, CommandStatus::Accepted);
+            admitted.continuity = display_admitted.continuity;
+            admitted.continuity.selected_capabilities = legacy_capabilities;
+            let display = oteryn_protocol_oteryn::skill_display::SkillDisplay::decode(&bytes).ok_or("legacy skill display")?;
+            assert_eq!(display.trained, trained);
+            if level == 1 {
+                assert_eq!((trained.skills[0].required, trained.skills[0].percent), (2079, 9812));
+            } else {
+                assert_eq!(display.loyalty_levels[0], 3);
+            }
+        }
         eprintln!("SKILL_PROGRESS POSTGRES_CASE_COMPLETED");
         drop(owner);
         drop(authority);

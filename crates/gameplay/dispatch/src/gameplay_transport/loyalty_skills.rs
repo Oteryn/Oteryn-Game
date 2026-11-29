@@ -80,6 +80,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     level,
                     progress,
                     loyalty_points,
+                    build.legacy_mana(),
                 ),
             }
         });

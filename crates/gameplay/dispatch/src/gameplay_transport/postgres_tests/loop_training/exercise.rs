@@ -18,6 +18,16 @@ fn field(out: &mut Vec<u8>, key: u8, mut value: u64) {
     out.push(value as u8);
 }
 #[test]
+fn exercise_paid_charge_relevels_historical_mana_postgres() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::super::kill_reward_e2e_fixtures::scenario_thread::run("legacy-mana-exercise", || {
+        scenario(ExerciseCase::LegacyMana, None)
+    })
+}
+
+#[test]
 fn loop_training_postgres_exercise_real_wire_atomic_stop_replay_fence_and_reload() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -346,6 +356,7 @@ fn statue_scenario(flags: [u32; 2], expected: u8, choice: Option<u8>) -> TestRes
 #[derive(Clone, Copy)]
 enum ExerciseCase {
     AtomicStop,
+    LegacyMana,
     NodeBoot,
     SecondStart,
     TerminalReadback,
@@ -355,9 +366,11 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
     run(async |configured_admin| {
         let admin = admin.unwrap_or(configured_admin);
         let node_boot = matches!(case, ExerciseCase::NodeBoot);
+        let legacy_mana = matches!(case, ExerciseCase::LegacyMana);
         let terminal_readback = matches!(case, ExerciseCase::TerminalReadback);
         let second_start = matches!(case, ExerciseCase::SecondStart);
         let tag = match case {
+            ExerciseCase::LegacyMana => "exercise_legacy_mana",
             ExerciseCase::TerminalReadback => "loop_training_terminal_readback",
             ExerciseCase::SecondStart => "exercise_second_start",
             _ => "loop_training_exercise",
@@ -579,7 +592,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             .await
             .map_err(debug)?;
         let after =
-            crate::durability::character_build::convert_vocation(&formula, &before, "knight")
+            crate::durability::character_build::convert_vocation(&formula, &before, if legacy_mana { "monk" } else { "knight" })
                 .map_err(debug)?;
         let mut slot = owner.revision_sequencer.acquire(fence.character_id).await;
         slot.commit_build(
@@ -601,6 +614,15 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         .await
         .map_err(|e| format!("node-boot vocation preparation: {e:?}"))?;
         drop(slot);
+        if legacy_mana {
+            let gameplay = owner.current_quest_fence(admitted.game_session_id).await
+                .map_err(|()| "legacy exercise fence")?.ok_or("legacy exercise fence")?;
+            super::super::legacy_mana_fixture::training(
+                (&h.root, &authority, &h.node), &h.pool, gameplay,
+                crate::durability::character_build::BuildOccurrence::from_bytes(id(79))?,
+                &formula, (2, 1825),
+            ).await?;
+        }
         sqlx::query("UPDATE game_character_build_state SET stamina_minutes=2339 WHERE character_id=encode($1,'hex')::uuid")
             .bind(fence.character_id.as_bytes().as_slice()).execute(&h.pool).await?;
         owner.admit_loop_training(&mut admitted).await;
@@ -658,7 +680,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             ),
             crate::durability::item_fee_burn::test_support::item(
                 72,
-                "oteryn:item.tibia.i28552",
+                if legacy_mana { "oteryn:item.tibia.i28556" } else { "oteryn:item.tibia.i28552" },
                 "definition-r1",
                 1
             )
@@ -760,6 +782,24 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         .ok_or("known start")?;
         assert_eq!(result.disposition, 1, "{result:?}");
         assert_eq!(result.charges, 500);
+        if legacy_mana {
+            owner.states.test_owner_time.fetch_add(2_000_000, std::sync::atomic::Ordering::Relaxed);
+            let stopped = crate::gameplay_transport::loop_training::wire::dispatch(
+                &owner, admitted, UseCommand { command_id: 2, ..command },
+                COMMAND_TYPE_EXERCISE_TRAINING, &[8, 3], Some(&items),
+            ).await.ok_or("exercise stop")?;
+            assert_eq!((stopped.disposition, stopped.charges), (2, 499));
+            let paid: i64 = sqlx::query_scalar("SELECT gain FROM game_character_exercise_receipts")
+                .fetch_one(&h.pool).await?;
+            assert_eq!(paid, 600);
+            let build = h.root.read_character_build_state(&authority, fence.character_id).await?;
+            assert_eq!(build.magic(), (3, 4));
+            eprintln!("LEGACY_MANA_EXERCISE_POSTGRES_CASE_EXECUTED magic={:?}", build.magic());
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if second_start {
             let ItemKey::MapBase { bundle_digest, placement_key, .. } = dummy else {
                 return Err("house dummy placement key".into());

@@ -2,7 +2,7 @@
 use crate::hit_training::SkillFamily;
 use oteryn_gameplay_content::content::training_formula::{CompiledTrainingFormula, TrainingError};
 use oteryn_gameplay_domain::domain::character_build::{
-    BuildFormula, MAX_BUILD_LEVEL, MAX_BUILD_PROGRESS,
+    BuildFormula, MAX_BUILD_LEVEL, MAX_BUILD_PROGRESS, cumulative_progress, relevel_paid_mana,
 };
 
 /// Bank `pending` onto `(level, progress)` of `family` (0 magic, 1..=7 the skills): every level
@@ -28,6 +28,33 @@ pub fn advance(
     (level, progress)
 }
 
+/// Apply a spell payment to the saved magic encoding. A skill-only checkpoint
+/// leaves the mana encoding untouched.
+pub fn advance_magic(
+    formula: &CompiledTrainingFormula,
+    vocation: &str,
+    magic: (u16, u64),
+    legacy: bool,
+    pending: u64,
+) -> ((u16, u64), bool) {
+    if pending == 0 {
+        return (magic, legacy);
+    }
+    if !legacy {
+        return (advance(formula, vocation, 0, magic, pending), false);
+    }
+    let total = cumulative_progress(magic.0, magic.1, 0, |next| {
+        formula.legacy_mana_required(vocation, next)
+    });
+    relevel_paid_mana(
+        formula,
+        vocation,
+        magic,
+        legacy,
+        total.saturating_add(pending).min(MAX_BUILD_PROGRESS),
+    )
+}
+
 /// Whether the pending tries of `family` reach its next level.
 pub fn skill_level_due(
     formula: &CompiledTrainingFormula,
@@ -48,13 +75,17 @@ pub fn level_due(
     vocation: &str,
     magic: (u16, u64),
     pending_mana: u64,
+    legacy: bool,
     skills: [(u16, u64); 7],
     pending_skills: [u64; 7],
 ) -> bool {
     if formula.required(vocation, 0, 1).is_none() {
         return false;
     }
-    advance(formula, vocation, 0, magic, pending_mana).0 != magic.0
+    advance_magic(formula, vocation, magic, legacy, pending_mana)
+        .0
+        .0
+        != magic.0
         || SkillFamily::ALL.iter().any(|family| {
             skill_level_due(
                 formula,
@@ -94,6 +125,23 @@ mod tests {
                 "{vocation}",
             );
         }
+    }
+
+    #[test]
+    fn historical_mana_payment_waits_until_wiki_encoding_can_be_committed() {
+        let formula = formula();
+        // The old Paladin level 2 costs 2,239. A one-mana payment would
+        // leave the durable tuple unchanged if it switched to Wiki's 2,240.
+        let (magic, legacy) = advance_magic(&formula, "paladin", (2, 0), true, 1);
+        assert_eq!((magic, legacy), ((2, 1), true));
+        assert_eq!(
+            advance_magic(&formula, "paladin", magic, legacy, 2),
+            ((2, 2), false)
+        );
+        assert_eq!(
+            advance_magic(&formula, "monk", (1, 2040), true, 0),
+            ((1, 2040), true)
+        );
     }
 
     #[test]

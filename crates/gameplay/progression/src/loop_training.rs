@@ -1,6 +1,7 @@
 //! LOOP-TRAIN-1 pure OFFLINE0/exercise planning with donor-verified exercise rates.
 use oteryn_gameplay_domain::domain::character_build::{
     BuildFormula, DeathBuildState, MAX_BUILD_PROGRESS, cumulative_progress, relevel,
+    relevel_paid_mana,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -202,16 +203,24 @@ pub fn add_gain<B: DeathBuildState>(
         &mut skills[family - 1]
     };
     let floor = if family == 0 { 0 } else { 10 };
-    let required = |level| formula.required(before.vocation(), family, level);
-    if required(slot.0.saturating_add(1)).is_none() {
+    let mut legacy = before.legacy_mana();
+    let required = |level| formula.stored_required(legacy, before.vocation(), family, level);
+    let next = slot.0.saturating_add(1);
+    if required(next).is_none()
+        && !(legacy && family == 0 && formula.required(before.vocation(), 0, next).is_some())
+    {
         return Err(TrainingUnavailable);
     }
     let cumulative = cumulative_progress(slot.0, slot.1, floor, required)
         .checked_add(gain)
         .filter(|value| *value <= MAX_BUILD_PROGRESS)
         .ok_or(TrainingUnavailable)?;
-    *slot = relevel(cumulative, floor, required);
-    B::from_death_families(before.vocation(), magic, skills).ok_or(TrainingUnavailable)
+    if family == 0 {
+        (*slot, legacy) = relevel_paid_mana(formula, before.vocation(), *slot, legacy, cumulative);
+    } else {
+        *slot = relevel(cumulative, floor, required);
+    }
+    B::from_death_families(before.vocation(), magic, skills, legacy).ok_or(TrainingUnavailable)
 }
 
 #[cfg(test)]

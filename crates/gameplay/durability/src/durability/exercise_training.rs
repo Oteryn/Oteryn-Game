@@ -11,7 +11,7 @@ use super::db::{
 use super::item_timed_state::{
     self, TimedCheckpointRequest, TimedDefinitionFacts, TimedExpiryRequest,
 };
-use super::loop_training::{TrainingContext, load_build};
+use super::loop_training::TrainingContext;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
 use crate::domain::character_build::BuildFormula;
@@ -200,17 +200,17 @@ impl DurabilityRoot {
                      sword_tries,axe_level_after AS axe_level,axe_tries_after AS axe_tries,distance_level_after AS \
                      distance_level,distance_tries_after AS distance_tries,shielding_level_after AS \
                      shielding_level,shielding_tries_after AS shielding_tries,fishing_level_after AS \
-                     fishing_level,fishing_tries_after AS fishing_tries FROM game_character_build_receipts WHERE \
+                     fishing_level,fishing_tries_after AS fishing_tries, command_binding AS build_binding FROM game_character_build_receipts WHERE \
                      build_occurrence_id=encode($1,'hex')::uuid")
                     .bind(request.occurrence.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
-                let result=ExerciseCommitted {revision:CharacterRevision::new(row.try_get::<String,_>("committed_character_revision")?.parse().map_err(unavailable)?).map_err(unavailable)?,build:DurableBuildState::stored(&stored,"vocation", "")?,weapon:TrainingWeapon {revision:row.try_get::<String,_>("weapon_revision")?.parse().map_err(unavailable)?,charges:u32::try_from(row.try_get::<i32,_>("charges_after")?).map_err(unavailable)?}};
+                let result=ExerciseCommitted {revision:CharacterRevision::new(row.try_get::<String,_>("committed_character_revision")?.parse().map_err(unavailable)?).map_err(unavailable)?,build:DurableBuildState::stored_with_mana_policy(&stored)?,weapon:TrainingWeapon {revision:row.try_get::<String,_>("weapon_revision")?.parse().map_err(unavailable)?,charges:u32::try_from(row.try_get::<i32,_>("charges_after")?).map_err(unavailable)?}};
                 tx.commit(deadline).await?;return Ok(result);
             }
             if !context.rates.enabled || request.family>6 || request.spent==0 || request.spent>request.before.charges
                 || !context.rates.dummies.values().any(|percentage| context.rates.exercise_gain(request.family,*percentage)==Ok(request.gain_per_charge))
                 || request.definition.full.remaining_ms().is_some() {return Err(DurabilityError::Unavailable);}
             assert_gameplay_fence(&mut tx,&fence,&node).await?.map_err(unavailable)?;
-            let before=load_build(&mut tx,fence.character_id).await?;
+            let before=character_build::load_build_for_update(&mut tx,fence.character_id).await?;
             let gain=request.gain_per_charge.checked_mul(u64::from(request.spent)).ok_or(DurabilityError::Unavailable)?;
             let after=add_gain(&before,&context.formula,request.family,gain).map_err(unavailable)?;
             let remaining=request.before.charges-request.spent;

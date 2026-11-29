@@ -26,7 +26,7 @@ use super::character_authority::{
 };
 use super::character_build::{
     BuildCause, BuildChangeRequest, BuildCommitOutcome, BuildFormula, CommittedBuildChange,
-    DurableBuildState, SKILLS,
+    DurableBuildState,
 };
 use super::character_last_position::{FinalLastPosition, LastPositionKey, upsert_last_position};
 use super::character_progression::{
@@ -803,12 +803,13 @@ fn prepare_death_build_loss(
         build_families(&before),
         experience,
         lost,
-        |family, level| formula.required(before.vocation(), family, level),
+        |family, level| formula.stored_required(before.legacy_mana(), before.vocation(), family, level),
     )
     .map_err(|_| CharacterProgressionError::BuildStateMismatch)?;
     let mut skills = [(0, 0); 7];
     skills.copy_from_slice(&families[1..]);
-    let after = DurableBuildState::new(before.vocation(), families[0], skills)?;
+    let after = DurableBuildState::new(before.vocation(), families[0], skills)?
+        .with_legacy_mana(before.legacy_mana());
     Ok((before != after).then(|| CommittedDeathBuildLoss {
         before,
         after,
@@ -839,47 +840,6 @@ fn build_command_binding(legacy: &[u8], build: &CommittedDeathBuildLoss) -> Vec<
     binding.extend_from_slice(&build.formula_digest);
     binding.extend_from_slice(&Sha256::digest(semantic));
     binding
-}
-
-fn decode_build_state(
-    row: &sqlx::postgres::PgRow,
-    vocation: Option<&str>,
-    suffix: &str,
-) -> std::result::Result<Option<DurableBuildState>, DurabilityError> {
-    let mut families = [(0, 0); 8];
-    for (family, value) in families.iter_mut().enumerate() {
-        let (level, progress) = if family == 0 {
-            (
-                format!("magic_level{suffix}"),
-                format!("mana_spent{suffix}"),
-            )
-        } else {
-            (
-                format!("{}_level{suffix}", SKILLS[family - 1]),
-                format!("{}_tries{suffix}", SKILLS[family - 1]),
-            )
-        };
-        let level: Option<i32> = row.try_get(level.as_str())?;
-        let progress: Option<i64> = row.try_get(progress.as_str())?;
-        match (vocation, level, progress) {
-            (Some(_), Some(level), Some(progress)) => {
-                *value = (
-                    u16::try_from(level).map_err(|_| DurabilityError::InvalidStoredState)?,
-                    u64::try_from(progress).map_err(|_| DurabilityError::InvalidStoredState)?,
-                );
-            }
-            (None, None, None) => {}
-            _ => return Err(DurabilityError::InvalidStoredState),
-        }
-    }
-    let Some(vocation) = vocation else {
-        return Ok(None);
-    };
-    let mut skills = [(0, 0); 7];
-    skills.copy_from_slice(&families[1..]);
-    DurableBuildState::new(vocation, families[0], skills)
-        .map(Some)
-        .map_err(|_| DurabilityError::InvalidStoredState)
 }
 
 fn decode_death_build(
@@ -922,9 +882,11 @@ fn decode_death_build(
             }
             let mut formula_digest = [0; 32];
             formula_digest.copy_from_slice(&binding[1..33]);
+            // Only historical deaths wrote build fields. Respawn replay must
+            // install the same encoding that a reload of that build row uses.
             Ok(Some(CommittedDeathBuildLoss {
-                before,
-                after,
+                before: before.with_legacy_mana(true),
+                after: after.with_legacy_mana(true),
                 formula_digest,
             }))
         }
@@ -936,21 +898,7 @@ pub(super) async fn load_death_build(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     character: CharacterId,
 ) -> std::result::Result<DurableBuildState, DurabilityError> {
-    let row = sqlx::query(
-        "SELECT vocation, magic_level, mana_spent, fist_level, fist_tries, \
-         club_level, club_tries, sword_level, sword_tries, axe_level, axe_tries, \
-         distance_level, distance_tries, shielding_level, shielding_tries, \
-         fishing_level, fishing_tries FROM game_character_build_state \
-         WHERE character_id = encode($1,'hex')::uuid FOR UPDATE",
-    )
-    .bind(character.as_bytes().as_slice())
-    .fetch_optional(&mut **tx)
-    .await?;
-    let Some(row) = row else {
-        return Ok(DurableBuildState::default());
-    };
-    let vocation: String = row.try_get("vocation")?;
-    decode_build_state(&row, Some(&vocation), "")?.ok_or(DurabilityError::InvalidStoredState)
+    super::character_build::load_build_for_update(tx, character).await
 }
 
 fn bind_death_build<'q>(
@@ -1884,9 +1832,10 @@ mod death_build_postgres {
 
     #[test]
     fn historical_v2_training_then_death_replays_and_reconciles_after_restart() -> TestResult {
+        use super::super::character_build::SKILLS;
         run("death_build_restart", async |h| {
             let pending = prepared_training()?;
-            let before = pending.after.clone();
+            let before = pending.after.clone().with_legacy_mana(true);
             let seal = h.recovery.seal_current().map_err(debug)?;
             let authority = h
                 .root
