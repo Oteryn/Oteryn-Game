@@ -90,7 +90,7 @@ fn character_info_select_distinguishes_ineligibility_from_stale_authority() -> T
         // A forged fence is disconnected by the transport guard before dispatch.
         // Exercise the actual title owner separately to verify the stale lease refusal.
         let stale = owner
-            .character_info(admitted, CharacterInfoOperation::Select(title))
+            .character_info(admitted, CharacterInfoOperation::Select(Some(title)))
             .await;
         assert!(matches!(
             stale,
