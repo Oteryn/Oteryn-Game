@@ -192,6 +192,7 @@ async fn await_custody(
 #[derive(serde::Serialize, serde::Deserialize)]
 pub(super) struct HotkeyReceipt {
     definition: u32,
+    session: String,
     tiered: bool,
     capabilities: Vec<u32>,
     inventory_payload: Vec<u8>,
@@ -259,6 +260,7 @@ async fn hotkey(
     }
     capture.push(HotkeyReceipt {
         definition: definition.get(),
+        session: uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         tiered,
         capabilities,
         inventory_payload,
@@ -350,6 +352,15 @@ impl AuditedClient {
                 .await?;
         }
     }
+}
+
+fn require_drop_cell(expected: &[u8], observed: Option<&[u8]>) -> TestResult<()> {
+    if observed != Some(expected) {
+        return Err(
+            format!("I17c filler drop cell expected={expected:?} observed={observed:?}").into(),
+        );
+    }
+    Ok(())
 }
 
 fn require_capacity(expected: InventoryCapacity, observed: InventoryCapacity) -> TestResult<()> {
@@ -521,6 +532,12 @@ async fn assert_build(client: &mut AuditedClient) -> TestResult<()> {
             attempts.push(response);
             let response = attempts.last().ok_or("I17c GeneralStats attempt missing")?;
             if response.status == CommandStatus::Accepted {
+                if attempt > 1 {
+                    check_expected_frames(client, &baseline, &[], None, Some((vitals.as_ref(), &spatial)))?;
+                    if client.world_spatial() != &spatial || client.actor_vitals() != vitals.as_ref() {
+                        return Err("I17c GeneralStats retry changed character state".into());
+                    }
+                }
                 return TestResult::Ok(attempts);
             }
             evidence(&format!(
@@ -859,12 +876,24 @@ fn check_busy_frames(
     spatial: &oteryn_dev_client::native_session::WorldSpatialObservation,
 ) -> TestResult {
     for event in events {
-        if let SessionEvent::WorldSpatial(delta) = event
-            && &delta.value != spatial
+        let observed = match event {
+            SessionEvent::WorldSpatial(delta) => Some((
+                delta.server_sequence,
+                delta.value.actor_position,
+                delta.value.content_generation,
+            )),
+            SessionEvent::WorldSpatialEntities(delta) => Some((
+                delta.server_sequence,
+                delta.value.actor_position,
+                delta.value.content_generation,
+            )),
+            _ => None,
+        };
+        if let Some((sequence, position, generation)) = observed
+            && (position != spatial.actor_position || generation != spatial.content_generation)
         {
             return Err(format!(
-                "I17c GeneralStats Busy changed spatial state at sequence={}",
-                delta.server_sequence
+                "I17c GeneralStats Busy changed spatial state at sequence={sequence}"
             )
             .into());
         }
@@ -1232,6 +1261,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         .ok_or("missing backpack filler")?
         .handle;
     let spot = client.world_spatial().actor_position;
+    let mut drop_db = sqlx::PgConnection::connect(clients.url).await?;
+    let filler_ids: Vec<String> = sqlx::query_scalar(
+        "SELECT i.item_instance_id::text FROM game_item_container_entries e
+         JOIN game_item_instances i USING (item_instance_id, world_id)
+         WHERE e.character_id=$1::uuid AND e.world_id=$2::uuid AND i.lifecycle=1
+           AND i.definition_production_key=$3 AND i.quantity=1",
+    )
+    .bind(uuid_text(&clients.characters[0]))
+    .bind(uuid_text(&clients.world))
+    .bind(format!("oteryn:item.tibia.i{BACKPACK_FILLER}"))
+    .fetch_all(&mut drop_db)
+    .await?;
+    let [filler_id] = filler_ids.as_slice() else {
+        return Err("I17c requires exactly one durable carried filler instance".into());
+    };
     let mut after_drop = baseline.clone();
     after_drop
         .entries
@@ -1248,6 +1292,24 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         ),
     )
     .await?;
+    let cell = [
+        spot.x.to_be_bytes().as_slice(),
+        spot.y.to_be_bytes().as_slice(),
+        spot.floor.to_be_bytes().as_slice(),
+    ]
+    .concat();
+    let actual_cell: Option<Vec<u8>> = sqlx::query_scalar(
+        "SELECT spatial_position FROM game_item_ground_locations
+         WHERE item_instance_id=$1::uuid AND world_id=$2::uuid AND channel_id=$3::uuid
+           AND runtime_scope_ownership_generation=$4::text::numeric",
+    )
+    .bind(filler_id)
+    .bind(uuid_text(&clients.world))
+    .bind(uuid_text(&clients.channel))
+    .bind(clients.scope_generation.to_string())
+    .fetch_optional(&mut drop_db)
+    .await?;
+    require_drop_cell(&cell, actual_cell.as_deref())?;
     let after_drop_capacity = expected_capacity(clients).await?;
     if after_drop_capacity.capacity != client.expected_capacity.capacity
         || after_drop_capacity.free <= client.expected_capacity.free
@@ -1255,6 +1317,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         return Err("I17c dropped filler did not reduce committed carried weight".into());
     }
     client.expected_capacity = after_drop_capacity;
+    client.await_capacity("filler-drop").await?;
     evidence(&format!(
         "I17C_CAPACITY_EXPECTED stage=filler-drop capacity={} free={}",
         after_drop_capacity.capacity, after_drop_capacity.free
@@ -1291,6 +1354,18 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     )?;
 
     baseline = inventory(&client)?;
+    let mut armed = relog(&mut client, clients).await?;
+    check_step_frames(&mut client, &baseline, &[], None)?;
+    require_capacity(client.expected_capacity, armed.expected_capacity)?;
+    require_custody(&armed, halberd, weapon_hand)?;
+    require_custody(&armed, shield, shield_carried)?;
+    require_custody(&armed, starter_right, shield_carried)?;
+    let reloaded = inventory(&armed)?;
+    if session_independent_inventory(reloaded.clone()) != session_independent_inventory(baseline) {
+        return Err("I17c worn Halberd custody changed across relog".into());
+    }
+    client = armed;
+    baseline = reloaded;
     hotkey(&mut client, shield, Moved, &mut capture).await?;
     await_custody(&mut client, shield, off_hand).await?;
     await_custody(&mut client, halberd, shield_carried).await?;
@@ -1639,6 +1714,14 @@ mod tests {
             .err()
             .ok_or("Busy retry accepted movement followed by return")?;
         assert!(error.to_string().contains("sequence=1"));
+        Ok(())
+    }
+
+    #[test]
+    fn filler_drop_requires_exact_ground_cell() -> TestResult {
+        require_drop_cell(&[1, 2, 3], Some(&[1, 2, 3]))?;
+        assert!(require_drop_cell(&[1, 2, 3], None).is_err());
+        assert!(require_drop_cell(&[1, 2, 3], Some(&[1, 2, 4])).is_err());
         Ok(())
     }
 

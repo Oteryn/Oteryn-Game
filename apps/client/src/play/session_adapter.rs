@@ -355,14 +355,6 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         self.gated_snapshot(domain)
             .map(|snapshot| snapshot.payload.clone())
     }
-    fn hotkey_equip_sources(
-        &self,
-    ) -> (
-        Option<&oteryn_session::CharacterInventory>,
-        Option<&oteryn_session::container_tree::ContainerViews>,
-    ) {
-        (self.inventory(), Session::container_views(self))
-    }
     fn server_mechanic_selected(&self, capability: u32) -> bool {
         self.is_selected(capability)
     }

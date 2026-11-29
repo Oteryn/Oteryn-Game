@@ -18,16 +18,9 @@ super::feature_0014_container_tree::protocol::session_trait! {
         async { Err(SessionError::CapabilityNotSelected { capability: 64 }) }
     }
     fn hotkey_own_actor(&self) -> Option<WorldSpatialEntity> { None }
-    fn hotkey_equip_sources(
-        &self,
-    ) -> (
-        Option<&oteryn_session::CharacterInventory>,
-        Option<&oteryn_session::container_tree::ContainerViews>,
-    ) {
-        (None, None)
-    }
     fn hotkey_equip_items(&self) -> Vec<u32> {
-        let (inventory, views) = self.hotkey_equip_sources();
+        let inventory = self.inventory();
+        let views = self.container_views();
         let mut items = Vec::new();
         if let Some(inventory) = inventory {
             items.extend(

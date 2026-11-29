@@ -18,6 +18,7 @@ use std::{
 #[derive(serde::Deserialize)]
 struct Receipt {
     definition: u32,
+    session: String,
     tiered: bool,
     capabilities: Vec<u32>,
     inventory_payload: Vec<u8>,
@@ -39,13 +40,12 @@ struct ReplayPeer {
 }
 
 impl Stepper for ReplayPeer {
-    fn hotkey_equip_sources(
-        &self,
-    ) -> (
-        Option<&item_view::CharacterInventory>,
-        Option<&container_tree::ContainerViews>,
-    ) {
-        (Some(&self.inventory), Some(&self.views))
+    fn inventory(&self) -> Option<item_view::CharacterInventory> {
+        Some(self.inventory.clone())
+    }
+
+    fn container_views(&self) -> Option<container_tree::ContainerViews> {
+        Some(self.views.clone())
     }
 
     fn server_mechanic_selected(&self, capability: u32) -> bool {
@@ -117,7 +117,14 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
     };
     let event = key(58)?;
     let wrong_key = key(59)?;
+    let mut session = String::new();
     for (index, receipt) in receipts.into_iter().enumerate() {
+        if index == 0 || index == 3 {
+            assert!(!receipt.session.is_empty() && receipt.session != session);
+            session.clone_from(&receipt.session);
+            previous = (0, 0);
+        }
+        assert_eq!(receipt.session, session);
         assert!(receipt.command_id > previous.0 && receipt.server_sequence > previous.1);
         previous = (receipt.command_id, receipt.server_sequence);
         assert_eq!(receipt.status, CommandStatus::Accepted as u32);
@@ -149,6 +156,27 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
             appearances,
         )
         .map_err(|error| format!("invalid live container view payload: {error:?}"))?;
+        if index == 9 {
+            let worn = inventory
+                .equipment
+                .iter()
+                .find(|entry| entry.slot == item_view::EquipmentSlot::LeftHand)
+                .ok_or("I17c full quiver replay lost the shield-hand item")?;
+            let [view] = views.views.as_slice() else {
+                return Err("I17c full quiver replay requires its one live view".into());
+            };
+            if view.container_handle != worn.item.handle
+                || view.capacity != 6
+                || view.entries.len() != 6
+                || view.parent_handle.is_some()
+                || view.browse.is_some()
+            {
+                return Err(
+                    "I17c full quiver replay requires six occupied slots on the worn root quiver"
+                        .into(),
+                );
+            }
+        }
         let dispatched = Arc::new(AtomicUsize::new(0));
         let peer = ReplayPeer {
             inventory,
