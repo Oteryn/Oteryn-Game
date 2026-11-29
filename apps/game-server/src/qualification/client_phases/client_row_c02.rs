@@ -481,6 +481,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         reply.result_server_sequence,
         debit_sequence,
     )?;
+    let before_stop_sequence = client.last_server_sequence();
     if run_combat(
         client.session_mut(),
         &mut SpellFeedback::default(),
@@ -534,12 +535,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         debit_sequence,
         -i64::from(ARROW_WEIGHT),
     )?);
+    let mut capacity_publication = None;
     for frame in client.session_mut().capacity_history() {
         evidence(&format!(
             "C02_CAPACITY_LEDGER phase=after-arrow command={} debit_sequence={debit_sequence} sequence={} capacity={:?}",
             reply.command_id, frame.server_sequence, frame.value
         ));
         capacity_ledger.observe_capacity(frame.value, frame.server_sequence, &mut arrow_change)?;
+        if arrow_change.is_none() {
+            capacity_publication.get_or_insert(frame.server_sequence);
+        }
     }
     if arrow_change.is_some() {
         return Err("C02 arrow debit did not publish its capacity change before logout".into());
@@ -591,6 +596,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         baseline.observe_capacity(frame.value, frame.server_sequence, &mut None)?;
     }
     run_replay(&root, &binding)?;
+    if capacity_publication.is_none_or(|sequence| sequence > before_stop_sequence) {
+        return Err(format!("C02 first capacity publication {capacity_publication:?} was not observed before STOP (last server sequence {before_stop_sequence})").into());
+    }
     evidence("C02_CLIENT_CHECK attack=Ok equipped_ammo=2->1 readmission_ammo=1");
     Ok(())
 }

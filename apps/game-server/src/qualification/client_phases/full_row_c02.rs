@@ -272,19 +272,31 @@ pub(super) async fn walk_ranged_route(
                 return Err(format!("C02 route revisited occupied tile {occupied:?}").into());
             }
             client.service_liveness(Duration::from_millis(50)).await?;
-            let current = client
+            let refreshed = client
                 .world_entities()
-                .ok_or("C02 refreshed occupancy view absent")?
-                .iter()
-                .find(|entity| entity.entity == occupant)
-                .map(|entity| tile(entity.position))
-                .transpose()?;
+                .ok_or("C02 refreshed occupancy view absent")?;
+            let mut occupied_now = BTreeSet::new();
+            let mut current = None;
+            for entity in refreshed.iter() {
+                if !matches!(
+                    entity.kind,
+                    EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                ) || &entity.entity.identity == refreshed.own_identity()
+                {
+                    continue;
+                }
+                let at = tile(entity.position)?;
+                occupied_now.insert(at);
+                if entity.entity == occupant {
+                    current = Some(at);
+                }
+            }
             path = route_around_occupant(
                 from,
                 from,
                 occupied,
                 &path,
-                |at| !blocked_tiles.contains(&at) && Some(at) != current,
+                |at| !blocked_tiles.contains(&at) && !occupied_now.contains(&at),
                 landing,
             )
             .ok_or("C02 original destination has no route around the tracked occupant")?
