@@ -179,6 +179,7 @@ fn e2e_n07c_replays_kill_facts_into_the_analyser_selector() -> Result<(), Error>
     let damage = total("damage ")?;
     let received = total("received ")?;
     let healing = total("healing ")?;
+    assert!(received > 0 && healing > 0);
     assert_eq!((kills, raw, gained, damage), ("1", "5", "10", 20));
     assert!(gold.parse::<u64>()? > 0 && items.parse::<u64>()? > 0);
 

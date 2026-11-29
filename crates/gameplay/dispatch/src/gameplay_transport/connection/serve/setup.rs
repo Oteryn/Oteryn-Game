@@ -491,6 +491,7 @@ async fn live<A: FreshAdmissionAuthority>(
         next_periodic_refresh: 0,
         activity_ack: None,
         cast_chat_revision: u64::from(cast_chat_active),
+        last_published_health: vitals.as_ref().map(|(_, value)| value.health),
         require_session_binding: false,
         spell_catalog,
         integrity,

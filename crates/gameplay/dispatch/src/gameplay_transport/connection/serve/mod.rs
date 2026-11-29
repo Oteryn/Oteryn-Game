@@ -78,6 +78,7 @@ async fn observed<T>(phase: &'static str, work: impl std::future::Future<Output 
 struct ServeState {
     cooldowns: Option<cooldowns::CooldownFeed>,
     cast_chat_revision: u64,
+    last_published_health: Option<u32>,
     spell_catalog: Option<spell_catalog::SessionCatalog>,
     integrity: integrity::Integrity,
     target_walk: Option<target_move::PendingWalk>,
@@ -171,6 +172,26 @@ fn command_session_matches(
         Some(session) => session == admitted.game_session_id.as_bytes(),
         None => !required,
     })
+}
+
+impl ServeState {
+    fn note_vitals(&mut self, sequence: u64, tick: u64, health: u32, command: Option<u64>) {
+        let Some(before) = self.last_published_health.replace(health) else {
+            return;
+        };
+        if before == health {
+            return;
+        }
+        let hex =
+            |bytes: &[u8]| -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() };
+        crate::gameplay_transport::operator_event(&format!(
+            "event=committed_player_hp session={} entity={} generation={} command_id={} tick={tick} sequence={sequence} hp_before={before} hp_after={health}",
+            hex(self.admitted.game_session_id.as_bytes()),
+            hex(&self.actor.placement_identity()),
+            self.actor.actor_local_generation(),
+            command.unwrap_or(0),
+        ));
+    }
 }
 
 impl Drop for ServeState {

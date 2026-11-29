@@ -63,6 +63,7 @@ pub(super) async fn spell<S, A>(
     authority: &A,
     session: &mut ServeState,
     outcome: SpellCastOutcome,
+    command_id: u64,
 ) -> Result<(), ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
@@ -99,6 +100,7 @@ where
         if write_frame(stream, &delta).await.is_err() {
             return Err(ServeEnd::Disconnected);
         }
+        session.note_vitals(delta_sequence, to, value.health, Some(command_id));
         session.admitted.continuity.vitals_revision = to;
     }
     if outcome.disposition == SpellCastDisposition::Rejected {

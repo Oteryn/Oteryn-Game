@@ -59,6 +59,7 @@ where
     if write_frame(stream, &delta).await.is_err() {
         return Err(ServeEnd::Disconnected);
     }
+    session.note_vitals(delta_sequence, to, value.health, None);
     session.admitted.continuity.vitals_revision = to;
     inventory_capacity::reread_after_vitals(session, &value);
     Ok(())

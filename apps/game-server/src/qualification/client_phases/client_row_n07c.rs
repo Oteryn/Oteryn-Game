@@ -115,6 +115,20 @@ struct RatObservation<'a> {
     health: u32,
     received: u64,
     recovered: u64,
+    hp_frames: Vec<(u64, u64, u32, u32)>,
+}
+
+fn record_player_hp(state: &mut RatObservation<'_>, sequence: u64, tick: u64, next: u32) {
+    if state.health != next {
+        state.hp_frames.push((sequence, tick, state.health, next));
+    }
+    state.received += u64::from(state.health.saturating_sub(next));
+    state.recovered += u64::from(next.saturating_sub(state.health));
+    evidence(&format!(
+        "N07C_COMBAT_VITALS sequence={sequence} before={} after={next}",
+        state.health
+    ));
+    state.health = next;
 }
 
 fn check_collateral(
@@ -188,21 +202,28 @@ fn collect(
                 ("legacy", delta.server_sequence)
             }
             SessionEvent::AnalyserAttributedFacts(delta) if selected => {
-                facts.extend(delta.value.into_iter().map(|fact| fact.fact));
+                for attributed in delta.value {
+                    if matches!(attributed.fact, AnalyserFact::DamageInput { .. })
+                        && attributed.attacker != Some(target)
+                    {
+                        return Err(
+                            format!("N07c unexpected incoming attacker: {attributed:?}").into()
+                        );
+                    }
+                    facts.push(attributed.fact);
+                }
                 ("attributed", delta.server_sequence)
             }
             SessionEvent::AnalyserFacts(_) | SessionEvent::AnalyserAttributedFacts(_) => {
                 return Err("analyser event disagrees with negotiated attribution".into());
             }
             SessionEvent::ActorVitals(delta) => {
-                let next = delta.value.health;
-                target_state.received += u64::from(target_state.health.saturating_sub(next));
-                target_state.recovered += u64::from(next.saturating_sub(target_state.health));
-                evidence(&format!(
-                    "N07C_COMBAT_VITALS sequence={} before={} after={next}",
-                    delta.server_sequence, target_state.health
-                ));
-                target_state.health = next;
+                record_player_hp(
+                    target_state,
+                    delta.server_sequence,
+                    delta.new_revision,
+                    delta.value.health,
+                );
                 continue;
             }
             SessionEvent::ActorCombatState(delta) => {
@@ -438,14 +459,6 @@ async fn fight(
         .actor_vitals()
         .ok_or("Rat fight initial server vitals missing")?
         .health;
-    let attack = client
-        .session_mut()
-        .attack_target(Some(&target.entity))
-        .await?;
-    if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
-        return Err(format!("Rat attack refused: {attack:?}").into());
-    }
-    evidence(&format!("N07C_RAT_TARGET entity={:?}", target.entity));
     let mut target_state = RatObservation {
         target_selected: false,
         last_position: target.position,
@@ -454,9 +467,69 @@ async fn fight(
         health,
         received: 0,
         recovered: 0,
+        hp_frames: Vec::new(),
     };
     let mut facts = Vec::new();
     let mut events = Vec::new();
+    use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
+    let engage = client
+        .session_mut()
+        .attack_target(Some(&target.entity))
+        .await?;
+    if engage.disposition != AttackIntentDisposition::Ok {
+        return Err(format!("Rat initial attack refused: {engage:?}").into());
+    }
+    let first_hit_deadline = tokio::time::Instant::now() + Duration::from_secs(12);
+    while !facts
+        .iter()
+        .any(|fact| matches!(fact, AnalyserFact::Impact(AnalyserImpact::Damage { .. })))
+    {
+        if tokio::time::Instant::now() >= first_hit_deadline {
+            return Err("N07c initial attack never produced its first committed swing".into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+        collect(
+            client,
+            selected,
+            &mut facts,
+            &mut events,
+            target.entity,
+            &mut target_state,
+            aggressors,
+        )?;
+    }
+    // Deliberately stop auto-attacking after provoking the Rat. The pause
+    // allows a real incoming hit before the player resumes the same fight.
+    let pause = client.session_mut().attack_target(None).await?;
+    if pause.disposition != AttackIntentDisposition::Ok {
+        return Err(format!("Rat hold-fire command refused: {pause:?}").into());
+    }
+    while target_state.received == 0 {
+        if tokio::time::Instant::now() >= first_hit_deadline {
+            return Err("N07c provoked Rat never landed a live hit".into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+        collect(
+            client,
+            selected,
+            &mut facts,
+            &mut events,
+            target.entity,
+            &mut target_state,
+            aggressors,
+        )?;
+    }
+    let attack = client
+        .session_mut()
+        .attack_target(Some(&target.entity))
+        .await?;
+    if attack.disposition != AttackIntentDisposition::Ok {
+        return Err(format!("Rat resume attack refused: {attack:?}").into());
+    }
+    evidence(&format!(
+        "N07C_RAT_TARGET entity={:?} provoke_command={} hold_command={} finish_command={}",
+        target.entity, engage.command_id, pause.command_id, attack.command_id
+    ));
     let deadline = tokio::time::Instant::now() + Duration::from_secs(120);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     loop {
@@ -543,30 +616,95 @@ async fn fight(
             aggressors,
         )?;
     }
+    use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
+    let spell = client_spell_journey::spell_index(native_spell_book()?, "exura infir")?;
+    let recovery = client.cast_spell(spell, SpellTarget::None, false).await?;
+    if recovery.status != CommandStatus::Accepted
+        || recovery.disposition != SpellCastDisposition::Cast
+    {
+        return Err(format!("N07c native healing refused on first attempt: {recovery:?}").into());
+    }
+    let recovered = recovery
+        .actor_vitals_delta
+        .as_ref()
+        .ok_or("N07c native healing has no committed vitals")?;
+    let recovered_at = recovered.server_sequence;
+    collect(
+        client,
+        selected,
+        &mut facts,
+        &mut events,
+        target.entity,
+        &mut target_state,
+        aggressors,
+    )?;
+    record_player_hp(
+        &mut target_state,
+        recovered_at,
+        recovered.new_revision,
+        recovered.value.health,
+    );
+    let recovery_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        collect(
+            client,
+            selected,
+            &mut facts,
+            &mut events,
+            target.entity,
+            &mut target_state,
+            aggressors,
+        )?;
+        if target_state.recovered > 0
+            && facts
+                .iter()
+                .any(|fact| matches!(fact, AnalyserFact::Impact(AnalyserImpact::Healing(_))))
+        {
+            break;
+        }
+        if tokio::time::Instant::now() >= recovery_deadline {
+            return Err("N07c native healing lacks positive live HP and analyser events".into());
+        }
+        client.service_liveness(Duration::from_millis(100)).await?;
+    }
+    check_committed_player_hp(
+        client,
+        &target_state.hp_frames,
+        (recovery.command_id, recovered_at),
+    )?;
     check_committed_swings(
         client.join_snapshot().game_session_id.as_bytes(),
-        attack.command_id,
+        [engage.command_id, attack.command_id],
         target.entity,
         &facts,
     )?;
-    let received: u64 = facts
+    let received: Vec<_> = facts
         .iter()
         .filter_map(|fact| match fact {
-            AnalyserFact::DamageInput { value, .. } => Some(u64::from(value.get())),
+            AnalyserFact::DamageInput { value, .. } => Some(value.get()),
             _ => None,
         })
-        .sum();
-    let healing: u64 = facts
+        .collect();
+    let healing: Vec<_> = facts
         .iter()
         .filter_map(|fact| match fact {
-            AnalyserFact::Impact(AnalyserImpact::Healing(value)) => Some(u64::from(value.get())),
+            AnalyserFact::Impact(AnalyserImpact::Healing(value)) => Some(value.get()),
             _ => None,
         })
-        .sum();
-    if received != target_state.received || healing != 0 {
+        .collect();
+    let incoming_hp: Vec<_> = target_state
+        .hp_frames
+        .iter()
+        .filter_map(|&(_, _, before, after)| before.checked_sub(after).filter(|&delta| delta != 0))
+        .collect();
+    let recovered_hp: Vec<_> = target_state
+        .hp_frames
+        .iter()
+        .filter_map(|&(_, _, before, after)| after.checked_sub(before).filter(|&delta| delta != 0))
+        .collect();
+    if received != incoming_hp || healing != recovered_hp || healing.is_empty() {
         return Err(format!(
-            "Rat analyser combat totals received={received} expected_received={} healing={healing} expected_healing=0 passive_recovery={}",
-            target_state.received, target_state.recovered
+            "N07c analyser combat amounts received={received:?} expected_received={incoming_hp:?} healing={healing:?} expected_healing={recovered_hp:?}"
         ).into());
     }
     let counts = |items: Vec<(u32, u32)>| {
@@ -627,47 +765,141 @@ async fn fight(
     Ok((facts, events, corpse))
 }
 
+fn check_committed_player_hp(
+    client: &DevClientSession,
+    frames: &[(u64, u64, u32, u32)],
+    recovery: (u64, u64),
+) -> TestResult {
+    use super::harness_support::{
+        DamageKey, DamageValue, ServerDamageEvidence, server_damage_oracle,
+    };
+    let hex = |bytes: &[u8]| -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() };
+    let own = *client
+        .world_entities()
+        .ok_or("N07c own entity view missing")?
+        .own_identity();
+    let session = hex(client.join_snapshot().game_session_id.as_bytes());
+    let prefix = format!("session={session} entity={} generation=", hex(&own));
+    let log = std::fs::read_to_string(required("NODE_BOOT_GAMEPLAY_LOG")?)?;
+    let mut evidence_records = Vec::new();
+    for line in log
+        .lines()
+        .filter(|line| line.contains("event=committed_player_hp "))
+    {
+        let Some((_, tail)) = line.split_once(&prefix) else {
+            continue;
+        };
+        let mut fields = tail.split_ascii_whitespace();
+        let generation = fields
+            .next()
+            .ok_or("N07c missing own generation")?
+            .parse()?;
+        let number = |text: Option<&str>, key| -> TestResult<u64> {
+            Ok(text
+                .and_then(|text| text.strip_prefix(key))
+                .ok_or("N07c missing committed HP field")?
+                .parse()?)
+        };
+        let command = number(fields.next(), "command_id=")?;
+        let tick = number(fields.next(), "tick=")?;
+        let sequence = number(fields.next(), "sequence=")?;
+        let before = number(fields.next(), "hp_before=")?;
+        let after = number(fields.next(), "hp_after=")?;
+        evidence_records.push(ServerDamageEvidence {
+            key: DamageKey {
+                target: EntityRef {
+                    identity: own,
+                    generation,
+                },
+                command_id: if command == 0 { tick } else { command },
+                server_sequence: sequence,
+            },
+            value: DamageValue::Hp { before, after },
+        });
+    }
+    if evidence_records.len() != frames.len() {
+        return Err(format!("N07c committed HP record count mismatch: frames={frames:?} evidence={evidence_records:?}").into());
+    }
+    for &(sequence, tick, before, after) in frames {
+        let target = evidence_records
+            .iter()
+            .find(|record| record.key.server_sequence == sequence)
+            .ok_or("N07c no server record for player HP sequence")?
+            .key
+            .target;
+        let command_id = if sequence == recovery.1 {
+            recovery.0
+        } else {
+            tick
+        };
+        server_damage_oracle(
+            DamageKey {
+                target,
+                command_id,
+                server_sequence: sequence,
+            },
+            DamageValue::Hp {
+                before: u64::from(before),
+                after: u64::from(after),
+            },
+            &evidence_records,
+        )?;
+        evidence(&format!(
+            "N07C_HP_ORACLE session={session} entity={target:?} command_or_tick={command_id} sequence={sequence} before={before} after={after}"
+        ));
+    }
+    if !frames
+        .iter()
+        .any(|&(sequence, _, before, after)| sequence == recovery.1 && after > before)
+    {
+        return Err("N07c no positive HP rise at the native cast result".into());
+    }
+    Ok(())
+}
+
 fn check_committed_swings(
     session: &[u8],
-    command_id: u64,
+    commands: [u64; 2],
     target: EntityRef,
     facts: &[AnalyserFact],
 ) -> TestResult {
     let hex = |bytes: &[u8]| -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() };
-    let prefix = format!(
-        "session={} command_id={command_id} creature={} generation={} ordinal=",
-        hex(session),
-        hex(&target.identity),
-        target.generation
-    );
     let log = std::fs::read_to_string(required("NODE_BOOT_GAMEPLAY_LOG")?)?;
     let mut hp = 20u32;
     let mut expected = Vec::new();
-    let mut last_ordinal = None;
-    for line in log
-        .lines()
-        .filter(|line| line.contains("event=committed_creature_swing "))
-        .filter_map(|line| line.split_once(&prefix).map(|(_, tail)| tail))
-    {
-        let mut fields = line.split_ascii_whitespace();
-        let ordinal: u64 = fields.next().ok_or("N07c missing swing ordinal")?.parse()?;
-        let value = |text: Option<&str>, key: &str| -> TestResult<u32> {
-            Ok(text
-                .and_then(|text| text.strip_prefix(key))
-                .ok_or("N07c missing swing HP")?
-                .parse()?)
-        };
-        let before = value(fields.next(), "hp_before=")?;
-        let after = value(fields.next(), "hp_after=")?;
-        if before != hp || after > before || last_ordinal.is_some_and(|last| ordinal <= last) {
-            return Err(format!("N07c discontinuous committed creature swing: {line}").into());
+    for command_id in commands {
+        let prefix = format!(
+            "session={} command_id={command_id} creature={} generation={} ordinal=",
+            hex(session),
+            hex(&target.identity),
+            target.generation
+        );
+        let mut last_ordinal = None;
+        for line in log
+            .lines()
+            .filter(|line| line.contains("event=committed_creature_swing "))
+            .filter_map(|line| line.split_once(&prefix).map(|(_, tail)| tail))
+        {
+            let mut fields = line.split_ascii_whitespace();
+            let ordinal: u64 = fields.next().ok_or("N07c missing swing ordinal")?.parse()?;
+            let value = |text: Option<&str>, key: &str| -> TestResult<u32> {
+                Ok(text
+                    .and_then(|text| text.strip_prefix(key))
+                    .ok_or("N07c missing swing HP")?
+                    .parse()?)
+            };
+            let before = value(fields.next(), "hp_before=")?;
+            let after = value(fields.next(), "hp_after=")?;
+            if before != hp || after > before || last_ordinal.is_some_and(|last| ordinal <= last) {
+                return Err(format!("N07c discontinuous committed creature swing: {line}").into());
+            }
+            last_ordinal = Some(ordinal);
+            hp = after;
+            if before > after {
+                expected.push(before - after);
+            }
+            evidence(&format!("N07C_SWING_ORACLE {prefix}{line}"));
         }
-        last_ordinal = Some(ordinal);
-        hp = after;
-        if before > after {
-            expected.push(before - after);
-        }
-        evidence(&format!("N07C_SWING_ORACLE {prefix}{line}"));
     }
     let actual: Vec<_> = facts
         .iter()

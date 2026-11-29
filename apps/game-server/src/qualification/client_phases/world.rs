@@ -164,6 +164,9 @@ include!("client_row_w23_mount.rs");
 include!("client_row_w24_mount.rs");
 include!("client_row_n07a_mount.rs");
 include!("client_row_n07b_mount.rs");
+#[path = "harness_support.rs"]
+#[allow(dead_code)]
+mod harness_support;
 include!("client_row_n07c_mount.rs");
 include!("client_row_n07d_mount.rs");
 include!("full_row_c09_mount.rs");
