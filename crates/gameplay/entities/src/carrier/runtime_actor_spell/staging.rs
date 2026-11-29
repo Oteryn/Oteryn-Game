@@ -311,6 +311,24 @@ impl ChannelRuntimeV1 {
                 health: health_receipt,
             });
         }
+        // Apply the heal's dispel after staged condition replacements so they
+        // cannot restore the condition from a pre-heal snapshot.
+        let now = batch
+            .now_us
+            .map_or(batch.now_ms.saturating_mul(1000), |now| now.get());
+        for (effect, receipt) in batch.effects.iter().zip(effect_receipts) {
+            if matches!(effect.change, OwnerCombatChange::Heal { .. })
+                && receipt.health.is_some_and(|health| health.applied)
+                && !mirror.retired(effect.target)
+            {
+                let index = next.validate_ref(&self.continuity, effect.target.0)?;
+                if matches!(&next.slots[index], Slot::CreatureOccupied { generation, health: 1.., .. }
+                    if *generation == effect.target.0.actor_local_generation.0)
+                {
+                    Self::stage_creature_paralysis_dispel(&mut next.slots[index], now, false)?;
+                }
+            }
+        }
         Ok(())
     }
 
@@ -601,33 +619,53 @@ impl ChannelRuntimeV1 {
                 current.monster_ai = Some(merged);
             }
             OwnerCombatChange::DispelParalysis => {
-                if let Slot::CreatureOccupied {
-                    committed,
-                    companion,
-                    ..
-                } = &mut next.slots[index]
-                {
-                    let now = batch
-                        .now_us
-                        .map_or(batch.now_ms.saturating_mul(1000), |now| now.get());
-                    committed.conditions.remove_type_at(
-                        oteryn_gameplay_domain::domain::condition::ConditionType::Paralysis,
-                        now,
-                    )?;
-                    if let Some(companion) = companion {
-                        if !companion.conditions.accepts_time(now) {
-                            return Err(Error::InvalidCondition);
-                        }
-                        companion.conditions.remove_type(
-                            oteryn_gameplay_domain::domain::condition::ConditionType::Paralysis,
-                        );
-                    }
-                }
-                state_mut(&mut next.slots[index])?.paralysed = false;
+                let now = batch
+                    .now_us
+                    .map_or(batch.now_ms.saturating_mul(1000), |now| now.get());
+                Self::stage_creature_paralysis_dispel(&mut next.slots[index], now, true)?;
             }
             _ => return Err(Error::InvalidCondition),
         }
         Ok(health_receipt)
+    }
+
+    fn stage_creature_paralysis_dispel(
+        slot: &mut Slot,
+        now: u64,
+        explicit: bool,
+    ) -> Result<(), Error> {
+        use oteryn_gameplay_domain::domain::condition::{ConditionType, ConflictKey};
+
+        let Slot::CreatureOccupied {
+            committed,
+            companion,
+            spell_combat,
+            ..
+        } = slot
+        else {
+            return Err(Error::InvalidCondition);
+        };
+        if explicit || committed.conditions.has_type(ConditionType::Paralysis) {
+            committed
+                .conditions
+                .remove_type_at(ConditionType::Paralysis, now)?;
+        }
+        if let Some(companion) = companion
+            && (explicit
+                || companion
+                    .conditions
+                    .get(ConflictKey::Speed)
+                    .is_some_and(|condition| {
+                        condition.definition().condition_type() == ConditionType::Paralysis
+                    }))
+        {
+            if !companion.conditions.accepts_time(now) {
+                return Err(Error::InvalidCondition);
+            }
+            companion.conditions.remove_type(ConditionType::Paralysis);
+        }
+        spell_combat.paralysed = false;
+        Ok(())
     }
 }
 

@@ -1082,6 +1082,16 @@ fn stage_player_batch_inner(
             _ => return Err(SpellCastDisposition::TargetIllegal),
         }
     }
+    // Clear paralysis on the final heal successor so qualified condition
+    // replacements still compare against the conditions captured before the cast.
+    for replacement in &mut replacements {
+        if batch.effects.iter().any(|effect| {
+            effect.target == replacement.actor
+                && matches!(effect.change, OwnerCombatChange::Heal { magnitude, .. } if magnitude > 0)
+        }) {
+            crate::spell::actor_conditions::remove_condition(&mut replacement.next, "paralyze")?;
+        }
+    }
     let preflight = PlayerBatchPreflight {
         analyser_element,
         analyser_parts,
