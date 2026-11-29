@@ -863,11 +863,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("W09 requires a main backpack with no Wand of Darkness".into());
     }
+    let capture_dir = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
     client.take_events();
-    let cast_events = cast_paid(&mut client, spell, 250).await?;
+    let (cast, conjure_capture) = oteryn_dev_client::capture_qualification_exchange(async {
+        let events = cast_paid(&mut client, spell, 250).await?;
+        assert_cast_cooldowns(&mut client, spell, 1_800_000, false, events).await
+    })
+    .await;
+    let (cooldowns, first_commit) = cast?;
     *expected.entry(wand).or_default() += 1;
-    let (cooldowns, first_commit) =
-        assert_cast_cooldowns(&mut client, spell, 1_800_000, false, cast_events).await?;
     wait_inventory(&mut client, &expected).await?;
     let mut client = reconnect_cooldowns(client, &scope, cooldowns).await?;
     if quantities(&client)? != expected {
@@ -888,9 +892,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     // Its 30-second stance group survives the live command latency.
     let stance = crate::qualification::client_spell_journey::spell_index(book, "uteta vis")?;
     client.take_events();
-    let cast_events = cast_paid(&mut client, stance, 400).await?;
-    let ([stance_spell, support], stance_commit) =
-        assert_cast_cooldowns(&mut client, stance, 30_000, true, cast_events).await?;
+    let (cast, stance_capture) = oteryn_dev_client::capture_qualification_exchange(async {
+        let events = cast_paid(&mut client, stance, 400).await?;
+        assert_cast_cooldowns(&mut client, stance, 30_000, true, events).await
+    })
+    .await;
+    let ([stance_spell, support], stance_commit) = cast?;
     let stance_group = ActorCooldown {
         kind: ActorCooldownKind::Group,
         id: 9,
@@ -899,7 +906,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut reset_prestate = [cooldowns[0], stance_spell, support, stance_group];
     reset_prestate.sort_by_key(|entry| (entry.kind, entry.id));
     client.take_events();
-    let capture_dir = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
     let aid_session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let aid_generation = client.session_mut().connection_generation();
     let aid_command = client.next_command_id();
@@ -1004,6 +1010,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "{commit} {support_deadline} {publication} {aid_generation} {aid_command} {sequence}"
     );
     for (file, bytes) in [
+        ("w09-conjure-server.bin", conjure_capture.inbound.as_slice()),
+        ("w09-stance-server.bin", stance_capture.inbound.as_slice()),
         ("w09-aid-receipt.txt", receipt.as_bytes()),
         ("w09-aid-server.bin", capture.inbound.as_slice()),
         ("w09-aid-client.bin", capture.outbound.as_slice()),

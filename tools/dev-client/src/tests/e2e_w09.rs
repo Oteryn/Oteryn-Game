@@ -21,6 +21,35 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
     let root = std::path::PathBuf::from(
         std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live capture directory")?,
     );
+    // Keep one replay instant so a zero timer proves clearance, not elapsed local time.
+    let now = std::time::Instant::now();
+    let mut bar = oteryn_client_runtime::spell::ActionBar::default();
+    for file in ["w09-conjure-server.bin", "w09-stance-server.bin"] {
+        let bytes = std::fs::read(root.join(file)).map_err(|error| format!("{file}: {error}"))?;
+        let mut updates = 0;
+        for frame in frames(&bytes)? {
+            if frame.message_type() != MessageType::StateDelta {
+                continue;
+            }
+            let delta = wire::decode_state_delta(frame.payload())?;
+            if delta.domain_id != presentation::STATE_DOMAIN_ACTOR_COOLDOWNS {
+                continue;
+            }
+            assert_eq!(
+                delta.delta_type,
+                presentation::DELTA_TYPE_ACTOR_COOLDOWNS_SPARSE_V1
+            );
+            let value = presentation::decode_actor_cooldowns(delta.payload)
+                .map_err(|error| format!("{error:?}"))?;
+            bar.apply_cooldowns(&oteryn_client_runtime::spell::ActorCooldownUpdate {
+                value,
+                received_at: now,
+                snapshot: false,
+            });
+            updates += 1;
+        }
+        assert_eq!(updates, 1);
+    }
     let receipt = std::fs::read_to_string(root.join("w09-aid-receipt.txt"))?;
     let times = receipt
         .split_whitespace()
@@ -100,6 +129,20 @@ fn e2e_w09_replays_aid_clearance() -> Result<(), Box<dyn Error>> {
                                 && entry.id == 3),
                         support_changed
                     );
+                    let keys = [(false, 36), (false, 144), (true, 3), (true, 9)];
+                    for (group, id) in keys {
+                        assert!(bar.cooldown_at(group, id, now).0 > 0);
+                    }
+                    bar.apply_cooldowns(&oteryn_client_runtime::spell::ActorCooldownUpdate {
+                        value: update,
+                        received_at: now,
+                        snapshot: false,
+                    });
+                    for (group, id) in keys {
+                        if (group, id) != (true, 3) || support_changed {
+                            assert_eq!(bar.cooldown_at(group, id, now), (0, 0));
+                        }
+                    }
                     assert!(!clear);
                     clear = true;
                 } else if delta.domain_id == tutorial_notices::STATE_DOMAIN_TUTORIAL_NOTICES
