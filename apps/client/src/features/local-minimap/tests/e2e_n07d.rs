@@ -144,10 +144,12 @@ fn replay() -> Result<(), Error> {
     let step: Envelope = serde_json::from_slice(&std::fs::read(root.join("n07d-step.json"))?)?;
     let logout: Envelope = serde_json::from_slice(&std::fs::read(root.join("n07d-logout.json"))?)?;
     let second: Envelope = serde_json::from_slice(&std::fs::read(root.join("n07d-relog.json"))?)?;
+    let checkpoints: [(Envelope, Envelope); 4] =
+        serde_json::from_slice(&std::fs::read(root.join("n07d-checkpoints.json"))?)?;
     let terrain = std::fs::read(root.join("n07d-snapshot.bin"))?;
-    let moved_terrain = decode_world_map_snapshot(
-        &std::fs::read(root.join("n07d-moved-snapshot.bin"))?,
-    ).map_err(|error| format!("N07d invalid moved viewport reference: {error:?}"))?;
+    let moved_terrain =
+        decode_world_map_snapshot(&std::fs::read(root.join("n07d-moved-snapshot.bin"))?)
+            .map_err(|error| format!("N07d invalid moved viewport reference: {error:?}"))?;
     let ground: (BTreeSet<CellPosition>, BTreeSet<CellPosition>) =
         serde_json::from_slice(&std::fs::read(root.join("n07d-ground.json"))?)?;
     // The production host shuts down its own runtime when dropped.
@@ -156,7 +158,7 @@ fn replay() -> Result<(), Error> {
         .enable_all()
         .build()?
         .block_on(verify(
-            [first, step, logout, second],
+            ([first, step, logout, second], checkpoints),
             (terrain, moved_terrain),
             ground,
             &expected,
@@ -176,7 +178,8 @@ fn require_moved_step(payload: &[u8], capabilities: &[u32]) -> Result<(), Error>
         payload,
         capabilities.contains(&CAPABILITY_PACED_MOVEMENT_V1),
         capabilities.contains(&CAPABILITY_DIAGONAL_MOVEMENT_V1),
-    ).map_err(|error| format!("{error:?}"))?;
+    )
+    .map_err(|error| format!("{error:?}"))?;
     if step.disposition != StepDisposition::Moved || detail.is_some() {
         return Err(format!("N07d expected typed Moved, got {:?}", step.disposition).into());
     }
@@ -193,37 +196,66 @@ fn n07d_rejects_blocked_step_even_with_accepted_status() -> Result<(), Error> {
 
 #[cfg(bevy_shell)]
 async fn check_reply(
-    receipt: &Envelope, session: &[u8; 16], command: u64, step_profile: Option<&[u32]>,
+    receipt: &Envelope,
+    session: &[u8; 16],
+    command: u64,
+    step_profile: Option<&[u32]>,
 ) -> Result<(), Error> {
+    use oteryn_protocol_oteryn::{
+        MessageType, decode_command_result, decode_state_delta, item_view,
+    };
     let mut frames = receipt.payload.as_slice();
+    let mut seen_result = false;
     while !frames.is_empty() {
         let bytes = read_frame(&mut frames).await?;
         let frame = decode_wire_envelope(&bytes)?;
-        if frame.server_sequence() == receipt.server_sequence {
-            assert_eq!(
-                frame.message_type(),
-                oteryn_protocol_oteryn::MessageType::CommandResult
-            );
-            let result = oteryn_protocol_oteryn::decode_command_result(frame.payload())?;
-            assert_eq!(result.command_id, command);
-            assert_eq!(result.status, CommandStatus::Accepted);
-            if let Some(capabilities) = step_profile {
-                require_moved_step(result.payload, capabilities)?;
-            } else {
-                use oteryn_protocol_oteryn::logout::{LogoutResult, decode_logout_result};
-                assert_eq!(
-                    decode_logout_result(result.payload).map_err(|error| format!("{error:?}"))?,
-                    LogoutResult::Accepted,
-                );
-                assert!(frames.is_empty(), "N07d trailing frames after logout receipt");
+        match frame.message_type() {
+            MessageType::CommandResult
+                if !seen_result && frame.server_sequence() == receipt.server_sequence =>
+            {
+                let result = decode_command_result(frame.payload())?;
+                assert_eq!(result.command_id, command);
+                assert_eq!(result.status, CommandStatus::Accepted);
+                receipt.check(session, command, frame.server_sequence())?;
+                if let Some(capabilities) = step_profile {
+                    require_moved_step(result.payload, capabilities)?;
+                } else {
+                    use oteryn_protocol_oteryn::logout::{LogoutResult, decode_logout_result};
+                    assert_eq!(
+                        decode_logout_result(result.payload)
+                            .map_err(|error| format!("{error:?}"))?,
+                        LogoutResult::Accepted,
+                    );
+                    assert!(
+                        frames.is_empty(),
+                        "N07d trailing frames after logout receipt"
+                    );
+                }
+                seen_result = true;
             }
-            return receipt.check(session, command, frame.server_sequence());
-        }
-        if step_profile.is_none() {
-            return Err("N07d unexpected frame before logout receipt".into());
+            _ if step_profile.is_none() => {
+                return Err("N07d unexpected frame before logout receipt".into());
+            }
+            MessageType::StateDelta => {
+                let delta = decode_state_delta(frame.payload())?;
+                assert!(
+                    !matches!(
+                        delta.domain_id,
+                        item_view::STATE_DOMAIN_CHARACTER_INVENTORY
+                            | item_view::STATE_DOMAIN_OPEN_CONTAINER
+                            | oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS
+                    ),
+                    "N07d unexpected inventory or container delta during east step: {delta:?}"
+                );
+            }
+            MessageType::LivenessProbe => {}
+            other => return Err(format!("N07d unexpected {other:?} during east step").into()),
         }
     }
-    Err("N07d recorded reply sequence missing".into())
+    if !seen_result {
+        return Err("N07d recorded reply sequence missing".into());
+    }
+    Ok(())
 }
 
 #[cfg(bevy_shell)]
@@ -234,7 +266,9 @@ async fn n07d_logout_receipt_rejects_an_earlier_result() -> Result<(), Error> {
     let mut receipt = Envelope {
         command_id: 2,
         game_session_id: game_session_id.into(),
-        payload: vec![0, 0, 0, 16, 8, 8, 16, 1, 24, 4, 34, 8, 8, 2, 16, 1, 42, 2, 8, 1],
+        payload: vec![
+            0, 0, 0, 16, 8, 8, 16, 1, 24, 4, 34, 8, 8, 2, 16, 1, 42, 2, 8, 1,
+        ],
         server_sequence: 4,
         status: CommandStatus::Accepted as u32,
     };
@@ -246,13 +280,16 @@ async fn n07d_logout_receipt_rejects_an_earlier_result() -> Result<(), Error> {
     let Err(error) = check_reply(&receipt, &session, 2, None).await else {
         return Err("N07d accepted an extra result before logout".into());
     };
-    assert_eq!(error.to_string(), "N07d unexpected frame before logout receipt");
+    assert_eq!(
+        error.to_string(),
+        "N07d unexpected frame before logout receipt"
+    );
     Ok(())
 }
 
 #[cfg(bevy_shell)]
 async fn verify(
-    [first, step, logout, second]: [Envelope; 4],
+    ([first, step, logout, second], checkpoints): ([Envelope; 4], [(Envelope, Envelope); 4]),
     (terrain, moved_terrain): (Vec<u8>, WorldMapViewSnapshot),
     ground: (BTreeSet<CellPosition>, BTreeSet<CellPosition>),
     expected: &str,
@@ -340,7 +377,8 @@ async fn verify(
     let (link, commands, outbox) = crate::play::play_channel();
     host.admit(view, link);
     let pixels = host.minimap_pixels()?;
-    let first_colors = assert_projected_ground(host.view()?, &map, None, &walkable, &pixels, &appearances)?;
+    let first_colors =
+        assert_projected_ground(host.view()?, &map, None, &walkable, &pixels, &appearances)?;
     {
         let minimap = super::lock(&host.view()?.minimap);
         assert_eq!(
@@ -384,12 +422,6 @@ async fn verify(
     })
     .await
     .map_err(|_| "N07d periodic exploration save did not complete")??;
-    host.view_mut()?.set_live_map(&map)?;
-    assert_eq!(
-        super::lock(&host.view()?.minimap).cells,
-        first_colors,
-        "N07d repeated snapshot changed exploration"
-    );
     let marker = Marker {
         x: origin.x,
         y: origin.y,
@@ -399,24 +431,36 @@ async fn verify(
     };
     assert!(super::lock(&host.view()?.minimap).markers.is_empty());
     host.drag_minimap([4, 0])?;
-    assert_eq!(host.view()?.minimap_camera(), (origin.x + 4, origin.y, origin.floor, 1, false));
+    assert_eq!(
+        host.view()?.minimap_camera(),
+        (origin.x + 4, origin.y, origin.floor, 1, false)
+    );
     let before_shortcut = std::fs::read(&cache_path)?;
     host.route(create_mark_key()?);
     assert!(super::lock(&host.view()?.minimap).markers.is_empty());
     assert_eq!(std::fs::read(&cache_path)?, before_shortcut);
     host.click_minimap_button("Save mark")?;
-    assert_eq!(super::lock(&host.view()?.minimap).markers, std::slice::from_ref(&marker));
+    assert_eq!(
+        super::lock(&host.view()?.minimap).markers,
+        std::slice::from_ref(&marker)
+    );
     wait_for_saved_marks(host, &cache_path, std::slice::from_ref(&marker)).await?;
     host.open_mark_menu_at_cell([11, 12])?;
     host.click_minimap_button("Delete Mark")?;
     wait_for_saved_marks(host, &cache_path, &[]).await?;
 
-    let clicked_mark = Marker { x: origin.x + 2, ..marker.clone() };
+    let clicked_mark = Marker {
+        x: origin.x + 2,
+        ..marker.clone()
+    };
     host.open_mark_menu_at_cell([13, 12])?;
     host.click_minimap_button("Set Mark")?;
     assert!(super::lock(&host.view()?.minimap).markers.is_empty());
     host.click_minimap_button("Save mark")?;
-    assert_eq!(super::lock(&host.view()?.minimap).markers, std::slice::from_ref(&clicked_mark));
+    assert_eq!(
+        super::lock(&host.view()?.minimap).markers,
+        std::slice::from_ref(&clicked_mark)
+    );
     wait_for_saved_marks(host, &cache_path, std::slice::from_ref(&clicked_mark)).await?;
     host.open_mark_menu_at_cell([13, 12])?;
     host.click_minimap_button("Delete Mark")?;
@@ -472,22 +516,39 @@ async fn verify(
         (destination.x, destination.y, destination.floor),
         "N07d post-step actor position"
     );
-    assert_eq!(moved_view.scene.minimap_origin, Some(destination), "N07d post-step map origin");
-    let projected_ground: BTreeSet<_> = moved_view.scene.minimap_memory.tiles.iter()
+    assert_eq!(
+        moved_view.scene.minimap_origin,
+        Some(destination),
+        "N07d post-step map origin"
+    );
+    let projected_ground: BTreeSet<_> = moved_view
+        .scene
+        .minimap_memory
+        .tiles
+        .iter()
         .filter(|&&(x, y, floor, speed)| {
-            speed > 0 && floor >= destination.floor
+            speed > 0
+                && floor >= destination.floor
                 && in_window(destination, oteryn_session::ActorPosition { x, y, floor })
         })
         .map(|&(x, y, floor, _)| (floor, x, y))
         .collect();
-    assert_eq!(projected_ground, moved_ground, "N07d exact post-step viewport ground");
+    assert_eq!(
+        projected_ground, moved_ground,
+        "N07d exact post-step viewport ground"
+    );
 
     assert_eq!(moved_terrain.header.origin, destination);
     assert_eq!(moved_terrain.header.first_visible_floor, destination.floor);
     assert_eq!(binding(&moved_terrain), pinned_binding);
     let moved_pixels = host.minimap_pixels()?;
     assert_projected_ground(
-        host.view()?, &moved_terrain, Some(&map), &moved_ground, &moved_pixels, &appearances,
+        host.view()?,
+        &moved_terrain,
+        Some(&map),
+        &moved_ground,
+        &moved_pixels,
+        &appearances,
     )?;
 
     let retained: BTreeSet<_> = walkable
@@ -517,13 +578,24 @@ async fn verify(
     );
     let before_logout = std::fs::read(&cache_path)?;
     let before = Saved::read_from(&cache_path)?.ok_or("N07d baseline save missing")?;
-    assert!(moved_ground.difference(&walkable).all(|&(floor, x, y)| !before.cells.iter().any(|cell| cell[..3] == [i32::from(floor), x, y])));
+    assert!(moved_ground.difference(&walkable).all(|&(floor, x, y)| {
+        !before
+            .cells
+            .iter()
+            .any(|cell| cell[..3] == [i32::from(floor), x, y])
+    }));
     // Keep the final cache owner alive so dropping the view cannot save it.
     let retained_cache = view.minimap.clone();
     let periodic_deadline = {
         let cache = super::lock(&retained_cache);
-        assert!(cache.cells_dirty, "N07d movement needs a pending save at logout");
-        assert!(cache.save_task.is_none(), "N07d movement was already scheduled for save");
+        assert!(
+            cache.cells_dirty,
+            "N07d movement needs a pending save at logout"
+        );
+        assert!(
+            cache.save_task.is_none(),
+            "N07d movement was already scheduled for save"
+        );
         tokio::time::Instant::from_std(cache.saved_at + cache.retry_delay)
     };
     assert_remembered_cells(&super::lock(&view.minimap), &union);
@@ -574,34 +646,37 @@ async fn verify(
     );
     assert_eq!(saved.markers, std::slice::from_ref(&marker));
 
-    assert!(tokio::time::Instant::now() < periodic_deadline, "N07d logout save reached the periodic deadline");
+    assert!(
+        tokio::time::Instant::now() < periodic_deadline,
+        "N07d logout save reached the periodic deadline"
+    );
     drop(retained_cache);
 
-    let (client, mut peer) = tokio::io::duplex(second.payload.len());
-    let second_wire = second.payload.clone();
-    let second_peer = tokio::spawn(async move {
-        read_frame(&mut peer).await?;
-        peer.write_all(&second_wire).await?;
-        Ok::<_, Error>(peer)
-    });
-    let (relogged, reopened) = admit(client, &second, &second_id, world_text, character).await?;
-    let _second_peer = second_peer.await??;
-    let relogged_map = relogged
-        .world_map_snapshot()
-        .ok_or("N07d missing relogged map")?;
+    let mut relogs = MarkerRelogs {
+        world: world_text,
+        character,
+        checkpoints: checkpoints.iter(),
+        peer: None,
+    };
+    let relogged_map = relogs.admit(host, &second, &second_id).await?;
     assert_eq!(binding(&relogged_map), pinned_binding);
-
-    assert_eq!(relogged.world_spatial().actor_position, destination);
+    assert_eq!(
+        host.view()?.satellite_player(),
+        (destination.x, destination.y, destination.floor)
+    );
     assert_eq!(relogged_map.header.origin, destination);
     assert_eq!(relogged_map.header.first_visible_floor, destination.floor);
     assert_eq!(map_ground(&relogged_map), moved_ground);
-    // Production join restores cells outside the new viewport. Applying the new
-    // snapshot alone cannot create them, so they discriminate restoration from rebuild.
-    let (link, commands, outbox) = crate::play::play_channel();
-    let relog_worker = tokio::spawn(crate::play::run_session(relogged, commands, outbox));
-    host.admit(reopened, link);
+    // Cells outside the new viewport can only come from the saved cache.
     let pixels = host.minimap_pixels()?;
-    assert_projected_ground(host.view()?, &relogged_map, None, &moved_ground, &pixels, &appearances)?;
+    assert_projected_ground(
+        host.view()?,
+        &relogged_map,
+        None,
+        &moved_ground,
+        &pixels,
+        &appearances,
+    )?;
     {
         let minimap = super::lock(&host.view()?.minimap);
         assert_eq!(minimap.cells, remembered);
@@ -615,13 +690,18 @@ async fn verify(
     );
     let [marker_x, marker_y] = oteryn_client_ui::minimap::view()?.tile_to_screen(marker_tile);
     let stride = (oteryn_client_ui::minimap::COLUMNS * oteryn_client_ui::minimap::TILE_PX) as usize;
-    assert_eq!(pixels[44 * stride + 56], [255, 220, 40, 255], "N07d player crosshair border");
+    assert_eq!(
+        pixels[44 * stride + 56],
+        [255, 220, 40, 255],
+        "N07d player crosshair border"
+    );
     assert_eq!(
         pixels[(marker_y as usize + 2) * stride + marker_x as usize + 2],
         palette_rgba(180),
         "N07d restored mark must appear beneath the transparent part of the actor glyph"
     );
-    check_markers(host, &cache_path, marker).await?;
+    check_markers(host, &cache_path, marker, Some(&mut relogs)).await?;
+    assert_eq!(relogs.checkpoints.len(), 0);
     assert_eq!(super::lock(&host.view()?.minimap).cells, remembered);
 
     let (&(_, x, y), &color) = first_colors
@@ -641,7 +721,6 @@ async fn verify(
         host.view()?.minimap_camera(),
         (destination.x, destination.y, destination.floor, zoom, true)
     );
-    relog_worker.abort();
     Ok(())
 }
 
@@ -838,7 +917,10 @@ fn assert_projected_ground(
         verified_pixels > 0,
         "N07d needs visible pinned terrain to verify"
     );
-    assert!(verified_fixed_pixel, "N07d fixed pixel (28,24) was not verified");
+    assert!(
+        verified_fixed_pixel,
+        "N07d fixed pixel (28,24) was not verified"
+    );
     Ok(expected_colors)
 }
 
@@ -875,16 +957,150 @@ async fn wait_for_saved_marks(
 }
 
 #[cfg(bevy_shell)]
+struct MarkerRelogs<'a> {
+    world: &'a str,
+    character: CharacterId,
+    checkpoints: std::slice::Iter<'a, (Envelope, Envelope)>,
+    peer: Option<tokio::task::JoinHandle<Result<(), Error>>>,
+}
+
+#[cfg(bevy_shell)]
+impl MarkerRelogs<'_> {
+    async fn admit(
+        &mut self,
+        host: &mut crate::bevy_shell::N07dHost,
+        admission: &Envelope,
+        session_id: &[u8; 16],
+    ) -> Result<WorldMapViewSnapshot, Error> {
+        let (client, mut peer) = tokio::io::duplex(admission.payload.len());
+        let wire = admission.payload.clone();
+        let next_logout = self
+            .checkpoints
+            .as_slice()
+            .first()
+            .map(|(logout, _)| logout);
+        if let Some(logout) = next_logout {
+            check_reply(logout, session_id, admission.command_id, None).await?;
+        }
+        let logout = next_logout.map(|logout| (logout.command_id, logout.payload.clone()));
+        self.peer = Some(tokio::spawn(async move {
+            read_frame(&mut peer).await?;
+            peer.write_all(&wire).await?;
+            if let Some((command_id, payload)) = logout {
+                let bytes = read_frame(&mut peer).await?;
+                let frame = decode_wire_envelope(&bytes)?;
+                let command = frame.client_command(frame.connection_generation())?;
+                assert_eq!(command.command_id, command_id);
+                assert_eq!(
+                    command.command_type,
+                    oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
+                );
+                oteryn_protocol_oteryn::logout::decode_logout_intent(command.payload)
+                    .map_err(|error| format!("{error:?}"))?;
+                peer.write_all(&payload).await?;
+            } else {
+                // Keep the final replay transport alive until the session is dropped.
+                assert_eq!(
+                    tokio::io::AsyncReadExt::read(&mut peer, &mut [0]).await?,
+                    0,
+                    "N07d unexpected command after final admission"
+                );
+            }
+            Ok(())
+        }));
+        let (session, view) =
+            admit(client, admission, session_id, self.world, self.character).await?;
+        let map = session
+            .world_map_snapshot()
+            .ok_or("N07d checkpoint snapshot missing")?;
+        let (link, commands, outbox) = crate::play::play_channel();
+        tokio::spawn(crate::play::run_session(session, commands, outbox));
+        host.admit(view, link);
+        Ok(map)
+    }
+
+    async fn checkpoint(
+        &mut self,
+        host: &mut crate::bevy_shell::N07dHost,
+        path: &Path,
+        terrain: &BTreeMap<CellPosition, u8>,
+        marks: &[Marker],
+    ) -> Result<(), Error> {
+        let (logout, admission) = self
+            .checkpoints
+            .next()
+            .ok_or("N07d live checkpoint missing")?;
+        let new_session = id(&admission.game_session_id)?;
+        assert_ne!(new_session, id(&logout.game_session_id)?);
+        let (x, y, floor) = host.view()?.satellite_player();
+        let old_binding = super::lock(&host.view()?.minimap).binding;
+        host.logout()?;
+        let peer = self.peer.take().ok_or("N07d checkpoint peer missing")?;
+        tokio::time::timeout(Duration::from_secs(5), async {
+            while host.view().is_ok() {
+                host.poll_owner();
+                tokio::task::yield_now().await;
+            }
+            peer.await??;
+            Ok::<_, Error>(())
+        })
+        .await
+        .map_err(|_| "N07d checkpoint logout did not retire")??;
+        let map = self.admit(host, admission, &new_session).await?;
+        assert_eq!(
+            (
+                map.header.origin.x,
+                map.header.origin.y,
+                map.header.origin.floor
+            ),
+            (x, y, floor)
+        );
+        let pixels = host.minimap_pixels()?;
+        let cache = super::lock(&host.view()?.minimap);
+        assert_eq!(cache.binding, old_binding);
+        assert_eq!(cache.path().as_deref(), Some(path));
+        assert_eq!(
+            &cache.cells, terrain,
+            "N07d exploration after repeated live snapshot"
+        );
+        assert_eq!(
+            cache.markers, marks,
+            "N07d marker state after fresh admission"
+        );
+        let grid = oteryn_client_ui::minimap::view()?;
+        // Check the edited or deleted town mark left of the player's glyph.
+        let [left, top] = grid.tile_to_screen(oteryn_renderer::TileCoord::new(14, 12));
+        let stride =
+            (oteryn_client_ui::minimap::COLUMNS * oteryn_client_ui::minimap::TILE_PX) as usize;
+        let color = if let Some(mark) = marks.first() {
+            assert_eq!((mark.x, mark.y, mark.floor), (x - 1, y, floor));
+            [180, 5, 30, 210][usize::from(mark.color)]
+        } else {
+            *terrain
+                .get(&(floor, x - 1, y))
+                .ok_or("N07d deleted marker terrain missing")?
+        };
+        assert_eq!(
+            pixels[(top as usize + 2) * stride + left as usize + 2],
+            palette_rgba(color),
+            "N07d rendered marker tile after fresh admission"
+        );
+        Ok(())
+    }
+}
+
+#[cfg(bevy_shell)]
 async fn check_markers(
     host: &mut crate::bevy_shell::N07dHost,
     path: &Path,
     mut marker: Marker,
+    mut relogs: Option<&mut MarkerRelogs<'_>>,
 ) -> Result<(), Error> {
     let expected_terrain = super::lock(&host.view()?.minimap).cells.clone();
     let (x, y, floor, zoom, _) = host.view()?.minimap_camera();
     assert_eq!(floor, marker.floor);
     assert_eq!(zoom, 1);
-    let cell = [15 + marker.x - x, 12 + marker.y - y];
+    let mut cell = [15 + marker.x - x, 12 + marker.y - y];
     assert_eq!(
         super::lock(&host.view()?.minimap).position(cell[0], cell[1]),
         Some((marker.x, marker.y, marker.floor))
@@ -907,7 +1123,15 @@ async fn check_markers(
         );
         wait_for_saved_marks(host, path, std::slice::from_ref(&marker)).await?;
         assert_saved_terrain(path, &expected_terrain)?;
-        assert_reopened_minimap(host, path, &expected_terrain, std::slice::from_ref(&marker))?;
+        if let Some(relogs) = relogs.as_deref_mut() {
+            relogs
+                .checkpoint(host, path, &expected_terrain, std::slice::from_ref(&marker))
+                .await?;
+            let (x, y, _, _, _) = host.view()?.minimap_camera();
+            cell = [15 + marker.x - x, 12 + marker.y - y];
+        } else {
+            assert_reopened_minimap(host, path, &expected_terrain, std::slice::from_ref(&marker))?;
+        }
         assert_eq!(host.hovered_mark_description(cell)?.as_deref(), Some(label));
         assert_eq!(host.hovered_mark_description([cell[0], cell[1] + 1])?, None);
     }
@@ -918,9 +1142,12 @@ async fn check_markers(
     host.click_minimap_button("Save mark")?;
     assert_eq!(
         super::lock(&host.view()?.minimap).feedback,
-        format!("Map mark: {}", oteryn_client_ui::tr!(
-            "Use map coordinates 0-65535, floor 0 to 15 and a label of up to 128 bytes"
-        )),
+        format!(
+            "Map mark: {}",
+            oteryn_client_ui::tr!(
+                "Use map coordinates 0-65535, floor 0 to 15 and a label of up to 128 bytes"
+            )
+        ),
     );
     assert_eq!(
         super::lock(&host.view()?.minimap).markers,
@@ -933,26 +1160,28 @@ async fn check_markers(
         [marker.clone()]
     );
     host.click_minimap_button("Cancel mark")?;
-    let before_invalid_floor = std::fs::read(path)?;
-    host.view()?.take_minimap_feedback();
-    host.open_mark_editor_for_target((marker.x, marker.y, -5))?;
-    host.enter_mark_description(&marker.label)?;
-    host.click_minimap_button("Save mark")?;
-    assert_eq!(
-        host.view()?.take_minimap_feedback(),
-        format!(
-            "Map mark: {}",
-            oteryn_client_ui::tr!(
-                "Use map coordinates 0-65535, floor 0 to 15 and a label of up to 128 bytes"
-            )
-        ),
-    );
-    assert_eq!(
-        super::lock(&host.view()?.minimap).markers,
-        std::slice::from_ref(&marker)
-    );
-    assert_eq!(std::fs::read(path)?, before_invalid_floor);
-    host.click_minimap_button("Cancel mark")?;
+    if relogs.is_none() {
+        let before_invalid_floor = std::fs::read(path)?;
+        host.view()?.take_minimap_feedback();
+        host.open_mark_editor_for_target((marker.x, marker.y, -5))?;
+        host.enter_mark_description(&marker.label)?;
+        host.click_minimap_button("Save mark")?;
+        assert_eq!(
+            host.view()?.take_minimap_feedback(),
+            format!(
+                "Map mark: {}",
+                oteryn_client_ui::tr!(
+                    "Use map coordinates 0-65535, floor 0 to 15 and a label of up to 128 bytes"
+                )
+            ),
+        );
+        assert_eq!(
+            super::lock(&host.view()?.minimap).markers,
+            std::slice::from_ref(&marker)
+        );
+        assert_eq!(std::fs::read(path)?, before_invalid_floor);
+        host.click_minimap_button("Cancel mark")?;
+    }
     host.open_mark_menu_at_cell(cell)?;
     host.click_minimap_button("Edit Mark")?;
     host.enter_mark_description("")?;
@@ -964,7 +1193,15 @@ async fn check_markers(
     );
     wait_for_saved_marks(host, path, std::slice::from_ref(&marker)).await?;
     assert_saved_terrain(path, &expected_terrain)?;
+    if let Some(relogs) = relogs.as_deref_mut() {
+        relogs
+            .checkpoint(host, path, &expected_terrain, std::slice::from_ref(&marker))
+            .await?;
+        let (x, y, _, _, _) = host.view()?.minimap_camera();
+        cell = [15 + marker.x - x, 12 + marker.y - y];
+    } else {
         assert_reopened_minimap(host, path, &expected_terrain, std::slice::from_ref(&marker))?;
+    }
 
     assert_eq!(host.hovered_mark_description(cell)?, None);
     host.open_mark_menu_at_cell(cell)?;
@@ -972,7 +1209,13 @@ async fn check_markers(
     assert!(super::lock(&host.view()?.minimap).markers.is_empty());
     wait_for_saved_marks(host, path, &[]).await?;
     assert_saved_terrain(path, &expected_terrain)?;
-    assert_reopened_minimap(host, path, &expected_terrain, &[])?;
+    if let Some(relogs) = relogs {
+        relogs
+            .checkpoint(host, path, &expected_terrain, &[])
+            .await?;
+    } else {
+        assert_reopened_minimap(host, path, &expected_terrain, &[])?;
+    }
     Ok(())
 }
 
@@ -999,9 +1242,10 @@ fn assert_reopened_minimap(
 #[cfg(bevy_shell)]
 fn assert_saved_terrain(path: &Path, expected: &BTreeMap<CellPosition, u8>) -> Result<(), Error> {
     let saved = Saved::read_from(path)?.ok_or("N07d edited cache missing")?;
-    let expected: BTreeSet<_> = expected.iter().map(|(&(floor, x, y), &color)| {
-        [i32::from(floor), x, y, i32::from(color)]
-    }).collect();
+    let expected: BTreeSet<_> = expected
+        .iter()
+        .map(|(&(floor, x, y), &color)| [i32::from(floor), x, y, i32::from(color)])
+        .collect();
     assert_eq!(saved.cells.len(), expected.len());
     assert_eq!(saved.cells.into_iter().collect::<BTreeSet<_>>(), expected);
     Ok(())
@@ -1060,7 +1304,9 @@ fn atlas_resize_on_relog_rebinds_minimap_texture() -> Result<(), Error> {
     let view = replay_fixture_view(root.path().to_owned())?;
     // Index 137 is in palette row 4. At the resized UV, the old atlas samples row 3.
     let color = 137;
-    super::lock(&view.minimap).cells.insert((7, 105, 200), color);
+    super::lock(&view.minimap)
+        .cells
+        .insert((7, 105, 200), color);
     let mut host = crate::bevy_shell::N07dHost::new(true)?;
     host.admit(view, crate::play::play_channel().0);
     host.drag_minimap([13, 6])?;
@@ -1192,7 +1438,7 @@ fn ui_mark_edit_delete_pan_persist_on_disk() -> Result<(), Error> {
             wait_for_saved_marks(&mut host, &path, std::slice::from_ref(&marker)).await?;
             host.drag_minimap([5, 0])?;
             assert_eq!(host.view()?.minimap_camera(), (x + 5, y, floor, 1, false));
-            check_markers(&mut host, &path, marker).await?;
+            check_markers(&mut host, &path, marker, None).await?;
             assert_eq!(host.view()?.satellite_player(), (x, y, floor));
             Ok(())
         })

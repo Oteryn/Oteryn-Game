@@ -144,7 +144,7 @@ def replay_cause(row, package, test, names, captures, server, log):
         features = ["--features", "bevy-shell"]
         # The full Bevy test is a single replay per capture and shares the cached binary.
         env["CARGO_INCREMENTAL"] = "0"
-        env["CARGO_BUILD_JOBS"] = "1"
+        env.setdefault("CARGO_BUILD_JOBS", "2")
         env["OTERYN_ASSET_DIR"] = str(ROOT)
         env["XDG_CONFIG_HOME"] = str(captures / "n07d-client-config")
     try:
