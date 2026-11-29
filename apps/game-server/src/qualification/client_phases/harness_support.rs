@@ -177,6 +177,34 @@ pub(in crate::qualification) async fn drain_through_logout(
     .map_err(|_| "logout reply was not received before the drain deadline")?
 }
 
+/// The native session has already checked every envelope through the accepted
+/// logout result. Reject collateral publications and retained command replies.
+pub(super) fn validate_session_logout_tail(
+    client: &mut oteryn_dev_client::DevClientSession,
+) -> TestResult {
+    for event in client.take_events() {
+        if matches!(
+            event.domain_id(),
+            STATE_DOMAIN_CHARACTER_INVENTORY
+                | STATE_DOMAIN_CONTAINER_VIEWS
+                | STATE_DOMAIN_OPEN_CONTAINER
+                | STATE_DOMAIN_NPC_CONVERSATION
+                | STATE_DOMAIN_NPC_TRADE_WINDOW
+                | STATE_DOMAIN_QUEST_LOG
+        ) {
+            return Err(format!(
+                "unexpected logout-tail delta in domain {}",
+                event.domain_id()
+            )
+            .into());
+        }
+    }
+    if !client.session_mut().take_duplicate_outcomes().is_empty() {
+        return Err("late command reply before accepted logout".into());
+    }
+    Ok(())
+}
+
 /// Looks up an NPC or creature in the current visibility store or in the
 /// entries from a specific snapshot or visibility delta.
 // Row migrations are separate from the shared harness lane.

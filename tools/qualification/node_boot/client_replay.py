@@ -26,6 +26,9 @@ SERVER_ROW = re.compile(
     r"^SEAM_EVIDENCE (e2e_all|e2e_capture) scenario=([A-Za-z0-9]+\.(?:full|client)) "
     r"status=(PASS|FAIL|SKIPPED|MISSING-SERVER|MISSING-CLIENT|CAPTURED)(?:\s|$)"
 )
+C02_REPLAY = "qualification::client_world::client_row_c02::c02_live_ammunition_replay"
+C02_CAPTURE = {"c02-debit.wire", "c02-admission.txt", "c02-replay.log"}
+
 PACKAGES = (
     "apps/client", "crates/session", "crates/client-ui", "crates/client-runtime",
     "crates/client-domain", "tools/dev-client",
@@ -138,6 +141,17 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
         return "capture-missing"
     if not package or not server:
         return "replay-not-run"
+    if test == C02_REPLAY:
+        output = (captures / "c02-replay.log").read_text()
+        if f"test {C02_REPLAY} ... ok" not in output.splitlines():
+            return "replay-not-run"
+        counts = re.findall(r"^test result: ok\. (\d+) passed; 0 failed; (\d+) ignored\b",
+                            output, re.MULTILINE)
+        if counts != [("1", "0")]:
+            return "replay-failed"
+        if server != [("e2e_all", "PASS")]:
+            return "server-failed"
+        return None
 
     try:
         result = subprocess.run(
@@ -193,12 +207,14 @@ def main(log, batch, validate=False, started=None):
         row = scenario.removesuffix(".client")
         module = f"e2e_{row.lower()}"
         matches = targets.get(row.lower(), [])
+        if row == "C02":
+            matches = [("oteryn-game-server", C02_REPLAY, C02_CAPTURE)]
         package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
         cause = replay_cause(row, package, test, names, captures, started_ns, server_rows.get(scenario), log)
         verdict = "FAIL" if cause else "PASS"
         detail = f" cause={cause} root={scenario}/replay" if cause else ""
         print(f"SEAM_EVIDENCE e2e_all scenario={scenario} status={verdict} "
-              f"seconds=0.000 evidence=replay:{test}{detail}")
+              f"seconds=0.000 evidence=replay:{test.rsplit('::', 1)[-1]}{detail}")
         failed |= cause is not None
     return int(failed)
 

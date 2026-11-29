@@ -3,7 +3,8 @@
 
 use super::*;
 use full_row_c02::{
-    clear_bow_offhand, count, equip, logout, reference, retreat_from_combat, walk_ranged_route,
+    buy, clear_bow_offhand, count, equip, logout, prepare_ranged_character, reference,
+    retreat_from_combat, walk_ranged_route,
 };
 use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
 use oteryn_protocol_oteryn::{attack::AttackIntentDisposition, item_view};
@@ -92,7 +93,6 @@ const REPLAY_TEST: &str = "qualification::client_world::client_row_c02::c02_live
 fn write_capture(
     root: &std::path::Path,
     client: &mut DevClientSession,
-    before: &[u8],
     debit: &[u8],
     result_sequence: u64,
     debit_sequence: u64,
@@ -105,7 +105,6 @@ fn write_capture(
         u8::from(session.is_selected(item_view::CAPABILITY_ITEM_APPEARANCE_V1)),
     );
     for (name, bytes) in [
-        ("c02-before.wire", before),
         ("c02-debit.wire", debit),
         ("c02-admission.txt", metadata.as_bytes()),
     ] {
@@ -141,6 +140,11 @@ fn run_replay(root: &std::path::Path, binding: &str) -> TestResult {
         )
         .into());
     }
+    std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(root.join("c02-replay.log"))?
+        .write_all(stdout.as_bytes())?;
     evidence(&stdout);
     evidence(&format!("C02_CLIENT_REPLAY status=PASS binding={binding}"));
     Ok(())
@@ -282,29 +286,30 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(full_row_c02::PLATFORM_ADMISSION_GAP.into());
     }
 
-    let mut client = connect_character(&clients, 0xc2, 0)
-        .await
-        .inspect_err(|error| {
-            eprintln!("C02_READ_FAILED read=\"preparation admission\" error={error}")
-        })?;
-    character_prep::grant_item(&client, BOW, 1).await?;
-    character_prep::grant_item(&client, ARROW, 2).await?;
-    let prepared_session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
-    drop(client);
-    let mut client = connect_character(&clients, 0xc2, 0)
-        .await
-        .inspect_err(|error| {
-            eprintln!("C02_READ_FAILED read=\"equipment admission\" error={error}")
-        })?;
+    let (mut client, bow_approach) = prepare_ranged_character(
+        &clients,
+        "c02-sorcerer",
+        "sorcerer",
+        10,
+        0xc2,
+        (world, &metadata.npcs, BOW),
+    )
+    .await?;
+    buy(
+        &mut client,
+        world,
+        &metadata.npcs,
+        BOW,
+        1,
+        Some(bow_approach),
+    )
+    .await?;
+    buy(&mut client, world, &metadata.npcs, ARROW, 2, None).await?;
     let equipped_session = client.join_snapshot().game_session_id;
     let bow = reference(BOW)?;
     let arrow = reference(ARROW)?;
-    if prepared_session == equipped_session
-        || count(&client, bow)? != 1
-        || count(&client, arrow)? != 2
-    {
-        return Err("C02 ranged kit preparation did not persist".into());
+    if count(&client, bow)? != 1 || count(&client, arrow)? != 2 {
+        return Err("C02 live shop did not supply the ranged kit".into());
     }
     client.session_mut().enable_inventory_replay_capture();
     clear_bow_offhand(&mut client).await.inspect_err(|error| {
@@ -323,20 +328,28 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     approach_clear_shot(&mut client, world, &metadata.spawns, &cells).await?;
     let here = client.world_spatial().actor_position;
     let from = tile(here)?;
-    let target = client
+    let visible = client
         .world_entities()
-        .and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == EntityKind::Creature
-                    && tile(entity.position).is_ok_and(|to| clear_shot(&cells, from, to))
-                    && entity.display_name.is_some_and(|name| {
-                        name.as_str()
-                            .is_ok_and(|name| name.eq_ignore_ascii_case("rat"))
-                    })
-            })
+        .ok_or("C02 visibility store absent")?;
+    let rat = visible
+        .iter()
+        .filter(|entity| {
+            entity.kind == EntityKind::Creature
+                && tile(entity.position).is_ok_and(|to| clear_shot(&cells, from, to))
+                && entity.display_name.is_some_and(|name| {
+                    name.as_str()
+                        .is_ok_and(|name| name.eq_ignore_ascii_case("rat"))
+                })
         })
-        .ok_or("C02 attack route found no Rat on a clear projectile ray")?
-        .entity;
+        .min_by_key(|entry| (entry.entity.identity, entry.entity.generation))
+        .ok_or("C02 attack route found no Rat on a clear projectile ray")?;
+    let name = rat
+        .display_name
+        .as_ref()
+        .ok_or("Rat display name absent")?
+        .as_str()
+        .map_err(|error| format!("C02 Rat name is invalid: {error:?}"))?;
+    let target = harness_support::exact_visible_actor(visible.iter(), rat.entity, name)?.entity;
     if client
         .inventory()
         .and_then(|inventory| ammo(inventory, arrow))
@@ -375,10 +388,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     client.take_events();
     drop(client.session_mut().take_duplicate_outcomes());
-    let before = client
-        .session_mut()
-        .take_inventory_replay_frame()
-        .ok_or("C02 original equipment capture absent")?;
+    drop(client.session_mut().take_inventory_replay_frame());
     let reply = attack_with_receipt(client.session_mut(), target).await?;
     if reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("C02 ATTACK refused: {reply:?}").into());
@@ -396,7 +406,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let binding = write_capture(
         &root,
         &mut client,
-        &before,
         &after,
         reply.result_server_sequence,
         debit_sequence,

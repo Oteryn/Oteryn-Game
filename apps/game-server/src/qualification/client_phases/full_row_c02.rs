@@ -118,13 +118,6 @@ fn inventory_count(inventory: &items::CharacterInventory, key: NonZeroU32) -> u6
         .map(|e| u64::from(e.count.get()))
         .sum()
 }
-fn carried(client: &DevClientSession, key: NonZeroU32) -> TestResult<items::ItemHandle> {
-    client
-        .inventory()
-        .and_then(|v| v.entries.iter().find(|e| e.item_definition_ref == key))
-        .map(|e| e.handle)
-        .ok_or_else(|| format!("carried-item-absent:{key}").into())
-}
 async fn wait_count(
     client: &mut DevClientSession,
     key: NonZeroU32,
@@ -306,7 +299,7 @@ pub(super) async fn approach_rat(
     walk_ranged_route(client, world, &path).await
 }
 
-struct PurchaseApproach<'a> {
+pub(super) struct PurchaseApproach<'a> {
     seller: &'a oteryn_world_bundle::npc::Npc,
     path: Vec<StepDirection>,
 }
@@ -363,7 +356,7 @@ fn purchase_approach<'a>(
     Ok(PurchaseApproach { seller, path })
 }
 
-async fn buy(
+pub(super) async fn buy(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,
@@ -504,17 +497,14 @@ pub(super) fn frame_follows_result(frame: u64, result: u64) -> bool {
 
 async fn wait_moved_inventory(
     client: &mut DevClientSession,
-    reply: oteryn_dev_client::ItemMoveOutcomeResult,
+    result_server_sequence: u64,
     matches_destination: impl Fn(&items::CharacterInventory) -> bool,
 ) -> TestResult {
-    if reply.status != CommandStatus::Accepted || reply.outcome != items::ItemMoveOutcome::Moved {
-        return Err(format!("item-move-refused:{reply:?}").into());
-    }
     tokio::time::timeout(Duration::from_secs(6), async {
         loop {
             for event in client.take_events() {
                 if let SessionEvent::Inventory(delta) = event
-                    && frame_follows_result(delta.server_sequence, reply.result_server_sequence)
+                    && frame_follows_result(delta.server_sequence, result_server_sequence)
                     && matches_destination(&delta.value)
                 {
                     return TestResult::Ok(());
@@ -527,9 +517,42 @@ async fn wait_moved_inventory(
     .map_err(|_| {
         format!(
             "inventory-destination-delta-missing-after={}",
-            reply.result_server_sequence
+            result_server_sequence
         )
     })?
+}
+
+async fn drag_item(
+    client: &mut DevClientSession,
+    item: items::ItemEntry,
+    equipped: bool,
+    destination: items::ItemMoveDestination,
+) -> TestResult<u64> {
+    use oteryn_dev_client::client_runtime::inventory;
+    use oteryn_dev_client::client_ui::inventory::movement::{DragItem, Movement};
+
+    let mut movement = Movement::default();
+    if !movement.begin(DragItem {
+        equipped,
+        handle: item.handle,
+        count: item.count.get(),
+    }) {
+        return Err("C02 inventory drag did not start".into());
+    }
+    let request = movement
+        .drop_on(
+            Some(destination),
+            client.selected_capabilities().contains(&61),
+        )
+        .ok_or("C02 inventory drop did not produce a movement request")?;
+    client.take_events();
+    let reply = inventory::send(client.session_mut(), request)
+        .await?
+        .ok_or("C02 inventory drop capability unavailable")?;
+    if reply.outcome != items::ItemMoveOutcome::Moved || reply.detail.is_some() {
+        return Err(format!("item-move-refused:{reply:?}").into());
+    }
+    Ok(client.last_server_sequence())
 }
 
 pub(super) async fn clear_bow_offhand(client: &mut DevClientSession) -> TestResult {
@@ -538,23 +561,26 @@ pub(super) async fn clear_bow_offhand(client: &mut DevClientSession) -> TestResu
         .equipment
         .iter()
         .find(|entry| entry.slot == EquipmentSlot::LeftHand)
+        .map(|entry| entry.item)
     else {
         return Ok(());
     };
-    let handle = offhand.item.handle;
-    client.take_events();
-    let moved = client
-        .move_item(&items::ItemMoveIntent {
-            source: handle,
-            destination: items::ItemMoveDestination::MainBackpack,
-        })
-        .await?;
-    wait_moved_inventory(client, moved, |view| {
+    let sequence = drag_item(
+        client,
+        offhand,
+        true,
+        items::ItemMoveDestination::MainBackpack,
+    )
+    .await?;
+    wait_moved_inventory(client, sequence, |view| {
         !view
             .equipment
             .iter()
             .any(|entry| entry.slot == EquipmentSlot::LeftHand)
-            && view.entries.iter().any(|entry| entry.handle == handle)
+            && view
+                .entries
+                .iter()
+                .any(|entry| entry.handle == offhand.handle)
     })
     .await
 }
@@ -564,15 +590,28 @@ pub(super) async fn equip(
     key: NonZeroU32,
     slot: EquipmentSlot,
 ) -> TestResult {
-    let source = carried(client, key)?;
-    client.take_events();
-    let reply = client
-        .move_item(&items::ItemMoveIntent {
-            source,
-            destination: items::ItemMoveDestination::Equipment(slot),
-        })
-        .await?;
-    wait_moved_inventory(client, reply, |view| {
+    let mut panel = oteryn_dev_client::client_ui::inventory::InventoryPanel::default();
+    panel.open = true;
+    panel.apply(client.inventory().cloned());
+    let item = panel
+        .rows()
+        .into_iter()
+        .find(|entry| entry.item_definition_ref == key)
+        .ok_or_else(|| format!("carried-item-absent:{key}"))?;
+    if !panel.select(item.handle) {
+        return Err("C02 inventory panel did not select the carried item".into());
+    }
+    let selected = panel
+        .selected_item()
+        .ok_or("C02 selected inventory item absent")?;
+    let sequence = drag_item(
+        client,
+        selected,
+        false,
+        items::ItemMoveDestination::Equipment(slot),
+    )
+    .await?;
+    wait_moved_inventory(client, sequence, |view| {
         view.equipment
             .iter()
             .any(|entry| entry.slot == slot && entry.item.item_definition_ref == key)
@@ -811,7 +850,7 @@ async fn place_purchase_fixture(
     Ok(())
 }
 
-async fn prepare_ranged_character<'a>(
+pub(super) async fn prepare_ranged_character<'a>(
     clients: &SeamClients<'_>,
     profile: &'static str,
     vocation: &str,
@@ -1168,12 +1207,13 @@ pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
         }
         verdict::Harness::global().bounded_wait(deadline, "combat-logout-lock");
         client.service_liveness(Duration::from_millis(25)).await?;
-        client.take_events();
     }
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(LogoutResult::Accepted) {
-        return Err(format!("logout-reply={reply:?}").into());
+    client.take_events();
+    let (result, detail, attempts, _) = logout_once(client).await?;
+    if result != Some(LogoutResult::Accepted) || attempts != 1 {
+        return Err(format!("logout-reply={detail}").into());
     }
+    harness_support::validate_session_logout_tail(client)?;
     Ok(())
 }
 
