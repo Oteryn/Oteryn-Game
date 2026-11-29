@@ -1191,7 +1191,7 @@ stage() { # name prerequisite... -- function
       local c16d_scenario="" c16d_rows c16d_replays
       case "${NODE_BOOT_E2E_ONLY:-}/${OTERYN_E2E_ROW_BATCH:-}" in
         rows/104:1) c16d_scenario=C16d.client ;;
-        c16d_full/*) c16d_scenario=C16d.full ;;
+        rows/306:1|c16d_full/*) c16d_scenario=C16d.full ;;
       esac
       if [[ -n "$c16d_scenario" ]]; then
         c16d_rows=$(grep -c "^SEAM_EVIDENCE e2e_all scenario=$c16d_scenario status=PASS " "$WORK/stage-$name.log" || true)

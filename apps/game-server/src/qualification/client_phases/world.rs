@@ -2699,7 +2699,9 @@ pub(super) async fn journeys(
         if groups.runs("f5") {
             full_e2ef5::run(clients, world).await;
         }
-        if groups.runs("f5") || groups.runs("c16d_full") {
+        if groups.runs("f5") || groups.runs("c16d_full")
+            || (groups.runs("rows") && e2e_row_selected(306))
+        {
             verdict::indexed("C16d.full", async {
                 client_row_c16d::run_full(clients).await;
                 release_row_characters(clients).await

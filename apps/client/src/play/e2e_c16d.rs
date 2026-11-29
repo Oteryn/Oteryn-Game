@@ -68,16 +68,21 @@ async fn replay(directory: &Path) -> TestResult {
         ("chameleon", CHAMELEON, Some(boundaries[1])),
         ("disintegrate", DISINTEGRATE, Some(boundaries[2])),
         ("relog", ROPE, None),
+        ("expired", ROPE, None),
     ] {
-        let (server, commands) = if action == "relog" {
-            (captured("c16d-admission.bin")?, Vec::new())
+        let (server, commands) = if let Some(file) = match action {
+            "relog" => Some("c16d-admission.bin"),
+            "expired" => Some("c16d-expired.bin"),
+            _ => None,
+        } {
+            (captured(file)?, Vec::new())
         } else {
             (
                 captured(&format!("{action}-server.bin"))?,
                 captured(&format!("{action}-client.bin"))?,
             )
         };
-        if action != "relog" && commands.is_empty() {
+        if boundary.is_some() && commands.is_empty() {
             return Err(format!("C16d {action} has no captured command").into());
         }
         harness_support::replay_production_path(
@@ -128,7 +133,7 @@ async fn replay(directory: &Path) -> TestResult {
                         .sum::<u64>()
                 };
                 let mut expected_inventory = None;
-                if action != "relog" {
+                if boundary.is_some() {
                     if count() != 2 {
                         return Err(format!("C16d {action}: expected two displayed items").into());
                     }
@@ -249,7 +254,16 @@ async fn replay(directory: &Path) -> TestResult {
                         "chameleon" => {
                             rope_on_ground && own_item && scene.native_own_item_rendered(ROPE)
                         }
-                        _ => !rope_on_ground && own_item && scene.native_own_item_rendered(ROPE),
+                        "expired" => !rope_on_ground
+                            && !scene.native_item_rendered_at(position, ROPE)
+                            && !scene.native_own_item_rendered(ROPE)
+                            && scene.native_own_rendered()
+                            && view.appearances.iter().any(|entry| {
+                                entry.entity.entity.identity == own
+                                    && matches!(entry.look, Some(wire::appearance::Look::Outfit { .. }))
+                            }),
+                        _ => !rope_on_ground && !scene.native_item_rendered_at(position, ROPE)
+                            && own_item && scene.native_own_item_rendered(ROPE),
                     }
                 {
                     return Err(format!(

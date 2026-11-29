@@ -4524,7 +4524,7 @@ const C16D_CLIENT_TARGET: u32 = 3003;
 // Frozen representation of i3003 in the protocol's sorted Item key namespace.
 const C16D_ROPE_REF: u32 = 17_492;
 
-type C16dCapture = [(&'static str, Vec<u8>); 9];
+type C16dCapture = [(&'static str, Vec<u8>); 10];
 
 pub(super) async fn tile_item_client_capture(
     clients: &SeamClients<'_>,
@@ -4770,10 +4770,8 @@ async fn strict_tile_rejoin(
         .ok_or("C16d current own look absent")?;
     let inventory_before = tile_inventory(client)?;
     c16d_logout(client, clients.url).await?;
-    let terminal_soul = client
-        .actor_vitals()
-        .ok_or("C16d logout soul observation absent")?
-        .soul;
+    let terminal = *client.actor_vitals().ok_or("C16d terminal vitals absent")?;
+    let terminal_soul = terminal.soul;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let character = clients
         .characters
@@ -4793,6 +4791,9 @@ async fn strict_tile_rejoin(
     }
     let health = u32::try_from(health)?;
     let mana = u32::try_from(mana)?;
+    if (health, mana) != (terminal.health, terminal.mana) {
+        return Err(format!("C16d committed vitals differ from the terminal wire observation: committed=({health}, {mana}) terminal={terminal:?}").into());
+    }
     evidence(&format!(
         "C16d logout fence session={previous:?} position={position:?} health={health} mana={mana} soul={terminal_soul}"
     ));
@@ -5337,7 +5338,11 @@ async fn tile_items(
             "C16d Chameleon expiry: expected 200000000us, got {elapsed}us (effect={effect_time}, expiry={expired_at})"
         ).into());
     }
-    strict_tile_rejoin(client, clients, 0xe3, &quantities, None).await?;
+    let expired_wire = oteryn_dev_client::ServerCapture::default();
+    strict_tile_rejoin(client, clients, 0xe3, &quantities, Some(&expired_wire)).await?;
+    if !expired_wire.finish_commands()?.is_empty() {
+        return Err("C16d expiry relog capture contains an unexpected client command".into());
+    }
     if own_binding(client)?.look != baseline || admission_tile_contents(client, at)? != underlying {
         return Err(
             "C16d expired item illusion or destroyed target returned on fresh admission".into(),
@@ -5351,6 +5356,7 @@ async fn tile_items(
     }
     Ok([
         ("c16d-admission.bin", wire),
+        ("c16d-expired.bin", expired_wire.finish()?),
         ("c16d-character.bin", character.to_vec()),
         ("c16d-boundaries.bin", boundaries),
         ("drop-server.bin", drop_frames),
