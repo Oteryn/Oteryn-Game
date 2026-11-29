@@ -9,6 +9,7 @@ use crate::foundation::{
 use crate::gameplay_transport::npc_talk::NpcTalkBook;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 use std::sync::Arc;
+use std::time::Duration;
 
 #[test]
 fn s10_eva_postgres_bank_deposit_and_withdraw() -> TestResult {
@@ -125,8 +126,63 @@ fn scenario(stem: &str) -> TestResult {
         super::item_look_fixtures::seed_main_backpack(&h, &[("oteryn:item.tibia.i3031", 100)])
             .await?;
         use super::npc_paid_travel_fixtures::{line, talk};
-        for (command, text) in [(1, "hi"), (2, "deposit 20"), (3, "yes")] {
-            super::npc_paid_travel_fixtures::talk(&owner, &deps, npc, command, text).await?;
+        talk(&owner, &deps, npc, 1, "hi").await?;
+        if stem == "eva" {
+            talk(&owner, &deps, npc, 2, "deposit 20").await?;
+            let mut blocker = h.pool.begin().await?;
+            let blocker_pid: i32 = sqlx::query_scalar(
+                "SELECT pg_backend_pid() FROM game_character_roots
+                 WHERE character_id=encode($1,'hex')::uuid FOR UPDATE",
+            )
+            .bind(id(41).as_slice())
+            .fetch_one(&mut *blocker)
+            .await?;
+            let waiting = tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let blocked: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                         WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))
+                         AND query LIKE 'SELECT account_id::text, world_id::text FROM game_character_roots%')",
+                    )
+                    .bind(blocker_pid)
+                    .fetch_one(&h.pool)
+                    .await?;
+                    if blocked {
+                        return Ok::<(), sqlx::Error>(());
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            });
+            let confirmation = talk(&owner, &deps, npc, 3, "yes");
+            tokio::pin!(confirmation);
+            tokio::select! {
+                result = &mut confirmation => {
+                    return Err(format!("confirmation finished before the row-lock wait: {}", line(&result?)).into());
+                }
+                result = waiting => result??,
+            }
+            let runtime_available = deps.runtime.try_lock().is_ok();
+            blocker.rollback().await?;
+            assert_eq!(line(&confirmation.await?), "You have deposited 20 gold.");
+            assert!(
+                runtime_available,
+                "enqueue held the channel runtime during the Character row-lock wait"
+            );
+        } else {
+            for (command, text, expected) in [
+                (2, "deposit 0", "You do not have enough gold."),
+                (3, "deposit", "How much gold would you like to deposit?"),
+                (4, "0", "You do not have enough gold."),
+                (5, "20", "Do you want to deposit 20 gold?"),
+                (6, "yes", "You have deposited 20 gold."),
+            ] {
+                owner.clock_origin -= Duration::from_secs(1);
+                assert_eq!(
+                    line(&talk(&owner, &deps, npc, command, text).await?),
+                    expected,
+                    "{text}"
+                );
+            }
         }
         let balance = || async {
             sqlx::query_scalar::<_, i64>(
@@ -136,17 +192,31 @@ fn scenario(stem: &str) -> TestResult {
             .await
         };
         assert_eq!(balance().await?, 20);
-        owner.clock_origin -= std::time::Duration::from_secs(1);
+        if stem != "eva" {
+            owner.clock_origin -= Duration::from_secs(1);
+            assert_eq!(
+                line(&talk(&owner, &deps, npc, 7, "withdraw 0").await?),
+                "There is not enough gold on your account."
+            );
+        }
+        owner.clock_origin -= Duration::from_secs(1);
         assert_eq!(
-            line(&talk(&owner, &deps, npc, 4, "withdraw").await?),
+            line(&talk(&owner, &deps, npc, 8, "withdraw").await?),
             "How much gold would you like to withdraw?"
         );
+        if stem != "eva" {
+            assert_eq!(
+                line(&talk(&owner, &deps, npc, 9, "0").await?),
+                "There is not enough gold on your account."
+            );
+        }
         assert_eq!(
-            line(&talk(&owner, &deps, npc, 5, "5").await?),
+            line(&talk(&owner, &deps, npc, 10, "5").await?),
             "Do you want to withdraw 5 gold?"
         );
         assert_eq!(balance().await?, 20);
-        talk(&owner, &deps, npc, 6, "yes").await?;
+        owner.clock_origin -= Duration::from_secs(1);
+        talk(&owner, &deps, npc, 11, "yes").await?;
         assert_eq!(balance().await?, 15);
         let entries: i64 = sqlx::query_scalar("SELECT count(*) FROM game_account_bank_entries")
             .fetch_one(&h.pool)

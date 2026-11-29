@@ -810,7 +810,7 @@ pub(super) async fn npc_bank_talk(
     intent: NpcTalkIntent,
     received_at: SemanticTimeMicros,
 ) -> NpcTalkOutcome {
-    use super::bank_npc::{self, BankNpcIntent};
+    use super::bank_npc::{self, BankAmountKind, BankNpcError, BankNpcIntent};
     use crate::durability::bank::{BankError, BankNpcSource};
     use crate::foundation::{CommandId, CommandRef};
     if let Some(outcome) = marriage::replay(admission, command, Some(&intent)).await {
@@ -1312,9 +1312,9 @@ pub(super) async fn npc_bank_talk(
             prompt_generation: conversation_generation,
             recipient_name,
         };
-        // The Channel owner retains its runtime lock across native enqueue acceptance: the NPC,
-        // range and Content facts above cannot change before the Bank owner accepts this work.
-        // No std::sync conversation/session mutex is held across this await.
+        // Consuming the matched confirmation reserves this command under the current NPC,
+        // catalogue and session fence. Enqueue owns those facts and rechecks durable authority.
+        drop(runtime);
         match admission
             .root
             .enqueue_npc_bank(
@@ -1328,10 +1328,22 @@ pub(super) async fn npc_bank_talk(
         {
             Ok(()) => {}
             Err(BankError::Unavailable(_)) => return unknown(),
-            Err(BankError::Suspended) => return reply(bank_robbery::clue(&npc_key).into()),
+            Err(BankError::Suspended) => {
+                let runtime = admission.runtime.lock().await;
+                if conversations.current_bank(
+                    &admission.states.chat,
+                    &runtime,
+                    actor,
+                    session,
+                    &intent,
+                ) != Some((catalogue_revision, conversation_generation, npc_key.clone()))
+                {
+                    return rejected();
+                }
+                return reply(bank_robbery::clue(&npc_key).into());
+            }
             Err(_) => return rejected(),
         }
-        drop(runtime);
         return match admission
             .root
             .resume_npc_bank(admission.character, admission.holder, fence, reference)
@@ -1357,14 +1369,36 @@ pub(super) async fn npc_bank_talk(
     }
     // Any other response cancels the one pending invocation. A new valid operation can open
     // the next prompt, but can never confirm the old one.
-    let Ok(parsed) = bank_dialogue::input(
+    let parsed = match bank_dialogue::input(
         &intent,
         &context,
         catalogue_revision,
         admission.owner_now().get() / 1000,
         amount_prompt,
-    ) else {
-        return ordinary;
+    ) {
+        Ok(parsed) => parsed,
+        Err((BankNpcError::AmountOutOfRange, amount_prompt)) => {
+            let Some(kind) = amount_prompt
+                .as_ref()
+                .map(|prompt| prompt.kind)
+                .or_else(|| bank_dialogue::inline_coin_amount_kind(&intent.text))
+            else {
+                return ordinary;
+            };
+            // Keep a still-current amount prompt available for a corrected amount.
+            if let Some(prompt) = amount_prompt
+                && let Ok(mut sessions) = conversations.sessions.lock()
+                && let Some(state) = sessions.get_mut(&session)
+                && state.bank_amount.is_none()
+            {
+                state.bank_amount = Some(prompt);
+            }
+            return reply(match kind {
+                BankAmountKind::Deposit => "You do not have enough gold.".into(),
+                BankAmountKind::Withdraw => "There is not enough gold on your account.".into(),
+            });
+        }
+        Err(_) => return ordinary,
     };
     // Only deposit and withdraw move item custody; balance and transfer never read backpack facts.
     let coins = if parsed.uses_coin_custody() {

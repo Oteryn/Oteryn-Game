@@ -6,6 +6,7 @@ use oteryn_protocol_oteryn::npc_service::{
     MAX_TALK_TEXT_BYTES, TRAVEL_CONFIRMATION_TIMEOUT_SECONDS,
 };
 
+#[derive(Debug, PartialEq)]
 pub(super) struct AmountPrompt {
     pub kind: BankAmountKind,
     pub context: BankDialogueContext,
@@ -65,16 +66,31 @@ impl NpcConversations {
     }
 }
 
+// The parser has already identified an amount error. Its verb selects the refusal.
+pub(super) fn inline_coin_amount_kind(text: &str) -> Option<BankAmountKind> {
+    let (verb, _) = text.trim_start_matches(' ').split_once(' ')?;
+    if verb.eq_ignore_ascii_case("deposit") {
+        Some(BankAmountKind::Deposit)
+    } else if verb.eq_ignore_ascii_case("withdraw") {
+        Some(BankAmountKind::Withdraw)
+    } else {
+        None
+    }
+}
+
 pub(super) fn input(
     intent: &NpcTalkIntent,
     context: &BankDialogueContext,
     catalogue_revision: u64,
     now_ms: u64,
     amount_prompt: Option<AmountPrompt>,
-) -> Result<BankNpcIntent, BankNpcError> {
-    // An explicit bank command supersedes the one-shot amount prompt.
+) -> Result<BankNpcIntent, (BankNpcError, Option<AmountPrompt>)> {
+    // An explicit bank command supersedes the amount prompt. Keep its typed error.
     bank_npc::parse(&intent.text).or_else(|error| {
-        let prompt = amount_prompt.ok_or(error)?;
+        if error != BankNpcError::InvalidInput {
+            return Err((error, None));
+        }
+        let prompt = amount_prompt.ok_or((error, None))?;
         if prompt.context != *context
             || prompt.catalogue_revision != catalogue_revision
             || !now_ms.checked_sub(prompt.opened_ms).is_some_and(|elapsed| {
@@ -82,7 +98,7 @@ pub(super) fn input(
             })
             || intent.text.len() > MAX_TALK_TEXT_BYTES
         {
-            return Err(error);
+            return Err((error, None));
         }
         let verb = match prompt.kind {
             BankAmountKind::Deposit => "deposit",
@@ -90,9 +106,9 @@ pub(super) fn input(
         };
         let text = intent.text.trim_matches(' ');
         if text.is_empty() {
-            return Err(error);
+            return Err((error, None));
         }
-        bank_npc::parse(&format!("{verb} {text}"))
+        bank_npc::parse(&format!("{verb} {text}")).map_err(|error| (error, Some(prompt)))
     })
 }
 
