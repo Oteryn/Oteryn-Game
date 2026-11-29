@@ -78,8 +78,16 @@ mod journey {
             client.inventory().ok_or("C20b protected relog inventory missing")?,
         );
         let respawn = tile(client.world_spatial().actor_position)?;
-        let path = route(world, respawn, |at| at == protected_encounter.return_start)
-            .ok_or("C20b no route from the respawn temple to the original approach")?;
+        let path = route_avoiding(
+            world,
+            respawn,
+            |at| at == protected_encounter.return_start,
+            |at| at != protected_encounter.site,
+        )
+        .ok_or_else(|| format!(
+            "C20b no route from respawn {respawn:?} to original approach {:?}",
+            protected_encounter.return_start,
+        ))?;
         for direction in path {
             encounter_step(&mut client, world, direction).await?;
         }
@@ -342,7 +350,6 @@ mod journey {
             }))
             .find(|at| world.enterable(*at))
             .ok_or("C20b Eremo has no walkable adjacent tile")?;
-        let hunt_start = tile(client.world_spatial().actor_position)?;
         client = relocate_setup(client, clients, adjacent, 0xd8, "eremo").await?;
         let npc = {
             let actors = client.world_entities().ok_or("C20b Eremo visibility missing")?;
@@ -422,7 +429,7 @@ mod journey {
             "C20b necklace slot did not receive the purchased Amulet of Loss",
         ).await?;
         let equipped_custody = death_custody::custody(&expected);
-        client = relocate_setup(client, clients, hunt_start, 0xd9, "encounter-approach").await?;
+        client = relocate_setup(client, clients, tile(temple)?, 0xd9, "encounter-temple").await?;
         if client.inventory().is_none_or(|inventory| death_custody::custody(inventory) != equipped_custody) {
             return Err("C20b equipped custody changed on encounter admission".into());
         }
@@ -567,8 +574,12 @@ mod journey {
                 }
                 client.service_liveness(Duration::from_millis(50)).await?;
             };
+            let respawn = tile(temple)?;
             let (return_start, return_step) = encounter_ingress(world, site)
-                .filter(|(candidate, _)| *candidate != occupied)
+                .filter(|&(candidate, _)| {
+                    candidate != occupied
+                        && route_avoiding(world, respawn, |at| at == candidate, |at| at != site).is_some()
+                })
                 .max_by_key(|(candidate, _)| candidate.x.abs_diff(occupied.x).max(candidate.y.abs_diff(occupied.y)))
                 .ok_or("C20b original encounter has no free return step")?;
             evidence(&format!(
@@ -788,12 +799,18 @@ mod journey {
         let path = route(world, start, |at| {
             at != start
                 && outside_protection(at)
-                && encounter_ingress(world, at).take(2).count() == 2
                 && !spawns.sources.iter().any(|source| {
                     source.points.iter().any(|point| {
                         near(at, TilePos { x: point.x, y: point.y, floor: source.floor })
                     })
                 })
+                && encounter_ingress(world, at)
+                    .filter(|&(ingress, _)| {
+                        route_avoiding(world, start, |tile| tile == ingress, |tile| tile != at)
+                            .is_some()
+                    })
+                    .take(2)
+                    .count() == 2
         }).ok_or("C20b no isolated walkable encounter tile")?;
         for direction in path {
             encounter_step(client, world, direction).await?;
