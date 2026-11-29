@@ -1607,6 +1607,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \
@@ -1838,6 +1839,9 @@ case ",${client_replay_groups//[[:space:]]/}," in
       if [[ -n "$(selected_client_replays)" ]]; then
         export E2E_ALL_CAPTURE_DIR="${E2E_ALL_CAPTURE_DIR:-$WORK/client-captures}"
         mkdir -p -- "$E2E_ALL_CAPTURE_DIR"
+        if [[ -L "$E2E_ALL_CAPTURE_DIR" || -n $(find "$E2E_ALL_CAPTURE_DIR" -mindepth 1 -maxdepth 1 -print -quit) ]]; then
+          fail "client capture destination must be fresh and empty"
+        fi
         client_replay_enabled=1
       fi
     fi
