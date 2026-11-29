@@ -1686,11 +1686,13 @@ PY_C17C_SELECTED
         "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
         "$replay" -- --ignored --exact --nocapture)
     fi
+    if grep -q '^SEAM_EVIDENCE e2e_all scenario=C17c\.client status=FAIL ' "$live_log"; then
+      return 1
+    fi
     local expected observed
     expected=$(sed -n 's/^SEAM_EVIDENCE C17C_CAPTURE //p' "$live_log")
     if ! observed=$(c17c_capture_digests "$capture_dir") ||
       [[ -z "$expected" || "$observed" != "$expected" ]] ||
-      grep -q '^SEAM_EVIDENCE e2e_all scenario=C17c\.client status=FAIL ' "$live_log" ||
       [[ $(grep -c '^SEAM_EVIDENCE C17C_LIVE status=PASS ' "$live_log") != 1 ]] ||
       ! E2E_ALL_CAPTURE_DIR="$capture_dir" "${replay_command[@]}" 2>&1 | tee "$replay_log" ||
       [[ $(grep -c '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log") != 1 ]] ||

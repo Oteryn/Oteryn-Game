@@ -143,14 +143,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let scope = dedicated.clients(clients);
     let mut client = connect_character(&scope, 0x31, 0).await?;
     let seed_session = client.join_snapshot().game_session_id;
-    let fixture = request_fixture_control(
+    request_fixture_control(
         uuid_text(seed_session.as_bytes()),
         "--profile",
         "f5-c17c".into(),
     )
     .await?;
     evidence(&format!(
-        "FIXTURE row=C17c.client profile=f5-c17c session={} result={fixture}",
+        "FIXTURE row=C17c.client profile=f5-c17c level=23 vocation=sorcerer session={}",
         uuid_text(seed_session.as_bytes())
     ));
     harness_support::asserted_logout(&mut client, scope.url).await?;
@@ -432,13 +432,15 @@ type Custody = Vec<(String, String, i64, serde_json::Value)>;
 async fn committed_inventory(scope: &SeamClients<'_>) -> TestResult<Custody> {
     use sqlx::Connection;
     let mut db = sqlx::PgConnection::connect(scope.url).await?;
-    Ok(sqlx::query_as(
-        "WITH RECURSIVE items(item_instance_id, location) AS (
+    let records: Vec<(String, String, i64, serde_json::Value, bool)> = sqlx::query_as(
+        "WITH RECURSIVE roots(item_instance_id, location) AS (
            SELECT item_instance_id,to_jsonb(b) FROM game_item_container_slots b
            WHERE character_id=encode($1,'hex')::uuid
            UNION ALL
            SELECT item_instance_id,to_jsonb(e) FROM game_character_equipment_slots e
            WHERE character_id=encode($1,'hex')::uuid
+         ), items(item_instance_id, location) AS (
+           SELECT item_instance_id,location FROM roots
            UNION ALL
            SELECT child.item_instance_id,child.location FROM items
            JOIN (
@@ -450,13 +452,22 @@ async fn committed_inventory(scope: &SeamClients<'_>) -> TestResult<Custody> {
            ) child ON child.parent_item_instance_id=items.item_instance_id
          ) CYCLE item_instance_id SET cycle USING path
          SELECT i.item_instance_id::text,i.definition_production_key,i.quantity,
-                jsonb_build_array(items.location,to_jsonb(i)) FROM items
+                jsonb_build_array(items.location,to_jsonb(i)),items.cycle FROM items
          JOIN game_item_instances i USING(item_instance_id)
-         WHERE NOT cycle ORDER BY i.item_instance_id",
+         ORDER BY i.item_instance_id",
     )
     .bind(scope.characters[0].as_slice())
     .fetch_all(&mut db)
-    .await?)
+    .await?;
+    records
+        .into_iter()
+        .map(|(id, key, quantity, state, cycle)| {
+            if cycle {
+                return Err(format!("C17c inventory containment cycle at {id}").into());
+            }
+            Ok((id, key, quantity, state))
+        })
+        .collect()
 }
 
 fn carried_weight(custody: &Custody) -> TestResult<u64> {
@@ -615,9 +626,7 @@ async fn assert_committed_cast(scope: &SeamClients<'_>, cast: &CastEvidence) -> 
     if cost["cooldowns_before"] != serde_json::json!([])
         || group[0] != "group:support"
         || group[1].as_u64() != Some(due)
-        || !spell[0]
-            .as_str()
-            .is_some_and(|key| key.starts_with("spell:") && key.ends_with("creature_illusion"))
+        || spell[0] != "spell:candidate:spell/creature_illusion"
         || spell[1].as_u64() != Some(due)
     {
         return Err(format!(
