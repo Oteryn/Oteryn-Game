@@ -215,15 +215,9 @@ where
     if let Some(message) = zones_nologout_transport::snapshot(authority, admitted) {
         payloads.push(message.map_err(|()| ServeEnd::server("join_snapshot_unavailable"))?);
     }
-    native_cues::snapshot_observations(authority, actor, admitted, &mut payloads).await?;
-    cooldowns::snapshot(
-        authority,
-        admitted,
-        initial.cooldowns.as_mut(),
-        &mut payloads,
-    )?;
     let cooldowns =
-        let mut domains = payloads
+        native_cues::snapshot_observations(authority, actor, admitted, &mut payloads).await?;
+    let mut domains = payloads
         .iter()
         .map(|domain| DomainSnapshot {
             domain_id: domain.domain_id,
@@ -327,7 +321,6 @@ async fn live<A: FreshAdmissionAuthority>(
         turns,
     } = setup;
     let snapshot::InitialSnapshot {
-        cooldowns,
         spell_catalog,
         overlay_served,
         notices_selected,

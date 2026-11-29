@@ -1659,26 +1659,6 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
-    fn observe_join_vitals(
-        &self,
-        actor: ExactActorRef,
-        admitted: AdmittedSession,
-        house: bool,
-    ) -> impl Future<Output = super::super::spell_cooldowns::JoinVitals> {
-        async move {
-            let vitals = if house {
-                self.observe_house_vitals(actor, admitted).await
-            } else {
-                self.observe_vitals(actor, admitted.game_session_id).await
-            };
-            (vitals, None)
-        }
-    }
-
-    fn cooldown_clock_us(&self) -> u64 {
-        0
-    }
-
     /// Committed cooldowns of the exact actor on the Channel owner's monotonic clock.
     fn observe_actor_cooldowns(
         &self,

@@ -1,12 +1,7 @@
 //! Persisted heterogeneous slot assignments; every active action uses an existing command path.
 use super::item_actions::item_source;
-use crate::combat_input::{BarFallback, PlayCommand};
 #[path = "readiness.rs"]
 mod readiness;
-#[path = "multiaction.rs"]
-mod multiaction;
-pub(in crate::play) use multiaction::bar_cast_current;
-use multiaction::activate_multi;
 use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
 use crate::play::{
     PlayLink, SettingsState,
@@ -289,9 +284,9 @@ impl SettingsState {
     }
 }
 
-fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool) -> bool {
+fn action_ready(mailbox: &Mailbox, action: &BarAction) -> bool {
     action.equip_tier_supported(mailbox.hotkey_equip.tiered)
-        && readiness::action_ready(mailbox, action, preview)
+        && readiness::action_ready(mailbox, action)
 }
 
 pub(in crate::play) fn activate(link: &PlayLink, slot: NonZeroU32) -> bool {
@@ -344,20 +339,20 @@ fn activate_inner(
     if read_items && super::item_cooldowns::begin(mailbox, commands, slot, &action, true) {
         return true;
     }
-    if let BarAction::Multi { actions } = action {
-        activate_multi(mailbox, commands, slot.get() as usize - 1, 0, actions);
+    let action = if let BarAction::Multi { actions } = action {
+        let Some(action) = actions
+            .iter()
+            .find(|action| action_ready(mailbox, action))
+            .cloned()
+        else {
+            mailbox.spell_bar.feedback =
+                "All multiaction slots are cooling down or unavailable".into();
+            return true;
+        };
+        action
     } else {
-        activate_action(mailbox, commands, action, None);
-    }
-    true
-}
-
-fn activate_action(
-    mailbox: &mut Mailbox,
-    commands: &tokio::sync::mpsc::UnboundedSender<PlayCommand>,
-    action: BarAction,
-    fallback: Option<Box<BarFallback>>,
-) {
+        action
+    };
     match action {
         BarAction::Spell { name, words, aim } => {
             if let Some(entry) = ArchiveBindings::matching_spell(
@@ -371,10 +366,10 @@ fn activate_action(
                     let Some((_, cursor)) = &mailbox.bar_actions.cursor else {
                         mailbox.spell_bar.feedback =
                             "Cursor is outside the game window or battle list".into();
-                        return;
+                        return true;
                     };
                     let Some(actor) = mailbox.bar_actions.own_actor else {
-                        return;
+                        return true;
                     };
                     Some(oteryn_client_ui::spell_aim_mode::CursorAim {
                         position: oteryn_session::SpellTargetPosition {
@@ -393,13 +388,9 @@ fn activate_action(
                 let Some(command) =
                     oteryn_client_ui::spell_aim_mode::cast_command(aim.option(), index, cursor_aim)
                 else {
-                    return;
+                    return true;
                 };
-                let request = match fallback {
-                    Some(fallback) => PlayCommand::BarCast(command, fallback),
-                    None => PlayCommand::Combat(command),
-                };
-                let _ = commands.send(request);
+                let _ = commands.send(crate::combat_input::PlayCommand::Combat(command));
             } else {
                 mailbox.spell_bar.feedback = "Spell unavailable in the live catalogue".into();
             }
@@ -413,7 +404,7 @@ fn activate_action(
                     .map(|view| view.view_id)
             });
             let intent = if let Some(view) = open_view {
-                if !mailbox.containers.activate(view) { return; }
+                if !mailbox.containers.activate(view) { return true; }
                 mailbox.containers.close()
             } else {
                 matching.next().and_then(|item| mailbox.containers.open(item.handle, None))
@@ -467,6 +458,7 @@ fn activate_action(
             mailbox.spell_bar.feedback = "Passive status: no cast command is sent".into();
         }
     }
+    true
 }
 
 pub(in crate::play) fn label(mailbox: &Mailbox, action: &BarAction) -> String {
@@ -578,7 +570,7 @@ pub(in crate::play) fn slot_label(mailbox: &Mailbox, _slot: usize, action: &BarA
                         .into(),
                     );
                 }
-                action_ready(mailbox, action, true).then(|| {
+                action_ready(mailbox, action).then(|| {
                     format!(
                         "Next {}/{}: {}",
                         index + 1,
