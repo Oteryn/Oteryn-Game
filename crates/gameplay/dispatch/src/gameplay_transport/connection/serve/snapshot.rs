@@ -659,6 +659,13 @@ pub(super) async fn world<A: FreshAdmissionAuthority>(
         let Ok(payload) = encode_world_clock(reading) else {
             return Err(ServeEnd::Disconnected);
         };
+        if std::env::var_os("OTERYN_W20A_CLOCK_AUDIT").is_some() {
+            super::super::super::operator_event(&format!(
+                "event=w20a_clock_sample session={} revision={} utc_ms={now}",
+                super::super::super::format_connection_trace(*admitted.game_session_id.as_bytes()),
+                admitted.continuity.world_clock_revision
+            ));
+        }
         world_clock_pacer.reset(reading, now);
         clock_snapshot = payload;
         domains.push(OwnedDomain {

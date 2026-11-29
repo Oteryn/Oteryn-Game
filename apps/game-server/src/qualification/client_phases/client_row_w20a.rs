@@ -5,11 +5,12 @@ use oteryn_protocol_oteryn::world_clock::{
     CAPABILITY_WORLD_LIGHT_V1, STATE_DOMAIN_WORLD_CLOCK, decode_world_clock,
 };
 
-// At constant light, the pacer only publishes on the next Tibian hour (150 real seconds).
-const CLOCK_DELTA_WAIT: Duration =
-    Duration::from_millis(60 * crate::world_clock::TIBIAN_MINUTE_MS + 15_000);
-const JOURNEY_WAIT: Duration =
-    Duration::from_millis(2 * CLOCK_DELTA_WAIT.as_millis() as u64 + 30_000);
+// Global Time: 2.5 real minutes per Tibian hour. WORLD-INTERACTION-0 §11
+// pins the UTC epoch and the wire light curve and publication policy.
+const TIBIAN_MINUTE_MS: u64 = 2_500;
+const CLOCK_DELTA_WAIT: Duration = Duration::from_secs(165);
+// The longest constant-light stretch is the 570-minute day plateau.
+const JOURNEY_WAIT: Duration = Duration::from_secs(25 * 60 + 45);
 
 fn capture(name: &str, bytes: &[u8]) -> TestResult {
     use std::io::Write;
@@ -37,10 +38,55 @@ fn expected_light(minute: u16) -> u8 {
     }
 }
 
-fn advances_minute(previous: u16, next: u16) -> bool {
-    // A publish interval is at most one game hour, with the existing 15-second
-    // receive allowance. Midnight wraps in the same interval.
-    (1..=66).contains(&((next + 1440 - previous) % 1440))
+fn clock_minute(utc_ms: u64) -> u16 {
+    ((utc_ms / TIBIAN_MINUTE_MS) % 1_440) as u16
+}
+
+fn verify_clock_samples(session: &str, samples: &[(u64, u16, u8)]) -> TestResult {
+    use std::io::BufRead;
+    let log = std::fs::File::open(required("NODE_BOOT_ASSERTED_LOGOUT_LOG")?)?;
+    let mut stamps = BTreeMap::new();
+    for line in std::io::BufReader::new(log).lines() {
+        let line = line?;
+        let field = |name: &str| {
+            line.split_whitespace().find_map(|word| {
+                let (key, value) = word.split_once('=')?;
+                (key == name).then_some(value)
+            })
+        };
+        if field("event") == Some("w20a_clock_sample") && field("session") == Some(session) {
+            let revision = field("revision")
+                .ok_or("clock evidence missing revision")?
+                .parse::<u64>()?;
+            let utc_ms = field("utc_ms")
+                .ok_or("clock evidence missing UTC context")?
+                .parse::<u64>()?;
+            if stamps.insert(revision, (utc_ms, line)).is_some() {
+                return Err(format!("W20a duplicate clock sample revision={revision}").into());
+            }
+        }
+    }
+    let mut previous: Option<(u64, u16, u8)> = None;
+    for &(revision, minute, light) in samples {
+        let (utc_ms, line) = stamps
+            .get(&revision)
+            .ok_or("clock publication missing server UTC evidence")?;
+        if clock_minute(*utc_ms) != minute
+            || previous.is_some_and(|(before, prior_minute, prior_light)| {
+                utc_ms
+                    .checked_sub(before)
+                    .is_none_or(|elapsed| elapsed < 10_000)
+                    || (prior_minute / 60 == minute / 60 && prior_light == light)
+            })
+        {
+            return Err(format!("W20a clock oracle expected_minute={} observed={minute} light={light} server={line}", clock_minute(*utc_ms)).into());
+        }
+        evidence(&format!(
+            "W20A_CLOCK_MATCH minute={minute} light={light} {line}"
+        ));
+        previous = Some((*utc_ms, minute, light));
+    }
+    Ok(())
 }
 
 async fn journey(
@@ -73,7 +119,9 @@ async fn journey(
     let mut previous = snapshot_revision;
     let mut last = first;
     let mut pending = std::collections::VecDeque::new();
-    for step in 1..=2 {
+    let mut samples = vec![(snapshot_revision, first.tibian_minute, first.light_level)];
+    let mut step = 1;
+    loop {
         let deadline = tokio::time::Instant::now() + CLOCK_DELTA_WAIT;
         verdict::Harness::global().bounded_wait(deadline, "world-clock-delta");
         let delta = loop {
@@ -98,7 +146,7 @@ async fn journey(
         if !advances_revision(previous, delta.base_revision, delta.new_revision)
             || clock.light_color != 215
             || clock.tibian_minute >= 1_440
-            || !advances_minute(last.tibian_minute, clock.tibian_minute)
+            || clock.tibian_minute == last.tibian_minute
             || clock.light_level != expected_light(clock.tibian_minute)
         {
             return Err(format!(
@@ -113,8 +161,18 @@ async fn journey(
         ));
         previous = delta.new_revision;
         last = clock;
+        samples.push((previous, last.tibian_minute, last.light_level));
+        if step >= 2 && last.light_level != first.light_level && pending.is_empty() {
+            break;
+        }
+        step += 1;
     }
 
+    verify_clock_samples(
+        &uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+        &samples,
+    )?;
+    expected.push_str(&format!("delta_count={step}\n"));
     Ok((
         client,
         expected,
@@ -129,10 +187,7 @@ async fn capture_journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let (result, transcript) =
         oteryn_dev_client::native_session::capture_inbound_frames(journey(clients)).await;
     let (mut client, expected, observed) = result?;
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={logout:?} need=Accepted").into());
-    }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     capture("w20a-inbound.bin", &transcript)?;
     capture("w20a-expected.txt", expected.as_bytes())?;
     Ok(observed)
@@ -158,10 +213,9 @@ mod tests {
 
     #[test]
     fn clock_oracle_rejects_backward_and_oversized_steps_and_checks_transitions() {
-        assert!(!advances_minute(1210, 1209));
-        assert!(!advances_minute(1200, 1267));
-        assert!(!advances_minute(1200, 1200));
-        assert!(advances_minute(1439, 0));
+        assert_eq!(clock_minute(899_999), 359);
+        assert_eq!(clock_minute(900_000), 360);
+        assert_eq!(clock_minute(3_600_000), 0);
         for (minute, level) in [
             (359, 40),
             (360, 47),

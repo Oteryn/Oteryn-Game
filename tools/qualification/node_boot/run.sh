@@ -857,6 +857,9 @@ TOML
 }
 # Root/client writes an atomic offset; the service can only read it. Start at
 # zero on every disposable run, and keep it across the shutdown/restart probes.
+if [[ "${OTERYN_E2E_ROW_BATCH:-}" == 217:1 ]]; then
+  NODE_GAMEPLAY_ENV+=(OTERYN_W20A_CLOCK_AUDIT=1)
+fi
 if (( ${#NODE_CLOCK_FEATURES[@]} )); then
   install_owned "$(id -u)" -d -m 0755 "$BASE/qualification-clock"
   export OTERYN_QUALIFICATION_CLOCK_FILE="$BASE/qualification-clock/offset-ms"
@@ -1150,7 +1153,8 @@ w20a_replay() {
   if grep -q '^SEAM_EVIDENCE e2e_capture scenario=W20a\.client status=CAPTURED ' "$stage_log" &&
     output=$(E2E_ALL_CAPTURE_DIR="$capture_dir" cargo +1.100.0 test --locked \
       -p oteryn-session --lib "$case_name" -- --exact) &&
-    grep -Fxq "test $case_name ... ok" <<< "$output"; then
+    grep -Fxq "test $case_name ... ok" <<< "$output" &&
+    grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' <<< "$output"; then
     printf '%s\n' "$output"
     printf 'SEAM_EVIDENCE e2e_all scenario=W20a.client status=PASS seconds=%s evidence=live-capture-replayed\n' "$((SECONDS - started))"
   else
@@ -1192,7 +1196,8 @@ stage() { # name prerequisite... -- function
   ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
   if [[ "$rc" == 0 && -n "$w20a_capture_dir" ]] &&
-    grep -Fxq 'SEAM_EVIDENCE W20A_CAPTURE_STARTED' "$WORK/stage-$name.log"; then
+    { [[ "$name" == seam_stages && "${OTERYN_E2E_ROW_BATCH:-}" == 217:1 ]] ||
+      grep -Fxq 'SEAM_EVIDENCE W20A_CAPTURE_STARTED' "$WORK/stage-$name.log"; }; then
     w20a_replay "$WORK/stage-$name.log" "$w20a_capture_dir" 2>&1 | tee -a "$WORK/stage-$name.log"
   fi
   stop_runtime_diagnostics
@@ -1624,6 +1629,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \

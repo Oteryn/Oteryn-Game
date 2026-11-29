@@ -782,6 +782,12 @@ where
             ) else {
                 return Err(ServeEnd::Disconnected);
             };
+            if std::env::var_os("OTERYN_W20A_CLOCK_AUDIT").is_some() {
+                operator_event(&format!(
+                    "event=w20a_clock_sample session={} revision={to} utc_ms={now}",
+                    super::super::super::format_connection_trace(*session.admitted.game_session_id.as_bytes())
+                ));
+            }
             session.sequence = delta_sequence;
             session.admitted.continuity.server_sequence = session.sequence;
             session.admitted.continuity.world_clock_revision = to;

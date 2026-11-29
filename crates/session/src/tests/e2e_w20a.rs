@@ -72,13 +72,20 @@ async fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
         text(decode_world_clock(&snapshot.payload).map_err(|error| format!("{error:?}"))?),
         value(&expected, "snapshot")?
     );
+    let delta_count: usize = value(&expected, "delta_count")?.parse()?;
+    assert!(delta_count >= 2);
+    let initial_light = decode_world_clock(&snapshot.payload)
+        .map_err(|error| format!("{error:?}"))?
+        .light_level;
+    let mut changed_light = false;
     let mut observed = 0;
-    while observed < 2 {
+    while observed < delta_count {
         let events = session.wait_for_events(Duration::from_secs(1)).await?;
         for event in events {
             let SessionEvent::WorldClock(delta) = event else {
                 continue;
             };
+            changed_light |= delta.value.light_level != initial_light;
             observed += 1;
             let key = |suffix: &str| format!("delta{observed}{suffix}");
             assert_eq!(text(delta.value), value(&expected, &key(""))?);
@@ -96,9 +103,10 @@ async fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
             );
         }
     }
-    assert_eq!(observed, 2);
+    assert_eq!(observed, delta_count);
+    assert!(changed_light, "W20a replay must exhibit changing light");
     let first_sequence = value(&expected, "delta1_sequence")?.parse::<u64>()?;
-    let last_revision = value(&expected, "delta2_new")?.parse::<u64>()?;
+    let last_revision = value(&expected, &format!("delta{delta_count}_new"))?.parse::<u64>()?;
     let mut frames = transcript.as_slice();
     let stale = loop {
         let frame = read_frame(&mut frames).await?;
@@ -150,9 +158,13 @@ async fn replay_live(directory: &std::path::Path) -> Result<(), BoxError> {
 
 #[test]
 fn e2e_w20a_world_clock_replay() -> Result<(), BoxError> {
-    if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        return block_on(replay_live(std::path::Path::new(&path)))?;
-    }
+    let path =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("W20a live capture directory missing")?;
+    block_on(replay_live(std::path::Path::new(&path)))?
+}
+
+#[test]
+fn world_clock_regression_refuses_malformed_and_stale_payloads() -> Result<(), BoxError> {
     block_on(async {
         let capture = fixture()?;
         let expected = capture.expected.as_str();
