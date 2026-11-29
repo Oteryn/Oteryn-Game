@@ -98,7 +98,7 @@ impl crate::play::mailbox::Mailbox {
         if self.battle.combat.is_some_and(|previous| previous.in_fight)
             && state.is_some_and(|current| !current.in_fight)
         {
-            self.capture_attackers.clear();
+            self.capture_player_hits.close_engagements();
         }
     }
     /// Cursor-aimed casts name their tile in the wire frame.

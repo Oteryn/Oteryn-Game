@@ -2,20 +2,60 @@
   {
     "mechanic": "0580-daily-reward-access",
     "kind": "handlers",
-    "id": "0580-daily-reward-access-commands",
-    "status": "unsupported",
+    "id": "0580-daily-reward-access-claim",
+    "status": "supported",
     "commands": [
-      6321,
-      6322,
+      6321
+    ],
+    "direction": "client_to_server",
+    "capability": 580,
+    "entry_owner": "session",
+    "entry": "gated_command.rs::gated_command",
+    "not_applicable": {
+      "state": "The existing 0182-daily-reward panel stores the access and reset projection.",
+      "protocol": "The Session route and existing 0182-daily-reward feature handle the exchange.",
+      "view": "The existing 0182-daily-reward Reward Wall displays the projection.",
+      "input": "The existing 0182-daily-reward input routes Reward Wall actions.",
+      "settings": "No client setting is required."
+    }
+  },
+  {
+    "mechanic": "0580-daily-reward-access",
+    "kind": "handlers",
+    "id": "0580-daily-reward-access-details",
+    "status": "supported",
+    "commands": [
       6323
     ],
     "direction": "client_to_server",
-    "reason": "The client lane owns the native controls for these negotiated commands.",
+    "capability": 580,
+    "entry_owner": "session",
+    "entry": "gated_command.rs::gated_command",
     "not_applicable": {
-      "state": "Game owns the state.",
-      "protocol": "The commands require the negotiated capability.",
-      "view": "The native client controls are pending.",
-      "input": "The native client controls are pending.",
+      "state": "The existing 0182-daily-reward panel stores the access and reset projection.",
+      "protocol": "The Session route and existing 0182-daily-reward feature handle the exchange.",
+      "view": "The existing 0182-daily-reward Reward Wall displays the projection.",
+      "input": "The existing 0182-daily-reward input routes Reward Wall actions.",
+      "settings": "No client setting is required."
+    }
+  },
+  {
+    "mechanic": "0580-daily-reward-access",
+    "kind": "handlers",
+    "id": "0580-daily-reward-access-query",
+    "status": "supported",
+    "commands": [
+      6322
+    ],
+    "direction": "client_to_server",
+    "capability": 580,
+    "entry_owner": "session",
+    "entry": "gated_command.rs::gated_command",
+    "not_applicable": {
+      "state": "The existing 0182-daily-reward panel stores the access and reset projection.",
+      "protocol": "The Session route and existing 0182-daily-reward feature handle the exchange.",
+      "view": "The existing 0182-daily-reward Reward Wall displays the projection.",
+      "input": "The existing 0182-daily-reward input routes Reward Wall actions.",
       "settings": "No client setting is required."
     }
   }
