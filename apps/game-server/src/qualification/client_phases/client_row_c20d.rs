@@ -995,11 +995,26 @@ fn check_tail(
         let position = match &event {
             SessionEvent::WorldSpatial(delta) => Some(delta.value.actor_position),
             SessionEvent::WorldSpatialEntities(delta) => Some(delta.value.actor_position),
+            // The native client also emits a typed map snapshot for the generic domain
+            // notification. The respawn can require this window refresh after the spatial delta.
+            SessionEvent::WorldMapSnapshot(delta) => Some(delta.value.header.origin),
+            SessionEvent::GatedSnapshotReplaced(delta)
+                if delta.value.domain_id
+                    != oteryn_protocol_oteryn::world_map::STATE_DOMAIN_WORLD_MAP_VIEW =>
+            {
+                return Err(format!(
+                    "C20d unexpected replacement domain {} at sequence {} through logout",
+                    delta.value.domain_id, delta.server_sequence,
+                )
+                .into());
+            }
             _ => None,
         };
-        if position.is_some_and(|position| position != temple) {
+        if let Some(position) = position
+            && position != temple
+        {
             return Err(
-                format!("C20d unexpected spatial publication through logout: {event:?}").into(),
+                format!("C20d unexpected spatial position through logout: {position:?}").into(),
             );
         }
         reject_collateral(&event)?;
@@ -1008,7 +1023,6 @@ fn check_tail(
             SessionEvent::ActorVitals(_)
                 | SessionEvent::AnalyserAttributedFacts(_)
                 | SessionEvent::AnalyserFacts(_)
-                | SessionEvent::GatedSnapshotReplaced(_)
         ) {
             return Err(format!("C20d unexpected late event through logout: {event:?}").into());
         }
