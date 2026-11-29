@@ -640,7 +640,7 @@ fn e2e_p02_replays_native_selected_slot() -> Result<(), Box<dyn std::error::Erro
     let mut owner = HostOwner::new(None)?;
     let (link, mut commands, outbox) = crate::play::play_channel();
     link.use_shared_frontend();
-    outbox.bevy_bosstiary_initialize();
+    outbox.boss_encounter_initialize(true);
     let view = crate::play::PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
     owner.play = Some(crate::bevy_shell::owner::ActivePlay { view, link });
     owner.phase = Phase::Playing;
@@ -660,7 +660,7 @@ fn e2e_p02_replays_native_selected_slot() -> Result<(), Box<dyn std::error::Erro
         };
         assert_eq!(request, exchange.request);
         assert!(commands.try_recv().is_err());
-        outbox.bevy_bosstiary_result(reply);
+        outbox.boss_encounter_result(reply);
         last = (reply.command_id, reply.server_sequence);
         Ok(())
     };

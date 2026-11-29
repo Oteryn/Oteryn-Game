@@ -1,7 +1,7 @@
 use crate::play::{Outbox, mailbox::lock};
 use oteryn_client_runtime::raw_feature::GatedCommandResult;
 impl Outbox {
-    pub(in crate::play) fn boss_encounter_initialize(&self, selected: bool) {
+    pub(crate) fn boss_encounter_initialize(&self, selected: bool) {
         let mut mailbox = lock(&self.0);
         mailbox.boss_encounter = oteryn_client_ui::boss_encounter::BossEncounterPanel {
             selected,
@@ -10,7 +10,7 @@ impl Outbox {
         mailbox.boss_capture = Default::default();
         mailbox.boss_encounter_shutdown = false;
     }
-    pub(in crate::play) fn boss_encounter_result(&self, response: &GatedCommandResult) {
+    pub(crate) fn boss_encounter_result(&self, response: &GatedCommandResult) {
         let pity_selected = {
             let mut mailbox = lock(&self.0);
             if mailbox.boss_capture.receive(response) {

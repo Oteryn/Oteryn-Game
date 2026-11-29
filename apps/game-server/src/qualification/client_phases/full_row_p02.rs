@@ -3,6 +3,7 @@ use super::client_row_p02::{exact_assignment_ready_at, gold};
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::client_runtime::boss_encounter;
+use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellTarget};
 use oteryn_protocol_oteryn::attack::{
     ActorCombatState, AttackIntentDisposition, ChaseMode, FightMode, FightModes,
 };
@@ -262,6 +263,18 @@ async fn fight(
     })
     .await?;
     verdict::Harness::global().bounded_wait(until, "bounded-observation");
+    // Use the server-published cast index for Flame Strike, a native, targeted
+    // action. Selecting the attack target alone does not prove any hit landed.
+    let spell = c
+        .session_mut()
+        .spell_catalog()?
+        .and_then(|catalogue| {
+            catalogue.entries.into_iter().find(|spell| {
+                spell.words == "exori flam" && spell.rune_item.is_none() && spell.available
+            })
+        })
+        .and_then(|spell| std::num::NonZeroU32::new(spell.cast_index))
+        .ok_or("P02 live catalogue did not admit Flame Strike")?;
     let mut last_seen = None;
     loop {
         c.service_liveness(Duration::from_millis(50)).await?;
@@ -284,12 +297,43 @@ async fn fight(
             }
         }
         if tokio::time::Instant::now() >= until {
-            return Err(
-                format!("step boss-kill {key}: death frame timeout target={target:?} last_seen={last_seen:?}").into(),
-            );
+            return Err(format!("step boss-kill {key}: death frame timeout target={target:?} last_seen={last_seen:?}").into());
+        }
+        let player = c.world_spatial().actor_position;
+        let Some(boss) = last_seen else { continue };
+        if player.floor != boss.position.floor
+            || player
+                .x
+                .abs_diff(boss.position.x)
+                .max(player.y.abs_diff(boss.position.y))
+                > 3
+        {
+            continue;
+        }
+        if c.session_mut()
+            .combat_state()
+            .is_none_or(|state| state.target != Some(target))
+        {
+            return Err(format!("P02 lost exact target before Flame Strike: {target:?}").into());
+        }
+        let cast = c.cast_spell(spell, SpellTarget::AttackTarget, true).await?;
+        evidence(&format!(
+            "P02_CAST spell=flame_strike target={target:?} reply={cast:?}"
+        ));
+        if cast.status != CommandStatus::Accepted || cast.disposition != SpellCastDisposition::Cast
+        {
+            return Err(format!("P02 Flame Strike on exact boss was refused: {cast:?}").into());
+        }
+        if c.world_entities()
+            .is_some_and(|entities| entities.get(&target).is_some())
+        {
+            // Global Flame Strike has a 2 s spell and attack-group cooldown.
+            // Each cast is a new attack on a live target, never a retry of a refusal.
+            c.service_liveness(Duration::from_secs(2)).await?;
         }
     }
 }
+
 const BOOSTED_BOSS: &str = "oteryn:creature.ekatrix";
 
 // The Channel reward occurrence seeds its UUID suffix from the exact death
@@ -463,23 +507,11 @@ fn earned_empty_slot(reply: &BossSlotReply) -> TestResult<u64> {
 // Tibia Fandom Cyclopedia/Bosstiary: first Prowess unlocks slot one; 10 points
 // raise the equipment bonus to 26%; first assignment is free; daily boost triples credit.
 pub(super) const ORDINARY_BOSS: &str = "oteryn:creature.rotworm_queen";
-const DEEPLING_AXE: u32 = 13991;
-
-async fn equip_boss_axe(
+async fn fund_slot_assignment(
     mut client: DevClientSession,
     clients: &SeamClients<'_>,
 ) -> TestResult<(DevClientSession, InventoryCapacity)> {
-    let reference = provisioning::item_reference(&provisioning::item_index()?, DEEPLING_AXE)?;
     let session = client.join_snapshot().game_session_id;
-    request_fixture_control(
-        uuid_text(session.as_bytes()),
-        "--profile",
-        format!("item-{DEEPLING_AXE}-1"),
-    )
-    .await?;
-    evidence(&format!(
-        "P02 FIXTURE input=weapon item={DEEPLING_AXE} quantity=1 result=accepted"
-    ));
     request_fixture_control(
         uuid_text(session.as_bytes()),
         "--profile",
@@ -490,42 +522,10 @@ async fn equip_boss_axe(
     logout(&mut client, clients.url).await?;
     drop(client);
     let mut client = connect_world(clients, 0x71).await?;
+    if client.join_snapshot().game_session_id == session {
+        return Err("P02 funding did not obtain a fresh session".into());
+    }
     let capacity = harness_support::capacity_baseline(&mut client, None).await?;
-    let inventory = client.inventory().ok_or("P02 weapon inventory missing")?;
-    let equipped = |inventory: &oteryn_dev_client::CharacterInventory| {
-        inventory
-            .equipment
-            .iter()
-            .any(|slot| slot.item.item_definition_ref == reference && slot.item.count.get() == 1)
-    };
-    if client.join_snapshot().game_session_id == session
-        || equipped(inventory)
-        || !inventory
-            .entries
-            .iter()
-            .any(|item| item.item_definition_ref == reference && item.count.get() == 1)
-    {
-        return Err("P02 Deepling Axe must start unequipped in the fresh admission".into());
-    }
-    let reply = client
-        .session_mut()
-        .equip_item_definition(reference)
-        .await?;
-    if reply.outcome != oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved {
-        return Err(format!("P02 Deepling Axe equip refused: {reply:?}").into());
-    }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    verdict::Harness::global().bounded_wait(deadline, "p02-weapon-equip");
-    while !client.inventory().is_some_and(equipped) {
-        if tokio::time::Instant::now() >= deadline {
-            return Err("P02 Deepling Axe equip delta missing".into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-        client.take_events();
-    }
-    evidence(&format!(
-        "P02_COMBAT item={DEEPLING_AXE} equipped=confirmed"
-    ));
     Ok((client, capacity))
 }
 
@@ -544,12 +544,12 @@ pub(super) async fn prepare_combat(
     )?;
     character_prep::declare_seeded(
         row,
-        "level 100, Deepling Axe, boss placement, 20 gold",
+        "level 100 sorcerer, boss placement, 20 gold",
         "combat inputs are prepared; credit and slots must come from live gameplay",
     );
     let client = connect_world(clients, tag).await?;
     let c = provisioning::provision_once(client, clients, 1, 100).await?;
-    let (mut c, capacity) = equip_boss_axe(c, clients).await?;
+    let (mut c, capacity) = fund_slot_assignment(c, clients).await?;
     prepare_boss_ground(&mut c, world).await?;
     let modes = FightModes {
         fight_mode: FightMode::Offensive,
