@@ -108,12 +108,34 @@ fn verify_commit(log: &str, session: &str, command: u64, before: u32, after: u32
         .split_ascii_whitespace()
         .map(str::parse::<u64>)
         .collect::<Result<Vec<_>, _>>()?;
-    if !matches!(values.as_slice(), [now, ready, debit_before, debit_after]
-        if *now > 0 && now.checked_add(2_000_000) == Some(*ready)
+    if !matches!(values.as_slice(), [now, ready, support, debit_before, debit_after]
+        if *now > 0 && now.checked_add(2_000_000) == Some(*ready) && ready == support
             && *debit_before == u64::from(before) && *debit_after == u64::from(after)
             && before.checked_sub(20) == Some(after))
     {
         return Err(format!("C05 invalid Exiva debit or cooldown evidence: {record}").into());
+    }
+    Ok(())
+}
+
+fn verify_refusal_cooldowns(log: &str, session: &str, command: u64) -> TestResult {
+    let paid = format!("SEAM_EVIDENCE exiva_commit {session} {command} ");
+    if log.lines().any(|line| line.starts_with(&paid)) {
+        return Err("C05 refused cast has a paid commit".into());
+    }
+    let prefix = format!("SEAM_EVIDENCE exiva_refusal {session} {command} ");
+    let mut records = log.lines().filter_map(|line| line.strip_prefix(&prefix));
+    let record = records
+        .next()
+        .ok_or("C05 missing refusal cooldown record")?;
+    let fields: Vec<_> = record.split_ascii_whitespace().collect();
+    if records.next().is_some()
+        || !matches!(fields.as_slice(), [now, "true"] if now.parse::<u64>().is_ok_and(|now| now > 0))
+    {
+        return Err(format!(
+            "C05 refused cast changed cooldowns or evidence was invalid: {record}"
+        )
+        .into());
     }
     Ok(())
 }
@@ -124,7 +146,7 @@ pub(super) async fn cast(
     expected: CommandStatus,
     full_refusal_window: bool,
 ) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
-    check_quiet(client, None)?;
+    check_quiet(client, None, true)?;
     let before = client
         .actor_vitals()
         .copied()
@@ -160,7 +182,7 @@ pub(super) async fn cast(
                     verify_vitals(
                         client,
                         previous,
-                        delta.value,
+                        &delta,
                         expected == CommandStatus::Accepted,
                     )
                     .map_err(|error| format!("C05 sequence {}: {error}", delta.server_sequence))?;
@@ -181,9 +203,9 @@ pub(super) async fn cast(
     if reply.status == CommandStatus::Accepted && !debit.observed {
         return Err("C05 accepted cast emitted no 20-mana debit".into());
     }
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
     if expected == CommandStatus::Accepted {
-        let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-        let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
         verify_commit(
             &log,
             &session,
@@ -194,6 +216,8 @@ pub(super) async fn cast(
                 .checked_sub(20)
                 .ok_or("C05 insufficient anchor mana")?,
         )?;
+    } else {
+        verify_refusal_cooldowns(&log, &session, reply.command_id)?;
     }
     check_duplicates(client)?;
     Ok((reply, messages))
@@ -255,7 +279,13 @@ pub(super) async fn logout_caster(client: &mut DevClientSession) -> TestResult {
     logout_checked(client, Some(before)).await
 }
 
-fn verify_regeneration(log: &str, session: &str, before: u32, after: u32) -> TestResult {
+fn verify_regeneration(
+    log: &str,
+    session: &str,
+    revision: u64,
+    before: u32,
+    after: u32,
+) -> TestResult {
     let prefix = format!("SEAM_EVIDENCE exiva_regeneration {session} ");
     let mut matching = log
         .lines()
@@ -265,7 +295,7 @@ fn verify_regeneration(log: &str, session: &str, before: u32, after: u32) -> Tes
                 .split_ascii_whitespace()
                 .map(str::parse::<u64>)
                 .collect::<Result<Vec<_>, _>>();
-            matches!(values.as_deref(), Ok([now, start, end]) if *now > 0
+            matches!(values.as_deref(), Ok([now, observed_revision, start, end]) if *now > 0 && *observed_revision == revision
             && *start == u64::from(before) && *end == u64::from(after))
         });
     if matching.next().is_none() || matching.next().is_some() {
@@ -277,14 +307,15 @@ fn verify_regeneration(log: &str, session: &str, before: u32, after: u32) -> Tes
 fn verify_vitals(
     client: &DevClientSession,
     before: ActorVitals,
-    after: ActorVitals,
+    delta: &oteryn_dev_client::AppliedDelta<ActorVitals>,
     allow_debit: bool,
 ) -> TestResult {
+    let after = delta.value;
     check_vitals(before, after, allow_debit)?;
     if after.mana > before.mana {
         let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
         let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
-        verify_regeneration(&log, &session, before.mana, after.mana)?;
+        verify_regeneration(&log, &session, delta.new_revision, before.mana, after.mana)?;
     }
     Ok(())
 }
@@ -317,7 +348,7 @@ async fn logout_checked(
     vitals: Option<oteryn_protocol_oteryn::actor_spell::ActorVitals>,
 ) -> TestResult {
     let reply = client.session_mut().logout().await?;
-    check_quiet(client, vitals)?;
+    check_quiet(client, vitals, vitals.is_some())?;
     if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
         return Err(format!("C05 expected accepted logout, got {reply:?}").into());
     }
@@ -327,9 +358,10 @@ async fn logout_checked(
 fn check_quiet(
     client: &mut DevClientSession,
     mut vitals: Option<oteryn_protocol_oteryn::actor_spell::ActorVitals>,
+    strict_capacity: bool,
 ) -> TestResult {
     for event in client.take_events() {
-        if vitals.is_some() {
+        if strict_capacity {
             check_cast_collateral(&event)?;
         } else {
             check_collateral(&event)?;
@@ -337,7 +369,7 @@ fn check_quiet(
         if let Some(before) = vitals
             && let SessionEvent::ActorVitals(delta) = &event
         {
-            verify_vitals(client, before, delta.value, false)?;
+            verify_vitals(client, before, &delta, false)?;
             vitals = Some(delta.value);
         }
         if matches!(event, SessionEvent::ChatLine(delta)
@@ -591,14 +623,14 @@ mod tests {
         let mut wire = ManaDebit::default();
         wire.observe(90, 70)?;
         assert!(wire.observed);
-        let wrong_command = "SEAM_EVIDENCE exiva_commit session 2 10 2000010 90 70";
+        let wrong_command = "SEAM_EVIDENCE exiva_commit session 2 10 2000010 2000010 90 70";
         assert!(verify_commit(wrong_command, "session", 3, 90, 70).is_err());
-        let no_debit = "SEAM_EVIDENCE exiva_commit session 3 10 2000010 90 90";
+        let no_debit = "SEAM_EVIDENCE exiva_commit session 3 10 2000010 2000010 90 90";
         assert!(verify_commit(no_debit, "session", 3, 90, 70).is_err());
-        let wrong_deadline = "SEAM_EVIDENCE exiva_commit session 3 10 2000011 90 70";
+        let wrong_deadline = "SEAM_EVIDENCE exiva_commit session 3 10 2000011 2000010 90 70";
         assert!(verify_commit(wrong_deadline, "session", 3, 90, 70).is_err());
         verify_commit(
-            "SEAM_EVIDENCE exiva_commit session 3 10 2000010 90 70",
+            "SEAM_EVIDENCE exiva_commit session 3 10 2000010 2000010 90 70",
             "session",
             3,
             90,
@@ -607,20 +639,46 @@ mod tests {
     }
 
     #[test]
+    fn rejects_missing_support_and_refusal_cooldown_mutations() -> TestResult {
+        for support in [0, 2_000_011] {
+            let log = format!("SEAM_EVIDENCE exiva_commit session 3 10 2000010 {support} 90 70");
+            assert!(verify_commit(&log, "session", 3, 90, 70).is_err());
+        }
+        assert!(verify_refusal_cooldowns("", "session", 4).is_err());
+        assert!(
+            verify_refusal_cooldowns(
+                "SEAM_EVIDENCE exiva_refusal session 4 10 false",
+                "session",
+                4
+            )
+            .is_err()
+        );
+        verify_refusal_cooldowns(
+            "SEAM_EVIDENCE exiva_refusal session 4 10 true",
+            "session",
+            4,
+        )
+    }
+
+    #[test]
     fn refusal_rejects_a_regeneration_sized_grant() -> TestResult {
-        assert!(verify_regeneration("", "session", 70, 72).is_err());
+        assert!(verify_regeneration("", "session", 8, 70, 72).is_err());
         assert!(
             verify_regeneration(
-                "SEAM_EVIDENCE exiva_regeneration other 100 70 72",
+                "SEAM_EVIDENCE exiva_regeneration other 100 8 70 72",
                 "session",
+                8,
                 70,
                 72
             )
             .is_err()
         );
-        let genuine = "SEAM_EVIDENCE exiva_regeneration session 100 70 72";
-        assert!(verify_regeneration(&format!("{genuine}\n{genuine}"), "session", 70, 72).is_err());
-        verify_regeneration(genuine, "session", 70, 72)
+        let genuine = "SEAM_EVIDENCE exiva_regeneration session 100 8 70 72";
+        assert!(
+            verify_regeneration(&format!("{genuine}\n{genuine}"), "session", 8, 70, 72).is_err()
+        );
+        assert!(verify_regeneration(genuine, "session", 9, 70, 72).is_err());
+        verify_regeneration(genuine, "session", 8, 70, 72)
     }
 
     #[test]

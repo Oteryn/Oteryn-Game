@@ -1197,7 +1197,20 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     }
                 } else {drop(tx);}
                 // A result-only cast installs nothing on the Channel.
-                let _=window.install();
+                let attempt=window.install();
+                #[cfg(feature = "qualification-cast-evidence")]
+                if attempt.definition.production_key == "candidate:spell/find_person" {
+                    let runtime=owner.runtime.lock().await;
+                    let states=owner.states.spell_states.lock().await;
+                    if let Some(current)=states.get(&runtime,actor,session) {
+                        eprintln!("SEAM_EVIDENCE exiva_refusal {} {} {} {}",
+                            super::super::canonical_uuid(session.as_bytes()), command_id,
+                            attempt.batch.now_us.map_or(0, |now| now.get()),
+                            attempt.before.source_cooldown_deadlines() == current.source_cooldown_deadlines());
+                    }
+                }
+                #[cfg(not(feature = "qualification-cast-evidence"))]
+                drop(attempt);
                 return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{disposition:private_result.disposition,vitals:None}),result:Some(private_result)})
             };
             let outcome=match items::apply_spell_items_in_transaction_guarded(&mut tx,&authority,&installation.request,verdict,&crate::gameplay_transport::world_required_field_guard::player_origin(&owner.required_capabilities)).await{
@@ -1291,8 +1304,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         let deadline = cost.cooldowns_after.iter()
                             .find(|(key, _)| key == "spell:candidate:spell/find_person")
                             .map_or(0, |(_, deadline)| *deadline);
+                        let support = cost.cooldowns_after.iter()
+                            .find(|(key, _)| key == "group:support")
+                            .map_or(0, |(_, deadline)| *deadline);
                         let now = attempt.batch.now_us.map_or(0, |now| now.get());
-                        format!("SEAM_EVIDENCE exiva_commit {} {} {now} {deadline} {} {}",
+                        format!("SEAM_EVIDENCE exiva_commit {} {} {now} {deadline} {support} {} {}",
                             super::super::canonical_uuid(session.as_bytes()), command_id,
                             cost.mana_before, cost.mana_after)
                     });

@@ -903,9 +903,10 @@ impl ChannelSpellStates {
                 == Some(cycle.next.vitals().mana)
         {
             eprintln!(
-                "SEAM_EVIDENCE exiva_regeneration {} {} {} {}",
+                "SEAM_EVIDENCE exiva_regeneration {} {} {} {} {}",
                 super::canonical_uuid(session.as_bytes()),
                 now.get(),
+                cycle.next.revision(),
                 state.vitals().mana,
                 cycle.next.vitals().mana
             );
