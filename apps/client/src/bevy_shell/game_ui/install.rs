@@ -281,19 +281,13 @@ fn tool_activate(
         return;
     }
     match (control.action, snapshot) {
-        (ToolAction::Browse, ToolSnapshot::Browse(mut panel)) => {
-            let (x, y, floor) = request
-                .position
-                .unwrap_or_else(|| play.view.satellite_player());
-            if floor != play.view.satellite_player().2 {
-                return;
-            }
-            panel.x = x;
-            panel.y = y;
-            panel.floor = floor;
-            if let Some(command) = oteryn_client_ui::browse_field::open(&mut panel) {
-                play.link.browse_field_request(command.payload);
-            }
+        (ToolAction::Browse, ToolSnapshot::Browse(panel)) => {
+            browse_selected_tile(
+                &play.link,
+                panel,
+                request.position,
+                play.view.satellite_player(),
+            );
         }
         (
             ToolAction::Seek {
@@ -394,4 +388,22 @@ fn tool_activate(
         }
     }
     state.seen = None;
+}
+
+pub(in crate::bevy_shell) fn browse_selected_tile(
+    link: &crate::play::PlayLink,
+    mut panel: oteryn_client_ui::browse_field::BrowseFieldPanel,
+    position: Option<(i32, i32, i16)>,
+    actor: (i32, i32, i16),
+) {
+    let (x, y, floor) = position.unwrap_or(actor);
+    if floor != actor.2 {
+        return;
+    }
+    panel.x = x;
+    panel.y = y;
+    panel.floor = floor;
+    if let Some(command) = oteryn_client_ui::browse_field::open(&mut panel) {
+        link.browse_field_request(command.payload);
+    }
 }

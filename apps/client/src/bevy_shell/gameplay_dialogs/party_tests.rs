@@ -414,15 +414,19 @@ fn player_context_starts_fresh_trade_picker() -> Result {
 
 #[test]
 fn world_browse_field_choice_retains_native_tile_and_session() -> Result {
-    assert_browse_context_target(101, 100, 0)
+    browse_context_payload(101, 100, 0).map(|_| ())
 }
 
-pub(crate) fn assert_browse_context_target(x: i32, y: i32, floor: i16) -> Result {
-    let (mut app, _commands, events) = app()?;
+pub(crate) fn browse_context_payload(
+    x: i32,
+    y: i32,
+    floor: i16,
+) -> std::result::Result<Vec<u8>, Box<dyn std::error::Error>> {
+    let (mut app, mut commands, events) = app()?;
     events.bevy_browse_field_supported();
     let tile = TileCoord::new(x, y);
     let mut owner = app.world_mut().non_send_mut::<HostOwner>();
-    owner.play.as_mut().ok_or("play")?.view = PlayView::new(TileCoord::new(x - 1, y), floor, &[])?;
+    owner.play.as_mut().ok_or("play")?.view = PlayView::new(TileCoord::new(x + 1, y), floor, &[])?;
     owner.request_world_context(tile);
     app.update();
     choose(&mut app, "Browse Field")?;
@@ -436,7 +440,24 @@ pub(crate) fn assert_browse_context_target(x: i32, y: i32, floor: i16) -> Result
     );
     assert_eq!(request.position, Some((x, y, floor)));
     assert_eq!(request.generation, owner.generation());
-    Ok(())
+    let play = owner.play.as_ref().ok_or("play")?;
+    crate::bevy_shell::game_ui::browse_selected_tile(
+        &play.link,
+        play.link.browse_field_panel(),
+        request.position,
+        play.view.satellite_player(),
+    );
+    let PlayCommand::ServerMechanic(command) = commands.try_recv()? else {
+        return Err("missing Browse Open command".into());
+    };
+    let expected = oteryn_session::browse_field::BrowseFieldIntent::Open {
+        position: oteryn_session::item_view::WorldTilePosition { x, y, floor },
+    };
+    assert_eq!(
+        oteryn_session::browse_field::decode_browse_field_intent(&command.payload),
+        Ok(expected)
+    );
+    Ok(command.payload)
 }
 
 #[test]

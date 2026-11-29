@@ -257,6 +257,7 @@ impl crate::play::Outbox {
     }
 }
 
+#[cfg(feature = "bevy-shell")]
 #[test]
 fn i18a_replays_live_browse_and_pickup() -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_client_runtime::server_mechanic::ServerMechanicResponse;
@@ -384,20 +385,15 @@ fn i18a_replays_live_browse_and_pickup() -> Result<(), Box<dyn std::error::Error
     else {
         return Err("captured request was not Browse Open".into());
     };
-    #[cfg(feature = "bevy-shell")]
-    crate::bevy_shell::gameplay_dialogs::party_tests::assert_browse_context_target(
-        position.x, position.y, position.floor,
+    let payload = crate::bevy_shell::gameplay_dialogs::party_tests::browse_context_payload(
+        position.x,
+        position.y,
+        position.floor,
     )?;
-    #[cfg(not(feature = "bevy-shell"))]
-    if std::env::var_os("E2E_ALL_CAPTURE_DIR").is_some() {
-        return Err("I18a replay requires the shipped Bevy context menu".into());
-    }
-    assert_eq!(field.browse.ok_or("missing captured page")?.position, position);
-    let payload =
-        browse_field::encode_browse_field_intent(&browse_field::BrowseFieldIntent::Open {
-            position,
-        })
-        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(
+        field.browse.ok_or("missing captured page")?.position,
+        position
+    );
     assert_eq!(payload, open_request.payload);
     let live_move = item_view::decode_item_move_intent_for(pickup_request.payload, selection)
         .map_err(|error| format!("{error:?}"))?;
