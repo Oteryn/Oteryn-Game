@@ -51,6 +51,25 @@ struct RetainedReply {
 }
 
 impl NpcConversations {
+    pub(in crate::gameplay_transport) fn local_greeting_pending(
+        &self,
+        session: GameSessionId,
+        command: u64,
+    ) -> bool {
+        self.sessions.lock().is_ok_and(|sessions| {
+            sessions
+                .get(&session)
+                .and_then(|state| state.quest_dialogue.pending.as_ref())
+                .is_some_and(|pending| {
+                    pending.local_chat
+                        && matches!(
+                            pending.request.cause,
+                            QuestCause::Command(original) if original.command_id().get() == command
+                        )
+                })
+        })
+    }
+
     pub(in crate::gameplay_transport) fn record_reply_sequence(
         &self,
         session: GameSessionId,
@@ -192,6 +211,7 @@ impl State {
 }
 
 pub(super) struct Step {
+    pub(super) local_chat: bool,
     pub(super) selected_fish: Option<[u8; 16]>,
     context: Context,
     topic: Topic,
@@ -218,6 +238,7 @@ impl Step {
 
 #[derive(Clone)]
 struct Pending {
+    local_chat: bool,
     actor: ExactActorRef,
     character: CharacterId,
     request: QuestTransitionRequest,
@@ -261,6 +282,7 @@ pub(super) fn prepare(
     let tracks = copy.read_tracks(admission.quest_catalogue.as_deref()?)?;
     let choice = select(&context, &topic, fresh_conversation, &tracks)?;
     Some(Step {
+        local_chat: false,
         selected_fish: None,
         context,
         topic,
@@ -354,6 +376,7 @@ fn finish(
         let next_topic = match completion {
             Completion::Committed => {
                 if let QuestCause::Command(original) = pending.request.cause
+                    && !pending.local_chat
                     && !pending.reply.is_empty()
                 {
                     state.quest_dialogue.undelivered_replies.insert(
@@ -552,6 +575,7 @@ pub(super) async fn apply(
             return rejected();
         }
         state.pending = Some(Pending {
+            local_chat: step.local_chat,
             actor,
             character: fence.character_id,
             request: request.clone(),
@@ -637,7 +661,6 @@ pub(super) async fn apply(
                 state.quest_dialogue.interrupt_after_commit = None;
                 return unknown();
             }
-            finish(admission, command.game_session_id, Completion::Committed);
             admission
                 .refresh_quest_session(command.game_session_id, false)
                 .await;
@@ -647,6 +670,19 @@ pub(super) async fn apply(
                 .refresh_level_up_vitals(actor, command.game_session_id)
                 .await;
             let runtime = admission.runtime.lock().await;
+            if admission
+                .states
+                .command_ingress
+                .retain_quest_dialogue(
+                    CommandRef::new(command.game_session_id, id),
+                    step.local_chat,
+                    NpcIntentDisposition::Ok,
+                )
+                .is_none()
+            {
+                return unknown();
+            }
+            finish(admission, command.game_session_id, Completion::Committed);
             if newly_committed && let Some(callback) = &reward_callback {
                 super::magic_effects::publish(
                     admission,
@@ -768,7 +804,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if self
             .states
             .command_ingress
-            .complete_npc(original, disposition)
+            .retain_quest_dialogue(original, pending.local_chat, disposition)
             .is_none()
         {
             return false;
@@ -828,7 +864,6 @@ pub(in crate::gameplay_transport) async fn resume(
                     Completion::RefusedAt(Topic::from(topic))
                 })
             };
-            finish(admission, command.game_session_id, completion);
             if receipt.is_some() {
                 admission
                     .refresh_quest_session(command.game_session_id, false)
@@ -845,6 +880,22 @@ pub(in crate::gameplay_transport) async fn resume(
                 );
                 rendered.inventory_changed = value_callback;
                 let runtime = admission.runtime.lock().await;
+                if admission
+                    .states
+                    .command_ingress
+                    .retain_quest_dialogue(
+                        CommandRef::new(command.game_session_id, id),
+                        pending.local_chat,
+                        NpcIntentDisposition::Ok,
+                    )
+                    .is_none()
+                {
+                    return Some(NpcTalkOutcome {
+                        unknown: true,
+                        ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+                    });
+                }
+                finish(admission, command.game_session_id, completion);
                 Some(publish_committed_reply(
                     admission.states.npc_conversations.current_npc(
                         &admission.states.chat,
@@ -857,6 +908,7 @@ pub(in crate::gameplay_transport) async fn resume(
                     rendered,
                 ))
             } else {
+                finish(admission, command.game_session_id, completion);
                 Some(NpcTalkOutcome::only(NpcIntentDisposition::Rejected))
             }
         }

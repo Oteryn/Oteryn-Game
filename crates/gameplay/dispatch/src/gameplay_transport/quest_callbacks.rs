@@ -248,11 +248,7 @@ impl PendingCallbacks {
 }
 
 fn changes_carried_items(callback: &Callback) -> bool {
-    callback
-        .item_on_target
-        .as_ref()
-        .is_some_and(|tool| !tool.reusable || !tool.ingredients.is_empty())
-        || !callback.offerings.is_empty()
+    may_debit(callback)
         || callback.item_reward().is_some()
         || callback
             .monk_reward
@@ -2548,6 +2544,16 @@ pub(in crate::gameplay_transport) fn prepare_bak_public_reset(
 #[cfg(test)]
 mod native_selector_tests {
     use super::*;
+
+    #[test]
+    fn trade_guard_covers_every_callback_that_can_debit_an_item() -> Result<(), String> {
+        for callback in world_callbacks::load()? {
+            if may_debit(&callback) {
+                assert!(changes_carried_items(&callback), "{}", callback.key);
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn native_selector_mismatch_never_falls_back_to_empty_legacy_selector()

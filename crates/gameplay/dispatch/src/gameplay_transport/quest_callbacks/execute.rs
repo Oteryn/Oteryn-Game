@@ -193,7 +193,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             (pos, after)
         };
-        if map.facts.object_revision(key) != expected_revision {
+        let source_revision = map.facts.object_revision(key);
+        if source_revision != expected_revision {
             // A known-commit source visual batch may have published its first
             // fixed object before a retry. Only that retained exact post-CAS
             // revision is replayable; a later party's revision never aliases it.
@@ -216,6 +217,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return UseDisposition::StaleState;
             }
         }
+        let mut source_callback = callback;
         let opening;
         let callback = if callback.key == super::serpentine_lever::JOURNEY
             && map.facts.quest_callback_source_bound(key)
@@ -227,6 +229,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             // Retain the authored transition key for durable admission and receipt replay.
             // Project the same forcefield removal as the native AID route.
+            source_callback = source;
             opening = {
                 let mut opening = callback.clone();
                 opening.passages.clone_from(&source.passages);
@@ -1439,22 +1442,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
             // Pending retains the exact source and receipt so the Character
             // commit can run without the Channel guards.
-            let release_guards = callback.trigger == Trigger::Use
-                && (callback.quest == "oteryn:quest.twenty_miles_beneath_the_sea_quest"
-                    || callback.key == oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY);
             if let (Some(guard), Some(tomb)) = (&mut tomb_turn, &tomb)
                 && !tomb.retain(guard)
             {
                 return UseDisposition::Rejected;
             }
-            if release_guards {
-                drop(guards.take());
-            }
+            drop(guards.take());
             #[cfg(test)]
             if matches!(
                 callback.key.as_str(),
                 "oteryn:quest-callback/qc-twenty-miles-pile-1"
                     | "oteryn:quest-callback/qc-twenty-miles-hoard-1"
+                    | "oteryn:quest-callback/authored-top-of-the-city-dig"
                     | oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY
             ) && let Some(pause) = self
                 .states
@@ -1498,9 +1497,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
                 .await
             };
-            if release_guards {
-                *guards = Some(self.lock_callback_guards().await);
-            }
+            *guards = Some(self.lock_callback_guards().await);
             let Some((current_runtime, current_states)) = guards.as_mut() else {
                 return UseDisposition::Rejected;
             };
@@ -1521,8 +1518,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 tomb.release(runtime);
             }
-            if release_guards {
+            {
                 let current_actor = runtime.owner_fence().is_ok()
+                    && runtime.binding().runtime_scope() == fence.runtime_scope
+                    && runtime.binding().scope_generation() == fence.scope_ownership_generation
+                    && runtime
+                        .bound_attacker_lease(actor, session)
+                        .is_ok_and(|lease| {
+                            lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                                && lease.generation() == fence.character_lease_generation
+                        })
                     && runtime.read_actor_position(actor) == Ok(expected)
                     && runtime
                         .player_control_facts(actor, session)
@@ -1530,8 +1535,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && !states.is_dead(actor)
                     && states.spell_idle(runtime, actor, session);
                 if !current_actor
-                    || map.facts.object_revision(key) != expected_revision
-                    || !matches(map, callback, key)
+                    || map.facts.object_revision(key) != source_revision
+                    || (source_revision == expected_revision && !matches(map, source_callback, key))
                 {
                     let disposition = match &outcome {
                         Ok(QuestTransitionOutcome::Committed(receipt)

@@ -62,6 +62,8 @@ struct PendingDelivery {
 enum ProvenNativeReply {
     ItemUse(oteryn_protocol_oteryn::world_object::UseDisposition),
     HirelingSummon(bool),
+    NpcDialogue(oteryn_protocol_oteryn::npc_service::NpcIntentDisposition),
+    LocalGreeting(bool),
 }
 
 impl ProvenNativeReply {
@@ -78,6 +80,28 @@ impl ProvenNativeReply {
                 Some((
                     disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Rejected,
                     payload,
+                ))
+            }
+            Self::NpcDialogue(disposition) => Some((
+                disposition == oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+                oteryn_protocol_oteryn::npc_service::encode_npc_intent_result(disposition),
+            )),
+            Self::LocalGreeting(committed) => {
+                use oteryn_protocol_oteryn::chat::{
+                    ChatDisposition, ChatIntentResult, encode_chat_intent_result,
+                };
+                let disposition = if committed {
+                    ChatDisposition::Ok
+                } else {
+                    ChatDisposition::ChatUnavailable
+                };
+                Some((
+                    false,
+                    encode_chat_intent_result(&ChatIntentResult {
+                        disposition,
+                        wait_seconds: 0,
+                    })
+                    .ok()?,
                 ))
             }
             Self::HirelingSummon(active) => Some((false, vec![u8::from(active)])),
@@ -300,6 +324,22 @@ impl SessionCommands {
         active: bool,
     ) -> Option<()> {
         self.retain_native_result(command, ProvenNativeReply::HirelingSummon(active))
+    }
+
+    pub(super) fn retain_quest_dialogue(
+        &self,
+        command: crate::foundation::CommandRef,
+        local_chat: bool,
+        disposition: oteryn_protocol_oteryn::npc_service::NpcIntentDisposition,
+    ) -> Option<()> {
+        let result = if local_chat {
+            ProvenNativeReply::LocalGreeting(
+                disposition == oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Ok,
+            )
+        } else {
+            ProvenNativeReply::NpcDialogue(disposition)
+        };
+        self.retain_native_result(command, result)
     }
 
     fn retain_native_result(
