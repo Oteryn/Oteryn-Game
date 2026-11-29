@@ -5,6 +5,9 @@
 pub const CRITICAL_ROLL_MIN: u64 = 1;
 pub const CRITICAL_ROLL_MAX: u64 = 10_000;
 
+/// Inclusive upper bound for a zero-based fatal hit draw.
+pub const FATAL_ROLL_MAX: i64 = 9_999;
+
 /// The worn equipment combat projection. Critical/leech skills use `[0, u16::MAX]`
 /// as `Player::getSkillLevel` returns them; the other attributes retain their own units.
 #[derive(Debug, Clone, PartialEq, Eq, Default)]
@@ -100,7 +103,7 @@ impl EquippedOffence {
     }
 
     /// Pinned Canary config.lua.dist:195-209, combat.cpp:2674-2681,2752-2756.
-    /// Boots amplify the fatal chance, not critical chance or base damage. Roll 0..=10000.
+    /// Boots amplify the fatal chance, not critical chance or base damage. Roll 0..=9999.
     #[must_use]
     pub fn fatal(&self, damage: u32, roll: u64) -> u32 {
         if self.weapon_tier == 0 {
@@ -195,6 +198,34 @@ pub fn cleave_tiles(from: (i32, i32), target: (i32, i32)) -> Option<[(i32, i32);
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn onslaught_roll_matches_published_chance_per_ten_thousand() {
+        let offence = EquippedOffence {
+            weapon_tier: 1,
+            ..EquippedOffence::default()
+        };
+        let rolls = 0..=FATAL_ROLL_MAX as u64;
+        let hits = rolls
+            .clone()
+            .filter(|&roll| offence.fatal(100, roll) == 160);
+        assert_eq!((hits.count(), rolls.count()), (50, 10_000));
+    }
+
+    #[test]
+    fn amplification_roll_matches_published_chance() {
+        let offence = EquippedOffence {
+            weapon_tier: 1,
+            boots_tier: 1,
+            ..EquippedOffence::default()
+        };
+        let rolls = 0..=FATAL_ROLL_MAX as u64;
+        let hits = rolls
+            .clone()
+            .filter(|&roll| offence.fatal(100, roll) == 160);
+        // 0.50% × 1.025 gives a strict cutoff of 51.25 on the zero-based roll.
+        assert_eq!((hits.count(), rolls.count()), (52, 10_000));
+    }
 
     #[test]
     fn eqmod2_reflection_flat_range_percent_floor_and_health_cap() {
