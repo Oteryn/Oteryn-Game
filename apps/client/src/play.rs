@@ -113,6 +113,8 @@ mod end;
 mod feature_0233_touch_controls;
 mod hud_layout;
 mod input;
+#[cfg(test)]
+mod m05_replay;
 mod mailbox;
 mod refusal_details;
 mod resource_hud;

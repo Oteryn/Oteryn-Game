@@ -224,9 +224,10 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   # game-ops checks the full state-directory path, including its root.
   ancestor="$work_parent"
   while :; do
+    [[ "$ancestor" != / || ! -w "$ancestor" ]] || blocked unprivileged_work_ancestor_not_owned
+    [[ "$ancestor" != / ]] || break
     owner="$(stat -c %u -- "$ancestor")" || blocked unprivileged_work_ancestor_not_owned
     [[ "$owner" == 0 || "$owner" == "$EUID" ]] || blocked unprivileged_work_ancestor_not_owned
-    [[ "$ancestor" != / ]] || break
     ancestor="${ancestor%/*}"
     ancestor="${ancestor:-/}"
   done
@@ -1146,9 +1147,9 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
-# Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w19a
-  python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
+# Match the Rust row selector before requiring M05's named replay.
+m05_row_selected() {
+  python3 - "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
 import struct
@@ -1161,7 +1162,7 @@ def env_text(value, default):
         # Rust env::var treats non-Unicode values as unset at this caller.
         return default
 
-mode, raw_batch, raw_groups = sys.argv[1:]
+raw_batch, raw_groups = sys.argv[1:]
 batch = env_text(raw_batch, "0:15")
 usize_max = (1 << (8 * struct.calcsize("P"))) - 1
 if batch == "all":
@@ -1178,21 +1179,11 @@ else:
     if max(start, length) > usize_max:
         sys.exit(0)
 
-if mode == "batch":
-    print(batch if batch == "all" else f"{start}:{length}")
-else:
-    groups = env_text(raw_groups, "").strip()
-    if not groups or "rows" in (group.strip() for group in groups.split(",")):
-        # Indices passed to e2e_row_selected in the Rust journeys.
-        for index, row in ((12, "W19a.full"), (216, "W19a.client")):
-            if index >= start and index - start < length:
-                print(row)
+groups = env_text(raw_groups, "").strip()
+if not groups or "rows" in (group.strip() for group in groups.split(",")):
+    if start <= 132 < start + length:
+        print("M05.client")
 PY_ROW_SELECTION
-}
-
-w19a_rows() {
-  [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 0
-  node_boot_row_selection w19a
 }
 
 row_capture_directory() {
@@ -1212,6 +1203,31 @@ row_capture_directory() {
     return 1
   fi
   printf '%s\n' "$requested"
+}
+
+m05_client_replay() {
+  local captures=$1 stage_log=$2 started=$3 log="$1/m05.replay.log" before after wire character
+  [[ "$(grep -c '^SEAM_EVIDENCE e2e_capture scenario=M05\.client status=CAPTURED ' "$stage_log")" == 1 ]] ||
+    { fail "M05.client missing unique live capture verdict"; return 1; }
+  [[ -s "$captures/m05.wire" && "$captures/m05.wire" -nt "$started" &&
+     -s "$captures/m05.character" && "$captures/m05.character" -nt "$started" ]] ||
+    { fail "M05.client requires a fresh, populated wire capture"; return 1; }
+  before="$(sha256sum "$captures/m05.wire" "$captures/m05.character")" || return 1
+  wire="$(awk 'NR==1 {print $1}' <<<"$before")"
+  character="$(awk 'NR==2 {print $1}' <<<"$before")"
+  [[ "$(grep -Fxc "SEAM_EVIDENCE M05_CAPTURE wire_sha256=$wire character_sha256=$character" "$stage_log")" == 1 ]] ||
+    { fail "M05.client capture differs from the live wire digest"; return 1; }
+  (
+    cd "$GAME_SOURCE"
+    E2E_ALL_CAPTURE_DIR="$captures" OTERYN_ASSET_DIR="$GAME_SOURCE" cargo +1.100.0 test --locked -p oteryn-client --lib \
+      play::m05_replay::m05_replays_four_live_door_transitions -- --exact --ignored --nocapture
+  ) >"$log" 2>&1 || { tail -60 "$log"; return 1; }
+  after="$(sha256sum "$captures/m05.wire" "$captures/m05.character")" || return 1
+  [[ "$before" == "$after" ]] &&
+    [[ "$(grep -c '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$log")" == 1 ]] &&
+    [[ "$(grep -c '^M05_NATIVE_REPLAY status=PASS transitions=4$' "$log")" == 1 ]] ||
+    { fail "M05.client exact native replay did not pass"; return 1; }
+  evidence "e2e_all scenario=M05.client status=PASS capture=$captures/m05.wire replay_log=$log"
 }
 
 stage() { # name prerequisite... -- function
@@ -1244,9 +1260,18 @@ stage() { # name prerequisite... -- function
     capture_started=$(mktemp "$WORK/capture-start.XXXXXX")
   fi
   set +e
-  ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
+  ( set -Eeuo pipefail; source "$VARS";
+    if [[ -n "$row_capture_dir" ]]; then export E2E_ALL_CAPTURE_DIR="$row_capture_dir"; fi
+    "$@"
+  ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
   stop_runtime_diagnostics
+  if [[ $rc == 0 && -n "$row_capture_dir" && "$(m05_row_selected)" == M05.client ]]; then
+    if ! m05_client_replay "$row_capture_dir" "$WORK/stage-$name.log" "$capture_started"; then
+      rc=1
+      evidence "e2e_all scenario=M05.client status=FAIL evidence=missing-or-failed-native-replay"
+    fi
+  fi
   pg_observability_dump "$name" "$rc"
   set -e
   evidence "stage=$name state=finish world_bundle=$NODE_BOOT_WORLD exit=$rc"

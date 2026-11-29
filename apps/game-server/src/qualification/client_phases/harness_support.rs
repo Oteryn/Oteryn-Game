@@ -183,6 +183,45 @@ async fn retry_busy_observed(
     }
 }
 
+/// Send a single route command and service the committed pacing interval.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    expected_position: super::TilePos,
+    expected_disposition: super::StepDisposition,
+) -> TestResult {
+    let before = super::tile(client.world_spatial().actor_position)?;
+    let reply = client.step(direction).await?;
+    let actual = super::tile(client.world_spatial().actor_position)?;
+    if reply.disposition != super::StepDisposition::Moved {
+        super::evidence(&format!(
+            "ROUTE_STEP direction={direction:?} from={before:?} expected={expected_position:?} actual={actual:?} reply={reply:?}"
+        ));
+    }
+    if reply.disposition == super::StepDisposition::Blocked
+        && expected_disposition == super::StepDisposition::Moved
+    {
+        let entities = client.world_entities().ok_or("route entity view missing")?;
+        let occupant = route_occupant(
+            actual == before,
+            entities.iter()
+                .filter(|entity| super::tile(entity.position).ok() == Some(expected_position))
+                .filter(|entity| matches!(entity.kind, EntityKind::Player | EntityKind::Creature | EntityKind::Npc))
+                .map(|entity| entity.entity),
+        )?;
+        super::evidence(&format!("ROUTE_OCCUPANT entity={occupant:?} tile={expected_position:?}"));
+    }
+    if reply.disposition != expected_disposition || actual != expected_position {
+        return Err(format!(
+            "route step {direction:?} from {before:?}: expected {expected_disposition:?}/{expected_position:?}, got {reply:?}/{actual:?}"
+        ).into());
+    }
+    if reply.step_wait_ms != 0 {
+        client.service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms))).await?;
+    }
+    Ok(())
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,
@@ -311,6 +350,15 @@ impl CapacityAssertions {
         let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
             return Ok(());
         };
+        self.observe_capacity(current, sequence, expected_change)
+    }
+
+    pub(super) fn observe_capacity(
+        &mut self,
+        current: InventoryCapacity,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult {
         match self.last {
             None => {
                 if current != self.committed_at_admission || sequence != self.initial_sequence {
@@ -352,6 +400,30 @@ impl CapacityAssertions {
         self.last = Some(current);
         Ok(())
     }
+
+    pub(super) fn require_admission(&self) -> TestResult {
+        if self.last.is_none() {
+            return Err("missing first capacity publication after admission".into());
+        }
+        Ok(())
+    }
+}
+
+/// Start at the first sequenced frame after the committed admission snapshot.
+pub(super) fn capacity_baseline(
+    client: &DevClientSession,
+    capacity: u64,
+    carried: u64,
+) -> TestResult<CapacityAssertions> {
+    if !EntityFields::selected(client.selected_capabilities()).inventory_capacity {
+        return Err("inventory capacity capability was not selected".into());
+    }
+    CapacityAssertions::new(
+        client.selected_capabilities(),
+        InventoryCapacity::from_carried(capacity, carried).ok_or("committed capacity range")?,
+        carried,
+        client.last_server_sequence().checked_add(1).ok_or("capacity frame sequence overflow")?,
+    )
 }
 
 /// After the asserted reply and after sending LOGOUT, reads from the raw row
@@ -489,6 +561,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

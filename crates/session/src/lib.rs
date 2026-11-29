@@ -16,9 +16,10 @@
 //! holds no codec of its own, only the glue that ties one admission to its join-snapshot decode
 //! and its command/sequence discipline. Every admission or codec error fails closed.
 
-/// Real wire codecs for downstream transport fixtures; no session mutation helpers.
+/// Wire codecs and frame recording for downstream qualification fixtures.
 #[cfg(feature = "test-support")]
 pub mod test_support {
+    pub use crate::framing::record_qualification_wire;
     pub use oteryn_protocol_oteryn as wire;
 }
 

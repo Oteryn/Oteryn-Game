@@ -43,10 +43,20 @@ impl Watch {
             // An error during cleanup cannot leave an earlier optimistic PASS.
             let state = self.state();
             let failed_exit = state.failed_exit;
-            let failed_pass = state.stall.is_some() && line.contains(" status=PASS ");
+            let failed_pass = state.stall.is_some()
+                && (line.contains(" status=PASS ") || line.contains(" status=CAPTURED "));
             drop(state);
             if failed_exit || failed_pass {
-                for status in ["PASS", "SKIPPED", "MISSING-SERVER", "MISSING-CLIENT"] {
+                if let Some(capture) = line.strip_prefix("e2e_capture ") {
+                    line = format!("e2e_all {capture}");
+                }
+                for status in [
+                    "PASS",
+                    "CAPTURED",
+                    "SKIPPED",
+                    "MISSING-SERVER",
+                    "MISSING-CLIENT",
+                ] {
                     line = line.replacen(&format!(" status={status} "), " status=FAIL ", 1);
                 }
             }
@@ -99,7 +109,10 @@ pub(crate) fn indexed(
 /// Called after legacy line normalization, before output. Buffer only this
 /// indexed row's verdict so late cleanup failures retain their typed origin.
 pub(crate) fn indexed_evidence(line: String) -> Option<String> {
-    if !line.starts_with("e2e_all ") && !(line.contains("_CHECK ") && line.contains(" PASS ")) {
+    if !line.starts_with("e2e_all ")
+        && !line.starts_with("e2e_capture ")
+        && !(line.contains("_CHECK ") && line.contains(" PASS "))
+    {
         return Some(line);
     }
     let watch = Harness::global().active().clone();
@@ -109,10 +122,10 @@ pub(crate) fn indexed_evidence(line: String) -> Option<String> {
     if line.contains("_CHECK ") && line.contains(" PASS ") {
         watch.touch("row-check");
     }
-    if watch
-        .scenario
-        .is_some_and(|scenario| line.starts_with(&format!("e2e_all scenario={scenario} ")))
-    {
+    if watch.scenario.is_some_and(|scenario| {
+        line.starts_with(&format!("e2e_all scenario={scenario} "))
+            || line.starts_with(&format!("e2e_capture scenario={scenario} "))
+    }) {
         watch.state().pending.push(line);
         None
     } else {

@@ -86,6 +86,41 @@ where
     }
 }
 
+#[cfg(feature = "test-support")]
+tokio::task_local! {
+    static QUALIFICATION_WIRE: std::cell::RefCell<std::fs::File>;
+}
+
+/// Record frames from this task's live session. ClientBootstrap carries a grant and is excluded.
+#[cfg(feature = "test-support")]
+pub async fn record_qualification_wire<T>(
+    file: std::fs::File,
+    exchange: impl Future<Output = T>,
+) -> T {
+    QUALIFICATION_WIRE
+        .scope(std::cell::RefCell::new(file), exchange)
+        .await
+}
+
+#[cfg(feature = "test-support")]
+fn record_frame(direction: u8, prefix: &[u8; 4], body: &[u8]) -> Result<(), SessionError> {
+    use std::io::Write;
+    QUALIFICATION_WIRE
+        .try_with(|file| {
+            if direction == b'C'
+                && decode_wire_envelope(body)?.message_type() == MessageType::ClientBootstrap
+            {
+                return Ok(());
+            }
+            let mut file = file.borrow_mut();
+            file.write_all(&[direction])?;
+            file.write_all(prefix)?;
+            file.write_all(body)?;
+            Ok(())
+        })
+        .unwrap_or(Ok(()))
+}
+
 /// Writes one length-prefixed frame. Generic over the stream type (client or server side of any
 /// transport) so a fake peer can frame with the exact same code the session uses.
 pub async fn write_frame<S: AsyncWrite + Unpin>(
@@ -98,6 +133,8 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
     stream.write_all(&length.to_prefix()).await?;
     stream.write_all(body).await?;
     stream.flush().await?;
+    #[cfg(feature = "test-support")]
+    record_frame(b'C', &length.to_prefix(), body)?;
     Ok(())
 }
 
@@ -186,6 +223,8 @@ pub(super) async fn read_frame_body<S: AsyncRead + Unpin>(
     let length = FrameLength::from_prefix(&prefix)?;
     let mut body = vec![0_u8; length.get() as usize];
     stream.read_exact(&mut body).await?;
+    #[cfg(feature = "test-support")]
+    record_frame(b'S', &prefix, &body)?;
     Ok(body)
 }
 

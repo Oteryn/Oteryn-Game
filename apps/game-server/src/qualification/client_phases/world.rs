@@ -327,6 +327,8 @@ include!("full_e2ef19_mount.rs");
 include!("full_e2ef18_mount.rs");
 include!("full_e2ef20_mount.rs");
 include!("full_e2ef5_mount.rs");
+#[path = "harness_support.rs"]
+mod harness_support;
 #[path = "map_journey.rs"]
 mod map_journey;
 include!("native_content.rs");

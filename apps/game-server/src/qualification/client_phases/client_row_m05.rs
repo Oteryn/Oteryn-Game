@@ -1,12 +1,11 @@
 //! Live basic and unlocked key door transitions, followed by raw map frame replay.
 
 use super::*;
-use oteryn_dev_client::native_session::{GatedSnapshot, replay_world_map_frames};
+use harness_support::{CapacityAssertions, asserted_logout, capacity_baseline, route_step};
 use oteryn_dev_client::{DevClientSession, SessionEvent};
-use oteryn_protocol_oteryn::world_map::{
-    MapOrigin, MapTile, STATE_DOMAIN_WORLD_MAP_VIEW, WorldMapViewDelta,
-};
+use oteryn_protocol_oteryn::world_map::{MapOrigin, MapTile, WorldMapViewDelta};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
+use sqlx::Connection;
 use std::path::PathBuf;
 
 #[derive(Clone, Copy)]
@@ -103,31 +102,16 @@ fn door_update(delta: &WorldMapViewDelta, door: Door) -> TestResult<Option<(u16,
     Ok(None)
 }
 
-struct Capture {
-    snapshot: GatedSnapshot,
-    generation: u64,
-    sequence: u64,
-    observed_sequence: u64,
-    before: (u16, u64),
-    files: Vec<PathBuf>,
-    door: Door,
-    expected: (u16, u64),
-}
-
 async fn toggle(
     client: &mut DevClientSession,
     world: &BundleWorld,
     door: Door,
     before: (u16, u64),
     appearance: u16,
-    directory: &Path,
     label: &str,
-) -> TestResult<Capture> {
+    capacity: &mut CapacityAssertions,
+) -> TestResult<(u16, u64)> {
     let session = client.session_mut();
-    let snapshot = session
-        .gated_snapshot(STATE_DOMAIN_WORLD_MAP_VIEW)
-        .ok_or("M05 missing map baseline")?
-        .clone();
     let map = session
         .world_map_snapshot()
         .ok_or("M05 invalid map baseline")?;
@@ -141,14 +125,13 @@ async fn toggle(
             .checked_add(1)
             .ok_or("M05 door revision overflow")?,
     );
-    let sequence = client.last_server_sequence();
-    client.take_events();
-    let generation = client.session_mut().start_world_map_capture();
+    check_collateral(client.take_events(), Some((door, before)), capacity)?;
     let result = client
         .use_object(&placement(world, door)?, before.1)
         .await?;
     if result.disposition != UseDisposition::Committed {
-        return Err(format!("M05 {label} observed {:?}", result.disposition).into());
+        evidence(&format!("M05_REFUSAL step={label} reply={result:?}"));
+        return Err(format!("M05 {label} observed {result:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let mut changed = None;
@@ -157,13 +140,12 @@ async fn toggle(
             match event {
                 SessionEvent::WorldMap(delta) => {
                     if let Some(state) = door_update(&delta.value, door)? {
-                        let may_change = delta.server_sequence > result.result_server_sequence;
-                        let valid = if changed.is_some() {
-                            state == expected
+                        let required = if delta.server_sequence > result.result_server_sequence {
+                            expected
                         } else {
-                            state == before || (may_change && state == expected)
+                            before
                         };
-                        if !valid {
+                        if state != required {
                             return Err(format!(
                                 "M05 {label} unexpected state {state:?} at sequence {}",
                                 delta.server_sequence
@@ -178,7 +160,7 @@ async fn toggle(
                 SessionEvent::WorldMapSnapshot(_) => {
                     return Err("M05 unexpected map replacement during toggle".into());
                 }
-                _ => {}
+                event => check_collateral([event], None, capacity)?,
             }
         }
         if let Some(changed) = changed {
@@ -190,70 +172,43 @@ async fn toggle(
         client.service_liveness(Duration::from_millis(25)).await?;
     };
     verdict::Harness::global().progress("m05-map-transition");
-    let frames = client.session_mut().finish_world_map_capture();
-    let mut files = Vec::new();
-    for (index, frame) in frames.iter().enumerate() {
-        use std::io::Write;
-        let file = directory.join(format!("{label}-{index}.bin"));
-        std::fs::File::create_new(&file)?.write_all(frame)?;
-        files.push(file);
-    }
     evidence(&format!(
         "M05_MAP step={label} sequence={observed_sequence} before={before:?} after={expected:?}"
     ));
-    Ok(Capture {
-        snapshot,
-        generation,
-        sequence,
-        observed_sequence,
-        before,
-        files,
-        door,
-        expected,
-    })
+    Ok(expected)
 }
 
-fn replay(captures: Vec<Capture>) -> TestResult {
-    if captures.len() != 4 {
-        return Err("M05 replay requires all four live transitions".into());
-    }
-    for capture in captures {
-        let frames = capture
-            .files
-            .iter()
-            .map(std::fs::read)
-            .collect::<Result<Vec<_>, _>>()?;
-        let mut witnessed = false;
-        let result = replay_world_map_frames(
-            capture.snapshot,
-            capture.generation,
-            capture.sequence,
-            &frames,
-            |sequence, delta| match door_update(delta, capture.door) {
-                Ok(Some(state)) if sequence == capture.observed_sequence => {
-                    witnessed = state == capture.expected;
-                    witnessed
+fn check_collateral(
+    events: impl IntoIterator<Item = SessionEvent>,
+    door: Option<(Door, (u16, u64))>,
+    capacity: &mut CapacityAssertions,
+) -> TestResult {
+    for event in events {
+        match event {
+            SessionEvent::WorldMap(delta) => {
+                if let Some((door, expected)) = door
+                    && let Some(observed) = door_update(&delta.value, door)?
+                    && observed != expected
+                {
+                    return Err(format!(
+                        "M05 unexpected door publication at sequence {}: {observed:?}, expected {expected:?}",
+                        delta.server_sequence
+                    ).into());
                 }
-                Ok(Some(state)) if sequence < capture.observed_sequence => state == capture.before,
-                Ok(Some(state)) => state == capture.expected,
-                Ok(None) => sequence != capture.observed_sequence,
-                Err(_) => false,
-            },
-        )?;
-        if !witnessed {
-            return Err("M05 replay missed the live transition sequence".into());
-        }
-        let observed = door_state(&result.tiles, capture.door)?;
-        if observed != capture.expected {
-            return Err(format!(
-                "M05 replay expected {:?}, observed {observed:?}",
-                capture.expected
-            )
-            .into());
+            }
+            SessionEvent::InventoryCapacity(delta) => {
+                capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
+            }
+            SessionEvent::Inventory(_)
+            | SessionEvent::OpenContainer(_)
+            | SessionEvent::ContainerViews(_)
+            | SessionEvent::QuestLog(_)
+            | SessionEvent::AchievementEarned(_) => {
+                return Err(format!("M05 unexpected collateral publication: {event:?}").into());
+            }
+            _ => {}
         }
     }
-    verdict::Harness::global().progress("m05-replay");
-    evidence("M05_REPLAY status=PASS transitions=4");
     Ok(())
 }
 
@@ -277,20 +232,96 @@ fn require_empty_door(client: &DevClientSession, door: Door) -> TestResult {
     Ok(())
 }
 
-fn check_step(
-    from: TilePos,
-    expected: TilePos,
-    disposition: StepDisposition,
-    actual: TilePos,
-    observed: StepDisposition,
-) -> TestResult {
-    if observed != disposition || actual != expected {
-        return Err(format!("M05 collision from={from:?} expected={disposition:?}/{expected:?} observed={observed:?}/{actual:?}").into());
+async fn durable_items(
+    database: &mut sqlx::PgConnection,
+    character: &str,
+) -> TestResult<serde_json::Value> {
+    Ok(sqlx::query_scalar(
+        "SELECT coalesce(jsonb_agg(jsonb_build_array(
+             to_jsonb(i), to_jsonb(o), to_jsonb(slot), to_jsonb(equipment),
+             to_jsonb(entry), to_jsonb(nested)
+         ) ORDER BY i.item_instance_id), '[]'::jsonb)
+         FROM game_item_instances i
+         CROSS JOIN LATERAL game_item_loop_owner(i.item_instance_id) o
+         LEFT JOIN game_item_container_slots slot USING(item_instance_id)
+         LEFT JOIN game_character_equipment_slots equipment USING(item_instance_id)
+         LEFT JOIN game_item_container_entries entry USING(item_instance_id)
+         LEFT JOIN game_item_nested_entries nested USING(item_instance_id)
+         WHERE o.owner_character = $1::uuid",
+    )
+    .bind(character)
+    .fetch_one(database)
+    .await?)
+}
+
+async fn committed_capacity(
+    database: &mut sqlx::PgConnection,
+    character: &str,
+    items: &serde_json::Value,
+) -> TestResult<(u64, u64)> {
+    let (level, vocation): (i64, String) = sqlx::query_as(
+        "SELECT p.level, coalesce(b.vocation, 'none')
+         FROM game_character_progression_state p
+         LEFT JOIN game_character_build_state b USING(character_id)
+         WHERE p.character_id = $1::uuid",
+    )
+    .bind(character)
+    .fetch_one(database)
+    .await?;
+    if level <= 0 {
+        return Err("M05 character has invalid committed level".into());
     }
-    Ok(())
+    // The default disposable sorcerer kit is all this selector needs. The
+    // known centi-ounce facts come from the individual Global item pages and
+    // the admitted definition records for the Scorcher and the committed coin weight.
+    let capacity = match vocation.as_str() {
+        "sorcerer" => 59_000 + 1_000 * u64::try_from(level)?,
+        "none" => 56_000 + 2_000 * u64::try_from(level)?,
+        _ => return Err(format!("M05 requires a sorcerer starter, observed {vocation}").into()),
+    };
+    let mut carried = 0;
+    for record in items.as_array().ok_or("M05 committed item list")? {
+        let item = &record[0];
+        let key = item["definition_production_key"]
+            .as_str()
+            .ok_or("M05 committed item definition")?;
+        let quantity = item["quantity"]
+            .as_u64()
+            .ok_or("M05 committed item quantity")?;
+        let weight = match key.strip_prefix("oteryn:item.tibia.i") {
+            Some("21348") => 1_500, // Scorcher
+            Some("21351") => 210,   // Light Stone Shower Rune
+            Some("21400") => 1_400, // Spellbook of the Novice
+            Some("266" | "268") => 270,
+            Some("2854" | "3003" | "3559") => 1_800,
+            Some("3031") => 10, // Admitted source weight for this committed definition.
+            Some("3355") => 2_200,
+            Some("34017") => 500,
+            Some("3457") => 3_500,
+            Some("3552") => 900,
+            Some("3561") => 2_400,
+            Some("3578") => 520,
+            _ => return Err(format!("M05 no committed weight for {key}").into()),
+        };
+        carried += quantity * weight;
+    }
+    Ok((capacity, carried))
+}
+
+async fn assert_admission_capacity(
+    client: &mut DevClientSession,
+    total: u64,
+    carried: u64,
+) -> TestResult<CapacityAssertions> {
+    let mut capacity = capacity_baseline(client, total, carried)?;
+    let events = client.wait_for_events(Duration::from_secs(5)).await?;
+    check_collateral(events, None, &mut capacity)?;
+    capacity.require_admission()?;
+    Ok(capacity)
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let database_url = required("NODE_BOOT_DATABASE_URL")?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -301,7 +332,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )?;
     let doors = doors(&bytes, world)?;
     let mut client = connect_world(clients, 0xc5).await?;
-    let mut captured = Vec::new();
+    let character = uuid_text(&clients.characters[1]);
+    let mut database = sqlx::PgConnection::connect(&database_url).await?;
+    let original_items = durable_items(&mut database, &character).await?;
+    if original_items.as_array().is_none_or(Vec::is_empty) {
+        return Err("M05 admission has no committed starter inventory".into());
+    }
+    let (total, carried) = committed_capacity(&mut database, &character, &original_items).await?;
+    let mut capacity = assert_admission_capacity(&mut client, total, carried).await?;
+    // TibiaWiki/Fandom Door describes player-operated passage and locked
+    // variants. Crystal 201189f8 supplies the numeric appearance pairs.
     for (appearance, opened, family, target, approach) in [
         (
             2177,
@@ -344,96 +384,90 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             let before = tile(client.world_spatial().actor_position)?;
             let landing =
                 destination(world, before, direction).ok_or("M05 missing route landing")?;
-            let result = client.step(direction).await?;
-            let after = tile(client.world_spatial().actor_position)?;
-            if result.disposition != StepDisposition::Moved || after != landing || after == before {
-                return Err(format!("M05 {family} STEP {direction:?} from={before:?} expected={landing:?} actual={after:?} disposition={:?}", result.disposition).into());
-            }
+            route_step(&mut client, direction, landing, StepDisposition::Moved).await?;
             verdict::Harness::global().progress("m05-verified-walk");
-            client.take_events();
+            check_collateral(client.take_events(), None, &mut capacity)?;
         }
         let at = tile(client.world_spatial().actor_position)?;
         if at != approach {
             return Err("M05 route missed fixed approach".into());
         }
         require_empty_door(&client, door)?;
-        let blocked_before = client.step(enter).await?;
-        check_step(
-            at,
-            at,
-            StepDisposition::Blocked,
-            tile(client.world_spatial().actor_position)?,
-            blocked_before.disposition,
-        )?;
+        route_step(&mut client, enter, at, StepDisposition::Blocked).await?;
         let id = *client.join_snapshot().game_session_id.as_bytes();
-        let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR")
-            .map(PathBuf::from)
-            .unwrap_or_else(std::env::temp_dir)
-            .join(format!("m05-{}-{family}", uuid_text(&id)));
-        std::fs::create_dir(&directory)?;
         let open = toggle(
             &mut client,
             world,
             door,
             (appearance, 0),
             opened,
-            &directory,
             "open",
+            &mut capacity,
         )
         .await?;
         require_empty_door(&client, door)?;
-        let crossing = client.step(enter).await?;
-        check_step(
-            at,
-            target,
-            StepDisposition::Moved,
-            tile(client.world_spatial().actor_position)?,
-            crossing.disposition,
-        )?;
-        let leaving = client.step(StepDirection::West).await?;
-        check_step(
-            target,
-            at,
-            StepDisposition::Moved,
-            tile(client.world_spatial().actor_position)?,
-            leaving.disposition,
-        )?;
-        client.service_liveness(Duration::from_millis(250)).await?;
+        route_step(&mut client, enter, target, StepDisposition::Moved).await?;
+        let occupied = client.use_object(&placement(world, door)?, open.1).await?;
+        evidence(&format!(
+            "M05_OCCUPIED family={family} position={target:?} reply={occupied:?}"
+        ));
+        if occupied.disposition != UseDisposition::Occupied
+            || occupied.world_object_overlay_delta.is_some()
+            || occupied.world_spatial_delta.is_some()
+        {
+            return Err(format!("M05 {family} expected Occupied, got {occupied:?}").into());
+        }
+        route_step(&mut client, StepDirection::West, at, StepDisposition::Moved).await?;
         let close = toggle(
             &mut client,
             world,
             door,
-            open.expected,
+            open,
             appearance,
-            &directory,
             "close",
+            &mut capacity,
         )
         .await?;
         require_empty_door(&client, door)?;
-        let blocked_after = client.step(enter).await?;
-        check_step(
-            at,
-            at,
-            StepDisposition::Blocked,
-            tile(client.world_spatial().actor_position)?,
-            blocked_after.disposition,
-        )?;
+        route_step(&mut client, enter, at, StepDisposition::Blocked).await?;
         evidence(&format!(
             "M05_COLLISION family={family} before=Blocked open=Moved exit=Moved closed=Blocked"
         ));
-        let logout = client.session_mut().logout().await?;
-        if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err(format!("M05 {family} logout observed {:?}", logout.result).into());
+        if client
+            .session_mut()
+            .combat_state()
+            .is_some_and(|state| state.in_fight)
+        {
+            return Err("M05 encountered an unrelated combat lock at logout".into());
         }
+        asserted_logout(&mut client, &database_url).await?;
+        check_collateral(client.take_events(), Some((door, close)), &mut capacity)?;
         drop(client);
+        if durable_items(&mut database, &character).await? != original_items {
+            return Err(format!("M05 {family} changed durable inventory custody").into());
+        }
+        let position: (i32, i32, i16) = sqlx::query_as(
+            "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
+             WHERE character_id = $1::uuid AND world_id = $2::uuid",
+        )
+        .bind(&character)
+        .bind(uuid_text(&clients.world))
+        .fetch_one(&mut database)
+        .await?;
+        if position != (i32::from(at.x), i32::from(at.y), i16::from(at.floor)) {
+            return Err(
+                format!("M05 {family} durable position {position:?} differs from {at:?}").into(),
+            );
+        }
         client = connect_world(clients, 0xc6).await?;
+        capacity = assert_admission_capacity(&mut client, total, carried).await?;
         let map = client
             .session_mut()
             .world_map_snapshot()
             .ok_or("M05 relog map absent")?;
         if client.join_snapshot().game_session_id.as_bytes() == &id
             || tile(client.world_spatial().actor_position)? != at
-            || door_state(&map.tiles, door)? != close.expected
+            || door_state(&map.tiles, door)? != close
         {
             return Err(
                 format!("M05 {family} relog did not retain position and door revision").into(),
@@ -441,20 +475,46 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         evidence(&format!(
             "M05_RELOG family={family} position={at:?} door={:?}",
-            close.expected
+            close
         ));
         verdict::Harness::global().progress("m05-verified-relog");
-        captured.extend([open, close]);
     }
-    replay(captured)
+    asserted_logout(&mut client, &database_url).await?;
+    check_collateral(client.take_events(), None, &mut capacity)?;
+    if durable_items(&mut database, &character).await? != original_items {
+        return Err("M05 final relog changed durable inventory custody".into());
+    }
+    Ok(())
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
-    let result = verdict::observe(journey(clients)).await;
+    let result = verdict::observe(async {
+        use sha2::{Digest, Sha256};
+        use std::io::Write;
+        let capture = PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
+        std::fs::File::create_new(capture.join("m05.character"))?
+            .write_all(&clients.characters[1])?;
+        let wire = std::fs::File::create_new(capture.join("m05.wire"))?;
+        oteryn_dev_client::native_session::test_support::record_qualification_wire(
+            wire,
+            journey(clients),
+        )
+        .await?;
+        let wire = Sha256::digest(std::fs::read(capture.join("m05.wire"))?);
+        let character = Sha256::digest(clients.characters[1]);
+        evidence(&format!(
+            "M05_CAPTURE wire_sha256={} character_sha256={}",
+            crate::node::operator_files::hex(&wire),
+            crate::node::operator_files::hex(&character),
+        ));
+        Ok(())
+    })
+    .await;
+
     evidence(&format!(
         "e2e_all scenario=M05.client status={} seconds={:.3}{}",
-        if result.is_ok() { "PASS" } else { "FAIL" },
+        if result.is_ok() { "CAPTURED" } else { "FAIL" },
         started.elapsed().as_secs_f64(),
         result
             .err()
@@ -464,7 +524,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 #[test]
-fn m05_detects_missing_door_and_false_collision() {
+fn m05_detects_missing_or_ambiguous_door() {
     use oteryn_protocol_oteryn::world_map::MapViewHeader;
     let at = TilePos {
         x: 20,
@@ -500,24 +560,4 @@ fn m05_detects_missing_door_and_false_collision() {
     let approach = TilePos { x: 19, ..at };
     assert!(fixed_door(&[door], approach, door.appearance).is_none());
     assert!(fixed_door(&[door, door], at, door.appearance).is_none());
-    assert!(
-        check_step(
-            approach,
-            approach,
-            StepDisposition::Blocked,
-            at,
-            StepDisposition::Moved
-        )
-        .is_err()
-    );
-    assert!(
-        check_step(
-            approach,
-            at,
-            StepDisposition::Moved,
-            approach,
-            StepDisposition::Blocked
-        )
-        .is_err()
-    );
 }

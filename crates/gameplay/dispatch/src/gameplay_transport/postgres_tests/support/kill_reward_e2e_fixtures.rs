@@ -1,7 +1,7 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 
-use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 use super::fixture::{Harness, debug, id, run};
+use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 use super::{TestResult, prepare_current_session};
 
@@ -129,7 +129,8 @@ pub(super) fn scenario_with_creature_charmed(
         elemental_area,
         settings,
         false,
-        false, None,
+        false,
+        None,
     )
 }
 
@@ -143,12 +144,24 @@ pub(super) fn analyser_scenario() -> TestResult {
         false,
         (None, None, None),
         true,
-        false, None,
+        false,
+        None,
     )
 }
 
 pub(super) fn scenario_with_logout_block(loot_corpse: bool) -> TestResult {
-    scenario_with_creature_observed(None, false, None, false, false, false, (None, None, None), false, false, Some(loot_corpse))
+    scenario_with_creature_observed(
+        None,
+        false,
+        None,
+        false,
+        false,
+        false,
+        (None, None, None),
+        false,
+        false,
+        Some(loot_corpse),
+    )
 }
 
 #[path = "kill_reward_e2e/logout_block.rs"]
@@ -156,7 +169,16 @@ mod logout_block;
 
 pub(super) fn scenario_with_blocked_bounty_read() -> TestResult {
     scenario_with_creature_observed(
-        None, false, None, false, false, false, (None, None, None), false, true, None,
+        None,
+        false,
+        None,
+        false,
+        false,
+        false,
+        (None, None, None),
+        false,
+        true,
+        None,
     )
 }
 
@@ -1169,7 +1191,11 @@ fn scenario_with_creature_observed(
             let mut dead = false;
             for _ in 0..30 {
                 assert!(owner.tick_combat(actor, session).await.is_some());
-                let health = owner.runtime.lock().await.live_creature_health(target_actor);
+                let health = owner
+                    .runtime
+                    .lock()
+                    .await
+                    .live_creature_health(target_actor);
                 damaged |= health.is_some_and(|hp| Some(hp) < initial_health);
                 dead = health.is_none();
                 if dead {
@@ -1178,7 +1204,10 @@ fn scenario_with_creature_observed(
                 owner.clock_origin = owner.clock_origin.checked_sub(PASS).ok_or("clock origin")?;
             }
             blocker.rollback().await?;
-            assert!(damaged, "accepted attack dealt no damage during 90 seconds of owner time");
+            assert!(
+                damaged,
+                "accepted attack dealt no damage during 90 seconds of owner time"
+            );
             assert!(dead, "target remained alive after 90 seconds of owner time");
             // Settlement also uses this table. Recover any holder retired by its
             // own timeout before testing that the queued death mints a corpse.
@@ -1408,7 +1437,11 @@ fn scenario_with_creature_observed(
                 &mut table,
                 event_rates.loot,
             );
-            super::scheduled_event_rates_fixtures::expected(&mut table, &row.loot_table, event_rates.loot);
+            super::scheduled_event_rates_fixtures::expected(
+                &mut table,
+                &row.loot_table,
+                event_rates.loot,
+            );
             let raised = table != row.loot_table;
             assert!(
                 raised,
@@ -1704,16 +1737,16 @@ fn scenario_with_creature_observed(
         } else {
             children
         };
-        let decay = match reconcile.filter(|_| !settle_radiant) {
-            _ if let Some(loot_corpse) = logout_block => {
+        let decay = match (logout_block, reconcile.filter(|_| !settle_radiant)) {
+            (Some(loot_corpse), _) => {
                 logout_block::qualify(&owner, admitted, lethal_swing_at.get(), loot_corpse).await
             }
-            Some(reconcile) => {
+            (None, Some(reconcile)) => {
                 super::corpse_decay_fixtures::qualify(&mut owner, &harness, children, reconcile)
                     .await
                     .map_err(|error| format!("corpse decay qualification: {error}").into())
             }
-            None => Ok(()),
+            (None, None) => Ok(()),
         };
 
         drop(owner);
