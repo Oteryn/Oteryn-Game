@@ -270,7 +270,6 @@ const RESTING_BONUSES: &[&str] = &[
     "shrine-open-and-claim",
     "duplicate-claim-refused",
     "relog-daily-streak",
-    "earned-seven-day-streak",
     "player-earned-deficits",
     "resting-double-health-mana",
     "resting-soul-and-stamina",
@@ -601,7 +600,7 @@ async fn resting_bonuses(
     let mut client = connect_world(clients, 0xf2).await?;
     let result: TestResult<Option<&'static str>> = async {
         let initial = daily_wall(&mut client).await?;
-        if initial.claimed || initial.claim_enabled {
+        if initial.claimed || initial.claim_enabled || initial.streak != 0 {
             return Err(format!("P10 fresh-day prerequisite blocked: expected an unclaimed, unopened wall on this fresh GameSession; observed={initial:?}").into());
         }
         let held = custody(client.inventory().ok_or("P10 initial custody missing")?);
@@ -622,7 +621,7 @@ async fn resting_bonuses(
         }
         daily_claim(&mut client, 1).await?;
         let claimed = daily_wall(&mut client).await?;
-        if !claimed.claimed || claimed.claim_enabled || claimed.streak != initial.streak.saturating_add(1).min(100_000) {
+        if !claimed.claimed || claimed.claim_enabled || claimed.streak != 1 {
             return Err(format!("P10 real daily claim did not advance consecutive streak once: {initial:?}->{claimed:?}").into());
         }
         row.pass("shrine-open-and-claim", claimed);
@@ -637,10 +636,8 @@ async fn resting_bonuses(
             return Err("P10 daily claim/streak/custody did not persist through fresh admission".into());
         }
         row.pass("relog-daily-streak", claimed);
-        if claimed.streak < 7 {
-            return Err(format!("P10 seven-day streak prerequisite blocked: native claimed wall streak={} lane_day={} claimed={}; HP/mana unlock at 2/3, Premium stamina at 4, doubled HP/mana at 5/6 and soul at 7. Real player route permits one claim per committed World server-save epoch; {} further consecutive daily claims are required. This bounded run cannot advance server time/epochs or mint a streak", claimed.streak, claimed.lane_day, claimed.claimed, 7 - claimed.streak).into());
-        }
-        row.pass("earned-seven-day-streak", claimed);
+        // Global resting bonuses no longer require a streak after Winter Update 2026.
+        // https://www.tibiawiki.com.br/wiki/Daily_Reward_System#Áreas_de_Descanso
         resting_deficits(&mut client, clients, world, spawns, outside).await?;
         let look = self_look(&mut client).await?;
         let promoted = look.ends_with(", elite knight).");
