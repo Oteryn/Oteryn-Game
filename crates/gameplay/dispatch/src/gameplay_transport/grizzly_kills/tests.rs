@@ -71,6 +71,43 @@ fn credited(death: &FrozenGrizzlyDeath) -> Vec<[u8; 16]> {
 }
 
 #[test]
+fn wrath_hunts_credit_each_active_shared_party_member_at_published_spawns() {
+    for (hunt, species, x, y, floor) in [
+        ("noble", "lizard_noble", 33065, 31245, 2),
+        ("magistratus", "lizard_magistratus", 33080, 31177, 4),
+    ] {
+        let objective = format!("oteryn:quest-death/wrath-{hunt}");
+        let mut hunters = [
+            snapshot(1, &[], 1),
+            snapshot(2, &[], 2),
+            snapshot(3, &[], 3),
+        ];
+        for hunter in &mut hunters[..2] {
+            hunter.objective_keys.push(objective.clone());
+        }
+        for shared in [true, false] {
+            let death = freeze_at(
+                Some(party(1, &[1, 2, 3], shared)),
+                id(1),
+                true,
+                &format!("oteryn:creature.{species}"),
+                Some(crate::foundation::MovementLocalPosition { x, y, floor }),
+                &hunters,
+            );
+            let expected = if shared {
+                vec![id(1), id(2)]
+            } else {
+                vec![id(1)]
+            };
+            assert_eq!(credited(&death), expected);
+            for recipient in &death.recipients {
+                assert_eq!(recipient.objective_actions, [objective.as_str()]);
+            }
+        }
+    }
+}
+
+#[test]
 fn grizzly_solo_and_inactive_shared_experience_credit_only_most_damage_principal() {
     let snapshots = [snapshot(1, &[1], 10), snapshot(2, &[1], 11)];
     for source in [party(1, &[], false), party(1, &[1, 2], false)] {

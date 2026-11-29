@@ -23,8 +23,12 @@ pub struct DeathObjective {
     mission_journal: Option<MissionJournal>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     state_ops: Vec<StateOperation>,
-    pub minimum: Position,
-    pub maximum: Position,
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub party_credit: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    minimum: Option<Position>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    maximum: Option<Position>,
     pub sources: Vec<String>,
 }
 
@@ -108,9 +112,28 @@ impl DeathObjective {
 
     pub fn matches(&self, creature: &str, x: i32, y: i32, floor: i16) -> bool {
         self.creature == creature
-            && floor == -i16::from(self.minimum.floor)
-            && (i32::from(self.minimum.x)..=i32::from(self.maximum.x)).contains(&x)
-            && (i32::from(self.minimum.y)..=i32::from(self.maximum.y)).contains(&y)
+            && match (self.minimum, self.maximum) {
+                (Some(min), Some(max)) => {
+                    floor == -i16::from(min.floor)
+                        && (i32::from(min.x)..=i32::from(max.x)).contains(&x)
+                        && (i32::from(min.y)..=i32::from(max.y)).contains(&y)
+                }
+                (None, None) => self.party_credit,
+                _ => false,
+            }
+    }
+
+    fn valid_area(&self) -> bool {
+        match (self.minimum, self.maximum) {
+            (Some(min), Some(max)) => {
+                (-15..=0).contains(&min.floor)
+                    && min.floor == max.floor
+                    && max.x.checked_sub(min.x).is_some_and(|span| span <= 64)
+                    && max.y.checked_sub(min.y).is_some_and(|span| span <= 64)
+            }
+            (None, None) => self.party_credit && self.guardian.is_none(),
+            _ => false,
+        }
     }
 }
 
@@ -163,12 +186,7 @@ fn parse(text: &str) -> Result<Vec<DeathObjective>, String> {
                 .state_ops
                 .iter()
                 .any(|operation| !operation.valid())
-            || !(-15..=0).contains(&objective.minimum.floor)
-            || objective.minimum.floor != objective.maximum.floor
-            || objective.maximum.x < objective.minimum.x
-            || objective.maximum.y < objective.minimum.y
-            || objective.maximum.x - objective.minimum.x > 64
-            || objective.maximum.y - objective.minimum.y > 64
+            || !objective.valid_area()
             || objective
                 .guardian
                 .as_ref()

@@ -451,7 +451,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             };
             let harlow = route.service == "oteryn:service.travel.harlow";
-            let introduce_passage = harlow && text == "vengoth";
+            let introduce_passage = harlow && text.contains("vengoth");
             let line = if introduce_passage {
                 "So you are saying you're looking for someone to take you to Vengoth?".into()
             } else if harlow {
