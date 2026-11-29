@@ -280,6 +280,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .await;
         if ends_session(&outcome) {
+            #[cfg(feature = "qualification-clock")]
+            if matches!(release, TerminalRelease::Logout(_)) {
+                super::super::connection::step_clock_trace::record_logout_release();
+            }
             // PREM-1b (D476): the session is over, whether abandoned, mismatched or logged out;
             // its Premium pulls stop, as at grace expiry.
             self.release_premium(account, session);

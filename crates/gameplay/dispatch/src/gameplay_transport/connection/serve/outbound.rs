@@ -90,6 +90,15 @@ where
         // Carry reserved display ordinals across resume, even if writing the reply fails.
         session.admitted.continuity.item_view = view.continuity();
     }
+    #[cfg(feature = "qualification-clock")]
+    if matches!(dispatch, Dispatch::Logout(LogoutResult::Accepted)) {
+        step_clock_trace::logout_released(
+            session.admitted,
+            command.command_id,
+            outcome.logout_release,
+            session.sequence,
+        );
+    }
     if matches!(
         dispatch,
         Dispatch::Logout(LogoutResult::Accepted)

@@ -81,6 +81,10 @@ impl FreshAdmissionAuthority for LogoutAuthority {
         if !self.delay.is_zero() {
             tokio::time::sleep(self.delay).await;
         }
+        #[cfg(feature = "qualification-clock")]
+        if self.reply.get() == LogoutReply::Result(LogoutResult::Accepted) {
+            crate::gameplay_transport::connection::step_clock_trace::record_logout_release();
+        }
         self.reply.get()
     }
 }
@@ -408,6 +412,66 @@ fn accepted_is_written_then_the_connection_closes_without_reading_further()
         assert_eq!(authority.steps.get(), 0);
         Ok(())
     })
+}
+
+#[cfg(feature = "qualification-clock")]
+#[test]
+fn logout_release_witness_matches_accepted_frame_sequence() -> Result<(), String> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            use crate::gameplay_transport::connection::step_clock_trace::TEST_LOGOUT_TRACE;
+            use oteryn_protocol_oteryn::logout::{CAPABILITY_LOGOUT_V1, COMMAND_TYPE_LOGOUT_INTENT};
+
+            let mut expected = None;
+            let scenario = async {
+                let authority = LogoutAuthority::new(LogoutReply::Result(LogoutResult::Accepted));
+                let admitted = admitted(&[CAPABILITY_LOGOUT_V1])?;
+                let id = admitted.continuity.next_command_id;
+                let frames = [command(id, COMMAND_TYPE_LOGOUT_INTENT, &encode_logout_intent())];
+                let (end, written) = TEST_LOGOUT_TRACE
+                    .scope((), serve_open(&authority, admitted, &frames, Duration::ZERO))
+                    .await?;
+                assert!(matches!(end, ConnectionEnd::AdmittedThenLoggedOut(_)));
+                assert_eq!(
+                    logout_result(&results(&written)?, id)?,
+                    (CommandStatus::Accepted, LogoutResult::Accepted)
+                );
+                let envelopes = written.iter().map(|frame| decode_wire_envelope(frame));
+                let result = envelopes
+                    .collect::<Result<Vec<_>, _>>()?
+                    .into_iter()
+                    .find(|frame| frame.message_type() == MessageType::CommandResult)
+                    .ok_or("no logout result")?;
+                expected = Some((
+                    crate::gameplay_transport::format_connection_trace(*admitted.game_session_id.as_bytes()),
+                    id.to_string(),
+                    result.server_sequence().to_string(),
+                ));
+                Ok(())
+            };
+            let mut served = Ok(());
+            let lines = oteryn_error_codes::capture(|| served = run(scenario));
+            served.map_err(|error| error.to_string())?;
+            let (session, command, sequence) = expected.ok_or("missing decoded result")?;
+            let mut witnesses = lines.iter().filter_map(|line| {
+                oteryn_error_codes::parse_line(line)
+                    .ok()
+                    .filter(|line| line.event == "qualification_logout_release")
+            });
+            let line = witnesses.next().ok_or("missing logout release witness")?;
+            assert!(witnesses.next().is_none());
+            assert_eq!(line.fields.len(), 4);
+            assert_eq!(line.fields[0], ("session".into(), session));
+            assert_eq!(line.fields[1], ("command_id".into(), command));
+            assert_eq!(line.fields[2].0, "release_committed_ns");
+            assert!(line.fields[2].1.parse::<i128>().is_ok());
+            assert_eq!(line.fields[3], ("result_server_sequence".into(), sequence));
+            Ok(())
+        })
+        .map_err(|error| error.to_string())?
+        .join()
+        .map_err(|_| "logout witness thread panicked".to_owned())?
 }
 
 #[test]
