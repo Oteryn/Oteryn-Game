@@ -84,7 +84,7 @@ impl SettingsState {
         }
         if let Some(error) = failure {
             let message = if transfer_failed {
-                lfmt!("Could not transfer options: {error}", error = error)
+                lfmt!("Settings transfer failed: {error}", error = error)
             } else {
                 lfmt!(
                     "Applied for this session; could not save: {error}",

@@ -591,7 +591,7 @@ mod tests {
             .ok_or("invalid preferences were decoded")?;
         assert_feedback(
             &mut app,
-            &format!("Could not transfer options: {decode_error}"),
+            &format!("Settings transfer failed: {decode_error}"),
         )?;
         let owner = app.world().non_send::<HostOwner>();
         assert_eq!(owner.settings.preferences, overwritten);
