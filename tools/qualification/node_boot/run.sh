@@ -1565,6 +1565,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   # The bootstrap evidence ages past five seconds, so each admission fetches its own.
   sleep 6
   local qualification=node_boot_seam_against_running_node
+  local test_env=()
   local g36_capture_dir=
   if [[ "$NODE_BOOT_WORLD" == 1 && "$G36_SELECTED" == 1 ]]; then
     g36_capture_dir="$(mktemp -d "${NODE_BOOT_G36_ARTIFACT_DIR:-$WORK}/g36-capture.XXXXXX")" || return 1
@@ -1572,7 +1573,6 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     export NODE_BOOT_G36_RUN="${g36_capture_dir##*/}"
     test_env+=("NODE_BOOT_ASSERTED_LOGOUT_LOG=$node_log")
   fi
-  local test_env=()
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 1 ]]; then
     test_env+=("NODE_BOOT_D150_LEGACY=1")
   fi
@@ -1676,6 +1676,14 @@ SELECT g.ready
 SQL
 }
 
+g36_instance_guard_ready() {
+  psql_admin oteryn_node_boot <<SQL
+SELECT ready FROM game_durability_admission_runtime_guards
+ WHERE scope_key=decode('02','hex') || uuid_send('$WORLD_ID'::uuid)
+       || uuid_send('01934f10-7c05-7020-805b-3b1122334420'::uuid);
+SQL
+}
+
 graceful_shutdown() { # ready=false first, socket removed
   node_signal -TERM "$NODE_PID"
   local code=0
@@ -1686,6 +1694,9 @@ graceful_shutdown() { # ready=false first, socket removed
   grep -q "event=shutdown .*state=complete" "$node_log" || fail "no clean shutdown"
   [[ ! -e "$BASE/run/control.sock" ]] || fail "socket left after graceful shutdown"
   [[ "$(primary_channel_guard_ready)" == f ]] || fail "guard still ready"
+  if [[ "$G36_SELECTED" == 1 ]]; then
+    [[ "$(g36_instance_guard_ready)" == f ]] || fail "G36 Instance guard missing or still ready"
+  fi
   evidence "shutdown ready=false socket=removed"
 }
 

@@ -50,6 +50,37 @@ def bash(script, env=None, cwd=None):
 KNOBS = section('# Local parallel stacks', 'GAME_SOURCE=')
 
 
+class G36AuditTests(unittest.TestCase):
+    def test_recovery_log_survives_capture_setup(self):
+        with tempfile.TemporaryDirectory() as work:
+            setup = section('  local qualification=node_boot_seam_against_running_node',
+                            '  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then')
+            result = bash(setup + 'printf "%s\\n" "${test_env[@]}"\n',
+                          {'WORK': work, 'NODE_BOOT_WORLD': '1', 'G36_SELECTED': '1',
+                           'node_log': 'live-node.log'})
+            self.assertEqual(result.returncode, 0, result.stderr)
+            self.assertIn('NODE_BOOT_ASSERTED_LOGOUT_LOG=live-node.log',
+                          result.stdout.splitlines())
+
+    def test_ready_or_missing_instance_fails_despite_unready_channel(self):
+        with tempfile.TemporaryDirectory() as work:
+            log = Path(work, 'node.log')
+            log.write_text('event=readiness ready=false\nevent=shutdown state=complete\n')
+            script = """
+node_signal() { [[ "$1" == -TERM ]]; }
+fail() { printf '%s\\n' "$*"; return 1; }
+evidence() { :; }
+primary_channel_guard_ready() { echo f; }
+g36_instance_guard_ready() { printf '%s\\n' "$INSTANCE_READY"; }
+""" + function('graceful_shutdown') + '\ngraceful_shutdown'
+            env = {'BASE': work, 'node_log': str(log), 'NODE_PID': '999999',
+                   'G36_SELECTED': '1'}
+            for value, expected in [('f', 0), ('t', 1), ('', 1)]:
+                with self.subTest(value=value):
+                    result = bash('set -e\n' + script, env | {'INSTANCE_READY': value})
+                    self.assertEqual(result.returncode, expected, result.stdout + result.stderr)
+
+
 class KnobTests(unittest.TestCase):
     def preflight_bin(self, temporary):
         bin_dir = Path(temporary, 'bin')

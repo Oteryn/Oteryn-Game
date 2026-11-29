@@ -117,7 +117,10 @@ pub(crate) async fn epoch(
     command: Option<Command>,
     subsequent: Vec<Vec<u8>>,
 ) -> Result<Epoch, Error> {
-    epoch_inner(metadata, character, initial, command, subsequent, None).await
+    epoch_inner(
+        metadata, character, initial, command, subsequent, None, None,
+    )
+    .await
 }
 
 pub(crate) async fn captured_epoch(
@@ -126,6 +129,7 @@ pub(crate) async fn captured_epoch(
     initial: Vec<Vec<u8>>,
     command: Command,
     subsequent: Vec<Vec<u8>>,
+    scope_ack: Vec<u8>,
 ) -> Result<Epoch, Error> {
     let envelope = wire::decode_wire_envelope(&accepted)?;
     if envelope.message_type() != wire::MessageType::ServerAccepted {
@@ -155,8 +159,74 @@ pub(crate) async fn captured_epoch(
         Some(command),
         subsequent,
         Some(accepted),
+        Some(scope_ack),
     )
     .await
+}
+
+async fn require_scope_ack(
+    stream: &mut tokio::io::DuplexStream,
+    expected: &[u8],
+) -> Result<(), Error> {
+    let actual = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+        loop {
+            let frame = oteryn_session::read_frame(stream).await?;
+            if wire::decode_wire_envelope(&frame)?.message_type() != wire::MessageType::LivenessAck
+            {
+                return Ok::<_, Error>(frame);
+            }
+        }
+    })
+    .await??;
+    if actual != expected {
+        return Err("native scope ACK differs from the live destination ACK".into());
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn captured_scope_ack_rejects_wrong_or_missing_destination_command() -> Result<(), Error> {
+    use wire::activity_scope::{
+        ActivityScopeAck, COMMAND_TYPE_ACTIVITY_SCOPE_ACK, encode_activity_scope_ack,
+    };
+    let id = |byte| {
+        let mut id = [byte; 16];
+        id[6] = 0x70;
+        id[8] = 0x80;
+        id
+    };
+    let ack = |session| -> Result<Vec<u8>, Error> {
+        let payload = encode_activity_scope_ack(&ActivityScopeAck {
+            handoff: id(1),
+            session,
+        })
+        .map_err(|error| format!("test ACK: {error:?}"))?;
+        Ok(wire::encode_client_command(
+            2,
+            &wire::ClientCommandValue {
+                command_id: 1,
+                command_type: COMMAND_TYPE_ACTIVITY_SCOPE_ACK,
+                payload: &payload,
+            },
+        )?)
+    };
+    let expected = ack(id(2))?;
+    for (frame, valid) in [
+        (Some(expected.clone()), true),
+        (Some(ack(id(3))?), false),
+        (None, false),
+    ] {
+        let (mut writer, mut reader) = tokio::io::duplex(512);
+        if let Some(frame) = frame {
+            oteryn_session::write_frame(&mut writer, &frame).await?;
+        }
+        drop(writer);
+        assert_eq!(
+            require_scope_ack(&mut reader, &expected).await.is_ok(),
+            valid
+        );
+    }
+    Ok(())
 }
 
 async fn epoch_inner(
@@ -166,6 +236,7 @@ async fn epoch_inner(
     command: Option<Command>,
     subsequent: Vec<Vec<u8>>,
     captured_accepted: Option<Vec<u8>>,
+    scope_ack: Option<Vec<u8>>,
 ) -> Result<Epoch, Error> {
     let capabilities = metadata["selected_capabilities"]
         .as_array()
@@ -250,8 +321,21 @@ async fn epoch_inner(
                 .await
                 .ok_or("actual autonomous replay trigger closed")?;
         }
+        let mut saw_barrier = false;
+        let mut scope_ack = scope_ack;
         for frame in &subsequent {
+            if scope_ack.is_some() {
+                let kind = wire::decode_wire_envelope(frame)?.message_type();
+                if saw_barrier && kind == wire::MessageType::CommandResult {
+                    let expected = scope_ack.take().ok_or("captured ACK missing")?;
+                    require_scope_ack(&mut server, &expected).await?;
+                }
+                saw_barrier |= kind == wire::MessageType::SnapshotBegin;
+            }
             oteryn_session::write_frame(&mut server, frame).await?;
+        }
+        if scope_ack.is_some() {
+            return Err("captured scope ACK has no destination reply".into());
         }
         eprintln!(
             "NATIVE_CAPTURE_RESPONSE_DELIVERED frames={}",

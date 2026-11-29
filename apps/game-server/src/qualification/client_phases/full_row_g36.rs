@@ -543,6 +543,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step=entry;observed=committed-transition-still-carries-core".into());
     }
     let instance = client.join_snapshot().game_session_id;
+    let arrival = position(&client)?;
     let scope = client
         .session_mut()
         .activity_scope()
@@ -554,11 +555,33 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if scope.source_session != *channel.as_bytes()
         || scope.session != *instance.as_bytes()
         || scope.scope != expected_scope
-        || position(&client)? != ARENA_ENTRY
+        || arrival != ARENA_ENTRY
     {
         return Err("step=entry;observed=wrong-instance-or-arrival".into());
     }
+    let handoff = scope.handoff;
     assert_entry_item_publication(&mut client, &expected_panel)?;
+    // Retain the Core journey as diagnosis while the funded journey is incomplete.
+    // A Core handoff creates no Soulseal entry and cannot publish a G36 capture.
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let debit_exists: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM game_soulseal_entries
+             WHERE character_id = encode($1,'hex')::uuid AND world_id = encode($2,'hex')::uuid
+               AND game_session_id = encode($3,'hex')::uuid AND command_id = 1
+               AND handoff_id = encode($4,'hex')::uuid
+               AND balance_before - balance_after = cost
+         )",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(channel.as_bytes().as_slice())
+    .bind(handoff.as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if !debit_exists {
+        return Err("G36 requires command 6120 and a matching durable Soulseal debit; Core entry is diagnostic only".into());
+    }
     let frames = std::mem::take(&mut *capture.lock().map_err(|_| "G36 capture lock poisoned")?);
     let encode = |bytes: &[u8]| {
         bytes

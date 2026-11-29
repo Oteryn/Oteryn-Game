@@ -260,6 +260,7 @@ async fn replay_g36(capture: Capture) -> Result<(), ScopeError> {
     let raw_client = replay::hex(&capture.value["client_stream"])?;
     let mut client_stream = raw_client.as_slice();
     let mut command = None;
+    let mut scope_ack = None;
     while !client_stream.is_empty() {
         let raw = oteryn_session::read_frame(&mut client_stream).await?;
         let frame = wire::decode_wire_envelope(&raw)?;
@@ -269,10 +270,16 @@ async fn replay_g36(capture: Capture) -> Result<(), ScopeError> {
         }
         if command.is_some() {
             let ack = frame.client_command(frame.connection_generation())?;
-            assert_eq!(
-                ack.command_type,
-                wire::activity_scope::COMMAND_TYPE_ACTIVITY_SCOPE_ACK
-            );
+            let binding = wire::activity_scope::decode_activity_scope_ack(ack.payload)
+                .map_err(|error| format!("G36 invalid scope ACK: {error:?}"))?;
+            if ack.command_type != wire::activity_scope::COMMAND_TYPE_ACTIVITY_SCOPE_ACK
+                || ack.command_id != 1
+                || binding.session.as_slice()
+                    != replay::hex(&capture.value["destination_session_id"])?
+                || scope_ack.replace((binding, raw)).is_some()
+            {
+                return Err("G36 invalid or duplicate captured destination ACK".into());
+            }
             continue;
         }
         let sent = frame.client_command(admission.connection_generation)?;
@@ -298,8 +305,16 @@ async fn replay_g36(capture: Capture) -> Result<(), ScopeError> {
     let wire::world_object::UseTarget::Item(handle) = intent.target else {
         return Err("G36 command did not use the issued Core handle".into());
     };
-    let epoch =
-        replay::captured_epoch(capture.character, accepted, initial, command, subsequent).await?;
+    let (ack_binding, ack_frame) = scope_ack.ok_or("G36 capture missing destination ACK")?;
+    let epoch = replay::captured_epoch(
+        capture.character,
+        accepted,
+        initial,
+        command,
+        subsequent,
+        ack_frame,
+    )
+    .await?;
     let mut view = view(&epoch)?;
     assert_eq!(view.own(), TileCoord::new(32375, 31158));
     assert_eq!(view.floor, 8);
@@ -355,6 +370,7 @@ async fn replay_g36(capture: Capture) -> Result<(), ScopeError> {
             .activity_scope
             .as_ref()
             .ok_or("G36 rendered scope missing")?;
+        assert_eq!(binding.handoff, ack_binding.handoff);
         assert_eq!(
             binding.source_session,
             *admission.game_session_id.as_bytes()
