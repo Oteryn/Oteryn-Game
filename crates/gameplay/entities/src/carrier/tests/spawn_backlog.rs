@@ -100,6 +100,9 @@ fn single_spawn_source_respects_the_channel_point_ceiling() {
                 live: None,
                 attempt: 0,
                 successor: 0,
+                scheduled_at: None,
+                fired_at: None,
+                admitted_at: None,
             };
             points
         ],

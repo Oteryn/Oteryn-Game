@@ -4,7 +4,7 @@
 //!    accepted view naming the day's creature, boss, and reset epoch.
 //! 2. Send the query again; expect the identical selection (the stable-day path).
 //! 3. Send a malformed DAILY_BOOST_QUERY payload; expect a rejected reply and no view.
-//! 4. Admit a dedicated creature through the spawn fixture, attack it until death, open
+//! 4. Bind the authored spawn point to its live creature, attack it until death, open
 //!    its corpse and move real loot; expect combat/entity/container/inventory deltas.
 //! 5. Observe the selected creature respawn, kill and loot it again; the owner must
 //!    apply boosted creature XP and extra loot rolls without a player shortcut.
@@ -123,14 +123,16 @@ const BRAINDEATH_HOME: TilePos = TilePos {
     floor: -9,
 };
 
-const BRAINDEATH_POCKET: TilePos = TilePos {
-    x: 32093,
-    y: 31842,
-    floor: -9,
-};
+// Global's Braindeath article describes a regular spawn but gives no point interval.
+// Crystal 201189f8 world-monster.xml:89914-89915, offsets (-2,-3) from (32077,31832,9):
+// https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/world/world-monster.xml#L89914-L89915
+const BRAINDEATH_INTERVAL_US: u64 = 90_000_000;
+// https://tibia.fandom.com/wiki/Boosted_Creature
+const BOOSTED_BRAINDEATH_INTERVAL_US: u64 = BRAINDEATH_INTERVAL_US / 2;
+const W13_SPAWN_TICK_US: u64 = 50_000;
 const BRAINDEATH_APPROACH: TilePos = TilePos {
-    x: 32092,
-    y: 31842,
+    x: 32075,
+    y: 31830,
     floor: -9,
 };
 
@@ -138,66 +140,210 @@ fn fixture_approach(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
 ) -> TestResult<TilePos> {
-    let home = BRAINDEATH_HOME;
     let source = spawns
         .sources
         .iter()
         .find(|source| source.key == BRAINDEATH_SOURCE)
         .ok_or("W13 authored spawn source absent from served bundle")?;
-    if source.floor != home.floor
-        || !source.points.iter().any(|point| {
-            point.x == home.x
-                && point.y == home.y
+    let point = source
+        .points
+        .iter()
+        .find(|point| {
+            (point.x, point.y, source.floor)
+                == (BRAINDEATH_HOME.x, BRAINDEATH_HOME.y, BRAINDEATH_HOME.floor)
                 && spawns
                     .creatures
                     .get(point.creature as usize)
                     .is_some_and(|row| row.key == BRAINDEATH)
         })
-    {
-        return Err("W13 authored Braindeath spawn point absent from served bundle".into());
+        .ok_or("W13 authored Braindeath spawn point absent from served bundle")?;
+    if u64::from(point.respawn_ms) * 1_000 != BRAINDEATH_INTERVAL_US {
+        return Err(format!("W13 {BRAINDEATH_SOURCE} authored interval {} ms differs from Crystal 201189f8 (90000 ms)", point.respawn_ms).into());
     }
+    let at = BRAINDEATH_APPROACH;
+    if !world.enterable(at) {
+        return Err(format!("W13 authored spawn approach is blocked: {at:?}").into());
+    }
+    Ok(at)
+}
 
-    let walkable = |at: TilePos| {
-        world
-            .base()
-            .tile(at.x, at.y, at.floor)
-            .is_some_and(|ground| ground.walkable() && !ground.protection_zone())
-            && world.enterable(at)
+struct SpawnObservation {
+    source: u16,
+    point: u8,
+    window: u64,
+    live: Option<oteryn_dev_client::EntityRef>,
+    step: String,
+    due: u64,
+    attempt: u8,
+    successor: u32,
+    scheduled: Option<u64>,
+    fired: Option<u64>,
+    admitted: Option<u64>,
+    trace: String,
+}
+
+impl SpawnObservation {
+    fn blocked(&self, reason: &str) -> Box<dyn std::error::Error> {
+        format!("BLOCKER-SERVER spawn={BRAINDEATH_SOURCE} source={} point={} trace={} window_us={} step={} due_us={} attempt={} successor={} reason={reason}",
+            self.source, self.point, self.trace, self.window, self.step, self.due, self.attempt, self.successor).into()
+    }
+}
+
+async fn observe_spawn(client: &DevClientSession) -> TestResult<SpawnObservation> {
+    use tokio::io::{AsyncReadExt, AsyncWriteExt};
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let mut stream = tokio::net::UnixStream::connect(required("NODE_BOOT_CONTROL_SOCKET")?).await?;
+    stream
+        .write_all(format!("inspect-w13-spawn {session}\n").as_bytes())
+        .await?;
+    stream.shutdown().await?;
+    let mut answer = String::new();
+    stream.take(512).read_to_string(&mut answer).await?;
+    let fields: Vec<_> = answer.split_ascii_whitespace().collect();
+    let [
+        "w13-spawn",
+        source,
+        point,
+        interval,
+        window,
+        identity,
+        generation,
+        step,
+        due,
+        attempt,
+        successor,
+        trace,
+    ] = fields.as_slice()
+    else {
+        return Err(format!("W13 spawn observation refused: {answer:?}").into());
     };
-    for at in [BRAINDEATH_POCKET, BRAINDEATH_APPROACH] {
-        if !walkable(at)
-            || spawns.sources.iter().any(|source| {
-                source.floor == at.floor
-                    && source
-                        .points
-                        .iter()
-                        .any(|point| point.x == at.x && point.y == at.y)
-            })
-        {
-            return Err(format!(
-                "W13 fixture cell {at:?} must be walkable and clear of authored spawns"
-            )
-            .into());
-        }
+    if interval.parse::<u64>()? != BRAINDEATH_INTERVAL_US
+        || effective.parse::<u64>()? != BOOSTED_BRAINDEATH_INTERVAL_US
+    {
+        return Err(
+            format!("W13 server interval differs from Crystal 201189f8: {answer:?}").into(),
+        );
     }
+    let live = if *identity == "-" && *generation == "0" {
+        None
+    } else {
+        Some(parse_spawned_entity(&format!(
+            "spawned {identity} {generation}"
+        ))?)
+    };
+    let time = |value: &str| (value != "-").then(|| value.parse()).transpose();
+    Ok(SpawnObservation {
+        source: source.parse()?,
+        point: point.parse()?,
+        window: window.parse()?,
+        live,
+        step: (*step).into(),
+        due: due.parse()?,
+        attempt: attempt.parse()?,
+        successor: successor.parse()?,
+        scheduled: time(scheduled)?,
+        fired: time(fired)?,
+        admitted: time(admitted)?,
+        trace: (*trace).into(),
+    })
+}
 
-    // The hunter occupies the pocket's only exit. Validate every neighbor
-    // against the served map before staging the fixture.
-    for dy in -1..=1 {
-        for dx in -1..=1 {
-            let at = TilePos {
-                x: BRAINDEATH_POCKET.x.saturating_add_signed(dx),
-                y: BRAINDEATH_POCKET.y.saturating_add_signed(dy),
-                floor: BRAINDEATH_POCKET.floor,
-            };
-            if at != BRAINDEATH_POCKET && at != BRAINDEATH_APPROACH && walkable(at) {
-                return Err(
-                    format!("W13 fixture pocket has another walkable exit at {at:?}").into(),
+async fn wait_for_respawn(
+    client: &mut DevClientSession,
+    first: &SpawnObservation,
+) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
+    let mut reported_due = None;
+    let mut read_window = Duration::from_millis(20);
+    let mut enters = Vec::new();
+    let first_after_hunt = observe_spawn(client).await?.window;
+    loop {
+        client.service_liveness(read_window).await?;
+        for event in client.take_events() {
+            if let oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) = event {
+                enters.extend(
+                    delta
+                        .value
+                        .enter
+                        .into_iter()
+                        .filter(|entry| tile(entry.position).ok() == Some(BRAINDEATH_HOME)),
                 );
             }
         }
+        let current = observe_spawn(client).await?;
+        if (current.source, current.point) != (first.source, first.point) {
+            return Err(current.blocked("spawn point identity changed"));
+        }
+        if current.successor != 0 || current.attempt != 0 {
+            return Err(current.blocked("first respawn occurrence was blocked, skipped or retried"));
+        }
+        let Some(scheduled) = current.scheduled else {
+            if current.window
+                > first_after_hunt + BOOSTED_BRAINDEATH_INTERVAL_US + W13_SPAWN_TICK_US
+            {
+                return Err(
+                    current.blocked("spawn owner did not report a first respawn occurrence")
+                );
+            }
+            continue;
+        };
+        let due = scheduled + BOOSTED_BRAINDEATH_INTERVAL_US;
+        if reported_due.replace(due).is_none() {
+            evidence(&format!(
+                "W13_RESPAWN_SCHEDULE spawn={BRAINDEATH_SOURCE} source={} point={} trace={} scheduled_us={scheduled} due_us={due}",
+                current.source, current.point, current.trace
+            ));
+        }
+        let until_due = current.due.saturating_sub(current.window);
+        read_window = Duration::from_micros(
+            until_due
+                .saturating_sub(W13_SPAWN_TICK_US)
+                .clamp(20_000, 500_000),
+        );
+        if current.step == "Due" && current.due != due {
+            return Err(current.blocked("server scheduled a different interval"));
+        }
+        let Some(fired) = current.fired else {
+            if current.window >= due + W13_SPAWN_TICK_US {
+                return Err(current.blocked("spawn owner passed the first due tick without firing"));
+            }
+            continue;
+        };
+        if !(due..=due + W13_SPAWN_TICK_US).contains(&fired) {
+            return Err(current.blocked("respawn fired outside the boosted interval plus one tick"));
+        }
+        // A non-blockable point fires the spawn warning first, followed by admission.
+        let admission_due = fired + 4_200_000;
+        if current.step == "Admit" && current.due != admission_due {
+            return Err(current.blocked("server scheduled a different warning interval"));
+        }
+        if let (Some(admitted), Some(live)) = (
+            current.admitted,
+            current.live.filter(|live| Some(*live) != first.live),
+        ) {
+            if !(admission_due..=admission_due + W13_SPAWN_TICK_US).contains(&admitted) {
+                return Err(
+                    current.blocked("replacement was admitted outside the first admission tick")
+                );
+            }
+            if let Some(actor) = enters.iter().find(|entry| entry.entity == live) {
+                confirm_braindeath(actor, live, BRAINDEATH_HOME)?;
+                evidence(&format!(
+                    "W13_RESPAWN_ADMITTED spawn={BRAINDEATH_SOURCE} source={} point={} trace={} fired_us={fired} admitted_us={admitted} identity={live:?}",
+                    current.source, current.point, current.trace
+                ));
+                return Ok(*actor);
+            }
+            if current.window > admission_due + 2 * W13_SPAWN_TICK_US {
+                return Err(current.blocked(
+                    "server admitted the replacement without publishing its enter frame",
+                ));
+            }
+        } else if current.window >= admission_due + W13_SPAWN_TICK_US {
+            return Err(
+                current.blocked("spawn owner passed the admission tick without a replacement")
+            );
+        }
     }
-    Ok(BRAINDEATH_APPROACH)
 }
 
 // Global Relic Sword, one-handed, level 50, attack 42.
@@ -227,6 +373,10 @@ async fn stage_hunter(clients: &SeamClients<'_>, approach: TilePos) -> TestResul
     if changed.rows_affected() != 1 {
         return Err("W13 fixture requires one different saved offline world position".into());
     }
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=W13.full character={} tile={approach:?}",
+        uuid_text(&clients.characters[0])
+    ));
     Ok(())
 }
 
@@ -390,46 +540,6 @@ async fn enable_chase(client: &mut DevClientSession) -> TestResult {
     })??;
     evidence("W13_CHECK chase changed from Stand to Chase");
     Ok(())
-}
-
-async fn fixture_braindeath(
-    client: &mut DevClientSession,
-) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
-    client.take_events();
-    let player = tile(client.world_spatial().actor_position)?;
-    if player != BRAINDEATH_APPROACH {
-        return Err(format!(
-            "W13 fixture approach expected {BRAINDEATH_APPROACH:?}; observed {player:?}"
-        )
-        .into());
-    }
-    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    let answer = request_spawn(session, BRAINDEATH.into()).await?;
-    let target = parse_spawned_entity(&answer)?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    loop {
-        client.service_liveness(Duration::from_millis(100)).await?;
-        for event in client.take_events() {
-            let oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) = event else {
-                continue;
-            };
-            for actor in delta.value.enter {
-                if actor.entity != target {
-                    continue;
-                }
-                let position = tile(actor.position)?;
-                confirm_braindeath(&actor, target, BRAINDEATH_POCKET)?;
-                evidence(&format!(
-                    "FIXTURE row=W13.full kind=pocket-spawn source={BRAINDEATH_SOURCE} creature={BRAINDEATH} target={target:?} position={position:?} approach={player:?}"
-                ));
-                return Ok(actor);
-            }
-        }
-        if tokio::time::Instant::now() >= deadline {
-            let observed = client.world_entities().and_then(|view| view.get(&target));
-            return Err(format!("W13 deadline waiting for dedicated Braindeath enter frame: target={target:?} observed={observed:?} player={player:?}").into());
-        }
-    }
 }
 
 async fn prepare_hunter(
@@ -606,40 +716,25 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     verdict::Harness::global().progress("daily-boost-verified");
     enable_chase(&mut client).await?;
-    let first = fixture_braindeath(&mut client).await?;
-    let home = tile(first.position)?;
+    let spawn = observe_spawn(&client).await?;
+    let identity = spawn
+        .live
+        .ok_or_else(|| spawn.blocked("authored point has no initial live actor"))?;
+    let first = client
+        .world_entities()
+        .and_then(|view| view.get(&identity))
+        .copied()
+        .ok_or_else(|| spawn.blocked("authored actor is absent from the approach view"))?;
+    confirm_braindeath(&first, identity, tile(first.position)?)?;
+    evidence(&format!(
+        "W13_SPAWN source={BRAINDEATH_SOURCE} runtime_source={} point={} interval_us={BRAINDEATH_INTERVAL_US} boosted_interval_us={BOOSTED_BRAINDEATH_INTERVAL_US} identity={identity:?} trace={}",
+        spawn.source, spawn.point, spawn.trace
+    ));
     verdict::Harness::global().progress("dedicated-braindeath-visible");
     required_hunt(&mut client, 4, "selected creature", Some(first)).await?;
     verdict::Harness::global().progress("braindeath-killed-and-looted");
     evidence("W13_CHECK step=4 selected-creature-killed-and-looted");
-
-    // The fixture owns this cell. Require a new live enter there after the first kill.
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(100);
-    verdict::Harness::global().bounded_wait(deadline, "dedicated-braindeath-respawn");
-    let respawned = 'respawn: loop {
-        client.service_liveness(Duration::from_millis(100)).await?;
-        for event in client.take_events() {
-            let oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) = event else {
-                continue;
-            };
-            for actor in delta.value.enter {
-                if actor.kind == EntityKind::Creature && tile(actor.position)? == home {
-                    if actor.entity == first.entity {
-                        return Err(format!(
-                            "W13 respawn expected a new identity; observed {:?}",
-                            actor.entity
-                        )
-                        .into());
-                    }
-                    confirm_braindeath(&actor, actor.entity, home)?;
-                    break 'respawn actor;
-                }
-            }
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("W13 deadline waiting for dedicated Braindeath respawn at {home:?}; previous identity={:?}", first.entity).into());
-        }
-    };
+    let respawned = wait_for_respawn(&mut client, &spawn).await?;
     verdict::Harness::global().progress("braindeath-respawned");
     let step_5_observed = required_hunt(
         &mut client,

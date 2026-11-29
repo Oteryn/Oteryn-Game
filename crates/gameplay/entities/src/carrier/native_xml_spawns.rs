@@ -92,6 +92,12 @@ impl ChannelRuntimeV1 {
                     live: None,
                     attempt: 0,
                     successor: 0,
+                    #[cfg(any(test, feature = "test-support"))]
+                    scheduled_at: Some(activated_at_micros),
+                    #[cfg(any(test, feature = "test-support"))]
+                    fired_at: None,
+                    #[cfg(any(test, feature = "test-support"))]
+                    admitted_at: None,
                 });
             }
             realized.push(SpawnRealization {

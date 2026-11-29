@@ -1714,6 +1714,16 @@ impl ChannelRuntimeV1 {
             if let Some(next) = self.spawn_schedule.pending(point) {
                 self.spawn_deadlines.insert((next.due_micros, point));
             }
+            #[cfg(any(test, feature = "test-support"))]
+            if let Some(index) = self.carrier.spawn_index(SpawnSourceId(point.source)) {
+                let state = &mut self.carrier.spawns[index].cells[usize::from(point.ordinal)];
+                if pending.step == RespawnStep::Due && pending.successor == 0 {
+                    state.fired_at = Some(now_micros);
+                }
+                if outcome == RespawnOutcome::Admitted {
+                    state.admitted_at = Some(now_micros);
+                }
+            }
             match outcome {
                 RespawnOutcome::Warned { .. } => report.warnings.push(cell),
                 RespawnOutcome::Immediate => {}

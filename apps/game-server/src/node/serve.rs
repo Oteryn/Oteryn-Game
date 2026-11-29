@@ -3134,6 +3134,19 @@ async fn control_loop(
                     .unwrap_or_else(|| "rejected reason=damage_unavailable".to_owned()),
                     "qualification_damage",
                 ),
+                #[cfg(any(test, feature = "qualification-spawn"))]
+                Some(request) if request.starts_with(b"inspect-w13-spawn ") => (
+                    format!(
+                        "{} {}",
+                        qualification_fixture::inspect_w13_spawn(config, spawn, &request)
+                            .await
+                            .unwrap_or_else(
+                                || "rejected reason=spawn_point_unavailable".to_owned()
+                            ),
+                        connection.unwrap_or("no-trace"),
+                    ),
+                    "qualification_w13_spawn",
+                ),
                 Some(request) if request.starts_with(b"spawn ") => (
                     Box::pin(qualification_fixture::spawn(
                         root, authority, proof, config, native, spawn, &request,
@@ -3166,6 +3179,10 @@ async fn control_loop(
             };
             match event_name {
                 "ops_health" => event_traced("event=ops_health result=served", connection),
+                "qualification_w13_spawn" => event_traced(
+                    &format!("event=qualification_w13_spawn result={answer}"),
+                    connection,
+                ),
                 "qualification_damage" => {}
                 "ops_diagnose" => {
                     event_traced("event=ops_diagnose result=served", connection);

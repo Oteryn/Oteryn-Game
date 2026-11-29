@@ -245,6 +245,63 @@ pub(super) async fn spawn(
 }
 
 #[cfg(any(test, feature = "qualification-spawn"))]
+pub(super) async fn inspect_w13_spawn(
+    config: &NodeConfig,
+    owners: Option<SpawnOwners<'_>>,
+    request: &[u8],
+) -> Option<String> {
+    if !config.qualification_fixture {
+        return None;
+    }
+    let session = request
+        .strip_prefix(b"inspect-w13-spawn ")?
+        .strip_suffix(b"\n")?;
+    let session = crate::foundation::GameSessionId::decode(&parse_operation_id(session)?).ok()?;
+    let runtime = owners?.runtime.lock().await;
+    runtime.positioned_player_for_session(session).ok()??;
+    let point = runtime.qualification_spawn_point(
+        crate::foundation::MovementLocalPosition {
+            x: 32075,
+            y: 31829,
+            floor: -9,
+        },
+        "oteryn:creature.braindeath",
+    )?;
+    let live = point.live.map_or_else(
+        || "- 0".into(),
+        |actor| {
+            let id: String = actor
+                .placement_identity()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            format!("{id} {}", actor.actor_local_generation())
+        },
+    );
+    let pending = point.pending.map_or_else(
+        || "None 0 0 0".into(),
+        |p| {
+            format!(
+                "{:?} {} {} {}",
+                p.step, p.due_micros, p.attempt, p.successor
+            )
+        },
+    );
+    let time = |value: Option<u64>| value.map_or_else(|| "-".into(), |value| value.to_string());
+    Some(format!(
+        "w13-spawn {} {} {} {} {} {live} {pending} {} {} {}",
+        point.source,
+        point.ordinal,
+        point.authored_interval,
+        point.effective_interval,
+        point.window,
+        time(point.scheduled_at),
+        time(point.fired_at),
+        time(point.admitted_at),
+    ))
+}
+
+#[cfg(any(test, feature = "qualification-spawn"))]
 pub(super) async fn inspect_damage(
     config: &NodeConfig,
     owners: Option<SpawnOwners<'_>>,

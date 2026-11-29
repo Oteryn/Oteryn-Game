@@ -106,11 +106,39 @@ fn a_bundle_spawned_rat_killed_by_a_lethal_hit_respawns_on_the_owner_turn() {
     assert!(runtime.spawn_point_creatures()[0].2.is_none());
 
     crate::gameplay_transport::drive_owner_spawns(&mut runtime, 0);
-    let due = runtime.pending_respawn(point).expect("pending").due_micros;
+    let read_point = |runtime: &crate::foundation::ChannelRuntimeV1| {
+        runtime
+            .qualification_spawn_point(
+                crate::foundation::MovementLocalPosition {
+                    x: 1,
+                    y: 11,
+                    floor: -7,
+                },
+                "oteryn:creature.rat",
+            )
+            .expect("authored point")
+    };
+    let scheduled = read_point(&runtime);
+    assert_eq!(
+        (scheduled.source, scheduled.ordinal),
+        (point.source, point.ordinal)
+    );
+    assert_eq!(scheduled.scheduled_at, Some(0));
+    assert_eq!(scheduled.authored_interval, 30_000_000);
+    assert_eq!(scheduled.effective_interval, 30_000_000);
+    assert_eq!(scheduled.fired_at, None);
+    let due = scheduled.pending.expect("pending").due_micros;
     assert_eq!(due, 30_000_000);
     crate::gameplay_transport::drive_owner_spawns(&mut runtime, due);
     assert!(runtime.spawn_point_creatures()[0].2.is_none());
+    let warned = read_point(&runtime);
+    assert_eq!(warned.fired_at, Some(due));
+    assert_eq!(warned.admitted_at, None);
     crate::gameplay_transport::drive_owner_spawns(&mut runtime, due + 4_200_000);
+    let admitted = read_point(&runtime);
+    assert_eq!(admitted.fired_at, Some(due));
+    assert_eq!(admitted.admitted_at, Some(due + 4_200_000));
     let replacement = runtime.spawn_point_creatures()[0].2.expect("respawned rat");
     assert_ne!(replacement, rat);
+    assert_eq!(admitted.live, Some(replacement));
 }

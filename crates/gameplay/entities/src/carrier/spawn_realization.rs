@@ -330,6 +330,26 @@ pub(super) struct SpawnCellState {
     /// Bumped each time an occurrence chain ends `Skipped` and a fresh one starts (§4.3
     /// "terminal disposition"): keeps every occurrence identity for this cell unique.
     pub(super) successor: u32,
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) scheduled_at: Option<u64>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) fired_at: Option<u64>,
+    #[cfg(any(test, feature = "test-support"))]
+    pub(super) admitted_at: Option<u64>,
+}
+
+#[cfg(any(test, feature = "test-support"))]
+pub struct QualificationSpawnPoint {
+    pub source: u16,
+    pub ordinal: u8,
+    pub authored_interval: u64,
+    pub effective_interval: u64,
+    pub window: u64,
+    pub live: Option<ExactActorRef>,
+    pub pending: Option<spawn::PendingRespawn>,
+    pub scheduled_at: Option<u64>,
+    pub fired_at: Option<u64>,
+    pub admitted_at: Option<u64>,
 }
 
 /// One realized spawn source and its per-cell state, for this carrier's ownership
@@ -689,6 +709,55 @@ impl ChannelRuntimeV1 {
         debug_assert!(points.windows(2).all(|pair| pair[0].0 < pair[1].0));
         points
     }
+    /// Qualification readback from the spawn owner. Does not advance the scheduler.
+    #[cfg(any(test, feature = "test-support"))]
+    pub fn qualification_spawn_point(
+        &self,
+        position: MovementLocalPosition,
+        key: &str,
+    ) -> Option<QualificationSpawnPoint> {
+        let mut matches = self.carrier.spawns.iter().flat_map(|source| {
+            source
+                .definition
+                .placement_cells
+                .iter()
+                .enumerate()
+                .filter_map(move |(index, cell)| {
+                    let definition = &source.definition.points[index];
+                    (cell.x == position.x
+                        && cell.y == position.y
+                        && cell.floor == position.floor
+                        && definition.creature_target_identity == key)
+                        .then_some((source, index, definition))
+                })
+        });
+        let (source, index, definition) = matches.next()?;
+        if matches.next().is_some() {
+            return None;
+        }
+        let point = spawn::SpawnPoint {
+            source: source.source.0,
+            ordinal: u8::try_from(index).ok()?,
+        };
+        let live = source.cells[index]
+            .live
+            .filter(|actor| self.carrier.creature_alive(&self.continuity, *actor));
+        let window = self.spawn_drive_window.as_ref()?.window * spawn::OWNER_WINDOW_MICROS;
+        let state = source.cells[index];
+        Some(QualificationSpawnPoint {
+            source: point.source,
+            ordinal: point.ordinal,
+            authored_interval: definition.respawn_delay_micros,
+            effective_interval: self.spawn_timing(point).ok()?.respawn_delay_micros,
+            window,
+            live,
+            pending: self.pending_respawn(point),
+            scheduled_at: state.scheduled_at,
+            fired_at: state.fired_at,
+            admitted_at: state.admitted_at,
+        })
+    }
+
     /// The pending respawn occurrence of `point`, if any.
     pub fn pending_respawn(&self, point: spawn::SpawnPoint) -> Option<spawn::PendingRespawn> {
         self.spawn_schedule.pending(point)
@@ -713,26 +782,29 @@ impl ChannelRuntimeV1 {
     /// deadline index. The cursor resumes at the first point at or after where it stopped, so a
     /// source added or removed meanwhile neither repeats nor skips the others.
     pub(super) fn scan_spawn_points(&mut self, now_micros: u64) -> Result<(), CarrierError> {
-        let spawns = &self.carrier.spawns;
-        let Some(last_source) = spawns.len().checked_sub(1) else {
+        let Some(last_source) = self.carrier.spawns.len().checked_sub(1) else {
             return Ok(());
         };
         let cursor = self.spawn_scan_cursor;
-        let mut source = spawns.partition_point(|spawn| spawn.source.0 < cursor.source);
-        let mut cell = match spawns.get(source) {
+        let mut source = self
+            .carrier
+            .spawns
+            .partition_point(|spawn| spawn.source.0 < cursor.source);
+        let mut cell = match self.carrier.spawns.get(source) {
             Some(spawn) if spawn.source.0 == cursor.source => usize::from(cursor.ordinal),
             _ => 0,
         };
         if source > last_source {
             (source, cell) = (0, 0);
         }
-        if cell >= spawns[source].cells.len() {
+        if cell >= self.carrier.spawns[source].cells.len() {
             (source, cell) = (if source == last_source { 0 } else { source + 1 }, 0);
         }
         let start = (source, cell);
         let mut read = 0_usize;
         while read < SPAWN_GONE_SCAN_POINTS_PER_WINDOW_MAX {
-            let spawn = &spawns[source];
+            let spawn = &self.carrier.spawns[source];
+            let cell_count = spawn.cells.len();
             read += 1;
             #[cfg(any(test, feature = "test-support"))]
             {
@@ -755,16 +827,23 @@ impl ChannelRuntimeV1 {
                     .creature_gone(point, timing, now_micros)
                     .map_err(|_| CarrierError::CapacityExceeded)?;
                 self.spawn_deadlines.insert((due_micros, point));
+                #[cfg(any(test, feature = "test-support"))]
+                {
+                    let state = &mut self.carrier.spawns[source].cells[cell];
+                    state.scheduled_at = Some(now_micros);
+                    state.fired_at = None;
+                    state.admitted_at = None;
+                }
             }
             cell += 1;
-            if cell == spawn.cells.len() {
+            if cell == cell_count {
                 (source, cell) = (if source == last_source { 0 } else { source + 1 }, 0);
             }
             if (source, cell) == start {
                 break;
             }
         }
-        let next = &spawns[source];
+        let next = &self.carrier.spawns[source];
         self.spawn_scan_cursor = spawn::SpawnPoint {
             source: next.source.0,
             ordinal: u8::try_from(cell).map_err(|_| CarrierError::CapacityExceeded)?,
@@ -955,7 +1034,7 @@ impl ChannelActorCarrier {
 
     /// The index of `source` in `self.spawns`, which is kept in strictly ascending source
     /// order: a binary search, not a scan of every realized source.
-    fn spawn_index(&self, source: SpawnSourceId) -> Option<usize> {
+    pub(super) fn spawn_index(&self, source: SpawnSourceId) -> Option<usize> {
         self.spawns
             .binary_search_by_key(&source.0, |spawn| spawn.source.0)
             .ok()
@@ -1062,6 +1141,12 @@ impl ChannelActorCarrier {
                 live: Some(ExactActorRef(actor)),
                 attempt: 0,
                 successor: 0,
+                #[cfg(any(test, feature = "test-support"))]
+                scheduled_at: None,
+                #[cfg(any(test, feature = "test-support"))]
+                fired_at: None,
+                #[cfg(any(test, feature = "test-support"))]
+                admitted_at: None,
             });
         }
         self.spawns.insert(
@@ -1138,6 +1223,12 @@ impl ChannelActorCarrier {
             live: Some(ExactActorRef(actor)),
             attempt: 0,
             successor: 0,
+            #[cfg(any(test, feature = "test-support"))]
+            scheduled_at: None,
+            #[cfg(any(test, feature = "test-support"))]
+            fired_at: None,
+            #[cfg(any(test, feature = "test-support"))]
+            admitted_at: None,
         });
         self.initialize_position(continuity, actor, position_context, cell)?;
         Ok(())
