@@ -499,6 +499,31 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
 ) -> Result<bool, ServeEnd> {
+    let generation = admitted.continuity.connection_generation;
+    let logout = command.command_type == COMMAND_TYPE_LOGOUT_INTENT
+        && admitted
+            .continuity
+            .selected_capabilities
+            .command_selected(command.command_type)
+        && decode_logout_intent(command.payload).is_ok();
+    let guards = input_guards(authority, admitted, command);
+    if logout {
+        crate::gameplay_transport::logout::with_logout_command(
+            generation,
+            command.command_id,
+            guards,
+        )
+        .await
+    } else {
+        guards.await
+    }
+}
+
+async fn input_guards<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: &mut AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Result<bool, ServeEnd> {
     let house_input = match admitted.continuity.house_input_pending {
         Some(false) => Ok(()),
         pending => {
