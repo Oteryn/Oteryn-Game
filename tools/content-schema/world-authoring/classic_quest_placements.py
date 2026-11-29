@@ -92,7 +92,9 @@ def overlay_outputs(outputs, root=ROOT):
     previous = index["source"].get("classic_quests", {})
     digest = hashlib.sha256(capture).hexdigest()
     if "classic_quests" in index["source"] and previous.get("sha256") != digest:
-        raise ValueError("classic quest placement capture changed; rebuild from Crystal")
+        raise ValueError(
+            "classic quest placement capture changed; rebuild from Crystal"
+        )
     attrs = Counter(
         name
         for rows in groups.values()

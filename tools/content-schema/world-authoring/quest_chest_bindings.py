@@ -1274,8 +1274,12 @@ def apply_return_transitions(returns, check):
         for row in json.loads((ROOT / path).read_bytes())["records"]
     }
     for row in return_transition_rows(
-        returns, metadata.item_keys(ROOT), metadata.catalogue_keys(ROOT),
-        metadata.retained_portal_tiles(ROOT, set(returns) | {row["teleport"] for row in returns.values()}),
+        returns,
+        metadata.item_keys(ROOT),
+        metadata.catalogue_keys(ROOT),
+        metadata.retained_portal_tiles(
+            ROOT, set(returns) | {row["teleport"] for row in returns.values()}
+        ),
     ):
         key = row["declaration"]["identity"]["key"]
         if existing.setdefault(key, row) != row:
