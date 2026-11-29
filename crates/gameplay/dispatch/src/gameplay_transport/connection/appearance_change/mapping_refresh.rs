@@ -2,7 +2,7 @@
 use super::*;
 use crate::gameplay_transport::appearance_change::observation::Observation;
 use crate::gameplay_transport::appearance_change::observation::ObservationError::{
-    self, HolderBusy, Unavailable,
+    self, HolderBusy, ObjectLookUnavailable, Unavailable,
 };
 use oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntitiesDelta;
 
@@ -66,7 +66,7 @@ impl SessionAppearance {
             )
             .await;
         let observation = match observation {
-            Err(HolderBusy) if moved => {
+            Err(HolderBusy | ObjectLookUnavailable) if moved => {
                 // The movement already committed. Publish the new position using the
                 // exact incarnations the client knows. A later refresh will bind entrants.
                 let mut bindings = Vec::new();
