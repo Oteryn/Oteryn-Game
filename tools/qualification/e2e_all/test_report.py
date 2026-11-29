@@ -50,7 +50,7 @@ class ReportTests(unittest.TestCase):
     def test_supplemental_registry_rejects_invalid_and_duplicate_ids(self):
         for text in [
             '{"full": [["G01", "House"], ["G01", "Duplicate"]], "client": []}',
-            '{"full": [["G01", "House"]], "client": [["G01", "Duplicate"]]}',
+            '{"full": [], "client": [["N01", "House"], ["N01", "Duplicate"]]}',
             '{"full": [["G001", "House"]], "client": []}',
             '{"full": [["G01", ""]], "client": []}',
             '{"full": [], "client": [], "extra": []}',
@@ -58,6 +58,16 @@ class ReportTests(unittest.TestCase):
         ]:
             with self.subTest(text=text), self.assertRaises(ValueError):
                 supplemental_rows(text)
+
+    def test_full_row_requires_its_registered_replay(self):
+        full = [("P22a", "Tracker")]
+        clients = [("P22a", "Tracker replay")]
+        found = {"P22a.full": ("PASS", 1, "server capture")}
+        output, passed = summary([], found, additional_rows=full, client_rows=clients)
+        self.assertFalse(passed)
+        self.assertIn("required P22a.client replay did not pass", output)
+        found["P22a.client"] = ("PASS", 1, "replayed")
+        self.assertTrue(summary([], found, additional_rows=full, client_rows=clients)[1])
 
     def test_map_checks_include_failures_skips_and_reconciled_summaries(self):
         log = (

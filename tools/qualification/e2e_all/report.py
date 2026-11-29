@@ -167,14 +167,14 @@ def results(text):
 def supplemental_rows(text):
     """Register later journeys separately from the immutable re-audit matrix.
 
-    Client capture IDs are bounded slices; registering one never requires or
-    qualifies a nonexistent full journey with that ID.
+    A client capture paired with a full row is required for that full verdict.
+    Standalone client slices do not introduce a full journey.
     """
     registry = json.loads(text)
     if not isinstance(registry, dict) or registry.keys() != {"full", "client"}:
         raise ValueError("invalid supplemental row registry")
-    seen = set()
     for rows in registry.values():
+        seen = set()
         if not isinstance(rows, list):
             raise ValueError("invalid supplemental row list")
         for row in rows:
@@ -192,8 +192,8 @@ def summary(rows, found, node_status=0, client_status=0, map_evidence=None,
     rows = [*rows, *additional_rows]
     known = {key for key, _ in rows}
     clients = {f"{key}.client" for key, _ in client_rows}
-    if len(known) != len(rows) or any(key.split(".")[0] in known for key in clients):
-        raise ValueError("duplicate mechanic in the row registries")
+    if len(known) != len(rows) or len(clients) != len(client_rows):
+        raise ValueError("duplicate selector in the row registries")
     if any(scenario.split(".")[0] not in known and scenario not in clients for scenario in found):
         raise ValueError("result is not a mechanic in the matrix")
     output = ["mechanic | status | seconds | evidence / gap"]
@@ -202,6 +202,9 @@ def summary(rows, found, node_status=0, client_status=0, map_evidence=None,
         status, seconds, evidence = found.get(
             f"{row_id}.full", ("FAIL", 0.0, "complete scenario unimplemented or not reached")
         )
+        paired = f"{row_id}.client"
+        if status == "PASS" and paired in clients and found.get(paired, ("FAIL",))[0] != "PASS":
+            status, evidence = "FAIL", f"required {paired} replay did not pass"
         complete &= status == "PASS"
         output.append(f"{row_id} {name} | {status} | {seconds:.3f} | {evidence or ''}")
     for scenario, (status, seconds, evidence) in sorted(found.items()):

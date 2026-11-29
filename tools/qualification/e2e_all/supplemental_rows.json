@@ -82,6 +82,7 @@
     ["N07a", "Character titles capture"],
     ["N07b", "Boss cooldown tracker capture"],
     ["N07c", "Analyser facts capture"],
-    ["N07d", "Explored minimap terrain capture"]
+    ["N07d", "Explored minimap terrain capture"],
+    ["P22a", "Live Bestiary tracker controls and panel replay"]
   ]
 }
