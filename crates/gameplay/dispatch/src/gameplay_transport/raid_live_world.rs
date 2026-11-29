@@ -143,6 +143,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let receipt = runtime.realize_raid_spawn(stamp, identity, &spec, at.map(local), |owner, at| {
                         Some(map.view().matches(owner) && map.view().admits(at) && non_house(index.map(), at))
                     }).map_err(|_| DurabilityError::Unavailable)?;
+                    #[cfg(feature = "qualification-cast-evidence")]
+                    if raid_key == "raid:badger"
+                        && let Some(position) = receipt.placed_position()
+                    {
+                        super::operator_event(&format!(
+                            "event=raid_placement firing={:032x} wave={} entry={} index={} x={} y={} floor={}",
+                            u128::from_be_bytes(identity.firing_id), identity.wave, identity.entry,
+                            identity.index, position.x, position.y, position.floor,
+                        ));
+                    }
                     outcomes.push(RaidPlacementOutcome {
                         identity: creature.identity,
                         placed: matches!(receipt.outcome, RaidSpawnOutcome::Placed(_)),

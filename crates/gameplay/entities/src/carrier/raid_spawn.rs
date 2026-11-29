@@ -56,6 +56,15 @@ pub struct RaidSpawnReceipt {
     position: Option<MovementLocalPosition>,
 }
 
+impl RaidSpawnReceipt {
+    pub fn placed_position(&self) -> Option<MovementLocalPosition> {
+        match self.outcome {
+            RaidSpawnOutcome::Placed(_) => self.position,
+            RaidSpawnOutcome::Failed => None,
+        }
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct RaidCreatureStatus {
     pub identity: RaidSpawnIdentity,

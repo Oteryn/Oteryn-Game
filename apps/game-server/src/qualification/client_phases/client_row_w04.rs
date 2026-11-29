@@ -79,13 +79,33 @@ pub(super) async fn badger_slot(clients: &SeamClients<'_>) -> TestResult<i64> {
     .await?)
 }
 
+// Crystal 201189f8 Badger rectangle in the pinned Global coordinate frame.
+fn badger_tile((x, y, floor): (i32, i32, i32)) -> bool {
+    floor == 7 && (32633..=32715).contains(&x) && (31645..=31708).contains(&y)
+}
+
+#[test]
+fn badger_placement_rejects_outside_tiles() {
+    assert!(badger_tile((32633, 31645, 7)));
+    assert!(badger_tile((32715, 31708, 7)));
+    for tile in [
+        (32632, 31645, 7),
+        (32716, 31708, 7),
+        (32633, 31644, 7),
+        (32715, 31709, 7),
+        (32633, 31645, 6),
+    ] {
+        assert!(!badger_tile(tile));
+    }
+}
+
 pub(super) async fn assert_badger_slot(clients: &SeamClients<'_>, slot: i64) -> TestResult {
     // Crystal 201189f8, data-global/raids/abdendriel/badgers.xml: one 100-Badger
     // wave due at one second. The durable legacy scheduler has 60-second slots.
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let (fired, due, wave, completion, identities): (i64, i64, i64, i64, Vec<i16>) =
+    let (firing, fired, due, wave, completion, identities): (String, i64, i64, i64, i64, Vec<i16>) =
         sqlx::query_as(
-            "SELECT f.fired_at_ms, f.deadline_ms, w.committed_at_ms, done.committed_at_ms,
+            "SELECT replace(f.firing_id::text, '-', ''), f.fired_at_ms, f.deadline_ms, w.committed_at_ms, done.committed_at_ms,
                 ARRAY(SELECT c.creature_index FROM game_world_raid_creatures c
                      JOIN game_world_raid_creature_placements p
                      USING (firing_id, channel_id, wave, entry, creature_index)
@@ -104,9 +124,42 @@ pub(super) async fn assert_badger_slot(clients: &SeamClients<'_>, slot: i64) -> 
         .bind(clients.channel.as_slice())
         .fetch_one(&mut db)
         .await?;
+    let log = std::env::var_os("NODE_BOOT_CAST_EVIDENCE_LOG")
+        .ok_or("missing node evidence log for raid placements")?;
+    let log = std::fs::read_to_string(log)?;
+    let mut placements = std::collections::BTreeMap::new();
+    for line in log.lines().filter(|line| {
+        line.contains("event=raid_placement ")
+            && line
+                .split_whitespace()
+                .any(|field| field.strip_prefix("firing=") == Some(firing.as_str()))
+    }) {
+        let number = |name: &str| -> TestResult<i32> {
+            let prefix = format!("{name}=");
+            Ok(line
+                .split_whitespace()
+                .find_map(|field| field.strip_prefix(&prefix))
+                .ok_or_else(|| format!("missing placement {name}: {line}"))?
+                .parse()?)
+        };
+        let index = number("index")?;
+        let position = (number("x")?, number("y")?, number("floor")?);
+        if number("wave")? != 0
+            || number("entry")? != 0
+            || !badger_tile(position)
+            || placements
+                .insert(index, position)
+                .is_some_and(|prior| prior != position)
+        {
+            return Err(format!("invalid Badger placement: {line}").into());
+        }
+    }
+    if !placements.keys().copied().eq(0..100) {
+        return Err("missing exact Badger placement identities".into());
+    }
     if !(slot..slot + 60_000).contains(&fired)
         || due != fired + 1_000
-        || wave < due
+        || wave != due
         || completion <= wave
         || !identities.into_iter().eq(0..100)
     {
@@ -166,25 +219,37 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let slot = badger_slot(clients).await?;
     arm_badger_fixture("W04.client")?;
     let mut wave = None;
+    let mut pre_wave = None;
     verdict::Harness::global().bounded_wait(deadline, "observe-badger");
     let (wave, reply) = loop {
         let (reply, state, _refusals) =
-            observe_query(&mut client, &mut observation, deadline).await?;
-        if state.raid_key == "raid:badger"
-            && state.running
-            && state.committed_steps == 1
-            && state.active_creatures == 100
-        {
-            assert_raid_commit(&client, &reply, &state)?;
-            wave = Some(reply);
-        } else if assert_completed_badger(&state).is_ok()
-            && let Some(wave) = wave.take()
-        {
-            if wave.server_sequence >= reply.server_sequence {
-                return Err("running wave did not precede completion".into());
+            observe_query(&mut client, &mut observation, clients, deadline).await?;
+        match (
+            state.raid_key.as_str(),
+            state.running,
+            state.committed_steps,
+            state.active_creatures,
+        ) {
+            ("", false, 0, 0) if pre_wave.is_none() => {}
+            ("raid:badger", true, 0, 0) if wave.is_none() => {
+                assert_raid_commit(&client, &reply, &state)?;
+                pre_wave = Some(reply.server_sequence);
             }
-            assert_raid_commit(&client, &reply, &state)?;
-            break (wave, reply);
+            ("raid:badger", true, 1, 100)
+                if pre_wave.is_some_and(|sequence| sequence < reply.server_sequence) =>
+            {
+                assert_raid_commit(&client, &reply, &state)?;
+                wave = Some(reply);
+            }
+            ("raid:badger", false, 2, 100)
+                if wave
+                    .as_ref()
+                    .is_some_and(|prior| prior.server_sequence < reply.server_sequence) =>
+            {
+                assert_raid_commit(&client, &reply, &state)?;
+                break (wave.take().ok_or("missing running wave")?, reply);
+            }
+            _ => return Err(format!("unexpected Badger phase: {state:?} reply={reply:?}").into()),
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
@@ -282,9 +347,28 @@ async fn query(
     Ok((reply, state))
 }
 
+async fn committed_raid_phase(
+    clients: &SeamClients<'_>,
+) -> TestResult<Vec<(String, i16, i32, i64)>> {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_as(
+        "SELECT f.firing_id::text, r.state, r.committed_steps, r.updated_at_ms
+         FROM game_world_raid_firings f
+         JOIN game_world_raid_channel_runs r USING (firing_id)
+         WHERE f.world_id = encode($1, 'hex')::uuid
+           AND r.channel_id = encode($2, 'hex')::uuid
+         ORDER BY f.firing_id",
+    )
+    .bind(clients.world.as_slice())
+    .bind(clients.channel.as_slice())
+    .fetch_all(&mut db)
+    .await?)
+}
+
 pub(super) async fn observe_query(
     client: &mut DevClientSession,
     observation: &mut RaidObservation,
+    clients: &SeamClients<'_>,
     deadline: tokio::time::Instant,
 ) -> TestResult<(
     oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse,
@@ -294,6 +378,7 @@ pub(super) async fn observe_query(
     use oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
     let log = std::env::var_os("NODE_BOOT_CAST_EVIDENCE_LOG")
         .ok_or("missing node evidence log for raid query")?;
+    let before = committed_raid_phase(clients).await?;
     let mut attempts = Vec::with_capacity(5);
     for number in 1..=5 {
         let id = client.next_command_id();
@@ -310,7 +395,18 @@ pub(super) async fn observe_query(
         if reply.command_id != id {
             return Err(format!("raid query expected id {id}, got {reply:?}").into());
         }
+        if let Some(previous) = attempts.last() {
+            let previous: &oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse = previous;
+            if reply.server_sequence <= previous.server_sequence {
+                return Err("raid retry sequence did not advance".into());
+            }
+        }
         if reply.status == CommandStatus::Accepted {
+            if !attempts.is_empty() && committed_raid_phase(clients).await? != before {
+                return Err(
+                    format!("raid changed during Busy retry: {attempts:?} -> {reply:?}").into(),
+                );
+            }
             let state = wire::decode_raid_schedule_state(&reply.payload)
                 .map_err(|error| format!("raid state malformed: {error:?}"))?;
             return Ok((reply, state, attempts));
@@ -347,6 +443,9 @@ pub(super) async fn observe_query(
             || client.next_command_id() != id.checked_add(1).ok_or("command ID exhausted")?
         {
             return Err("ambiguous raid Busy or command ID did not advance".into());
+        }
+        if committed_raid_phase(clients).await? != before {
+            return Err(format!("raid changed before Busy retry: {attempts:?}").into());
         }
         evidence(&format!(
             "RETRY step=observe-badger attempt={number} command_id={id} server_sequence={} server_ts={server_ts}",

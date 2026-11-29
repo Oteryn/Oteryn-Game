@@ -113,8 +113,13 @@ fn assert_exchange(
     after_refusal: &GatedCommandResult,
     restored: &GatedCommandResult,
 ) -> Result<(), Error> {
-    let [running, completed, refusal, unchanged] =
-        replay_queries([wave, accepted, refused, after_refusal])?;
+    // Inject a decoder fault after the live exchanges, retaining their observed state.
+    let malformed = GatedCommandResult {
+        payload: vec![0x0a],
+        ..after_refusal.clone()
+    };
+    let [running, completed, refusal, unchanged, invalid] =
+        replay_queries([wave, accepted, refused, after_refusal, &malformed])?;
     assert_eq!(running.feedback, "Raid schedule updated");
     if running.summary != "raid:badger | Running\r\nCommitted steps: 1 | Active creatures: 100" {
         return Err(format!("unexpected running display: {:?}", running.summary).into());
@@ -128,6 +133,8 @@ fn assert_exchange(
     assert_eq!(unchanged.feedback, "Raid schedule updated");
     assert_eq!(unchanged.summary, COMPLETED_BADGER_SUMMARY);
 
+    assert_eq!(invalid.summary, COMPLETED_BADGER_SUMMARY);
+    assert_eq!(invalid.feedback, "Invalid raid schedule reply");
     let [fresh] = replay_queries([restored])?;
     assert_eq!(fresh.feedback, "Raid schedule updated");
     if fresh.summary != COMPLETED_BADGER_SUMMARY {
@@ -233,29 +240,5 @@ fn w04_rejects_empty_state_before_and_after_relog() -> Result<(), Error> {
             .to_string()
             .contains("unexpected display after relog")
     );
-    Ok(())
-}
-
-#[test]
-fn w04_malformed_accepted_payload_preserves_summary() -> Result<(), Error> {
-    let mut panel = Panel {
-        selected: true,
-        open: true,
-        pending: true,
-        pending_kind: wire::COMMAND_TYPE_RAID_SCHEDULE_QUERY,
-        summary: COMPLETED_BADGER_SUMMARY.to_owned(),
-        ..Panel::default()
-    };
-    let query = command(&panel, Intent::Query)?;
-    let malformed = GatedCommandResult {
-        command_id: 1,
-        server_sequence: 1,
-        status: CommandStatus::Accepted,
-        payload: vec![0x0a],
-    };
-    apply(&mut panel, &query, &malformed);
-    assert!(!panel.pending);
-    assert_eq!(panel.summary, COMPLETED_BADGER_SUMMARY);
-    assert_eq!(panel.feedback, "Invalid raid schedule reply");
     Ok(())
 }
