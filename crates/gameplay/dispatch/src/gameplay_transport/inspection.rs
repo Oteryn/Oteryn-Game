@@ -919,7 +919,7 @@ pub(super) fn tier_description(record: &ItemProfileRecord, tier: u8) -> String {
         match slot {
             Some(Slot::Head) => Some((5 * t * t + 190 * t + 5, "Momentum")),
             Some(Slot::Torso) => Some((
-                (307576 * t * t + 4406970 * t + 260000 + 50000) / 100000,
+                super::attack::ruse::base_chance(tier),
                 "Ruse",
             )),
             Some(Slot::Legs) => Some(((127 * t * t + 1070 * t + 73 + 50) / 100, "Transcendence")),

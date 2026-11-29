@@ -1265,6 +1265,7 @@ impl AutoAttackOwner {
             facts.target,
             facts.session,
             &occurrence,
+            requested > 0,
         ) {
             return Ok(SwingOutcome {
                 occurrence,

@@ -280,6 +280,7 @@ pub trait PlayerLethalVitals {
     /// The source owner retains its cancellation in the occurrence receipt before
     /// returning; no synthetic zero-damage HP/MP receipt is manufactured.
     /// A successful Dodge cancels the whole attack, including attached conditions.
+    /// Worn armor Ruse applies to health damage.
     fn dodge_source_attack(
         &self,
         _runtime: &ChannelRuntimeV1,
@@ -287,6 +288,7 @@ pub trait PlayerLethalVitals {
         _target: ExactActorRef,
         _session: GameSessionId,
         _occurrence: &str,
+        _health_damage: bool,
     ) -> bool {
         false
     }

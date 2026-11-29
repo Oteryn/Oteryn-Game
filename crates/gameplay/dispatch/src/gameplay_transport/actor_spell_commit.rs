@@ -955,6 +955,29 @@ fn stage_player_batch_inner(
                 let magnitude =
                     u32::try_from(*magnitude).map_err(|_| SpellCastDisposition::Rejected)?;
                 let health_before = replacement.next.vitals().health;
+                // Auto-attacks roll upstream of defence. A spell's dodge retains its
+                // normal aggression proof and an authoritative zero-loss receipt.
+                if attack.is_none() && magnitude > 0 {
+                    use super::super::attack::ruse;
+                    let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
+                        runtime.content_pin().server_artifact_digest(),
+                    );
+                    let id = ruse::occurrence(&batch.occurrence.id, *actor);
+                    if ruse::dodges(before, &root, id, u64::from(effect.sub_ordinal)) {
+                        health_receipts.push(
+                            crate::foundation::runtime_actor_spell_types::EffectReceipt {
+                                target: *actor,
+                                sub_ordinal: effect.sub_ordinal,
+                                health: Some(crate::foundation::OwnerDamageResult {
+                                    applied: false,
+                                    health_before: i64::from(health_before),
+                                    health_after: i64::from(health_before),
+                                }),
+                            },
+                        );
+                        continue;
+                    }
+                }
                 let now = batch
                     .now_us
                     .map(|time| time.get())

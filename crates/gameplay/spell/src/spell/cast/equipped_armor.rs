@@ -155,6 +155,11 @@ impl PlayerSpellState {
         self.equipped_offence.clone()
     }
 
+    #[must_use]
+    pub fn equipped_ruse_basis_points(&self) -> u64 {
+        self.equipped_offence.ruse_basis_points
+    }
+
     /// Replace the offence with that of a fresh committed equipment read.
     pub fn install_equipped_offence(&mut self, offence: EquippedOffence) {
         self.equipped_offence = offence;

@@ -23,6 +23,8 @@ pub struct EquippedOffence {
     /// Canary item.cpp:571-583,607-619: installed weapon and boots tiers.
     pub weapon_tier: u8,
     pub boots_tier: u8,
+    /// Worn armor's Ruse chance after boots amplification, in basis points.
+    pub ruse_basis_points: u64,
     pub reflect_percent: u64,
     /// Physical reflection points; other elements receive only reflectpercentall.
     pub reflect_flat: u32,

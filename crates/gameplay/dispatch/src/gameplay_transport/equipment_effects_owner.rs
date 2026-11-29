@@ -522,6 +522,7 @@ fn equipped_offence_inner(
         return None;
     }
     let mut tiers = (0, 0);
+    let mut armor_tier = 0;
     let mut conversion = None;
     let mut vibrancy = 0;
     let mut sums = [0_i64; 7];
@@ -552,6 +553,9 @@ fn equipped_offence_inner(
 
         if item.slot == 4 && in_own_slot(semantics, semantic_slot) {
             tiers.1 = item.tier;
+        }
+        if slot == EquipmentSlot::Armor && in_own_slot(semantics, semantic_slot) {
+            armor_tier = item.tier;
         }
         if item.slot == 6
             && matches!(&semantics.weapon, ReferenceItemField::Known(weapon)
@@ -622,6 +626,8 @@ fn equipped_offence_inner(
     offence.perfect_shot = shots;
     offence.weapon_tier = tiers.0;
     offence.boots_tier = tiers.1;
+    offence.ruse_basis_points =
+        crate::gameplay_transport::attack::ruse::worn_chance(armor_tier, tiers.1);
     Some(offence)
 }
 

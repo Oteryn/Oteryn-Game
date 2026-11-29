@@ -130,6 +130,14 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
         let Some(charm) = &mut self.charm else {
             return false;
         };
+        if base_damage > 0
+            && self
+                .states
+                .get(runtime, target, session)
+                .is_some_and(|state| super::ruse::dodges(state, &charm.root, charm.occurrence, 0))
+        {
+            return true;
+        }
         charm.base_damage = base_damage;
         charm_combat::evaluate(
             self.states,

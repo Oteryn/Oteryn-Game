@@ -32,6 +32,7 @@ mod house_transfer;
 mod monk_shrines;
 pub(super) mod player_block;
 pub(in crate::gameplay_transport) mod ranged;
+pub(super) mod ruse;
 mod shared_experience;
 pub(super) mod skill_training;
 

@@ -1857,6 +1857,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             return;
         };
+        if (hit.components.0 > 0 || hit.components.1 > 0)
+            && states
+                .get(runtime, hit.target, target_session)
+                .is_some_and(|state| {
+                    let id = swing_occurrence(
+                        hit.actor,
+                        hit.lineage,
+                        hit.ordinal,
+                        &hit.target.placement_identity(),
+                    );
+                    super::ruse::dodges(state, root, id, 0)
+                })
+        {
+            if !hit.extension {
+                publish_hit_sound(states, runtime, content, hit.actor, &hit.weapon);
+            }
+            train_pvp_swing(states, runtime, content, &hit, 0, now, trained);
+            return;
+        }
         let ranged_damage = if let Some(ranged) = &hit.weapon.ranged {
             self.ranged_player_damage(
                 permit,

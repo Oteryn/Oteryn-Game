@@ -371,6 +371,7 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
         target: ExactActorRef,
         session: GameSessionId,
         occurrence: &str,
+        health_damage: bool,
     ) -> bool {
         if self
             .states
@@ -380,6 +381,17 @@ impl PlayerLethalVitals for CharmSourceVitals<'_> {
             || runtime.assert_actor_spell_unreserved(target).is_err()
         {
             return false;
+        }
+        if health_damage
+            && self
+                .states
+                .get(runtime, target, session)
+                .is_some_and(|state| {
+                    let id = super::super::ruse::occurrence(occurrence, target);
+                    super::super::ruse::dodges(state, &self.root, id, 0)
+                })
+        {
+            return true;
         }
         let Ok(creature) = runtime.companion_snapshot(source) else {
             return false;
