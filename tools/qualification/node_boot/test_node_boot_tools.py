@@ -13,6 +13,7 @@ import tempfile
 import textwrap
 import time
 import unittest
+from unittest.mock import patch
 
 HERE = Path(__file__).resolve().parent
 # NODE_BOOT_RUN_SH runs the run.sh tests against another copy (a saved baseline).
@@ -855,6 +856,34 @@ class CloudRunSummaryTests(unittest.TestCase):
                             'test --locked -p oteryn-session --lib '
                             'e2e_s18_say_and_whisper_echo_replay -- --nocapture',
                         ])
+
+    def test_full_row_replay_requires_the_verified_checkout_head(self):
+        replay = load('client_replay')
+        head = 'a' * 40
+        test = 'e2e_s19_observer_typing_replay'
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            capture = work / 's19-sender.bin'
+            capture.write_bytes(b'gate test fixture')
+            log = work / 'node.log'
+            for marker, expected in (('', 'replay-failed'),
+                                     ('b' * 40, 'replay-failed'), (head, None)):
+                with self.subTest(marker=marker):
+                    cargo = work / 'cargo'
+                    cargo.write_text(
+                        '#!/bin/bash\n'
+                        f'echo "QUALIFICATION_REPLAY_HEAD={marker}"\n'
+                        f'echo "test tests::{test} ... ok"\n'
+                        'echo "test result: ok. 1 passed; 0 failed; 0 ignored"\n'
+                    )
+                    cargo.chmod(0o700)
+                    with patch.dict(os.environ, {'CARGO': str(cargo)}):
+                        cause = replay.replay_cause(
+                            'S19', 'oteryn-game-server', test, {capture.name}, work,
+                            capture.stat().st_mtime_ns - 1, [('e2e_all', 'PASS')], log,
+                            expected_head=head,
+                        )
+                    self.assertEqual(cause, expected)
 
     def test_excluded_client_server_pass_has_no_replay_verdict(self):
         with tempfile.TemporaryDirectory() as tmp:

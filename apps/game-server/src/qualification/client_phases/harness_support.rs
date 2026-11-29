@@ -1,6 +1,8 @@
 //! Shared assertions for indexed qualification rows.
 
 use super::TestResult;
+mod recording;
+pub(super) use recording::{ObservedWire, RecordingWire};
 // The merged fixture split removed this name while newer rows still import it.
 // Preserve those callers and apply the first-attempt mechanic assertion.
 pub(super) use super::logout_once as logout_retrying_busy;
@@ -177,18 +179,19 @@ pub(in crate::qualification) async fn drain_through_logout(
     .map_err(|_| "logout reply was not received before the drain deadline")?
 }
 
-/// Looks up an NPC or creature in the current visibility store or in the
+/// Looks up a named player, NPC or creature in the current visibility store or in the
 /// entries from a specific snapshot or visibility delta.
 // Row migrations are separate from the shared harness lane.
 #[allow(dead_code)]
 pub(in crate::qualification) fn exact_visible_actor<'a>(
     entries: impl IntoIterator<Item = &'a WorldSpatialEntity>,
     id: EntityRef,
+    kind: EntityKind,
     name: &str,
 ) -> TestResult<&'a WorldSpatialEntity> {
     let mut matches = entries.into_iter().filter(|entry| {
         entry.entity == id
-            && matches!(entry.kind, EntityKind::Npc | EntityKind::Creature)
+            && entry.kind == kind
             && entry
                 .display_name
                 .as_ref()

@@ -26,8 +26,10 @@ SERVER_ROW = re.compile(
     r"^SEAM_EVIDENCE (e2e_all|e2e_capture) scenario=([A-Za-z0-9]+\.(?:full|client)) "
     r"status=(PASS|FAIL|SKIPPED|MISSING-SERVER|MISSING-CLIENT|CAPTURED)(?:\s|$)"
 )
+# These full journeys own the captures that qualify their client replay.
+FULL_ROW_REPLAYS = {"S19.full": "e2e_s19_observer_typing_replay"}
 PACKAGES = (
-    "apps/client", "crates/session", "crates/client-ui", "crates/client-runtime",
+    "apps/client", "apps/game-server", "crates/session", "crates/client-ui", "crates/client-runtime",
     "crates/client-domain", "tools/dev-client",
 )
 
@@ -95,12 +97,15 @@ def capture_names(row, source):
     return set(re.findall(rf'"({row}[-_.][\w.-]+\.(?:bin|txt|json))"', source))
 
 
-def replay_targets():
+def row_replay_registrations():
     registration = ROOT / "tools/qualification/e2e_all/capture_replays.txt"
-    registered = dict(
+    return FULL_ROW_REPLAYS | dict(
         line.split() for line in registration.read_text().splitlines()
         if line and not line.startswith("#") and line.split()[0].endswith(".client")
     )
+
+
+def replay_targets(registered):
     targets = {}
     for package in PACKAGES:
         for path in (ROOT / package / "src").rglob("*.rs"):
@@ -115,14 +120,14 @@ def replay_targets():
                 if not any(row.lower() == f"{inferred}.client" for row in registered):
                     matches.append((f"{inferred}.client", next(iter(tests))))
             for scenario, test in matches:
-                row = scenario.removesuffix(".client").lower()
+                row = scenario.split(".")[0].lower()
                 targets.setdefault(row, []).append(
                     (f"oteryn-{Path(package).name}", test, capture_names(row, source))
                 )
     return targets
 
 
-def replay_cause(row, package, test, names, captures, started_ns, server, log):
+def replay_cause(row, package, test, names, captures, started_ns, server, log, expected_head=None):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
     files = set()
@@ -162,6 +167,10 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     passed_test = re.search(rf"^test (?:\w+::)*{test} \.\.\. ok$", result.stdout, re.MULTILINE)
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
+    if expected_head is not None and re.findall(
+        r"^QUALIFICATION_REPLAY_HEAD=([0-9a-f]{40})$", result.stdout, re.MULTILINE
+    ) != [expected_head]:
+        return "replay-failed"
     if len(server) != 1 or server[0] not in {
         ("e2e_all", "PASS"), ("e2e_all", "CAPTURED"), ("e2e_capture", "CAPTURED"),
     }:
@@ -181,23 +190,31 @@ def main(log, batch, validate=False, started=None):
     if validate or failed:
         return failed
 
-    rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
+    registrations = row_replay_registrations()
+    rows = sorted(scenario for scenario in selected if scenario.endswith(".client") or scenario in registrations)
     if not rows:
         return 0
     capture_dir = os.environ.get("E2E_ALL_CAPTURE_DIR")
     started_ns = started.stat().st_mtime_ns if started and capture_dir else None
     captures = Path(capture_dir or ".")
-    targets = replay_targets()
+    targets = replay_targets(registrations)
     failed = False
     for scenario in rows:
-        row = scenario.removesuffix(".client")
+        row, lane = scenario.split(".")
+        expected_head = None
+        if lane == "full":
+            result = subprocess.run(["git", "rev-parse", "--verify", "HEAD"], cwd=ROOT,
+                                    capture_output=True, text=True)
+            expected_head = result.stdout.strip()
+            if result.returncode or not re.fullmatch(r"[0-9a-f]{40}", expected_head):
+                return batch_failure("replay-head-unavailable", scenario)
         module = f"e2e_{row.lower()}"
         matches = targets.get(row.lower(), [])
         package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
-        cause = replay_cause(row, package, test, names, captures, started_ns, server_rows.get(scenario), log)
+        cause = replay_cause(row, package, test, names, captures, started_ns, server_rows.get(scenario), log, expected_head)
         verdict = "FAIL" if cause else "PASS"
         detail = f" cause={cause} root={scenario}/replay" if cause else ""
-        print(f"SEAM_EVIDENCE e2e_all scenario={scenario} status={verdict} "
+        print(f"SEAM_EVIDENCE e2e_all scenario={row}.client status={verdict} "
               f"seconds=0.000 evidence=replay:{test}{detail}")
         failed |= cause is not None
     return int(failed)

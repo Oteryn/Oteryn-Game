@@ -241,17 +241,26 @@ fn exact_actor_requires_identity_generation_kind_and_case_sensitive_name() -> Te
     };
 
     assert_eq!(
-        exact_visible_actor([&stale, &creature, &npc], npc.entity, "Oressa")?,
+        exact_visible_actor(
+            [&stale, &creature, &npc],
+            npc.entity,
+            EntityKind::Npc,
+            "Oressa"
+        )?,
         &npc
     );
     assert_eq!(
-        exact_visible_actor([&creature], creature.entity, "Oressa")?,
+        exact_visible_actor([&creature], creature.entity, EntityKind::Creature, "Oressa")?,
         &creature
     );
-    assert!(exact_visible_actor([&npc], npc.entity, "oressa").is_err());
-    assert!(exact_visible_actor([&stale], npc.entity, "Oressa").is_err());
-    assert!(exact_visible_actor([&player], npc.entity, "Oressa").is_err());
-    assert!(exact_visible_actor([&nameless], npc.entity, "Oressa").is_err());
-    assert!(exact_visible_actor([&npc, &npc], npc.entity, "Oressa").is_err());
+    assert!(exact_visible_actor([&npc], npc.entity, EntityKind::Npc, "oressa").is_err());
+    assert!(exact_visible_actor([&stale], npc.entity, EntityKind::Npc, "Oressa").is_err());
+    assert_eq!(
+        exact_visible_actor([&npc, &player], player.entity, EntityKind::Player, "Oressa")?,
+        &player
+    );
+    assert!(exact_visible_actor([&player], npc.entity, EntityKind::Npc, "Oressa").is_err());
+    assert!(exact_visible_actor([&nameless], npc.entity, EntityKind::Npc, "Oressa").is_err());
+    assert!(exact_visible_actor([&npc, &npc], npc.entity, EntityKind::Npc, "Oressa").is_err());
     Ok(())
 }
