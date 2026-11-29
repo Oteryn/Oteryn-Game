@@ -273,6 +273,17 @@ fn cube_reward(
     (expected == *actual).then_some(reward)
 }
 
+async fn collateral_custody(scope: &SeamClients<'_>) -> TestResult<Vec<String>> {
+    use sqlx::Connection;
+    let mut connection = sqlx::PgConnection::connect(scope.url).await?;
+    let snapshot = sqlx::query_scalar(include_str!("full_row_w09_custody.sql"))
+        .bind(scope.characters[0].as_slice())
+        .fetch_all(&mut connection)
+        .await?;
+    connection.close().await?;
+    Ok(snapshot)
+}
+
 async fn expected_cube_draws(
     scope: &SeamClients<'_>,
     pool: &[NonZeroU32],
@@ -838,6 +849,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("W09 fresh admission did not serve exactly the seeded items".into());
     }
 
+    let collateral_before = collateral_custody(&scope).await?;
+    if collateral_before.is_empty() {
+        return Err("W09 durable custody omitted the main backpack".into());
+    }
+
     // Global Gift of Life requires a level-300 character and a 250-point green allocation.
     // https://tibia.fandom.com/wiki/Gift_of_Life
     use oteryn_protocol_oteryn::wheel;
@@ -1144,7 +1160,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     let settled = expected;
     let used_session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    logout_with_custody(&mut client, &scope, &collateral_before).await?;
     let mut fresh = connect_character(&scope, 0xd2, 0).await?;
     if fresh.join_snapshot().game_session_id == used_session {
         return Err("W09 durable verification reused the USE session".into());
@@ -1232,7 +1248,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if entitlement != initial_entitlement {
         return Err("W09 Premium entitlement changed before the final relog".into());
     }
-    logout(&mut fresh).await?;
+    logout_with_custody(&mut fresh, &scope, &collateral_before).await?;
     let mut verified = connect_character(&scope, 0xd2, 0).await?;
     if verified.join_snapshot().game_session_id == refused_session
         || quantities(&verified)? != settled
@@ -1263,10 +1279,48 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     platform_premium_evidence(&scope, &mut verified, Some((&entitlement, revision))).await?;
     assert_cooling_down(&mut verified, spell, &settled).await?;
-    logout(&mut verified).await?;
+    logout_with_custody(&mut verified, &scope, &collateral_before).await?;
     evidence(
         "W09_CHECK spell-reset=paid-recast durable-inventory=verified cooldown-refusal=observed",
     );
+    Ok(())
+}
+
+async fn logout_with_custody(
+    client: &mut DevClientSession,
+    scope: &SeamClients<'_>,
+    expected: &[String],
+) -> TestResult {
+    let inventory = client
+        .inventory()
+        .cloned()
+        .ok_or("W09 inventory missing at logout")?;
+    let views = client.session_mut().container_views().cloned();
+    let open = client.session_mut().open_container().cloned();
+    client.take_events();
+    logout(client).await?;
+    for event in client.take_events() {
+        let (changed, sequence) = match event {
+            SessionEvent::Inventory(delta) => (delta.value != inventory, delta.server_sequence),
+            SessionEvent::ContainerViews(delta) => {
+                (Some(&delta.value) != views.as_ref(), delta.server_sequence)
+            }
+            SessionEvent::OpenContainer(delta) => {
+                (Some(&delta.value) != open.as_ref(), delta.server_sequence)
+            }
+            _ => continue,
+        };
+        if changed {
+            return Err(format!("W09 late custody change at logout sequence={sequence}").into());
+        }
+    }
+    let actual = collateral_custody(scope).await?;
+    if actual != expected {
+        return Err(format!(
+            "W09 durable backpack, equipment or nested custody changed: {expected:?} -> {actual:?}"
+        )
+        .into());
+    }
     Ok(())
 }
 
