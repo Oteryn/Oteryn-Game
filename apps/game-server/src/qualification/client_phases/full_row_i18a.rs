@@ -635,17 +635,20 @@ async fn browse_open(
         )
         .await?;
     unopened_view_barrier(client).await?;
-    if delta.server_sequence <= reply_sequence
-        || tile(client.world_spatial().actor_position)? != expected
-        || client.take_events().iter().any(|event| {
-            invalid_open_event(event)
-                || matches!(
-                    event,
-                    SessionEvent::WorldSpatial(_) | SessionEvent::WorldSpatialEntities(_)
-                )
-        })
-    {
-        return Err("step=browse-open observed=invalid-view-delta-order".into());
+    let position = tile(client.world_spatial().actor_position)?;
+    let events = client.take_events();
+    let unexpected = events.iter().find(|event| {
+        invalid_open_event(event)
+            || matches!(
+                event,
+                SessionEvent::WorldSpatial(_) | SessionEvent::WorldSpatialEntities(_)
+            )
+    });
+    if delta.server_sequence <= reply_sequence || position != expected || unexpected.is_some() {
+        return Err(format!(
+            "step=browse-open observed=invalid-view-delta-order target={at:?} walk={expect_walk} result={reply_sequence} delta={} expected={expected:?} position={position:?} unexpected={unexpected:?}",
+            delta.server_sequence,
+        ).into());
     }
     let views = selected_container_views(client.selected_capabilities(), &delta.payload)
         .map_err(|error| format!("step=browse-open observed=invalid-view-{error:?}"))?;
@@ -875,6 +878,22 @@ fn refusal_changed_state(event: &SessionEvent, distant: TilePos) -> bool {
     }
 }
 
+fn refusal_event_changed_state(
+    event: &SessionEvent,
+    positions: &mut std::collections::BTreeMap<u64, ActorPosition>,
+    map: &oteryn_protocol_oteryn::world_map::WorldMapViewSnapshot,
+    distant: TilePos,
+) -> TestResult<bool> {
+    if let Some(sequence) = sidecar_sequence(event) {
+        check_sidecar_position(positions, sequence, distant)?;
+        return Ok(false);
+    }
+    Ok(match event {
+        SessionEvent::WorldMap(delta) => map_changes_state(map, &delta.value),
+        _ => refusal_changed_state(event, distant),
+    })
+}
+
 fn authored_wrong_floor(
     actor: TilePos,
     exists: impl Fn(TilePos) -> bool,
@@ -997,8 +1016,12 @@ async fn close_browse(client: &mut BrowseSession, view_id: u8) -> TestResult {
         return Err("step=browse-close observed=unclosed-field".into());
     }
     unopened_view_barrier(client).await?;
-    if client.take_events().iter().any(invalid_open_event) {
-        return Err("step=browse-close observed=extra-view-update".into());
+    if let Some(event) = client
+        .take_events()
+        .iter()
+        .find(|event| invalid_open_event(event))
+    {
+        return Err(format!("step=browse-close observed=extra-view-update event={event:?}").into());
     }
     Ok(())
 }
@@ -1104,21 +1127,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     client.service_liveness(Duration::from_secs(1)).await?;
     let mut positions = take_spatial_positions(&observed)?;
     for event in client.take_events() {
-        if let Some(sequence) = sidecar_sequence(&event) {
-            check_sidecar_position(&mut positions, sequence, distant)?;
-        }
-        if let SessionEvent::WorldMap(delta) = &event {
-            if map_changes_state(&map_before_refusal, &delta.value) {
-                return Err(format!(
-                    "step=browse-other-floor observed=map-change sequence={} before={:?} after={:?} cleared={} tiles={}",
-                    delta.server_sequence, map_before_refusal.header.origin, delta.value.header.origin,
-                    delta.value.cleared.len(), delta.value.tiles.len()
-                ).into());
-            }
-        } else if refusal_changed_state(&event, distant) {
+        if refusal_event_changed_state(&event, &mut positions, &map_before_refusal, distant)? {
             return Err(format!(
-                "step=browse-other-floor observed=unexpected-event domain={}",
-                event.domain_id()
+                "step=browse-other-floor observed=unexpected-event event={event:?}"
             )
             .into());
         }
@@ -1450,6 +1461,54 @@ fn browse_audit_rejects_absent_wrong_floor_and_unbound_inventory_effects() -> Te
         })
     );
     assert!(require_after_result(10, 11).is_err());
+    Ok(())
+}
+
+#[test]
+fn browse_audit_distinguishes_paired_advisory_frames_from_movement() -> TestResult {
+    use oteryn_dev_client::AppliedDelta;
+    use oteryn_protocol_oteryn::{
+        inventory_capacity::InventoryCapacity,
+        world_map::{MapViewHeader, WorldMapViewSnapshot},
+    };
+
+    let position = ActorPosition {
+        x: 10,
+        y: 10,
+        floor: 7,
+    };
+    let distant = tile(position)?;
+    let event = SessionEvent::InventoryCapacity(AppliedDelta {
+        server_sequence: 12,
+        base_revision: 1,
+        new_revision: 2,
+        value: InventoryCapacity {
+            capacity: 100,
+            free: 100,
+        },
+    });
+    let map = WorldMapViewSnapshot {
+        header: MapViewHeader {
+            origin: position,
+            content_generation: [0; 32],
+            bundle_digest: [0; 32],
+            reset_epoch: 0,
+            first_visible_floor: 0,
+        },
+        tiles: Vec::new(),
+    };
+    let mut positions = std::collections::BTreeMap::new();
+    assert!(refusal_event_changed_state(&event, &mut positions, &map, distant).is_err());
+    positions.insert(12, ActorPosition { x: 11, ..position });
+    assert!(refusal_event_changed_state(&event, &mut positions, &map, distant).is_err());
+    positions.insert(12, position);
+    assert!(!refusal_event_changed_state(
+        &event,
+        &mut positions,
+        &map,
+        distant
+    )?);
+    assert!(positions.is_empty());
     Ok(())
 }
 
