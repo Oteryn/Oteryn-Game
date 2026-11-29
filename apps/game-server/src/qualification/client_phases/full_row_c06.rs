@@ -451,12 +451,13 @@ pub(super) async fn acquire(
             } else {
                 0
             };
-            let approach = wire::TALK_RANGE_TILES - wander;
-            route(world, here, |at| {
-                n.placements.iter().any(|p| {
-                    (item_id != BLANK_RUNE_ID || (p.x, p.y, p.floor) == THAIS_XODET)
-                        && p.floor == at.floor
-                        && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
+            (wire::TALK_RANGE_TILES - wander..=wire::TALK_RANGE_TILES).find_map(|approach| {
+                route(world, here, |at| {
+                    n.placements.iter().any(|p| {
+                        (item_id != BLANK_RUNE_ID || (p.x, p.y, p.floor) == THAIS_XODET)
+                            && p.floor == at.floor
+                            && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= approach
+                    })
                 })
             })
             .map(|p| (n, p))
@@ -486,7 +487,7 @@ pub(super) async fn acquire(
                         position.floor == -i16::from(p.floor)
                             && if npc.key == XODET {
                                 distance <= XODET_WANDER_RADIUS
-                                    && entry.display_name.is_none_or(|name| {
+                                    && entry.display_name.is_some_and(|name| {
                                         name.as_str().is_ok_and(|name| name == "Xodet")
                                     })
                             } else {
