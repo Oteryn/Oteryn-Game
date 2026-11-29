@@ -1071,7 +1071,13 @@ pub(super) async fn npc_bank_talk(
     let (inventory, skip_opening, quest_now) = if needs_read {
         drop(runtime);
         let quest_now = if needs_clock {
-            admission.root.read_quest_clock().await.ok()
+            let Ok(now) = super::AdmissionRetryBudget::for_command(admission.root)
+                .retry_command_guard(async || admission.root.read_quest_clock().await)
+                .await
+            else {
+                return unknown();
+            };
+            Some(now)
         } else {
             None
         };

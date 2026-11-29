@@ -247,6 +247,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         result: SkinningOutcome,
     ) -> UseOutcome {
         if result.disposition == UseDisposition::Committed {
+            self.states.loop_ground.invalidate();
             self.refresh_skinning_projection(fence, result.corpse).await;
         }
         drop(permit);
@@ -298,6 +299,5 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &corpse.definition.revision_ref,
             );
         }
-        self.states.loop_ground.invalidate();
     }
 }

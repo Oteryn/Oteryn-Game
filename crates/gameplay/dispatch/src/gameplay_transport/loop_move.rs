@@ -1504,6 +1504,18 @@ pub(super) async fn move_loop_item_with_house_capacity(
         map.facts
             .emit_movement_effect(TilePos { x, y, floor }, effect);
     }
+    // Publish the tile-order event while the same Channel lane still excludes
+    // observers. Even pickup + re-drop between two view polls must append the item.
+    if touches_ground && matches!(&committed, Ok(Ok(receipt)) if !receipt.replayed) {
+        let destination = match request.target {
+            LoopTarget::Ground(to) => Some(to),
+            _ => None,
+        };
+        admission
+            .states
+            .browse_fields
+            .committed_move(request.item, destination);
+    }
     if let Ok(Ok(receipt)) = &committed
         && touches_ground
         && (ordinary_move || receipt.replayed)
@@ -1536,18 +1548,6 @@ pub(super) async fn move_loop_item_with_house_capacity(
         {
             return LoopMoveResult::Unknown;
         }
-    }
-    // Publish the tile-order event while the same Channel lane still excludes
-    // observers. Even pickup + re-drop between two view polls must append the item.
-    if touches_ground && matches!(&committed, Ok(Ok(receipt)) if !receipt.replayed) {
-        let destination = match request.target {
-            LoopTarget::Ground(to) => Some(to),
-            _ => None,
-        };
-        admission
-            .states
-            .browse_fields
-            .committed_move(request.item, destination);
     }
     if matches!(committed, Ok(Err(_))) {
         ground_change.0 = None;

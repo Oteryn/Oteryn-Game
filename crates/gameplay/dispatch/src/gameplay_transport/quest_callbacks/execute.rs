@@ -1280,7 +1280,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(fences) = await_receipt!(self.party_fences(plan)) else {
                 return UseDisposition::Rejected;
             };
-            let Some(context) = plan.context(runtime, fences) else {
+            let Some(context) = plan.context(self, session, callback, runtime, fences) else {
                 return UseDisposition::Rejected;
             };
             context

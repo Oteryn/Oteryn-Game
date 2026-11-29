@@ -913,10 +913,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         Ok(())
     }
 
-    pub(super) fn has_unresolved_quest_use(&self, session: GameSessionId) -> bool {
-        self.has_pending_source_boss(session) || self.has_pending_quest_callback(session)
-    }
-
     pub(super) fn has_pending_quest_callback(&self, session: GameSessionId) -> bool {
         if self.states.grizzly_boss.has_pending(session)
             || self

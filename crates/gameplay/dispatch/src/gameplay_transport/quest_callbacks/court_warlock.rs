@@ -256,10 +256,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .source_boss
             .lock()
             .map_or(true, |pending| {
-                pending.as_ref().is_some_and(|p| {
-                    p.wire_command
-                        .is_some_and(|cmd| cmd.game_session_id() == session)
-                })
+                pending.as_ref().is_some_and(|p| p.session == session)
             })
     }
 

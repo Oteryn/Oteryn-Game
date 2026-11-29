@@ -97,6 +97,9 @@ pub(super) async fn recover_paid_wire_use(
     let after =
         super::event_object_uncertainty::exchange_uncertain(owner, admitted, &payload).await?;
     assert!(owner.source_boss_use_unresolved(session));
+    assert!(owner.quest_callback_unresolved(session).await);
+    assert!(!owner.quest_callback_unresolved(peer.1).await);
+    assert!(owner.has_pending_paid_quest_callback(peer.1));
     let cooldowns = active_cooldowns(h, lever).await?;
     assert_eq!(cooldowns.len(), 2);
     let observer = {
