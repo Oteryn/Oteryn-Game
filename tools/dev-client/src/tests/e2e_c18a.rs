@@ -907,7 +907,7 @@ fn rejects_an_unexplained_cast_refund() {
         (18, 30, 100, 9_100),
     ];
     let mut early_credit = verified;
-    early_credit[1].3 -= 201;
+    early_credit[1].3 -= 1;
     assert!(!crate::qualification_mana_history(
         charged,
         &early_credit,
@@ -927,7 +927,7 @@ fn rejects_an_unexplained_cast_refund() {
     assert!(!crate::qualification_mana_history(
         charged, &jittered, 30, logout
     ));
-    // Three early intervals cannot all fit one timeline within the sampling window.
+    // An early credit cannot satisfy the exact interval.
     let too_fast = [
         (12, 24, 100, 1_000),
         (14, 26, 100, 3_900),
@@ -964,7 +964,7 @@ fn logout_vitals_require_the_exact_conjure_and_verified_food_credit() {
         (18, 178, 99, 9_000),
     ];
     assert!(verify(initial, &history, 300, (20, 178, 99), 16, 9_100));
-    assert!(!verify(initial, &history, 300, (20, 178, 99), 16, 12_201));
+    assert!(!verify(initial, &history, 300, (20, 178, 99), 16, 12_001));
     assert!(!verify(initial, &history, 300, (20, 180, 99), 16, 9_100));
     let mut wrong_debit = history;
     wrong_debit[2].2 = 100;
@@ -1260,7 +1260,7 @@ async fn replay_setup_command(
     session: &mut Session<tokio::io::DuplexStream>,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
 ) -> Result<(), Error> {
-    use oteryn_protocol_oteryn::{item_view, npc_service, target_move, world_object, world_spatial};
+    use oteryn_protocol_oteryn::{item_view, npc_service, rest_status, target_move, world_object, world_spatial};
     let selected = session.selected_capabilities();
     let payload = command.payload;
     match command.command_type {
@@ -1297,6 +1297,17 @@ async fn replay_setup_command(
             let intent = npc_service::decode_npc_trade_intent(payload).map_err(|error| format!("{error:?}"))?;
             let outcome = oteryn_client_runtime::npc_shop::buy(session, &intent).await?;
             assert_eq!(outcome, npc_service::NpcIntentDisposition::Ok);
+        }
+        rest_status::COMMAND_TYPE_REST_STATUS_QUERY => {
+            assert!(payload.is_empty());
+            let reply = session.gated_command(
+                rest_status::CAPABILITY_REST_STATUS_V1,
+                command.command_type,
+                payload,
+            ).await?;
+            assert_eq!(reply.status, CommandStatus::Accepted);
+            assert!(rest_status::RestStatus::decode(&reply.payload)
+                .is_some_and(|status| status.food_remaining_ms > 0));
         }
         other => return Err(format!("Unexpected C18a capability command in admission capture {other}").into()),
     }

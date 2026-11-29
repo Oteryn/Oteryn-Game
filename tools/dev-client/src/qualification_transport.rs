@@ -170,10 +170,8 @@ pub fn qualification_runner_identity() -> io::Result<String> {
     runner.ok_or_else(|| io::Error::other("C18a replay requires the current node-boot runner"))
 }
 
-/// Verify ordered authoritative publications for the fed Sorcerer.
-/// Each completed outdoor mana interval can credit two points, capped at max.
-/// Observed timestamps are client queue samples. Require one consistent schedule
-/// of server credits separated by at least three seconds within those windows.
+/// Verify the exact 3-second fed mana interval for C18a's base Sorcerer.
+/// The initial interval can already be in progress when a spell debits mana.
 pub fn qualification_mana_history(
     charged: (u64, u32, u32),
     history: &[(u64, u32, u32, u64)],
@@ -213,13 +211,10 @@ fn mana_history(
     let mut saw_conjure = false;
     let mut last = charged;
     let mut last_observation_ms = 0;
-    let mut earliest_credit_ms: Option<u64> = None;
-    let mut observed_full_interval = false;
-    let mut credit_deadline_ms = (charged.1 < max_mana).then_some(3_200);
-    // The caster may already have a partial interval when Scorch is cast.
     const FED_MANA_INTERVAL_MS: u64 = 3_000;
-    // The row drains events after each 200 ms liveness poll while waiting out combat.
-    const OBSERVATION_WINDOW_MS: u64 = 200;
+    let mut last_credit_ms: Option<u64> = None;
+    let mut observed_full_interval = false;
+    let mut credit_deadline_ms = (charged.1 < max_mana).then_some(FED_MANA_INTERVAL_MS);
     for &(sequence, mana, soul, elapsed_ms) in history {
         if sequence <= last.0 || sequence >= logout.0 || elapsed_ms < last_observation_ms {
             return false;
@@ -231,8 +226,8 @@ fn mana_history(
             if credit_deadline_ms.is_some_and(|deadline| elapsed_ms > deadline) {
                 return false;
             }
-            credit_deadline_ms = Some(elapsed_ms.saturating_add(3_200));
-            earliest_credit_ms = None;
+            credit_deadline_ms = Some(elapsed_ms.saturating_add(FED_MANA_INTERVAL_MS));
+            last_credit_ms = None;
             saw_conjure = true;
             last_observation_ms = elapsed_ms;
             last = (sequence, mana, soul);
@@ -245,16 +240,14 @@ fn mana_history(
             return false;
         }
         if mana != last.1 {
-            credit_deadline_ms = (mana < max_mana).then_some(elapsed_ms.saturating_add(3_200));
-            let window_start = elapsed_ms.saturating_sub(OBSERVATION_WINDOW_MS);
-            let earliest = earliest_credit_ms.map_or(window_start, |previous| {
-                window_start.max(previous.saturating_add(FED_MANA_INTERVAL_MS))
-            });
-            if earliest > elapsed_ms {
-                return false;
+            credit_deadline_ms = (mana < max_mana).then_some(elapsed_ms.saturating_add(FED_MANA_INTERVAL_MS));
+            if let Some(previous) = last_credit_ms {
+                if elapsed_ms.checked_sub(previous) != Some(FED_MANA_INTERVAL_MS) {
+                    return false;
+                }
+                observed_full_interval = true;
             }
-            observed_full_interval |= earliest_credit_ms.is_some();
-            earliest_credit_ms = Some(earliest);
+            last_credit_ms = Some(elapsed_ms);
         }
         last_observation_ms = elapsed_ms;
         last = (sequence, mana, soul);

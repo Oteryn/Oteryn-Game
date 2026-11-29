@@ -465,6 +465,22 @@ async fn capture(
         "c18a_precast_lock session={cast_session} last_frame={} combat_frame={precast_frame:?} state={combat_before:?}",
         client.last_server_sequence()
     ));
+    use oteryn_protocol_oteryn::rest_status as rest;
+    let food = client.session_mut().gated_command(
+        rest::CAPABILITY_REST_STATUS_V1,
+        rest::COMMAND_TYPE_REST_STATUS_QUERY,
+        &[],
+    ).await?;
+    require_mechanic_acceptance(food.status, "C18a pre-cast rest status")?;
+    let remaining = rest::RestStatus::decode(&food.payload)
+        .ok_or("C18a invalid pre-cast rest status")?.food_remaining_ms;
+    if remaining <= 0 {
+        return Err("C18a must be fed before starting mana history".into());
+    }
+    evidence(&format!(
+        "c18a_fed session={cast_session} server_sequence={} food_remaining_ms={remaining}",
+        food.server_sequence
+    ));
     let pre_cast_sequence = client.last_server_sequence();
     let before = *client.actor_vitals().ok_or("C18a caster vitals absent")?;
     let mut feedback = SpellFeedback::default();
