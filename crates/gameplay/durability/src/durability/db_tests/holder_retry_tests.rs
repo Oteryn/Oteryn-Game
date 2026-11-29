@@ -61,6 +61,87 @@ fn foreground_admission_waits_for_the_busy_holder() -> TestResult {
 }
 
 #[test]
+fn fenced_coin_view_waits_for_background_holder_while_unfenced_fails_fast() -> TestResult {
+    use crate::bestiary_postgres_harness as fixture;
+    use crate::durability::DurabilityError;
+    use std::future::poll_fn;
+    use std::task::Poll;
+    use tokio::sync::oneshot;
+
+    let Some(admin) = fixture::configured_admin() else {
+        return Ok(());
+    };
+    fixture::runtime()?.block_on(async move {
+        let h = fixture::Harness::create(admin, "coin_holder", false).await?;
+        let outcome: TestResult = async {
+            let seal = h.recovery.seal_current().map_err(fixture::debug)?;
+            let authority = h.root.open_character_authority(&seal).await.map_err(fixture::debug)?;
+            let fence = fixture::item_fence()?;
+            let world = fence.runtime_scope.world_id();
+            let fenced = h.root.coin_owner(&authority, &h.node, world, Some(fence))?;
+            let unfenced = h.root.coin_owner(&authority, &h.node, world, None)?;
+            let (held_tx, held_rx) = oneshot::channel();
+            let (release_tx, release_rx) = oneshot::channel();
+
+            let root = h.root.clone();
+            let holder = tokio::spawn(super::DurabilityRoot::with_background_holder(async move {
+                root.try_issue_background_semantic_pass()?
+                    .run(move |_, _| {
+                        Box::pin(async move {
+                            held_tx.send(()).map_err(|()| DurabilityError::RootTaskFailed)?;
+                            release_rx.await.map_err(|_| DurabilityError::RootTaskFailed)
+                        })
+                    })
+                    .await
+            }));
+            let command = async move {
+                    held_rx.await?;
+                    let mut pending = std::pin::pin!(unfenced.pending());
+                    let unfenced_result = poll_fn(|cx| Poll::Ready(pending.as_mut().poll(cx))).await;
+                    if !matches!(
+                        unfenced_result,
+                        Poll::Ready(Err(DurabilityError::RootUnavailable))
+                    ) {
+                        return Err(format!(
+                            "unfenced coin call did not fail fast: {unfenced_result:?}"
+                        )
+                        .into());
+                    }
+
+                    let mut view = std::pin::pin!(fenced.view(false, String::new()));
+                    let while_held = poll_fn(|cx| Poll::Ready(view.as_mut().poll(cx))).await;
+                    release_tx.send(()).map_err(|()| "background holder ended early")?;
+                    if let Poll::Ready(result) = while_held {
+                        return Err(format!(
+                            "fenced coin view completed before holder release: {result:?}"
+                        )
+                        .into());
+                    }
+                    Ok::<_, Box<dyn std::error::Error>>(view.await?)
+            }.await;
+            let holder_result = holder.await?;
+            let view = command?;
+            holder_result?;
+            assert_eq!(
+                view,
+                serde_json::json!({
+                    "result": "ok", "offers": [], "next_offer_cursor": null,
+                    "recent_operations": []
+                })
+            );
+            Ok(())
+        }
+        .await;
+        h.cleanup().await?;
+        outcome?;
+        eprintln!(
+            "POSTGRES_CASE_COMPLETED fenced_coin_view_waits_for_background_holder_while_unfenced_fails_fast unfenced=RootUnavailable fenced=Pending_then_ok"
+        );
+        Ok(())
+    })
+}
+
+#[test]
 fn foreground_admission_is_bounded_and_preserves_recovery_demand() -> TestResult {
     run_postgres_test(async {
         let (database, url) = migrated_database("holder_foreground_budget").await?;
