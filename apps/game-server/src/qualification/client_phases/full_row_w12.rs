@@ -179,7 +179,10 @@ async fn paced_probe(
             .world_spatial_delta
             .is_some_and(|delta| delta.value.actor_position == expected)
     {
-        return Err(Failure::new(step, "expected-paced-step-and-position-delta"));
+        return Err(Failure::new(
+            step,
+            format!("expected Accepted/Moved at {expected:?}; observed {outcome:?}"),
+        ));
     }
     client_row_w12::check_events(client).map_err(|error| Failure::new(step, error.to_string()))?;
     tokio::time::sleep(Duration::from_millis(outcome.step_wait_ms.into())).await;
@@ -672,26 +675,41 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
     assert_outside_pace(&mut fresh, world, exit, baseline_ground, baseline_wait).await?;
     let fresh_basis =
         spatial_basis::current(&mut fresh).map_err(|error| Failure::new(7, error.to_string()))?;
+    // Authored Teleport x33790_y31106_z9 on the pinned Global map.
+    let entrance_approach = TilePos { x: 33789, y: 31106, floor: -9 };
+    let entrance = TilePos { x: 33790, y: 31106, floor: -9 };
+    let reentry = TilePos { x: 33754, y: 31158, floor: -7 };
+    let authored_landing = world.floors().teleport(entrance);
+    let resolved_landing = destination(world, entrance_approach, StepDirection::East);
+    let landing_walkable = world.base().tile(reentry.x, reentry.y, reentry.floor)
+        .is_some_and(|tile| tile.walkable());
+    if authored_landing != Some(reentry)
+        || resolved_landing != Some(reentry)
+        || !landing_walkable
+        || membership(world, reentry) != Some((area, subarea))
+    {
+        return Err(Failure::new(7, format!(
+            "authored Boss Lairs re-entry unavailable: source={entrance:?} expected={reentry:?} authored={authored_landing:?} resolved={resolved_landing:?} walkable={landing_walkable}"
+        )));
+    }
     let return_path = find_route(
         exit,
-        |at| at == approach,
+        |at| at == entrance_approach,
         |at, direction| {
             let next = destination(world, at, direction)?;
-            ((33680..=33920).contains(&next.x) && (31070..=31430).contains(&next.y)).then_some(next)
+            ((33480..=34000).contains(&next.x) && (31070..=31430).contains(&next.y)).then_some(next)
         },
     )
     .map_err(|visited| {
-        Failure::new(
-            7,
-            format!("no gameplay return route to Boss Lairs after relog; searched {visited} tiles"),
-        )
+        Failure::new(7, format!("no route from {exit:?} to authored Boss Lairs entrance approach {entrance_approach:?}; searched {visited} tiles"))
     })?;
     let mut at = exit;
     for step in return_path {
         at = destination(world, at, step)
-            .ok_or_else(|| Failure::new(7, "relog readback route has no landing"))?;
+            .ok_or_else(|| Failure::new(7, "re-entry approach step has no landing"))?;
         paced_probe(&mut fresh, step, fresh_basis.position(at), 7).await?;
     }
+    paced_probe(&mut fresh, StepDirection::East, fresh_basis.position(reentry), 7).await?;
     let fresh_map = query(&mut fresh, 7).await?;
     if !matches_relog(&goal, &fresh_map) {
         return Err(Failure::new(
@@ -700,6 +718,19 @@ async fn journey(clients: &SeamClients<'_>) -> Result<(), Box<Failure>> {
         ));
     }
     let saved_pool = fresh_map.pool;
+    let exit_path = route_avoiding(
+        world,
+        reentry,
+        |at| at == approach,
+        |at| membership(world, at) == Some((area, subarea)),
+    )
+    .ok_or_else(|| Failure::new(7, "no route from the re-entry landing to the Boss Lairs exit"))?;
+    let mut at = reentry;
+    for step in exit_path {
+        at = destination(world, at, step)
+            .ok_or_else(|| Failure::new(7, "re-entry exit step has no landing"))?;
+        paced_probe(&mut fresh, step, fresh_basis.position(at), 7).await?;
+    }
     paced_probe(
         &mut fresh,
         StepDirection::West,
