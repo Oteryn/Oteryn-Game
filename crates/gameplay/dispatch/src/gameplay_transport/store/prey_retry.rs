@@ -14,15 +14,17 @@ pub(super) async fn resume(
     platform: &StorePlatform,
     admitted: AdmittedSession,
     request: &wire::StorePurchaseRequest,
-) -> Option<Resume> {
+    budget: &AdmissionRetryBudget<'_>,
+    replay_only: bool,
+) -> Result<Resume, PurchaseError> {
     if request.offer_key != OFFER_KEY || request.currency != "TIBIA_COIN" || request.price == 0 {
-        return None;
+        return Err(PurchaseError::Rejected);
     }
-    let fence = gameplay_fence(owner, admitted).await?;
-    let account = admitted.controller?.account_id;
+    let fence = retry_store_step(budget, async || purchase_fence(owner, admitted).await).await?;
+    let account = admitted.controller.ok_or(PurchaseError::Rejected)?.account_id;
     let binding = rules::PurchaseStoreOffer {
-        purchase_request_id: rules::PurchaseRequestId::from_bytes(request.purchase_request_id).ok()?,
-        account_id: crate::domain::AccountId::from_bytes(account).ok()?,
+        purchase_request_id: rules::PurchaseRequestId::from_bytes(request.purchase_request_id).map_err(|_| PurchaseError::Rejected)?,
+        account_id: crate::domain::AccountId::from_bytes(account).map_err(|_| PurchaseError::Rejected)?,
         character_id: fence.character_id,
         offer_key: request.offer_key.clone(),
         catalog_revision: request.catalog_revision.clone(),
@@ -35,21 +37,22 @@ pub(super) async fn resume(
         character_id: *fence.character_id.as_bytes(),
         binding: binding.binding_digest().to_vec(),
     };
-    let Some(retained) = owner.root.read_prey_expansion_purchase(
+    let Some(retained) = retry_store_step(budget, async || owner.root.read_prey_expansion_purchase(
         owner.character, owner.holder, fence, journal.clone(),
-    ).await.ok()? else {
+    ).await).await? else {
         // A bare journal without the original reservation cannot already have debited
         // this permanent offer. Restore mode must not create that missing reservation.
-        return Some(if owner.store_purchases == StorePurchaseMode::DisabledRestoredBackup {
+        return Ok(if owner.store_purchases == StorePurchaseMode::DisabledRestoredBackup {
             Resume::Completed(refusal(wire::StorePurchaseCode::PurchaseDisabled))
         } else { Resume::Fresh });
     };
     let saved = match retained {
         PurchaseRequestState::Answered(answer) => answer,
+        PurchaseRequestState::Sent if replay_only => return Err(PurchaseError::Rejected),
         PurchaseRequestState::Sent => {
             // The first answer may have been lost after Platform debited the purchase.
             // Reconcile its original request id and immutable quote, never create a new id.
-            let unit_kind = platform_unit_kind(&request.catalog_revision, OFFER_KEY)?;
+            let unit_kind = platform_unit_kind(&request.catalog_revision, OFFER_KEY).ok_or(PurchaseError::Rejected)?;
             let answer = purchase_answer(platform.lock().await.purchase(&PurchaseStoreOffer {
                 purchase_request_id: uuid_text(&request.purchase_request_id),
                 account_id: uuid_text(&account),
@@ -60,24 +63,24 @@ pub(super) async fn resume(
                 world_id: uuid_text(admitted.world_id.as_bytes()),
                 quantity: 1,
                 currency: "COINS".into(),
-            }, unit_kind).await)?;
-            let answer = serde_json::to_vec(&RetainedAnswer::of(&answer)).ok()?;
-            owner.root.record_store_answer(journal.clone(), answer).await.ok()?
+            }, unit_kind).await).ok_or(PurchaseError::Rejected)?;
+            let bytes = serde_json::to_vec(&RetainedAnswer::of(&answer)).map_err(|_| PurchaseError::Rejected)?;
+            PendingAnswer { journal: journal.clone(), bytes, history: None }.retain(owner, budget).await?
         }
     };
-    let answer: RetainedAnswer = serde_json::from_slice(&saved).ok()?;
-    let code = answer.code()?;
+    let answer: RetainedAnswer = serde_json::from_slice(&saved).map_err(|_| PurchaseError::Rejected)?;
+    let code = answer.code().ok_or(PurchaseError::Rejected)?;
     if code != wire::StorePurchaseCode::Accepted {
-        owner.root.release_refused_prey_expansion_purchase(owner.character, journal).await.ok()?;
-        return Some(Resume::Completed(refusal(code)));
+        let released = owner.root.release_refused_prey_expansion_purchase(owner.character, journal).await;
+        return retained_after_delivery(released.map_err(Into::into), refusal(code)).map(Resume::Completed);
     }
-    let (order_id, operation_id) = delivery_ids(&answer)?;
-    deliver(owner, platform, admitted, &binding, &answer.operation_ids[0]).await?;
-    Some(Resume::Completed(wire::StorePurchaseResult {
+    let (order_id, operation_id) = delivery_ids(&answer).ok_or(PurchaseError::Rejected)?;
+    let delivered = deliver(owner, platform, admitted, &binding, &answer.operation_ids[0]).await;
+    retained_after_delivery(delivered, wire::StorePurchaseResult {
         code,
         order_id: Some(order_id),
         operation_id: Some(operation_id),
-    }))
+    }).map(Resume::Completed)
 }
 
 /// The permanent offer has one entitlement effect, so its accepted order has one operation.
@@ -96,12 +99,12 @@ async fn deliver(
     admitted: AdmittedSession,
     binding: &rules::PurchaseStoreOffer,
     operation: &str,
-) -> Option<()> {
-    let operation_id = uuid_bytes(operation)?;
-    if owner.root.has_store_restore_conflict(operation_id).await.ok()? {
-        return None;
+) -> Result<(), PurchaseError> {
+    let operation_id = uuid_bytes(operation).ok_or(PurchaseError::Rejected)?;
+    if owner.root.has_store_restore_conflict(operation_id).await? {
+        return Err(PurchaseError::Rejected);
     }
-    let intent = platform.lock().await.read_intent(crate::native_admission_source::store::OperationKind::Deliver, operation).await.ok()?;
+    let intent = platform.lock().await.read_intent(crate::native_admission_source::store::OperationKind::Deliver, operation).await.map_err(delivery_intent_error)?;
     let account_id = *binding.account_id.as_bytes();
     let world_id = *admitted.world_id.as_bytes();
     if intent.quantity != Some(1)
@@ -111,14 +114,15 @@ async fn deliver(
         || intent.offer_key.as_deref() != Some(binding.offer_key.as_str())
         || intent.catalog_revision.as_deref() != Some(binding.catalog_revision.as_str())
     {
-        return None;
+        return Err(PurchaseError::Rejected);
     }
     // The retained reservation already fixes this product's permanent effect. Consulting
     // a newer catalogue here would strand an accepted old operation or change its effect.
-    let receipt = owner.deliver_prey_expansion(admitted, crate::durability::prey::PreyStoreDelivery {
+    let receipt = owner.try_deliver_prey_expansion(admitted, crate::durability::prey::PreyStoreDelivery {
         operation_id, account_id, world_id, fulfilment_unit_id: intent.entitlement_id.clone(),
     }).await?;
-    publish(owner, platform, operation_id, &intent, &receipt).await
+    publish(owner, platform, operation_id, &intent, &receipt).await;
+    Ok(())
 }
 
 #[cfg(test)]

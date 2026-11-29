@@ -222,7 +222,7 @@ fn store_restored_backup_unit_refuses_without_platform_calls() {
     let mut client = StoreClient::new(Box::new(Platform(calls.clone())), "oteryn-game/store-consumer".into());
     let runtime = tokio::runtime::Builder::new_current_thread().build().expect("runtime");
     let result = runtime.block_on(purchase_with_mode(
-        StorePurchaseMode::DisabledRestoredBackup, async { Some(false) }, async {
+        StorePurchaseMode::DisabledRestoredBackup, async { Ok(false) }, async {
             let _ = client.purchase(&PurchaseStoreOffer {
                 purchase_request_id: "018f3a00-0000-7000-8000-000000000007".into(),
                 account_id: "018f3a00-0000-7000-8000-000000000008".into(),
@@ -230,7 +230,7 @@ fn store_restored_backup_unit_refuses_without_platform_calls() {
                 offer_key: "store:exercise-sword".into(), catalog_revision: CATALOGUE.as_ref().expect("catalogue").rules.revision().into(),
                 unit_price: "25".into(), world_id: "018f3a00-0000-7000-8000-000000000010".into(), quantity: 1, currency: "COINS".into(),
             }, "ITEM").await;
-            None
+            Err(PurchaseError::Rejected)
         },
     ));
     assert_eq!(result.expect("disabled answer").code, wire::StorePurchaseCode::PurchaseDisabled);

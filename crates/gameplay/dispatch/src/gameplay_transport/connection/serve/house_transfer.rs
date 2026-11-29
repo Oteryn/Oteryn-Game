@@ -355,6 +355,7 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             {
                 crate::gameplay_transport::session_ingress::CommandAction::Pending => continue,
                 crate::gameplay_transport::session_ingress::CommandAction::Replay(frame) => {
+                    routing::store::resume_purchase(authority, admitted, command.command_id).await;
                     admitted.continuity.server_sequence += 1;
                     write_frame(stream, &frame)
                         .await
@@ -506,6 +507,16 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 let (status, payload) = house_hireling::result(selected, &dispatch)?;
                 effects = Some(dispatch);
                 (None, payload, status)
+            } else if guard_deferred
+                && command.command_type
+                    == oteryn_protocol_oteryn::store::COMMAND_TYPE_STORE_PURCHASE
+                && selected.command_selected(command.command_type)
+            {
+                (
+                    None,
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                    CommandStatus::Rejected,
+                )
             } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
                 let (status, payload) =
                     house_hireling::result(selected, &Dispatch::Step(StepOutcome::rejected(), 0))?;

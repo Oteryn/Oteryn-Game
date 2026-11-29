@@ -220,27 +220,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Store supplies an already authenticated immutable Platform delivery intent.
     /// No Prey command can enter this grant boundary.
+    #[cfg(test)]
     pub(super) async fn deliver_prey_expansion(
         &self,
         admitted: AdmittedSession,
         delivery: crate::durability::prey::PreyStoreDelivery,
     ) -> Option<crate::durability::store::DeliveryReceipt> {
-        let catalogue = self.prey_catalogue()?;
-        let expected = admitted.item_fence?;
+        self.try_deliver_prey_expansion(admitted, delivery).await.ok()
+    }
+
+    pub(super) async fn try_deliver_prey_expansion(
+        &self,
+        admitted: AdmittedSession,
+        delivery: crate::durability::prey::PreyStoreDelivery,
+    ) -> Result<crate::durability::store::DeliveryReceipt, super::store::PurchaseError> {
+        use super::store::PurchaseError;
+        let catalogue = self.prey_catalogue().ok_or(PurchaseError::Rejected)?;
+        let expected = admitted.item_fence.ok_or(PurchaseError::Rejected)?;
         let mut slot = self.revision_sequencer.acquire(expected.character_id).await;
-        let mut fence = super::character_gameplay_fence::current(self, admitted.game_session_id, true).await?;
+        let mut fence = super::character_gameplay_fence::current_once(self, admitted.game_session_id, true).await?.ok_or(PurchaseError::Rejected)?;
         if fence.connection_generation != expected.connection_generation
             || fence.character_lease_generation != expected.character_lease_generation
             || fence.scope_ownership_generation != expected.scope_ownership_generation
             || fence.runtime_scope != expected.runtime_scope
             || fence.character_id != expected.character_id
-        { return None; }
-        fence.expected_character_revision = slot.cursor(self.root, self.character).await.ok()?;
+        { return Err(PurchaseError::Rejected); }
+        fence.expected_character_revision = slot.cursor(self.root, self.character).await?;
         let result = self.root.grant_prey_list_expansion(
             self.character, self.holder, fence, delivery, &catalogue, &Premium(self.premium_coordinator)
         ).await;
         slot.observe_loop_training();
-        result.ok()
+        match result {
+            Ok(receipt) => Ok(receipt),
+            Err(crate::durability::prey::PreyExpansionError::Rejected(Error::Unavailable(error))) => Err(error.into()),
+            Err(_) => Err(PurchaseError::Rejected),
+        }
     }
 
     /// Native admission initialization is independent from physical placement.

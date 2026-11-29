@@ -30,6 +30,22 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     Dispatch::Reply(status, payload)
 }
 
+/// Finish the already recorded purchase under the original input and command ID.
+pub(in super::super) async fn resume_purchase<A: FreshAdmissionAuthority>(
+    authority: &A,
+    admitted: AdmittedSession,
+    command_id: u64,
+) {
+    if let Some(purchase) = authority.session_commands().and_then(|commands| {
+        commands.deferred_store_purchase(admitted.game_session_id, command_id)
+    }) && let Some(_permit) = authority.enter_input(admitted.game_session_id).await
+    {
+        let _ = authority.store_command(
+            admitted, command_id, wire::COMMAND_TYPE_STORE_PURCHASE, purchase.payload,
+        ).await;
+    }
+}
+
 pub(in super::super) fn is_committed_claim(
     command_type: u32,
     status: CommandStatus,
