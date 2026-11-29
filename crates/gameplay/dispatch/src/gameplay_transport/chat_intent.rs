@@ -226,8 +226,12 @@ impl ChatRuntime {
         }
     }
 
-    /// A local Game feedback line, subject to the ordinary CHAT egress bound.
     pub(super) fn push_party_spell_feedback(&self, session: GameSessionId, text: &str) {
+        self.push_system_feedback(session, text);
+    }
+
+    /// A local Game feedback line, subject to the ordinary CHAT egress bound.
+    pub(super) fn push_system_feedback(&self, session: GameSessionId, text: &str) {
         if let Ok(mut sessions) = self.sessions.lock()
             && let Some(entry) = sessions.get_mut(&session)
         {
