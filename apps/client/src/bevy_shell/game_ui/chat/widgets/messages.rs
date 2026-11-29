@@ -55,7 +55,8 @@ pub(super) fn speech_color(line: Option<&oteryn_session::ChatLine>) -> Color {
         Some(ChatLine::Private { .. } | ChatLine::PrivateChannel(_)) => {
             Color::srgb_u8(95, 195, 195)
         }
-        Some(ChatLine::Guild(_)) => Color::srgb_u8(255, 165, 0),
+        // Crystal uses orange channel speech for the leader and vice-leaders.
+        Some(ChatLine::Guild(line)) if matches!(line.rank, 1 | 2) => Color::srgb_u8(255, 165, 0),
         Some(ChatLine::Local {
             mode: ChatSpeechMode::MonsterSay,
             ..
@@ -64,9 +65,12 @@ pub(super) fn speech_color(line: Option<&oteryn_session::ChatLine>) -> Color {
             room: ChatRoom::Gamemaster,
             ..
         }) => Color::srgb_u8(250, 96, 96),
-        Some(ChatLine::Local { .. } | ChatLine::Room { .. } | ChatLine::Party { .. }) => {
-            Color::srgb_u8(255, 255, 0)
-        }
+        Some(
+            ChatLine::Local { .. }
+            | ChatLine::Room { .. }
+            | ChatLine::Party { .. }
+            | ChatLine::Guild(_),
+        ) => Color::srgb_u8(255, 255, 0),
         _ => source::TEXT_COLOR,
     }
 }

@@ -108,3 +108,77 @@ fn private_channel_join_leave_filter_keeps_exclusion_notices() {
     assert!(!text.contains("Participant1"));
     assert!(text.contains("Participant2"));
 }
+
+#[test]
+fn guild_line_colour_follows_speaker_rank() -> Result<(), Box<dyn std::error::Error + Send + Sync>>
+{
+    use crate::play::feature_0036_chat_guild_room::protocol::wire_tests;
+    use bevy::ecs::world::CommandQueue;
+    use oteryn_session::test_support::wire::{self, chat};
+    use oteryn_session::{ChatLine, GuildChatLine, write_frame};
+
+    wire_tests::scenario(|| async {
+        let (link, mut peer, task) = wire_tests::start().await?;
+        assert!(link.open_guild_chat());
+        let speakers = [
+            (1, "Leader", Color::srgb_u8(255, 165, 0)),
+            (2, "Vice", Color::srgb_u8(255, 165, 0)),
+            (3, "Member", Color::srgb_u8(255, 255, 0)),
+            (20, "Custom rank", Color::srgb_u8(255, 255, 0)),
+        ];
+        for (index, (rank, name, _)) in speakers.into_iter().enumerate() {
+            let line = ChatLine::Guild(GuildChatLine {
+                guild_id: wire_tests::GUILD_ID,
+                rank,
+                speaker_name: name.into(),
+                text: "Guild hello".into(),
+            });
+            let sequence = u64::try_from(index)? + 1;
+            write_frame(
+                &mut peer,
+                &wire::encode_state_delta(
+                    1,
+                    sequence,
+                    chat::STATE_DOMAIN_CHAT,
+                    sequence,
+                    sequence + 1,
+                    chat::DELTA_TYPE_CHAT_LINE_V1,
+                    &chat::encode_chat_line(&line).map_err(oteryn_session::SessionError::from)?,
+                )?,
+            )
+            .await?;
+        }
+        wire_tests::wait_for(&link, |panel| panel.lines.len() == speakers.len()).await?;
+
+        let mut world = World::new();
+        let mut queue = CommandQueue::default();
+        let skins = Skins {
+            buttons: source::ButtonImages {
+                up: default(),
+                down: default(),
+            },
+            checked: default(),
+            unchecked: default(),
+            frame: default(),
+            inset: default(),
+            font: default(),
+        };
+        let rows = transcript_rows(&link.chat_panel());
+        for (_, speaker, expected) in speakers {
+            let row = rows
+                .iter()
+                .find(|row| row.target() == Some(speaker))
+                .ok_or("guild speaker missing from transcript")?;
+            let entity = message_row(&mut Commands::new(&mut queue, &world), &skins, 1, row);
+            queue.apply(&mut world);
+            assert_eq!(
+                world.get::<TextColor>(entity).map(|colour| colour.0),
+                Some(expected),
+                "{speaker}"
+            );
+        }
+        drop(link);
+        task.await?;
+        Ok(())
+    })
+}
