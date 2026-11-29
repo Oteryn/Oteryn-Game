@@ -122,6 +122,15 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     let world = &loaded.bundle;
 
     let socket = "NODE_BOOT_PVP_CONTROL_SOCKET";
+    // Prepare the Knight while the victim is offline. Only the final arena
+    // admission needs to overlap the victim's live session.
+    let mut attacker = prepare_level(clients, 0xc4, 0, "c20c-knight").await?;
+    let attacker_start = tile(attacker.world_spatial().actor_position)?;
+    let attacker_inventory = inventory_contents(&attacker)?;
+    let attacker_preparation_session = attacker.join_snapshot().game_session_id;
+    logout(&mut attacker).await?;
+    drop(attacker);
+
     let mut victim = prepare_level(clients, 0xc2, 1, "c20c-sorcerer").await?;
     relog(&mut victim, clients, 0xc2, 1).await?;
     assert_build(&mut victim, 21, 250, 480).await?;
@@ -275,27 +284,22 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     ) {
         return Err("C20c committed basket must contain exactly its purchased rope".into());
     }
-    let mut attacker = full_e2ef6::while_keeping_alive(
-        &mut victim,
-        prepare_level(clients, 0xc4, 0, "c20c-knight"),
-    )
-    .await?;
-    let attacker_start = tile(attacker.world_spatial().actor_position)?;
-    let path = full_e2ef6::spawn_clear_route(world, attacker_start, &metadata.spawns, |at| {
-        full_e2ef6::pvp_attacker_site(world, victim_stand, at)
+    let mut attacker = full_e2ef6::while_keeping_alive(&mut victim, async {
+        let path = full_e2ef6::spawn_clear_route(world, attacker_start, &metadata.spawns, |at| {
+            full_e2ef6::pvp_attacker_site(world, victim_stand, at)
+        })
+        .ok_or("C20c no reachable PvP attacker stand")?;
+        let attacker_stand = planned_landing(world, attacker_start, &path)?;
+        place_released(clients, 0, attacker_stand, "pvp-attacker").await?;
+        let attacker = connect_character_with_capabilities(clients, 0xc9, 0, CAPABILITIES).await?;
+        if attacker.join_snapshot().game_session_id == attacker_preparation_session
+            || tile(attacker.world_spatial().actor_position)? != attacker_stand
+            || inventory_contents(&attacker)? != attacker_inventory
+        {
+            return Err("C20c attacker placement or inventory differs on fresh admission".into());
+        }
+        Ok(attacker)
     })
-    .ok_or("C20c no reachable PvP attacker stand")?;
-    let attacker_stand = planned_landing(world, attacker_start, &path)?;
-    full_e2ef6::while_keeping_alive(
-        &mut victim,
-        place_for_precondition(
-            &mut attacker,
-            clients,
-            (0xc9, 0),
-            attacker_stand,
-            "pvp-attacker",
-        ),
-    )
     .await?;
     assert_build(&mut attacker, 625, 9440, 3175).await?;
     let sword = provisioning::item_reference(&item_index, STARTER_SWORD)?;
@@ -1063,6 +1067,21 @@ async fn durable_basket(
     .await?)
 }
 
+async fn place_released(
+    clients: &SeamClients<'_>,
+    index: usize,
+    at: TilePos,
+    purpose: &str,
+) -> TestResult {
+    if !character_prep::place_released_character(clients, index, at).await? {
+        return Err("C20c placement requires the released character's saved position".into());
+    }
+    evidence(&format!(
+        "FIXTURE_PLACEMENT row=C20c purpose={purpose} tile={at:?}"
+    ));
+    Ok(())
+}
+
 async fn place_for_precondition(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
@@ -1073,12 +1092,7 @@ async fn place_for_precondition(
     let before_inventory = inventory_contents(client)?;
     let previous = client.join_snapshot().game_session_id;
     logout(client).await?;
-    if !character_prep::place_released_character(clients, index, at).await? {
-        return Err("C20c placement requires the released character's saved position".into());
-    }
-    evidence(&format!(
-        "FIXTURE_PLACEMENT row=C20c purpose={purpose} tile={at:?}"
-    ));
+    place_released(clients, index, at, purpose).await?;
     *client = connect_character_with_capabilities(clients, tag, index, CAPABILITIES).await?;
     if client.join_snapshot().game_session_id == previous
         || tile(client.world_spatial().actor_position)? != at
