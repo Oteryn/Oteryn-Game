@@ -109,8 +109,38 @@ pub(super) fn loot_text(panel: &Panel, seconds: u64) -> String {
     )
 }
 fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -> String {
-    use super::state::per_hour;
+    use super::state::{HOUR_SECONDS, per_hour};
     use std::fmt::Write;
+    let rate_elapsed = elapsed.min(HOUR_SECONDS);
+    let rolling_value = panel.rolling_loot_value(seconds);
+    let loot_rate = per_hour(rolling_value, rate_elapsed);
+    let count_for = |row: &super::state::ItemStats| {
+        if consolidated {
+            row.count
+        } else {
+            row.loot_window.total(seconds)
+        }
+    };
+    let (gold, item_count, loot_value, omitted) = if consolidated {
+        (
+            panel.gold,
+            panel.loot_items,
+            panel.loot_value(),
+            panel.omitted_items,
+        )
+    } else {
+        let omitted = panel.omitted_loot_window.total(seconds);
+        let count = panel
+            .loot
+            .values()
+            .fold(omitted, |total, row| total.saturating_add(count_for(row)));
+        (
+            panel.loot_gold_window.total(seconds),
+            count,
+            rolling_value,
+            omitted,
+        )
+    };
     let unpriced = panel
         .loot
         .iter()
@@ -120,14 +150,14 @@ fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -
                 .get(item)
                 .is_none_or(|info| info.coin_worth == 0 && panel.loot_unit_value(**item).is_none())
         })
-        .fold(0u64, |total, (_, row)| total.saturating_add(row.count));
+        .fold(0u64, |total, (_, row)| total.saturating_add(count_for(row)));
     let mut text = lfmt!(
         "Loot Analyser\r\nGold: {} | Looted items: {}\r\nValued loot: {} (gold + priced items)\r\nLoot value/h: {}\r\nUnpriced items: {unpriced} | Unlisted items: {}\r\n{}\r\n",
-        panel.gold,
-        panel.loot_items,
-        panel.loot_value(),
-        per_hour(panel.loot_value(), elapsed),
-        panel.omitted_items,
+        gold,
+        item_count,
+        loot_value,
+        loot_rate,
+        omitted,
         if consolidated || panel.display.visible(Section::LootGraph) {
             interval_chart(&panel.loot_values(seconds), seconds, elapsed)
         } else {
@@ -139,14 +169,14 @@ fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -
         let _ = writeln!(
             text,
             "{}",
-            panel.display.gauge(
-                Rate::Loot,
-                "Loot/h",
-                per_hour(panel.loot_value(), elapsed).into()
-            )
+            panel.display.gauge(Rate::Loot, "Loot/h", loot_rate.into())
         );
     }
     for (item, row) in &panel.loot {
+        let count = count_for(row);
+        if count == 0 {
+            continue;
+        }
         let price = panel.item_info.get(item).map_or_else(
             || tr!("identity unresolved; resolve item info").into(),
             |info| {
@@ -164,7 +194,7 @@ fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -
                         |price| {
                             lfmt!(
                                 "unit {price} | value {}",
-                                row.count.saturating_mul(price),
+                                count.saturating_mul(price),
                                 price = price
                             )
                         },
@@ -175,8 +205,8 @@ fn loot_text_at(panel: &Panel, seconds: u64, elapsed: u64, consolidated: bool) -
         let _ = lwriteln!(
             text,
             "Item {item}: {} | {}/h | {price} | {}\r",
-            row.count,
-            per_hour(row.count, elapsed),
+            count,
+            per_hour(row.loot_window.total(seconds), rate_elapsed),
             panel
                 .item_info
                 .get(item)

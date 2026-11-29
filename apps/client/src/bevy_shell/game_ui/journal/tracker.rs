@@ -9,6 +9,8 @@ pub(super) struct Window {
 #[derive(Clone, Copy, PartialEq)]
 pub(super) enum Control {
     Add,
+    AutoAdd,
+    AutoRemove,
     Close,
     Journal,
     Mission(u32, u32),
@@ -26,9 +28,17 @@ struct Windows {
     lines: Vec<(String, QuestLine)>,
     mission_count: Option<String>,
     full: bool,
+    automation: Option<(bool, bool)>,
 }
 pub(super) fn install(app: &mut App) {
-    app.init_resource::<Windows>().add_systems(Update, project);
+    app.init_resource::<Windows>()
+        .add_systems(Update, (automate, project).chain());
+}
+
+fn automate(owner: NonSend<HostOwner>) {
+    if let Some(play) = &owner.play {
+        play.link.quest_tracker_tick();
+    }
 }
 fn project(
     mut commands: Commands,
@@ -48,6 +58,10 @@ fn project(
         windows.generation = generation;
     }
     let panel = active.map(|p| p.link.quest_panel());
+    let automation = panel
+        .as_ref()
+        .filter(|p| p.tracker_automation_available())
+        .map(|p| (p.tracker.auto_add, p.tracker.auto_remove));
     let mission_count = panel
         .as_ref()
         .filter(|p| p.state.mission_tracking)
@@ -68,8 +82,11 @@ fn project(
         })
         .unwrap_or_default();
     let full = !windows.slots.contains(&false);
-    let changed =
-        windows.lines != lines || windows.full != full || windows.mission_count != mission_count;
+    let changed = windows.lines != lines
+        || windows.full != full
+        || windows.automation != automation
+        || windows.mission_count != mission_count;
+    windows.automation = automation;
     windows.full = full;
     let mut mounted = [None; 8];
     for (entity, window) in &roots {
@@ -139,6 +156,26 @@ fn project(
             commands.entity(root).add_child(entity);
         };
         button(&mut commands, Control::Journal, "Open quest journal");
+        if let Some((auto_add, auto_remove)) = automation {
+            button(
+                &mut commands,
+                Control::AutoAdd,
+                if auto_add {
+                    "Auto-track new quests: On"
+                } else {
+                    "Auto-track new quests: Off"
+                },
+            );
+            button(
+                &mut commands,
+                Control::AutoRemove,
+                if auto_remove {
+                    "Auto-untrack completed quests: On"
+                } else {
+                    "Auto-untrack completed quests: Off"
+                },
+            );
+        }
         if !full {
             button(&mut commands, Control::Add, "New tracker window");
         }
@@ -198,6 +235,9 @@ fn activate(
                 *slot = true;
             }
         }
+        Control::AutoAdd | Control::AutoRemove => play
+            .link
+            .quest_toggle_tracker_automation(action.kind == Control::AutoRemove),
         Control::Close => {
             windows.slots[action.index] = false;
             if !windows.slots.contains(&true) {
