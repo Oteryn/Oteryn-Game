@@ -1,8 +1,7 @@
 //! S07 client replay capture: the bed command results a player receives. Character one walks to
 //! the authored bed pair and sleeps (OfflineTraining, which releases the session); Character zero
 //! tries the same pair (BedOccupied). The raw `CommandResult` payloads the session received are
-//! written byte for byte to `s07-sleep.bin` / `s07-occupied.bin`; `s07-expected.txt` records the
-//! server-observed dispositions. Character one is re-admitted at the end to wake it.
+//! written byte for byte to `s07-sleep.bin` / `s07-occupied.bin`. Character one is re-admitted at the end to wake it.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::bed::COMMAND_TYPE_BED_SLEEP_INTENT;
@@ -63,20 +62,15 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     character_prep::grant_premium(&peer).await?;
     full_row_s07::travel(clients, &mut peer, "step-peer-walk").await?;
     let (occupied_payload, occupied) = sleep(&mut peer).await?;
-    let _ = peer.session_mut().logout().await;
+    full_row_s07::logout(&mut peer, "peer logout").await?;
     if occupied != UseDisposition::BedOccupied {
         return Err(format!("step=occupied observed {occupied:?}, expected BedOccupied").into());
     }
     // Wake the sleeper through an ordinary fresh admission.
     let mut woke = connect_character(clients, 0x62, 0).await?;
-    let _ = woke.session_mut().logout().await;
+    full_row_s07::logout(&mut woke, "wake logout").await?;
     capture(capture_dir, "s07-sleep.bin", &sleep_payload)?;
     capture(capture_dir, "s07-occupied.bin", &occupied_payload)?;
-    capture(
-        capture_dir,
-        "s07-expected.txt",
-        format!("sleep={slept:?}\noccupied={occupied:?}\n").as_bytes(),
-    )?;
     Ok(format!("sleep={slept:?} occupied={occupied:?}"))
 }
 

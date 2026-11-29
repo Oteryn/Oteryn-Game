@@ -187,7 +187,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     character_prep::grant_premium(&peer).await?;
     travel(clients, &mut peer, "step-3").await?;
     let peer_position = peer.world_spatial().actor_position;
-    peer.take_events();
     let (occupied, refused_command) = sleep(&mut peer, "step-3").await?;
     if occupied != UseDisposition::BedOccupied {
         return Err(
@@ -470,8 +469,8 @@ async fn sleep(client: &mut DevClientSession, step: &str) -> TestResult<(UseDisp
     };
     if query.status != CommandStatus::Accepted
         || dialog.title != "Choose a Skill"
-        || !dialog.buttons.iter().any(|(id, _)| *id == 1)
-        || !dialog.choices.iter().any(|(id, _)| *id == 6)
+        || dialog.buttons.iter().map(|(id, _)| *id).ne([1, 2])
+        || dialog.choices.iter().map(|(id, _)| *id).ne([4, 2, 5, 1, 6, 3])
     {
         return Err(format!("{step}:bed-modal-content-{dialog:?}").into());
     }
@@ -495,7 +494,7 @@ async fn sleep(client: &mut DevClientSession, step: &str) -> TestResult<(UseDisp
     Ok((UseDisposition::OfflineTraining, reply.command_id))
 }
 
-async fn logout(client: &mut DevClientSession, step: &str) -> TestResult {
+pub(super) async fn logout(client: &mut DevClientSession, step: &str) -> TestResult {
     let reply = client.session_mut().logout().await?;
     if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("{step}:logout-observed-{:?}", reply.result).into());

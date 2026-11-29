@@ -31,11 +31,14 @@ class RowCommandRoutes(unittest.TestCase):
                 self.assertEqual(source.count(".world_context_use("), count)
                 self.assertNotRegex(source, r"gated_command\(\s*(?:\w+::)*CAPABILITY_ITEM_USE_V1")
 
-    def test_both_bed_calls_use_capability_11(self):
-        for name in ("client_row_s07", "full_row_s07"):
-            source = (PHASES / f"{name}.rs").read_text()
-            self.assertRegex(source, r"gated_command\(\s*(?:\w+::)*CAPABILITY_WORLD_INTERACTION_V1,\s*COMMAND_TYPE_BED_SLEEP_INTENT")
-            self.assertNotIn("CAPABILITY_ITEM_USE_V1", source)
+    def test_bed_rows_use_their_world_interaction_routes(self):
+        capture = (PHASES / "client_row_s07.rs").read_text()
+        full = (PHASES / "full_row_s07.rs").read_text()
+        self.assertRegex(capture, r"gated_command\(\s*(?:\w+::)*CAPABILITY_WORLD_INTERACTION_V1,\s*COMMAND_TYPE_BED_SLEEP_INTENT")
+        self.assertIn("interaction::Action::BedInteract", full)
+        self.assertIn("interaction::send(session, &command)", full)
+        self.assertIn("modal::COMMAND_TYPE_SERVER_MODAL_ANSWER", full)
+        self.assertNotIn("CAPABILITY_ITEM_USE_V1", capture + full)
 
     def test_core_achievements_are_not_sent_as_capability_zero(self):
         for name in ("client_row_p11", "full_row_p11"):

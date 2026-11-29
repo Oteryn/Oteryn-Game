@@ -22,6 +22,21 @@ NODE_BOOT_WORLD=1 NODE_BOOT_SPELLS=0 \
 "$CARGO" test --offline --locked -p oteryn-client-runtime -p oteryn-client-domain -p oteryn-client-ui \
     -p oteryn-client -p oteryn-session -p oteryn-dev-client --lib --quiet 2>&1 | tee "$RUN/client.log" || client_status=$?
 
+# S07 needs the exact named replay against the capture made by this invocation.
+if grep -q 'scenario=S07[.]client status=CAPTURED' "$RUN/node.log"; then
+    s07_test=world_interaction::e2e_s07::e2e_s07_replays_server_bed_results_through_world_interaction_send
+    if "$CARGO" test --offline --locked -p oteryn-client-runtime --lib "$s07_test" \
+        -- --ignored --exact 2>&1 | tee "$RUN/s07-replay.log" &&
+        grep -q '^test result: ok[.] 1 passed; 0 failed; 0 ignored;' "$RUN/s07-replay.log"; then
+        client_status=1
+        printf 'SEAM_EVIDENCE e2e_all scenario=S07.client status=FAIL evidence=payload-replay-only capture=%s replay=%s\n' \
+            "$E2E_ALL_CAPTURE_DIR" "$RUN/s07-replay.log" | tee -a "$RUN/node.log"
+    else
+        client_status=1
+        printf 'SEAM_EVIDENCE e2e_all scenario=S07.client status=FAIL evidence=replay-failed\n' | tee -a "$RUN/node.log"
+    fi
+fi
+
 python3 tools/qualification/e2e_all/report.py \
     --matrix apps/game-server/src/qualification/SCENARIO_MATRIX.md \
     --log "$RUN/node.log" --node-status "$node_status" --client-status "$client_status"
