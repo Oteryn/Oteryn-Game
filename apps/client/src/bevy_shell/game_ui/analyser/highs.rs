@@ -43,6 +43,9 @@ impl Worker {
                     let batch =
                         std::mem::take(&mut *queued.lock().unwrap_or_else(|e| e.into_inner()));
                     for request in batch {
+                        if deadline.get().is_some_and(|&at| Instant::now() >= at) {
+                            return;
+                        }
                         let epoch = (request.generation, request.revision);
                         let reset = request.reset && persisted.get(&request.path) != Some(&epoch);
                         let result = update(&request.path, request.values, reset, &deadline);
@@ -88,14 +91,20 @@ impl Worker {
 }
 impl Drop for Worker {
     fn drop(&mut self) {
-        // Limit retries on contended profile locks during shutdown. Closing the
-        // channel still lets the worker process the last buffered wake and batch.
-        let _ = self
-            .shutdown_deadline
-            .set(Instant::now() + Duration::from_millis(100));
+        // Closing the channel lets the worker drain its buffered wake and batch.
+        // A blocked filesystem call can outlive the deadline, so only wait for
+        // the worker while there is time left and let the handle detach on drop.
+        let deadline = Instant::now() + Duration::from_millis(100);
+        let _ = self.shutdown_deadline.set(deadline);
         self.wake.take();
         if let Some(thread) = self.thread.take() {
-            let _ = thread.join();
+            while !thread.is_finished() {
+                let remaining = deadline.saturating_duration_since(Instant::now());
+                if remaining.is_zero() {
+                    break;
+                }
+                std::thread::sleep(remaining.min(Duration::from_millis(1)));
+            }
         }
     }
 }
@@ -288,5 +297,61 @@ fn shutdown_preserves_resets_and_highs_for_each_character() -> io::Result<()> {
     drop(worker);
     assert_eq!(std::fs::read_to_string(first)?, "[6,7]");
     assert_eq!(std::fs::read_to_string(second)?, "[21,34]");
+    Ok(())
+}
+
+#[cfg(all(test, target_os = "linux"))]
+#[test]
+fn blocked_highs_file_open_has_bounded_shutdown() -> io::Result<()> {
+    let folder = tempfile::tempdir()?;
+    let path = folder.path().join("highs.json");
+    assert!(
+        std::process::Command::new("mkfifo")
+            .arg(&path)
+            .status()?
+            .success()
+    );
+    let worker = Worker::start()?;
+    assert!(worker.submit(Request {
+        path: path.clone(),
+        generation: 1,
+        revision: 0,
+        values: [1, 0],
+        reset: false,
+    }));
+    // Wait for the writer to hold the profile lock while opening the FIFO.
+    let lock = std::fs::File::options()
+        .read(true)
+        .write(true)
+        .create(true)
+        .truncate(false)
+        .open(path.with_extension("lock"))?;
+    let deadline = Instant::now() + Duration::from_secs(2);
+    loop {
+        match fs2::FileExt::try_lock_exclusive(&lock) {
+            Err(error) if error.kind() == io::ErrorKind::WouldBlock => break,
+            Err(error) => return Err(error),
+            Ok(()) => fs2::FileExt::unlock(&lock)?,
+        }
+        assert!(
+            Instant::now() < deadline,
+            "worker never reached the blocked write"
+        );
+        std::thread::sleep(Duration::from_millis(1));
+    }
+
+    let (finished, shutdown) = mpsc::channel();
+    std::thread::spawn(move || {
+        drop(worker);
+        let _ = finished.send(());
+    });
+    let result = shutdown.recv_timeout(Duration::from_millis(500));
+
+    // Release the FIFO after measuring shutdown. Opening both ends avoids an
+    // unbounded cleanup wait even if the test fails.
+    let fifo = std::fs::File::options().read(true).write(true).open(path)?;
+    serde_json::to_writer(&fifo, &[0, 0])?;
+    drop(fifo);
+    assert!(result.is_ok(), "shutdown waited for the blocked FIFO");
     Ok(())
 }

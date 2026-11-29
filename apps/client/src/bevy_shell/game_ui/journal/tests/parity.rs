@@ -127,6 +127,43 @@ fn journal_sort_cycles_through_both_alphabetical_orders() -> Result {
 }
 
 #[test]
+fn tracker_automation_controls_are_hidden_in_mission_mode() -> Result {
+    let (host, _commands, outbox) = host()?;
+    let mut state = quest_state();
+    state.mission_tracking = true;
+    outbox.bevy_journal_quest_state(state);
+    let link = &host.play.as_ref().ok_or("play")?.link;
+    link.open_quest_tracker();
+    link.quest_toggle_tracker_automation(false);
+    link.quest_toggle_tracker_automation(true);
+
+    let count = oteryn_client_ui::quest_log::mission_tracking_summary(&link.quest_panel());
+
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .insert_non_send(host)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    tracker::install(&mut app);
+    app.update();
+
+    let world = app.world_mut();
+    let mut text = world.query::<&Text>();
+    assert!(text.iter(world).any(|text| text.0 == "Quest tracker"));
+    assert!(
+        !text
+            .iter(world)
+            .any(|text| text.0.starts_with("Auto-track") || text.0.starts_with("Auto-untrack"))
+    );
+    assert!(text.iter(world).any(|text| text.0 == count));
+    let owner = world.get_non_send::<HostOwner>().ok_or("host owner")?;
+    let panel = owner.play.as_ref().ok_or("play")?.link.quest_panel();
+    assert!(!panel.tracker.auto_add && !panel.tracker.auto_remove);
+    Ok(())
+}
+
+#[test]
 fn tracker_auto_add_tracks_only_new_quests_after_confirmation() -> Result {
     tracker_automation(false)
 }

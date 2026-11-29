@@ -51,7 +51,7 @@ impl PlayLink {
     pub(crate) fn quest_toggle_tracker_automation(&self, remove_completed: bool) {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mut mailbox.quest;
-        if !panel.tracker_open || !panel.state.selected {
+        if !panel.tracker_open || !panel.tracker_automation_available() {
             return;
         }
         let enabled = if remove_completed {

@@ -80,9 +80,16 @@ impl QuestTracker {
         self.generation = self.generation.saturating_add(1);
     }
 }
+impl QuestPanel {
+    pub fn tracker_automation_available(&self) -> bool {
+        // List-only observations have quest IDs but no mission IDs.
+        self.state.selected && !self.state.mission_tracking
+    }
+}
+
 /// Automation returns commands; the confirmed tracked lines are never edited locally.
 pub fn tracker_query(panel: &mut QuestPanel, now: Instant) -> Option<QuestLogQuery> {
-    if !panel.state.selected {
+    if !panel.tracker_automation_available() {
         return None;
     }
     let t = &mut panel.tracker;
@@ -94,9 +101,6 @@ pub fn tracker_query(panel: &mut QuestPanel, now: Instant) -> Option<QuestLogQue
             t.next_poll = Some(now + Duration::from_secs(5));
             return Some(QuestLogQuery::ListOnly);
         }
-        return None;
-    }
-    if panel.state.mission_tracking {
         return None;
     }
     t.confirm(&panel.state.log.tracked);

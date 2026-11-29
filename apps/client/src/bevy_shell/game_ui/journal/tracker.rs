@@ -60,7 +60,7 @@ fn project(
     let panel = active.map(|p| p.link.quest_panel());
     let automation = panel
         .as_ref()
-        .filter(|p| p.state.selected)
+        .filter(|p| p.tracker_automation_available())
         .map(|p| (p.tracker.auto_add, p.tracker.auto_remove));
     let mission_count = panel
         .as_ref()
