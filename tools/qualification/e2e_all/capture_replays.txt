@@ -1,4 +1,4 @@
-# Writer verdict (or legacy capture file) and libtest function name.
+# Writer verdict (or legacy capture file), libtest function name and optional Cargo features.
 C01.client e2e_c01_replays_server_combat_state_and_rejects_invalid_delta
 C02.client c02_replays_server_ammunition_payload_and_rejects_invalid_delta
 C03.client e2e_c03_replays_combat_pages_with_server_observed_numbers
@@ -39,7 +39,7 @@ E08.client e08_real_server_payloads_replay_into_depot_search_panel
 E09.client e2e_e09_real_mail_outcomes_replay_into_mail_panel
 E10.client e10_real_server_payloads_replay_into_store_panels
 E12.client e12_real_server_payloads_replay_into_hireling_panel
-G25.client g25_replays_market_and_gift_into_client_store
+G25.client g25_replays_market_and_gift_into_client_store bevy-shell
 I01.client e2e_i01_replays_container_capacity_and_stack_quantities
 I03.client e2e_i03_replays_server_look_results_through_world_interaction_send
 I04.client e2e_i04_replays_mail_write_replies

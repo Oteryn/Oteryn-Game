@@ -8,16 +8,17 @@ use serde_json::Value;
 use sqlx::Connection;
 
 const AMOUNT: u64 = 25;
+const NON_TRANSFERABLE: &str = "50";
 const PRICE: u64 = 100;
-const GOLD: i64 = 62_000_000;
+const GOLD: i64 = 124_000_000;
 const FLOOR_PRICE: u64 = 20;
-const CAP_PRICE: u64 = 2_400_000;
-// The floor case would cost 10 gp and the cap case 1,200,000 gp without the bounds.
+const CAP_PRICE: u64 = 4_800_000;
+// The floor case is 500 gp gross and the cap case is 120,000,000 gp gross.
 const BUY_CASES: [(u64, u64); 4] = [
-    (PRICE, 50),
+    (PRICE, 62),
     (FLOOR_PRICE, 20),
-    (42, 21),
-    (CAP_PRICE, 1_000_000),
+    (42, 26),
+    (CAP_PRICE, 2_500_000),
 ];
 
 struct BuyOffer {
@@ -35,9 +36,11 @@ struct BuyerJourney {
     depot: TilePos,
     offers: Vec<BuyOffer>,
     listing: Value,
+    opening_book_frame: Vec<u8>,
     wallet_frame: Vec<u8>,
     gift_frame: Vec<u8>,
     gift_refused_frame: Vec<u8>,
+    gift_operation: [u8; 16],
 }
 
 pub(super) async fn run(
@@ -57,6 +60,7 @@ pub(super) async fn run(
             .map_err(|_| "step=public-coin-listing observed=deadline")??;
     let captures = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?);
     for (name, frame) in [
+        ("g25-opening-book.bin", buyer.opening_book_frame),
         ("g25-wallet.bin", buyer.wallet_frame),
         ("g25-listing.bin", listing_frame),
         ("g25-gift.bin", buyer.gift_frame),
@@ -77,7 +81,7 @@ pub(super) async fn run(
         std::fs::write(captures.join(reply), &offer.frame)?;
     }
     Ok(
-        "platform-wallet;public-observer;exact-fees-and-escrow;gift-eligibility;gift-quote-durable;post-logout-wallet-gold-ledger",
+        "platform-wallet;public-observer;exact-fees-and-escrow;gift-eligibility;gift-quote-durable;gift-confirmed-after-relog;post-logout-wallet-gold-ledger",
     )
 }
 
@@ -139,6 +143,32 @@ async fn observe_public(
             "expires": expiry,
         }));
     }
+    let (recipient_detail, _) = gift_call(
+        &mut observer,
+        gift::Request {
+            action: 3,
+            operation: buyer.gift_operation,
+            ..Default::default()
+        },
+    )
+    .await?;
+    require_transfer_detail(&recipient_detail, &uuid_text(&buyer.gift_operation))?;
+    let (recipient_balance, _) = market_call(
+        &mut observer,
+        market::Request {
+            action: 9,
+            ..Default::default()
+        },
+    )
+    .await?;
+    require_ok("gift-recipient-relog", &recipient_balance)?;
+    if recipient_balance["transferable"] != "25"
+        || recipient_balance["non_transferable"] != "0"
+        || recipient_balance["reserved"] != "0"
+    {
+        return Err("step=gift-recipient-relog observed=wrong-wallet-balance".into());
+    }
+    evidence("G25_CHECK step=gift-recipient-relog status=PASS detail=confirmed transferable=25");
     logout(&mut observer).await?;
     drop(observer);
     wait_character_released(clients, 0).await?;
@@ -146,7 +176,7 @@ async fn observe_public(
         return Err("step=public-coin-listing observed=buyer-and-observer-listings-differ".into());
     }
     evidence(
-        "G25_CHECK step=market-public-listing status=PASS observer=second-account fees=50,20,21,1000000",
+        "G25_CHECK step=market-public-listing status=PASS observer=second-account fees=62,20,26,2500000",
     );
     Ok((listing_frame, offer_terms))
 }
@@ -163,6 +193,13 @@ async fn run_buyer(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult
     let initial_gold = seed_bank_gold(&mut database, clients).await?;
     let mut client = buyer_at_depot_approach(&mut database, clients, world).await?;
     walk_to_depot(&mut client, world).await?;
+    let (book, opening_book_frame) = market_call(&mut client, market::Request::default()).await?;
+    require_ok("coin-market-opening-book", &book)?;
+    if book["offers"] != serde_json::json!([])
+        || book.get("next_offer_cursor") != Some(&Value::Null)
+    {
+        return Err("step=coin-market-opening-book observed=expected-empty-book".into());
+    }
     let (balance, balance_frame) = market_call(
         &mut client,
         market::Request {
@@ -249,6 +286,7 @@ async fn run_buyer(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult
     let mut wallet = CoinClient::configured()?.ok_or("G25 wallet source must be configured")?;
     let review =
         observe_gift_review(&mut database, clients, &mut client, &mut wallet, &payload).await?;
+    require_funded_sender(&review.after)?;
     let refused_payload = gift::encode(&gift::Request {
         amount: 50,
         ..request
@@ -271,16 +309,6 @@ async fn run_buyer(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult
     if gift_state(&mut database, clients, &mut wallet).await? != review.after {
         return Err("step=gift-eligibility observed=refusal-changed-state".into());
     }
-    logout(&mut client).await?;
-    drop(client);
-    wait_character_released(clients, 1).await?;
-    if gift_state(&mut database, clients, &mut wallet).await? != review.after {
-        return Err("step=gift-post-logout observed=changed-wallet-gold-ledger-or-quotes".into());
-    }
-    evidence(&format!(
-        "G25_CHECK step=gift-post-logout status=PASS wallet=unchanged gold=unchanged ledger=unchanged quotes={}",
-        review.after.quotes.len()
-    ));
     let reviewed = review.result;
     if reviewed["result"] == "insufficient_transferable" {
         return Err(verdict::HarnessError::boxed(
@@ -301,7 +329,7 @@ async fn run_buyer(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult
         return Err("step=gift-review observed=wrong-quote-terms".into());
     }
     evidence(
-        "G25_CHECK step=gift-eligibility status=PASS accepted=25 refused=50 platform_non_transferable=0",
+        "G25_CHECK step=gift-eligibility status=PASS accepted=25 refused=50 transferable=25 non_transferable=50 refusal=insufficient_transferable",
     );
     let matches: bool = sqlx::query_scalar(
         "SELECT EXISTS(SELECT 1 FROM game_coin_gift_quotes
@@ -318,7 +346,7 @@ async fn run_buyer(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult
     .bind(session)
     .bind(clients.characters[1].as_slice())
     .bind(clients.characters[0].as_slice())
-    .bind(recipient)
+    .bind(&recipient)
     .bind(i64::try_from(AMOUNT)?)
     .bind(clients.world.as_slice())
     .bind(&clients.accounts[1])
@@ -332,13 +360,25 @@ async fn run_buyer(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult
     if !matches {
         return Err("step=gift-quote-readback observed=missing-exact-durable-quote".into());
     }
+    let gift_operation = confirm_gift_and_relog(
+        &mut database,
+        clients,
+        client,
+        &mut wallet,
+        &review.after,
+        &recipient,
+        quote,
+    )
+    .await?;
     Ok(BuyerJourney {
         depot,
         offers,
         listing: owner_listing,
+        opening_book_frame,
         wallet_frame: balance_frame,
         gift_frame: review.frame,
         gift_refused_frame,
+        gift_operation,
     })
 }
 
@@ -470,6 +510,7 @@ async fn observe_gift_review(
         .gated_command_with_frame(gift::CAPABILITY, gift::COMMAND, payload, async move || {
             let snapshot = async {
                 let state = gift_state(&mut gate, clients, wallet_owner).await?;
+                require_funded_sender(&state)?;
                 let started = database_time(&mut gate).await?;
                 gate.commit().await?;
                 Ok::<_, Box<dyn std::error::Error>>((state, started))
@@ -510,6 +551,33 @@ async fn observe_gift_review(
         end: review_end,
         after,
     })
+}
+
+fn require_funded_sender(state: &GiftState) -> TestResult {
+    let (sender, history) = &state.funds.wallets[1];
+    if sender.transferable != "25"
+        || sender.non_transferable != NON_TRANSFERABLE
+        || sender.reserved != "0"
+    {
+        return Err(format!(
+            "step=gift-review observed=wrong-pre-execution-platform-classes transferable={} non_transferable={} reserved={}",
+            sender.transferable, sender.non_transferable, sender.reserved,
+        ).into());
+    }
+    for (class, expected) in [("transferable", 25), ("non_transferable", 50)] {
+        let total = history
+            .entries
+            .iter()
+            .filter(|entry| entry.coin_class == class)
+            .try_fold(0_i64, |sum, entry| -> TestResult<i64> {
+                sum.checked_add(entry.available_delta.parse()?)
+                    .ok_or_else(|| "Platform coin history overflow".into())
+            })?;
+        if total != expected {
+            return Err(format!("step=gift-review observed=wrong-platform-ledger class={class} amount={total} expected={expected}").into());
+        }
+    }
+    Ok(())
 }
 
 async fn gift_state(
@@ -626,12 +694,16 @@ async fn database_time(database: &mut sqlx::PgConnection) -> TestResult<String> 
 }
 
 fn require_coin_classes(step: &str, reply: &Value) -> TestResult {
-    if reply["transferable"] != "25" || reply["non_transferable"] != "0" {
-        return Err(format!(
-            "step={step} observed=wrong-coin-classes transferable={} non_transferable={}",
-            reply["transferable"], reply["non_transferable"]
-        )
-        .into());
+    if reply["transferable"] != "25" || reply["non_transferable"] != NON_TRANSFERABLE {
+        return Err(verdict::HarnessError::boxed(
+            verdict::Cause::Precondition {
+                name: "mixed-platform-wallet".into(),
+            },
+            format!(
+                "step={step} observed=wrong-coin-classes expected_transferable=25 expected_non_transferable={NON_TRANSFERABLE} transferable={} non_transferable={}",
+                reply["transferable"], reply["non_transferable"],
+            ),
+        ));
     }
     Ok(())
 }
@@ -746,6 +818,188 @@ async fn market_call(
         })
         .await?;
     Ok((decode_reply(market::COMMAND, &reply)?, frame))
+}
+
+async fn gift_call(
+    client: &mut DevClientSession,
+    request: gift::Request,
+) -> TestResult<(Value, Vec<u8>)> {
+    let payload = gift::encode(&request).map_err(|error| format!("encode gift: {error:?}"))?;
+    let (reply, frame) = client
+        .session_mut()
+        .gated_command_with_frame(gift::CAPABILITY, gift::COMMAND, &payload, async || Ok(()))
+        .await?;
+    Ok((decode_reply(gift::COMMAND, &reply)?, frame))
+}
+
+fn require_transfer_detail(detail: &Value, operation: &str) -> TestResult {
+    require_ok("gift-transfer-detail", detail)?;
+    let receipt = &detail["receipt"]["receipt"];
+    let amount = AMOUNT.to_string();
+    if detail["operation"] != operation
+        || detail["kind"] != "transfer"
+        || detail["amount"] != AMOUNT
+        || detail["pending"] != false
+        || receipt["operation_id"] != operation
+        || receipt["kind"] != "transfer"
+        || receipt["amount"].as_str() != Some(amount.as_str())
+    {
+        return Err("step=gift-transfer-detail observed=unconfirmed-or-wrong-receipt".into());
+    }
+    Ok(())
+}
+
+async fn confirm_gift_and_relog(
+    database: &mut sqlx::PgConnection,
+    clients: &SeamClients<'_>,
+    mut client: DevClientSession,
+    wallet: &mut CoinClient,
+    reviewed: &GiftState,
+    recipient: &str,
+    quote: &str,
+) -> TestResult<[u8; 16]> {
+    let quote_id = crate::node::uuid_bytes(quote).ok_or("invalid gift quote UUID")?;
+    let operation = crate::node::operator_files::uuid_v7()?;
+    let operation_id = uuid_text(&operation);
+    let (detail, _) = gift_call(
+        &mut client,
+        gift::Request {
+            action: 2,
+            recipient: recipient.into(),
+            amount: AMOUNT,
+            quote: quote_id,
+            operation,
+        },
+    )
+    .await?;
+    require_transfer_detail(&detail, &operation_id)?;
+    let after = gift_state(database, clients, wallet).await?;
+    require_transfer_state(clients, reviewed, &after, &operation_id)?;
+
+    let original_session = client.join_snapshot().game_session_id;
+    logout(&mut client).await?;
+    drop(client);
+    wait_character_released(clients, 1).await?;
+    if gift_state(database, clients, wallet).await? != after {
+        return Err("step=gift-post-logout observed=changed-wallet-gold-ledger-or-quotes".into());
+    }
+    let mut sender = connect_world(clients, 0xd9).await?;
+    if sender.join_snapshot().game_session_id == original_session {
+        return Err("step=gift-sender-relog observed=reused-session".into());
+    }
+    let (relogged, _) = gift_call(
+        &mut sender,
+        gift::Request {
+            action: 3,
+            operation,
+            ..Default::default()
+        },
+    )
+    .await?;
+    let (balance, _) = market_call(
+        &mut sender,
+        market::Request {
+            action: 9,
+            ..Default::default()
+        },
+    )
+    .await?;
+    require_ok("gift-sender-relog", &balance)?;
+    if relogged != detail
+        || balance["transferable"] != "0"
+        || balance["non_transferable"] != NON_TRANSFERABLE
+        || balance["reserved"] != "0"
+        || gift_state(database, clients, wallet).await? != after
+    {
+        return Err(
+            "step=gift-sender-relog observed=changed-transfer-detail-or-wallet-gold-ledger-quotes"
+                .into(),
+        );
+    }
+    logout(&mut sender).await?;
+    drop(sender);
+    wait_character_released(clients, 1).await?;
+    evidence(
+        "G25_CHECK step=gift-post-logout status=PASS wallet=unchanged gold=unchanged ledger=unchanged quotes=1",
+    );
+    evidence(
+        "G25_CHECK step=gift-sender-relog status=PASS detail=confirmed transferable=0 non_transferable=50",
+    );
+    Ok(operation)
+}
+
+fn require_transfer_state(
+    clients: &SeamClients<'_>,
+    before: &GiftState,
+    after: &GiftState,
+    operation: &str,
+) -> TestResult {
+    let [quote_before] = before.quotes.as_slice() else {
+        return Err("step=gift-confirm observed=expected-one-reviewed-quote".into());
+    };
+    let mut quote_consumed = quote_before.clone();
+    quote_consumed["consumed_by"] = operation.into();
+    let mut ledger = after
+        .funds
+        .ledger
+        .as_array()
+        .ok_or("missing Game coin ledger")?
+        .clone();
+    let index = ledger
+        .iter()
+        .position(|entry| entry["operation_id"] == operation)
+        .ok_or("step=gift-confirm observed=missing-game-transfer-operation")?;
+    let transfer = ledger.remove(index);
+    if after.quotes != [quote_consumed]
+        || after.funds.gold != before.funds.gold
+        || Value::Array(ledger) != before.funds.ledger
+        || transfer["kind"] != "transfer"
+        || transfer["amount"] != AMOUNT
+        || transfer["phase"] != 1
+        || transfer["seller"] != clients.accounts[1]
+        || transfer["buyer"] != clients.accounts[0]
+    {
+        return Err("step=gift-confirm observed=wrong-game-quote-operation-or-gold".into());
+    }
+    for (account, counterparty, starting, ending, delta, locked) in [
+        (0, 1, "0", "25", "25", "0"),
+        (1, 0, "25", "0", "-25", NON_TRANSFERABLE),
+    ] {
+        let (initial, old) = &before.funds.wallets[account];
+        let (actual, history) = &after.funds.wallets[account];
+        let mut expected = initial.clone();
+        expected.transferable = ending.into();
+        let mut entries = history
+            .entries
+            .iter()
+            .filter(|entry| entry.operation_id == operation);
+        let entry = entries
+            .next()
+            .ok_or("step=gift-confirm observed=missing-platform-transfer")?;
+        if initial.transferable != starting
+            || initial.non_transferable != locked
+            || initial.reserved != "0"
+            || actual != &expected
+            || entries.next().is_some()
+            || entry.kind != "transfer"
+            || entry.coin_class != "transferable"
+            || entry.available_delta != delta
+            || entry.reserved_delta != "0"
+            || entry.counterparty_account_id.as_deref()
+                != Some(clients.accounts[counterparty].as_str())
+            || history
+                .entries
+                .iter()
+                .filter(|entry| entry.operation_id != operation)
+                .ne(&old.entries)
+        {
+            return Err(format!(
+                "step=gift-confirm observed=wrong-platform-wallet-or-ledger party={account}"
+            )
+            .into());
+        }
+    }
+    Ok(())
 }
 
 fn decode_reply(

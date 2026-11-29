@@ -56,7 +56,11 @@ replay_suite() {
     replay_suite -p oteryn-client-runtime || status=1
     replay_suite -p oteryn-client-domain || status=1
     replay_suite -p oteryn-client-ui || status=1
-    replay_suite -p oteryn-client || status=1
+    client_features=()
+    if [[ "$(python3 "$ROOT/tools/qualification/node_boot/row_selection.py" G25.full)" == 1 ]]; then
+        client_features=(--features bevy-shell)
+    fi
+    replay_suite -p oteryn-client "${client_features[@]}" || status=1
     replay_suite -p oteryn-session || status=1
     replay_suite -p oteryn-dev-client || status=1
     python3 "$ROOT/tools/qualification/e2e_all/select_replays.py" --verify-passes \

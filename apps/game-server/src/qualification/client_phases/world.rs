@@ -905,75 +905,91 @@ async fn walk_route(
         }?;
         let from = tile(before)?;
         let expected = landing(from, direction);
-        if outcome.disposition == StepDisposition::Blocked
+        if let WalkRefusals::G25Depot(world) = refusals
             && client.world_spatial().actor_position == before
-            && let Some(occupied) = expected
         {
-            if let WalkRefusals::G25Depot(world) = refusals {
-                if blocked.len() < 8 && blocked.insert(occupied) {
-                    let (visible, creature_only) = g25_depot_occupants(client, occupied);
-                    if let Some(detour) = route_avoiding(
-                        world,
-                        from,
-                        |at| near_locker(world, at),
-                        |at| !blocked.contains(&at) && !visible.contains(&at),
-                    ) {
-                        evidence(&format!(
-                            "G25_CHECK step=depot-walk action=detour from={from:?} blocked={occupied:?} visible_actor={} steps={}",
-                            visible.contains(&occupied),
-                            detour.len(),
-                        ));
-                        path = detour.into();
-                        continue;
-                    }
-                    if creature_only && waited.len() < 2 && waited.insert(occupied) {
-                        evidence(&format!(
-                            "G25_CHECK step=depot-walk action=wait creature_tile={occupied:?} bound_ms=1000"
-                        ));
-                        client.service_liveness(Duration::from_secs(1)).await?;
-                        client.take_events();
-                        let (visible_after, _) = g25_depot_occupants(client, occupied);
-                        if !visible_after.contains(&occupied)
-                            && client.world_spatial().actor_position == before
-                        {
-                            blocked.remove(&occupied);
-                            path.push_front(direction);
-                            continue;
-                        }
-                    }
-                }
-                return Err(
-                    format!("G25 depot tile {occupied:?} stayed blocked from {from:?}").into(),
-                );
-            }
-            if let Some(entities) = client.world_entities() {
-                use oteryn_dev_client::EntityKind;
-                let visible_blockers: std::collections::BTreeSet<_> = entities
-                    .iter()
-                    .filter(|entity| {
-                        &entity.entity.identity != entities.own_identity()
-                            && matches!(
-                                entity.kind,
-                                EntityKind::Creature | EntityKind::Npc | EntityKind::Player
-                            )
-                    })
-                    .filter_map(|entity| tile(entity.position).ok())
-                    .collect();
-                if visible_blockers.contains(&occupied)
-                    && blocked.len() < 8
-                    && blocked.insert(occupied)
-                    && let Some(detour) = route_around_occupant(
-                        from,
-                        detour_center.unwrap_or(from),
-                        occupied,
-                        &path,
-                        |at| !blocked.contains(&at) && !visible_blockers.contains(&at),
-                        &landing,
-                    )
-                {
+            if outcome.disposition == StepDisposition::Blocked
+                && let Some(occupied) = expected
+                && let Some((visible, creature_only)) = g25_depot_occupants(client, occupied)
+                && visible.contains(&occupied)
+                && blocked.len() < 8
+                && blocked.insert(occupied)
+            {
+                if let Some(detour) = route_avoiding(
+                    world,
+                    from,
+                    |at| near_locker(world, at),
+                    |at| !blocked.contains(&at) && !visible.contains(&at),
+                ) {
+                    evidence(&format!(
+                        "G25_CHECK step=depot-walk action=detour from={from:?} blocked={occupied:?} visible_actor=true steps={}",
+                        detour.len(),
+                    ));
                     path = detour.into();
                     continue;
                 }
+                if creature_only && waited.len() < 2 && waited.insert(occupied) {
+                    evidence(&format!(
+                        "G25_CHECK step=depot-walk action=wait creature_tile={occupied:?} bound_ms=1000"
+                    ));
+                    client.service_liveness(Duration::from_secs(1)).await?;
+                    client.take_events();
+                    if g25_depot_occupants(client, occupied)
+                        .is_some_and(|(visible, _)| !visible.contains(&occupied))
+                        && client.world_spatial().actor_position == before
+                    {
+                        blocked.remove(&occupied);
+                        path.push_front(direction);
+                        continue;
+                    }
+                }
+            }
+            let visible_actor = expected.is_some_and(|at| {
+                g25_depot_occupants(client, at).is_some_and(|(visible, _)| visible.contains(&at))
+            });
+            let detail = format!(
+                "G25_CHECK step=depot-walk status=FAIL cause=server-refused from={from:?} tile={expected:?} visible_actor={visible_actor} disposition={:?}",
+                outcome.disposition,
+            );
+            evidence(&detail);
+            return Err(verdict::HarnessError::boxed(
+                verdict::Cause::ServerRefused {
+                    code: outcome.disposition as u32,
+                },
+                detail,
+            ));
+        }
+        if outcome.disposition == StepDisposition::Blocked
+            && client.world_spatial().actor_position == before
+            && let Some(occupied) = expected
+            && let Some(entities) = client.world_entities()
+        {
+            use oteryn_dev_client::EntityKind;
+            let visible_blockers: std::collections::BTreeSet<_> = entities
+                .iter()
+                .filter(|entity| {
+                    &entity.entity.identity != entities.own_identity()
+                        && matches!(
+                            entity.kind,
+                            EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                        )
+                })
+                .filter_map(|entity| tile(entity.position).ok())
+                .collect();
+            if visible_blockers.contains(&occupied)
+                && blocked.len() < 8
+                && blocked.insert(occupied)
+                && let Some(detour) = route_around_occupant(
+                    from,
+                    detour_center.unwrap_or(from),
+                    occupied,
+                    &path,
+                    |at| !blocked.contains(&at) && !visible_blockers.contains(&at),
+                    &landing,
+                )
+            {
+                path = detour.into();
+                continue;
             }
         }
         if outcome.disposition != StepDisposition::Moved || outcome.world_spatial_delta.is_none() {
@@ -1000,30 +1016,29 @@ async fn walk_route(
 fn g25_depot_occupants(
     client: &oteryn_dev_client::DevClientSession,
     blocked: TilePos,
-) -> (std::collections::BTreeSet<TilePos>, bool) {
+) -> Option<(std::collections::BTreeSet<TilePos>, bool)> {
     use oteryn_dev_client::EntityKind;
+    let entities = client.world_entities()?;
     let mut visible = std::collections::BTreeSet::new();
     let mut creature = false;
     let mut other = false;
-    if let Some(entities) = client.world_entities() {
-        for entity in entities
-            .iter()
-            .filter(|entity| &entity.entity.identity != entities.own_identity())
+    for entity in entities
+        .iter()
+        .filter(|entity| &entity.entity.identity != entities.own_identity())
+    {
+        if matches!(
+            entity.kind,
+            EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+        ) && let Ok(at) = tile(entity.position)
         {
-            if matches!(
-                entity.kind,
-                EntityKind::Creature | EntityKind::Npc | EntityKind::Player
-            ) && let Ok(at) = tile(entity.position)
-            {
-                visible.insert(at);
-                if at == blocked {
-                    creature |= entity.kind == EntityKind::Creature;
-                    other |= entity.kind != EntityKind::Creature;
-                }
+            visible.insert(at);
+            if at == blocked {
+                creature |= entity.kind == EntityKind::Creature;
+                other |= entity.kind != EntityKind::Creature;
             }
         }
     }
-    (visible, creature && !other)
+    Some((visible, creature && !other))
 }
 
 pub(super) fn is_logout_rest_tile(world: &BundleWorld, at: TilePos) -> bool {

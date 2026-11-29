@@ -1,4 +1,6 @@
 //! Coin views, review and retry project the retained MARKET_V1 coin owner.
+#[cfg(test)]
+mod g25_replay;
 mod widgets;
 use super::{
     super::{

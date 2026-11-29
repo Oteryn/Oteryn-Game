@@ -20,7 +20,7 @@ def registrations():
     registered = {}
     for line in Path(__file__).with_name("capture_replays.txt").read_text().splitlines():
         if line and not line.startswith("#"):
-            writer, name = line.split()
+            writer, name, *_ = line.split()
             registered[name] = writer
     return registered
 

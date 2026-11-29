@@ -494,5 +494,3 @@ fn store_inbox_waits_for_pending_browse_before_requesting_claims()
     assert!(commands.try_recv().is_err());
     Ok(())
 }
-
-include!("g25_replay.rs");

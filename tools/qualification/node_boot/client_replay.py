@@ -102,8 +102,8 @@ def capture_names(row, source):
 def replay_targets():
     registration = ROOT / "tools/qualification/e2e_all/capture_replays.txt"
     registered = dict(
-        line.split() for line in registration.read_text().splitlines()
-        if line and not line.startswith("#") and line.split()[0].endswith(".client")
+        (fields[0], fields[1:]) for line in registration.read_text().splitlines()
+        if (fields := line.split()) and fields[0].endswith(".client")
     )
     targets = {}
     for package in PACKAGES:
@@ -112,21 +112,22 @@ def replay_targets():
             if "E2E_ALL_CAPTURE_DIR" not in source:
                 continue
             tests = set(re.findall(r"#\[test\]\s*fn (\w+)\(", source))
-            matches = [(row, name) for row, name in registered.items() if name in tests]
+            matches = [(row, name, features) for row, (name, *features) in registered.items()
+                       if name in tests]
             module = path.stem.removesuffix("_tests")
             if module.startswith("e2e_") and len(tests) == 1:
                 inferred = module.removeprefix("e2e_")
                 if not any(row.lower() == f"{inferred}.client" for row in registered):
-                    matches.append((f"{inferred}.client", next(iter(tests))))
-            for scenario, test in matches:
+                    matches.append((f"{inferred}.client", next(iter(tests)), []))
+            for scenario, test, features in matches:
                 row = scenario.removesuffix(".client").lower()
                 targets.setdefault(row, []).append(
-                    (f"oteryn-{Path(package).name}", test, capture_names(row, source))
+                    (f"oteryn-{Path(package).name}", test, capture_names(row, source), features)
                 )
     return targets
 
 
-def replay_cause(row, package, test, names, captures, started_ns, server, log):
+def replay_cause(row, package, test, names, features, captures, started_ns, server, log):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
     files = set()
@@ -143,10 +144,12 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
     if not package or not server:
         return "replay-not-run"
 
+    cargo = [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package]
+    if features:
+        cargo.extend(["--features", ",".join(features)])
     try:
         result = subprocess.run(
-            [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
+            [*cargo, "--lib", test, "--", "--nocapture"],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
@@ -197,8 +200,9 @@ def main(log, batch, validate=False, started=None):
         row = scenario.removesuffix(".client")
         module = f"e2e_{row.lower()}"
         matches = targets.get(row.lower(), [])
-        package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
-        cause = replay_cause(row, package, test, names, captures, started_ns, server_rows.get(scenario), log)
+        package, test, names, features = matches[0] if len(matches) == 1 else (None, module, set(), [])
+        cause = replay_cause(row, package, test, names, features, captures, started_ns,
+                             server_rows.get(scenario), log)
         verdict = "FAIL" if cause else "PASS"
         detail = f" cause={cause} root={scenario}/replay" if cause else ""
         print(f"SEAM_EVIDENCE e2e_all scenario={scenario} status={verdict} "

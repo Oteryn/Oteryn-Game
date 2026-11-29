@@ -9,35 +9,12 @@ use tokio::sync::mpsc::UnboundedSender;
 #[cfg(bevy_shell)]
 #[path = "coins/bound.rs"]
 mod bound;
-#[cfg(test)]
-std::thread_local! {
-    static REPLAY_OPERATION: std::cell::Cell<Option<[u8; 16]>> =
-        const { std::cell::Cell::new(None) };
-}
-
 impl PlayLink {
     pub fn coin_market_control(&self, action: usize, fields: [String; 3]) -> bool {
         let mut mailbox = lock(&self.mailbox);
         submit(&mut mailbox, &self.commands, action, fields)
     }
 
-    #[cfg(test)]
-    pub(in crate::play) fn with_coin_market_replay_id(
-        &self,
-        operation: [u8; 16],
-        control: impl FnOnce() -> bool,
-    ) -> bool {
-        // Replay the live request's UUID through the same control and enqueue as a normal buy.
-        REPLAY_OPERATION.with(|slot| {
-            assert!(slot.replace(Some(operation)).is_none());
-            let queued = control();
-            assert!(
-                slot.take().is_none(),
-                "the buy did not consume its replay UUID"
-            );
-            queued
-        })
-    }
     pub fn open_coin_market(&self) {
         let fields = lock(&self.mailbox).market.coins.fields.clone();
         self.coin_market_control(0, fields);
@@ -45,10 +22,6 @@ impl PlayLink {
     }
 }
 fn operation() -> Option<[u8; 16]> {
-    #[cfg(test)]
-    if let Some(id) = REPLAY_OPERATION.take() {
-        return Some(id);
-    }
     use sha2::{Digest, Sha256};
     use std::sync::atomic::{AtomicU64, Ordering};
     static SEQUENCE: AtomicU64 = AtomicU64::new(0);
