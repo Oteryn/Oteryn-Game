@@ -195,10 +195,11 @@ fn c02_live_ammunition_replay() -> TestResult {
     let inventory =
         item_view::decode_character_inventory_with_appearances(delta.payload, true, appearances)
             .map_err(|error| format!("C02 replay inventory decode: {error:?}"))?;
+    let bow = reference(BOW)?;
     if ammo(&inventory, reference(ARROW)?) != Some(1)
         || !inventory.equipment.iter().any(|entry| {
             entry.slot == item_view::EquipmentSlot::RightHand
-                && entry.item.item_definition_ref.get() == BOW
+                && entry.item.item_definition_ref == bow
                 && entry.item.count.get() == 1
         })
     {

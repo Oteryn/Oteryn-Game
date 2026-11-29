@@ -225,7 +225,7 @@ pub(super) async fn walk_ranged_route(
     path: &[StepDirection],
 ) -> TestResult {
     let mut path = VecDeque::from(path.to_vec());
-    let mut detoured = false;
+    let mut blocked_tiles = BTreeSet::new();
     let landing = |at, direction| destination(world, at, direction);
     while let Some(direction) = path.pop_front() {
         let from = tile(client.world_spatial().actor_position)?;
@@ -252,8 +252,8 @@ pub(super) async fn walk_ranged_route(
             evidence(&format!(
                 "C02_WALK_BLOCKED occupant={occupant:?} tile={occupied:?} reply={step:?}"
             ));
-            if detoured {
-                return Err("C02 movement encountered a second occupied tile".into());
+            if !blocked_tiles.insert(occupied) {
+                return Err(format!("C02 route revisited occupied tile {occupied:?}").into());
             }
             client.service_liveness(Duration::from_millis(50)).await?;
             let current = client
@@ -268,12 +268,11 @@ pub(super) async fn walk_ranged_route(
                 from,
                 occupied,
                 &path,
-                |at| Some(at) != current,
+                |at| !blocked_tiles.contains(&at) && Some(at) != current,
                 landing,
             )
             .ok_or("C02 original destination has no route around the tracked occupant")?
             .into();
-            detoured = true;
             evidence(&format!(
                 "C02_WALK_DETOUR occupant={occupant:?} current={current:?} steps={}",
                 path.len()
