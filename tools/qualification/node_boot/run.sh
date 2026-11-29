@@ -517,10 +517,10 @@ cleanup() {
     fi
   fi
   if [[ "${OTERYN_G27_PREMIUM_FIXTURE:-0}" == 1 ]]; then
-    awk '/event=vip_premium_gate_refused / && !seen[$0]++ {
-      printf "event=vip_premium_gate_refused"
+    awk '/(^|[[:space:]])event=[a-zA-Z0-9_-]*premium[a-zA-Z0-9_-]*([[:space:]]|$)/ && !seen[$0]++ {
+      printf "G27_PREMIUM"
       for (i=1;i<=NF;i++)
-        if ($i ~ /^(ts|trace|session|command_id|operation|premium_state|snapshot_age_ms|pull_error)=[a-zA-Z0-9_-]+$/)
+        if ($i ~ /^(event|ts|trace|session|game_session_id|account_id|command_id|operation|premium_state|snapshot_age_ms|pull_error)=[a-zA-Z0-9_-]+$/)
           printf " %s", $i
       printf "\n"
     }' "$node_log" "$WORK/pvp-node.log" "$failed_node_log" 2>/dev/null || true

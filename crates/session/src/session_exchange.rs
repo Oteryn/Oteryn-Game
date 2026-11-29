@@ -190,6 +190,15 @@ impl<S: SessionStream> Session<S> {
         command_type: u32,
         payload: &[u8],
     ) -> Result<ReceivedResult, SessionError> {
+        let command_id = self.write_command(command_type, payload).await?;
+        self.read_command_result(command_id).await
+    }
+
+    pub(super) async fn write_command(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<u64, SessionError> {
         let command_id = self.next_command_id;
         // Consumed before the write: an attempted (possibly half-written) command's id is never
         // reused.
@@ -208,6 +217,13 @@ impl<S: SessionStream> Session<S> {
         )
         .await?;
 
+        Ok(command_id)
+    }
+
+    pub(super) async fn read_command_result(
+        &mut self,
+        command_id: u64,
+    ) -> Result<ReceivedResult, SessionError> {
         loop {
             let (message_type, server_sequence, result_payload) =
                 self.read_sequenced_push("CommandResult").await?;

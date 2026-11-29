@@ -180,6 +180,17 @@ async fn friends(
     text: &str,
     evidence_step: Option<&str>,
 ) -> TestResult<(u8, serde_json::Value)> {
+    friends_with_probe(client, operation, number, text, evidence_step, None).await
+}
+
+async fn friends_with_probe(
+    client: &mut DevClientSession,
+    operation: vip::Operation,
+    number: u64,
+    text: &str,
+    evidence_step: Option<&str>,
+    probe_target: Option<[u8; 16]>,
+) -> TestResult<(u8, serde_json::Value)> {
     let mut panel = vip_panel::VipPanel {
         selected: true,
         ..Default::default()
@@ -195,10 +206,10 @@ async fn friends(
     };
     let command = vip_panel::request(&mut panel, intent).ok_or("G27 VIP panel refused intent")?;
     use oteryn_dev_client::client_runtime::vip::{VipResponse, send_with_refresh};
-    let mut exchange = (client, None, operation, evidence_step);
+    let mut exchange = (client, None, operation, evidence_step, probe_target);
     let (_, displayed) = send_with_refresh(&mut exchange, &command, |state, request| {
         Box::pin(async move {
-            let (client, first, operation, evidence_step) = state;
+            let (client, first, operation, evidence_step, probe_target) = state;
             let session = client.join_snapshot().game_session_id;
             let clock = || std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH);
             let sent_ms = clock()?.as_millis();
@@ -208,14 +219,51 @@ async fn friends(
             evidence(&format!(
                 "row=G27.full event=vip_send session={session:?} step={step} operation={operation:?} refresh={refresh} sent_ms={sent_ms}"
             ));
-            let response = client
-                .session_mut()
-                .gated_command(vip::CAPABILITY_VIP_V1, request.kind, &request.payload)
-                .await?;
-            let reply_ms = clock()?.as_millis();
+            let vip_command = (vip::CAPABILITY_VIP_V1, request.kind, request.payload.as_slice());
+            let mut invite_reply = None;
+            let response = if let Some(target) = probe_target.take() {
+                let mut panel = cyc::CyclopediaCharacterPanel {
+                    selected: true,
+                    target: Some(target),
+                    ..Default::default()
+                };
+                let probe = cyc::request(&mut panel, cyc::Intent::ProfileBadges)
+                    .ok_or("G27 probe panel refused intent")?;
+                let commands = [vip_command, (probe.capability, probe.kind, probe.payload.as_slice())];
+                let [invite, read] = client.session_mut().gated_command_pair(
+                    commands,
+                    |index, replied, command_id| {
+                        let command = ["free-invite", "concurrent-profile-read"][index];
+                        let phase = if replied { "reply_read" } else { "write_complete" };
+                        if let Ok(now) = clock() {
+                            if index == 0 && replied {
+                                invite_reply = Some((now.as_millis(), started.elapsed().as_millis()));
+                            }
+                            evidence(&format!(
+                                "row=G27.full event=vip_overlap session={session:?} command={command} phase={phase} command_id={command_id} ts_us={}",
+                                now.as_micros()
+                            ));
+                        }
+                    },
+                ).await?;
+                if !profile_authorization_denied(&read) {
+                    return Err(format!("step=concurrent-profile-read observed={read:?}").into());
+                }
+                evidence(&format!(
+                    "row=G27.full step=concurrent-profile-read command_id={} server_sequence={} outcome=authorization_denied",
+                    read.command_id, read.server_sequence
+                ));
+                invite
+            } else {
+                client.session_mut().gated_command(vip_command.0, vip_command.1, vip_command.2).await?
+            };
+            let (reply_ms, elapsed_ms) = match invite_reply {
+                Some(timing) => timing,
+                None => (clock()?.as_millis(), started.elapsed().as_millis()),
+            };
             evidence(&format!(
-                "row=G27.full event=vip_reply session={session:?} step={step} operation={operation:?} refresh={refresh} command_id={} server_sequence={} sent_ms={sent_ms} reply_ms={reply_ms} elapsed_ms={}",
-                response.command_id, response.server_sequence, started.elapsed().as_millis()
+                "row=G27.full event=vip_reply session={session:?} step={step} operation={operation:?} refresh={refresh} command_id={} server_sequence={} sent_ms={sent_ms} reply_ms={reply_ms} elapsed_ms={elapsed_ms}",
+                response.command_id, response.server_sequence
             ));
             if response.status != CommandStatus::Accepted {
                 return Err(format!(
@@ -740,12 +788,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         check_friend_view(step, code, &refresh, Some(name), None)?;
         expect_friends(client, "main-character", Some(name), None).await?;
     }
-    let (code, _) = friends(
+    let (code, _) = friends_with_probe(
         &mut b,
         vip::Operation::FriendInvite,
         0,
         &name_a,
         Some("free-invite"),
+        Some(clients.characters[0]),
     )
     .await?;
     if code != 10 {
