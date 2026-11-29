@@ -224,12 +224,8 @@ fn scenario() -> TestResult {
         step_west(&mut owner, actor, session).await?;
         step_west(&mut owner, actor, session).await?;
         kill_rat(&mut owner, admitted, other, pin.clone()).await?;
-        // The hunt lasts a random number of 3 s attack passes (real hit chance), so it can
-        // take more than a minute. Production debits 1 stamina minute for a kill within 60 s
-        // of the clock loaded above and 2 after that (`HuntingClock::activity`); the fixed
-        // 2519 failed whenever the misses added up past 60 s. Expect the same rule's value.
-        let hunted_seconds = owner.owner_now().get() / 1_000_000 - hunt_start / 1_000_000;
-        let hunted_stamina: u16 = if hunted_seconds > 60 { 2518 } else { 2519 };
+        // The first credited kill spends two minutes, regardless of hit rolls.
+        let hunted_stamina: u16 = 2518;
         let awards:Vec<(i64,i16,i32)> = sqlx::query_as("SELECT xp_awarded,prey_percent,stamina_minutes FROM game_party_kill_xp_members ORDER BY character_id").fetch_all(&h.pool).await?;
         assert_eq!(
             awards.len(),

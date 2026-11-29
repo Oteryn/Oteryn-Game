@@ -1,7 +1,11 @@
 # C15 hunting stamina (owner Q4, 2026-10-29)
 
 The accepted rule is Global under `docs/architecture/waves/WAVE_A_PLAN.md:122`.
-The donor code below is `OTS_HYPOTHESIS_ONLY`, adopted by that owner decision.
+[Tibia Fandom's Stamina article](https://tibia.fandom.com/wiki/Stamina)
+specifies that the first monster kill after starting combat consumes two stamina
+minutes. A fresh admission's first credited kill uses this debit even in the
+admission second. The donor code below supplies details the Global article does
+not specify, including the subsequent deadline cadence.
 Inspected local pinned sources before implementation:
 
 - Crystal `201189f871d23597b82caf88fd611454a2ddefb8`,
@@ -36,7 +40,7 @@ No stored state shape or protocol change is required; no migration is needed.
 
 Regression tests:
 
-- `experience_stamina_first_kill_then_thirty_seconds_then_sixty_one_seconds`
+- `experience_stamina_first_kill_then_thirty_seconds_then_two_minutes`
 - `experience_stamina_deadline_edges_zero_floor_and_replay`
 - `hunting_stamina_no_kill_in_protection_zone_never_drains`
 - `hunting_stamina_postgres_kill_experience_idle_checkpoint_and_reload`

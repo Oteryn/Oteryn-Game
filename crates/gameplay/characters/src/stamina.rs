@@ -18,16 +18,19 @@ pub const fn hunting_loot_allowed(stamina_minutes: u16) -> bool {
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct StaminaOutOfRange;
 
-/// Crystal player.lua:99-135: only monster experience consumes stamina, before XP modifiers.
-/// The deadline is session-local, initialized at admission, and measured in whole seconds.
+/// Monster experience consumes stamina before XP modifiers. Tibia Fandom's Stamina
+/// article specifies a two-minute initial debit. The later deadline is measured in
+/// whole seconds using the Crystal 201189f8 cadence.
 #[derive(Debug, Default, Clone, Copy, PartialEq, Eq)]
 pub struct HuntingClock {
+    has_credited_kill: bool,
     next_use_seconds: u64,
 }
 
 impl HuntingClock {
     pub fn new(now_micros: u64) -> Self {
         Self {
+            has_credited_kill: false,
             next_use_seconds: now_micros / 1_000_000,
         }
     }
@@ -35,10 +38,13 @@ impl HuntingClock {
     /// Returns the proposed debit and successor without consuming either on a failed award.
     pub fn activity(self, now_micros: u64, minutes: u16) -> (u16, Self) {
         let now = now_micros / 1_000_000;
-        if minutes == 0 || now <= self.next_use_seconds {
+        if minutes == 0
+            || now < self.next_use_seconds
+            || (self.has_credited_kill && now == self.next_use_seconds)
+        {
             return (0, self);
         }
-        let debit = if now - self.next_use_seconds > 60 {
+        let debit = if !self.has_credited_kill || now - self.next_use_seconds > 60 {
             2
         } else {
             1
@@ -46,6 +52,7 @@ impl HuntingClock {
         (
             minutes.min(debit),
             Self {
+                has_credited_kill: true,
                 next_use_seconds: now.saturating_add(u64::from(debit) * 60),
             },
         )
@@ -295,15 +302,15 @@ mod hunting_tests {
     }
 
     #[test]
-    fn experience_stamina_first_kill_then_thirty_seconds_then_sixty_one_seconds() {
+    fn experience_stamina_first_kill_then_thirty_seconds_then_two_minutes() {
         let (spent, clock) = HuntingClock::default().activity(1_000_000, 2520);
-        assert_eq!(spent, 1, "first kill spends immediately");
-        let (spent, clock) = clock.activity(31_000_000, 2519);
+        assert_eq!(spent, 2, "first kill spends two minutes immediately");
+        let (spent, clock) = clock.activity(31_000_000, 2518);
         assert_eq!(spent, 0, "kill inside the deadline spends nothing");
-        let (spent, clock) = clock.activity(62_000_000, 2519);
+        let (spent, clock) = clock.activity(122_000_000, 2518);
         assert_eq!(spent, 1, "kill one second after the deadline spends one");
         assert_eq!(
-            clock.activity(183_000_000, 2518).0,
+            clock.activity(243_000_000, 2517).0,
             2,
             "kill more than sixty seconds after the deadline spends two"
         );
@@ -313,8 +320,9 @@ mod hunting_tests {
     fn experience_stamina_deadline_edges_zero_floor_and_replay() {
         const SECOND: u64 = 1_000_000;
         let clock = HuntingClock::new(10 * SECOND);
-        assert_eq!(clock.activity(10 * SECOND + 999_999, 2520), (0, clock));
-        assert_eq!(clock.activity(70 * SECOND, 2520).0, 1);
+        assert_eq!(clock.activity(10 * SECOND, 2520).0, 2);
+        assert_eq!(clock.activity(9 * SECOND, 2520), (0, clock));
+        assert_eq!(clock.activity(70 * SECOND, 2520).0, 2);
         assert_eq!(clock.activity(71 * SECOND, 2520).0, 2);
         for minutes in [0, 1, 2, 840, 841, 2340, 2341, 2520] {
             let (spent, next) = clock.activity(71 * SECOND, minutes);
