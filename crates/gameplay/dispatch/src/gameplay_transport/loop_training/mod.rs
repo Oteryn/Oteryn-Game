@@ -254,7 +254,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if selected.is_some_and(|(bound, _)| bound != item) {
             return None;
         }
-        let fence = self.training_fence(item).await?;
+        // The shared holder can still be in use after logout preflight.
+        // Wait for it only for these reads, before preparing the release write.
+        let fence = super::AdmissionRetryBudget::for_command(self.root)
+            .retry_durability("training_session", || self.training_fence_durable(item))
+            .await
+            .ok()??;
         let selected = selected.map(|(_, skill)| skill);
         let house = if let Some(actor) = admitted.runtime_actor {
             let runtime = self.runtime.lock().await;
