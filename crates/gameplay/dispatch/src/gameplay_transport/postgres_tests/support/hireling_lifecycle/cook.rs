@@ -73,7 +73,8 @@ pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_,
     assert_eq!(coins(h).await?, 185_000, "replay cannot charge a second meal");
 
     for text in ["food", "specific"] { client.talk(npc, text).await?; }
-    client.talk(npc, "carrot pie").await?;
+    let (_, cook_unlocked) =
+        talk_with_locked_hireling(h, owner, actor, hireling, &mut client, npc, "carrot pie").await?;
     assert_eq!(count(h, "SELECT count(*) FROM game_hireling_food_receipts WHERE item_id=29409 AND price_gold=90000").await?, 1);
     assert_eq!(coins(h).await?, 95_000, "the specific dish uses its distinct donor price");
     assert_eq!(count(h, "SELECT count(*) FROM game_item_fee_burns WHERE cause_kind=472 AND house_key='oteryn:content.house.admiral_s_avenue_1'").await?, 2);
@@ -85,7 +86,8 @@ pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_,
     entitlement(h, id(41), 1002, false).await?;
     for text in ["imbuement packages", "bash"] { client.talk(npc, text).await?; }
     let package_command = client.next_command;
-    let package = client.talk(npc, "yes").await?;
+    let (package, package_unlocked) =
+        talk_with_locked_hireling(h, owner, actor, hireling, &mut client, npc, "yes").await?;
     assert!(package.lines.iter().any(|line| line.contains("package is in your backpack")));
     assert_eq!(coins(h).await?, 88_750);
     let contents: Vec<(String, i64)> = sqlx::query_as("SELECT i.definition_production_key,i.quantity \
@@ -108,11 +110,67 @@ pub(super) async fn scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_,
     assert_eq!(count(h, "SELECT count(*) FROM game_hireling_package_receipts").await?, 1);
     assert_eq!(count(h, "SELECT count(*) FROM game_hireling_package_lines").await?, 3);
     assert_eq!(count(h, "SELECT count(*) FROM game_item_audit_outbox a JOIN game_hireling_package_receipts p USING(transaction_id)").await?, 1);
+    assert_eq!(
+        [cook_unlocked, package_unlocked],
+        [true, true],
+        "Cook and package purchases must allow channel observation while waiting for PostgreSQL"
+    );
     client.close().await?;
     Ok(())
     };
     drive(owner,admitted,&mut server,client_run).await?;
     Ok(())
+}
+
+async fn talk_with_locked_hireling(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    hireling: [u8; 16],
+    client: &mut Client,
+    npc: EntityRef,
+    text: &str,
+) -> TestResult<(Talk, bool)> {
+    use std::future::{Future, poll_fn};
+    use std::task::Poll;
+    use std::time::Duration;
+
+    let mut blocker = h.pool.begin().await?;
+    let pid: i32 = sqlx::query_scalar(
+        "SELECT pg_backend_pid() FROM game_house_hirelings
+         WHERE hireling_id=encode($1,'hex')::uuid FOR UPDATE",
+    )
+    .bind(hireling.as_slice())
+    .fetch_one(&mut *blocker)
+    .await?;
+    tokio::try_join!(client.talk(npc, text), async {
+        tokio::time::timeout(Duration::from_secs(5), async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                     WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))
+                     AND query LIKE '%FOR SHARE OF h%')",
+                )
+                .bind(pid)
+                .fetch_one(&h.pool)
+                .await?;
+                if waiting {
+                    return Ok::<_, sqlx::Error>(());
+                }
+                tokio::time::sleep(Duration::from_millis(5)).await;
+            }
+        })
+        .await
+        .map_err(|_| format!("hireling purchase {text} did not wait on the PostgreSQL row"))??;
+        // Poll the real position observer before releasing the row so a blocked
+        // runtime cannot become available just because the purchase finished.
+        let mut observe = std::pin::pin!(owner.observe_actor_position(actor));
+        let unlocked = poll_fn(|cx| Poll::Ready(
+            matches!(observe.as_mut().poll(cx), Poll::Ready(Some(_))),
+        )).await;
+        blocker.rollback().await?;
+        Ok(unlocked)
+    })
 }
 
 pub(super) async fn bank_only_scenario(h: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>,

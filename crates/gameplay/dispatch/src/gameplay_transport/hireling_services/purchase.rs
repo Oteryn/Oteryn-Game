@@ -233,6 +233,9 @@ pub(super) async fn cook(
         ruleset_revision: crate::interaction_chest_use::entry_chest::RULESET_REVISION.into(),
         sim_revision: crate::interaction_chest_use::entry_chest::SIM_REVISION.into(),
     };
+    // This command owns the consumed dialogue selection. The durable writer
+    // rechecks the session generation and House scope during the transaction.
+    drop(runtime);
     let result = admission
         .root
         .commit_hireling_food(
@@ -244,7 +247,6 @@ pub(super) async fn cook(
             &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
         )
         .await;
-    drop(runtime);
     match result {
         Ok(_) => completed(intent, "Your meal has been delivered to your Inbox."),
         Err(HirelingFoodError::Unavailable(_)) => unknown(),
@@ -374,6 +376,9 @@ pub(super) async fn package(
             id(b"hireling-package-third"),
         ],
     };
+    // The request and selection bind the consumed confirmation to this command
+    // and NPC. The durable writer rechecks the session and House fence.
+    drop(runtime);
     let result = admission
         .root
         .commit_hireling_package(
@@ -385,7 +390,6 @@ pub(super) async fn package(
             &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
         )
         .await;
-    drop(runtime);
     match result {
         Ok(_) => completed(intent, "Your imbuement package is in your backpack."),
         Err(NpcTradeError::Unavailable(_)) => unknown(),
