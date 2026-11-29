@@ -43,7 +43,7 @@ fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std
         return Err("C05 capture sequences differ from the live List results".into());
     }
     let (modes, id, name) = parse_expected(&expected)?;
-    let outbox = Outbox(Default::default());
+    let (link, mut commands, outbox) = crate::play::play_channel();
     outbox.exiva_initialize(true);
     let ids = expected_sequences
         .split(',')
@@ -54,52 +54,70 @@ fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std
             Ok::<_, Box<dyn std::error::Error>>((command.parse::<u64>()?, sequence.parse::<u64>()?))
         })
         .collect::<Result<Vec<_>, _>>()?;
-    let [
-        mixed_empty,
-        mixed_populated,
-        whitelist_empty,
-        whitelist_populated,
-    ] = ids.as_slice()
-    else {
-        return Err("C05 replay requires four live list receipts".into());
-    };
     use sha2::{Digest, Sha256};
     let hashes = std::env::var("OTERYN_C05_REPLAY_HASHES")?;
     let hashes = hashes.split(',').collect::<Vec<_>>();
-    if hashes.len() != 4 {
-        return Err("C05 requires four capture digests".into());
+    if ids.len() != 8
+        || hashes.len() != 8
+        || ids
+            .windows(2)
+            .any(|pair| pair[0].0 >= pair[1].0 || pair[0].1 >= pair[1].1)
+    {
+        return Err("C05 replay requires eight ordered live edit and list receipts".into());
     }
-    for ((file, (command_id, sequence), modes, populated), expected_hash) in [
-        ("c05-mixed-modes.bin", *mixed_empty, 21, false),
-        ("c05-mixed-list.bin", *mixed_populated, 21, true),
-        ("c05-modes.bin", *whitelist_empty, modes, false),
-        ("c05-list.bin", *whitelist_populated, modes, true),
+    let mut add = vec![6];
+    add.extend(name.as_bytes());
+    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+    for (index, (file, edit, modes, populated)) in [
+        ("c05-mixed-modes.bin", vec![0, 21], 21, false),
+        ("c05-mixed-list.bin", add.clone(), 21, true),
+        ("c05-modes.bin", vec![0, modes], modes, false),
+        ("c05-list.bin", add, modes, true),
     ]
     .into_iter()
-    .zip(hashes)
+    .enumerate()
     {
-        let wire = std::fs::read(path.join(file))?;
-        if Sha256::digest(&wire)
-            .iter()
-            .map(|byte| format!("{byte:02x}"))
-            .collect::<String>()
-            != expected_hash
-        {
-            return Err(format!("C05 capture changed after receipt: {file}").into());
-        }
-        let decoded = oteryn_protocol_oteryn::decode_command_result(&wire)?;
-        assert_eq!(decoded.command_id, command_id);
-        assert_eq!(decoded.status, oteryn_session::CommandStatus::Accepted);
-        let result = oteryn_session::GatedCommandResult {
-            command_id: decoded.command_id,
-            status: decoded.status,
-            server_sequence: sequence,
-            payload: decoded.payload.to_vec(),
+        let read_receipt = |file: &str, receipt_index: usize| {
+            let wire = std::fs::read(path.join(file))?;
+            let digest = Sha256::digest(&wire)
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect::<String>();
+            if digest != hashes[receipt_index] {
+                return Err(format!("C05 capture changed after receipt: {file}").into());
+            }
+            let decoded = oteryn_protocol_oteryn::decode_command_result(&wire)?;
+            let (command_id, sequence) = ids[receipt_index];
+            assert_eq!(decoded.command_id, command_id);
+            assert_eq!(decoded.status, oteryn_session::CommandStatus::Accepted);
+            Ok::<_, Box<dyn std::error::Error>>(oteryn_session::GatedCommandResult {
+                command_id,
+                status: decoded.status,
+                server_sequence: sequence,
+                payload: decoded.payload.to_vec(),
+            })
         };
-        lock(&outbox.0).exiva.pending = true;
-        outbox.exiva_result(&result);
+        let edit_result = read_receipt(&format!("c05-edit-{index}.bin"), index * 2)?;
+        assert_eq!(edit_result.payload, [1]);
+        let list_result = read_receipt(file, index * 2 + 1)?;
+        let mut peer = ReplayPeer {
+            settings: [(edit.clone(), edit_result), (vec![5], list_result)].into(),
+            ..Default::default()
+        };
+        link.exiva_request(edit.clone());
+        let crate::combat_input::PlayCommand::Exiva(payload) = commands.try_recv()? else {
+            return Err("C05 settings input emitted the wrong command".into());
+        };
+        assert_eq!(payload, edit);
+        assert!(commands.try_recv().is_err());
+        runtime.block_on(outbox.exiva_run(&mut peer, &payload))??;
+        assert!(
+            peer.settings.is_empty(),
+            "C05 accepted edit skipped its List refresh"
+        );
         let mailbox = lock(&outbox.0);
         assert!(!mailbox.exiva.pending);
+        assert!(mailbox.exiva.error.is_none());
         let players = if populated {
             vec![(id, name.clone())]
         } else {
@@ -115,6 +133,18 @@ fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std
     }
     let authoritative = lock(&outbox.0).exiva.list.clone();
     for payload in [vec![0], vec![2, 0xe0, 0]] {
+        link.exiva_request(vec![5]);
+        assert!(
+            matches!(commands.try_recv()?, crate::combat_input::PlayCommand::Exiva(request) if request == [5])
+        );
+        {
+            let mailbox = lock(&outbox.0);
+            assert!(mailbox.exiva.pending);
+            assert!(
+                mailbox.exiva.error.is_none(),
+                "C05 malformed reply must start without a stale error"
+            );
+        }
         outbox.exiva_result(&oteryn_session::GatedCommandResult {
             command_id: 0,
             status: oteryn_session::CommandStatus::Accepted,
@@ -123,13 +153,13 @@ fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std
         });
         let mailbox = lock(&outbox.0);
         assert_eq!(mailbox.exiva.list, authoritative);
+        assert!(!mailbox.exiva.pending);
         assert!(mailbox.exiva.error.is_some());
     }
     Ok(())
 }
 
 fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>> {
-    use crate::combat_input::PlayCommand;
     use crate::play::feature_local_spell_action_bar::view::BarAction;
     use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
     use oteryn_protocol_oteryn as wire;
@@ -176,7 +206,7 @@ fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
         .map(str::parse::<u32>)
         .collect::<Result<Vec<_>, _>>()?;
     let target = std::env::var("OTERYN_C05_CAST_TARGET")?;
-    let (link, mut commands, outbox) = crate::play::play_channel();
+    let (link, commands, outbox) = crate::play::play_channel();
     outbox.chat_initialize(true);
     assert!(link.assign_bar_action(
         0,
@@ -192,20 +222,15 @@ fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
         modifiers: Modifiers::one(Modifier::Super).with(Modifier::Alt),
         repeat: false,
     }]));
-    let PlayCommand::ChatPublic(intent) = commands.try_recv()? else {
-        return Err("C05 Exiva slot did not emit the public chat command".into());
-    };
-    assert!(commands.try_recv().is_err());
     let envelope = wire::decode_wire_envelope(command)?;
     let generation = envelope.connection_generation();
     let live = envelope.client_command(generation)?;
     assert_eq!(live.command_id, *command_id);
     assert_eq!(live.command_type, wire::chat::COMMAND_TYPE_CHAT_INTENT);
-    let payload = wire::chat::encode_chat_intent(&intent).map_err(|e| format!("{e:?}"))?;
     let command_value = wire::ClientCommandValue {
         command_id: *command_id,
         command_type: wire::chat::COMMAND_TYPE_CHAT_INTENT,
-        payload: &payload,
+        payload: live.payload,
     };
     let encoded = if let Some(session) = envelope.client_command_session_id()? {
         let session: &[u8; 16] = session.try_into()?;
@@ -232,16 +257,13 @@ fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
     let result =
         wire::chat::decode_chat_intent_result(decoded.payload).map_err(|e| format!("{e:?}"))?;
     assert_eq!(result.disposition, wire::chat::ChatDisposition::Ok);
-    outbox.chat_result(
-        &intent,
-        &oteryn_session::ChatOutcome {
-            command_id: decoded.command_id,
-            status: decoded.status,
-            disposition: result.disposition,
-            wait_seconds: result.wait_seconds,
-            result_server_sequence: *result_sequence,
-        },
-    );
+    let outcome = oteryn_session::ChatOutcome {
+        command_id: decoded.command_id,
+        status: decoded.status,
+        disposition: result.disposition,
+        wait_seconds: result.wait_seconds,
+        result_server_sequence: *result_sequence,
+    };
     let feedback = oteryn_session::decode_captured_chat_line(line, &selected)?;
     let expected = format!("{target} is standing next to you.");
     assert_eq!(
@@ -251,10 +273,101 @@ fn replay_cast(path: &std::path::Path) -> Result<(), Box<dyn std::error::Error>>
             text: expected.clone()
         }
     );
-    outbox.chat_public_state(
-        wire::chat::decode_chat_rooms(rooms).map_err(|e| format!("{e:?}"))?,
-        vec![feedback],
-    );
+    let rooms = wire::chat::decode_chat_rooms(rooms).map_err(|e| format!("{e:?}"))?;
+    let peer = ReplayPeer {
+        chat: Some((live.payload.to_vec(), outcome, rooms, feedback)),
+        ..Default::default()
+    };
+    // The real driver owns the hotkey's queue. The replay peer ends the first
+    // idle service call so a missing immediate publication cannot pass later.
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+            runtime.block_on(crate::play::run_session(peer, commands, outbox))?;
+            Ok::<(), Box<dyn std::error::Error + Send + Sync>>(())
+        })?
+        .join()
+        .map_err(|_| "C05 chat driver panicked")?
+        .map_err(|error| error.to_string())?;
     assert!(oteryn_client_ui::chat::panel_text(&link.chat_panel()).contains(&expected));
     Ok(())
+}
+
+#[derive(Default)]
+struct ReplayPeer {
+    settings: std::collections::VecDeque<(Vec<u8>, oteryn_session::GatedCommandResult)>,
+    chat: Option<(
+        Vec<u8>,
+        oteryn_session::ChatOutcome,
+        oteryn_session::ChatRoomSet,
+        oteryn_session::ChatLine,
+    )>,
+    published_chat: Option<(oteryn_session::ChatRoomSet, oteryn_session::ChatLine)>,
+}
+
+impl crate::play::Stepper for ReplayPeer {
+    async fn exiva(
+        &mut self,
+        payload: &[u8],
+    ) -> Result<oteryn_session::GatedCommandResult, oteryn_session::SessionError> {
+        let (expected, result) = self
+            .settings
+            .pop_front()
+            .ok_or(oteryn_session::SessionError::SessionUnusable)?;
+        assert_eq!(payload, expected);
+        Ok(result)
+    }
+
+    async fn chat_public(
+        &mut self,
+        intent: &oteryn_session::ChatIntent,
+    ) -> Result<oteryn_session::ChatOutcome, oteryn_session::SessionError> {
+        let (expected, outcome, rooms, line) = self
+            .chat
+            .take()
+            .ok_or(oteryn_session::SessionError::SessionUnusable)?;
+        let encoded = oteryn_protocol_oteryn::chat::encode_chat_intent(intent)
+            .map_err(|_| oteryn_session::SessionError::SessionUnusable)?;
+        assert_eq!(
+            encoded, expected,
+            "C05 production hotkey encoded different live cast bytes"
+        );
+        self.published_chat = Some((rooms, line));
+        Ok(outcome)
+    }
+
+    fn chat_public_selected(&self) -> bool {
+        true
+    }
+
+    fn chat_state(&self) -> Option<(oteryn_session::ChatRoomSet, Vec<oteryn_session::ChatLine>)> {
+        self.published_chat
+            .clone()
+            .map(|(rooms, line)| (rooms, vec![line]))
+    }
+
+    async fn step(
+        &mut self,
+        _: oteryn_session::StepDirection,
+    ) -> Result<oteryn_session::StepOutcome, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+    async fn serve(&mut self, _: std::time::Duration) -> Result<(), oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+    fn drain(&mut self) -> Vec<oteryn_session::SessionEvent> {
+        vec![]
+    }
+    async fn combat(
+        &mut self,
+        _: crate::combat_input::CombatCommand,
+    ) -> Result<crate::combat_input::CombatReport, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+    async fn logout(
+        &mut self,
+    ) -> Result<Option<oteryn_session::LogoutResult>, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
 }

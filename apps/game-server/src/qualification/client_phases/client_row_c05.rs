@@ -39,9 +39,19 @@ async fn settings(
     client: &mut DevClientSession,
     payload: &[u8],
 ) -> TestResult<oteryn_dev_client::native_session::GatedCommandResult> {
-    let reply = client
+    Ok(settings_wire(client, payload).await?.0)
+}
+
+async fn settings_wire(
+    client: &mut DevClientSession,
+    payload: &[u8],
+) -> TestResult<(
+    oteryn_dev_client::native_session::GatedCommandResult,
+    Vec<u8>,
+)> {
+    let (reply, wire) = client
         .session_mut()
-        .gated_command(
+        .gated_command_with_wire(
             exiva::CAPABILITY_EXIVA_SETTINGS_V1,
             exiva::COMMAND_TYPE_EXIVA_SETTINGS,
             payload,
@@ -63,7 +73,7 @@ async fn settings(
         )
         .into());
     }
-    Ok(reply)
+    Ok((reply, wire))
 }
 
 async fn require_list(
@@ -150,7 +160,8 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     stage.set("untouched-target-refusal");
     require_protected(&mut caster, &target_name, "untouched target").await?;
     stage.set("mixed-mode-round-trip");
-    if settings(&mut target, &[0, 21]).await?.payload != [1] {
+    let (mixed_mode_edit, mixed_mode_edit_wire) = settings_wire(&mut target, &[0, 21]).await?;
+    if mixed_mode_edit.payload != [1] {
         return Err("C05 mixed-mode settings lacked an accepted receipt".into());
     }
     let (mixed_modes, mixed_modes_wire) = require_list(&mut target, 21, &[]).await?;
@@ -183,7 +194,8 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     let mut add = vec![6];
     add.extend(caster_name.as_bytes());
     let expected = [(caster_id, caster_name.clone())];
-    if settings(&mut target, &add).await?.payload != [1] {
+    let (mixed_add_edit, mixed_add_edit_wire) = settings_wire(&mut target, &add).await?;
+    if mixed_add_edit.payload != [1] {
         return Err("C05 mixed-mode AddName lacked an accepted receipt".into());
     }
     let (mixed_added, mixed_added_wire) = require_list(&mut target, 21, &expected).await?;
@@ -194,7 +206,8 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     }
     require_list(&mut target, 21, &[]).await?;
     stage.set("enable-whitelist");
-    if settings(&mut target, &[0, WHITELIST_ONLY]).await?.payload != [1] {
+    let (mode_edit, mode_edit_wire) = settings_wire(&mut target, &[0, WHITELIST_ONLY]).await?;
+    if mode_edit.payload != [1] {
         return Err("C05 SetModes lacked an accepted receipt".into());
     }
     let (modes, modes_wire) = require_list(&mut target, WHITELIST_ONLY, &[]).await?;
@@ -205,7 +218,8 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
         .ok_or("C05 missing vitals after empty-whitelist refusal")?;
 
     stage.set("add-name");
-    if settings(&mut target, &add).await?.payload != [1] {
+    let (add_edit, add_edit_wire) = settings_wire(&mut target, &add).await?;
+    if add_edit.payload != [1] {
         return Err("C05 AddName lacked an accepted receipt".into());
     }
     let (added, added_wire) = require_list(&mut target, WHITELIST_ONLY, &expected).await?;
@@ -315,7 +329,25 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     std::fs::write(capture.join("c05-modes.bin"), &modes_wire)?;
     std::fs::write(capture.join("c05-list.bin"), &added_wire)?;
     let hex: String = caster_id.iter().map(|byte| format!("{byte:02x}")).collect();
-    let results = [&mixed_modes, &mixed_added, &modes, &added];
+    let results = [
+        &mixed_mode_edit,
+        &mixed_modes,
+        &mixed_add_edit,
+        &mixed_added,
+        &mode_edit,
+        &modes,
+        &add_edit,
+        &added,
+    ];
+    let edits = [
+        &mixed_mode_edit_wire,
+        &mixed_add_edit_wire,
+        &mode_edit_wire,
+        &add_edit_wire,
+    ];
+    for (index, wire) in edits.iter().enumerate() {
+        std::fs::write(capture.join(format!("c05-edit-{index}.bin")), wire)?;
+    }
     let sequences = results
         .iter()
         .map(|result| format!("{}:{}", result.command_id, result.server_sequence))
@@ -329,9 +361,13 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     )?;
     use sha2::{Digest, Sha256};
     let hashes = [
+        &mixed_mode_edit_wire,
         &mixed_modes_wire,
+        &mixed_add_edit_wire,
         &mixed_added_wire,
+        &mode_edit_wire,
         &modes_wire,
+        &add_edit_wire,
         &added_wire,
     ]
     .map(|wire| {

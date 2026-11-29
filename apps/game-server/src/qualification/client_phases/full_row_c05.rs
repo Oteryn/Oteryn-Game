@@ -131,22 +131,34 @@ fn verify_parameter_feedback(log: &str, session: &str, command: u64, wire: &[u64
     Ok(())
 }
 
-fn verify_support_cooldown_wire(
+fn verify_cast_cooldown_wire(
     deadline_us: u64,
+    spell_id: u32,
     receipts: &[oteryn_protocol_oteryn::presentation::ActorCooldowns],
 ) -> TestResult {
     use oteryn_protocol_oteryn::presentation::ActorCooldownKind;
     // Support is group ordinal 3 in the S9 cooldown group catalogue.
     let expected = deadline_us.div_ceil(1_000);
-    if !receipts.iter().any(|receipt| {
-        receipt.entries.iter().any(|entry| {
-            entry.kind == ActorCooldownKind::Group
-                && entry.id == 3
-                && entry.expires_at_ms == expected
-                && entry.expires_at_ms > receipt.server_now_ms
-        })
-    }) {
-        return Err("C05 missing exact Support cooldown on the client wire".into());
+    for (kind, id) in [
+        (ActorCooldownKind::Spell, spell_id),
+        (ActorCooldownKind::Group, 3),
+    ] {
+        let mut observed = false;
+        for receipt in receipts {
+            for entry in receipt
+                .entries
+                .iter()
+                .filter(|entry| entry.kind == kind && entry.id == id)
+            {
+                if entry.expires_at_ms != expected || expected <= receipt.server_now_ms {
+                    return Err(format!("C05 wrong {kind:?} cooldown on the client wire: {entry:?}, expected {expected}").into());
+                }
+                observed = true;
+            }
+        }
+        if !observed {
+            return Err(format!("C05 missing {kind:?} cooldown id={id} on the client wire").into());
+        }
     }
     Ok(())
 }
@@ -276,18 +288,28 @@ pub(super) async fn cast_from_mana(
                 .checked_sub(20)
                 .ok_or("C05 insufficient anchor mana")?,
         )?;
-        if full_refusal_window {
-            let prefix = format!("SEAM_EVIDENCE exiva_commit {session} {} ", reply.command_id);
-            let deadline = log
-                .lines()
-                .find_map(|line| line.strip_prefix(&prefix))
-                .and_then(|record| record.split_ascii_whitespace().last())
-                .ok_or("C05 missing installed Support deadline")?
-                .parse::<u64>()?;
-            verify_support_cooldown_wire(deadline, &cooldown_receipts).map_err(|error| {
-                format!("{error} session={session} command={}", reply.command_id)
-            })?;
-        }
+        let prefix = format!("SEAM_EVIDENCE exiva_commit {session} {} ", reply.command_id);
+        let deadline = log
+            .lines()
+            .find_map(|line| line.strip_prefix(&prefix))
+            .and_then(|record| record.split_ascii_whitespace().last())
+            .ok_or("C05 missing installed Support deadline")?
+            .parse::<u64>()?;
+        use oteryn_protocol_oteryn::actor_spell_catalog::{
+            STATE_DOMAIN_ACTOR_SPELL_CATALOG, decode_catalog,
+        };
+        let snapshot = client
+            .session_mut()
+            .gated_snapshot(STATE_DOMAIN_ACTOR_SPELL_CATALOG)
+            .ok_or("C05 missing served spell catalogue")?;
+        let catalog = decode_catalog(&snapshot.payload)
+            .map_err(|error| format!("C05 invalid spell catalogue: {error:?}"))?;
+        let exiva = catalog
+            .iter()
+            .find(|entry| entry.words.eq_ignore_ascii_case("exiva"))
+            .ok_or("C05 missing Exiva cast index")?;
+        verify_cast_cooldown_wire(deadline, exiva.cast_index, &cooldown_receipts)
+            .map_err(|error| format!("{error} session={session} command={}", reply.command_id))?;
     } else {
         verify_refusal_cooldowns(&log, &session, reply.command_id)?;
     }
@@ -804,13 +826,19 @@ mod tests {
                 expires_at_ms: 2100,
             }],
         };
-        assert!(verify_support_cooldown_wire(2_100_000, &[receipt.clone()]).is_err());
+        assert!(verify_cast_cooldown_wire(2_100_000, 3, &[receipt.clone()]).is_err());
         receipt.entries.push(ActorCooldown {
             kind: ActorCooldownKind::Group,
             id: 3,
             expires_at_ms: 2100,
         });
-        verify_support_cooldown_wire(2_100_000, &[receipt])
+        verify_cast_cooldown_wire(2_100_000, 3, &[receipt.clone()])?;
+        let mut wrong = receipt.clone();
+        wrong.entries[1].expires_at_ms += 1;
+        assert!(verify_cast_cooldown_wire(2_100_000, 3, &[wrong, receipt.clone()]).is_err());
+        receipt.entries.remove(0);
+        assert!(verify_cast_cooldown_wire(2_100_000, 3, &[receipt]).is_err());
+        Ok(())
     }
 
     #[test]
