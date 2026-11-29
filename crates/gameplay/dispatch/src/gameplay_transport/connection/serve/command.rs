@@ -68,6 +68,19 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         },
     };
+    #[cfg(feature = "qualification-clock")]
+    if command.command_type == COMMAND_TYPE_CHAT_INTENT {
+        static ORIGIN: std::sync::OnceLock<tokio::time::Instant> = std::sync::OnceLock::new();
+        let origin = ORIGIN.get_or_init(|| received_at);
+        operator_event(&format!(
+            "event=qualification_chat_ingress session={} command_id={} ingress_micros={}",
+            crate::gameplay_transport::format_connection_trace(
+                *session.admitted.game_session_id.as_bytes()
+            ),
+            command.command_id,
+            received_at.saturating_duration_since(*origin).as_micros(),
+        ));
+    }
     // Charge network commands, including replays, but never the server's delayed step.
     // A full window backpressures reads for at most one second. The bounded held-frame
     // queue and frame reader remain the only buffering; no work reaches the owner yet.

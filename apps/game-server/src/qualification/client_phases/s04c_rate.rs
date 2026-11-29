@@ -6,6 +6,7 @@ use crate::foundation::GameSessionId;
 const SECOND: u64 = 1_000_000;
 const ADVERTISING_INTERVAL: u64 = 120 * SECOND;
 const FIRST_MUTE: u64 = 5 * SECOND;
+// CHAT0-RL-02, crates/gameplay/social-rules/src/spam.rs:15–16.
 const REFILL: u64 = 2_500_000;
 const BUCKET: u64 = 4;
 
@@ -47,10 +48,12 @@ impl RateOracle {
             return Ok((RoomNotOpen, 0));
         }
         if let Some(until) = self.muted_until {
+            let elapsed = now - (until - FIRST_MUTE);
+            evidence(&format!("S04C_MUTE_PROBE room={room:?} owner_elapsed_micros={elapsed}"));
             if let Some(wait) = wait_at(until, now) {
                 return Ok((Muted, wait));
             }
-            return Err("S04c mute expired before its cross-room or relog assertion".into());
+            return Err(format!("S04c mute probe arrived after {elapsed} µs (limit {FIRST_MUTE} µs)").into());
         }
         if room == ChatRoom::Advertising
             && let Some(wait) = self.advertising_until.and_then(|until| wait_at(until, now))
@@ -61,10 +64,15 @@ impl RateOracle {
         // bucket starts its next refill interval on the next speech.
         let anchor = self.refill_at.get_or_insert(now);
         let slots = self.remaining.get_or_insert(BUCKET);
-        let intervals = now
+        let since_refill = now
             .checked_sub(*anchor)
-            .ok_or("rate-gate time went backwards")?
-            / REFILL;
+            .ok_or("rate-gate time went backwards")?;
+        let intervals = since_refill / REFILL;
+        if matches!(action, Action::Burst(_)) {
+            evidence(&format!(
+                "S04C_BURST owner_micros={now} refill_anchor_micros={anchor} elapsed_micros={since_refill} refill_micros={REFILL} recovered_slots={intervals}"
+            ));
+        }
         *slots = (*slots + intervals).min(BUCKET);
         *anchor = if *slots == BUCKET {
             now
@@ -101,24 +109,21 @@ impl GateCapture {
         let text = tokio::fs::read_to_string(path).await?;
         let session = format!("session={}", uuid_text(session.as_bytes()));
         let command = format!("command_id={command}");
-        let matches: Vec<_> = text
-            .lines()
-            .filter(|line| {
+        let observed = |event: &str| -> TestResult<&str> {
+            let mut matching = text.lines().filter(|line| {
                 let mut fields = line.split(|c: char| c.is_ascii_whitespace() || c == '"');
-                fields
-                    .clone()
-                    .any(|field| field == "event=qualification_chat_rate")
+                fields.clone().any(|field| field == event)
                     && fields.clone().any(|field| field == session)
                     && fields.any(|field| field == command)
-            })
-            .collect();
-        let [line] = matches.as_slice() else {
-            return Err(format!(
-                "expected one rate-gate timestamp for {session} {command}, observed {}",
-                matches.len()
-            )
-            .into());
+            });
+            match (matching.next(), matching.next()) {
+                (Some(line), None) => Ok(line),
+                _ => Err(format!("expected one {event} for {session} {command}").into()),
+            }
         };
+        let ingress = observed("event=qualification_chat_ingress")?;
+        let line = observed("event=qualification_chat_rate")?;
+        evidence(&format!("S04C_INGRESS {ingress}"));
         evidence(&format!("S04C_RATE {line}"));
         self.0.push_str(line);
         self.0.push('\n');
@@ -178,5 +183,23 @@ fn advertising_remainder_comes_from_the_gate_clock() -> TestResult {
         rates.expects(say, Some(121_000_000))?,
         (ChatDisposition::Ok, 0)
     );
+    Ok(())
+}
+
+#[test]
+fn burst_refills_at_the_exact_server_gate_boundary() -> TestResult {
+    for (at, expected) in [
+        (3_499_999, (ChatDisposition::Muted, 5)),
+        (3_500_000, (ChatDisposition::Ok, 0)),
+    ] {
+        let mut rates = RateOracle::default();
+        for now in [1_000_000, 1_000_001, 1_000_002, 1_000_003] {
+            assert_eq!(
+                rates.expects(Action::Burst("line"), Some(now))?,
+                (ChatDisposition::Ok, 0)
+            );
+        }
+        assert_eq!(rates.expects(Action::Burst("boundary"), Some(at))?, expected);
+    }
     Ok(())
 }

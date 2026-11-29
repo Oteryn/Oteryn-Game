@@ -376,11 +376,6 @@ where
                 return ServeEnd::Disconnected.finish(session.admitted);
             }
         }
-        // Seed capacity after the snapshot and any mandatory activity acknowledgement.
-        if let Err(end) = inventory_capacity::refresh(stream, authority, &mut session).await {
-            authority.player_trade_disconnected(session.admitted.game_session_id);
-            return end.finish(authority.current_activity_connection(session.admitted));
-        }
         let mut live_started = false;
         loop {
             if !authority.remember_activity_connection(session.admitted) {
@@ -531,15 +526,8 @@ where
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
-                let error = match &end {
-                    ServeEnd::Closed(error) => format!("{error:?}"),
-                    ServeEnd::ControlLost(path) => format!("ControlLost({path})"),
-                    ServeEnd::Disconnected => "Disconnected".to_owned(),
-                    ServeEnd::LoggedOut => "LoggedOut".to_owned(),
-                    ServeEnd::Transferred(_) => "Transferred".to_owned(),
-                };
                 operator_event(&format!(
-                    "event=serve_command_end error={error} next_command_id={}",
+                    "event=serve_command_end next_command_id={}",
                     session.admitted.continuity.next_command_id,
                 ));
                 authority.player_trade_disconnected(session.admitted.game_session_id);

@@ -19,11 +19,6 @@ pub(super) async fn connect_speaker(
     capture: Option<oteryn_dev_client::WireCapture>,
 ) -> TestResult<DevClientSession> {
     const LEVEL: u32 = 100;
-    character_prep::declare_seeded(
-        row,
-        "level-100-sorcerer",
-        "Public room speech requires level 20 or Premium, and leveling is outside this journey.",
-    );
     let mut client = connect_character(clients, tag, index).await?;
     let old_session = client.join_snapshot().game_session_id;
     evidence(&format!(
@@ -33,7 +28,7 @@ pub(super) async fn connect_speaker(
     request_fixture_control(
         uuid_text(old_session.as_bytes()),
         "--profile",
-        "sorcerer".into(),
+        "sorcerer".to_owned(),
     )
     .await?;
     harness_support::asserted_logout(&mut client, clients.url).await?;
@@ -295,6 +290,14 @@ impl ChatAssertions {
             "S04C_REPLY intent={:?} {reply:?}",
             action.intent()
         ));
+        if reply.disposition == ChatDisposition::ChatUnavailable {
+            return Err(format!(
+                "S04c chat unavailable session={} intent={:?} reply={reply:?}",
+                uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+                action.intent()
+            )
+            .into());
+        }
         let now = if action.speaks() {
             Some(
                 gates
@@ -327,20 +330,24 @@ pub(super) fn speaker_name(entities: Option<&WorldEntities>) -> TestResult<Strin
 async fn logout(
     client: &mut DevClientSession,
     state: &mut ChatAssertions,
-    clients: &SeamClients<'_>,
+    database: &mut sqlx::PgConnection,
 ) -> TestResult {
-    harness_support::asserted_logout(client, clients.url).await?;
+    harness_support::asserted_logout_on(client, database).await?;
     state.inspect(client.take_events())
 }
 
 pub(super) async fn journey(clients: &SeamClients<'_>, row: &str) -> TestResult {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let first = oteryn_dev_client::WireCapture::default();
     let relog = oteryn_dev_client::WireCapture::default();
     let mut client = connect_speaker(clients, row, 0xc4, 0, Some(first.clone())).await?;
     let mut peer = connect_character(clients, 0xc6, 1).await?;
     let speaker = speaker_name(client.world_entities())?;
-    if speaker == speaker_name(peer.world_entities())? {
-        return Err("public subscriber must be a distinct character".into());
+    if speaker != "Packet One"
+        || speaker_name(peer.world_entities())? != "Packet Two"
+    {
+        return Err("S04c admission identities do not match the planned speaker and subscriber".into());
     }
     let mut sender = ChatAssertions::default();
     let mut subscriber = ChatAssertions::default();
@@ -370,9 +377,9 @@ pub(super) async fn journey(clients: &SeamClients<'_>, row: &str) -> TestResult 
     }
 
     let old_session = client.join_snapshot().game_session_id;
-    logout(&mut client, &mut sender, clients).await?;
+    logout(&mut client, &mut sender, &mut database).await?;
     drop(client);
-    let mut client = connect_character_recording(clients, 0xc5, 0, Some(relog.clone())).await?;
+    let mut client = connect_released_character_recording(clients, 0xc5, 0, Some(relog.clone())).await?;
     if old_session == client.join_snapshot().game_session_id
         || speaker_name(client.world_entities())? != speaker
         || client
@@ -390,8 +397,8 @@ pub(super) async fn journey(clients: &SeamClients<'_>, row: &str) -> TestResult 
             .await?;
         subscriber.settle(peer.session_mut()).await?;
     }
-    logout(&mut client, &mut fresh, clients).await?;
-    logout(&mut peer, &mut subscriber, clients).await?;
+    logout(&mut client, &mut fresh, &mut database).await?;
+    logout(&mut peer, &mut subscriber, &mut database).await?;
     drop(client);
     super::client_row_s04c::save(
         (first, first_gates),

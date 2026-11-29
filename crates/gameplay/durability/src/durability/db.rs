@@ -65,24 +65,12 @@ tokio::task_local! {
     /// The connection trace of the task issuing semantic passes, when a connection set one
     /// (LOGDBG-C). Diagnostics only: nothing decides on it.
     static HOLDER_TRACE: [u8; 16];
-    // The outer option records a refusal even if no owner was available.
-    static REFUSED_CHECKOUT_OWNER: std::cell::Cell<Option<Option<Site>>>;
 }
 
 /// Runs `future` with `trace` as the connection trace of the semantic passes it issues, and of
 /// the root tasks it spawns (LOGDBG-C).
 pub async fn with_holder_trace<F: Future>(trace: [u8; 16], future: F) -> F::Output {
     HOLDER_TRACE.scope(trace, future).await
-}
-
-/// Capture the owner observed at a refused checkout in this attempt, for diagnostics.
-pub async fn observe_refused_checkout<F: Future>(future: F) -> (F::Output, Option<Option<Site>>) {
-    REFUSED_CHECKOUT_OWNER
-        .scope(std::cell::Cell::new(None), async {
-            let result = future.await;
-            (result, REFUSED_CHECKOUT_OWNER.with(std::cell::Cell::get))
-        })
-        .await
 }
 
 fn holder_trace() -> Option<[u8; 16]> {
@@ -242,7 +230,6 @@ fn record_refused_checkout(slot: &StdMutex<HolderOwner>, waiter: Site) {
         .lock()
         .ok()
         .and_then(|owner| owner.map(|(site, ..)| site));
-    let _ = REFUSED_CHECKOUT_OWNER.try_with(|observed| observed.set(Some(owner)));
     record_holder_use(Some(waiter), None, Some(owner));
     if let Ok(mut waits) = HOLDER_WAITS.lock() {
         note_wait_refused(&mut waits, waiter, owner, Instant::now());
@@ -2130,24 +2117,6 @@ pub async fn begin_semantic_transaction<'a>(
     deadline: TokioInstant,
 ) -> Result<Transaction<'a, Postgres>, DurabilityError> {
     begin_transaction(holder, deadline, None).await
-}
-
-/// Scheduled owners can defer on a contended PostgreSQL lock and free the holder
-/// for admission. The same transaction keeps its ordinary budget on a player turn.
-pub(super) async fn begin_background_sensitive_transaction<'a>(
-    holder: &'a mut PoolConnection<Postgres>,
-    deadline: Instant,
-) -> Result<Transaction<'a, Postgres>, DurabilityError> {
-    let begin = begin_semantic_transaction(holder, deadline);
-    if is_background_holder() {
-        PERIODIC_LOCK_BUDGET.scope((), begin).await
-    } else {
-        begin.await
-    }
-}
-
-pub(super) fn is_background_holder() -> bool {
-    holder_queue::is_background()
 }
 
 /// Advisory observations use one consistent snapshot and cannot acquire mutation locks.

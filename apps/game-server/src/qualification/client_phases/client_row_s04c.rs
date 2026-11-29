@@ -7,7 +7,7 @@ use full_row_s04c::{
     speaker_name,
 };
 use oteryn_client_ui::chat_public_channels::{self as ui, ChatPanel};
-use oteryn_dev_client::{ChatDisposition, ChatLine, WireCapture, native_session as native};
+use oteryn_dev_client::{ChatDisposition, WireCapture, native_session as native};
 use std::path::PathBuf;
 
 fn capture_root() -> TestResult<PathBuf> {
@@ -105,6 +105,7 @@ fn e2e_s04c_public_channels_and_mute_replay() -> TestResult {
                 deadline: Duration::from_secs(2),
             };
             let mut rates = RateOracle::default();
+            let mut first_session = None;
             for (name, plan) in [("first", FIRST), ("relog", RELOG)] {
                 let server = std::fs::read(root.join(format!("{name}.server")))?;
                 let client = std::fs::read(root.join(format!("{name}.client")))?;
@@ -116,12 +117,18 @@ fn e2e_s04c_public_channels_and_mute_replay() -> TestResult {
                     admission,
                     async |session| {
                         let speaker = speaker_name(session.world_entities())?;
+                        let identity = session.join_snapshot().game_session_id;
+                        if speaker != "Packet One" || first_session == Some(identity) {
+                            return Err("S04c replay did not bind the expected speaker and fresh session".into());
+                        }
+                        first_session = Some(identity);
                         let mut assertion = ChatAssertions::default();
                         let mut panel = ChatPanel {
                             selected: session.selected_capabilities().contains(&259),
                             ..Default::default()
                         };
-                        let mut lines = Vec::new();
+                        let mut open_rooms = native::ChatRoomSet::default();
+                        let mut rendered_history = String::new();
                         for &action in plan {
                             if rates.skip(action) {
                                 continue;
@@ -164,34 +171,44 @@ fn e2e_s04c_public_channels_and_mute_replay() -> TestResult {
                                 log.rooms(),
                                 log.lines().cloned().collect(),
                             );
-                            let rendered = ui::panel_text(&panel);
-                            let expected = match action {
-                                Action::Open(room) => format!("{room:?}: open"),
-                                Action::Close(room) => format!("{room:?}: closed"),
+                            use std::fmt::Write as _;
+                            let feedback = match action {
+                                Action::Open(room) => {
+                                    open_rooms.insert(room);
+                                    None
+                                }
+                                Action::Close(room) => {
+                                    open_rooms.remove(room);
+                                    None
+                                }
                                 Action::Speak(room, text, ChatDisposition::Ok, _) => {
-                                    lines.push(ChatLine::Room {
-                                        room,
-                                        speaker_name: speaker.clone(),
-                                        text: text.into(),
-                                    });
-                                    format!("[{room:?}] {speaker}: {text}")
+                                    writeln!(rendered_history, "[{room:?}] {speaker}: {text}")?;
+                                    None
                                 }
                                 Action::Speak(_, _, ChatDisposition::RoomNotOpen, _) => {
-                                    "Open the room before speaking".into()
+                                    Some("Open the room before speaking".to_owned())
                                 }
-                                Action::Burst(_) => {
-                                    return Err("burst reply was not validated".into());
+                                Action::Speak(_, _, ChatDisposition::Muted | ChatDisposition::Exhausted, wait) => {
+                                    Some(format!("Wait {wait} seconds before speaking"))
                                 }
-                                Action::Speak(_, _, _, wait) => {
-                                    format!("Wait {wait} seconds before speaking")
-                                }
+                                _ => return Err("unexpected validated chat action".into()),
                             };
-                            if panel.pending
-                                || panel.lines != lines
-                                || !rendered.lines().any(|line| line == expected)
-                            {
+                            let mut expected = String::from("Public Channels\n");
+                            for (room, name) in native::ChatRoom::ALL.into_iter().zip([
+                                "World", "English", "Help", "Advertising", "Advertising-Rookgaard",
+                                "Tutor", "Gamemaster", "Guild Leaders",
+                            ]) {
+                                let state = if open_rooms.contains(room) { "open" } else { "closed" };
+                                writeln!(expected, "{name}: {state}")?;
+                            }
+                            expected.push_str(&rendered_history);
+                            if let Some(feedback) = feedback {
+                                writeln!(expected, "{feedback}")?;
+                            }
+                            let rendered = ui::panel_text(&panel);
+                            if panel.pending || rendered != expected {
                                 return Err(format!(
-                                    "native panel did not render {expected:?}: {rendered:?}"
+                                    "native panel expected {expected:?}, rendered {rendered:?}"
                                 )
                                 .into());
                             }
@@ -202,6 +219,7 @@ fn e2e_s04c_public_channels_and_mute_replay() -> TestResult {
                         let outcome = session.logout().await?;
                         assertion.inspect(session.take_events())?;
                         session.drain_through_logout(outcome).await?;
+                        assertion.inspect(session.take_events())?;
                         Ok(())
                     },
                 )

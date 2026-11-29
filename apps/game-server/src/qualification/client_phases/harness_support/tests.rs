@@ -3,7 +3,9 @@ use oteryn_protocol_oteryn::entity_names::EntityDisplayName;
 use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
 use oteryn_protocol_oteryn::world_spatial::{ActorPosition, StepDirection};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityDetail;
-use oteryn_protocol_oteryn::{encode_command_result, encode_state_delta, logout};
+use oteryn_protocol_oteryn::{
+    COMMAND_BUSY_REFUSAL, encode_command_result, encode_state_delta, logout,
+};
 
 #[tokio::test]
 async fn mechanic_logout_observes_exactly_one_reply() -> TestResult {
@@ -43,73 +45,94 @@ async fn mechanic_logout_observes_exactly_one_reply() -> TestResult {
 }
 
 #[tokio::test]
-async fn busy_retry_logs_each_attempt_and_stops_at_five() -> TestResult {
-    let mut attempts = 0;
+async fn busy_retry_uses_fresh_ids_and_retains_every_attempt() -> TestResult {
+    let mut ids = Vec::new();
     let mut logs = Vec::new();
-    let reply = retry_busy_observed(
+    let attempts = retry_busy_observed(
         "cast",
-        |reply| *reply == LogoutResult::Busy,
-        async || {
-            attempts += 1;
+        100,
+        14,
+        async |id| {
+            ids.push(id);
             Ok(RetryAttempt {
-                reply: LogoutResult::Busy,
+                frame: encode_command_result(
+                    1,
+                    id + 10,
+                    id,
+                    CommandStatus::Rejected,
+                    COMMAND_BUSY_REFUSAL,
+                )?,
                 state_unchanged: true,
-                server_ts: 100 + attempts,
+                server_ts: id + 100,
             })
         },
         |line| logs.push(line.to_owned()),
     )
     .await?;
-    assert_eq!(reply, LogoutResult::Busy);
-    assert_eq!(
-        logs,
-        (1..=5)
-            .map(|attempt| format!(
-                "RETRY step=cast attempt={attempt} server_ts={}",
-                100 + attempt
-            ))
-            .collect::<Vec<_>>()
-    );
+    assert_eq!(ids, [14, 15, 16, 17, 18]);
+    assert_eq!(attempts.len(), 5);
+    assert_eq!(logs.len(), 5);
+    for (index, log) in logs.iter().enumerate() {
+        let id = 14 + index;
+        assert!(log.contains(&format!(
+            "command_id={id} server_sequence={} server_ts={}",
+            id + 10,
+            id + 100
+        )));
+        assert!(log.contains("refusal=CommandResultView"));
+    }
     Ok(())
 }
 
 #[tokio::test]
-async fn busy_retry_returns_first_terminal_reply_or_error() -> TestResult {
-    let busy = |reply: &LogoutResult| *reply == LogoutResult::Busy;
-    let mut attempts = 0;
-    let reply = retry_busy("move", busy, async || {
-        attempts += 1;
+async fn busy_retry_stops_on_logout_collateral_or_nonbusy() -> TestResult {
+    for (kind, status, payload, unchanged) in [
+        (
+            logout::COMMAND_TYPE_LOGOUT_INTENT,
+            CommandStatus::Rejected,
+            COMMAND_BUSY_REFUSAL,
+            true,
+        ),
+        (100, CommandStatus::Rejected, COMMAND_BUSY_REFUSAL, false),
+        (100, CommandStatus::Rejected, &[][..], true),
+        (
+            100,
+            CommandStatus::DuplicateReplay,
+            COMMAND_BUSY_REFUSAL,
+            true,
+        ),
+        (100, CommandStatus::Accepted, &[][..], true),
+    ] {
+        let attempts = retry_busy("move", kind, 14, async |id| {
+            assert_eq!(id, 14);
+            Ok(RetryAttempt {
+                frame: encode_command_result(1, 27, id, status, payload)?,
+                state_unchanged: unchanged,
+                server_ts: 200,
+            })
+        })
+        .await?;
+        assert_eq!(attempts.len(), 1);
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn busy_retry_rejects_a_reply_reusing_the_previous_id() -> TestResult {
+    let result = retry_busy("cast", 100, 14, async |_| {
         Ok(RetryAttempt {
-            reply: if attempts == 1 {
-                LogoutResult::Busy
-            } else {
-                LogoutResult::Accepted
-            },
+            frame: encode_command_result(1, 27, 14, CommandStatus::Rejected, COMMAND_BUSY_REFUSAL)?,
             state_unchanged: true,
             server_ts: 200,
         })
     })
-    .await?;
-    assert_eq!(reply, LogoutResult::Accepted);
-    assert_eq!(attempts, 2);
-
-    let mut attempts = 0;
-    let reply = retry_busy("move", busy, async || {
-        attempts += 1;
-        Ok(RetryAttempt {
-            reply: LogoutResult::Busy,
-            state_unchanged: false,
-            server_ts: 201,
-        })
-    })
-    .await?;
-    assert_eq!(reply, LogoutResult::Busy);
-    assert_eq!(attempts, 1);
-
-    let reply = retry_busy("move", busy, async || Err("transport closed".into())).await;
-    assert_eq!(
-        reply.err().map(|error| error.to_string()).as_deref(),
-        Some("transport closed")
+    .await;
+    assert!(
+        result
+            .err()
+            .ok_or("accepted stale command ID")?
+            .to_string()
+            .contains("expected command 15, got 14")
     );
     Ok(())
 }
