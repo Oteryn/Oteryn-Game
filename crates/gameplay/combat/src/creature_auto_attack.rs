@@ -16,6 +16,7 @@ use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::{ApplicationFacts, ConditionDefinition, ConditionType, ConditionValues};
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use crate::player_lethal::{PlayerDamageReceipt, PlayerLethalVitals};
+use oteryn_gameplay_domain::domain::truncated_normal_draw::truncated_normal_draw;
 use oteryn_simulation_determinism::{
     DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
 };
@@ -1211,7 +1212,11 @@ impl AutoAttackOwner {
                 source_critical: None,
             });
         }
-        let requested = draw("damage_draw", source.minimum, source.maximum)?;
+        let damage_draw =
+            deterministic_decision_u64(root, id, "damage_draw", source.entry_index as u64)
+                .map_err(|_| AttackError::InvalidPlan)?;
+        let requested = truncated_normal_draw(damage_draw, source.minimum, source.maximum)
+            .ok_or(AttackError::InvalidPlan)?;
         // Crystal applies Overpower's critical first, then the source Soulpit/Echo
         // multiplier to the raw request, before the target's armor and protections.
         let (requested, soulpit_critical) = runtime
