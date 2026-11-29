@@ -135,6 +135,7 @@ impl SnapshotState {
                         )
                         .map_err(SessionError::ItemView)?,
                     );
+                    state.replay.inventory_payload = Some(domain.payload.into());
                     state.inventory_revision = domain.revision;
                 }
                 (STATE_DOMAIN_OPEN_CONTAINER, item_view::SNAPSHOT_TYPE_OPEN_CONTAINER_V1)

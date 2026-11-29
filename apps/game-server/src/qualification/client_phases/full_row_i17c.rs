@@ -230,8 +230,8 @@ async fn hotkey(
     let capabilities = client.selected_capabilities().to_vec();
     let session = client.session_mut();
     let inventory_payload = session
-        .raw_inventory_delta_payload()
-        .ok_or("I17c live inventory delta absent")?
+        .raw_inventory_payload()
+        .ok_or("I17c live inventory payload absent")?
         .to_vec();
     let container_payload = session
         .gated_snapshot(oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS)

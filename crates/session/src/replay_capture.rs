@@ -48,8 +48,8 @@ pub(super) fn retain_delta(
 }
 
 impl<S> Session<S> {
-    /// Original payload of the most recently applied inventory delta.
-    pub fn raw_inventory_delta_payload(&self) -> Option<&[u8]> {
+    /// Original payload of the current inventory snapshot or delta.
+    pub fn raw_inventory_payload(&self) -> Option<&[u8]> {
         self.replay.inventory_payload.as_deref()
     }
 
