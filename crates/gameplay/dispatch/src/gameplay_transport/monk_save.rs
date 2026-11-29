@@ -136,7 +136,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return MonkSave::FencedOut;
                     }
                     Err(()) => {
-                         
+                         LogoutFenceWait::save_exhausted(wait);
                          return MonkSave::Unknown;
                      }
                 };
