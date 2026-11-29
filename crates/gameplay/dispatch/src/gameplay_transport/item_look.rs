@@ -23,6 +23,7 @@ use oteryn_protocol_oteryn::item_look::{
 };
 use oteryn_protocol_oteryn::item_view::ItemHandle;
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
+use std::collections::BTreeSet;
 use std::num::NonZeroU32;
 use tokio::time::{Duration, Instant};
 
@@ -572,7 +573,11 @@ async fn observe_look_item(
         // previous incarnation's vocation-filtered list.
         let states = admission.states.spell_states.lock().await;
         let state = states.get(&runtime, actor, session).ok_or(unavailable)?;
-        return spellbook_text(admission.spells, state.character_facts().vocation)
+        return spellbook_text(
+            admission.spells,
+            state.character_facts().vocation,
+            state.learned_spells(),
+        )
             .map(ItemLookResult::Text)
             .ok_or(unavailable);
     }
@@ -618,15 +623,20 @@ async fn observe_look_item(
 }
 
 /// LOOK serves every donor spellbook id with Crystal `spellbook.lua` instant spells for the
-/// current vocation, grouped and sorted by required level, with percentage mana replacing the
+/// current vocation that this character knows, grouped and sorted by required level, with percentage mana replacing the
 /// fixed mana field. Oteryn has no instant-spell magic-level requirement; runes are excluded.
-pub(super) fn spellbook_text(book: &SpellBook, vocation: Vocation) -> Option<String> {
+pub(super) fn spellbook_text(
+    book: &SpellBook,
+    vocation: Vocation,
+    learned: &BTreeSet<String>,
+) -> Option<String> {
     let mut spells: Vec<_> = book
         .spells
         .iter()
         .enumerate()
         .filter(|(index, spell)| {
             !book.inactive_aliases.contains(index)
+                && learned.contains(&spell.key)
                 && spell.vocations.contains(&vocation)
                 && spell.level > 0
                 && matches!(spell.carrier, Carrier::Instant { .. })

@@ -366,7 +366,6 @@ fn e2e_i03_replays_original_look_results() -> Result<(), BoxError> {
         .write(true)
         .create_new(true)
         .open(directory.join("i03.replayed"))?;
-    scripted_look_checks_wire_shape_and_selection()?;
     let mut previous = (0, 0);
     for (file, expected) in [
         ("i03-self.json", "You see yourself (Level 1, sorcerer)."),

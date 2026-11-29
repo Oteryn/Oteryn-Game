@@ -5,7 +5,7 @@
 //!    accepted exact item text, including the server-computed look-distance description.
 //! 3. Send LOOK for a non-existent carried-item handle; expect an accepted reply containing the
 //!    fact-free `NotAvailable` refusal, proving the negative path does not disclose item facts.
-//! 4. After walking to a readable sign and provisioning a spellbook, LOOK at
+//! 4. After walking to the authored sign and buying a spellbook and parchment, LOOK at
 //!    each real handle; expect exact authored sign/book text and the vocation-filtered spell list
 //!    grouped by level (words, name, and fixed or percentage mana cost).
 //! 5. Log out normally, obtain a genuinely fresh admission, LOOK at the same durable carried
@@ -18,6 +18,8 @@ use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::item_look as wire;
 use std::num::NonZeroU64;
+
+const DOCUMENT_TEXT: &str = "Meet by the bridge. Bring a torch.";
 
 async fn look(
     client: &mut DevClientSession,
@@ -36,6 +38,13 @@ async fn look(
         .await?;
     let result = wire::decode_item_look_result_for(&reply.payload, selection)
         .map_err(|error| format!("I03 LOOK decode status={:?}: {error:?}", reply.status))?;
+    if matches!(result, wire::ItemLookResult::Refused(_)) || reply.status != CommandStatus::Accepted
+    {
+        evidence(&format!(
+            "I03_LOOK_REFUSAL command_id={} server_sequence={} status={:?} result={result:?}",
+            reply.command_id, reply.server_sequence, reply.status
+        ));
+    }
     Ok((reply.status, result))
 }
 
@@ -44,34 +53,38 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let clients = &identity.clients(clients);
     let items = provisioning::item_index()?;
     let spellbook = provisioning::item_reference(&items, 3059)?;
+    let gold = provisioning::item_reference(&items, 3031)?;
     let parchment = provisioning::item_reference(&items, 2814)?;
     character_prep::declare_seeded(
         "I03.full",
-        "one spellbook (3059) and one blank parchment (2814)",
-        "precondition for spellbook LOOK",
+        "120 additional gold coins",
+        "fund the live spellbook purchase and prepare document writing",
     );
     let mut setup = connect_character(clients, 0xb3, 0).await?;
     let setup_session = setup.join_snapshot().game_session_id;
-    request_fixture_control(
-        uuid_text(setup_session.as_bytes()),
-        "--profile",
-        "item-3059-1".into(),
-    )
-    .await?;
-    request_fixture_control(
-        uuid_text(setup_session.as_bytes()),
-        "--profile",
-        "item-2814-1".into(),
-    )
-    .await?;
-    require_logout(&mut setup, "fixture").await?;
+    for profile in ["item-3031-100", "item-3031-20"] {
+        evidence(&format!("FIXTURE row=I03.full profile={profile}"));
+        request_fixture_control(
+            uuid_text(setup_session.as_bytes()),
+            "--profile",
+            profile.into(),
+        )
+        .await?;
+    }
+    harness_support::asserted_logout(&mut setup, clients.url).await?;
     drop(setup);
     let mut client = connect_character(clients, 0xb3, 0).await?;
+    let before = durable_items(clients).await?;
+    require_gold(&client, gold, 170)?;
+    if before
+        .iter()
+        .any(|item| matches!(item.1.as_str(), SPELLBOOK_KEY | PARCHMENT_KEY))
+    {
+        return Err("I03 purchase target already in durable inventory".into());
+    }
     if client.join_snapshot().game_session_id == setup_session {
         return Err("step=spellbook-fixture observed=session-reused".into());
     }
-    let handle = carried_handle(&client, spellbook)?;
-    evidence("I03_CHECK spellbook-fixture durable-carried-item=3059");
     let entities = client
         .world_entities()
         .ok_or("step-1: own actor view missing")?;
@@ -82,7 +95,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .entity;
     let observed = look(&mut client, wire::ItemLookTarget::Creature(own)).await?;
     if observed.0 != CommandStatus::Accepted
-        || !matches!(&observed.1, wire::ItemLookResult::Text(text) if text.starts_with("You see yourself (Level ") && text.ends_with("."))
+        || !matches!(&observed.1, wire::ItemLookResult::Text(text) if text == "You see yourself (Level 1, sorcerer).")
     {
         return Err(format!(
             "step-1 self LOOK expected exact accepted description; observed={observed:?}"
@@ -96,7 +109,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("step-2: legitimate starter backpack missing from inventory delta")?;
     let item_observed = look(&mut client, wire::ItemLookTarget::Item(backpack.handle)).await?;
     if item_observed.0 != CommandStatus::Accepted
-        || !matches!(&item_observed.1, wire::ItemLookResult::Text(text) if text.starts_with("You see "))
+        || !matches!(&item_observed.1, wire::ItemLookResult::Text(text) if text == "You see backpack (Vol:20).\nImbuement slots: 1.\nIt weighs 18.00 oz.")
     {
         return Err(
             format!("step-2 starter-item LOOK expected text; observed={item_observed:?}").into(),
@@ -142,71 +155,43 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
-        bytes.clone(),
+        bytes,
         &pin,
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let start = tile(client.world_spatial().actor_position)?;
-    let mut readable = Vec::new();
-    oteryn_world_bundle::bundle::visit(&bytes, |_, sector| {
-        if start.floor.abs_diff(sector.floor) > 2 {
-            return Ok(());
-        }
-        for tile in sector.tiles {
-            if start.x.abs_diff(tile.x) > 160 || start.y.abs_diff(tile.y) > 160 {
-                continue;
-            }
-            let at = TilePos {
-                x: tile.x,
-                y: tile.y,
-                floor: sector.floor,
-            };
-            for (ordinal, item) in tile.items.iter().filter(|item| item.depth == 0).enumerate() {
-                if let Some(text) = item
-                    .attrs
-                    .text
-                    .as_ref()
-                    .filter(|text| !text.is_empty() && text.len() <= 256)
-                    && let Ok(ordinal) = u8::try_from(ordinal)
-                    && let Some(key) = crate::map::view::placement_key(at, ordinal)
-                {
-                    readable.push((at, key, text.clone()));
-                }
-            }
-        }
-        Ok(())
-    })?;
-    let distance = |a: TilePos, b: TilePos| {
-        (a.floor == b.floor).then(|| a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)))
+    // Thais, Upper Swamp Lane. The same inscription occurs on several other signs.
+    // https://tibia.fandom.com/wiki/Upper_Swamp_Lane
+    const SIGN: TilePos = TilePos {
+        x: 32370,
+        y: 32250,
+        floor: -7,
     };
-    let mut approaches = BTreeMap::new();
-    for (index, (at, _, _)) in readable.iter().enumerate() {
-        for x in at.x.saturating_sub(1)..=at.x.saturating_add(1) {
-            for y in at.y.saturating_sub(1)..=at.y.saturating_add(1) {
-                let approach = TilePos {
-                    x,
-                    y,
-                    floor: at.floor,
-                };
-                if distance(approach, *at) == Some(1) {
-                    approaches.entry(approach).or_insert(index);
-                }
-            }
-        }
+    const NEAR: TilePos = TilePos {
+        x: 32369,
+        y: 32250,
+        floor: -7,
+    };
+    const FAR: TilePos = TilePos {
+        x: 32365,
+        y: 32250,
+        floor: -7,
+    };
+    const SIGN_ORDINAL: u8 = 2;
+    const NEAR_TEXT: &str = "You see street sign.\nYou read: Upper Swamp Lane";
+    const FAR_TEXT: &str = "You see street sign.\nYou are too far away to read it";
+
+    let at = SIGN;
+    let close = NEAR;
+    let key = crate::map::view::placement_key(at, SIGN_ORDINAL)
+        .ok_or("I03 sign placement key out of bounds")?;
+    let start = tile(client.world_spatial().actor_position)?;
+    if start != TOWN {
+        return Err(format!("I03 sign route starts at {start:?}, expected {TOWN:?}").into());
     }
-    let path = route(world, start, |pos| approaches.contains_key(&pos))
-        .ok_or("step=map-reading missing=reachable-authored-text-placement")?;
-    evidence(&format!(
-        "I03_CHECK near-map-reading walk_steps={}",
-        path.len()
-    ));
+    let path = route(world, start, |pos| pos == close)
+        .ok_or("I03 missing route to the exact Upper Swamp Lane approach")?;
     walk_once(&mut client, world, &path).await?;
-    let arrived = tile(client.world_spatial().actor_position)?;
-    let &(at, key, ref text) = approaches
-        .get(&arrived)
-        .and_then(|index| readable.get(*index))
-        .ok_or("step=map-reading missing=authored-text-at-arrival")?;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
     let target = wire::ItemLookTarget::WorldObject(
@@ -217,39 +202,84 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     );
     let near = look(&mut client, target.clone()).await?;
     if near.0 != CommandStatus::Accepted
-        || !matches!(&near.1, wire::ItemLookResult::Text(value) if reading_matches(value, text))
+        || !matches!(&near.1, wire::ItemLookResult::Text(value) if value == NEAR_TEXT)
     {
         return Err(format!("step=near-map-reading position={at:?} observed={near:?}").into());
     }
-    let close = tile(client.world_spatial().actor_position)?;
-    let far_path = route(world, close, |pos| distance(pos, at) == Some(5))
-        .ok_or("step=far-map-reading missing=route-to-five-tile-reading-distance")?;
+    let far_path = route(world, close, |pos| pos == FAR)
+        .ok_or("I03 missing route to the exact five-tile viewpoint")?;
     walk_once(&mut client, world, &far_path).await?;
     let far = look(&mut client, target.clone()).await?;
     if far.0 != CommandStatus::Accepted
-        || !matches!(&far.1, wire::ItemLookResult::Text(value) if value.contains("\nYou are too far away to read it") && !value.contains("\nYou read: "))
+        || !matches!(&far.1, wire::ItemLookResult::Text(value) if value == FAR_TEXT)
     {
         return Err(format!("step=far-map-reading position={at:?} observed={far:?}").into());
     }
-    let expected = expected_spellbook(&mut client).await?;
+    // TibiaWiki's Spellbook entry lists one spellbook for 150 gold.
+    super::full_row_i14::acquire_from(
+        &mut client,
+        world,
+        3059,
+        1,
+        Some((
+            "oteryn:npc.xodet",
+            "Xodet",
+            TilePos {
+                x: 32398,
+                y: 32222,
+                floor: -7,
+            },
+            150,
+        )),
+    )
+    .await?;
+    let handle = carried_handle(&client, spellbook)?;
+    require_known_spells(clients).await?;
+    let expected = LEVEL_ONE_SPELLBOOK;
     let book = look(&mut client, wire::ItemLookTarget::Item(handle)).await?;
     if book.0 != CommandStatus::Accepted
-        || !matches!(&book.1, wire::ItemLookResult::Text(value) if spellbook_matches(value, &expected))
+        || !matches!(&book.1, wire::ItemLookResult::Text(value) if spellbook_matches(value, expected))
     {
         return Err(format!("step=spellbook-look observed={book:?}").into());
     }
+    // TibiaWiki's Parchment (Rewritable) entry lists the standard price as 8 gold.
+    super::full_row_i14::acquire_from(
+        &mut client,
+        world,
+        2814,
+        1,
+        Some((
+            "oteryn:npc.gorn",
+            "Gorn",
+            TilePos {
+                x: 32377,
+                y: 32200,
+                floor: -7,
+            },
+            8,
+        )),
+    )
+    .await?;
     let document = write_and_look(&mut client, parchment).await?;
+    require_gold(&client, gold, 12)?;
     let from = tile(client.world_spatial().actor_position)?;
     let back = route(world, from, |pos| pos == close)
         .ok_or("step=relog-map-reading missing=return-route")?;
     walk_once(&mut client, world, &back).await?;
     let session = client.join_snapshot().game_session_id;
-    require_logout(&mut client, "relog").await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    let committed = durable_items(clients).await?;
+    verify_purchases(&before, &committed, &uuid_text(&clients.characters[0]))?;
     drop(client);
     let mut fresh = connect_character(clients, 0xb4, 0).await?;
     if fresh.join_snapshot().game_session_id == session || look(&mut fresh, target).await? != near {
         return Err("step=relog-map-reading observed=session-reused-or-reading-changed".into());
     }
+    if durable_items(clients).await? != committed {
+        return Err("I03 committed inventory changed at fresh admission".into());
+    }
+    require_gold(&fresh, gold, 12)?;
+    require_known_spells(clients).await?;
     let handle = carried_handle(&fresh, spellbook)?;
     if look(&mut fresh, wire::ItemLookTarget::Item(handle)).await? != book {
         return Err("step=relog-spellbook observed=spell-list-changed".into());
@@ -262,7 +292,109 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step=relog-document observed=reading-changed".into());
     }
     evidence("I03_CHECK carried-document blank-write-look-relog PASS");
-    require_logout(&mut fresh, "final").await
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    Ok(())
+}
+
+const SPELLBOOK_KEY: &str = "oteryn:item.tibia.i3059";
+const PARCHMENT_KEY: &str = "oteryn:item.tibia.i2814";
+const GOLD_KEY: &str = "oteryn:item.tibia.i3031";
+
+type DurableItem = (
+    String,
+    String,
+    i64,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+    Option<String>,
+);
+
+async fn durable_items(clients: &SeamClients<'_>) -> TestResult<Vec<DurableItem>> {
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_as(
+        "WITH RECURSIVE roots(id, slot) AS (
+             SELECT item_instance_id, NULL::smallint FROM game_item_container_slots
+                 WHERE character_id = encode($1, 'hex')::uuid
+             UNION ALL
+             SELECT item_instance_id, slot FROM game_character_equipment_slots
+                 WHERE character_id = encode($1, 'hex')::uuid
+         ), carried(id, parent, slot) AS (
+             SELECT id, NULL::uuid, slot FROM roots
+             UNION ALL
+             SELECT e.item_instance_id, e.parent_item_instance_id, NULL::smallint FROM carried c
+                 JOIN (
+                     SELECT item_instance_id, parent_item_instance_id FROM game_item_container_entries
+                     UNION ALL
+                     SELECT item_instance_id, parent_item_instance_id FROM game_item_nested_entries
+                 ) e ON e.parent_item_instance_id = c.id
+         )
+         SELECT c.id::text, i.definition_production_key, i.quantity, COALESCE(c.parent::text, c.slot::text),
+                t.text, t.writer_character_id::text, t.text_revision::text
+         FROM carried c JOIN game_item_instances i ON i.item_instance_id = c.id
+         LEFT JOIN game_item_texts t ON t.item_instance_id = c.id
+         WHERE i.lifecycle = 1 ORDER BY c.id",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_all(&mut database)
+    .await?)
+}
+
+fn verify_purchases(before: &[DurableItem], after: &[DurableItem], writer: &str) -> TestResult {
+    let count = |items: &[DurableItem]| {
+        items
+            .iter()
+            .filter(|item| item.1 == GOLD_KEY)
+            .map(|item| item.2)
+            .sum::<i64>()
+    };
+    let changes = |key| {
+        after
+            .iter()
+            .filter(move |item| item.1 == key)
+            .collect::<Vec<_>>()
+    };
+    let spellbooks = changes(SPELLBOOK_KEY);
+    let parchments = changes(PARCHMENT_KEY);
+    let expected_unchanged: Vec<_> = before.iter().filter(|item| item.1 != GOLD_KEY).collect();
+    let unchanged: Vec<_> = after
+        .iter()
+        .filter(|item| !matches!(item.1.as_str(), GOLD_KEY | SPELLBOOK_KEY | PARCHMENT_KEY))
+        .collect();
+    if let ([book], [paper]) = (spellbooks.as_slice(), parchments.as_slice())
+        && book.2 == 1
+        && book.4.is_none()
+        && paper.2 == 1
+        && paper.4.as_deref() == Some(DOCUMENT_TEXT)
+        && paper.5.as_deref() == Some(writer)
+        && paper.6.as_deref() == Some("1")
+        && count(before) == 170
+        && count(after) == 12
+        && unchanged == expected_unchanged
+    {
+        return Ok(());
+    }
+    Err(format!("I03 durable purchases or collateral inventory mismatch: {after:?}").into())
+}
+
+fn require_gold(
+    client: &DevClientSession,
+    definition: std::num::NonZeroU32,
+    expected: u64,
+) -> TestResult {
+    let observed: u64 = client
+        .inventory()
+        .ok_or("I03 inventory missing")?
+        .entries
+        .iter()
+        .filter(|item| item.item_definition_ref == definition)
+        .map(|item| u64::from(item.count.get()))
+        .sum();
+    if observed != expected {
+        return Err(format!("I03 carried gold expected {expected}, observed {observed}").into());
+    }
+    Ok(())
 }
 
 async fn walk_once(
@@ -273,26 +405,7 @@ async fn walk_once(
     for &direction in path {
         let before = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, before, direction).ok_or("missing route destination")?;
-        let reply = client.step(direction).await?;
-        let after = tile(client.world_spatial().actor_position)?;
-        if reply.disposition != StepDisposition::Moved
-            || reply.world_spatial_delta.is_none()
-            || after != expected
-            || after == before
-        {
-            return Err(format!(
-                "LOOK route {direction:?}: expected={expected:?} observed={after:?} reply={reply:?}"
-            )
-            .into());
-        }
-    }
-    Ok(())
-}
-
-async fn require_logout(client: &mut DevClientSession, step: &str) -> TestResult {
-    let (result, detail, _, _) = logout_once(client).await?;
-    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step={step} logout-refused: {detail}").into());
+        harness_support::route_step(client, direction, expected).await?;
     }
     Ok(())
 }
@@ -303,7 +416,6 @@ async fn write_and_look(
 ) -> TestResult<(CommandStatus, wire::ItemLookResult)> {
     use oteryn_protocol_oteryn::mail;
 
-    const TEXT: &str = "Meet by the bridge. Bring a torch.";
     let handle = carried_handle(client, parchment)?;
     let target = wire::ItemLookTarget::Item(handle);
     let (status, blank) = look(client, target.clone()).await?;
@@ -311,13 +423,15 @@ async fn write_and_look(
     let wire::ItemLookResult::Text(blank) = blank else {
         return Err("blank-document LOOK refused".into());
     };
-    if !blank.contains("parchment") || blank.contains(TEXT) || blank.contains("\nYou read: ") {
+    // https://tibia.fandom.com/wiki/Parchment_(Rewritable)
+    const BLANK: &str = "You see parchment.\nIt weighs 2.00 oz.\nIt is rewriteable.";
+    if blank != BLANK {
         return Err(format!("unexpected blank-document description: {blank:?}").into());
     }
 
     let payload = mail::encode_intent(&mail::MailIntent::WriteText {
         item_handle: handle.get(),
-        text: TEXT.into(),
+        text: DOCUMENT_TEXT.into(),
     })
     .map_err(|error| format!("document write encode: {error:?}"))?;
     let reply = client
@@ -335,7 +449,7 @@ async fn write_and_look(
 
     let expected = (
         CommandStatus::Accepted,
-        wire::ItemLookResult::Text(format!("{blank}\nYou read: {TEXT}")),
+        wire::ItemLookResult::Text(format!("{BLANK}\nYou read: {DOCUMENT_TEXT}")),
     );
     let observed = look(client, target).await?;
     if observed != expected {
@@ -360,12 +474,6 @@ fn carried_handle(
         })
         .map(|entry| entry.handle)
         .ok_or_else(|| "step=spellbook-look observed=missing-carried-handle".into())
-}
-
-fn reading_matches(value: &str, authored: &str) -> bool {
-    value
-        .split_once("\nYou read: ")
-        .is_some_and(|(_, text)| text == authored)
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -396,77 +504,37 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     ));
 }
 
-async fn expected_spellbook(client: &mut DevClientSession) -> TestResult<String> {
-    use crate::spell::{Carrier, ManaCost, Vocation};
-    use oteryn_protocol_oteryn::cyclopedia_character as cyclopedia;
-    use std::fmt::Write as _;
+// Global entries: https://tibia.fandom.com/wiki/Buzz,
+// https://tibia.fandom.com/wiki/Magic_Patch and https://tibia.fandom.com/wiki/Scorch.
+// https://tibia.fandom.com/wiki/Practise_Magic_Missile documents an NPC-only spell.
+const LEVEL_ONE_SPELLBOOK: &str = concat!(
+    "Spells for Level 1\n",
+    "  exori infir vis - Buzz : 6\n",
+    "  exura infir - Magic Patch : 6\n",
+    "  exevo infir flam hur - Scorch : 8\n",
+    "\n",
+);
 
-    let request = [cyclopedia::CharacterTab::GeneralStats as u8, 0, 0, 1];
-    let reply = client
-        .session_mut()
-        .gated_command(
-            cyclopedia::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
-            388,
-            &request,
-        )
-        .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!("step=spellbook-vocation observed={:?}", reply.status).into());
+async fn require_known_spells(clients: &SeamClients<'_>) -> TestResult {
+    use sqlx::Connection as _;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let learned: Vec<String> = sqlx::query_scalar(
+        "SELECT spell_key FROM game_character_known_spells
+         WHERE character_id = encode($1, 'hex')::uuid ORDER BY spell_key",
+    )
+    .bind(clients.characters[0].as_slice())
+    .fetch_all(&mut database)
+    .await?;
+    if learned
+        != [
+            "candidate:spell/buzz",
+            "candidate:spell/magic_patch",
+            "candidate:spell/scorch",
+        ]
+    {
+        return Err(format!("I03 known level-one sorcerer spells: {learned:?}").into());
     }
-    let vocation_id = general_stats::validate(&reply.payload, general_stats::selected(client))?
-        .ok_or("step=spellbook-vocation missing=served-vocation-id")?;
-    let vocation = [
-        "none",
-        "druid",
-        "elder_druid",
-        "sorcerer",
-        "master_sorcerer",
-        "knight",
-        "elite_knight",
-        "paladin",
-        "royal_paladin",
-        "monk",
-        "exalted_monk",
-    ]
-    .into_iter()
-    .find(|key| cyclopedia::vocation_id(key) == Some(vocation_id))
-    .and_then(Vocation::from_key)
-    .ok_or("step=spellbook-vocation observed=unknown-vocation-id")?;
-
-    let catalogue = native_spell_book()?;
-    let mut entries: Vec<_> = catalogue
-        .spells
-        .iter()
-        .enumerate()
-        .filter(|(index, spell)| {
-            !catalogue.inactive_aliases.contains(index)
-                && spell.level > 0
-                && spell.vocations.contains(&vocation)
-        })
-        .filter_map(|(_, spell)| match &spell.carrier {
-            Carrier::Instant { words, .. } => Some((spell, words)),
-            Carrier::Rune { .. } => None,
-        })
-        .collect();
-    entries.sort_by_key(|(spell, _)| spell.level);
-    let mut expected = String::new();
-    let mut level = None;
-    for (spell, words) in entries {
-        if level != Some(spell.level) {
-            if level.is_some() {
-                expected.push('\n');
-            }
-            writeln!(expected, "Spells for Level {}", spell.level)?;
-            level = Some(spell.level);
-        }
-        let mana = match spell.mana {
-            ManaCost::Fixed(amount) => amount.to_string(),
-            ManaCost::PercentOfMaximum(amount) => format!("{amount}%"),
-        };
-        writeln!(expected, "  {words} - {} : {mana}", spell.name)?;
-    }
-    expected.push('\n');
-    Ok(expected)
+    Ok(())
 }
 
 fn spellbook_matches(value: &str, expected: &str) -> bool {
@@ -488,19 +556,6 @@ mod tests {
             &expected.replace("beta", "gamma"),
             expected
         ));
-    }
-
-    #[test]
-    fn authored_reading_requires_complete_text() {
-        assert!(reading_matches(
-            "You see a sign.\nYou read: North\nEast",
-            "North\nEast"
-        ));
-        assert!(!reading_matches(
-            "You see a sign.\nYou read: North",
-            "North\nEast"
-        ));
-        assert!(!reading_matches("You see North\nEast", "North\nEast"));
     }
 
     #[test]

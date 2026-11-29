@@ -650,13 +650,17 @@ fn admitted_spellbooks_beyond_6120_are_spellbook_looks() {
 fn spellbook_lists_only_current_vocation_in_level_order() -> Result<(), Box<dyn std::error::Error>>
 {
     let book = crate::spell::cast::v1_spell_book()?;
-    let text = spellbook_text(&book, Vocation::Knight).ok_or("bounded spellbook")?;
+    let learned = book.spells.iter()
+        .filter(|spell| spell.level <= 16)
+        .map(|spell| spell.key.clone())
+        .collect();
+    let text = spellbook_text(&book, Vocation::Knight, &learned).ok_or("bounded spellbook")?;
     assert!(text.starts_with("Spells for Level "));
     assert!(text.contains(" - "));
     for spell in &book.spells {
         if matches!(spell.carrier, Carrier::Instant { .. })
             && spell.level > 0
-            && !spell.vocations.contains(&Vocation::Knight)
+            && (!spell.vocations.contains(&Vocation::Knight) || !learned.contains(&spell.key))
         {
             assert!(
                 !text
@@ -679,6 +683,7 @@ fn spellbook_lists_only_current_vocation_in_level_order() -> Result<(), Box<dyn 
         .enumerate()
         .filter(|(index, spell)| {
             !book.inactive_aliases.contains(index)
+                && learned.contains(&spell.key)
                 && spell.vocations.contains(&Vocation::Knight)
                 && spell.level > 0
                 && matches!(spell.carrier, Carrier::Instant { .. })
@@ -699,7 +704,7 @@ fn spellbook_lists_only_current_vocation_in_level_order() -> Result<(), Box<dyn 
 fn spellbook_without_vocation_spells_still_has_a_wire_valid_dialog()
 -> Result<(), Box<dyn std::error::Error>> {
     let book = crate::spell::cast::v1_spell_book()?;
-    assert_eq!(spellbook_text(&book, Vocation::None), Some("\n".to_owned()));
+    assert_eq!(spellbook_text(&book, Vocation::None, &Default::default()), Some("\n".to_owned()));
     Ok(())
 }
 

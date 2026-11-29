@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Gate the cloud wrapper's selected client rows on their fresh Rust replays."""
 
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -150,6 +151,16 @@ def replay_cause(row, package, test, names, captures, server, log):
                               log.read_text(), re.MULTILINE)
         if len(sessions) != 1:
             return "capture-session-missing-or-duplicate"
+        capture_hashes = re.findall(
+            r"^SEAM_EVIDENCE I03_CAPTURE_HASH (i03-[a-z.]+) ([0-9a-f]{64})$",
+            log.read_text(),
+            re.MULTILINE,
+        )
+        if len(capture_hashes) != len(names) or set(dict(capture_hashes)) != names:
+            return "capture-hash-missing-or-duplicate"
+        for name, digest in capture_hashes:
+            if hashlib.sha256((captures / name).read_bytes()).hexdigest() != digest:
+                return "capture-hash-mismatch"
         replay_env["I03_LIVE_CAPTURE_SESSION"] = sessions[0]
         test_args.append("--ignored")
 

@@ -422,6 +422,7 @@ fn i03_crystal_spellbook_has_vocation_filtered_spell_list() -> Result<(), &'stat
     let text = crate::gameplay_transport::item_look::spellbook_text(
         state.spell_book(),
         crate::spell::Vocation::Knight,
+        &state.spell_book().spells.iter().map(|spell| spell.key.clone()).collect(),
     )
     .ok_or("bounded spellbook text")?;
     assert!(text.starts_with("Spells for Level "));

@@ -27,6 +27,14 @@ async fn look(
         .await?;
     let decoded = wire::decode_item_look_result_for(&reply.payload, selection)
         .map_err(|error| format!("I03.client LOOK decode: {error:?}"))?;
+    if matches!(decoded, wire::ItemLookResult::Refused(_))
+        || reply.status != CommandStatus::Accepted
+    {
+        evidence(&format!(
+            "I03_LOOK_REFUSAL command_id={} server_sequence={} status={:?} result={decoded:?}",
+            reply.command_id, reply.server_sequence, reply.status
+        ));
+    }
     Ok((reply, decoded))
 }
 
@@ -50,6 +58,14 @@ fn capture(
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let directory = std::fs::canonicalize(required("E2E_ALL_CAPTURE_DIR")?)?;
+    if directory
+        .read_dir()?
+        .collect::<Result<Vec<_>, _>>()?
+        .iter()
+        .any(|entry| entry.file_name().to_string_lossy().starts_with("i03"))
+    {
+        return Err("I03 replay requires an empty capture directory at journey start".into());
+    }
     let mut client = connect_world(clients, 0x03).await?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let entities = client
@@ -80,7 +96,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("I03 negative handle is already present".into());
     }
-    let assert_unchanged = |client: &DevClientSession, step: &str| -> TestResult {
+    let assert_unchanged = |client: &mut DevClientSession, step: &str| -> TestResult {
+        for event in client.take_events() {
+            use oteryn_dev_client::native_session::SessionEvent;
+            if matches!(
+                event,
+                SessionEvent::Inventory(_)
+                    | SessionEvent::OpenContainer(_)
+                    | SessionEvent::ContainerViews(_)
+            ) {
+                return Err(
+                    format!("I03.client {step} published collateral event: {event:?}").into(),
+                );
+            }
+        }
         if client.inventory() != Some(&inventory_before)
             || client.world_spatial().actor_position != position_before
         {
@@ -88,6 +117,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         Ok(())
     };
+    client.take_events();
     let own_command = Command {
         action: Action::Look,
         target: Target::Creature(own),
@@ -102,7 +132,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     })
     .await?;
     let own_reply = own_result.ok_or("I03.client self LOOK did not dispatch")?;
-    assert_unchanged(&client, "self LOOK")?;
+    assert_unchanged(&mut client, "self LOOK")?;
     let mut item_result = None;
     let item_command = Command {
         action: Action::Look,
@@ -114,7 +144,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     })
     .await?;
     let item_reply = item_result.ok_or("I03.client backpack LOOK did not dispatch")?;
-    assert_unchanged(&client, "backpack LOOK")?;
+    assert_unchanged(&mut client, "backpack LOOK")?;
     let stale_command = Command {
         target: Target::Item(absent),
         ..item_command
@@ -130,7 +160,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    assert_unchanged(&client, "native stale LOOK")?;
+    assert_unchanged(&mut client, "native stale LOOK")?;
     let refusal_reply = look(&mut client, Target::Item(absent)).await?;
     if own_reply.status != CommandStatus::Accepted
         || item_reply.status != CommandStatus::Accepted
@@ -142,7 +172,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("I03.client absent item did not return NotAvailable".into());
     }
 
-    assert_unchanged(&client, "absent-item LOOK")?;
+    assert_unchanged(&mut client, "absent-item LOOK")?;
     let expected_own = "You see yourself (Level 1, sorcerer).";
     let expected_item = "You see backpack (Vol:20).\nImbuement slots: 1.\nIt weighs 18.00 oz.";
     if own_text != expected_own || item_text != expected_item {
@@ -151,20 +181,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let (logout, detail, _, _) = logout_once(&mut client).await?;
-    if logout != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("I03.client logout refused: {detail}").into());
-    }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    assert_unchanged(&mut client, "through asserted logout")?;
     drop(client);
     let mut fresh = connect_world(clients, 0x03).await?;
     if uuid_text(fresh.join_snapshot().game_session_id.as_bytes()) == session {
         return Err("I03.client relog reused the LOOK session".into());
     }
-    assert_unchanged(&fresh, "post-relog LOOK state")?;
-    let (logout, detail, _, _) = logout_once(&mut fresh).await?;
-    if logout != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("I03.client post-relog logout refused: {detail}").into());
-    }
+    fresh.take_events();
+    assert_unchanged(&mut fresh, "post-relog LOOK state")?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    assert_unchanged(&mut fresh, "through post-relog asserted logout")?;
     capture(&directory, "i03-self.json", &session, &own_reply)?;
     capture(&directory, "i03-item.json", &session, &item_reply)?;
     capture(&directory, "i03-refusal.json", &session, &refusal_reply.0)?;
@@ -179,6 +206,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let head = std::str::from_utf8(&head.stdout)?.trim();
     std::fs::File::create_new(directory.join("i03-run.txt"))?
         .write_all(format!("{session}\n{head}\n{}\n", directory.display()).as_bytes())?;
+    use sha2::{Digest, Sha256};
+    for file in [
+        "i03-self.json",
+        "i03-item.json",
+        "i03-refusal.json",
+        "i03-run.txt",
+    ] {
+        let digest = Sha256::digest(std::fs::read(directory.join(file))?);
+        let hash: String = digest.iter().map(|byte| format!("{byte:02x}")).collect();
+        evidence(&format!("I03_CAPTURE_HASH {file} {hash}"));
+    }
     evidence(&format!("I03_CAPTURE_SESSION {session}"));
     Ok(())
 }

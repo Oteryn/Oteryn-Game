@@ -183,6 +183,40 @@ async fn retry_busy_observed(
     }
 }
 
+/// Send one asserted route step and require the planned destination.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    expected: super::TilePos,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_spatial::StepDisposition;
+
+    let before = super::tile(client.world_spatial().actor_position)?;
+    let reply = client.step(direction).await?;
+    let after = super::tile(client.world_spatial().actor_position)?;
+    if reply.disposition == StepDisposition::Blocked {
+        let occupant = route_occupant(
+            before == after,
+            client.world_entities().into_iter().flat_map(|view| view.iter()).filter_map(|entity| {
+                (super::tile(entity.position).ok() == Some(expected)).then_some(entity.entity)
+            }),
+        );
+        return Err(format!("route blocked at {expected:?}: {occupant:?}; reply={reply:?}").into());
+    }
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != StepDisposition::Moved
+        || reply.world_spatial_delta.is_none()
+        || after != expected
+        || after == before
+    {
+        return Err(format!("route {direction:?}: expected={expected:?} observed={after:?} reply={reply:?}").into());
+    }
+    if reply.step_wait_ms != 0 {
+        client.service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms))).await?;
+    }
+    Ok(())
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,

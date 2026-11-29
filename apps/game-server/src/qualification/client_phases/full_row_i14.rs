@@ -113,6 +113,16 @@ pub(super) fn decode_trade_window(
 }
 
 pub(super) async fn acquire(client: &mut DevClientSession, world: &BundleWorld, id: u32, amount: u32) -> TestResult<u64> {
+    acquire_from(client, world, id, amount, None).await
+}
+
+pub(super) async fn acquire_from(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    id: u32,
+    amount: u32,
+    seller: Option<(&str, &str, TilePos, u64)>,
+) -> TestResult<u64> {
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::npc_service as wire;
     let index = provisioning::item_index()?;
@@ -128,24 +138,71 @@ pub(super) async fn acquire(client: &mut DevClientSession, world: &BundleWorld, 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let here = tile(client.world_spatial().actor_position)?;
-    let (npc, path) = metadata.npcs.npcs.iter().filter(|npc| sellers.contains(&npc.key)).filter_map(|npc| {
-        route(world, here, |at| npc.placements.iter().any(|p| p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3)).map(|path| (npc, path))
+    let placed = |p: &oteryn_world_bundle::npc::Placement| {
+        seller.is_none_or(|(_, _, tile, _)| (p.x, p.y, p.floor) == (tile.x, tile.y, tile.floor))
+    };
+    let (npc, path) = metadata.npcs.npcs.iter().filter(|npc| {
+        sellers.contains(&npc.key) && seller.is_none_or(|(key, _, _, _)| npc.key == key)
+    }).filter_map(|npc| {
+        route(world, here, |at| npc.placements.iter().filter(|p| placed(p)).any(|p| {
+            p.floor == at.floor && at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)) <= 3
+        })).map(|path| (npc, path))
     }).min_by_key(|(_, path)| path.len()).ok_or_else(|| format!("no walk route to seller for item {id}; sellers={sellers:?}"))?;
-    walk(client, world, &path).await?;
-    let actor = client.world_entities().and_then(|entities| entities.iter().find(|entity| entity.kind == oteryn_dev_client::EntityKind::Npc && npc.placements.iter().any(|p| entity.position.x == i32::from(p.x) && entity.position.y == i32::from(p.y) && entity.position.floor == -i16::from(p.floor)))).map(|entry| entry.entity).ok_or("seller not visible after walk")?;
+    if seller.is_some() {
+        for direction in path {
+            let before = tile(client.world_spatial().actor_position)?;
+            let next = destination(world, before, direction).ok_or("purchase route lands outside the map")?;
+            harness_support::route_step(client, direction, next).await?;
+        }
+    } else {
+        walk(client, world, &path).await?;
+    }
+    let entities = client.world_entities().ok_or("seller entity view absent")?;
+    let mut actors = entities.iter().filter(|entity| {
+        entity.kind == oteryn_dev_client::EntityKind::Npc
+            && seller.is_none_or(|(_, name, _, _)| entity.display_name.is_some_and(|value| value.as_str() == Ok(name)))
+            && npc.placements.iter().filter(|p| placed(p)).any(|p| {
+                entity.position.x == i32::from(p.x) && entity.position.y == i32::from(p.y)
+                    && entity.position.floor == -i16::from(p.floor)
+            })
+    });
+    let actor = actors.next().map(|entry| entry.entity).ok_or("seller not visible after walk")?;
+    if seller.is_some() && actors.next().is_some() {
+        return Err("expected exactly one named purchase actor".into());
+    }
+    let unit_price = seller.map(|(_, _, _, price)| price);
     for text in ["hi", "trade"] {
         let reply = runtime::talk(client.session_mut(), &wire::NpcTalkIntent { npc_actor: actor, text: text.into() }).await?;
         if reply != wire::NpcIntentDisposition::Ok { return Err(format!("NPC {text} reply={reply:?}").into()); }
     }
     let delta = client.session_mut().read_gated_delta(wire::STATE_DOMAIN_NPC_TRADE_WINDOW, 1).await?;
     let window = decode_trade_window(client.selected_capabilities(), &delta.payload)?;
+    if seller.is_some() && window.open.map(|(owner, _)| owner) != Some(actor) {
+        return Err(format!("trade window for {:?} does not bind seller {actor:?}", window.open).into());
+    }
     let (offer_index, offer) = window.offers.iter().enumerate().find(|(_, offer)| offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == reference.get()).ok_or("live seller omitted requested offer")?;
+    if let Some(price) = unit_price
+        && (u64::from(offer.unit_price) != price || offer.count != 1)
+    {
+        return Err(format!("item {id} expected one unit for {price}, got {offer:?}").into());
+    }
     let before = quantity(client, reference)?;
+    let gold = provisioning::item_reference(&index, 3031)?;
+    let expected_gold = if let Some(price) = unit_price {
+        let funds = quantity(client, gold)?;
+        Some(funds.checked_sub(price * u64::from(amount)).ok_or("insufficient fixture gold")?)
+    } else {
+        None
+    };
     client.take_events();
     let reply = runtime::buy(client.session_mut(), &wire::NpcTradeIntent { npc_actor: actor, catalogue_revision: window.open.ok_or("trade window closed")?.1, offer_index: u32::try_from(offer_index)?, side: offer.side, quantity: amount, expected_unit_price: offer.unit_price }).await?;
     if reply != wire::NpcIntentDisposition::Ok { return Err(format!("buy item={id} reply={reply:?} price={} quantity={amount}", offer.unit_price).into()); }
     let expected = before + u64::from(offer.count) * u64::from(amount);
-    wait_quantity(client, reference, expected).await
+    if let Some(debit) = expected_gold {
+        wait_quantities(client, &[(reference, expected), (gold, debit)]).await
+    } else {
+        wait_quantity(client, reference, expected).await
+    }
 }
 
 async fn use_one(client: &mut DevClientSession, reference: std::num::NonZeroU32) -> TestResult<(UseDisposition, u64)> {
