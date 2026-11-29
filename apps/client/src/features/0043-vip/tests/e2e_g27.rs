@@ -176,6 +176,9 @@ async fn replay() -> TestResult {
     let mut main_b = None;
     let mut initial_sessions = [[0; 16]; 2];
     let mut pending_a_session = [0; 16];
+    let mut outgoing_handle = None;
+    let mut incoming_handle = None;
+    let mut accepted_handle = None;
     let mut pending_b_session = [0; 16];
     let mut revoke_session = [0; 16];
     let mut revoked_b_session = [0; 16];
@@ -188,6 +191,7 @@ async fn replay() -> TestResult {
         ("main-b", vip::Operation::MainCharacter, 1),
         ("free-invite", vip::Operation::FriendInvite, 10),
         ("invite", vip::Operation::FriendInvite, 1),
+        ("outgoing-after-relog", vip::Operation::FriendsQuery, 1),
         ("incoming-after-relog", vip::Operation::FriendsQuery, 1),
         ("self-accept", vip::Operation::FriendAccept, 10),
         ("accept", vip::Operation::FriendAccept, 1),
@@ -214,6 +218,23 @@ async fn replay() -> TestResult {
         let decoded = vip::decode_request(kind, &bytes)
             .map_err(|error| format!("{step} request: {error:?}"))?;
         assert_eq!(decoded.operation, operation, "{step}");
+        match step {
+            "free-invite" => {
+                assert_eq!(session, initial_sessions[1]);
+                assert_eq!(Some(decoded.text.as_str()), main_a.as_deref());
+            }
+            "invite" => assert_eq!(Some(decoded.text.as_str()), main_b.as_deref()),
+            "self-accept" => {
+                assert_eq!(session, pending_a_session);
+                assert_eq!(Some(decoded.number), outgoing_handle);
+            }
+            "accept" => assert_eq!(Some(decoded.number), incoming_handle),
+            "revoke" => {
+                assert_eq!(session, accepted_b_session);
+                assert_eq!(Some(decoded.number), accepted_handle);
+            }
+            _ => {}
+        }
         let (link, commands, outbox) = sessions.entry(session).or_insert_with(|| {
             let (link, commands, outbox) = play_channel();
             outbox.vip_initialize(true);
@@ -254,10 +275,6 @@ async fn replay() -> TestResult {
         let result = vip::decode_result(&reply.payload)
             .map_err(|error| format!("{step} reply: {error:?}"))?;
         assert_eq!(result.code, expected, "{step}");
-        if step == "self-accept" {
-            assert_ne!(session, initial_sessions[0]);
-            pending_a_session = session;
-        }
         let action = VipResponse {
             status: reply.status,
             result,
@@ -394,7 +411,11 @@ async fn replay() -> TestResult {
             } else {
                 assert_eq!(
                     view["main_character"].as_str(),
-                    target_name.as_deref(),
+                    if step == "outgoing-after-relog" {
+                        main_a.as_deref()
+                    } else {
+                        main_b.as_deref()
+                    },
                     "{step}"
                 );
             }
@@ -406,6 +427,16 @@ async fn replay() -> TestResult {
                 "main-a-before" | "main-b-before" => {
                     initial_sessions[usize::from(step == "main-b-before")] = session;
                     assert!(entries.is_empty(), "{step}");
+                }
+                "outgoing-after-relog" => {
+                    assert_ne!(session, initial_sessions[0]);
+                    pending_a_session = session;
+                    assert_eq!(entries.len(), 1);
+                    assert_eq!(entries[0]["state"], "outgoing");
+                    assert_eq!(entries[0]["name"].as_str(), main_b.as_deref());
+                    assert!(entries[0]["main_character"].is_null());
+                    outgoing_handle = entries[0]["handle"].as_u64().filter(|handle| *handle > 0);
+                    assert!(outgoing_handle.is_some());
                 }
                 "incoming-after-relog" => {
                     assert_eq!(entries.len(), 1);
@@ -419,6 +450,7 @@ async fn replay() -> TestResult {
                     assert!(entries[0]["main_character"].is_null());
                     assert_ne!(session, initial_sessions[1]);
                     pending_b_session = session;
+                    incoming_handle = entries[0]["handle"].as_u64();
                     assert_eq!(target_name, main_b);
                     inviter = entries[0]["name"].as_str().map(str::to_owned);
                     assert_eq!(inviter, main_a);
@@ -431,6 +463,7 @@ async fn replay() -> TestResult {
                         assert_ne!(session, pending_b_session);
                         assert_ne!(session, initial_sessions[1]);
                         accepted_b_session = session;
+                        accepted_handle = entries[0]["handle"].as_u64();
                     }
                     assert_eq!(entries.len(), 1);
                     assert!(

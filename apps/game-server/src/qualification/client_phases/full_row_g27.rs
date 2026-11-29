@@ -404,7 +404,8 @@ async fn expect_friends(
             | "accepted-view-invitee"
             | "accepted-after-relog-invitee"
             | "revoked-after-relog-invitee"
-            | "incoming-after-relog" => Some(step),
+            | "incoming-after-relog"
+            | "outgoing-after-relog" => Some(step),
             _ => None,
         },
     )
@@ -833,6 +834,35 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await?;
     if self_accept != 10 {
         return Err(format!("step=self-accept observed=code:{self_accept};needed=10").into());
+    }
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let receipted: bool = sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1
+            FROM game_account_friend_receipts receipt
+            JOIN game_account_friend_handles handle USING (game_session_id, character_id)
+            JOIN game_account_friends relation ON relation.id = handle.relation_id
+            JOIN game_character_roots actor ON actor.character_id = receipt.character_id
+            WHERE receipt.game_session_id = encode($1,'hex')::uuid
+              AND receipt.character_id = encode($2,'hex')::uuid
+              AND receipt.request->>'op' = $3
+              AND receipt.request->>'number' = $4
+              AND receipt.request->'valid' = 'true'::jsonb
+              AND receipt.result->>'code' = '10'
+              AND handle.handle = $4::text::bigint
+              AND relation.requester = actor.account_id
+              AND NOT relation.accepted
+        )",
+    )
+    .bind(a.join_snapshot().game_session_id.as_bytes().as_slice())
+    .bind(clients.characters[0].as_slice())
+    .bind((vip::Operation::FriendAccept as u8).to_string())
+    .bind(outgoing_handle.to_string())
+    .fetch_one(&mut database)
+    .await?;
+    database.close().await?;
+    if !receipted {
+        return Err("step=self-accept observed=no-receipted-outgoing-refusal".into());
     }
     let a_after =
         expect_friends(&mut a, "self-accept-unchanged-outgoing", a_main, outgoing).await?;
