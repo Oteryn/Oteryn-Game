@@ -111,7 +111,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     let mut pending_collateral = Collateral::default();
-    logout_checked(&mut pending_collateral, &mut client).await?;
+    logout_checked(&mut pending_collateral, &mut client, clients.url).await?;
     drop(client);
     let mut client = connect_world(clients, 0x8d).await?;
     let baseline_joined = tokio::time::Instant::now();
@@ -193,6 +193,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             format!("step=4 combat logout refusal observed={refused:?} need=InFight").into(),
         );
     };
+    evidence(&format!(
+        "S15B_FULL_REFUSAL outcome=InFight command_id={} server_sequence={} retry_after_ms={retry_after_ms}",
+        refused.command_id, refused.result_server_sequence
+    ));
     let resumed_session = client.join_snapshot().game_session_id;
     let lock = client_row_s15b::require_exact_logout_lock(
         resumed_session.as_bytes(),
@@ -211,7 +215,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .ok_or("step=4 no ordinary logout tile outside protection")?;
     walk_s15b(&mut collateral, &mut client, world, &outside).await?;
     let saved_position = client.world_spatial().actor_position;
-    logout_checked(&mut collateral, &mut client).await?;
+    logout_checked(&mut collateral, &mut client, clients.url).await?;
     require_outside_expiry(resumed_session.as_bytes(), lock)?;
     let released =
         client_row_s15b::observe_logout_session(&mut durability, resumed_session.as_bytes())
@@ -276,7 +280,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     evidence("S15B_CHECK step=5 fresh-admission-window-not-reentry-epoch PASS");
-    retreat_and_logout(&mut collateral, &mut fresh, world).await
+    retreat_and_logout(&mut collateral, &mut fresh, world, clients.url).await
 }
 
 fn require_fresh_owner_epoch(session: &[u8; 16]) -> TestResult {
@@ -745,6 +749,7 @@ async fn retreat_and_logout(
     collateral: &mut Collateral,
     client: &mut DevClientSession,
     world: &BundleWorld,
+    url: &str,
 ) -> TestResult {
     retreat(collateral, client, world).await?;
     if !client
@@ -755,7 +760,7 @@ async fn retreat_and_logout(
         return Err("step=5 expected active lock at protection-zone cleanup".into());
     }
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    logout_checked(collateral, client).await?;
+    logout_checked(collateral, client, url).await?;
     client_row_s15b::require_active_pz_decision(&session, 0)
 }
 
@@ -968,18 +973,13 @@ async fn wait_combat_clear(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-async fn logout_checked(collateral: &mut Collateral, client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(
-            format!("step=logout observed={reply:?} need=Accepted for ordinary logout").into(),
-        );
-    }
+async fn logout_checked(
+    collateral: &mut Collateral,
+    client: &mut DevClientSession,
+    url: &str,
+) -> TestResult {
+    harness_support::asserted_logout(client, url).await?;
     collateral.take_checked_events(client)?;
-    client
-        .session_mut()
-        .expect_logout_transport_end(Duration::from_secs(3))
-        .await?;
     Ok(())
 }
 

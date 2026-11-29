@@ -38,6 +38,9 @@ pub(super) async fn walk_s15b(
 }
 
 async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<String> {
+    let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_S15B_CLIENT_ACCOUNT").await?;
+    let (accounts, characters) = dedicated.replace_slot(clients, 1)?;
+    let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -59,15 +62,8 @@ async fn journey(clients: &SeamClients<'_>, capture_dir: &Path) -> TestResult<St
     .ok_or("step=setup need=walkable-unprotected-tile")?;
     walk_s15b(&mut collateral, &mut setup, world, &path).await?;
     let starting_position = setup.world_spatial().actor_position;
-    let logout = setup.session_mut().logout().await?;
-    if logout.result != Some(LogoutResult::Accepted) {
-        return Err(format!("step=setup logout observed {logout:?}").into());
-    }
+    harness_support::asserted_logout(&mut setup, clients.url).await?;
     collateral.take_checked_events(&mut setup)?;
-    setup
-        .session_mut()
-        .expect_logout_transport_end(Duration::from_secs(3))
-        .await?;
     drop(setup);
     oteryn_dev_client::native_session::capture_qualification_transcript(capture_combat(
         clients,
@@ -356,15 +352,8 @@ async fn capture_combat(
     if durable_inventory(&mut durability, clients).await? != durable_before {
         return Err("step=relog durable inventory or nested containment changed".into());
     }
-    let cleanup = fresh.session_mut().logout().await?;
-    if cleanup.result != Some(LogoutResult::Accepted) {
-        return Err(format!("step=relog-cleanup observed {cleanup:?}").into());
-    }
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
     collateral.take_checked_events(&mut fresh)?;
-    fresh
-        .session_mut()
-        .expect_logout_transport_end(Duration::from_secs(3))
-        .await?;
     let manifest = format!(
         "{} {} {} {} {} {}\n",
         uuid_text(session_id.as_bytes()),

@@ -2523,7 +2523,7 @@ pub(super) async fn journeys(
             if e2e_row_selected(202) || e2e_row_selected(27) {
                 verdict::indexed("S15b.client", async {
                     client_row_s15b::run_packet(clients).await;
-                    release_row_characters(clients).await
+                    Ok(())
                 })
                 .await;
             }
