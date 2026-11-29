@@ -45,6 +45,7 @@ pub(super) enum RopeUse {
     PullCreature,
     PullCreatureFromSouth,
     PullPlayer,
+    PullGhost,
     CoveredObject,
     CoveredHandle,
     GroundHandle,
@@ -60,7 +61,7 @@ impl RopeUse {
     }
 
     fn pulls(self) -> bool {
-        matches!(self, Self::Pull | Self::PullFromFullLanding | Self::PullCreature | Self::PullCreatureFromSouth | Self::PullPlayer)
+        matches!(self, Self::Pull | Self::PullFromFullLanding | Self::PullCreature | Self::PullCreatureFromSouth | Self::PullPlayer | Self::PullGhost)
     }
 
     fn ground_handle(self) -> bool {
@@ -114,7 +115,9 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
         use crate::map::spell_tiles::tests::vertical_movement;
         let channel = crate::foundation::ChannelId::decode(&id(43)).expect("fixture channel");
         match tool {
-            Some((_, _, action)) if action.pulls() => vertical_movement::world_with_rope_hole(world, channel),
+            Some((_, _, action)) if action.pulls() => {
+                vertical_movement::world_with_rope_hole(world, channel, action == RopeUse::PullGhost)
+            }
             Some((_, appearance, action)) => {
                 let bundle = vertical_movement::world_with_rope_spot(
                     world, channel, appearance, action.is_distant(), action.covered(), action.ground_handle(),
@@ -378,7 +381,7 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
         } else {
             None
         };
-        let peer = if action == RopeUse::PullPlayer {
+        let peer = if matches!(action, RopeUse::PullPlayer | RopeUse::PullGhost) {
             let session = crate::foundation::GameSessionId::decode(&id(73)).map_err(debug)?;
             let mut runtime = deps.runtime.lock().await;
             let reservation = runtime.reserve_fresh_session(session).map_err(debug)?;
@@ -392,6 +395,9 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
                 (0, 0),
                 owner.owner_now(),
             ).ok_or("pulled player")?;
+            if action == RopeUse::PullGhost {
+                runtime.set_staff_visibility(peer, session, true, false).map_err(debug)?;
+            }
             Some((peer, session))
         } else {
             None
@@ -566,9 +572,18 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
         if let Some((peer, session)) = peer {
             use oteryn_gameplay_spell_rules::cast::{STAIRHOP_COOLDOWN_KEY, STAIRHOP_MICROS};
             let runtime = deps.runtime.lock().await;
-            assert_eq!(runtime.read_actor_position(peer).map_err(debug)?.position(), at(11, 11, 7));
             let states = owner.states.spell_states.lock().await;
             let state = states.get(&runtime, peer, session).ok_or("moved player state")?;
+            let expected = if action == RopeUse::PullGhost {
+                at(10, 10, 7)
+            } else {
+                at(11, 11, 7)
+            };
+            assert_eq!(runtime.read_actor_position(peer).map_err(debug)?.position(), expected);
+            if action == RopeUse::PullGhost {
+                assert!(bundle.facts().movement_effects_since(0).is_empty());
+                assert!(state.owned_conditions().outfit_at(owner.owner_now().get()).is_none());
+            }
             let until = state.cooldowns.groups.get(STAIRHOP_COOLDOWN_KEY).ok_or("missing stair-hop cooldown")?;
             let now = owner.owner_now();
             assert!(now < *until && *until <= now.checked_add(STAIRHOP_MICROS).map_err(debug)?);

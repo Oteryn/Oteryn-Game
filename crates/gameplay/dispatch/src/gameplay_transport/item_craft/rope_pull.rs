@@ -2,6 +2,7 @@ use super::*;
 use crate::content::CollisionClass;
 use crate::foundation::GameSessionId;
 use crate::gameplay_transport::loop_move::LoopGroundOverlay;
+use crate::gameplay_transport::paced_movement::special_movement::ghost_swimming_blocked;
 use crate::gameplay_transport::world_map::MapViewSource;
 use crate::map::boot::BundleMap;
 use crate::map::floor::{self, BundleDoors, CellBlocker};
@@ -210,7 +211,8 @@ pub(super) fn pull(
                             y: destination.y,
                             z: i32::from(destination.floor),
                         };
-                        if floor::player_door_entry_blocked(cells, cell, &access)
+                        if ghost_swimming_blocked(runtime, map, target.actor, destination)
+                            || floor::player_door_entry_blocked(cells, cell, &access)
                             || runtime
                                 .scene_destination_reserved(destination)
                                 .unwrap_or(true)

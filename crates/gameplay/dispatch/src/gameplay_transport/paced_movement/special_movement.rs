@@ -369,6 +369,18 @@ pub(super) fn swimming_at(map: &BundleMap, position: MovementLocalPosition) -> b
     tile_entries(map, position).is_some_and(|tile| has_swimming_ground(&tile.entries))
 }
 
+pub(in crate::gameplay_transport) fn ghost_swimming_blocked(
+    runtime: &ChannelRuntimeV1,
+    map: &BundleMap,
+    actor: ExactActorRef,
+    destination: MovementLocalPosition,
+) -> bool {
+    runtime
+        .actor_staff_visibility(actor)
+        .is_ok_and(|(ghost, _, _)| ghost)
+        && swimming_at(map, destination)
+}
+
 pub(in crate::gameplay_transport) fn swimming_selection() -> AppearanceSelection<String> {
     AppearanceSelection {
         outfit_key: "environment.swimming".to_owned(),
