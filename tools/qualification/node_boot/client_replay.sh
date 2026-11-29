@@ -32,18 +32,28 @@ replay_client() {
 
 selected_client_replays() {
   local start length index row package case_name
-  local batch=${OTERYN_E2E_ROW_BATCH:-0:15}
+  local batch=${OTERYN_E2E_ROW_BATCH-0:15} start_digits length_digits
   if [[ $batch == all ]]; then
     start=0
     length=197
-  elif [[ $batch =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]]; then
-    start=$((10#${BASH_REMATCH[1]}))
-    length=$((10#${BASH_REMATCH[2]}))
+  elif [[ $batch =~ ^\+?0*([0-9]+):\+?0*([0-9]+)$ ]]; then
+    start_digits=${BASH_REMATCH[1]}
+    length_digits=${BASH_REMATCH[2]}
+    # No registered index reaches 197. Bound arithmetic before evaluating it.
+    start=197
+    length=197
+    if (( ${#start_digits} <= 3 )); then
+      start=$((10#$start_digits))
+    fi
+    if (( ${#length_digits} <= 3 )); then
+      length=$((10#$length_digits))
+    fi
   else
     return 0
   fi
   while read -r index row package case_name; do
-    if (( index >= start && index - start < length )); then
+    if (( (index >= start && index - start < length) ||
+          (index == 185 && 25 >= start && 25 - start < length) )); then
       printf '%s %s %s\n' "$row" "$package" "$case_name"
     fi
   done <<'REPLAYS'

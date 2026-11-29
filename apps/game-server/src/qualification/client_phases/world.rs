@@ -2400,7 +2400,7 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
-            if e2e_row_selected(185) {
+            if e2e_row_selected(25) || e2e_row_selected(185) {
                 verdict::indexed("W01a.client", async {
                     client_row_w01a::run_packet(clients).await;
                     release_row_characters(clients).await
@@ -3521,6 +3521,23 @@ pub(super) async fn connect_character(
         };
         sign_grant(&grant, now_seconds()?)
     };
+    connect_world_with_grant(clients, index, &token).await
+}
+
+async fn connect_w01a(
+    clients: &SeamClients<'_>,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    let index = 1;
+    wait_character_released(clients, index).await?;
+    let token = platform_row_grant(clients, index).await?;
+    connect_world_with_grant(clients, index, &token).await
+}
+
+async fn connect_world_with_grant(
+    clients: &SeamClients<'_>,
+    index: usize,
+    token: &str,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
     let client = oteryn_dev_client::connect_session(oteryn_dev_client::JoinRequest {
         address: clients.address,
         server_name: "localhost",

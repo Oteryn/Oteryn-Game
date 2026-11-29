@@ -1871,7 +1871,7 @@ else
   stage "$seam_stage_name" character_bootstrap -- seam_stages
 fi
 fi
-if [[ "$client_replay_enabled" == 1 && -f "$WORK/stage-$seam_stage_name.log" ]]; then
+if [[ "$client_replay_enabled" == 1 ]]; then
   stage client_replays -- node_boot_client_replays "$WORK/stage-$seam_stage_name.log"
 fi
 if [[ "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then

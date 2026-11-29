@@ -349,7 +349,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_world(clients, 0xa1).await?;
+    let mut client = connect_w01a(clients).await?;
     let initial_position = client.world_spatial().actor_position;
 
     let target = approach_rat(&mut client, world, &metadata.spawns).await?;
@@ -543,7 +543,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             "step=logout-fresh-admission observed=logout-refused need=accepted-logout".into(),
         );
     }
-    client = connect_world(clients, 0xa2).await?;
+    client = connect_w01a(clients).await?;
     if client.world_spatial().actor_position != saved {
         return Err(format!("step=logout-fresh-admission observed=saved={saved:?},fresh={:?} need=durable-player-cell", client.world_spatial().actor_position).into());
     }

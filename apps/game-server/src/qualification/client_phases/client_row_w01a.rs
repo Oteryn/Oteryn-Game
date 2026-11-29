@@ -130,7 +130,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_world(clients, 0x0b).await?;
+    let mut client = connect_w01a(clients).await?;
     let target = super::full_row_w01a::approach_rat(&mut client, world, &metadata.spawns).await?;
     let here = client.world_spatial().actor_position;
 

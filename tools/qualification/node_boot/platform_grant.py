@@ -56,6 +56,8 @@ def main():
     identity = json.loads((work / "identity.json").read_text())
     report = json.loads((work / "portal-report.json").read_text())
     accounts = json.loads((work / "row-accounts.json").read_text())
+    for entry in identity["accounts"]:
+        accounts[entry["accountId"]] = {"email": entry["email"], "password": entry["password"]}
     public = loopback(report["baseUrls"]["public"])
     gateway = loopback(report["baseUrls"]["gateway"])
     opener = urllib.request.build_opener(urllib.request.ProxyHandler({}), NoRedirect())
