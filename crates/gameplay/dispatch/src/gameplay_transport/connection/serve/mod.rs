@@ -761,3 +761,11 @@ where
     reader.read_to_end(&mut frames).await?;
     Ok((result, frames))
 }
+
+#[cfg(feature = "qualification-cast-evidence")]
+fn qualification_frame_timestamp(session: &ServeState, sequence: u64) {
+    let session_id = crate::gameplay_transport::format_connection_trace(
+        *session.admitted.game_session_id.as_bytes(),
+    );
+    operator_event(&format!("c18a_server_frame session={session_id} sequence={sequence}"));
+}

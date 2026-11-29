@@ -1260,7 +1260,7 @@ async fn replay_setup_command(
     session: &mut Session<tokio::io::DuplexStream>,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
 ) -> Result<(), Error> {
-    use oteryn_protocol_oteryn::{item_view, target_move, world_object, world_spatial};
+    use oteryn_protocol_oteryn::{item_view, npc_service, target_move, world_object, world_spatial};
     let selected = session.selected_capabilities();
     let payload = command.payload;
     match command.command_type {
@@ -1287,6 +1287,16 @@ async fn replay_setup_command(
         attack::COMMAND_TYPE_ATTACK_TARGET_INTENT => {
             let target = attack::decode_attack_target_intent(payload).map_err(|error| format!("{error:?}"))?;
             session.attack_target(target.as_ref()).await?;
+        }
+        npc_service::COMMAND_TYPE_NPC_TALK_INTENT => {
+            let intent = npc_service::decode_npc_talk_intent(payload).map_err(|error| format!("{error:?}"))?;
+            let outcome = oteryn_client_runtime::npc_shop::talk(session, &intent).await?;
+            assert_eq!(outcome, npc_service::NpcIntentDisposition::Ok);
+        }
+        npc_service::COMMAND_TYPE_NPC_TRADE_INTENT => {
+            let intent = npc_service::decode_npc_trade_intent(payload).map_err(|error| format!("{error:?}"))?;
+            let outcome = oteryn_client_runtime::npc_shop::buy(session, &intent).await?;
+            assert_eq!(outcome, npc_service::NpcIntentDisposition::Ok);
         }
         other => return Err(format!("Unexpected C18a capability command in admission capture {other}").into()),
     }

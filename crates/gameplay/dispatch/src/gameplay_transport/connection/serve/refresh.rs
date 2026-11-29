@@ -53,6 +53,8 @@ where
     ) else {
         return Err(ServeEnd::server("state_projection_unavailable"));
     };
+    #[cfg(feature = "qualification-cast-evidence")]
+    super::qualification_frame_timestamp(session, delta_sequence);
     session.sequence = delta_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
     if write_frame(stream, &delta).await.is_err() {

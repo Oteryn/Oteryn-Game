@@ -88,6 +88,10 @@ where
         return Err(ServeEnd::server("serve_state_unavailable"));
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
+    #[cfg(feature = "qualification-cast-evidence")]
+    if command.command_type == oteryn_protocol_oteryn::container_tree::COMMAND_TYPE_CONTAINER_VIEW_INTENT {
+        super::qualification_frame_timestamp(session, session.sequence);
+    }
     if matches!(dispatch, Dispatch::Depot(_))
         && let Some(view) = &session.item_view
     {
@@ -105,6 +109,8 @@ where
         // the transport closes cleanly; a failed write is no control loss either. A second
         // logout read before this result is still the `LOGOUT-RL-01` protocol error, but the
         // committed release keeps this a logout end.
+        #[cfg(feature = "qualification-cast-evidence")]
+        super::qualification_frame_timestamp(session, session.sequence);
         if write_frame(stream, &result).await.is_ok()
             && (!outcome.second_logout
                 || send_error(

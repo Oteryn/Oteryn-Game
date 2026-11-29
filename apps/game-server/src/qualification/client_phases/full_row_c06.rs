@@ -402,7 +402,7 @@ fn c06_gap_distinguishes_missing_placement_from_missing_route() {
     assert!(seller_gap(3174, 30, 1).contains("declared=30;placed=1"));
 }
 
-async fn acquire(
+pub(super) async fn acquire(
     client: &mut DevClientSession,
     world: &BundleWorld,
     npcs: &oteryn_world_bundle::npc::Table,

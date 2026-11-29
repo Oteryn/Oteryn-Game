@@ -298,6 +298,17 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// After an accepted logout, wait for peer EOF and reject any trailing bytes.
+    /// On a rustls stream, an EOF without a TLS close_notify is a read error.
+    pub async fn await_logout_close(&mut self) -> std::io::Result<()> {
+        use tokio::io::AsyncReadExt;
+        let mut byte = [0];
+        if self.stream.read(&mut byte).await? != 0 {
+            return Err(std::io::Error::other("received trailing bytes after logout acceptance"));
+        }
+        Ok(())
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(

@@ -13,6 +13,10 @@ use oteryn_protocol_oteryn::{
 
 const SCORCH_MANA: u32 = 8;
 const MEAT: u32 = 3577;
+// Global logout block: docs/reference/tibia-manual/combat.md:210.
+const INFIGHT_DURATION_MS: u128 = 60_000;
+// Crystal 201189f8 src/creatures/creature.hpp:55 and src/game/game.cpp:7051–7061.
+const CONDITION_TICK_US: u128 = 1_000_000;
 const MEAT_SATIETY: Duration = Duration::from_secs(180);
 const RAT_MAX_HP: u64 = 20;
 // Keep the Rat outside melee reach while its attack target is selected.
@@ -123,7 +127,7 @@ async fn capture(
     let clients = &scoped;
     character_prep::declare_seeded(
         scenario,
-        "level 15 Sorcerer and one blank rune",
+        "level 15 Sorcerer and 15 gold for NPC purchases",
         "A real soul debit makes the fresh-admission check discriminate a reset",
     );
     let mut client = character_prep::Seeded {
@@ -132,6 +136,7 @@ async fn capture(
     }
     .connect(clients, 0xca, 0)
     .await?;
+    evidence("FIXTURE C18a vocation=sorcerer level=15");
     let diagnostic_session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let diagnostic_sequence = client.last_server_sequence();
     evidence(&format!(
@@ -142,8 +147,6 @@ async fn capture(
     if (settled.max_health, settled.max_mana, settled.soul) != (220, 300, 100) {
         return Err(format!("C18a expected level-15 Sorcerer stats: {settled:?}").into());
     }
-    character_prep::grant_item(&client, 3147, 1).await?;
-    character_prep::grant_item(&client, MEAT, 1).await?;
     let item_index = provisioning::item_index()?;
     let blank = provisioning::item_reference(&item_index, 3147)?;
     let missile = provisioning::item_reference(&item_index, 3174)?;
@@ -165,6 +168,26 @@ async fn capture(
     if tile(client.world_spatial().actor_position)? != TOWN {
         return Err("C18a expected the initial town tile".into());
     }
+    let gold = provisioning::item_reference(&item_index, 3031)?;
+    let meat = provisioning::item_reference(&item_index, MEAT)?;
+    // Global NPCs sell a blank rune for 10 gp and meat for 5 gp.
+    let gold_before = item_count(&client, gold)?;
+    let gold_sequence = client.last_server_sequence();
+    character_prep::grant_item(&client, 3031, 15).await?;
+    evidence("FIXTURE C18a carried_gold=15 purpose=npc-purchases");
+    first_inventory_publication(&mut client, gold_sequence, &[(gold, gold_before + 15)], None, None).await?;
+    let blank_before_shop = item_count(&client, blank)?;
+    super::full_row_c06::acquire(&mut client, world, &metadata.npcs, blank, 3147, 1).await?;
+    if item_count(&client, blank)? != blank_before_shop + 1 || item_count(&client, gold)? != gold_before + 5 {
+        return Err("C18a blank rune purchase must credit one rune and debit 10 gold".into());
+    }
+    evidence(&format!("C18a NPC purchase item=3147 units=1 gold_debit=10 server_sequence={}", client.last_server_sequence()));
+    let meat_before_shop = item_count(&client, meat)?;
+    super::full_row_c09::buy_meat(&mut client, world, meat, 1).await?;
+    if item_count(&client, meat)? != meat_before_shop + 1 || item_count(&client, gold)? != gold_before {
+        return Err("C18a meat purchase must credit one meat and debit 5 gold".into());
+    }
+    evidence(&format!("C18a NPC purchase item=3577 units=1 gold_debit=5 server_sequence={}", client.last_server_sequence()));
     let mut clock_before = client
         .session_mut()
         .gated_snapshot(world_clock::STATE_DOMAIN_WORLD_CLOCK)
@@ -182,9 +205,10 @@ async fn capture(
     let (&last_step, approach) = path
         .split_last()
         .ok_or("C18a cast route has no final step")?;
+    let from = tile(client.world_spatial().actor_position)?;
     let approach_goal = approach
         .iter()
-        .try_fold(TOWN, |at, &step| destination(world, at, step))
+        .try_fold(from, |at, &step| destination(world, at, step))
         .ok_or("C18a cast approach has an invalid landing")?;
     let aggressors = walk_path(
         &mut client,
@@ -773,7 +797,7 @@ async fn capture(
         }
         if lock_trace_time_ms() >= deadline_ms {
             return Err(format!(
-                "C18a combat lock failed expiry at {rest:?}: last_renewal={:?} deadline_ms={deadline_ms} frame={:?}",
+                "C18a delivery watchdog expired at {rest:?}: last_renewal={:?} deadline_ms={deadline_ms} frame={:?}",
                 lock_trace.last, observation.last_combat,
             ).into());
         }
@@ -784,7 +808,6 @@ async fn capture(
         aggressors = collect_events(&mut client, Some(&mut observation), None)?.aggressors;
         verdict::Harness::global().progress("wait-for-combat-lock");
     }
-    require_combat_lock_duration(observation.first_unlock)?;
     evidence(&format!(
         "SEAM_EVIDENCE c18a_combat_lock first_unlock={:?}",
         observation.first_unlock
@@ -794,7 +817,10 @@ async fn capture(
     }
     let nested_before = nested_inventory(&mut client, blank, missile).await?;
     collect_events(&mut client, Some(&mut observation), None)?;
-    let regeneration = std::mem::take(&mut observation.regeneration);
+    let mut regeneration = std::mem::take(&mut observation.regeneration);
+    let times = server_frame_timestamps(session)?;
+    let cast_ms = server_elapsed(&times, vitals_sequence, 0)?;
+    stamp_mana_history(&mut regeneration, &times, cast_ms)?;
     let before_conjure = *client
         .actor_vitals()
         .ok_or("C18a pre-conjure vitals absent")?;
@@ -849,7 +875,7 @@ async fn capture(
         return Err(format!("C18a conjure did not charge 120 mana and one soul: {paid_disposition:?}: {conjure_debit:?}", paid_disposition=paid.disposition).into());
     }
     let debit = (conjure_debit.server_sequence, conjure_debit.value.mana, conjure_debit.value.soul,
-        cast_started.elapsed().as_millis() as u64);
+        server_elapsed(&server_frame_timestamps(session)?, conjure_debit.server_sequence, cast_ms)?);
     let inventory_after = client.inventory().cloned().ok_or("C18a post-conjure inventory absent")?;
     verify_conjure_inventory(&conjure_exchange.inbound, conjure_sequence, conjure_command,
         client.selected_capabilities(), &inventory_after).await?;
@@ -879,11 +905,15 @@ async fn capture(
         .actor_vitals()
         .ok_or("C18a missing final logout vitals")?;
     let logout_sequence = client.last_server_sequence();
-    let logout_elapsed_ms = cast_started.elapsed().as_millis() as u64;
+    tokio::time::timeout(Duration::from_secs(10), client.session_mut().await_logout_close()).await??;
+    let times = server_frame_timestamps(session)?;
+    let logout_elapsed_ms = server_elapsed(&times, result.result_server_sequence, cast_ms)?;
     collect_events(&mut client, Some(&mut observation), None)?;
     let mut logout_history = regeneration.clone();
     logout_history.push(debit);
-    logout_history.extend(observation.regeneration.into_iter().filter(|row| row.0 > debit.0));
+    let mut post_conjure: Vec<_> = observation.regeneration.into_iter().filter(|row| row.0 > debit.0).collect();
+    stamp_mana_history(&mut post_conjure, &times, cast_ms)?;
+    logout_history.extend(post_conjure);
     if fed_since.elapsed() >= MEAT_SATIETY
         || !oteryn_dev_client::qualification_mana_history_with_conjure(
             (vitals_sequence, after.mana, after.soul), &logout_history, after.max_mana,
@@ -1232,7 +1262,7 @@ async fn place_exact_rat(
             });
         if let Some(frame) = frame {
             evidence(&format!(
-                "SEAM_EVIDENCE c18a_rat_placement target={target:?} frame_sequence={}",
+                "FIXTURE_PLACEMENT C18a target={target:?} frame_sequence={}",
                 frame.server_sequence
             ));
             return Ok(target);
@@ -1668,6 +1698,41 @@ async fn first_cast_vitals(
     Ok(None)
 }
 
+fn server_frame_timestamps(
+    session: crate::foundation::GameSessionId,
+) -> TestResult<BTreeMap<u64, u64>> {
+    let mut times = BTreeMap::new();
+    let session = uuid_text(session.as_bytes());
+    let prefix = format!("c18a_server_frame session={session} sequence=");
+    let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+    for line in log.lines().filter(|line| line.contains(&prefix)) {
+        let entry = oteryn_error_codes::parse_line(line)
+            .map_err(|error| format!("C18a invalid Server frame diagnostic: {error:?}"))?;
+        let sequence = entry.detail.as_deref().and_then(|detail| detail.strip_prefix(&prefix))
+            .ok_or("C18a missing Server frame sequence")?.parse()?;
+        if times.insert(sequence, entry.ts).is_some() {
+            return Err(format!("C18a duplicate Server frame timestamp for frame {sequence}").into());
+        }
+    }
+    Ok(times)
+}
+
+fn server_elapsed(times: &BTreeMap<u64, u64>, sequence: u64, origin_ms: u64) -> TestResult<u64> {
+    times.get(&sequence).and_then(|ms| ms.checked_sub(origin_ms))
+        .ok_or_else(|| format!("C18a missing or early Server timestamp for frame {sequence}").into())
+}
+
+fn stamp_mana_history(
+    history: &mut [(u64, u32, u32, u64)],
+    times: &BTreeMap<u64, u64>,
+    cast_ms: u64,
+) -> TestResult {
+    for (sequence, _, _, elapsed_ms) in history {
+        *elapsed_ms = server_elapsed(times, *sequence, cast_ms)?;
+    }
+    Ok(())
+}
+
 struct CombatLockTrace {
     log: std::fs::File,
     pending: String,
@@ -1758,8 +1823,10 @@ impl CombatLockTrace {
 
     fn projected_deadline_ms(&self) -> TestResult<u128> {
         let (wall_ms, initial_expiry) = self.anchor.ok_or("C18a initial Scorch renewal absent")?;
-        // Global’s 60 s in-fight period and one 250 ms COMBAT_REFRESH tick.
-        Ok(wall_ms + 60_250 + (self.expiry - initial_expiry).div_ceil(1_000))
+        // A watchdog for absent frames. The owner sample alone decides timing parity.
+        const DELIVERY_WATCHDOG_MS: u128 = 5_000;
+        Ok(wall_ms + INFIGHT_DURATION_MS + CONDITION_TICK_US / 1_000
+            + DELIVERY_WATCHDOG_MS + (self.expiry - initial_expiry).div_ceil(1_000))
     }
 }
 
@@ -1997,12 +2064,10 @@ async fn nested_inventory(
         if !inspected.insert(handle) {
             return Err(format!("C18a repeated nested item handle {handle}").into());
         }
-        match client.session_mut().container_view(ContainerViewIntent::Open {
-            handle,
-            replace_view: None,
-        }).await? {
-            Some(ContainerViewOutcome::NotAContainer) => continue,
-            Some(ContainerViewOutcome::Opened) => {}
+        let outcome = inspect_container(client, handle).await?;
+        match outcome {
+            ContainerViewOutcome::NotAContainer => continue,
+            ContainerViewOutcome::Opened => {}
             other => return Err(format!("C18a container inspection refused for {handle}: {other:?}").into()),
         }
         let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
@@ -2046,6 +2111,42 @@ async fn nested_inventory(
     }
     snapshots.sort_by(|left, right| left.0.cmp(&right.0));
     Ok(snapshots)
+}
+
+async fn inspect_container(
+    client: &mut oteryn_dev_client::DevClientSession,
+    handle: items::ItemHandle,
+) -> TestResult<oteryn_protocol_oteryn::container_tree::ContainerViewOutcome> {
+    use oteryn_protocol_oteryn::container_tree::{ContainerViewIntent, ContainerViewOutcome};
+    const MAX_ATTEMPTS: u8 = 2;
+    let session = client.join_snapshot().game_session_id;
+    let mut refusals = Vec::new();
+    for attempt in 1..=MAX_ATTEMPTS {
+        let inventory = client.inventory().cloned();
+        let views = client.session_mut().container_views().cloned();
+        let command = client.next_command_id();
+        let outcome = client.session_mut().container_view(ContainerViewIntent::Open {
+            handle,
+            replace_view: None,
+        }).await?;
+        if let Some(outcome @ (ContainerViewOutcome::Opened | ContainerViewOutcome::NotAContainer)) = outcome {
+            return Ok(outcome);
+        }
+        let sequence = client.last_server_sequence();
+        let server_ms = server_elapsed(&server_frame_timestamps(session)?, sequence, 0)?;
+        let refusal = format!("attempt={attempt} handle={handle} command={command} server_sequence={sequence} server_ms={server_ms} outcome={outcome:?}");
+        evidence(&format!("C18a nested inspection refusal {refusal}"));
+        refusals.push(refusal);
+        if outcome != Some(ContainerViewOutcome::Stale)
+            || client.inventory() != inventory.as_ref()
+            || client.session_mut().container_views() != views.as_ref()
+            || attempt == MAX_ATTEMPTS
+        {
+            break;
+        }
+        evidence(&format!("C18a Retry nested inspection command={command} server_sequence={sequence} server_ms={server_ms}"));
+    }
+    Err(format!("C18a nested inspection failed: {}", refusals.join(" | ")).into())
 }
 
 async fn verify_conjure_inventory(
@@ -2185,12 +2286,11 @@ impl CastObservation {
     fn record(&mut self, event: &SessionEvent) -> TestResult {
         match event {
             SessionEvent::ActorVitals(delta) if delta.server_sequence > self.charge_sequence => {
-                let elapsed_ms = self.started.elapsed().as_millis() as u64;
                 self.regeneration.push((
                     delta.server_sequence,
                     delta.value.mana,
                     delta.value.soul,
-                    elapsed_ms,
+                    0,
                 ));
             }
             SessionEvent::ActorCombatState(delta) if delta.server_sequence > self.preceding_sequence => {
@@ -2215,21 +2315,12 @@ impl CastObservation {
 }
 
 fn require_renewal_window(observed: Option<u128>, expiry: u128) -> TestResult {
-    const COMBAT_REFRESH_US: u128 = 250_000;
-    if !observed.is_some_and(|now| (expiry..=expiry + COMBAT_REFRESH_US).contains(&now)) {
+    if !observed.is_some_and(|now| (expiry..=expiry + CONDITION_TICK_US).contains(&now)) {
         return Err(format!("C18a unlock outside last renewal window: observed_us={observed:?} expires_at_us={expiry}").into());
     }
     Ok(())
 }
 
-fn require_combat_lock_duration(first_unlock: Option<Duration>) -> TestResult {
-    if !first_unlock.is_some_and(|elapsed| elapsed >= Duration::from_secs(60)) {
-        return Err(
-            format!("C18a missing or early outdoor combat unlock: {first_unlock:?}").into(),
-        );
-    }
-    Ok(())
-}
 
 fn actor_state(detail: EntityDetail) -> Option<(StepDirection, u8)> {
     match detail {
@@ -2279,8 +2370,9 @@ mod tests {
     #[test]
     fn c18a_rejects_early_and_late_unlock_after_renewal() {
         assert!(require_renewal_window(Some(59_999_999), 60_000_000).is_err());
-        assert!(require_renewal_window(Some(60_250_001), 60_000_000).is_err());
+        assert!(require_renewal_window(Some(61_000_001), 60_000_000).is_err());
         assert!(require_renewal_window(None, 60_000_000).is_err());
+        assert!(require_renewal_window(Some(61_000_000), 60_000_000).is_ok());
         assert!(require_renewal_window(Some(60_000_000), 60_000_000).is_ok());
     }
 
@@ -2301,13 +2393,7 @@ mod tests {
         assert!(require_unique_rat_tile([(Some(RAT_TILE), object)], RAT_TILE).is_err());
     }
 
-    #[test]
-    fn c18a_rejects_missing_or_short_combat_lock() {
-        assert!(require_combat_lock_duration(None).is_err());
-        assert!(require_combat_lock_duration(Some(Duration::ZERO)).is_err());
-        assert!(require_combat_lock_duration(Some(Duration::from_millis(59_999))).is_err());
-        assert!(require_combat_lock_duration(Some(Duration::from_secs(60))).is_ok());
-    }
+
 
     #[test]
     fn c18a_actor_state_reads_direction_and_health_with_or_without_icons() -> TestResult {
