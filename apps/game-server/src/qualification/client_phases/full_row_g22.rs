@@ -2,7 +2,7 @@
 //! A disposable Platform wallet funds real purchases, followed by a fresh-session readback.
 
 use super::*;
-use harness_support::{RetryAttempt, retry_busy_bounded};
+use harness_support::{BoundedRetryAttempt, retry_busy_bounded};
 use oteryn_dev_client::{DevClientSession, native_session::GatedCommandResult};
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::store::browse as wire;
@@ -175,7 +175,7 @@ async fn browse_reply(
             // Browse returns this Busy before reconciliation and any writes.
             let state_unchanged = command == wire::COMMAND_TYPE && busy(&reply);
             retrying = state_unchanged;
-            Ok(RetryAttempt {
+            Ok(BoundedRetryAttempt {
                 reply: (reply, frame),
                 state_unchanged,
                 server_ts: None,
