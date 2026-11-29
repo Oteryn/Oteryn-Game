@@ -1888,6 +1888,15 @@ pub trait FreshAdmissionAuthority {
         async { None }
     }
 
+    /// When to re-observe a published fight lock for the exact actor and session.
+    fn combat_unlock_deadline(
+        &self,
+        _actor: ExactActorRef,
+        _session: GameSessionId,
+    ) -> impl Future<Output = Option<tokio::time::Instant>> {
+        async { None }
+    }
+
     /// MAP-WIRE-2: domain 17 for the admitted actor's current position, through `view` and the
     /// map handles of `items`: a snapshot when `view` has sent nothing, else a delta or nothing.
     /// `None` when this authority serves no world map: a session that selected capability 18

@@ -325,3 +325,135 @@ async fn all_ready() -> TestResult {
     ));
     Ok(())
 }
+
+struct FightTimer {
+    deadline: Cell<tokio::time::Instant>,
+}
+
+impl FreshAdmissionAuthority for FightTimer {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+        Some(observation())
+    }
+
+    async fn observe_combat_state(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<ActorCombatState> {
+        Some(ActorCombatState {
+            target: None,
+            modes: FightModes::DEFAULT,
+            in_fight: tokio::time::Instant::now() < self.deadline.get(),
+        })
+    }
+
+    async fn tick_combat(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<ActorCombatState> {
+        self.observe_combat_state(actor, session).await
+    }
+
+    async fn combat_unlock_deadline(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<tokio::time::Instant> {
+        Some(self.deadline.get())
+    }
+}
+
+#[test]
+fn combat_unlock_published_at_deadline() -> TestResult {
+    run(|| combat_unlock(false))
+}
+
+#[test]
+fn combat_unlock_rearmed_by_new_aggression() -> TestResult {
+    run(|| combat_unlock(true))
+}
+
+async fn combat_unlock(rearm: bool) -> TestResult {
+    use oteryn_protocol_oteryn::attack::{CAPABILITY_ATTACK_V1, decode_actor_combat_state};
+
+    let constants = oteryn_gameplay_combat_rules::attack::AttackConstants::checked_in()
+        .ok_or("attack constants")?;
+    let duration = Duration::from_micros(constants.in_fight_micros());
+    let aggression = tokio::time::Instant::now();
+    let next_aggression = aggression + Duration::from_secs(10);
+    let expected = if rearm { next_aggression } else { aggression } + duration;
+    let authority = FightTimer {
+        deadline: Cell::new(aggression + duration),
+    };
+    let mut admitted = admitted()?;
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+        &[6, CAPABILITY_ATTACK_V1],
+    )
+    .ok_or("select attack capability")?;
+    // Both candidate deadlines fall halfway between combat refreshes.
+    tokio::time::sleep_until(aggression + COMBAT_REFRESH / 2).await;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let served = async {
+        let end = serve_admitted_actor(&mut server, admitted, &authority, IDLE_LIVENESS).await;
+        drop(server);
+        end
+    };
+    let aggression = async {
+        if rearm {
+            tokio::time::sleep_until(next_aggression).await;
+            authority.deadline.set(next_aggression + duration);
+        }
+    };
+    let peer = async {
+        let mut frames = FrameReader::default();
+        loop {
+            let bytes = frames.next(&mut client).await?;
+            let envelope = decode_wire_envelope(&bytes)?;
+            if envelope.message_type() == MessageType::LivenessProbe {
+                let id = oteryn_protocol_oteryn::decode_liveness_probe(envelope.payload())?;
+                write_frame(
+                    &mut client,
+                    &oteryn_protocol_oteryn::encode_liveness_ack(1, id, 0)?,
+                )
+                .await?;
+            } else if envelope.message_type() == MessageType::StateDelta {
+                let delta = decode_state_delta(envelope.payload())?;
+                if delta.domain_id == STATE_DOMAIN_ACTOR_COMBAT_STATE
+                    && !decode_actor_combat_state(delta.payload)
+                        .map_err(|error| format!("combat delta: {error:?}"))?
+                        .in_fight
+                {
+                    let published = tokio::time::Instant::now();
+                    drop(client);
+                    return Ok::<_, Box<dyn std::error::Error + Send + Sync>>(published);
+                }
+            }
+        }
+    };
+    let (end, published, ()) = tokio::time::timeout_at(expected + COMBAT_REFRESH * 2, async {
+        tokio::join!(served, peer, aggression)
+    })
+    .await
+    .map_err(|_| "no combat unlock publication")?;
+    let published = published?;
+    assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+    assert!(
+        published >= expected,
+        "combat unlock published before its deadline"
+    );
+    let late = published - expected;
+    assert!(
+        late <= Duration::from_millis(50),
+        "combat unlock published {late:?} late"
+    );
+    Ok(())
+}

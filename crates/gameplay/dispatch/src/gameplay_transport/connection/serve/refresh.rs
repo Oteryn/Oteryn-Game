@@ -462,6 +462,56 @@ where
         let now = tokio::time::Instant::now();
         session.chase_due = Some(session.pacer.wait_until(now).unwrap_or(now));
     }
+    publish_combat(stream, session, state).await
+}
+
+pub(super) fn wait_for_combat_unlock<'a, A: FreshAdmissionAuthority>(
+    authority: &'a A,
+    session: &ServeState,
+) -> impl Future<Output = ()> + use<'a, A> {
+    let locked = session.combat_refresh.is_some()
+        && session
+            .admitted
+            .continuity
+            .combat
+            .sent
+            .is_some_and(|state| state.in_fight);
+    let actor = session.actor;
+    let session = session.admitted.game_session_id;
+    async move {
+        if locked && let Some(due) = authority.combat_unlock_deadline(actor, session).await {
+            tokio::time::sleep_until(due).await;
+        } else {
+            std::future::pending().await
+        }
+    }
+}
+
+pub(super) async fn combat_unlock<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    // A hit from another owner job can extend the lock while this connection sleeps.
+    if let Some(state) = authority
+        .observe_combat_state(session.actor, session.admitted.game_session_id)
+        .await
+        .filter(|state| !state.in_fight)
+    {
+        publish_combat(stream, session, state).await?;
+    }
+    Ok(())
+}
+
+async fn publish_combat<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    session: &mut ServeState,
+    state: ActorCombatState,
+) -> Result<(), ServeEnd> {
     let Some(change) =
         session
             .admitted

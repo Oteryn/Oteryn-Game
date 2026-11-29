@@ -436,11 +436,22 @@ where
                 authority.player_trade_disconnected(session.admitted.game_session_id);
                 return end.finish(authority.current_activity_connection(session.admitted));
             }
-            let next = poll::next(stream, authority, &mut session).await;
+            let next = {
+                let mut unlock =
+                    std::pin::pin!(refresh::wait_for_combat_unlock(authority, &session));
+                let mut regular = std::pin::pin!(poll::next(stream, authority, &mut session));
+                std::future::poll_fn(|cx| {
+                    if unlock.as_mut().poll(cx).is_ready() {
+                        return std::task::Poll::Ready(None);
+                    }
+                    regular.as_mut().poll(cx).map(Some)
+                })
+                .await
+            };
+            let inbound_phase = next.as_ref().map_or("combat_unlock", poll::Next::phase);
             if !live_started {
                 operator_event(&format!(
-                    "event=connection_live_started phase={}",
-                    next.phase()
+                    "event=connection_live_started phase={inbound_phase}"
                 ));
                 live_started = true;
             }
@@ -467,7 +478,7 @@ where
                 Ok(None) => {}
                 Err(end) => return end.finish(session.admitted),
             }
-            if tokio::time::Instant::now() >= next_staff_refresh {
+            if next.is_some() && tokio::time::Instant::now() >= next_staff_refresh {
                 match observed(
                     "staff_refresh",
                     Box::pin(activity_transfer::refresh_staff(
@@ -494,10 +505,16 @@ where
                 }
                 next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
             }
-            let inbound_phase = next.phase();
             let received = observed(
                 inbound_phase,
-                Box::pin(inbound::receive(stream, authority, &mut session, next)),
+                Box::pin(async {
+                    if let Some(next) = next {
+                        inbound::receive(stream, authority, &mut session, next).await
+                    } else {
+                        refresh::combat_unlock(stream, authority, &mut session).await?;
+                        Ok(None)
+                    }
+                }),
             )
             .await;
             let input = match received {
