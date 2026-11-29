@@ -169,11 +169,14 @@ fn c20b_inventory_loss_renders_in_live_panel()
             field("equipment")?.parse::<usize>()?
         );
         assert!(inventory.equipment.is_empty());
+        let initial_containers = link.container_panel();
+        assert!(initial_containers.active.is_none());
+        assert!(initial_containers.views.is_some_and(|views| views.views.is_empty()));
         assert!(link.container_open(backpack.handle));
         let container = tokio::time::timeout(Duration::from_secs(5), async {
             loop {
                 let panel = link.container_panel();
-                if panel.open && !panel.pending && panel.views.is_some() {
+                if panel.open && !panel.pending && panel.active.is_some() {
                     return panel;
                 }
                 tokio::task::yield_now().await;
