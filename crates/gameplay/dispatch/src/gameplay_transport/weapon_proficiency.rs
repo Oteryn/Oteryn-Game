@@ -535,7 +535,7 @@ impl ProficiencyDefinitions for ProductionProficiencyCatalogue {
 }
 
 /// Exact aggregate of selected perks read by the existing combat/stat stages.
-/// Fractions use one denominator and are truncated once after summation.
+/// Fractions use one denominator and are summed before rounding each damage component.
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub struct ProficiencyAttackEffects {
     pub flat_attack: i64,
@@ -594,11 +594,13 @@ impl ProficiencyAttackEffects {
         if base_damage <= 0 || target_max_health == 0 {
             return base_damage;
         }
+        let scaled_health = u128::from(target_health) * 100;
+        let max_health = u128::from(target_max_health);
         let mut numerator = self.damage_numerator;
-        if u128::from(target_health) >= u128::from(target_max_health) * 95 / 100 {
+        if scaled_health > max_health * 95 {
             numerator = numerator.saturating_add(self.alpha_numerator);
         }
-        if u128::from(target_health) * 100 <= u128::from(target_max_health) * 30 {
+        if scaled_health < max_health * 30 {
             numerator = numerator.saturating_add(self.omega_numerator);
         }
         base_damage
@@ -980,8 +982,26 @@ mod tests {
         let mut owner = WeaponProficiencyDispatch::default();
         owner.install_track("weapon", track());
         assert_eq!(owner.dispatch_attack("weapon", 100, 96, 100), 117);
-        assert_eq!(owner.dispatch_attack("weapon", 100, 95, 100), 117);
+        assert_eq!(owner.dispatch_attack("weapon", 100, 95, 100), 107);
         assert_eq!(owner.dispatch_attack("weapon", 100, 29, 100), 127);
-        assert_eq!(owner.dispatch_attack("weapon", 100, 30, 100), 127);
+        assert_eq!(owner.dispatch_attack("weapon", 100, 30, 100), 107);
+        assert_eq!(owner.dispatch_attack("weapon", 100, 95, 101), 107);
+        assert_eq!(owner.dispatch_attack("weapon", 100, 96, 101), 117);
+        assert_eq!(owner.dispatch_attack("weapon", 100, 30, 101), 127);
+    }
+
+    #[test]
+    fn real_attack_dispatch_floors_each_strike_component() {
+        let mut track = track();
+        track.effects.damage_numerator = 0;
+        track.effects.flat_attack = 0;
+        let mut owner = WeaponProficiencyDispatch::default();
+        owner.install_track("weapon", track);
+        let components =
+            |health| [9, 19].map(|damage| owner.dispatch_attack("weapon", damage, health, 100));
+        assert_eq!(components(96), [9, 20]);
+        assert_eq!(components(95), [9, 19]);
+        assert_eq!(components(29), [10, 22]);
+        assert_eq!(components(30), [9, 19]);
     }
 }
