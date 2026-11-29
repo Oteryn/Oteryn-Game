@@ -598,7 +598,7 @@ fn verify_commit_pacing(log: &str, session: &str, landings: &[i32]) -> TestResul
         else {
             return Err("M01 malformed server movement commit".into());
         };
-        if x != "x=32369" || committed_y != format!("y={y}") || floor != "floor=-7" {
+        if x != "x=32369" || committed_y != format!("y={y}") || floor != "floor=7" {
             return Err(format!("M01 wrong server movement commit for y={y}: {fields}").into());
         }
         let at: u64 = at
@@ -632,7 +632,7 @@ fn verify_walk_cancellation(log: &str, session: &str, command_id: u64) -> TestRe
     });
     if matches.next()
         != Some(
-            "x=32369 y=32234 floor=-7 goal_x=32369 goal_y=32232 goal_floor=7 remaining=2 cleared=true",
+            "x=32369 y=32234 floor=7 goal_x=32369 goal_y=32232 goal_floor=7 remaining=2 cleared=true",
         )
         || matches.next().is_some()
     {
@@ -919,7 +919,7 @@ fn m01_rejects_immediate_step_and_burst_autowalk_commits() -> TestResult {
     let landings = [32237, 32236, 32235, 32234, 32233, 32232];
     let evidence = |times: [u64; 6]| {
         landings.into_iter().zip(times).map(|(y, at)| format!(
-            "event=qualification_movement_commit trace=connection session=ours at_us={at} duration_us=550000 x=32369 y={y} floor=-7"
+            "event=qualification_movement_commit trace=connection session=ours at_us={at} duration_us=550000 x=32369 y={y} floor=7"
         )).collect::<Vec<_>>().join("\n")
     };
     verify_commit_pacing(
@@ -936,7 +936,7 @@ fn m01_rejects_immediate_step_and_burst_autowalk_commits() -> TestResult {
 
 #[test]
 fn m01_rejects_noop_stop_after_route_expiry() -> TestResult {
-    let proof = "event=qualification_walk_cancel trace=connection session=ours command_id=8 x=32369 y=32234 floor=-7 goal_x=32369 goal_y=32232 goal_floor=7 remaining=2 cleared=true";
+    let proof = "event=qualification_walk_cancel trace=connection session=ours command_id=8 x=32369 y=32234 floor=7 goal_x=32369 goal_y=32232 goal_floor=7 remaining=2 cleared=true";
     verify_walk_cancellation(proof, "ours", 8)?;
     assert!(verify_walk_cancellation("", "ours", 8).is_err());
     assert!(
