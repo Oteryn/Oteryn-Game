@@ -191,6 +191,7 @@ impl<S: SessionStream> Session<S> {
             admission_snapshot_sequence: begin.target_server_sequence,
             first_inventory_capacity: None,
             latest_inventory_capacity: None,
+            capacity_history: None,
             spatial_revision,
             overlay_revision,
             vitals_revision,

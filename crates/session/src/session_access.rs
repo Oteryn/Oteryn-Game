@@ -330,6 +330,16 @@ impl<S: SessionStream> Session<S> {
         ))
     }
 
+    /// Retain capacity publications independently of the normal event queue.
+    pub fn start_capacity_history(&mut self) {
+        self.capacity_history = Some(Vec::new());
+    }
+
+    /// Capacity publications in wire order since tracking began.
+    pub fn capacity_history(&self) -> &[AppliedDelta<inventory_capacity::InventoryCapacity>] {
+        self.capacity_history.as_deref().unwrap_or_default()
+    }
+
     /// Returns (and clears) the duplicate-status results received while reading command results.
     pub fn take_duplicate_outcomes(&mut self) -> Vec<DuplicateOutcome> {
         std::mem::take(&mut self.duplicates)

@@ -232,6 +232,10 @@ pub(super) async fn walk_ranged_route(
         let expected = landing(from, direction);
         let step = client.step(direction).await?;
         let arrived = tile(client.world_spatial().actor_position)?;
+        let session = client.join_snapshot().game_session_id;
+        evidence(&format!(
+            "C02_ROUTE_STEP session={session:?} from={from:?} planned={expected:?} arrived={arrived:?} reply={step:?}"
+        ));
         if step.disposition == StepDisposition::Blocked {
             let occupied = expected.ok_or("C02 blocked step has no compiled destination")?;
             let entities = client.world_entities().ok_or("C02 occupancy view absent")?;
@@ -302,7 +306,17 @@ pub(super) async fn approach_rat(
     spawns: &oteryn_world_bundle::spawn::Table,
     range: u16,
 ) -> TestResult {
-    if target(client).is_ok() {
+    approach_rat_excluding(client, world, spawns, range, None).await
+}
+
+async fn approach_rat_excluding(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    range: u16,
+    excluded: Option<oteryn_dev_client::EntityRef>,
+) -> TestResult {
+    if target_excluding(client, excluded).is_ok() {
         return Ok(());
     }
     let from = tile(client.world_spatial().actor_position)?;
@@ -310,7 +324,8 @@ pub(super) async fn approach_rat(
     let rats: Vec<_> = visible
         .iter()
         .filter(|entity| {
-            entity.kind == EntityKind::Creature
+            Some(entity.entity) != excluded
+                && entity.kind == EntityKind::Creature
                 && entity.display_name.is_some_and(|name| {
                     name.as_str()
                         .is_ok_and(|name| name.eq_ignore_ascii_case("rat"))
@@ -702,13 +717,21 @@ fn own(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
         .ok_or_else(|| "own-entity-absent".into())
 }
 fn target(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
+    target_excluding(client, None)
+}
+
+fn target_excluding(
+    client: &DevClientSession,
+    excluded: Option<oteryn_dev_client::EntityRef>,
+) -> TestResult<oteryn_dev_client::EntityRef> {
     let here = client.world_spatial().actor_position;
     client
         .world_entities()
         .and_then(|v| {
             v.iter()
                 .filter(|e| {
-                    e.kind == EntityKind::Creature
+                    Some(e.entity) != excluded
+                        && e.kind == EntityKind::Creature
                         && e.position.floor == here.floor
                         && distance(e.position, here) <= 1
                         && e.display_name.is_some_and(|name| {
@@ -936,15 +959,54 @@ async fn bow_shot(client: &mut DevClientSession, arrows: NonZeroU32) -> TestResu
         }
     }
 }
-async fn consume_one_arrow(client: &mut DevClientSession, arrows: NonZeroU32) -> TestResult {
+async fn consume_one_arrow(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    spawns: &oteryn_world_bundle::spawn::Table,
+    arrows: NonZeroU32,
+) -> TestResult {
     let victim = target(client)?;
     let before = count(client, arrows)?;
+    let combat = client.session_mut().combat_state().cloned();
     client.take_events();
-    let reply = client.session_mut().attack_target(Some(&victim)).await?;
-    if reply.disposition != AttackIntentDisposition::Ok {
+    let mut reply = client.session_mut().attack_target(Some(&victim)).await?;
+    if reply.disposition == AttackIntentDisposition::TargetNotVisible
+        && reply.status == CommandStatus::Accepted
+    {
+        let session = client.join_snapshot().game_session_id;
+        evidence(&format!(
+            "C02_TARGET_LEFT session={session:?} victim={victim:?} reply={reply:?}"
+        ));
+        if count(client, arrows)? != before
+            || client.session_mut().combat_state() != combat.as_ref()
+        {
+            return Err("C02 visibility refusal changed ammunition or combat state".into());
+        }
+        approach_rat_excluding(client, world, spawns, 1, Some(victim)).await?;
+        let replacement = target_excluding(client, Some(victim)).map_err(|error| {
+            format!("C02 no distinct visible target after {reply:?} victim={victim:?}: {error}")
+        })?;
+        let refused = reply;
+        reply = client
+            .session_mut()
+            .attack_target(Some(&replacement))
+            .await?;
+        evidence(&format!(
+            "C02_REACQUIRED session={session:?} victim={replacement:?} reply={reply:?}"
+        ));
+        if reply.command_id <= refused.command_id
+            || reply.result_server_sequence <= refused.result_server_sequence
+        {
+            return Err("C02 reacquisition did not produce a new command and result".into());
+        }
+    }
+    if reply.status != CommandStatus::Accepted || reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("arrow-drain-attack-reply={reply:?}").into());
     }
-    wait_count(client, arrows, before - 1).await?;
+    let debit = wait_count(client, arrows, before - 1).await?;
+    if debit <= reply.result_server_sequence {
+        return Err(format!("C02 arrow debit {debit} did not follow {reply:?}").into());
+    }
     stop(client).await
 }
 pub(super) async fn stop(client: &mut DevClientSession) -> TestResult {
@@ -1252,7 +1314,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     ));
     while count(&client, arrow)? > 0 {
         approach_rat(&mut client, world, &metadata.spawns, 1).await?;
-        consume_one_arrow(&mut client, arrow).await?;
+        consume_one_arrow(&mut client, world, &metadata.spawns, arrow).await?;
     }
     approach_rat(&mut client, world, &metadata.spawns, 1).await?;
     let bow_xp = experience(&mut client).await?;

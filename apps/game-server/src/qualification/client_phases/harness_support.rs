@@ -68,11 +68,23 @@ pub(super) async fn asserted_logout(
             use tokio::io::AsyncBufReadExt;
             let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
             let session = super::uuid_text(session.as_bytes());
+            let session_field = format!("game_session_id={session}");
+            let command_field = format!("command_id={}", outcome.command_id);
+            let sequence_field = format!("server_sequence={}", outcome.result_server_sequence);
+            let mut committed_before_reply = false;
             while let Some(line) = lines.next_line().await? {
+                if ["event=qualification_logout_release_before_reply", &session_field, &command_field, &sequence_field]
+                    .iter().all(|field| line.split_ascii_whitespace().any(|token| token == *field))
+                {
+                    committed_before_reply = true;
+                    super::evidence(&format!("ASSERTED_LOGOUT_PRE_REPLY {line}"));
+                }
                 if let Some(trace) = logout_recovery_trace(&line, &session) {
                     super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"));
-                    break;
                 }
+            }
+            if !committed_before_reply {
+                return Err(format!("missing pre-reply logout release evidence: {session_field} {command_field} {sequence_field}").into());
             }
         }
         Ok(outcome)
@@ -235,6 +247,23 @@ impl CapacityChange {
         }
         Ok(Self {
             after_sequence: envelope.server_sequence(),
+            weight_delta,
+            command_id: Some(command_id),
+        })
+    }
+
+    /// A typed live command whose effect must follow its observed item mutation.
+    pub(in crate::qualification) fn from_item_mutation(
+        command_id: u64,
+        reply_sequence: u64,
+        mutation_sequence: u64,
+        weight_delta: i64,
+    ) -> TestResult<Self> {
+        if command_id == 0 || reply_sequence == 0 || mutation_sequence <= reply_sequence {
+            return Err("capacity mutation lacks an ordered command receipt".into());
+        }
+        Ok(Self {
+            after_sequence: mutation_sequence,
             weight_delta,
             command_id: Some(command_id),
         })

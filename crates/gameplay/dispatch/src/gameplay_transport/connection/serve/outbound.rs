@@ -84,6 +84,16 @@ where
         return Err(ServeEnd::Disconnected);
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
+    #[cfg(feature = "qualification-clock")]
+    if let Dispatch::Step(ref step, _) = dispatch {
+        let admitted = crate::gameplay_transport::format_connection_trace(
+            *session.admitted.game_session_id.as_bytes(),
+        );
+        operator_event(&format!(
+            "event=qualification_route_step game_session_id={admitted} command_id={} server_sequence={} disposition={:?}",
+            command.command_id, session.sequence, step.disposition,
+        ));
+    }
     if matches!(dispatch, Dispatch::Depot(_))
         && let Some(view) = &session.item_view
     {
@@ -101,6 +111,16 @@ where
         // the transport closes cleanly; a failed write is no control loss either. A second
         // logout read before this result is still the `LOGOUT-RL-01` protocol error, but the
         // committed release keeps this a logout end.
+        #[cfg(feature = "qualification-clock")]
+        {
+            let admitted = crate::gameplay_transport::format_connection_trace(
+                *session.admitted.game_session_id.as_bytes(),
+            );
+            operator_event(&format!(
+                "event=qualification_logout_release_before_reply game_session_id={admitted} command_id={} server_sequence={}",
+                command.command_id, session.sequence,
+            ));
+        }
         if cooldowns::write_batch(stream, &cooldown_frames, Some(&result))
             .await
             .is_ok()

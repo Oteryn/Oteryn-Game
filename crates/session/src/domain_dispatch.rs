@@ -215,6 +215,12 @@ impl<S: SessionStream> Session<S> {
                     let delta = applied(server_sequence, base_revision, new_revision, capacity);
                     self.first_inventory_capacity.get_or_insert(delta.clone());
                     self.latest_inventory_capacity = Some(delta.clone());
+                    if let Some(history) = &mut self.capacity_history {
+                        if history.len() == MAX_QUEUED_EVENTS {
+                            return Err(SessionError::EventQueueOverflow { limit: MAX_QUEUED_EVENTS });
+                        }
+                        history.push(delta.clone());
+                    }
                     return Ok(SessionEvent::InventoryCapacity(delta));
                 }
                 Ok(SessionEvent::WorldSpatialEntities(applied(

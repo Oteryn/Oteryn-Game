@@ -379,6 +379,7 @@ pub struct Session<S> {
     last_server_sequence: u64,
     admission_snapshot_sequence: u64,
     first_inventory_capacity: Option<AppliedDelta<inventory_capacity::InventoryCapacity>>,
+    capacity_history: Option<Vec<AppliedDelta<inventory_capacity::InventoryCapacity>>>,
     latest_inventory_capacity: Option<AppliedDelta<inventory_capacity::InventoryCapacity>>,
     spatial_revision: u64,
     overlay_revision: u64,

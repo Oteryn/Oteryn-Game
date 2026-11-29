@@ -332,7 +332,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .inventory_capacity_observations()
         .ok_or("C02 pre-attack capacity missing")?
         .1
-        .value;
+        .clone();
     let here = client.world_spatial().actor_position;
     let from = tile(here)?;
     let visible = client
@@ -396,6 +396,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     client.take_events();
     drop(client.session_mut().take_duplicate_outcomes());
     drop(client.session_mut().take_inventory_replay_frame());
+    client.session_mut().start_capacity_history();
+    evidence(&format!(
+        "C02_CAPACITY_LEDGER phase=before-arrow sequence={} capacity={:?}",
+        capacity_before_debit.server_sequence, capacity_before_debit.value
+    ));
     let reply = attack_with_receipt(client.session_mut(), target).await?;
     if reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("C02 ATTACK refused: {reply:?}").into());
@@ -442,6 +447,44 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("C02 observed late or collateral item changes through logout".into());
     }
+    let before = capacity_before_debit.value;
+    // TibiaWiki lists an Arrow at 0.70 oz.
+    const ARROW_WEIGHT: u32 = 70;
+    let expected_capacity = oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity {
+        capacity: before.capacity,
+        free: before
+            .free
+            .checked_add(ARROW_WEIGHT)
+            .ok_or("C02 capacity overflow")?,
+    };
+    let mut capacity_ledger = harness_support::CapacityAssertions::new(
+        client.selected_capabilities(),
+        before,
+        u64::from(
+            before
+                .capacity
+                .checked_sub(before.free)
+                .ok_or("C02 capacity baseline overflow")?,
+        ),
+        capacity_before_debit.server_sequence,
+    )?;
+    capacity_ledger.observe_capacity(before, capacity_before_debit.server_sequence, &mut None)?;
+    let mut arrow_change = Some(harness_support::CapacityChange::from_item_mutation(
+        reply.command_id,
+        reply.result_server_sequence,
+        debit_sequence,
+        -i64::from(ARROW_WEIGHT),
+    )?);
+    for frame in client.session_mut().capacity_history() {
+        evidence(&format!(
+            "C02_CAPACITY_LEDGER phase=after-arrow command={} debit_sequence={debit_sequence} sequence={} capacity={:?}",
+            reply.command_id, frame.server_sequence, frame.value
+        ));
+        capacity_ledger.observe_capacity(frame.value, frame.server_sequence, &mut arrow_change)?;
+    }
+    if arrow_change.is_some() {
+        return Err("C02 arrow debit did not publish its capacity change before logout".into());
+    }
     drop(client);
     let mut fresh = connect_character(&clients, 0xc3, 0).await?;
     if fresh.join_snapshot().game_session_id == equipped_session
@@ -458,14 +501,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("C02 readmission did not preserve the exact ammunition debit".into());
     }
     let capacity = observe_capacity(&mut fresh).await?;
-    // TibiaWiki lists an Arrow at 0.70 oz. Removing one arrow frees exactly 70 centi-oz.
-    let expected_capacity = oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity {
-        capacity: capacity_before_debit.capacity,
-        free: capacity_before_debit
-            .free
-            .checked_add(70)
-            .ok_or("C02 capacity overflow")?,
-    };
     let committed_carried = expected_capacity
         .capacity
         .checked_sub(expected_capacity.free)
@@ -486,7 +521,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .ok_or("C02 capacity sequence overflow")?,
     )?;
     baseline.observe_capacity(capacity, sequence, &mut None)?;
+    fresh.session_mut().start_capacity_history();
     logout(&mut fresh, clients.url).await?;
+    for frame in fresh.session_mut().capacity_history() {
+        baseline.observe_capacity(frame.value, frame.server_sequence, &mut None)?;
+    }
     run_replay(&root, &binding)?;
     evidence("C02_CLIENT_CHECK attack=Ok equipped_ammo=2->1 readmission_ammo=1");
     Ok(())
