@@ -236,8 +236,10 @@ pub(super) async fn walk_ranged_route(
     world: &BundleWorld,
     path: &[StepDirection],
 ) -> TestResult {
+    let mut path = VecDeque::from(path.to_vec());
+    let mut blocked_tiles = BTreeSet::new();
     let landing = |at, direction| destination(world, at, direction);
-    for &direction in path {
+    while let Some(direction) = path.pop_front() {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = landing(from, direction);
         let step = client.step(direction).await?;
@@ -266,10 +268,32 @@ pub(super) async fn walk_ranged_route(
             evidence(&format!(
                 "C02_WALK_BLOCKED occupant={occupant:?} tile={occupied:?} reply={step:?}"
             ));
-            return Err(format!(
-                "C02 planned step blocked by {occupant:?} at {occupied:?}: {step:?}"
+            if !blocked_tiles.insert(occupied) {
+                return Err(format!("C02 route revisited occupied tile {occupied:?}").into());
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
+            let current = client
+                .world_entities()
+                .ok_or("C02 refreshed occupancy view absent")?
+                .iter()
+                .find(|entity| entity.entity == occupant)
+                .map(|entity| tile(entity.position))
+                .transpose()?;
+            path = route_around_occupant(
+                from,
+                from,
+                occupied,
+                &path,
+                |at| !blocked_tiles.contains(&at) && Some(at) != current,
+                landing,
             )
-            .into());
+            .ok_or("C02 original destination has no route around the tracked occupant")?
+            .into();
+            evidence(&format!(
+                "C02_WALK_DETOUR occupant={occupant:?} current={current:?} steps={}",
+                path.len()
+            ));
+            continue;
         }
         if step.disposition != StepDisposition::Moved
             || step.world_spatial_delta.is_none()
@@ -965,6 +989,41 @@ async fn consume_one_arrow(
     stop(client).await
 }
 
+async fn replacement_rat(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    previous: oteryn_dev_client::EntityRef,
+    spawn: TilePos,
+    respawn_ms: u32,
+) -> TestResult<oteryn_dev_client::EntityRef> {
+    if let Ok(live) = target_excluding(client, Some(previous)) {
+        evidence(&format!(
+            "C02_LIVE_REPLACEMENT previous={previous:?} target={live:?} sequence={}",
+            client.last_server_sequence()
+        ));
+        return Ok(live);
+    }
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = ranged_route(world, from, |at| {
+        at.floor == spawn.floor
+            && at.x.abs_diff(spawn.x).max(at.y.abs_diff(spawn.y)) == 1
+            && world
+                .base()
+                .tile(at.x, at.y, at.floor)
+                .is_some_and(|cell| !cell.protection_zone())
+    })
+    .ok_or("C02 no firing position adjacent to authored spawn")?;
+    walk_ranged_route(client, world, &path).await?;
+    if let Ok(live) = target_excluding(client, Some(previous)) {
+        evidence(&format!(
+            "C02_LIVE_REPLACEMENT previous={previous:?} target={live:?} sequence={}",
+            client.last_server_sequence()
+        ));
+        return Ok(live);
+    }
+    wait_rat_respawn(client, previous, spawn, respawn_ms).await
+}
+
 async fn wait_rat_respawn(
     client: &mut DevClientSession,
     victim: oteryn_dev_client::EntityRef,
@@ -1351,11 +1410,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     evidence(&format!(
         "C02_BOW_FRAME kind=XP sequence={xp_sequence} xp={bow_xp_before}->{kill_xp}"
     ));
-    let mut rat = wait_rat_respawn(&mut client, first_rat, spawn, respawn_ms).await?;
+    let mut rat = replacement_rat(&mut client, world, first_rat, spawn, respawn_ms).await?;
     while count(&client, arrow)? > 0 {
         consume_one_arrow(&mut client, rat, arrow).await?;
         if target_health(&client, rat).is_none_or(|health| health == 0) {
-            rat = wait_rat_respawn(&mut client, rat, spawn, respawn_ms).await?;
+            rat = replacement_rat(&mut client, world, rat, spawn, respawn_ms).await?;
         }
     }
     let bow_xp = experience(&mut client).await?;
