@@ -436,6 +436,20 @@ where
     let Some(result_sequence) = session.sequence.checked_add(1) else {
         return Err(ServeEnd::Disconnected);
     };
+    #[cfg(feature = "qualification-cast-evidence")]
+    if command.command_type
+        == oteryn_protocol_oteryn::raid_schedule::COMMAND_TYPE_RAID_SCHEDULE_QUERY
+        && matches!(
+            &dispatch,
+            Dispatch::Reply(crate::foundation::CommandStatus::Accepted, _)
+        )
+    {
+        operator_event(&format!(
+            "event=raid_result_sequence session={:032x} command_id={} server_sequence={result_sequence}",
+            u128::from_be_bytes(*session.admitted.game_session_id.as_bytes()),
+            command.command_id,
+        ));
+    }
     session.sequence = result_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
     outcome.training_logged_out =

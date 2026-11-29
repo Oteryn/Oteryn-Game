@@ -15,8 +15,8 @@
 //! 6. Log out, obtain a fresh admission for the same character, query again, and
 //!    expect exactly the completed durable projection observed before logout.
 use super::client_row_w04::{
-    RaidObservation, arm_badger_fixture, assert_badger_slot, badger_slot, log_malformed_refusal,
-    matches_malformed_query_refusal, observe_query, require_badger_fixture,
+    RaidObservation, arm_badger_fixture, assert_badger_slot, assert_raid_commit, badger_slot,
+    log_malformed_refusal, matches_malformed_query_refusal, observe_query, require_badger_fixture,
 };
 use super::*;
 use oteryn_dev_client::DevClientSession;
@@ -129,7 +129,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
 
     let deadline = tokio::time::Instant::now() + Duration::from_secs(175);
-    let mut observation = RaidObservation::begin(&mut client, deadline).await?;
+    let mut observation = RaidObservation::begin(&mut client, clients, deadline).await?;
     let initial = query(&mut client).await?;
     if !initial.raid_key.is_empty()
         || initial.running
@@ -171,59 +171,52 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let slot = badger_slot(clients).await?;
     arm_badger_fixture("W04.full")?;
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    let mut running = None;
     let mut spawned = None;
     let completed = loop {
-        observation.drain(&mut client)?;
-        let (_, state, _refusals) = observe_query(&mut client, &mut observation, deadline).await?;
-        if state.running && running.is_none() {
-            if state.raid_key != "raid:badger" {
-                return Err(
-                    format!("step=schedule-fired observed=unexpected-key:{state:?}").into(),
-                );
+        let (reply, state, _refusals) =
+            observe_query(&mut client, &mut observation, deadline).await?;
+        if state.running && state.committed_steps == 0 {
+            if state.raid_key != "raid:badger" || state.active_creatures != 0 || spawned.is_some() {
+                return Err(format!("unexpected pre-wave Badger state: {state:?}").into());
             }
-            row.pass("schedule-fired", &format!("state={state:?}"));
-            running = Some(state.clone());
-        }
-        if let Some(started) = &running
-            && state.running
-            && started.committed_steps == 0
-            && state.committed_steps == 1
-            && state.active_creatures == 100
-            && spawned.is_none()
-        {
-            row.pass(
-                "wave-spawn",
-                &format!("started={started:?} advanced={state:?}"),
-            );
-            spawned = Some(state.clone());
-        }
-        if running.is_some() && !state.running {
-            let Some(spawned) = &spawned else {
-                return Err(format!(
-                    "step=wave-spawn observed=raid-completed-without-observed-step-advance:{state:?} server-needed=committed-steps-advance-and-active-creatures"
-                )
-                .into());
-            };
+        } else if state.running {
             if state.raid_key != "raid:badger"
+                || state.committed_steps != 1
+                || state.active_creatures != 100
+            {
+                return Err(format!("unexpected running Badger wave: {state:?}").into());
+            }
+            assert_raid_commit(&client, &reply, &state)?;
+            if spawned.is_none() {
+                row.pass("schedule-fired", &format!("state={state:?}"));
+                row.pass(
+                    "wave-spawn",
+                    &format!("sequence={} state={state:?}", reply.server_sequence),
+                );
+                spawned = Some(reply.server_sequence);
+            }
+        } else if !state.raid_key.is_empty() {
+            let wave_sequence =
+                spawned.ok_or("completed raid before observing its running wave")?;
+            if reply.server_sequence <= wave_sequence
+                || state.raid_key != "raid:badger"
                 || state.committed_steps != 2
                 || state.active_creatures != 100
             {
-                return Err(format!(
-                    "step=completion observed={state:?} wave-spawn={spawned:?} server-needed=stopped-badger-with-retained-progress-and-creatures"
-                )
-                .into());
+                return Err(format!("unexpected Badger completion: {state:?}").into());
             }
+            assert_raid_commit(&client, &reply, &state)?;
             row.pass(
                 "completion",
-                &format!("wave-spawn={spawned:?} completed={state:?}"),
+                &format!(
+                    "wave_sequence={wave_sequence} sequence={} state={state:?}",
+                    reply.server_sequence
+                ),
             );
             break state;
         }
         if tokio::time::Instant::now() >= deadline {
-            let step = if running.is_none() {
-                "schedule-fired"
-            } else if spawned.is_none() {
+            let step = if spawned.is_none() {
                 "wave-spawn"
             } else {
                 "completion"
@@ -245,7 +238,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     if fresh.join_snapshot().game_session_id == session {
         return Err("step=fresh-admission observed=reused-session".into());
     }
-    let mut fresh_observation = RaidObservation::begin(&mut fresh, relog_deadline).await?;
+    let mut fresh_observation = RaidObservation::begin(&mut fresh, clients, relog_deadline).await?;
     observation.assert_relog(&fresh_observation)?;
     let restored = query(&mut fresh).await?;
     if restored != completed {

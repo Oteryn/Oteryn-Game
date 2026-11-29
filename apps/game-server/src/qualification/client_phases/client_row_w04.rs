@@ -31,6 +31,42 @@ pub(super) fn arm_badger_fixture(row: &str) -> TestResult {
     Ok(())
 }
 
+pub(super) fn assert_raid_commit(
+    client: &DevClientSession,
+    reply: &oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse,
+    state: &wire::RaidScheduleState,
+) -> TestResult {
+    let log = std::env::var_os("NODE_BOOT_CAST_EVIDENCE_LOG")
+        .ok_or("missing node evidence log for raid commit")?;
+    let log = std::fs::read_to_string(log)?;
+    let session = u128::from_be_bytes(*client.join_snapshot().game_session_id.as_bytes());
+    let command = format!("session={session:032x} command_id={}", reply.command_id);
+    let sequence = format!("{command} server_sequence={}", reply.server_sequence);
+    let snapshot = format!(
+        "{command} running={} committed_steps={} active_creatures={}",
+        state.running, state.committed_steps, state.active_creatures
+    );
+    let find = |event: &str, fields: &str| -> TestResult<usize> {
+        let token = format!("event={event} ");
+        let mut matches = log
+            .lines()
+            .enumerate()
+            .filter(|(_, line)| line.contains(&token) && line.ends_with(fields));
+        let (index, line) = matches
+            .next()
+            .ok_or_else(|| format!("missing {event}: {fields}"))?;
+        if matches.next().is_some() {
+            return Err(format!("duplicate {event}: {fields}").into());
+        }
+        evidence(line);
+        Ok(index)
+    };
+    if find("raid_commit_snapshot", &snapshot)? >= find("raid_result_sequence", &sequence)? {
+        return Err("raid result sequence preceded its committed snapshot".into());
+    }
+    Ok(())
+}
+
 pub(super) async fn badger_slot(clients: &SeamClients<'_>) -> TestResult<i64> {
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     Ok(sqlx::query_scalar(
@@ -117,7 +153,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("admission did not offer raid-schedule capability 149".into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(90);
-    let mut observation = RaidObservation::begin(&mut client, deadline).await?;
+    let mut observation = RaidObservation::begin(&mut client, clients, deadline).await?;
     let (_, initial) = query(&mut client).await?;
     observation.drain(&mut client)?;
     if !initial.raid_key.is_empty()
@@ -139,10 +175,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             && state.committed_steps == 1
             && state.active_creatures == 100
         {
+            assert_raid_commit(&client, &reply, &state)?;
             wave = Some(reply);
         } else if assert_completed_badger(&state).is_ok()
             && let Some(wave) = wave.take()
         {
+            if wave.server_sequence >= reply.server_sequence {
+                return Err("running wave did not precede completion".into());
+            }
+            assert_raid_commit(&client, &reply, &state)?;
             break (wave, reply);
         }
         if tokio::time::Instant::now() >= deadline {
@@ -192,7 +233,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if session == fresh_session {
         return Err("Badger relog reused the observation session".into());
     }
-    let mut fresh_observation = RaidObservation::begin(&mut fresh, relog_deadline).await?;
+    let mut fresh_observation = RaidObservation::begin(&mut fresh, clients, relog_deadline).await?;
     observation.assert_relog(&fresh_observation)?;
     let (restored, state) = query(&mut fresh).await?;
     assert_completed_badger(&state)?;
@@ -338,15 +379,97 @@ pub(super) struct RaidObservation {
     capacity: Option<InventoryCapacity>,
 }
 
+async fn assert_committed_capacity(
+    clients: &SeamClients<'_>,
+    published: InventoryCapacity,
+) -> TestResult {
+    // The level-one sorcerer has the Global/Newhaven 600 oz base (D1199).
+    // Native item definitions supply centi-ounce weights for this fixture's loadout.
+    const LOADOUT: &[(i32, i64, u64)] = &[
+        (266, 2, 270),
+        (268, 10, 270),
+        (2854, 1, 1800),
+        (3003, 1, 1800),
+        (3031, 50, 10),
+        (3355, 1, 2200),
+        (3457, 1, 3500),
+        (3552, 1, 900),
+        (3559, 1, 1800),
+        (3561, 1, 2400),
+        (3578, 1, 520),
+        (21348, 1, 1500),
+        (21351, 1, 210),
+        (21400, 1, 1400),
+        (34017, 1, 500),
+    ];
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let (level, vocation, keys, quantities): (i64, String, Vec<String>, Vec<i64>) = sqlx::query_as(
+        "WITH RECURSIVE character AS (SELECT encode($1, 'hex')::uuid AS character_id),
+         roots AS (
+             SELECT item_instance_id FROM game_item_container_slots JOIN character USING (character_id)
+             UNION ALL
+             SELECT item_instance_id FROM game_character_equipment_slots JOIN character USING (character_id)
+         ), carried(item_instance_id) AS (
+             SELECT item_instance_id FROM roots
+             UNION
+             SELECT e.item_instance_id FROM carried c JOIN (
+                 SELECT item_instance_id, parent_item_instance_id FROM game_item_container_entries
+                 UNION ALL
+                 SELECT item_instance_id, parent_item_instance_id FROM game_item_nested_entries
+             ) e ON e.parent_item_instance_id = c.item_instance_id
+         ), inventory AS (
+             SELECT definition_production_key AS key, quantity::bigint AS quantity
+             FROM carried JOIN game_item_instances USING (item_instance_id) WHERE lifecycle = 1
+         )
+         SELECT p.level::bigint, b.vocation,
+             ARRAY(SELECT key FROM inventory ORDER BY key, quantity),
+             ARRAY(SELECT quantity FROM inventory ORDER BY key, quantity)
+         FROM character JOIN game_character_progression_state p USING (character_id)
+         JOIN game_character_build_state b USING (character_id)",
+    )
+    .bind(clients.characters[1].as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    let mut expected: Vec<_> = LOADOUT
+        .iter()
+        .map(|&(id, quantity, _)| (format!("oteryn:item.tibia.i{id}"), quantity))
+        .collect();
+    expected.sort_unstable();
+    if level != 1 || vocation != "sorcerer" || !keys.into_iter().zip(quantities).eq(expected) {
+        return Err("committed W04 character or inventory differs from the capacity oracle".into());
+    }
+    let carried: u64 = LOADOUT
+        .iter()
+        .map(|&(_, quantity, weight)| quantity as u64 * weight)
+        .sum();
+    let committed = InventoryCapacity::from_carried(60_000, carried)
+        .ok_or("committed W04 capacity is outside the wire range")?;
+    if published != committed {
+        return Err(format!(
+            "capacity publication {published:?} differs from committed {committed:?}"
+        )
+        .into());
+    }
+    evidence(&format!(
+        "W04_CAPACITY_READBACK character={} level={level} vocation={vocation} carried={carried} capacity={} free={}",
+        uuid_text(&clients.characters[1]),
+        committed.capacity,
+        committed.free
+    ));
+    Ok(())
+}
+
 impl RaidObservation {
     pub(super) async fn begin(
         client: &mut DevClientSession,
+        clients: &SeamClients<'_>,
         deadline: tokio::time::Instant,
     ) -> TestResult<Self> {
         let mut observation = Self::default();
         loop {
             observation.drain(client)?;
-            if observation.capacity.is_some() {
+            if let Some(published) = observation.capacity {
+                assert_committed_capacity(clients, published).await?;
                 return Ok(observation);
             }
             if tokio::time::Instant::now() >= deadline {

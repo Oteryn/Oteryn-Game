@@ -18,7 +18,20 @@ pub(super) async fn query(
         return Some(Err(()));
     }
     match owner.root.query_raid_schedule(owner.channel_id).await {
-        Ok(state) => encode_raid_schedule_state(&state).ok().map(Ok),
+        Ok(state) => {
+            #[cfg(feature = "qualification-cast-evidence")]
+            if state.raid_key == "raid:badger" {
+                super::operator_event(&format!(
+                    "event=raid_commit_snapshot session={:032x} command_id={} running={} committed_steps={} active_creatures={}",
+                    u128::from_be_bytes(*command.game_session_id.as_bytes()),
+                    command.command_id,
+                    state.running,
+                    state.committed_steps,
+                    state.active_creatures,
+                ));
+            }
+            encode_raid_schedule_state(&state).ok().map(Ok)
+        }
         Err(_) => None,
     }
 }
