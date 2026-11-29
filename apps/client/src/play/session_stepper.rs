@@ -35,9 +35,7 @@ pub(super) fn publish<T: Stepper>(
     }
     outbox.vitals(session.actor_vitals());
     outbox.appearances(session.visible_appearances());
-    if let Some(payload) = session.feature_snapshot(98) {
-        outbox.cyclopedia_tracker_push(payload);
-    }
+    outbox.cyclopedia_tracker_publish(session);
     if let Some(entities) = session.entities_changed(held) {
         held.clone_from(&entities);
         outbox.entities(entities);

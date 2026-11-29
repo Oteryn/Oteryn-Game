@@ -255,7 +255,11 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
                         195 | 448 => outbox.weapon_proficiency_result(&result),
                         148 if command.kind == 6121 => outbox.gem_presentation_result(&command, &result),
                         148 => outbox.wheel_presentation_result(&command, &result),
-                        197 => outbox.cyclopedia_tracker_result(&result),
+                        197 => {
+                            // A push read during the exchange precedes this command reply.
+                            outbox.cyclopedia_tracker_publish(&session);
+                            outbox.cyclopedia_tracker_result(&result);
+                        },
                         199 => outbox.cyclopedia_character_result(&result),
                         225 => outbox.boss_difficulty_result(&result),
                         497 => outbox.sanction_record_result(&result),

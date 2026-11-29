@@ -149,6 +149,7 @@ pub(super) struct ConnectionInputs {
 #[derive(Debug, Default)]
 pub(super) struct Mailbox {
     pub(super) capture_attackers: std::collections::BTreeSet<Option<oteryn_session::EntityRef>>,
+    pub(super) tracker_snapshot_revision: Option<u64>,
     pub(super) capture_boss_tracker:
         Option<oteryn_client_runtime::cyclopedia_tracker::TrackerSnapshot>,
     pub(super) combat_capture: crate::screenshots::CombatCaptureFacts,
