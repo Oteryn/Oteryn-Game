@@ -1435,7 +1435,9 @@ node_complete_assignment() {
   assignment_report_args
   ops assignment assign --request assign-a.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
-  await_log "event=readiness .*ready=true" 60
+  local readiness_wait_seconds=60
+  await_log "event=readiness .*ready=true" "$readiness_wait_seconds"
+  python3 "$GAME_SOURCE/tools/qualification/node_boot/boot_stages.py" "$node_log" "$readiness_wait_seconds" || return 1
   if [[ -n "$w19a" ]]; then
     await_log 'event=seasonal_calendar .*detail="reset_epoch=1 active=\[\\"christmas\\"\]"$' 60
     remember node_seasonal_fixture christmas_epoch_1

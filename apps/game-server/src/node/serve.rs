@@ -83,7 +83,7 @@ use std::future::{Future, poll_fn};
 use std::path::Path;
 use std::pin::pin;
 use std::task::Poll;
-use std::time::Duration;
+use std::time::{Duration, Instant};
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
 use tokio::net::{TcpListener, UnixListener, UnixStream};
 use tokio::sync::Mutex;
@@ -413,6 +413,18 @@ pub fn report_boot_failure(error: &BootError) {
 /// `event=<name>` token becomes the `event` field and the rest is `detail`.
 pub(super) fn event(line: &str) {
     event_traced(line, BOOT_TRACE.get().map(String::as_str));
+}
+
+fn boot_stage(stage: &str, started: Instant) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let ms = u64::try_from(started.elapsed().as_millis()).unwrap_or(u64::MAX);
+    let mut line = Line::new(Level::Info, "node", "boot_stage")
+        .field("stage", FieldValue::Token(stage))
+        .field("ms", FieldValue::U64(ms));
+    if let Some(trace) = BOOT_TRACE.get() {
+        line = line.trace(trace);
+    }
+    emit(PROCESS, &line);
 }
 
 fn event_traced(line: &str, trace: Option<&str>) {
@@ -3326,7 +3338,10 @@ pub async fn run_with_npc_data_project(
     npc_data: Option<(&Path, &str)>,
 ) -> Result<(), BootError> {
     // D3 step 1: everything is read and checked before a socket is bound.
+    let stage = Instant::now();
     let material = load(config_path)?;
+    boot_stage("configuration", stage);
+    let stage = Instant::now();
     let npc_catalogue = npc_data
         .map(|(root, digest)| crate::content::load_data_only_npc_catalogue(root, digest))
         .transpose()
@@ -3369,6 +3384,7 @@ pub async fn run_with_npc_data_project(
             .as_ref()
             .is_some_and(|bundle| bundle.production),
     )?;
+    boot_stage("world_input", stage);
     let signalled = CancellationToken::new();
     let watcher = {
         let signalled = signalled.clone();
@@ -3382,7 +3398,9 @@ pub async fn run_with_npc_data_project(
         )
     };
     // D3 step 2.
+    let stage = Instant::now();
     let root = connect_root(&config.database, effective_uid()).await?;
+    boot_stage("postgres_connect", stage);
     let stop_maintenance = CancellationToken::new();
     let maintenance_root = root.clone();
     let maintenance_stop = stop_maintenance.clone();
@@ -3902,6 +3920,7 @@ async fn boot_and_serve(
     npc_boot: Option<bundle_npcs::NpcBoot>,
     signalled: &CancellationToken,
 ) -> Result<(), BootError> {
+    let stage = Instant::now();
     let config = &material.config;
     let profile_b_clients = profile_b_startup(
         |key| std::env::var_os(key),
@@ -4007,6 +4026,7 @@ async fn boot_and_serve(
         return Ok(());
     };
     let reset_epoch = reset_recovery?;
+    boot_stage("ownership_claim", stage);
     let Some(channel) = channel_boot::prepare_channel(channel_boot::ChannelBoot {
         root,
         material,
@@ -4046,6 +4066,7 @@ async fn boot_and_serve(
         return Ok(());
     }
     // D3 step 7: both sockets are bound before readiness.
+    let stage = Instant::now();
     let listener = TcpListener::bind(config.listener.address)
         .await
         .map_err(|_| BootError::Bind("gameplay listener"))?;
@@ -4064,6 +4085,7 @@ async fn boot_and_serve(
         .local_addr()
         .map_err(|_| BootError::Bind("gameplay listener address"))?;
     event(&format!("event=listener_bound address={bound_address}"));
+    boot_stage("listeners", stage);
     let readiness = Readiness {
         root,
         proof: &proof,

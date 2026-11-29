@@ -53,6 +53,7 @@ pub(super) async fn prepare_channel(
     let scope = RuntimeScopeRefV1::channel(material.world, material.channel);
     let generation = assignment.ownership_generation;
     let fact = proof.fact();
+    let stage = Instant::now();
     let (active_content, content) =
         activate_content(root, material.world, material.channel, reset_epoch).await?;
     let qualified_room = content.qualified_room().clone();
@@ -64,6 +65,8 @@ pub(super) async fn prepare_channel(
         .active()
         .ok_or(BootError::ContentActivation("active generation"))?
         .native_gameplay();
+    boot_stage("content_activation", stage);
+    let stage = Instant::now();
     // MAP-CUTOVER-1b: a bundle World's Channel moves over the bundle from its configured start,
     // carries its map view in the movement cells and has no entry room: no door, chest, spell
     // or field qualification of the fixture room applies to it (§1.2).
@@ -116,6 +119,8 @@ pub(super) async fn prepare_channel(
         Some(world) => bundle_combat_room(&qualified_room, world, material.world, &movement_cells),
         None => Some(qualified_room.clone()),
     };
+    boot_stage("world_load", stage);
+    let stage = Instant::now();
     let soulpit_template = combat_room.as_ref().and_then(|room| {
         match active_content
             .qualify_soulpit_activity_template(room, &config.readiness.content_revision)
@@ -264,6 +269,8 @@ pub(super) async fn prepare_channel(
         ));
     }
     check_chest_quest_transitions(&chest, &quest_catalogue)?;
+    boot_stage("content_catalogues", stage);
+    let stage = Instant::now();
     let mut channel_runtime = ChannelRuntimeV1::from_committed_assignment(
         material.world,
         material.channel,
@@ -422,6 +429,7 @@ pub(super) async fn prepare_channel(
         assignment.source_revision,
         config.scope.preproduction_actor_capacity
     ));
+    boot_stage("spawn_seed", stage);
     Ok(Some(PreparedChannel {
         soulpit_template,
         activity_templates,
