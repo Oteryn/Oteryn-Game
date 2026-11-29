@@ -4664,7 +4664,7 @@ async fn acquire_inner(
                 }
                 continue;
             }
-            let window = npc::decode_npc_trade_window(&delta.payload)
+            let window = full_e2ef3::decode_purchase_window(client.selected_capabilities(), &delta.payload)
                 .map_err(|e| format!("trade window:{e:?}"))?;
             let (index, offer) = window
                 .offers

@@ -469,7 +469,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         let gate = self.premium_coordinator.ok_or(Error::InvalidInput)?;
         let budget = super::AdmissionRetryBudget::for_command(self.root);
         let fence = budget
-            .retry_holder(
+            .retry_async_holder(
                 async || self.current_quest_fence_durable(session).await,
                 super::root_holder_busy,
             )
@@ -534,7 +534,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             ),
             GemBuildCommand::Wheel(request) => GemBuildOutcome::Wheel(Box::new(
                 budget
-                    .retry_holder(
+                    .retry_async_holder(
                         async || {
                             slot.commit_wheel_with_admission(
                                 self.root,
@@ -564,7 +564,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             }
         };
         let allocation = budget
-            .retry_holder(
+            .retry_async_holder(
                 async || {
                     self.root
                         .read_character_wheel(
@@ -579,7 +579,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(projection_error)?;
         let atelier = budget
-            .retry_holder(
+            .retry_async_holder(
                 async || {
                     self.root
                         .read_character_atelier(self.character, fence.character_id)

@@ -202,7 +202,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return TaskBoardReply::Rejected;
         };
         let budget = super::AdmissionRetryBudget::for_command(self.root);
-        let Ok(Some(fence)) = budget.retry_holder(
+        let Ok(Some(fence)) = budget.retry_async_holder(
             async || self.current_quest_fence_durable(admitted.game_session_id).await,
             super::root_holder_busy,
         ).await else {
@@ -253,7 +253,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             action,
             payload_binding: payload.to_vec(),
         };
-        let result = match budget.retry_holder(
+        let result = match budget.retry_async_holder(
             async || self.commit_task_board(fence, request.clone(), Some(&permit)).await,
             super::progression_holder_busy,
         ).await {

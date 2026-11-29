@@ -94,7 +94,7 @@ pub(super) async fn execute(
     );
     let budget = super::AdmissionRetryBudget::for_command(owner.root);
     let prepared = match budget
-        .retry_holder(
+        .retry_async_holder(
             async || {
                 owner
                     .root

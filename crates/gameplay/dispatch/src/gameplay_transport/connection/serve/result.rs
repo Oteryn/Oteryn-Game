@@ -322,7 +322,9 @@ pub(super) fn encode(
             crate::gameplay_transport::character_info::CharacterInfoReply::Payload(payload),
         ) => (CommandStatus::Accepted, std::mem::take(payload)),
         Dispatch::Timed(payload, _) => (
-            if crate::gameplay_transport::timed_item_wire::accepted(payload) {
+            if crate::gameplay_transport::timed_item_wire::accepted(payload)
+                || stale_timed_inspection(command.payload, payload)
+            {
                 CommandStatus::Accepted
             } else {
                 CommandStatus::Rejected
@@ -386,6 +388,17 @@ pub(super) fn encode(
         | Dispatch::CommandRefused
         | Dispatch::Unregistered => (CommandStatus::Rejected, Vec::new()),
     };
+    let fallback = super::house_transfer::refusal_payload(
+        command.command_type,
+        session
+            .selected_capabilities
+            .command_selected(command.command_type),
+        status,
+        &result_payload,
+    );
+    let payload = fallback
+        .as_ref()
+        .map_or(result_payload.as_slice(), |bytes| bytes.as_slice());
     let result = if let Dispatch::Achievements(AccountAchievementsReply::Terminal(error))
     | Dispatch::Highscores(HighscoresReply::Terminal(error))
     | Dispatch::CharacterInfo(
@@ -406,8 +419,19 @@ pub(super) fn encode(
             session.sequence,
             command.command_id,
             status,
-            &result_payload,
+            payload,
         )
     };
     result.map_err(|error| command::disconnect(command, "result_envelope", error))
+}
+
+// A decoded read of a missing handle is a typed observation. It has no
+// inventory effects, so keep it distinct from the Timed OK check.
+fn stale_timed_inspection(intent: &[u8], result: &[u8]) -> bool {
+    use oteryn_protocol_oteryn::timed_item::{
+        TimedAction, TimedDisposition, decode_timed_item_intent, decode_timed_item_result,
+    };
+    decode_timed_item_intent(intent).is_ok_and(|intent| intent.action == TimedAction::Inspect)
+        && decode_timed_item_result(result)
+            .is_ok_and(|result| result.disposition == TimedDisposition::Stale)
 }

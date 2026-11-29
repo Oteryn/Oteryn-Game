@@ -1159,7 +1159,18 @@ pub(super) async fn wire(
     kind: u32,
     payload: Vec<u8>,
 ) -> TestResult<Vec<u8>> {
-    wire_exchange(owner, admitted, id, kind, payload, false).await
+    wire_with_achievement_status(owner, admitted, id, kind, payload, None).await
+}
+
+pub(super) async fn wire_with_achievement_status(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: Vec<u8>,
+    expected: Option<&'static str>,
+) -> TestResult<Vec<u8>> {
+    wire_exchange(owner, admitted, id, kind, payload, false, expected).await
 }
 
 pub(super) async fn wire_followed_by_command(
@@ -1169,7 +1180,7 @@ pub(super) async fn wire_followed_by_command(
     kind: u32,
     payload: Vec<u8>,
 ) -> TestResult<Vec<u8>> {
-    wire_exchange(owner, admitted, id, kind, payload, true).await
+    wire_exchange(owner, admitted, id, kind, payload, true, None).await
 }
 
 async fn wire_exchange(
@@ -1179,7 +1190,9 @@ async fn wire_exchange(
     kind: u32,
     payload: Vec<u8>,
     follow_up: bool,
+    expected: Option<&'static str>,
 ) -> TestResult<Vec<u8>> {
+    use oteryn_protocol_oteryn::tutorial_notices::{STATE_DOMAIN_TUTORIAL_NOTICES, TutorialNotice, decode_tutorial_notice};
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     let frame = oteryn_protocol_oteryn::encode_client_command(
@@ -1201,6 +1214,7 @@ async fn wire_exchange(
     // before the result correctly disconnects a real client before the queued step runs.
     let receiving = async move {
         let mut result = None;
+        let mut status_seen = false;
         let mut follow_up_received = false;
         loop {
             let mut prefix = [0; 4];
@@ -1239,8 +1253,24 @@ async fn wire_exchange(
                 } else {
                     client.shutdown().await?;
                 }
+            } else if let Some(expected) = expected
+                && result.is_some()
+                && envelope.message_type() == MessageType::StateDelta
+            {
+                let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
+                    .map_err(debug)?;
+                if delta.domain_id == STATE_DOMAIN_TUTORIAL_NOTICES
+                    && let TutorialNotice::StatusText(text) =
+                        decode_tutorial_notice(delta.payload).map_err(debug)?
+                    && text.starts_with("Congratulations! You earned the achievement ")
+                {
+                    assert!(!status_seen, "the award emits one status line");
+                    assert_eq!(text, expected);
+                    status_seen = true;
+                }
             }
         }
+        assert!(expected.is_none() || status_seen, "achievement status was not delivered");
         if follow_up && !follow_up_received {
             return Err("connection ended before the follow-up command result".into());
         }

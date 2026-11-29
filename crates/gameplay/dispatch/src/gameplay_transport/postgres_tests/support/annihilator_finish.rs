@@ -1,7 +1,7 @@
 //! Literal source chest selection, shared claim replay, exit and claimed-door refusal.
 
 use oteryn_gameplay_world::map::view::MapFacts;
-use super::annihilator_route_fixtures::{step, target, use_target};
+use super::annihilator_route_fixtures::{step, target, use_target, use_target_with_achievement_status};
 
 use super::{AdmittedSession, ComposedFreshAdmission, TestResult, fixture::debug};
 
@@ -45,7 +45,7 @@ pub(super) async fn outer_gate(
         UseDisposition::Committed,
         "native source gate of expertise"
     );
-    step(owner, member, East).await?;
+    // Crystal's expertise door moves the player onto the doorway on USE.
     position(owner, member, 33214, 31671).await?;
     step(owner, member, East).await?;
     position(owner, member, 33215, 31671).await
@@ -86,7 +86,13 @@ pub(super) async fn complete(
     let chest = target(map, 33227, 31656)?;
     let command = member.continuity.next_command_id;
     assert_eq!(
-        use_target(owner, member, &chest).await?,
+        use_target_with_achievement_status(
+            owner,
+            member,
+            &chest,
+            Some("Congratulations! You earned the achievement \"Annihilator\"."),
+        )
+        .await?,
         UseDisposition::Committed,
         "earn the actual source armor chest"
     );

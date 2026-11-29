@@ -128,16 +128,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
-        let callbacks = self.callback_content();
-        let Some(callback) = callbacks.iter().find(|callback| {
-            quest_objects::accepts(callback)
-                && super::quest_callbacks::matches(map, callback, resolved.placement_key)
-        }) else {
+        let required_tools = self
+            .callback_content()
+            .iter()
+            .filter(|callback| {
+                quest_objects::accepts(callback)
+                    && super::quest_callbacks::matches(map, callback, resolved.placement_key)
+            })
+            .filter_map(|callback| callback.item_on_target.as_ref())
+            .collect::<Vec<_>>();
+        if required_tools.is_empty() {
             return Ok(None);
-        };
-        let Some(required) = &callback.item_on_target else {
-            return Err(());
-        };
+        }
         let Some(fence) = command.item_fence else {
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };
@@ -151,25 +153,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .flat_map(|bag| &bag.entries)
             .chain(inventory.nested.iter().map(|(_, entry)| entry))
-            .find(|entry| {
-                quest_objects::is_required_tool(required, &entry.item.definition.production_key)
-                    && quest_objects::matches_source(
-                        &intent.target,
-                        source,
-                        entry.item.item_instance_id,
-                        self.active_generation
-                            .and_then(crate::content::ActiveGeneration::native_gameplay)
-                            .and_then(|native| native.item_index())
-                            .and_then(|index| {
-                                index.definition_ref(
-                                    &entry.item.definition.family,
-                                    &entry.item.definition.production_key,
-                                    &entry.item.definition.revision_ref,
-                                )
-                            }),
-                    )
+            .find_map(|entry| {
+                let required = required_tools.iter().copied().find(|required| {
+                    quest_objects::is_required_tool(required, &entry.item.definition.production_key)
+                })?;
+                quest_objects::matches_source(
+                    &intent.target,
+                    source,
+                    entry.item.item_instance_id,
+                    self.active_generation
+                        .and_then(crate::content::ActiveGeneration::native_gameplay)
+                        .and_then(|native| native.item_index())
+                        .and_then(|index| {
+                            index.definition_ref(
+                                &entry.item.definition.family,
+                                &entry.item.definition.production_key,
+                                &entry.item.definition.revision_ref,
+                            )
+                        }),
+                )
+                .then_some((entry, required))
             });
-        let Some(selected) = selected else {
+        let Some((selected, required)) = selected else {
             return Ok(Some(outcome(UseDisposition::NothingToUse)));
         };
         let intent =
@@ -436,6 +441,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .map_err(|_| reject)?,
         );
+        #[cfg(feature = "qualification-taming")]
+        let draw = if qualification_draw::consume(fence, command_ref) {
+            super::operator_event("event=qualification_taming_draw");
+            0
+        } else {
+            draw
+        };
         let event = AchievementSourceEvent {
             kind: "mount_taming".into(),
             event_id: transaction_id.to_vec(),
@@ -522,6 +534,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }))
             }
         }
+    }
+}
+
+#[cfg(feature = "qualification-taming")]
+pub use qualification_draw::arm as arm_qualification_taming_draw;
+
+#[cfg(feature = "qualification-taming")]
+pub(super) mod qualification_draw {
+    use crate::durability::item_transfer::CurrentCharacterItemFence;
+    use crate::foundation::CommandRef;
+    use std::sync::Mutex;
+    use std::time::{Duration, Instant};
+
+    struct Draw {
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+        expires: Instant,
+    }
+
+    static NEXT: Mutex<Option<Draw>> = Mutex::new(None);
+
+    /// Arms the fixture draw after the node has checked its disposable config and the
+    /// dedicated character's current fence. Only one request may be outstanding.
+    pub fn arm(fence: CurrentCharacterItemFence, command: CommandRef) -> bool {
+        let Ok(mut next) = NEXT.lock() else {
+            return false;
+        };
+        let now = Instant::now();
+        if command.game_session_id() != fence.game_session_id
+            || next.as_ref().is_some_and(|draw| now < draw.expires)
+        {
+            return false;
+        }
+        *next = Some(Draw {
+            fence,
+            command,
+            expires: now + Duration::from_secs(30),
+        });
+        true
+    }
+
+    pub(in crate::gameplay_transport) fn consume(
+        fence: CurrentCharacterItemFence,
+        command: CommandRef,
+    ) -> bool {
+        let Ok(mut next) = NEXT.lock() else {
+            return false;
+        };
+        if next.as_ref().is_some_and(|draw| {
+            draw.fence == fence && draw.command == command && Instant::now() < draw.expires
+        }) {
+            next.take();
+            return true;
+        }
+        false
     }
 }
 

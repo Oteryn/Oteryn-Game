@@ -331,6 +331,14 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     ) -> Result<String, SessionError> {
         oteryn_client_runtime::world_interaction::send_framed(self, command, raw_wire).await
     }
+    async fn world_context_response(
+        &mut self,
+        command: &oteryn_client_runtime::world_interaction::Command,
+        raw_wire: bool,
+    ) -> Result<oteryn_client_runtime::world_interaction::Response, SessionError> {
+        oteryn_client_runtime::world_interaction::send_framed_response(self, command, raw_wire)
+            .await
+    }
     fn feature_selected(&self, capability: u32) -> bool {
         self.is_selected(capability)
     }
@@ -339,6 +347,9 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         command: &oteryn_client_runtime::raw_feature::FeatureCommand,
     ) -> Result<oteryn_session::GatedCommandResult, SessionError> {
         oteryn_client_runtime::raw_feature::send(self, command).await
+    }
+    fn actor_cooldown_snapshot(&self) -> Option<oteryn_session::ActorCooldownUpdate> {
+        Session::actor_cooldown_snapshot(self).cloned()
     }
     fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {
         self.gated_snapshot(domain)

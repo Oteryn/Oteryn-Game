@@ -113,8 +113,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(_foreground) = self.root.foreground_demand() else {
             return GraceExpiryResult::Unknown;
         };
-        let Ok(token) = release.fence(&mut *self.runtime.lock().await) else {
-            return GraceExpiryResult::Unknown;
+        let token = {
+            if !self.settle_paid_quest_callbacks(session).await {
+                return GraceExpiryResult::Unknown;
+            }
+            let mut runtime = self.runtime.lock().await;
+            if self.has_pending_paid_quest_callback(session) {
+                return GraceExpiryResult::Unknown;
+            }
+            let Ok(token) = release.fence(&mut runtime) else {
+                return GraceExpiryResult::Unknown;
+            };
+            token
         };
         let mut hold = FenceHold::new(session, token);
         let mut progress = ReleaseProgress::default();
@@ -240,6 +250,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // SPELL-D8 §8.2 save point 1: the actor's monk values are durable, or fenced out,
         // before the release can end the Character lease.
+        #[cfg(test)]
+        super::super::logout::pause_logout_checkout("wheel_monk").await;
         if !self.save_wheel_gift(actor, session, true).await {
             return ReleaseAttempt::Retry(ReleaseRetryStage::WheelGift);
         }
@@ -254,6 +266,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !super::super::item_use::gourmet::checkpoint_at_actor_end(self, actor, session).await {
             return ReleaseAttempt::Retry(ReleaseRetryStage::Gourmet);
         }
+        #[cfg(test)]
+        super::super::logout::pause_logout_checkout("conditions").await;
         #[cfg(test)]
         let probe = CONDITION_RELEASE_PROBE
             .try_with(std::cell::Cell::take)
@@ -289,6 +303,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         // KILL-REWARD-COMP-1 §1.3: the session's own kills settle before it ends.
+        #[cfg(test)]
+        super::super::logout::pause_logout_checkout("kill_rewards").await;
         progress.kills = match self.seal_kill_rewards(session).await {
             KillRelease::Send(mark) => mark,
             KillRelease::Deferred => return ReleaseAttempt::Retry(ReleaseRetryStage::KillRewards),
@@ -297,6 +313,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // The familiar's actor-end snapshot is the last save before the durable release, so no
         // retryable step can follow a committed logout snapshot and leave the session running
         // on it (#2127 Codex P1 4279636456).
+        #[cfg(test)]
+        super::super::logout::pause_logout_checkout("familiar").await;
         if self
             .save_familiar_at_actor_end(actor, session, logout)
             .await

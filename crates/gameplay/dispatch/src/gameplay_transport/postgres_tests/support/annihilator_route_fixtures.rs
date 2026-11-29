@@ -277,6 +277,9 @@ pub(super) fn run(route: Route) -> TestResult {
             );
         let mut pending =
             vec![oteryn_protocol_oteryn::world_object::CAPABILITY_WORLD_INTERACTION_V1];
+        if route == Route::Complete {
+            pending.push(oteryn_protocol_oteryn::tutorial_notices::CAPABILITY_TUTORIAL_NOTICES_V1);
+        }
         if matches!(route, Route::ElvenbaneComplete) {
             pending.push(oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1);
         }
@@ -563,7 +566,8 @@ pub(super) fn run(route: Route) -> TestResult {
                     &mut owner,
                     &mut admitted[0],
                     &lever,
-                    route == Route::WireEntry
+                    route == Route::WireEntry,
+                    None,
                 )
                 .await?,
                 UseDisposition::Committed
@@ -755,7 +759,16 @@ pub(super) async fn use_target(
     member: &mut AdmittedSession,
     target: &WorldObjectTarget,
 ) -> TestResult<UseDisposition> {
-    use_target_inner(owner, member, target, false).await
+    use_target_with_achievement_status(owner, member, target, None).await
+}
+
+pub(super) async fn use_target_with_achievement_status(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    member: &mut AdmittedSession,
+    target: &WorldObjectTarget,
+    expected: Option<&'static str>,
+) -> TestResult<UseDisposition> {
+    use_target_inner(owner, member, target, false, expected).await
 }
 
 async fn use_target_inner(
@@ -763,6 +776,7 @@ async fn use_target_inner(
     member: &mut AdmittedSession,
     target: &WorldObjectTarget,
     follow_up: bool,
+    expected: Option<&'static str>,
 ) -> TestResult<UseDisposition> {
     owner.clock_origin = owner
         .clock_origin
@@ -792,12 +806,13 @@ async fn use_target_inner(
         )
         .await??
     } else {
-        super::quest_world_callbacks_fixtures::wire(
+        super::quest_world_callbacks_fixtures::wire_with_achievement_status(
             owner,
             member,
             command,
             COMMAND_TYPE_USE_INTENT,
             payload,
+            expected,
         )
         .await?
     };

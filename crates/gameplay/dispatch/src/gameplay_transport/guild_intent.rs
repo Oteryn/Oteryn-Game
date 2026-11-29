@@ -72,7 +72,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return GuildReply::Rejected;
             }
             return match budget
-                .retry_holder(
+                .retry_async_holder(
                     async || {
                         self
                             .root
@@ -152,7 +152,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return GuildReply::Rejected;
                 };
                 match budget
-                    .retry_holder(
+                    .retry_async_holder(
                         async || {
                             self
                                 .root
@@ -206,7 +206,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return GuildReply::Unavailable;
                 };
                 budget
-                    .retry_holder(
+                    .retry_async_holder(
                         async || {
                             self.root
                                 .commit_guild_found(
@@ -239,7 +239,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return GuildReply::Unavailable;
                 };
                 budget
-                    .retry_holder(
+                    .retry_async_holder(
                         async || {
                             self.root
                                 .commit_guild_rank(self.character, self.holder, fence, rank.clone(), premium)
@@ -251,7 +251,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             _ => {
                 budget
-                    .retry_holder(
+                    .retry_async_holder(
                         async || {
                             self.root
                                 .commit_guild_membership(self.character, self.holder, fence, request.clone())

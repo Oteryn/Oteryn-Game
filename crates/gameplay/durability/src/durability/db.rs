@@ -7,6 +7,7 @@ use sqlx::postgres::{
     ResourceBudget,
 };
 use sqlx::{Acquire, PgPool, Transaction};
+use std::cell::Cell;
 use std::fmt::{self, Write as _};
 use std::future::Future;
 use std::net::IpAddr;
@@ -55,26 +56,97 @@ const SLOW_PASS_REPORT: Duration = Duration::from_millis(1_000);
 type HolderOwner = Option<(
     &'static std::panic::Location<'static>,
     Instant,
-    Option<[u8; 16]>,
+    Option<HolderContext>,
 )>;
 
 /// A source location that took or asked for the holder.
 type Site = &'static std::panic::Location<'static>;
 
+#[derive(Clone, Copy)]
+struct HolderContext {
+    trace: Option<[u8; 16]>,
+    connection_generation: Option<u64>,
+    lease_generation: Option<u64>,
+}
+
+/// The most recent refused semantic checkout observed in one operation.
+#[derive(Clone, Copy)]
+pub struct HolderCheckoutRefusal {
+    pub waiter: Site,
+    pub owner: Option<HolderCheckoutOwner>,
+}
+
+/// Evidence sampled at refusal, before later reconciliation can return the holder.
+#[derive(Clone, Copy)]
+pub struct HolderCheckoutOwner {
+    pub caller: Site,
+    pub held: Duration,
+    pub trace: Option<[u8; 16]>,
+    pub connection_generation: Option<u64>,
+    pub lease_generation: Option<u64>,
+}
+
 tokio::task_local! {
     /// The connection trace of the task issuing semantic passes, when a connection set one
     /// (LOGDBG-C). Diagnostics only: nothing decides on it.
-    static HOLDER_TRACE: [u8; 16];
+    static HOLDER_CONTEXT: Cell<HolderContext>;
+    static CHECKOUT_REFUSAL: Cell<Option<HolderCheckoutRefusal>>;
 }
 
 /// Runs `future` with `trace` as the connection trace of the semantic passes it issues, and of
 /// the root tasks it spawns (LOGDBG-C).
 pub async fn with_holder_trace<F: Future>(trace: [u8; 16], future: F) -> F::Output {
-    HOLDER_TRACE.scope(trace, future).await
+    HOLDER_CONTEXT
+        .scope(
+            Cell::new(HolderContext {
+                trace: Some(trace),
+                connection_generation: None,
+                lease_generation: None,
+            }),
+            future,
+        )
+        .await
 }
 
-fn holder_trace() -> Option<[u8; 16]> {
-    HOLDER_TRACE.try_with(|trace| *trace).ok()
+/// Isolate one serving connection's diagnostics, including untraced connections.
+pub async fn with_holder_session<F: Future>(future: F) -> F::Output {
+    let trace = holder_context().and_then(|context| context.trace);
+    HOLDER_CONTEXT
+        .scope(
+            Cell::new(HolderContext {
+                trace,
+                connection_generation: None,
+                lease_generation: None,
+            }),
+            future,
+        )
+        .await
+}
+
+/// Update the diagnostic context from the current admitted session.
+pub fn set_holder_session_generations(connection_generation: u64, lease_generation: Option<u64>) {
+    let _ = HOLDER_CONTEXT.try_with(|context| {
+        context.set(HolderContext {
+            connection_generation: Some(connection_generation),
+            lease_generation,
+            ..context.get()
+        });
+    });
+}
+
+pub async fn observe_holder_checkout_refusal<F: Future>(
+    future: F,
+) -> (F::Output, Option<HolderCheckoutRefusal>) {
+    CHECKOUT_REFUSAL
+        .scope(Cell::new(None), async {
+            let result = future.await;
+            (result, CHECKOUT_REFUSAL.with(Cell::get))
+        })
+        .await
+}
+
+fn holder_context() -> Option<HolderContext> {
+    HOLDER_CONTEXT.try_with(Cell::get).ok()
 }
 
 /// The same text as the transport's connection trace, so holder and transport lines join.
@@ -226,10 +298,20 @@ fn holder_stuck_line(owner: Option<(Site, Duration)>) -> oteryn_error_codes::Lin
 
 /// Records a refused checkout of `waiter` against the pass that holds the holder (LOGDBG-C).
 fn record_refused_checkout(slot: &StdMutex<HolderOwner>, waiter: Site) {
-    let owner = slot
-        .lock()
-        .ok()
-        .and_then(|owner| owner.map(|(site, ..)| site));
+    let owner = slot.lock().ok().and_then(|owner| *owner);
+    let _ = CHECKOUT_REFUSAL.try_with(|refusal| {
+        refusal.set(Some(HolderCheckoutRefusal {
+            waiter,
+            owner: owner.map(|(caller, issued, context)| HolderCheckoutOwner {
+                caller,
+                held: issued.elapsed(),
+                trace: context.and_then(|context| context.trace),
+                connection_generation: context.and_then(|context| context.connection_generation),
+                lease_generation: context.and_then(|context| context.lease_generation),
+            }),
+        }));
+    });
+    let owner = owner.map(|(site, ..)| site);
     record_holder_use(Some(waiter), None, Some(owner));
     if let Ok(mut waits) = HOLDER_WAITS.lock() {
         note_wait_refused(&mut waits, waiter, owner, Instant::now());
@@ -238,6 +320,11 @@ fn record_refused_checkout(slot: &StdMutex<HolderOwner>, waiter: Site) {
 
 /// Reports `waiter`'s wait, if long enough, now that it has the holder (LOGDBG-C).
 fn record_checkout(waiter: Site, now: Instant, trace: Option<[u8; 16]>) {
+    let _ = CHECKOUT_REFUSAL.try_with(|refusal| {
+        if refusal.get().is_some_and(|last| std::ptr::eq(last.waiter, waiter)) {
+            refusal.set(None);
+        }
+    });
     let Some(wait) = HOLDER_WAITS
         .lock()
         .ok()
@@ -406,9 +493,10 @@ impl PassOwner {
         caller: &'static std::panic::Location<'static>,
         issued: Instant,
     ) -> Self {
-        let trace = holder_trace();
+        let context = holder_context();
+        let trace = context.and_then(|context| context.trace);
         if let Ok(mut owner) = slot.lock() {
-            *owner = Some((caller, issued, trace));
+            *owner = Some((caller, issued, context));
         }
         record_checkout(caller, issued, trace);
         Self {
@@ -1711,8 +1799,8 @@ impl DurabilityRoot {
         F::Output: Send + 'static,
     {
         // A root task issues its passes for the task that spawned it (LOGDBG-C).
-        match holder_trace() {
-            Some(trace) => self.spawn_untraced(HOLDER_TRACE.scope(trace, future)),
+        match holder_context() {
+            Some(context) => self.spawn_untraced(HOLDER_CONTEXT.scope(Cell::new(context), future)),
             None => self.spawn_untraced(future),
         }
     }
@@ -1955,7 +2043,10 @@ impl DurabilityRoot {
             ),
             None => eprintln!("DURABILITY_HOLDER_STUCK caller=none"),
         }
-        let trace = owner.and_then(|(.., trace)| trace).map(format_trace);
+        let trace = owner
+            .and_then(|(.., context)| context)
+            .and_then(|context| context.trace)
+            .map(format_trace);
         let mut line = holder_stuck_line(owner.map(|(caller, since, _)| (caller, since.elapsed())));
         if let Some(trace) = trace.as_deref() {
             line = line.trace(trace);
