@@ -1,0 +1,8 @@
+//! Crystal 201189f8 data/items/appearances.dat and the admitted Tibia 15.30
+//! appearance asset agree: these two fixed bookstand pieces have no unpass or
+//! unsight flags. Crystal items.xml:53184-53186,55137-55139 adds no override.
+//! They overhang Ghulosh's first staging pad in both the donor and the shipped B3.
+pub(super) fn is_passable_scenery(key: &str, revision: &str) -> bool {
+    revision == "definition-r1"
+        && matches!(key, "oteryn:item.tibia.i28144" | "oteryn:item.tibia.i28891")
+}

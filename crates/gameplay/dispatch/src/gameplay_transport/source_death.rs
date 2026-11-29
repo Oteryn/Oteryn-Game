@@ -541,6 +541,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .map_err(|_| ())?
         {
             let event = &begin.events()[index];
+            if event.name() == crate::content::bosses::activity_template::library::DEATH_CALLBACK
+                && states.native_callbacks.ghulosh_death(
+                    runtime,
+                    room,
+                    &begin,
+                    notice.enqueued_at_us().ok_or(())?,
+                )?
+            {
+                runtime
+                    .acknowledge_source_creature_death_event(&begin, event)
+                    .map_err(|_| ())?;
+                continue;
+            }
             if let Some(action) = &states.source_death_action {
                 if !action.current_for(runtime) {
                     return Err(());

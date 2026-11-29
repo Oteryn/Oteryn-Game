@@ -28,6 +28,8 @@ use std::collections::BTreeSet;
 use std::fmt;
 use std::sync::Arc;
 
+mod library_bookstand;
+
 /// The coordinate frame of a Channel's movement cells over a world bundle: native `x`, `y` and
 /// legacy `z` (native floor `-z`).
 const BUNDLE_FRAME: &str = "oteryn:frame/world-bundle-v3";
@@ -129,12 +131,15 @@ pub fn native_item_definition(
         )
     });
     let attributes = profile.map(|profile| &profile.attributes);
+    let passable = library_bookstand::is_passable_scenery(key, revision);
     Some(ItemDefinition {
         reference,
-        solid: attributes.and_then(|attributes| attributes.blocks_movement),
+        solid: attributes
+            .and_then(|attributes| attributes.blocks_movement)
+            .or_else(|| passable.then_some(false)),
         blocks_projectile: attributes
             .and_then(|attributes| attributes.blocks_projectile)
-            .unwrap_or(true),
+            .unwrap_or(!passable),
         pickupable,
         door,
     })

@@ -294,7 +294,7 @@ pub(super) async fn execute_proposals(
         if proposal.list != crate::ai_think::profile_schedule::ScheduleList::Attack {
             continue;
         }
-        let Some(parent_source) = source_for(runtime, native, proposal) else {
+        let Some(mut parent_source) = source_for(runtime, native, proposal) else {
             if let Some(source) = composed::source_for(runtime, native, proposal) {
                 composed::execute(
                     runtime,
@@ -314,6 +314,9 @@ pub(super) async fn execute_proposals(
             }
             continue;
         };
+        let ghulosh_beam = states
+            .native_callbacks
+            .qualify_ghulosh_beam(proposal.issuer, &mut parent_source)?;
         let source = match parent_source.selected_variant(proposal) {
             Ok(Some((_, child))) => child,
             Ok(None) => &parent_source,
@@ -414,6 +417,17 @@ pub(super) async fn execute_proposals(
                 spells.retained_activity_time(proposal.issuer, proposal.list, proposal.entry_index);
             states.monster_spells = spells;
             if let Ok(outcome) = result {
+                if ghulosh_beam {
+                    states.native_callbacks.commit_ghulosh_beam(
+                        runtime,
+                        room,
+                        proposal.issuer,
+                        proposal.occurrence.id().as_str(),
+                        &reader.source_visual_positions(),
+                        outcome.requested,
+                        now,
+                    )?;
+                }
                 if let Some(activity_time) = activity_time
                     && let Ok(snapshot) = runtime.companion_snapshot(proposal.issuer)
                 {
@@ -605,9 +619,13 @@ impl SourceShape<'_> {
             Self::Composed(source) => source.details().area.is_some(),
         }
     }
+    fn is_ghulosh_beam(&self) -> bool {
+        matches!(self, Self::Spell(source) if source.area.is_some()
+            && source.ability.key == crate::content::bosses::activity_template::library::DEATH_BEAM)
+    }
     fn allows_empty_players(&self) -> bool {
         match self {
-            Self::Spell(source) => source.appearance_cast,
+            Self::Spell(source) => source.appearance_cast || self.is_ghulosh_beam(),
             Self::Composed(_) => true,
         }
     }
@@ -857,7 +875,7 @@ async fn prepare_source_reader_checked<'native>(
                     .then_some((position.x, position.y, position.floor))
             })
             .collect();
-    } else if area && callback.is_none() {
+    } else if area && callback.is_none() && !source.is_ghulosh_beam() {
         // Empty tiles do not receive a hit: requiring their mutable metadata
         // can retain an entire cast forever at a usable door or map boundary.
         // Composed casts also have authored creature callbacks, so retain their
@@ -901,12 +919,18 @@ async fn prepare_source_reader_checked<'native>(
                         z: i32::from(at.floor),
                     },
                 )
-                .is_ok_and(|tile| {
-                    tile.flags().block_projectile
-                        || tile.flags().block_solid
-                        || tile.flags().protection_zone
-                        || tile.flags().floor_change
-                })
+                .map_or_else(
+                    |error| {
+                        source.is_ghulosh_beam()
+                            && matches!(error, crate::content::SpellTileLookupError::Absent)
+                    },
+                    |tile| {
+                        tile.flags().block_projectile
+                            || tile.flags().block_solid
+                            || tile.flags().protection_zone
+                            || tile.flags().floor_change
+                    },
+                )
         {
             tiles.insert((x, y, at.floor), Some(false));
             continue;

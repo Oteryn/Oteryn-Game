@@ -4,6 +4,8 @@ use oteryn_gameplay_domain::domain::{carrier_values::CarrierError, condition::Co
 use std::collections::BTreeMap;
 use std::sync::Arc;
 
+mod library;
+
 use super::project::{ProjectV2AuthoringProfileData, ProjectV2SpawnEligibility};
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]

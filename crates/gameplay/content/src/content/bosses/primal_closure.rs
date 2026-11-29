@@ -101,6 +101,14 @@ fn pod_closed(pod: &ItemProfileRecord) -> bool {
 }
 
 pub(super) fn abilities_closed(record: &CreatureProfileRecord) -> bool {
+    check_abilities(record, false)
+}
+
+pub(super) fn abilities_closed_with_summons(record: &CreatureProfileRecord) -> bool {
+    check_abilities(record, true)
+}
+
+fn check_abilities(record: &CreatureProfileRecord, allow_summons: bool) -> bool {
     let Some(crate::content::ProjectV2AuthoringProfile {
         data: ProjectV2AuthoringProfileData::Behavior(behavior),
         ..
@@ -108,7 +116,7 @@ pub(super) fn abilities_closed(record: &CreatureProfileRecord) -> bool {
     else {
         return false;
     };
-    behavior.summons.is_none()
+    (allow_summons || behavior.summons.is_none())
         && behavior.event_bindings.is_empty()
         && behavior
             .attacks

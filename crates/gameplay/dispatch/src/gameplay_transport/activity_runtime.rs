@@ -443,6 +443,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             return Err(ActivityRuntimeRegistrationError);
         }
         let mut states = self.states.for_activity();
+        states.register_ghulosh(&template.key, &runtime, room, active)?;
         if let Some(callbacks) = source_callbacks {
             states.spell_states.get_mut().soul_war_callbacks = callbacks;
         }

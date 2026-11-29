@@ -198,7 +198,7 @@ pub(super) fn compiled_step_passage(
     })
 }
 
-fn compile_regions(
+pub(super) fn compile_regions(
     minimum: crate::map::overlay::TilePos,
     maximum: crate::map::overlay::TilePos,
     start: crate::map::overlay::TilePos,

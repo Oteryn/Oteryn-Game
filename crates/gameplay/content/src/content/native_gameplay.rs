@@ -14,6 +14,7 @@ mod boss_reward_bindings;
 mod galthen_furniture;
 #[path = "native_gameplay/galthen_loot.rs"]
 mod galthen_loot;
+mod library_corpse_items;
 #[path = "native_gameplay/m25_corpse_items.rs"]
 mod m25_corpse_items;
 
@@ -952,6 +953,31 @@ impl NativeGameplayInput {
             }
             None => native_cosmetics::unavailable(),
         };
+        let item_keys = manifest
+            .item_keys
+            .map(|pin| load(pin, MAX_PROFILES))
+            .transpose()?;
+        let item_profiles = library_corpse_items::merge(
+            starting_loadout_input::merge(
+                item_profile_updates::merge(
+                    manifest
+                        .item_profiles
+                        .map(|pin| load(pin, MAX_ITEM_PROFILES))
+                        .transpose()?,
+                    manifest
+                        .item_profile_updates
+                        .map(|pin| load(pin, MAX_PROFILES))
+                        .transpose()?,
+                )?,
+                manifest
+                    .starting_loadout_item_profiles
+                    .map(|pin| load(pin, MAX_PROFILES))
+                    .transpose()?,
+            )?,
+            item_keys
+                .as_ref()
+                .filter(|_| manifest.loot_tables.is_some()),
+        )?;
         Ok(Self {
             cosmetics,
             native_map_profile: manifest.native_map_profile,
@@ -975,10 +1001,7 @@ impl NativeGameplayInput {
                 .progression
                 .map(|pin| load(pin, MAX_PROGRESSION_SECTION_BYTES))
                 .transpose()?,
-            item_keys: manifest
-                .item_keys
-                .map(|pin| load(pin, MAX_PROFILES))
-                .transpose()?,
+            item_keys,
             loot_tables: manifest
                 .loot_tables
                 .map(|pin| load(pin, MAX_PROFILES))
@@ -987,22 +1010,7 @@ impl NativeGameplayInput {
             source_selection: load(manifest.source_selection, MAX_SELECTION)?,
             creature_profiles: load(manifest.creature_profiles, MAX_CREATURE_PROFILES)?,
             presentation_profiles: load(manifest.presentation_profiles, MAX_PROFILES)?,
-            item_profiles: starting_loadout_input::merge(
-                item_profile_updates::merge(
-                    manifest
-                        .item_profiles
-                        .map(|pin| load(pin, MAX_ITEM_PROFILES))
-                        .transpose()?,
-                    manifest
-                        .item_profile_updates
-                        .map(|pin| load(pin, MAX_PROFILES))
-                        .transpose()?,
-                )?,
-                manifest
-                    .starting_loadout_item_profiles
-                    .map(|pin| load(pin, MAX_PROFILES))
-                    .transpose()?,
-            )?,
+            item_profiles,
             spell_appearances: manifest
                 .spell_appearances
                 .map(|pin| load(pin, MAX_PROFILES))
@@ -1559,6 +1567,7 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
         m25_corpse_items::admit_exact_bindings(&mut admitted, &m25_items)?;
         source_reward_items.extend(m25_items);
         source_reward_items.extend(galthen_furniture::qualified_records()?);
+        source_reward_items.extend(library_corpse_items::qualified_records()?);
         let galthen_source = galthen_loot::qualified_records()?;
         let galthen_global = galthen_loot::qualified_global_records(&galthen_source)?;
         source_reward_items.extend(galthen_source);
@@ -1988,6 +1997,7 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
         .then(|| super::creature_reward::LootTablesSection::decode(sections[11], &creatures))
         .transpose()?;
     if let (Some(loot), Some(items)) = (&mut loot, &items) {
+        library_corpse_items::apply_loot_facts(loot, items);
         apply_loot_item_stack_policies(loot, items);
     }
     let reward_table = Arc::new(
