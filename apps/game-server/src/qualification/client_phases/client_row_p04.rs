@@ -1057,9 +1057,7 @@ async fn verify_boundary_transcript(
                     return Err("P04 native panel rendered empty".into());
                 }
             }
-            let logout = session.logout().await?;
-            session.drain_through_logout(logout).await?;
-            Ok(())
+            super::harness_support::asserted_replay_logout(session).await
         },
     ).await?;
     evidence(&format!("P04_PRODUCTION_REPLAY session={} level={level} capacity={} free={}",

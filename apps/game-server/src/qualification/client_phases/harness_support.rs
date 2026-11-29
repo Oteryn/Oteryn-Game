@@ -51,14 +51,7 @@ pub(super) async fn asserted_logout_with(
     let mut database = sqlx::PgConnection::connect(url).await?;
     let session = client.join_snapshot().game_session_id;
     mechanic_logout_once(async || {
-        let outcome = client.session_mut().logout().await?;
-        let duplicates = client.session_mut().take_duplicate_outcomes();
-        if !duplicates.is_empty() {
-            return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
-        }
-        if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
-            return Err(format!("asserted logout refused: {outcome:?}").into());
-        }
+        let outcome = assert_logout_reply(client.session_mut()).await?;
         let released: bool = sqlx::query_scalar(
             "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
              WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
@@ -86,6 +79,26 @@ pub(super) async fn asserted_logout_with(
         }
         Ok(outcome)
     }).await
+}
+
+async fn assert_logout_reply<S: oteryn_dev_client::native_session::SessionStream>(
+    session: &mut oteryn_dev_client::native_session::Session<S>,
+) -> TestResult<LogoutOutcome> {
+    let outcome = session.logout().await?;
+    let duplicates = session.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
+    }
+    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+        return Err(format!("asserted logout refused: {outcome:?}").into());
+    }
+    Ok(outcome)
+}
+
+pub(super) async fn asserted_replay_logout(session: &mut ReplaySession<'_, '_>) -> TestResult {
+    let outcome = assert_logout_reply(session).await?;
+    session.drain_through_logout(outcome).await?;
+    Ok(())
 }
 
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
