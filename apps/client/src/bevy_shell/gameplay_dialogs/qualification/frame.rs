@@ -136,19 +136,10 @@ pub(super) fn click(world: &mut World, point: Vec2, button: &str) -> Result {
         let x = (origin.x + point.x.round() as i32).to_string();
         let y = (origin.y + point.y.round() as i32).to_string();
         let status = std::process::Command::new("timeout")
-            .args([
-                "1s",
-                "xdotool",
-                "mousemove",
-                "--sync",
-                &x,
-                &y,
-                "click",
-                button,
-            ])
+            .args(["1s", "xdotool", "mousemove", &x, &y, "click", button])
             .status()?;
         if !status.success() {
-            return Err("I09 native X11 input injection failed".into());
+            return Err(format!("I09 native X11 input injection failed ({status})").into());
         }
         Ok(())
     })?
@@ -423,28 +414,31 @@ mod tests {
             RenderLayers::layer(1),
         ));
         #[derive(Resource, Default)]
-        struct NativeClick(bool);
+        struct NativeClick(u32);
 
         fn record_click(
             mut events: MessageReader<bevy::winit::RawWinitWindowEvent>,
             mut received: ResMut<NativeClick>,
         ) {
-            received.0 |= events.read().any(|event| {
-                matches!(
-                    event.event,
-                    winit::event::WindowEvent::MouseInput {
-                        state: winit::event::ElementState::Pressed,
-                        button: winit::event::MouseButton::Left,
-                        ..
-                    }
-                )
-            });
+            received.0 += events
+                .read()
+                .filter(|event| {
+                    matches!(
+                        event.event,
+                        winit::event::WindowEvent::MouseInput {
+                            state: winit::event::ElementState::Pressed,
+                            button: winit::event::MouseButton::Left,
+                            ..
+                        }
+                    )
+                })
+                .count() as u32;
         }
         app.init_resource::<NativeClick>()
             .add_systems(Update, record_click);
         let start = Instant::now();
         let mut hidden = false;
-        let mut sent_click = false;
+        let mut sent_clicks = 0;
         let result = std::sync::Arc::new(std::sync::Mutex::new(None));
         let output = result.clone();
         app.add_systems(Last, move |world: &mut World| {
@@ -464,11 +458,11 @@ mod tests {
                 if hidden && !matches {
                     return Ok(Some(()));
                 }
-                if !sent_click && matches {
+                if sent_clicks < 2 && matches && world.resource::<NativeClick>().0 == sent_clicks {
                     click(world, center.as_vec2(), "1")?;
-                    sent_click = true;
+                    sent_clicks += 1;
                 }
-                if !hidden && matches && world.resource::<NativeClick>().0 {
+                if !hidden && matches && world.resource::<NativeClick>().0 == 2 {
                     with_window(world, |window| {
                         window.set_visible(false);
                         Ok(())
