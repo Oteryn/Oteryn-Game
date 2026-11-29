@@ -42,10 +42,9 @@ async fn send(
 }
 
 fn active(reply: &wire::Reply) -> Option<&wire::Slot> {
-    reply
-        .slots
-        .iter()
-        .find(|slot| slot.selected == RAT && slot.bonus != 0)
+    reply.slots.iter().find(|slot| {
+        slot.state == 2 && slot.selected == RAT && slot.bonus == 4 && slot.hunting_seconds > 0
+    })
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {

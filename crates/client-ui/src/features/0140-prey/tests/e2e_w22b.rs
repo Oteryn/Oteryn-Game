@@ -19,7 +19,7 @@ fn rat_slot() -> prey::Slot {
         state: 2,
         creatures: Vec::new(),
         selected: "oteryn:creature.rat".into(),
-        bonus: 3,
+        bonus: 4,
         grade: 4,
         percent: 20,
         hunting_seconds: 7_200,
@@ -60,7 +60,7 @@ fn captured() -> Result<Captured, Error> {
         refused: Vec::new(),
         refused_current: encode(&reply(0))?,
         expected: format!(
-            "slot=1\nstate=2\nselected=oteryn:creature.rat\nbonus=3\ngrade=4\npercent=20\nselection_epoch=5\nrefusal_status={}\n",
+            "slot=1\nstate=2\nselected=oteryn:creature.rat\nbonus=4\ngrade=4\npercent=20\nselection_epoch=5\nrefusal_status={}\n",
             CommandStatus::Rejected as u32
         ),
     })
@@ -98,6 +98,19 @@ fn e2e_w22b_replays_active_rat_loot_bonus_and_refusal() -> Result<(), Error> {
     ));
     assert_eq!(panel.feedback, None);
     let slot = panel.slot(number).ok_or("slot absent")?.clone();
+    assert_eq!(slot.state, 2, "the Rat slot must be actively hunting");
+    assert_eq!(slot.selected, "oteryn:creature.rat");
+    assert_eq!(slot.bonus, 4, "the Rat slot must grant Loot");
+    assert!(slot.hunting_seconds > 0);
+    assert_eq!(
+        slot_text(&slot),
+        format!(
+            "Slot {number} · rat\r\nLoot +{}% · grade {} · {} min",
+            slot.percent,
+            slot.grade,
+            slot.hunting_seconds.div_ceil(60),
+        )
+    );
     assert_eq!(slot.state.to_string(), value(expected, "state")?);
     assert_eq!(slot.selected, value(expected, "selected")?);
     assert_eq!(slot.bonus.to_string(), value(expected, "bonus")?);
