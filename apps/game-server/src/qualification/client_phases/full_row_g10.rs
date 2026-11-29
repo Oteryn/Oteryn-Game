@@ -151,43 +151,58 @@ async fn boss_catalogue(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::boss_encounter as wire;
     // Global: https://tibia.fandom.com/wiki/Grand_Master_Oberon
     // Global: https://tibia.fandom.com/wiki/Bosstiary/Categories
-    let query = wire::catalogue::Query {
+    let mut query = wire::catalogue::Query {
         after: 0,
         category: 2,
         search: "Grand Master Oberon".into(),
     };
-    let payload = query
-        .encode()
-        .ok_or("step=boss-catalogue;observed=encoder")?;
-    let reply = command(
-        client,
-        wire::CAPABILITY_BOSS_ENCOUNTER_V1,
-        wire::COMMAND_TYPE_BOSS_COOLDOWNS,
-        &payload,
-    )
-    .await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!("step=boss-catalogue;observed={reply:?}").into());
+    let mut found = false;
+    // The cursor advances over scanned records, even when the filter produces no matches.
+    loop {
+        let payload = query
+            .encode()
+            .ok_or("step=boss-catalogue;observed=encoder")?;
+        let reply = command(
+            client,
+            wire::CAPABILITY_BOSS_ENCOUNTER_V1,
+            wire::COMMAND_TYPE_BOSS_COOLDOWNS,
+            &payload,
+        )
+        .await?;
+        if reply.status != CommandStatus::Accepted {
+            return Err(format!("step=boss-catalogue;observed={reply:?}").into());
+        }
+        let page = wire::catalogue::Page::decode(&reply.payload)
+            .ok_or("step=boss-catalogue;observed=malformed-page")?;
+        if page.points != 0 {
+            return Err(format!("step=boss-catalogue;observed=points-{}", page.points).into());
+        }
+        for entry in page.entries {
+            if found
+                || entry.key != "oteryn:creature.grand_master_oberon"
+                || entry.name != "Grand Master Oberon"
+                || entry.category != 2
+                || entry.kills != 0
+                || entry.thresholds != [5, 20, 60]
+                || entry.points != [10, 40, 100]
+                || entry.look == 0
+                || entry.object
+            {
+                return Err(format!("step=boss-catalogue;observed={entry:?}").into());
+            }
+            found = true;
+        }
+        match page.next {
+            Some(next) if next.checked_sub(query.after) == Some(64) => query.after = next,
+            Some(next) => {
+                return Err(
+                    format!("step=boss-catalogue;observed=invalid-scan-cursor-{next}").into(),
+                );
+            }
+            None if found => return Ok(()),
+            None => return Err("step=boss-catalogue;observed=missing-grand-master-oberon".into()),
+        }
     }
-    let page = wire::catalogue::Page::decode(&reply.payload)
-        .ok_or("step=boss-catalogue;observed=malformed-page")?;
-    let [entry] = page.entries.as_slice() else {
-        return Err(format!("step=boss-catalogue;observed={page:?}").into());
-    };
-    if page.points != 0
-        || page.next.is_some()
-        || entry.key != "oteryn:creature.grand_master_oberon"
-        || entry.name != "Grand Master Oberon"
-        || entry.category != 2
-        || entry.kills != 0
-        || entry.thresholds != [5, 20, 60]
-        || entry.points != [10, 40, 100]
-        || entry.look == 0
-        || entry.object
-    {
-        return Err(format!("step=boss-catalogue;observed={page:?}").into());
-    }
-    Ok(())
 }
 
 #[derive(sqlx::FromRow, PartialEq, Eq)]
