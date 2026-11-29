@@ -254,7 +254,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if selected.is_some_and(|(bound, _)| bound != item) {
             return None;
         }
-        let fence = self.training_fence(item).await?;
+        let fence = match self
+            .root
+            .read_logout_gameplay_fence(self.character, admitted.game_session_id)
+            .await
+        {
+            Ok(fence) => fence?,
+            Err(error) => {
+                super::operator_event(&format!(
+                    "event=logout_training_fence_unavailable failure={error:?}"
+                ));
+                return None;
+            }
+        };
+        if fence.item_fence() != item {
+            return None;
+        }
         let selected = selected.map(|(_, skill)| skill);
         let house = if let Some(actor) = admitted.runtime_actor {
             let runtime = self.runtime.lock().await;
