@@ -169,10 +169,10 @@ pub(super) async fn seed(
     let coin = &[(1, 3031, 1)][..];
     let mut corpses: Vec<(u32, i32, i32, &[(u32, u32, u32)])> = Vec::new();
     if matches!(layout, Layout::Nearby) {
-        let two_platinum = &[(1, 3035, 1), (2, 3035, 1)][..];
-        corpses.push((u32::MAX - 170, -1, 0, two_platinum));
+        corpses.push((u32::MAX - 170, -1, 0, coin));
     } else if matches!(layout, Layout::Cap) {
-        corpses.extend((0..31).map(|index| (u32::MAX - 100 + index, 1, 0, coin)));
+        let two_platinum = &[(1, 3035, 1), (2, 3035, 1)][..];
+        corpses.extend((0..31).map(|index| (u32::MAX - 100 + index, 1, 0, two_platinum)));
     } else {
         corpses.extend([
             (

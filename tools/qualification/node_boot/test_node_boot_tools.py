@@ -999,7 +999,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             marker.touch()
             os.utime(marker, ns=(1, 1))
             envelopes = {}
-            for key in [*range(1, 21), 24, 26, 27, 28, 29]:
+            for key in [*range(1, 21), 24, 26, 27, 28, 29, 30, 31]:
                 envelopes[key] = json.dumps({
                     "command_id": key, "server_sequence": key,
                     "game_session_id": first if key < 12 else relog, "payload": [], "status": 1,

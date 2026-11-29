@@ -422,7 +422,7 @@ impl Capture<'_> {
             .checked_add(if key == 27 { 2 } else { i32::from(east_stack) })
             .ok_or("I07 corpse tile overflow")?;
         let expected_corpse_count = match key {
-            26 | 28 => 41,
+            26 | 28 => 42,
             27 => 11,
             _ => 10,
         };
@@ -474,7 +474,8 @@ impl Capture<'_> {
         ];
         {
             for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (-1, 1), (0, 1)] {
-                expected_tiles.push(((actor.x + dx, actor.y + dy), 1));
+                let count = 1 + usize::from(matches!(key, 26 | 28) && (dx, dy) == (-1, 0));
+                expected_tiles.push(((actor.x + dx, actor.y + dy), count));
             }
         }
         if key == 27 {
@@ -1861,90 +1862,28 @@ async fn run_journey(
     quick_loot_reply_barrier(&mut fresh).await?;
     require_no_loot_custody_events(fresh.take_events(), before_distant_loot, capture.previous)?;
     evidence("I07_TARGETED_REACH distance=2 refusal=stale");
-    let mut cap_items = Vec::new();
-    {
-        budget.begin_fixture();
-        timing.enter("cap_provisioning");
-        provision_while_serving(&mut fresh, "i07-loot-cap".into()).await?;
-        budget.begin_gameplay();
-        timing.enter("cap_verification");
-        let mut context = *fresh.join_snapshot().game_session_id.as_bytes();
-        context[15] ^= 0xe1;
-        let ids: Vec<Vec<u8>> = sqlx::query_scalar(
-            "SELECT uuid_send(g.item_instance_id) FROM game_item_ground_locations g
-             JOIN game_item_mint_receipts r USING (item_instance_id)
-             WHERE substring(g.corpse_ref from 1 for 16)=$1 AND g.spatial_position=$2
-               AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
-             ORDER BY g.corpse_ref DESC LIMIT 32",
-        )
-        .bind(context.as_slice())
-        .bind(&adjacent)
-        .fetch_all(&mut database)
-        .await?;
-        if ids.len() != 31 {
-            return Err("I07 cap fixture must contain 31 new corpses on the east tile".into());
-        }
-        for id in ids {
-            let contents = placements(&mut database, Storage::Corpse, character, &id).await?;
-            let [item] = contents.as_slice() else {
-                return Err("I07 cap corpse must contain exactly one entry".into());
-            };
-            if (item.key.as_str(), item.quantity, item.slot) != ("oteryn:item.tibia.i3031", 1, 1) {
-                return Err("I07 cap corpse entry must be one gold coin in slot one".into());
-            }
-            cap_items.push((id, contents));
-        }
-        let outcomes: Vec<_> = cap_items[..30]
-            .iter()
-            .flat_map(|(_, items)| items.iter().map(|item| (item, true)))
-            .collect();
-        capture.loot_all(&mut fresh, 26, true, &outcomes).await?;
-        expected_pouch[0].quantity += 30;
-        require_placements(
-            &mut database,
-            Storage::InboxPouch,
-            character,
-            &pouch,
-            &expected_pouch,
-        )
-        .await?;
-        let (remainder, items) = &cap_items[30];
-        require_placements(&mut database, Storage::Corpse, character, remainder, items).await?;
-        evidence("I07_STACK_CAP accepted=30 thirty_first=excluded");
-
-        let remainder_outcomes: Vec<_> = items
-            .iter()
-            .map(|item| (item, true))
-            .chain([(listed, false)])
-            .collect();
-        capture
-            .loot_all(&mut fresh, 28, true, &remainder_outcomes)
-            .await?;
-        expected_pouch[0].quantity += 1;
-        require_placements(&mut database, Storage::Corpse, character, remainder, &[]).await?;
-        require_placements(
-            &mut database,
-            Storage::InboxPouch,
-            character,
-            &pouch,
-            &expected_pouch,
-        )
-        .await?;
-        require_placements(
-            &mut database,
-            Storage::Corpse,
-            character,
-            listed_corpse,
-            std::slice::from_ref(listed),
-        )
-        .await?;
-        evidence("I07_STACK_CAP_REPEAT moved=1 skipped=1");
-    }
     budget.begin_fixture();
-    timing.enter("nearby_followup_provisioning");
+    timing.enter("cap_provisioning");
+    provision_while_serving(&mut fresh, "i07-loot-cap".into()).await?;
     provision_while_serving(&mut fresh, "i07-loot-nearby".into()).await?;
     budget.begin_gameplay();
-    timing.enter("nearby_followup_verification");
+    timing.enter("cap_verification");
+    let mut context = *fresh.join_snapshot().game_session_id.as_bytes();
+    context[15] ^= 0xe1;
+    let ids: Vec<Vec<u8>> = sqlx::query_scalar(
+        "SELECT uuid_send(g.item_instance_id) FROM game_item_ground_locations g
+         JOIN game_item_mint_receipts r USING (item_instance_id)
+         WHERE substring(g.corpse_ref from 1 for 16)=$1 AND g.spatial_position=$2
+           AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
+         ORDER BY g.corpse_ref DESC LIMIT 32",
+    )
+    .bind(context.as_slice())
+    .bind(&adjacent)
+    .fetch_all(&mut database)
+    .await?;
+    if ids.len() != 31 {
+        return Err("I07 cap fixture must contain 31 new corpses on the east tile".into());
+    }
     let mut nearby_context = *fresh.join_snapshot().game_session_id.as_bytes();
     nearby_context[15] ^= 0xe4;
     let west = cell(
@@ -1968,25 +1907,61 @@ async fn run_journey(
     let [nearby_corpse] = nearby_ids.as_slice() else {
         return Err("I07 Nearby follow-up requires one new west corpse".into());
     };
-    let platinum = placements(&mut database, Storage::Corpse, character, nearby_corpse).await?;
-    if !platinum
-        .iter()
-        .map(|item| (item.key.as_str(), item.quantity, item.slot))
-        .eq([
-            ("oteryn:item.tibia.i3035", 1, 1),
-            ("oteryn:item.tibia.i3035", 1, 2),
-        ])
-    {
-        return Err("I07 Nearby corpse must contain two separate one-platinum entries".into());
+    let mut cap_items = Vec::new();
+    for id in ids {
+        let contents = placements(&mut database, Storage::Corpse, character, &id).await?;
+        if !contents
+            .iter()
+            .map(|item| (item.key.as_str(), item.quantity, item.slot))
+            .eq([
+                ("oteryn:item.tibia.i3035", 1, 1),
+                ("oteryn:item.tibia.i3035", 1, 2),
+            ])
+        {
+            return Err(
+                "I07 cap corpse requires two individually eligible platinum entries".into(),
+            );
+        }
+        cap_items.push((id, contents));
     }
-    let nearby_outcomes: Vec<_> = platinum
+    let west_items = placements(&mut database, Storage::Corpse, character, nearby_corpse).await?;
+    let [west_coin] = west_items.as_slice() else {
+        return Err("I07 Nearby fixture requires exactly one west coin".into());
+    };
+    if (west_coin.key.as_str(), west_coin.quantity, west_coin.slot)
+        != ("oteryn:item.tibia.i3031", 1, 1)
+    {
+        return Err("I07 Nearby west coin definition or placement differs".into());
+    }
+
+    // The same 31 nonempty east corpses exercise both caps. Accept Only preserves
+    // their platinum during Nearby while allowing the gold on the west field.
+    let filter_select = |mode| QuickLootRequest {
+        filter_mode: Some(mode),
+        ..request(QuickLootAction::FilterSelect)
+    };
+    capture
+        .probe(
+            &mut fresh,
+            30,
+            filter_select(QuickLootFilterMode::Accept),
+            &[],
+        )
+        .await?;
+    let mut east: Vec<(&[u8], &[Placement])> = cap_items
         .iter()
-        .map(|item| (item, true))
-        .chain([(spare, false), (listed, false)])
+        .map(|(id, items)| (id.as_slice(), items.as_slice()))
+        .chain([(listed_corpse.as_slice(), std::slice::from_ref(listed))])
         .collect();
-    let mut platinum_stack = platinum[0].clone();
-    platinum_stack.quantity = 2;
-    platinum_stack.slot = expected_pouch[0].slot + 1;
+    east.sort_unstable_by_key(|(id, _)| *id);
+    if !east[..30].iter().any(|(id, _)| *id == listed_corpse) {
+        return Err("I07 expected older filtered corpse among the 30 east selections".into());
+    }
+    let nearby_outcomes: Vec<_> = east[..30]
+        .iter()
+        .flat_map(|(_, items)| items.iter().map(|item| (item, false)))
+        .chain([(spare, false), (west_coin, true)])
+        .collect();
     quick_loot_reply_barrier(&mut fresh).await?;
     let _ = fresh.take_events();
     let before_nearby = fresh.session_mut().last_server_sequence();
@@ -1998,7 +1973,9 @@ async fn run_journey(
             &nearby_outcomes,
         )
         .await?;
-    expected_pouch.push(platinum_stack);
+    quick_loot_reply_barrier(&mut fresh).await?;
+    require_no_loot_custody_events(fresh.take_events(), before_nearby, capture.previous)?;
+    expected_pouch[0].quantity += 1;
     require_placements(
         &mut database,
         Storage::InboxPouch,
@@ -2015,6 +1992,9 @@ async fn run_journey(
         &[],
     )
     .await?;
+    for (id, items) in &cap_items {
+        require_placements(&mut database, Storage::Corpse, character, id, items).await?;
+    }
     for (id, item, inside) in &boundary {
         if !inside {
             require_placements(
@@ -2027,7 +2007,64 @@ async fn run_journey(
             .await?;
         }
     }
-    evidence("I07_NEARBY_FOLLOWUP west_corpses=1 skipped_fields=2 platinum_delta=2");
+    evidence("I07_NEARBY_CAP east_corpses=30 west_credit=1 skipped_fields=2");
+
+    capture
+        .probe(
+            &mut fresh,
+            31,
+            filter_select(QuickLootFilterMode::Skip),
+            &[],
+        )
+        .await?;
+    let outcomes: Vec<_> = cap_items[..30]
+        .iter()
+        .flat_map(|(_, items)| items.iter().map(|item| (item, true)))
+        .collect();
+    capture.loot_all(&mut fresh, 26, true, &outcomes).await?;
+    let mut platinum_stack = cap_items[0].1[0].clone();
+    platinum_stack.quantity = 60;
+    platinum_stack.slot = expected_pouch[0].slot + 1;
+    expected_pouch.push(platinum_stack);
+    require_placements(
+        &mut database,
+        Storage::InboxPouch,
+        character,
+        &pouch,
+        &expected_pouch,
+    )
+    .await?;
+    let (remainder, items) = &cap_items[30];
+    require_placements(&mut database, Storage::Corpse, character, remainder, items).await?;
+    evidence("I07_STACK_CAP accepted=30 credited_items=60 thirty_first=excluded");
+
+    let remainder_outcomes: Vec<_> = items
+        .iter()
+        .map(|item| (item, true))
+        .chain([(listed, false)])
+        .collect();
+    capture
+        .loot_all(&mut fresh, 28, true, &remainder_outcomes)
+        .await?;
+    expected_pouch[1].quantity += 2;
+    require_placements(&mut database, Storage::Corpse, character, remainder, &[]).await?;
+    require_placements(
+        &mut database,
+        Storage::InboxPouch,
+        character,
+        &pouch,
+        &expected_pouch,
+    )
+    .await?;
+    require_placements(
+        &mut database,
+        Storage::Corpse,
+        character,
+        listed_corpse,
+        std::slice::from_ref(listed),
+    )
+    .await?;
+    evidence("I07_STACK_CAP_REPEAT moved=2 skipped=1");
     timing.enter("corpse_logout");
     require_no_loot_custody_events(
         logout_events(&mut fresh).await?,
@@ -2106,23 +2143,14 @@ async fn run_journey(
         )
         .await?;
     }
-    for (id, items) in &cap_items {
+    for (id, _) in &cap_items {
         require_placements(&mut database, Storage::Corpse, character, id, &[]).await?;
-        for item in items {
-            require_retired_donor(&mut database, &item.item).await?;
-        }
     }
-    require_placements(
-        &mut database,
-        Storage::Corpse,
-        character,
-        nearby_corpse,
-        &[],
-    )
-    .await?;
-    for donor in platinum.iter().skip(1) {
+    for donor in cap_items.iter().flat_map(|(_, items)| items).skip(1) {
         require_retired_donor(&mut database, &donor.item).await?;
     }
+    require_placements(&mut database, Storage::Corpse, character, nearby_corpse, &[]).await?;
+    require_retired_donor(&mut database, &west_coin.item).await?;
     evidence("I07_MERGE_DONOR lifecycle=retired quantity=0 after_relog=true donors=food,gold");
     capture_restore(&mut readback, capture_dir, "restore").await?;
     let inventory = readback
@@ -2825,7 +2853,7 @@ fn require_no_loot_custody_events(
         .collect();
     if !custody_events.is_empty() {
         return Err(format!(
-            "I07 a refused Quick Loot command emitted custody updates: command_id={command_id} before_send={before_send} reply_sequence={reply_sequence} custody_events={custody_events:?}"
+            "I07 Quick Loot emitted unexpected custody updates: command_id={command_id} before_send={before_send} reply_sequence={reply_sequence} custody_events={custody_events:?}"
         )
         .into());
     }

@@ -827,7 +827,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         false,
     );
     assert_eq!(expected.nearby_extra_coins.len(), 6);
-    assert_eq!(expected.cap_coins.len(), 31);
+    assert_eq!(expected.cap_coins.len(), 62);
     let nearby_items: Vec<_> = expected
         .nearby_extra_coins
         .iter()
@@ -848,7 +848,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     let cap_items: Vec<_> = expected
         .cap_coins
         .iter()
-        .take(30)
+        .take(60)
         .copied()
         .map(|item| (item, true))
         .collect();
@@ -1090,13 +1090,32 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         ),
     ));
     probes.push((27, (Action::LootAll, &[], None)));
+    probes.push((30, (Action::Select(accept), &[], None)));
+    assert_eq!(expected.nearby_followup_items.len(), 61);
+    assert_eq!(
+        expected
+            .nearby_followup_items
+            .iter()
+            .filter(|(_, accepted)| *accepted)
+            .count(),
+        1
+    );
+    probes.push((
+        29,
+        (
+            Action::LootAll,
+            &expected.nearby_followup_items,
+            Some("Looted 1 of 61 items"),
+        ),
+    ));
+    probes.push((31, (Action::Select(skip), &[], None)));
     {
         probes.push((
             26,
-            (Action::LootAll, &cap_items, Some("Looted 30 of 30 items")),
+            (Action::LootAll, &cap_items, Some("Looted 60 of 60 items")),
         ));
     }
-    let remainder: Vec<_> = expected.cap_coins[30..]
+    let remainder: Vec<_> = expected.cap_coins[60..]
         .iter()
         .copied()
         .map(|item| (item, true))
@@ -1104,24 +1123,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         .collect();
     probes.push((
         28,
-        (Action::LootAll, &remainder, Some("Looted 1 of 2 items")),
-    ));
-    assert_eq!(expected.nearby_followup_items.len(), 4);
-    assert_eq!(
-        expected
-            .nearby_followup_items
-            .iter()
-            .filter(|(_, accepted)| *accepted)
-            .count(),
-        2
-    );
-    probes.push((
-        29,
-        (
-            Action::LootAll,
-            &expected.nearby_followup_items,
-            Some("Looted 2 of 4 items"),
-        ),
+        (Action::LootAll, &remainder, Some("Looted 2 of 3 items")),
     ));
     for (key, (action, expected_items, notice)) in probes {
         let session_index = usize::from(key >= 12);
@@ -1258,7 +1260,8 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             ];
             {
                 for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (-1, 1), (0, 1)] {
-                    expected_tiles.push(((tile.actor_x + dx, tile.y + dy), 1));
+                    let count = 1 + usize::from(matches!(key, 26 | 28) && (dx, dy) == (-1, 0));
+                    expected_tiles.push(((tile.actor_x + dx, tile.y + dy), count));
                 }
             }
             if key == 27 {
