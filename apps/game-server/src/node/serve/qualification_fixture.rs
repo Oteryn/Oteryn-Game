@@ -304,6 +304,8 @@ async fn spawn_placed(
     key: &str,
     refuse: impl Fn(&'static str, Option<&str>) -> String,
 ) -> String {
+    let w05c_hunter = key == "oteryn:qualification.w05c.hunter";
+    let key = if w05c_hunter { "oteryn:creature.hunter" } else { key };
     let budget = SpawnBudget::new(tokio::time::Instant::now());
     let placed = spawn_with_watchdog(budget.reply_deadline, async |published| {
         Box::pin(place(
@@ -314,16 +316,30 @@ async fn spawn_placed(
     .await;
     match placed {
         Ok(Ok(creature)) => {
+            #[cfg(feature = "qualification-spawn")]
+            if w05c_hunter {
+                let Ok(owner) = crate::foundation::GameSessionId::decode(&session) else {
+                    return refuse("invalid_session", None);
+                };
+                if !oteryn_gameplay_dispatch::gameplay_transport::arm_w05c_hunter_loot(creature.actor, owner) {
+                    return refuse("loot_fixture_unavailable", None);
+                }
+            }
             let identity = creature
                 .actor
                 .placement_identity()
                 .iter()
                 .map(|byte| format!("{byte:02x}"))
                 .collect::<String>();
-            format!(
-                "spawned {identity} {}",
-                creature.actor.actor_local_generation()
-            )
+            let generation = creature.actor.actor_local_generation();
+            if w05c_hunter {
+                let corpse = creature.actor.corpse_identity().iter()
+                    .map(|byte| format!("{byte:02x}"))
+                    .collect::<String>();
+                format!("spawned {identity} {generation} {corpse}")
+            } else {
+                format!("spawned {identity} {generation}")
+            }
         }
         Ok(Err(refusal)) => refuse(refusal.token(), refusal.detail()),
         Err(_) => refuse("deadline", None),

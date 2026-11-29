@@ -379,12 +379,13 @@ async fn hunt_hunter(client: &mut DevClientSession) -> TestResult {
         })
         .copied()
         .ok_or("step=hunter-loot need=adjacent-live-Hunter")?;
-    loot_hunter(client, target).await
+    loot_hunter(client, target, None).await
 }
 
 pub(super) async fn loot_hunter(
     client: &mut DevClientSession,
     target: oteryn_dev_client::WorldSpatialEntity,
+    expected_corpse: Option<[u8; 16]>,
 ) -> TestResult {
     use oteryn_dev_client::{EntityDetail, EntityKind};
     let entities = client.world_entities().ok_or("Hunter disappeared before attack")?;
@@ -426,6 +427,7 @@ pub(super) async fn loot_hunter(
             .and_then(|entities| {
                 entities.iter().find(|entry| {
                     entry.kind == EntityKind::Corpse
+                        && expected_corpse.is_none_or(|identity| entry.entity.identity == identity)
                         && entry.position == last_position
                         && !corpses_before.contains(&entry.entity)
                 })

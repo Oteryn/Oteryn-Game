@@ -1794,6 +1794,22 @@ fn apply_scheduled_loot_rate(
     }
 }
 
+#[cfg(feature = "qualification-cast-evidence")]
+static W05C_LOOT_ROLLS: std::sync::Mutex<Vec<(ExactActorRef, GameSessionId)>> =
+    std::sync::Mutex::new(Vec::new());
+
+/// Arm only the qualification Hunter incarnation and its expected loot owner.
+#[cfg(feature = "qualification-cast-evidence")]
+pub fn arm_w05c_hunter_loot(actor: ExactActorRef, session: GameSessionId) -> bool {
+    let Ok(mut rolls) = W05C_LOOT_ROLLS.lock() else { return false };
+    if rolls.len() >= 32 || rolls.iter().any(|(existing, _)| *existing == actor) {
+        return false;
+    }
+    rolls.push((actor, session));
+    eprintln!("W05c_FIXTURE forced_roll=i7397 actor={actor:?} session={session:?}");
+    true
+}
+
 fn loot_table_mint_ceiling(
     death: CreatureDeathOccurrenceKey,
     row: &CreatureRewardRow,
@@ -2682,6 +2698,22 @@ pub fn record_creature_kill(
     } else {
         None
     };
+    #[cfg(feature = "qualification-cast-evidence")]
+    if let Ok(mut rolls) = W05C_LOOT_ROLLS.lock()
+        && let Some(index) = rolls.iter().position(|(actor, _)| *actor == target)
+    {
+        let (_, expected_session) = rolls.remove(index);
+        if expected_session == principal.session
+            && let Some(trophy) = Arc::make_mut(&mut row).loot_table.entries.iter_mut()
+                .find(|entry| entry.item.production_key == "oteryn:item.tibia.i7397")
+        {
+            // The native dynamic factor can be as low as 95%.
+            trophy.probability_ppm = Some(1_000_000);
+            // Scheduled rates normalize rated_probability_ppm before the roll.
+            trophy.details.gut_bonus_hundredths = trophy.details.gut_bonus_hundredths.max(1_000);
+            eprintln!("W05c_FIXTURE_CONSUMED forced_roll=i7397 actor={target:?} session={expected_session:?}");
+        }
+    }
     let entry = PendingKillSettlement {
         world_change,
         boss_reward,

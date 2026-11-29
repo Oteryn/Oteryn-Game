@@ -114,6 +114,8 @@ mod item_use;
 mod item_view;
 mod journal_logout;
 mod kill_reward;
+#[cfg(feature = "qualification-cast-evidence")]
+pub use kill_reward::arm_w05c_hunter_loot;
 mod last_position;
 mod level_up_live;
 mod listener;

@@ -858,17 +858,31 @@ pub(super) async fn earn_deer_trophy(client: &mut DevClientSession) -> TestResul
         return Err("W05c trophy already present before hunt".into());
     }
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    let answer = request_spawn(session.clone(), "oteryn:creature.hunter".into()).await
+    let answer = request_spawn(session.clone(), "oteryn:qualification.w05c.hunter".into()).await
         .map_err(|reason| format!("W05c Hunter spawn refused: {reason}"))?;
-    let target = parse_spawned_entity(&answer)?;
+    let (spawn, corpse) = answer.rsplit_once(' ').ok_or("W05c missing expected corpse identity")?;
+    let corpse = crate::node::operator_files::hex_bytes::<16>(corpse)
+        .map_err(|_| "W05c malformed expected corpse identity")?;
+    let target = parse_spawned_entity(spawn)?;
     evidence(&format!("W05c_FIXTURE session={session} spawn=Hunter actor={target:?}"));
-    client.service_liveness(Duration::from_millis(250)).await?;
-    let entities = client.world_entities().ok_or("W05c missing Hunter visibility")?;
-    let hunter = *super::harness_support::exact_visible_actor(entities.iter(), target, "Hunter")?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    let hunter = loop {
+        if let Some(entities) = client.world_entities()
+            && entities.get(&target).is_some()
+        {
+            break *super::harness_support::exact_visible_actor(entities.iter(), target, "Hunter")?;
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err(format!("W05c no Hunter visibility for exact actor {target:?}").into());
+        }
+        client.service_liveness(remaining.min(Duration::from_millis(100))).await?;
+        check_events(client, None)?;
+    };
     if hunter.kind != EntityKind::Creature {
         return Err(format!("W05c Hunter has wrong kind: {:?}", hunter.kind).into());
     }
-    super::full_row_s06::loot_hunter(client, hunter).await?;
+    super::full_row_s06::loot_hunter(client, hunter, Some(corpse)).await?;
     let loot = client.open_container().ok_or("W05c missing Hunter corpse view")?;
     let mut trophies = loot.entries.iter().filter(|entry| entry.item_definition_ref == item);
     let trophy = trophies.next().ok_or("W05c Hunter corpse roll yielded no deer trophy")?;

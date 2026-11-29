@@ -62,7 +62,12 @@ def spawn(socket_path, session, creature_key):
     ):
         raise ValueError("invalid qualification spawn request")
     answer = bytes(_request(socket_path, f"spawn {session} {creature_key}\n", 128))
-    if not SPAWNED.fullmatch(answer):
+    proof = (
+        re.fullmatch(rb"spawned [0-9a-f]{32} [0-9]+ [0-9a-f]{32}\n", answer)
+        if creature_key == "oteryn:qualification.w05c.hunter"
+        else SPAWNED.fullmatch(answer)
+    )
+    if not proof:
         raise RuntimeError(
             f"node refused qualification spawn: node_answer={answer[:128]!r} "
             f"truncated={len(answer) > 128}"
