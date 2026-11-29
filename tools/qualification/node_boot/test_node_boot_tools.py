@@ -55,10 +55,11 @@ class ClassARowWiringTests(unittest.TestCase):
         HERE.parents[2] / 'apps/game-server/src/qualification/client_phases',
     ))
 
-    def test_p19_optional_capture_preserves_live_proof(self):
+    def test_p19_requires_fresh_capture_for_live_proof(self):
         row = (self.phases / 'client_row_p19.rs').read_text()
-        self.assertNotIn('required("E2E_ALL_CAPTURE_DIR")', row)
-        self.assertIn('if let Some(capture) = capture.as_deref()', row)
+        self.assertIn('P19 requires a fresh replay capture directory', row)
+        self.assertIn('.create_new(true)', row)
+        self.assertNotIn('"--spawn-forge"', row)
         self.assertLess(row.index('if first.0 != Some(stacks)'), row.index('p19_capture_files'))
         self.assertIn('P19 fresh admission did not resume', row)
 

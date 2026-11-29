@@ -1,4 +1,4 @@
-//! Verify the first visible Forge binding for each exact fixture creature.
+//! Verify the first visible Forge binding for exact creatures selected by the live Forge population.
 use super::*;
 use oteryn_dev_client::native_session::AppearanceUpdate;
 use oteryn_dev_client::{DevClientSession, EntityKind, SessionEvent};
@@ -87,86 +87,138 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
 }
 
 async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
-    let capture = std::env::var_os("E2E_ALL_CAPTURE_DIR");
-    let mut client = connect_character(clients, 0x19, 0).await?;
-    log_census(&client, &census(&client).await?);
+    let capture = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .ok_or("P19 requires a fresh replay capture directory")?;
+    let capture = Path::new(&capture);
+    let mut client = connect_world(clients, 0x19).await?;
     if !client
         .selected_capabilities()
         .contains(&CAPABILITY_FORGE_CREATURE_V1)
     {
         return Err("P19 Forge appearance capability absent".into());
     }
-    use crate::qualification_wild_spawn::adjacent_cells;
-    let cells = |at: TilePos| {
-        adjacent_cells(crate::foundation::MovementLocalPosition {
-            x: i32::from(at.x),
-            y: i32::from(at.y),
-            floor: -i16::from(at.floor),
-        })
-        .into_iter()
-        .filter(|candidate| {
-            let (Ok(x), Ok(y)) = (u16::try_from(candidate.x), u16::try_from(candidate.y)) else {
-                return false;
-            };
-            let target = TilePos {
-                x,
-                y,
-                floor: at.floor,
-            };
-            world
-                .base()
-                .tile(x, y, at.floor)
-                .is_some_and(|tile| tile.walkable() && !tile.protection_zone())
-                && world.enterable(target)
-                && !world.floors().contains(target)
-                && world.floors().teleport(target).is_none()
-        })
-        .take(2)
-        .collect::<Vec<_>>()
-    };
     let start = tile(client.world_spatial().actor_position)?;
-    let path = route(world, start, |at| cells(at).len() == 2)
-        .ok_or("P19 no approach with two open spawn tiles")?;
-    walk(&mut client, world, &path).await?;
-    let at = client.world_spatial().actor_position;
-    let positions = cells(tile(at)?);
-    if positions.len() != 2 {
-        return Err("P19 reached an approach without two open spawn tiles".into());
-    }
-    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    let refused = request_fixture_control(
-        session.clone(),
-        "--spawn-forge",
-        format!(
-            "oteryn:creature.druid_familiar {} {} {} fiendish",
-            positions[0].x, positions[0].y, positions[0].floor
-        ),
-    )
-    .await;
-    if refused.as_ref().err().map(String::as_str) != Some("ineligible_forge_creature") {
-        return Err(format!("P19 expected ineligible_forge_creature, got {refused:?}").into());
-    }
-    let mut observed = Vec::new();
-    for ((classification, stacks, folder), position) in
-        [("influenced 3", 3, ""), ("fiendish", 15, "fiendish")]
-            .into_iter()
-            .zip(positions)
-    {
-        let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-        client.take_events();
-        let reply = request_fixture_control(
-            session.clone(),
-            "--spawn-forge",
-            format!(
-                "oteryn:creature.rat {} {} {} {classification}",
-                position.x, position.y, position.floor
-            ),
-        )
+    let outside = route(world, start, |at| {
+        world
+            .base()
+            .tile(at.x, at.y, at.floor)
+            .is_some_and(|tile| !tile.protection_zone())
+    })
+    .ok_or("P19 has no route outside the protection zone")?;
+    walk(&mut client, world, &outside).await?;
+    client.take_events();
+    let reply = client
+        .chat(&oteryn_dev_client::client_runtime::chat::ChatIntent::Say {
+            mode: oteryn_dev_client::client_runtime::chat::ChatSpeechMode::Say,
+            text: "utevo res \"rat\"".into(),
+        })
         .await?;
-        let exact = parse_spawned_entity(&reply)?;
-        evidence(&format!(
-            "FIXTURE_PLACEMENT row=P19 entity={exact:?} position={position:?} classification={classification}"
-        ));
+    if reply.status != CommandStatus::Accepted
+        || reply.disposition != oteryn_protocol_oteryn::chat::ChatDisposition::Ok
+    {
+        return Err(format!("P19 live summon refused: {reply:?}").into());
+    }
+    let summon = tokio::time::timeout(Duration::from_secs(10), async {
+        loop {
+            for event in client.take_events() {
+                if let SessionEvent::WorldSpatialEntities(delta) = event {
+                    let mut rats = delta.value.enter.iter().filter(|entity| {
+                        entity.kind == EntityKind::Creature
+                            && entity
+                                .display_name
+                                .as_ref()
+                                .is_some_and(|name| name.as_str() == Ok("Rat"))
+                    });
+                    if let Some(rat) = rats.next() {
+                        if rats.next().is_some() {
+                            return Err("P19 summon enter identity is ambiguous".into());
+                        }
+                        return TestResult::Ok(rat.entity);
+                    }
+                }
+            }
+            client.service_liveness(Duration::from_millis(100)).await?;
+        }
+    })
+    .await
+    .map_err(|_| "P19 live summon did not enter the world stream")??;
+    evidence(&format!(
+        "P19_SUMMON entity={summon:?} command_id={} server_sequence={}",
+        reply.command_id, reply.result_server_sequence
+    ));
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    use std::io::Write as _;
+    writeln!(
+        std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(capture.join("p19-session.txt"))?,
+        "{session} {} {}",
+        reply.command_id,
+        reply.result_server_sequence
+    )?;
+    let before = census(&client).await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(35);
+    loop {
+        if tokio::time::Instant::now() >= deadline {
+            return Err(
+                "P19 did not observe a new live Forge selection while the summon was present"
+                    .into(),
+            );
+        }
+        client.service_liveness(Duration::from_secs(1)).await?;
+        if !client
+            .world_entities()
+            .is_some_and(|entities| entities.get(&summon).is_some())
+        {
+            return Err(
+                format!("P19 owned summon {summon:?} left before population selection").into(),
+            );
+        }
+        let after = census(&client).await?;
+        if after.iter().any(|mark| mark.entity() == summon) {
+            return Err(
+                format!("P19 live Forge population selected owned summon {summon:?}").into(),
+            );
+        }
+        if let Some(selected) = after.iter().find(|mark| {
+            before
+                .iter()
+                .all(|old| old.entity() != mark.entity() || old.stacks != mark.stacks)
+        }) {
+            evidence(&format!(
+                "P19_POPULATION new={:?} stacks={} owned_summon={summon:?}",
+                selected.entity(),
+                selected.stacks
+            ));
+            break;
+        }
+    }
+    for (stacks, folder) in [(3, ""), (15, "fiendish")] {
+        let marks = census(&client).await?;
+        log_census(&client, &marks);
+        if marks.iter().any(|mark| mark.entity() == summon) {
+            return Err(
+                format!("P19 live Forge population selected owned summon {summon:?}").into(),
+            );
+        }
+        let from = tile(client.world_spatial().actor_position)?;
+        let (exact, path) = marks
+            .iter()
+            .filter(|mark| mark.stacks == stacks)
+            .filter_map(|mark| {
+                let target = mark.tile();
+                let path = route(world, from, |at| {
+                    at.floor == target.floor
+                        && at.x.abs_diff(target.x).max(at.y.abs_diff(target.y)) == 1
+                })?;
+                Some((mark.entity(), path))
+            })
+            .min_by_key(|(_, path)| path.len())
+            .ok_or_else(|| {
+                format!("P19 live population has no reachable creature with {stacks} stacks")
+            })?;
+        walk(&mut client, world, &path).await?;
         let mut reported_missing = false;
         let first = 'mapping: loop {
             for event in client.take_events() {
@@ -202,53 +254,55 @@ async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         };
         log_census(&client, &census(&client).await?);
         if first.0 != Some(stacks) {
-            return Err(
-                format!("P19 {classification} first wire binding was {:?}", first.0).into(),
-            );
+            return Err(format!(
+                "P19 {stacks}-stack creature first wire binding was {:?}",
+                first.0
+            )
+            .into());
         }
-        if let Some(capture) = capture.as_deref() {
-            let files = tokio::time::timeout(Duration::from_secs(5), async {
-                loop {
-                    if let Some(files) = client.session_mut().p19_capture_files(exact) {
-                        return TestResult::Ok(files);
-                    }
-                    client.service_liveness(Duration::from_millis(50)).await?;
-                }
-            })
-            .await
-            .map_err(|_| format!("P19 {classification} exact creature replay capture missing"))??;
-            let directory = Path::new(capture).join(folder);
-            std::fs::create_dir_all(&directory)?;
-            for (name, bytes) in files {
-                std::fs::write(directory.join(name), bytes)?;
-            }
+        let files = client
+            .session_mut()
+            .p19_capture_files(exact)
+            .ok_or("P19 exact live creature replay capture missing")?;
+        let directory = capture.join(folder);
+        if !folder.is_empty() {
+            std::fs::create_dir(&directory)?;
         }
-        observed.push((exact, stacks));
+        for (name, bytes) in files {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(directory.join(name))?
+                .write_all(&bytes)?;
+        }
         evidence(&format!(
             "P19_FORGE entity={exact:?} forge_stacks={stacks} sequence={}",
             first.1
         ));
-        let previous = client.join_snapshot().game_session_id;
-        full_e2ef5::player_logout(&mut client).await?;
-        drop(client);
-        client = connect_character(clients, 0x19, 0).await?;
-        if client.join_snapshot().game_session_id == previous
-            || client.world_spatial().actor_position != at
-        {
-            return Err("P19 fresh admission did not resume the saved observation position".into());
-        }
-        log_census(&client, &census(&client).await?);
-        let appearances = client.session_mut().visible_appearances();
-        for &(entity, stacks) in &observed {
-            if !appearances
-                .iter()
-                .any(|entry| entry.entity.entity == entity && entry.forge_stacks == Some(stacks))
-            {
-                return Err(
-                    format!("P19 fresh admission lacks {entity:?} with stacks={stacks}").into(),
-                );
-            }
+        let marks = census(&client).await?;
+        if marks.iter().any(|mark| mark.entity() == summon) {
+            return Err(
+                format!("P19 live Forge population selected owned summon {summon:?}").into(),
+            );
         }
     }
-    full_e2ef5::player_logout(&mut client).await
+    let position = client.world_spatial().actor_position;
+    let session = client.join_snapshot().game_session_id;
+    logout(&mut client).await?;
+    drop(client);
+    let mut fresh = connect_world(clients, 0x19).await?;
+    if fresh.join_snapshot().game_session_id == session
+        || fresh.world_spatial().actor_position != position
+    {
+        return Err("P19 fresh admission did not resume the saved observation position".into());
+    }
+    logout(&mut fresh).await
+}
+
+async fn logout(client: &mut DevClientSession) -> TestResult {
+    let reply = client.session_mut().logout().await?;
+    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("P19 logout refused: {reply:?}").into());
+    }
+    Ok(())
 }

@@ -6798,26 +6798,31 @@ async fn forge_hunt_inner(
             .filter(|e| e.item_definition_ref == sliver)
             .copied()
             .collect();
-        let amount: u64 = loot.iter().map(|e| u64::from(e.count.get())).sum();
+        let [item] = loot.as_slice() else {
+            return Err(format!(
+                "fiendish corpse expected one Sliver stack, served={}",
+                loot.len()
+            )
+            .into());
+        };
+        let amount = u64::from(item.count.get());
         if !(3..=7).contains(&amount) {
             return Err(format!("fiendish corpse slivers expected 3..7,served={amount}").into());
         }
         let before = client.slivers(sliver);
-        for item in loot {
-            let payload =
-                native::item_view::encode_item_move_intent(&native::item_view::ItemMoveIntent {
-                    source: item.handle,
-                    destination: native::item_view::ItemMoveDestination::MainBackpack,
-                })
-                .map_err(|e| format!("forge loot input:{e:?}"))?;
-            let reply = client.gated_command(4, 9, &payload).await?;
-            if reply.status != CommandStatus::Accepted
-                || native::item_view::decode_item_move_result_with_equip_drop(&reply.payload, true)
-                    .map_err(|e| format!("forge loot:{e:?}"))?
-                    != native::item_view::ItemMoveOutcome::Moved
-            {
-                return Err(format!("fiendish sliver loot refused:{reply:?}").into());
-            }
+        let payload =
+            native::item_view::encode_item_move_intent(&native::item_view::ItemMoveIntent {
+                source: item.handle,
+                destination: native::item_view::ItemMoveDestination::MainBackpack,
+            })
+            .map_err(|e| format!("forge loot input:{e:?}"))?;
+        let reply = client.gated_command(4, 9, &payload).await?;
+        if reply.status != CommandStatus::Accepted
+            || native::item_view::decode_item_move_result_with_equip_drop(&reply.payload, true)
+                .map_err(|e| format!("forge loot:{e:?}"))?
+                != native::item_view::ItemMoveOutcome::Moved
+        {
+            return Err(format!("fiendish sliver loot refused:{reply:?}").into());
         }
         client.barrier().await?;
         if client.slivers(sliver) != before + amount {

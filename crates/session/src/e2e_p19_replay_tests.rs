@@ -16,6 +16,100 @@ use replay_capture::P19_FILES;
 fn e2e_p19_forge_marker_replay() -> Result<(), BoxError> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
+        .spawn(|| block_on(replay_live_forge())?)?
+        .join()
+        .map_err(|_| "P19 live replay thread")?
+}
+
+async fn replay_live_forge() -> Result<(), BoxError> {
+    let capture = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+        .ok_or("P19 live replay capture directory is required")?;
+    let capture = std::path::Path::new(&capture);
+    let provenance = std::fs::read_to_string(capture.join("p19-session.txt"))?;
+    let mut fields = provenance.split_ascii_whitespace();
+    let session_id = fields.next().ok_or("P19 missing live session ID")?;
+    assert_eq!(session_id.len(), 36);
+    let command: u64 = fields
+        .next()
+        .ok_or("P19 missing summon command ID")?
+        .parse()?;
+    let command_reply: u64 = fields
+        .next()
+        .ok_or("P19 missing summon result sequence")?
+        .parse()?;
+    assert!(command > 0);
+    assert!(fields.next().is_none());
+    let mut first_capture: Option<ReplayInput> = None;
+    for (directory, expected) in [(capture.to_path_buf(), 3), (capture.join("fiendish"), 15)] {
+        let input = ReplayInput::read(&directory, P19_FILES, APPEARANCE)?;
+        if let Some(first) = &first_capture {
+            assert_ne!(first.entity, input.entity);
+            assert_eq!(first.sequence, input.sequence);
+            assert_eq!(first.selected, input.selected);
+            assert_eq!(first.refs, input.refs);
+            assert_eq!(first.snapshots.len(), input.snapshots.len());
+            for (earlier, later) in first.snapshots.iter().zip(&input.snapshots) {
+                assert_eq!(earlier.domain_id, later.domain_id);
+                assert_eq!(earlier.revision, later.revision);
+                assert_eq!(earlier.snapshot_type, later.snapshot_type);
+                assert_eq!(earlier.payload, later.payload);
+            }
+            assert!(input.deltas.starts_with(&first.deltas));
+        }
+        assert_ne!(input.entity.generation, 0);
+        assert_eq!(input.expected, expected);
+        let mut session = input.admit().await?;
+        let visible = |session: &mut Session<DuplexStream>| {
+            session
+                .visible_appearances()
+                .into_iter()
+                .find(|entry| entry.entity.entity == input.entity)
+        };
+        assert!(
+            visible(&mut session).is_none(),
+            "target was already visible at admission"
+        );
+        assert!(input.sequence < command_reply);
+        let mut previous = input.sequence;
+        let mut first_visible = false;
+        for frame in &input.deltas {
+            let envelope = decode_wire_envelope(frame)?;
+            envelope.validate(Direction::ServerToClient, true)?;
+            let sequence = envelope.server_sequence();
+            assert_eq!(envelope.message_type(), MessageType::StateDelta);
+            assert!(sequence > previous, "capture sequence regressed");
+            previous = sequence;
+            session.apply_state_delta(sequence, envelope.payload())?;
+            if let Some(entry) = visible(&mut session) {
+                assert!(
+                    sequence > command_reply,
+                    "target was visible before the live summon result"
+                );
+                assert_eq!(entry.entity.kind, EntityKind::Creature);
+                assert_eq!(
+                    entry.forge_stacks,
+                    Some(expected),
+                    "unmarked or stale visible frame at {sequence}"
+                );
+                first_visible = true;
+            }
+        }
+        assert!(first_visible, "P19 captured creature never became visible");
+        assert!(
+            visible(&mut session).is_some(),
+            "P19 creature left before capture"
+        );
+        if first_capture.is_none() {
+            first_capture = Some(input);
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn p19_forge_marker_round_trip() -> Result<(), BoxError> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
         .spawn(|| block_on(replay_forge())?)?
         .join()
         .map_err(|_| "P19 replay thread")?
@@ -49,10 +143,6 @@ async fn replay_forge() -> Result<(), BoxError> {
     assert_eq!(input.deltas, fixture.deltas);
     assert_forge(&input, &mut input.admit().await?)?;
 
-    if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let input = ReplayInput::read(std::path::Path::new(&path), P19_FILES, APPEARANCE)?;
-        assert_forge(&input, &mut input.admit().await?)?;
-    }
     Ok(())
 }
 
