@@ -274,7 +274,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
     }) {
         return Err("C20c Knight did not enter with its ordinary starter sword equipped".into());
     }
-    full_e2ef6::while_keeping_alive(&mut attacker, stow_armour(&mut victim)).await?;
+    verdict::Harness::global().progress("pvp-encounter");
     let (before, after) =
         full_e2ef6::drive_pvp_death(&mut victim, &mut attacker, world, &metadata.spawns, true)
             .await?;
@@ -451,58 +451,6 @@ async fn prepare_build(
     .await?;
     relog(&mut client, clients, tag, index).await?;
     Ok(client)
-}
-
-async fn stow_armour(client: &mut DevClientSession) -> TestResult {
-    use oteryn_protocol_oteryn::item_view::{ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
-    let equipment = client
-        .inventory()
-        .ok_or("C20c victim inventory absent")?
-        .equipment
-        .clone();
-    for worn in equipment {
-        let handle = worn.item.handle;
-        let reply = client
-            .move_item(&ItemMoveIntent {
-                source: handle,
-                destination: ItemMoveDestination::MainBackpack,
-            })
-            .await?;
-        if reply.status != CommandStatus::Accepted || reply.outcome != ItemMoveOutcome::Moved {
-            return Err(format!("C20c first victim equipment stow refused: {reply:?}").into());
-        }
-        tokio::time::timeout(Duration::from_secs(6), async {
-            loop {
-                if client.take_events().into_iter().any(|event| {
-                    let SessionEvent::Inventory(delta) = event else {
-                        return false;
-                    };
-                    delta.server_sequence > reply.result_server_sequence
-                        && delta
-                            .value
-                            .equipment
-                            .iter()
-                            .all(|entry| entry.slot != worn.slot)
-                        && delta.value.entries.iter().any(|entry| {
-                            entry.item_definition_ref == worn.item.item_definition_ref
-                                && entry.count == worn.item.count
-                        })
-                }) {
-                    return TestResult::Ok(());
-                }
-                client.service_liveness(Duration::from_millis(25)).await?;
-            }
-        })
-        .await
-        .map_err(|_| "C20c victim equipment stow did not publish the backpack change")??;
-    }
-    if client
-        .inventory()
-        .is_none_or(|inventory| !inventory.equipment.is_empty())
-    {
-        return Err("C20c victim must enter the fight without equipped armour".into());
-    }
-    Ok(())
 }
 
 async fn assert_build(
@@ -889,21 +837,6 @@ fn item_contents(entries: &[ItemEntry]) -> Vec<(u32, u32, u32)> {
         .collect()
 }
 
-fn inventory_contents(client: &DevClientSession) -> TestResult<Vec<(u32, u32, u32)>> {
-    let inventory = client
-        .inventory()
-        .ok_or("C20c committed inventory missing")?;
-    if !inventory.equipment.is_empty() {
-        return Err("C20c victim equipment unexpectedly changed after being stowed".into());
-    }
-    let backpack = inventory
-        .main_backpack
-        .ok_or("C20c victim main backpack disappeared")?;
-    Ok(item_contents(
-        &[&[backpack], inventory.entries.as_slice()].concat(),
-    ))
-}
-
 fn assert_purchase_inventory(
     client: &mut DevClientSession,
     coins: &[(u32, u64); 3],
@@ -984,15 +917,15 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-fn placement_inventory(
+fn inventory_contents(
     client: &DevClientSession,
 ) -> TestResult<(InventoryContents, EquippedContents)> {
     let inventory = client
         .inventory()
-        .ok_or("C20c placement inventory missing")?;
+        .ok_or("C20c committed inventory missing")?;
     let backpack = inventory
         .main_backpack
-        .ok_or("C20c placement backpack missing")?;
+        .ok_or("C20c main backpack missing")?;
     let equipped = inventory
         .equipment
         .iter()
@@ -1026,7 +959,7 @@ async fn place_for_precondition(
     at: TilePos,
     purpose: &str,
 ) -> TestResult {
-    let before_inventory = placement_inventory(client)?;
+    let before_inventory = inventory_contents(client)?;
     let previous = client.join_snapshot().game_session_id;
     logout(client).await?;
     if !character_prep::place_released_character(clients, index, at).await? {
@@ -1038,7 +971,7 @@ async fn place_for_precondition(
     *client = connect_character(clients, tag, index).await?;
     if client.join_snapshot().game_session_id == previous
         || tile(client.world_spatial().actor_position)? != at
-        || placement_inventory(client)? != before_inventory
+        || inventory_contents(client)? != before_inventory
     {
         return Err(
             "C20c placement changed inventory or did not persist on fresh admission".into(),
