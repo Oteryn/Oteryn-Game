@@ -390,6 +390,46 @@ class ReuseTests(unittest.TestCase):
 
 
 class SeamPassThroughTests(unittest.TestCase):
+    def test_committed_assignment_replacement_reports_once_on_unavailable(self):
+        script = """
+set -Eeuo pipefail
+WORLD_ID=w
+CHANNEL_ID=c
+report_args=(--report-config config)
+ops() {
+  printf 'called %s\n' "$*"
+  case "$2" in
+    replace)
+      if [[ "$committed" == 1 ]]; then echo 'assignment=committed ownership_generation=2'; fi
+      echo "report=ReportScopeAssignmentV1 world_id=w channel_id=c result=$outcome attempts=8" >&2
+      return "$replace_status"
+      ;;
+    report) return "$report_status" ;;
+  esac
+}
+""" + function('replace_and_report_assignment') + """
+replace_and_report_assignment --request replace-c.json "${report_args[@]}"
+"""
+        for status, committed, outcome, report_status, expected_status, reports in [
+            ('7', '1', 'unavailable', '0', 0, 1),
+            ('7', '1', 'unavailable', '7', 7, 1),
+            ('7', '0', 'unavailable', '0', 7, 0),
+            ('7', '1', 'refused', '0', 7, 0),
+            ('6', '1', 'unavailable', '0', 6, 0),
+            ('0', '1', 'accepted', '0', 0, 0),
+        ]:
+            with self.subTest(status=status, committed=committed, outcome=outcome):
+                result = bash(script, env={
+                    'replace_status': status, 'committed': committed, 'outcome': outcome,
+                    'report_status': report_status,
+                })
+                self.assertEqual(result.returncode, expected_status, result.stderr)
+                self.assertEqual(result.stdout.count('called assignment replace '), 1)
+                self.assertEqual(
+                    result.stdout.count('called assignment report --world w --channel c --report-config config'),
+                    reports,
+                )
+
     def test_seam_requires_relay_readiness(self):
         script = """
 set -Eeuo pipefail
