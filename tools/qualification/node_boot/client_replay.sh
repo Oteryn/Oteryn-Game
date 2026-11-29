@@ -1,7 +1,9 @@
 replay_client() {
   local log=$1 captures=$2 row=$3 package=$4 case_name=$5 started=$SECONDS
   local status=FAIL binding=
+  local -a replay_flags=()
   if [[ "$row" == W03.client ]]; then
+    replay_flags=(-- --ignored)
     binding=$(sed -n "s/^SEAM_EVIDENCE e2e_capture scenario=W03[.]client status=CAPTURED evidence=//p" "$log")
   fi
   # The journey owns its failure verdict. A second result would invalidate
@@ -11,7 +13,7 @@ replay_client() {
   fi
   # The live journey and the exact client replay must both reach their assertions.
   if [[ $(grep -cF "e2e_capture scenario=$row status=CAPTURED " "$log") == 1 ]] \
-    && W03_CAPTURE_BINDING="$binding" E2E_ALL_CAPTURE_DIR="$captures" "${CARGO:-cargo}" test --locked -p "$package" --lib "$case_name" \
+    && W03_CAPTURE_BINDING="$binding" E2E_ALL_CAPTURE_DIR="$captures" "${CARGO:-cargo}" test --locked -p "$package" --lib "$case_name" "${replay_flags[@]}" \
       > "$captures/$row.replay.log" 2>&1 \
     && grep -qE '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$captures/$row.replay.log"; then
     status=PASS

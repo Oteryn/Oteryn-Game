@@ -18,49 +18,21 @@ struct Captured {
     browse: Vec<u8>,
     collect: Vec<u8>,
     expected: String,
+    browse_request: Vec<u8>,
+    collect_request: Vec<u8>,
 }
 
 fn captured() -> Result<Captured, Error> {
-    if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let root = std::path::Path::new(&root);
-        return Ok(Captured {
-            chest: std::fs::read(root.join("w03-chest.bin"))?,
-            rejected_open: std::fs::read(root.join("w03-rejected-open.bin"))?,
-            browse: std::fs::read(root.join("w03-browse.bin"))?,
-            collect: std::fs::read(root.join("w03-collect.bin"))?,
-            expected: std::fs::read_to_string(root.join("w03-expected.txt"))?,
-        });
-    }
-    let expires = 1_000 + oteryn_client_runtime::boss_encounter::BOSS_REWARD_EXPIRY_MS;
-    let entry = oteryn_client_runtime::boss_encounter::BossRewardChestEntry {
-        death: [0x11; 16],
-        boss_key: "oteryn:boss.faceless_bane".into(),
-        minted_at_unix_ms: 1_000,
-        expires_at_unix_ms: expires,
-        item_count: 3,
-    };
+    let root = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live W03 capture")?;
+    let root = std::path::Path::new(&root);
     Ok(Captured {
-        rejected_open: vec![],
-        chest: oteryn_client_runtime::boss_encounter::encode_reward_chest(2_000, &[entry])
-            .map_err(|error| format!("{error:?}"))?,
-        browse: rewards_wire::encode_browse_reply(&rewards_wire::BrowseReply {
-            status: rewards_wire::BossRewardStatus::Rejected,
-            death: [0x57; 16],
-            expires_at_unix_ms: 0,
-            rows: vec![],
-            more: false,
-        })
-        .map_err(|error| format!("{error:?}"))?,
-        collect: rewards_wire::encode_collect_reply(&rewards_wire::CollectReply {
-            status: rewards_wire::BossRewardStatus::OutOfReach,
-            moved: 0,
-            remaining: 0,
-        })
-        .map_err(|error| format!("{error:?}"))?,
-        expected: format!(
-            "now=2000\ngroups=1\ngroup0=oteryn:boss.faceless_bane|{}|3|{expires}\nbrowse_status=Rejected\ncollect_status=OutOfReach\ncollect_moved=0\ncollect_remaining=0\n",
-            "11".repeat(16)
-        ),
+        chest: std::fs::read(root.join("w03-chest.bin"))?,
+        rejected_open: std::fs::read(root.join("w03-rejected-open.bin"))?,
+        browse: std::fs::read(root.join("w03-browse.bin"))?,
+        collect: std::fs::read(root.join("w03-collect.bin"))?,
+        expected: std::fs::read_to_string(root.join("w03-expected.txt"))?,
+        browse_request: std::fs::read(root.join("w03-browse-request.bin"))?,
+        collect_request: std::fs::read(root.join("w03-collect-request.bin"))?,
     })
 }
 
@@ -81,13 +53,13 @@ fn result(status: CommandStatus, payload: &[u8]) -> GatedCommandResult {
 }
 
 #[test]
+#[ignore = "requires a fresh live node capture"]
 fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(), Error> {
     let captured = captured()?;
     let expected = captured.expected.as_str();
-    let live = std::env::var_os("E2E_ALL_CAPTURE_DIR").is_some();
     let mut rejected_frame = result(CommandStatus::Rejected, &captured.rejected_open);
     let mut open_frame = result(CommandStatus::Accepted, &captured.chest);
-    if live {
+    {
         assert_eq!(
             std::env::var("W03_CAPTURE_BINDING")?,
             expected.replace('\n', ";")
@@ -105,6 +77,8 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
             ("rejected_open", &captured.rejected_open),
             ("browse", &captured.browse),
             ("collect", &captured.collect),
+            ("browse_request", &captured.browse_request),
+            ("collect_request", &captured.collect_request),
         ] {
             assert_eq!(
                 Sha256::digest(payload)
@@ -184,8 +158,14 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
     };
     let browse_request = crate::boss_rewards::request(&mut rewards, RewardIntent::Browse)
         .ok_or("reward BROWSE request refused")?;
-    assert!(matches!(browse_request, BossRewardsCommand::Browse(request)
-        if request.death == [0x57; 16] && request.after_ordinal == 0));
+    let BossRewardsCommand::Browse(request) = browse_request else {
+        return Err("wrong BROWSE command".into());
+    };
+    assert_eq!((request.death, request.after_ordinal), ([0x57; 16], 0));
+    assert_eq!(
+        rewards_wire::encode_browse_request(&request).map_err(|e| format!("{e:?}"))?,
+        captured.browse_request
+    );
     let browse = rewards_wire::decode_browse_reply(&captured.browse)
         .map_err(|error| format!("{error:?}"))?;
     assert_eq!(browse.death, [0x57; 16]);
@@ -202,20 +182,20 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
             reply: Some(BossRewardsReply::Browse(browse)),
         }
     ));
-    if live {
-        assert_eq!(value(expected, "browse_status")?, "Empty");
-        assert_eq!(rewards.feedback, Some("No live rewards remain"));
-    } else {
-        assert!(rewards.feedback.is_some());
-    }
+    assert_eq!(value(expected, "browse_status")?, "Empty");
+    assert_eq!(rewards.feedback, Some("No live rewards remain"));
     assert!(rewards.browse.as_ref().is_some_and(|b| b.rows.is_empty()));
 
     // COLLECT_ALL away from a chest moves nothing and names the refusal.
     let collect_request = crate::boss_rewards::request(&mut rewards, RewardIntent::CollectAll)
         .ok_or("reward COLLECT_ALL request refused")?;
-    assert!(
-        matches!(collect_request, BossRewardsCommand::CollectAll(request)
-        if request.death.is_none())
+    let BossRewardsCommand::CollectAll(request) = collect_request else {
+        return Err("wrong COLLECT_ALL command".into());
+    };
+    assert!(request.death.is_none());
+    assert_eq!(
+        rewards_wire::encode_collect_all_request(&request).map_err(|e| format!("{e:?}"))?,
+        captured.collect_request
     );
     let collect = rewards_wire::decode_collect_reply(&captured.collect)
         .map_err(|error| format!("{error:?}"))?;
@@ -235,7 +215,7 @@ fn e2e_w03_replays_reward_chest_browse_refusal_and_collect_refusal() -> Result<(
             reply: Some(BossRewardsReply::Collect(collect)),
         }
     ));
-    if live {
+    {
         assert_eq!(value(expected, "collect_status")?, "OutOfReach");
         assert_eq!(value(expected, "collect_moved")?, "0");
         assert_eq!(value(expected, "collect_remaining")?, "0");

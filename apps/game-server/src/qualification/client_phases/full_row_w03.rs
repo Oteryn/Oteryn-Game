@@ -273,10 +273,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         }
     }
 
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=logout observed={logout:?}").into());
-    }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     let mut fresh = connect_character(clients, 0xf9, 0).await?;
     let after = open(&mut fresh).await?;
     if repeated_collection.is_some() && !after.entries.iter().eq(before.entries.iter().filter(|group| group.death != death)) {
@@ -286,10 +283,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("step=fresh-admission observed=reward-chest-snapshot-changed-without-accepted-collection".into());
     }
     row.pass("fresh-admission-durable-state", after.entries.len());
-    let cleanup = fresh.session_mut().logout().await?;
-    if cleanup.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step=fresh-logout observed={cleanup:?}").into());
-    }
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
 
     if let Some(repeated) = repeated_collection {
         return Err(format!("step=expiry-refusal observed=death:{death:?},collect:{collect_reply:?},repeat:{repeated:?},fresh-server-now:{},expiry:{}; need=separate-uncollected-player-earned-death-past-seven-day-expiry source=crates/gameplay/dispatch/src/gameplay_transport/boss_rewards.rs:49", after.now, group.expires_at_unix_ms).into());

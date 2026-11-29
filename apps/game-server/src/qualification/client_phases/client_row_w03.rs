@@ -108,15 +108,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err("W03.client malformed OPEN should be rejected without a reward payload".into());
     }
 
+    let collect_request =
+        boss_rewards::boss_rewards::encode_collect_all_request(&CollectAllRequest { death: None })
+            .map_err(|error| format!("collect encode: {error:?}"))?;
     let collect = client
         .session_mut()
         .gated_command(
             boss_rewards::boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
             boss_rewards::boss_rewards::COMMAND_TYPE_BOSS_REWARD_COLLECT_ALL,
-            &boss_rewards::boss_rewards::encode_collect_all_request(&CollectAllRequest {
-                death: None,
-            })
-            .map_err(|error| format!("collect encode: {error:?}"))?,
+            &collect_request,
         )
         .await?;
     let collected =
@@ -149,16 +149,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("W03.client earned death did not return items at the reward chest".into());
     }
+    let browse_request = boss_rewards::boss_rewards::encode_browse_request(&BrowseRequest {
+        death: UNKNOWN_DEATH,
+        after_ordinal: 0,
+    })
+    .map_err(|error| format!("browse encode: {error:?}"))?;
     let browse = client
         .session_mut()
         .gated_command(
             boss_rewards::boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
             boss_rewards::boss_rewards::COMMAND_TYPE_BOSS_REWARD_BROWSE,
-            &boss_rewards::boss_rewards::encode_browse_request(&BrowseRequest {
-                death: UNKNOWN_DEATH,
-                after_ordinal: 0,
-            })
-            .map_err(|error| format!("browse encode: {error:?}"))?,
+            &browse_request,
         )
         .await?;
     let browsed =
@@ -191,11 +192,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         );
     }
 
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("W03 refusal verification logout was refused".into());
-    }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     let mut fresh = connect_world(clients, 0x07).await?;
     let reread = fresh
         .session_mut()
@@ -216,16 +213,34 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("W03 refusal state changed after relog".into());
     }
-    if fresh.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("W03 relog cleanup logout was refused".into());
+    super::full_row_w03::approach_chest(&mut fresh, clients).await?;
+    let reachable = fresh
+        .session_mut()
+        .gated_command(
+            boss_rewards::boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
+            boss_rewards::boss_rewards::COMMAND_TYPE_BOSS_REWARD_COLLECT_ALL,
+            &collect_request,
+        )
+        .await?;
+    if reachable.status != CommandStatus::Accepted {
+        return Err(format!("reachable COLLECT_ALL status={:?}", reachable.status).into());
     }
+    let reachable = boss_rewards::boss_rewards::decode_collect_reply(&reachable.payload)
+        .map_err(|error| format!("reachable COLLECT_ALL malformed: {error:?}"))?;
+    if reachable.status != BossRewardStatus::Ok || reachable.moved == 0 || reachable.remaining != 0
+    {
+        return Err(
+            format!("W03 reachable COLLECT_ALL did not collect the reward: {reachable:?}").into(),
+        );
+    }
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
 
     capture("w03-rejected-open.bin", &rejected.payload)?;
     capture("w03-chest.bin", &open.payload)?;
     capture("w03-browse.bin", &browse.payload)?;
     capture("w03-collect.bin", &collect.payload)?;
+    capture("w03-browse-request.bin", &browse_request)?;
+    capture("w03-collect-request.bin", &collect_request)?;
     let mut expected = format!(
         "session={}\nopen={}|{}\nbrowse={}|{}\ncollect={}|{}\nnow={}\ngroups={}\n",
         hex(session.as_bytes()),
@@ -247,6 +262,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         ("rejected_open", &rejected.payload),
         ("browse", &browse.payload),
         ("collect", &collect.payload),
+        ("browse_request", &browse_request),
+        ("collect_request", &collect_request),
     ] {
         expected.push_str(&format!("{key}_sha256={}\n", hex(&Sha256::digest(payload))));
     }
@@ -272,7 +289,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         .await
     {
         Ok(Ok(observed)) => evidence(&format!(
-            "e2e_all scenario=W03.client status=CAPTURED evidence={observed}"
+            "e2e_capture scenario=W03.client status=CAPTURED evidence={observed}"
         )),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=W03.client status=FAIL evidence={error}"
