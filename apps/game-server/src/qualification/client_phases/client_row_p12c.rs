@@ -10,6 +10,23 @@ pub(super) async fn connect_p12c(
     tag: u8,
     index: usize,
 ) -> TestResult<DevClientSession> {
+    connect_p12c_world(clients, tag, index, false).await
+}
+
+pub(super) async fn connect_p12c_pvp(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+) -> TestResult<DevClientSession> {
+    connect_p12c_world(clients, tag, index, true).await
+}
+
+async fn connect_p12c_world(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    native_map_cues: bool,
+) -> TestResult<DevClientSession> {
     use oteryn_protocol_oteryn::{
         attack, capability_tables, container_tree, cyclopedia_character, entity_names,
         item_view, logout, native_map_cues, npc_service, presentation, pvp_expert,
@@ -17,7 +34,7 @@ pub(super) async fn connect_p12c(
         world_map, world_object, world_spatial, world_spatial_entities,
     };
 
-    let supported = [
+    let mut supported = vec![
         npc_service::CAPABILITY_NPC_SERVICE_V1,
         item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
         world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
@@ -29,7 +46,6 @@ pub(super) async fn connect_p12c(
         attack::CAPABILITY_ATTACK_V1,
         world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
         logout::CAPABILITY_LOGOUT_V1,
-        presentation::CAPABILITY_PRESENTATION_V1,
         capability_tables::CAPABILITY_WORLD_SPATIAL_FIELDS,
         vip::CAPABILITY_VIP_V1,
         item_view::CAPABILITY_ITEM_STACK_COUNT_V1,
@@ -38,12 +54,18 @@ pub(super) async fn connect_p12c(
         cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
         entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
         world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1,
-        native_map_cues::CAPABILITY_NATIVE_MAP_CUES_V1,
         cyclopedia_character::CAPABILITY_CYCLOPEDIA_DEATH_DETAILS_V1,
         trade_details::CAPABILITY_TRADE_DETAILS_V1,
         info::CAPABILITY_CHARACTER_INFO_REFUSAL_V1,
         vip::CAPABILITY_VIP_UNAVAILABLE_DETAIL_V1,
     ];
+    if native_map_cues {
+        supported.extend([
+            presentation::CAPABILITY_PRESENTATION_V1,
+            native_map_cues::CAPABILITY_NATIVE_MAP_CUES_V1,
+        ]);
+        supported.sort_unstable();
+    }
     let client = connect_character_with_capabilities(clients, tag, index, &supported).await?;
     for capability in supported {
         if !client.selected_capabilities().contains(&capability) {

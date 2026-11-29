@@ -67,6 +67,15 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         },
     };
+    let failed = |stage: &str, line: u32, error: ServeEnd| {
+        if matches!(error, ServeEnd::Disconnected) {
+            operator_event(&format!(
+                "event=command_failed stage={stage} command_type={} command_id={} source={}:{line}",
+                command.command_type, command.command_id, file!()
+            ));
+        }
+        error
+    };
     // Charge network commands, including replays, but never the server's delayed step.
     // A full window backpressures reads for at most one second. The bounded held-frame
     // queue and frame reader remain the only buffering; no work reaches the owner yet.
@@ -121,7 +130,8 @@ where
             .checked_add(1)
             .ok_or(ServeEnd::Disconnected)?;
         session.admitted.continuity.server_sequence = session.sequence;
-        let result = result::encode(session, command, &mut dispatch)?;
+        let result = result::encode(session, command, &mut dispatch)
+            .map_err(|error| failed("throttled_encoding", line!(), error))?;
         return outbound::finish(
             stream,
             authority,
@@ -136,7 +146,8 @@ where
                 training_logged_out: false,
             },
         )
-        .await;
+        .await
+        .map_err(|error| failed("throttled_publication", line!(), error));
     }
     // Read/coalesce only before the input permit and before any equipment writer starts.
     let replaced = super::hotkey_equip::replaced(
@@ -146,8 +157,11 @@ where
         command,
         tokio::time::Instant::now().saturating_duration_since(received_at),
     )
-    .await?;
-    let mut input_permit = enter_command_input(authority, session.admitted, command).await?;
+    .await
+    .map_err(|error| failed("coalescing", line!(), error))?;
+    let mut input_permit = enter_command_input(authority, session.admitted, command)
+        .await
+        .map_err(|error| failed("input_permit", line!(), error))?;
     let guard_deferred =
         input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
     if guard_deferred && !session.reconcile_original_bank {
@@ -236,7 +250,7 @@ where
             .training_activity(session.admitted, command.command_type)
             .await
     {
-        return Err(ServeEnd::Disconnected);
+        return Err(failed("training_activity", line!(), ServeEnd::Disconnected));
     }
     let mut outcome = CommandOutcome {
         second_logout,
@@ -307,7 +321,7 @@ where
                 session
                     .commands
                     .buffer_step(command)
-                    .ok_or(ServeEnd::Disconnected)?;
+                    .ok_or_else(|| failed("step_buffer", line!(), ServeEnd::Disconnected))?;
                 // Pacing throttled this input; the buffered original is charged only once.
                 session
                     .integrity
@@ -326,7 +340,9 @@ where
             route::StepAction::Dispatch(dispatch) => dispatch,
         }
     } else {
-        route::execute(stream, authority, session, command, &mut outcome).await?
+        route::execute(stream, authority, session, command, &mut outcome)
+            .await
+            .map_err(|error| failed("routing", line!(), error))?
     };
     if let Dispatch::Training(result) = &dispatch
         && matches!(result.disposition, 1 | 2)
@@ -398,7 +414,9 @@ where
     {
         return Err(ServeEnd::Disconnected);
     }
-    dispatch = bank_inventory(authority, session, dispatch).await?;
+    dispatch = bank_inventory(authority, session, dispatch)
+        .await
+        .map_err(|error| failed("bank_inventory", line!(), error))?;
     drop(input_permit);
     if matches!(dispatch, Dispatch::Appearance(None) | Dispatch::House(None)) {
         return Err(ServeEnd::Disconnected);
@@ -417,7 +435,8 @@ where
         session.cooldowns.as_ref(),
         &mut session.admitted.continuity,
         cast_revision,
-    )?;
+    )
+    .map_err(|error| failed("cooldown_frames", line!(), error))?;
     session.sequence = session.admitted.continuity.server_sequence;
     let Some(result_sequence) = session.sequence.checked_add(1) else {
         return Err(ServeEnd::Disconnected);
@@ -457,10 +476,11 @@ where
             }
             _ => Dispatch::Unregistered,
         };
-        result::encode(session, command, &mut refusal)?
+        result::encode(session, command, &mut refusal)
     } else {
-        result::encode(session, command, &mut dispatch)?
-    };
+        result::encode(session, command, &mut dispatch)
+    }
+    .map_err(|error| failed("result_encoding", line!(), error))?;
     outbound::finish(
         stream,
         authority,
@@ -471,15 +491,7 @@ where
         outcome,
     )
     .await
-    .map_err(|error| {
-        if matches!(error, ServeEnd::Disconnected) {
-            operator_event(&format!(
-                "event=command_publication_failed command_type={} command_id={} source={}:{}",
-                command.command_type, command.command_id, file!(), line!()
-            ));
-        }
-        error
-    })?;
+    .map_err(|error| failed("publication", line!(), error))?;
     if no_path {
         use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
         tutorial_notices_transport::emit_notice(

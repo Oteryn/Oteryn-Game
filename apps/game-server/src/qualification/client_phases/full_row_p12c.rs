@@ -5,7 +5,7 @@
 //! the VIP consent flow, requiring a typed denial before consent. Check the
 //! attacker's level and offset page, then
 //! observe a PvE death and verify the attacker's history after a fresh admission.
-use super::client_row_p12c::connect_p12c;
+use super::client_row_p12c::connect_p12c_pvp;
 use super::*;
 use oteryn_dev_client::{DevClientSession, SessionEvent};
 use oteryn_protocol_oteryn::character_info as info;
@@ -256,7 +256,7 @@ async fn prepare_pvp_player(
     index: usize,
     gold: Option<std::num::NonZeroU32>,
 ) -> TestResult<DevClientSession> {
-    let mut player = connect_p12c(clients, tag, index).await?;
+    let mut player = connect_p12c_pvp(clients, tag, index).await?;
     let original_inventory = player
         .inventory()
         .ok_or("missing fixture entry inventory")?
@@ -294,7 +294,7 @@ async fn prepare_pvp_player(
         evidence("P12C_FIXTURE role=attacker platinum=3 gold_value=300 purpose=npc_purchase");
     }
     logout(&mut player).await?;
-    let mut player = connect_p12c(clients, tag, index).await?;
+    let mut player = connect_p12c_pvp(clients, tag, index).await?;
     if player.join_snapshot().game_session_id == session {
         return Err("P12c seeded player admission reused its session".into());
     }
@@ -766,7 +766,7 @@ async fn earn_pvp_kill(
         .own_identity();
 
     let moving = async {
-        let mut attacker = connect_p12c(clients, 0xce, 0).await?;
+        let mut attacker = connect_p12c_pvp(clients, 0xce, 0).await?;
         equip_pvp_axe(&mut attacker, axe).await?;
         evidence(&format!(
             "P12C_PVP_ROUTE stationary_victim={victim_identity:?} tile={victim_tile:?}"
@@ -936,7 +936,7 @@ async fn earn_pvp_kill(
     let victim_session = victim.join_snapshot().game_session_id;
     let releasing = async {
         logout(&mut victim).await?;
-        let mut fresh = connect_p12c(clients, 0xcc, 1).await?;
+        let mut fresh = connect_p12c_pvp(clients, 0xcc, 1).await?;
         if fresh.join_snapshot().game_session_id == victim_session {
             return Err("P12c victim re-admission reused its GameSession".into());
         }
@@ -1048,10 +1048,10 @@ pub(super) async fn walk_first_attempt(
             }
         }
         let outcome = client.step(direction).await.map_err(|error| {
-            verdict::context(
-                format!("P12c walk from={from:?} expected={expected:?} direction={direction:?}"),
-                error,
-            )
+            evidence(&format!(
+                "P12C_MOVEMENT_FAILURE from={from:?} expected={expected:?} direction={direction:?} error={error}"
+            ));
+            error
         })?;
         let actual = tile(client.world_spatial().actor_position)?;
         if outcome.status != CommandStatus::Accepted
@@ -1305,7 +1305,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
     verify_encounter_death(&mut client, death_at, 8).await?;
     let old_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
-    client = connect_p12c(clients, 0xcb, 0).await?;
+    client = connect_p12c_pvp(clients, 0xcb, 0).await?;
     if client.join_snapshot().game_session_id == old_session {
         return Err("step 5 fresh admission: server reused GameSession".into());
     }
