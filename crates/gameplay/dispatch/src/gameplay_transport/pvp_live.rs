@@ -286,51 +286,6 @@ fn park(hit: PendingPvpHit) -> Box<dyn std::any::Any + Send> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    #[allow(clippy::too_many_arguments)]
-    pub(super) async fn pvp_selection_allowed(
-        &self,
-        permit: &SpellLanePermit,
-        runtime: &ChannelRuntimeV1,
-        states: &ChannelSpellStates,
-        room: Option<&QualifiedNativeEntryRoom>,
-        actor: ExactActorRef,
-        session: crate::foundation::GameSessionId,
-        command_id: u64,
-        target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
-    ) -> bool {
-        let Some(named) = target else { return true };
-        let visible = runtime.visible_entities();
-        let Some(player) = visible.players.iter().find(|p| {
-            p.actor.placement_identity() == named.identity && p.generation == named.generation
-        }) else {
-            return true;
-        };
-        if player.actor == actor {
-            return true;
-        }
-        let Some(room) = room else {
-            return false;
-        };
-        let modes = self.states.attack.lock().await.expert_modes(actor, session);
-        let Ok(id) = crate::foundation::CommandId::new(command_id) else {
-            return false;
-        };
-        let objects = self.door.lock().await;
-        self.pvp_target_legal(
-            permit,
-            runtime,
-            states,
-            room,
-            &objects,
-            actor,
-            player.actor,
-            CommandRef::new(session, id),
-            modes,
-        )
-        .await
-        .is_ok_and(|result| result.is_some())
-    }
-
     /// A source-fenced transaction is also used for target selection: no receipt or damage there.
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn pvp_target_legal(
@@ -356,6 +311,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(DurabilityError::RootUnavailable);
         }
         let pass = self.root.try_issue_semantic_pass()?;
+        self.pvp_target_legal_with_pass(
+            permit, runtime, states, room, objects, actor, target, command, modes, fence, pass,
+        )
+        .await
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "shared fenced target check for selection and impact"
+    )]
+    pub(super) async fn pvp_target_legal_with_pass(
+        &self,
+        permit: &SpellLanePermit,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        room: &QualifiedNativeEntryRoom,
+        objects: &LocalObjectRuntime,
+        actor: ExactActorRef,
+        target: ExactActorRef,
+        command: CommandRef,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+        fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
+        pass: crate::durability::IssuedSemanticPass,
+    ) -> Result<Option<PvpSwingTarget>, DurabilityError> {
         let mut context = (self, runtime, states, objects);
         pass.run_with_context(&mut context, move |holder, deadline, ctx| {
             Box::pin(async move {

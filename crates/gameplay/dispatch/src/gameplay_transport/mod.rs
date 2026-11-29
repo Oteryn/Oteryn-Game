@@ -1522,7 +1522,8 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// [`COMMAND_HOLDER_WINDOW`], then the command fails closed as before.
     fn for_command(root: &'r DurabilityRoot) -> Self {
         Self {
-            deadline: tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW,
+            deadline: DurabilityRoot::command_holder_deadline()
+                .unwrap_or_else(|| tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW),
             backoff: RECONCILE_BACKOFF,
             stale_rounds: FRESH_ADMISSION_ROUNDS,
             root: Some(root),

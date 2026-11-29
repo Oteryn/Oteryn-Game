@@ -53,6 +53,8 @@ pub(super) async fn test_use_frame(
     }
 }
 
+#[cfg(test)]
+pub(in crate::gameplay_transport) use serve::{COMMAND_CHECKOUT_GATE, CommandCheckoutGate};
 mod serve;
 use crate::combat_pickup::GroundPickupError;
 use routing::Dispatch;
