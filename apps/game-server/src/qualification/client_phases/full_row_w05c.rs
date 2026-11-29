@@ -506,13 +506,29 @@ async fn refusal(
     npc_position: TilePos,
     admitted_tile: TilePos,
 ) -> TestResult {
-    let origin = tile(client.world_spatial().actor_position)?;
-    let path = route(world, origin, |at| {
-        at != admitted_tile && outside_rashid_range(at, npc_position)
-    })
-    .ok_or("step=leave-range observed=no-route need=walkable-tile-beyond-NPC-range")?;
-    walk_once(client, world, &path).await?;
-    let refused_at = tile(client.world_spatial().actor_position)?;
+    let mut visited = std::collections::BTreeSet::new();
+    let mut refused_at = tile(client.world_spatial().actor_position)?;
+    while refused_at == admitted_tile || !outside_rashid_range(refused_at, npc_position) {
+        if visited.len() >= 64 || !visited.insert(refused_at) {
+            return Err("step=leave-range observed=route-budget-exhausted".into());
+        }
+        let occupied: std::collections::BTreeSet<_> = client
+            .world_entities()
+            .ok_or("step=leave-range observed=missing-live-entities")?
+            .others()
+            .filter_map(|entry| tile(entry.position).ok())
+            .collect();
+        let path = route_avoiding(
+            world,
+            refused_at,
+            |at| at != admitted_tile && outside_rashid_range(at, npc_position),
+            |at| !visited.contains(&at) && !occupied.contains(&at),
+        )
+        .ok_or("step=leave-range observed=no-unoccupied-route need=walkable-tile-beyond-NPC-range")?;
+        let direction = path.first().ok_or("step=leave-range observed=empty-route")?;
+        walk_once(client, world, &[*direction]).await?;
+        refused_at = tile(client.world_spatial().actor_position)?;
+    }
     check_events(client, None)?;
     let payload = npc::encode_npc_talk_intent(&npc::NpcTalkIntent {
         npc_actor: actor,
