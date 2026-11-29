@@ -731,12 +731,12 @@ class CloudRunSummaryTests(unittest.TestCase):
         self.assertEqual(len(set(indices)), len(indices))
         selected, registered = replay.selected_rows('all')
         self.assertEqual(selected, registered)
-        self.assertEqual(len(registered), len(indices))
+        self.assertEqual(len(registered), len(indices) + 1)
         for index in indices:
             with self.subTest(index=index):
                 rows, _ = replay.selected_rows(f'{index}:1')
-                self.assertEqual(len(rows), 1)
-                scenario, = rows
+                self.assertEqual(len(rows), 2 if index == "246" else 1)
+                scenario, = rows - {'G14.client'}
                 self.assertIsNotNone(replay.SERVER_ROW.match(
                     f'SEAM_EVIDENCE e2e_all scenario={scenario} status=PASS'
                 ))
@@ -749,7 +749,7 @@ class CloudRunSummaryTests(unittest.TestCase):
                              '    full_e2ef20::greet_ten(clients, world, &metadata.npcs).await;\n'
                              '}\n')
             log = Path(tmp, 'rows.log')
-            line = 'SEAM_EVIDENCE e2e_all scenario=NPC-GREET-10.full status=FAIL\n'
+            line = 'SEAM_EVIDENCE e2e_all scenario=NPC-GREET-10.full status=PASS\n'
             for count in (0, 1, 2):
                 with self.subTest(count=count):
                     log.write_text(line * count)
@@ -798,6 +798,11 @@ class CloudRunSummaryTests(unittest.TestCase):
             ('1:1', 'SEAM_EVIDENCE e2e_all scenario=C12.full status=PASS\n', 'missing-verdict'),
             ('1:1', 'SEAM_EVIDENCE e2e_all scenario=C03.full status=PASS\n' * 2, 'duplicate-verdict'),
             ('1:1', 'SEAM_EVIDENCE e2e_all scenario=C03.full status=PASS\n', ''),
+            ('246:1', 'SEAM_EVIDENCE e2e_all scenario=G14.full status=PASS\n', 'missing-verdict scenario=G14.client'),
+            ('246:1', 'SEAM_EVIDENCE e2e_all scenario=G14.full status=SKIPPED\n', 'nonpassing-verdict'),
+            ('246:1', 'SEAM_EVIDENCE e2e_all scenario=G14.full status=MISSING-SERVER\n', 'nonpassing-verdict'),
+            ('246:1', 'SEAM_EVIDENCE e2e_all scenario=G14.full status=MISSING-CLIENT\n', 'nonpassing-verdict'),
+            ('246:1', 'SEAM_EVIDENCE e2e_all scenario=G14.full status=FAIL\n', 'nonpassing-verdict'),
             ('184:1', 'SEAM_EVIDENCE e2e_capture scenario=S18.client status=CAPTURED\n', ''),
         ]
         for batch, evidence, cause in cases:

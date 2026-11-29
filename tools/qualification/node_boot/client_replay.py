@@ -65,7 +65,11 @@ def selected_rows(batch):
         if index in rows:
             raise RuntimeError(f"duplicate row selector {index}")
         rows[index] = scenario
-    return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())
+    selected_scenarios = {scenario for index, scenario in rows.items() if index in selected}
+    registered = set(rows.values()) | {"G14.client"}
+    if "G14.full" in selected_scenarios:
+        selected_scenarios.add("G14.client")
+    return selected_scenarios, registered
 
 
 def read_verdicts(log):
@@ -90,9 +94,15 @@ def batch_failure(cause, scenario=None):
 def validate_rows(selected, registered, verdicts):
     failed = 0
     for scenario in sorted(selected):
-        count = len(verdicts.get(scenario, []))
-        if count != 1:
-            failed = batch_failure("missing-verdict" if count == 0 else "duplicate-verdict", scenario)
+        reports = verdicts.get(scenario, [])
+        if len(reports) != 1:
+            failed = batch_failure("duplicate-verdict" if reports else "missing-verdict", scenario)
+            continue
+        allowed = {("e2e_all", "PASS")}
+        if scenario.endswith(".client"):
+            allowed.add(("e2e_capture", "CAPTURED"))
+        if reports[0] not in allowed:
+            failed = batch_failure("nonpassing-verdict", scenario)
     # A rows-only run has no other journey groups supplying indexed verdicts.
     if os.environ.get("NODE_BOOT_E2E_ONLY", "").strip() == "rows":
         for scenario in sorted((verdicts.keys() & registered) - selected):
