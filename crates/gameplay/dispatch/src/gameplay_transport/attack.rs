@@ -29,6 +29,7 @@ mod drain;
 mod equipped_offence;
 #[path = "attack/house_transfer.rs"]
 mod house_transfer;
+pub(super) mod momentum;
 mod monk_shrines;
 pub(super) mod player_block;
 pub(in crate::gameplay_transport) mod ranged;
@@ -232,6 +233,7 @@ struct ActorAttack {
     shared_experience_activity: Option<SharedExperienceActivity>,
     /// SHIELD-DEFENCE-1: the player's block budget, created at the first creature hit.
     defence_blocks: Option<BlockBudget>,
+    momentum_tick_us: Option<u64>,
 }
 
 impl ActorAttack {
@@ -618,6 +620,7 @@ impl ChannelAttackStates {
                     weapon_epoch: 0,
                     shared_experience_activity: None,
                     defence_blocks: None,
+                    momentum_tick_us: None,
                 });
                 self.entries.len() - 1
             }
