@@ -127,6 +127,130 @@ fn journal_sort_cycles_through_both_alphabetical_orders() -> Result {
 }
 
 #[test]
+fn tracker_auto_add_tracks_only_new_quests_after_confirmation() -> Result {
+    tracker_automation(false)
+}
+
+#[test]
+fn tracker_auto_remove_untracks_completed_quests_after_confirmation() -> Result {
+    tracker_automation(true)
+}
+
+fn tracker_automation(remove: bool) -> Result {
+    use oteryn_client_runtime::quest_log::encode_quest_log;
+    use oteryn_session::{AppliedDelta, SessionEvent};
+
+    let (host, mut commands, outbox) = host()?;
+    let mut snapshot = quest_state();
+    let Some(QuestLogView::Line(line)) = snapshot.log.view.take() else {
+        return Err("quest line".into());
+    };
+    let old = QuestListEntry {
+        quest_index: line.quest_index - 1,
+        completed: false,
+    };
+    let entry = QuestListEntry {
+        quest_index: line.quest_index,
+        completed: false,
+    };
+    let mut list = vec![old];
+    if remove {
+        list.push(entry);
+        snapshot.log.tracked.push(line.clone());
+    }
+    snapshot.list.clone_from(&list);
+    snapshot.log.view = Some(QuestLogView::List(list.clone()));
+    let reply = encode_quest_log(&QuestLog {
+        view: snapshot.log.view.clone(),
+        ..default()
+    })
+    .map_err(|_| "baseline quest list")?;
+    outbox.bevy_journal_quest_state(snapshot);
+    host.play.as_ref().ok_or("play")?.link.open_quest_tracker();
+    let mut next_query = || -> std::result::Result<QuestLogQuery, &str> {
+        let Ok(PlayCommand::QuestLog(payload)) = commands.try_recv() else {
+            return Err("missing quest command");
+        };
+        decode_quest_log_query(&payload).map_err(|_| "quest query")
+    };
+    assert_eq!(next_query()?, QuestLogQuery::ListOnly);
+    outbox.bevy_journal_quest_result(&result(reply.clone()));
+    let mut app = App::new();
+    app.add_plugins((MinimalPlugins, bevy::asset::AssetPlugin::default()))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .insert_non_send(host)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+    tracker::install(&mut app);
+    app.update();
+    let option = if remove {
+        "Auto-untrack completed quests"
+    } else {
+        "Auto-track new quests"
+    };
+    let control = app
+        .world_mut()
+        .query::<(&Text, &ChildOf)>()
+        .iter(app.world())
+        .find(|(text, _)| text.0 == format!("{option}: Off"))
+        .ok_or("missing automation control")?
+        .1
+        .parent();
+    app.world_mut().trigger(Activate { entity: control });
+    app.update();
+    let shows = |app: &mut App, label: &str| {
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == label)
+    };
+    assert!(shows(&mut app, &format!("{option}: On")));
+    assert_eq!(next_query()?, QuestLogQuery::ListOnly);
+    outbox.bevy_journal_quest_result(&result(reply));
+    if remove {
+        list[1].completed = true;
+    } else {
+        list.push(entry);
+    }
+    let mut delta = QuestLog {
+        view: Some(QuestLogView::List(list)),
+        ..default()
+    };
+    if remove {
+        delta.tracked.push(QuestLine {
+            completed: true,
+            ..line.clone()
+        });
+    }
+    let push = |base, value| {
+        outbox.push(vec![SessionEvent::QuestLog(AppliedDelta {
+            server_sequence: base + 1,
+            base_revision: base,
+            new_revision: base + 1,
+            value,
+        })]);
+    };
+    push(1, delta.clone());
+    app.update();
+    let quest_indexes = if remove {
+        vec![]
+    } else {
+        vec![line.quest_index]
+    };
+    assert_eq!(next_query()?, QuestLogQuery::Track { quest_indexes });
+    let mission = &line.missions[0].name;
+    assert_eq!(shows(&mut app, mission), remove);
+    outbox.bevy_journal_quest_result(&result(vec![]));
+    app.update();
+    assert_eq!(shows(&mut app, mission), remove);
+    delta.tracked = if remove { vec![] } else { vec![line.clone()] };
+    push(2, delta);
+    app.update();
+    assert_eq!(shows(&mut app, mission), !remove);
+    Ok(())
+}
+
+#[test]
 fn independent_tracker_opens_the_clicked_mission_and_adds_a_window() -> Result {
     let (host, mut commands, outbox) = host()?;
     let mut snapshot = quest_state();
