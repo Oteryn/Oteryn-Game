@@ -501,7 +501,13 @@ async fn clear_corridor(client: &mut DevClientSession, clients: &SeamClients<'_>
             .map(|byte| format!("{byte:02x}")).collect::<String>();
         let target_id = target.entity.identity.iter()
             .map(|byte| format!("{byte:02x}")).collect::<String>();
+        let at = client.world_spatial().actor_position;
+        let reach = at.x.abs_diff(target.position.x).max(at.y.abs_diff(target.position.y));
+        if reach != 1 || at.floor != target.position.floor {
+            return Err(format!("P11 melee target {:?} is out of reach: attacker={at:?} target={:?}", target.entity, target.position).into());
+        }
         let attack_sequence = select_corridor_target(client, target.entity, "initial").await?;
+        evidence(&format!("P11_COMBAT attack_accepted target={:?} reach={reach} sequence={attack_sequence}", target.entity));
         let mut corpse_handle = None;
         let mut removed = false;
         let deadline = tokio::time::Instant::now() + TARGET_DEADLINE;

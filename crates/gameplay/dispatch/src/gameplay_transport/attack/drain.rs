@@ -1328,6 +1328,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .max(0),
                     )
                     .unwrap_or(0);
+                    if let Some(map) = self.bundle_map()
+                        && let Some(applied) = std::num::NonZeroU32::new(value)
+                        && let Ok(stamp) = runtime.issue_owner_work()
+                        && let Some(cue) = crate::map::facts::CreatureVisualCue::melee_damage(
+                            &runtime, stamp, entry.actor, target, applied,
+                        )
+                    {
+                        map.facts.emit_creature_visual(&runtime, cue);
+                    }
                     #[cfg(feature = "qualification-cast-evidence")]
                     if race_key.ends_with("angry_demon") {
                         super::super::operator_event(&format!(

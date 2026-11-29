@@ -291,8 +291,8 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     };
     let visual_cursor = visuals.last().map(|entry| entry.0);
     visuals.retain(|(_, kind)| {
-        !matches!(kind, crate::map::facts::CreatureVisualKind::MeleeDamage { target, .. }
-            if *target != session.actor)
+        !matches!(kind, crate::map::facts::CreatureVisualKind::MeleeDamage { attacker, target, .. }
+            if *target != session.actor && *attacker != session.actor)
     });
     let effects = if selected {
         authority
@@ -415,6 +415,7 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                                 generation: actor.actor_local_generation(),
                             }
                         };
+                        let outgoing = attacker == session.actor;
                         let attacker = entity_ref(attacker);
                         let visible_attacker = channel
                             .entities
@@ -422,13 +423,17 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                             .any(|entry| {
                                 entry.identity == attacker.identity
                                     && entry.generation == attacker.generation
-                            })
-                            .then_some(attacker);
+                            });
+                        let visible_attacker = (outgoing || visible_attacker).then_some(attacker);
                         Some(wire::PresentationEvent {
                             decision_ordinal: 1,
                             emission_ordinal: 1,
                             kind: wire::PresentationEventKind::ValueText {
-                                kind: wire::PresentationValueKind::DamageReceived,
+                                kind: if outgoing {
+                                    wire::PresentationValueKind::DamageDealt
+                                } else {
+                                    wire::PresentationValueKind::DamageReceived
+                                },
                                 position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
                                     x: i32::from(position.x),
                                     y: i32::from(position.y),
