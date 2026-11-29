@@ -149,7 +149,10 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
         if len(sessions) != 1:
             return "capture-missing"
         environment["OTERYN_C20B_REPLAY_SESSION"] = sessions[0]
-        test_filter = [f"tests::e2e_c20b::{test}", "--", "--ignored", "--exact", "--nocapture"]
+        test_filter = [
+            f"play::feature_0004_item_view_move::protocol::e2e_c20b::{test}",
+            "--", "--ignored", "--exact", "--nocapture",
+        ]
 
     try:
         result = subprocess.run(
