@@ -1217,6 +1217,25 @@ w19a_rows() {
   node_boot_row_selection w19a
 }
 
+row_capture_directory() {
+  local requested=$1
+  if [[ -z "$requested" ]]; then
+    mktemp -d "$WORK/row-captures.XXXXXX"
+    return
+  fi
+  local entry
+  if [[ ! -d "$requested" || -L "$requested" ]]; then
+    fail "row capture destination must be an empty directory" >&2
+    return 1
+  fi
+  entry="$(find "$requested" -mindepth 1 -maxdepth 1 -print -quit)" || return 1
+  if [[ -n "$entry" ]]; then
+    fail "row capture destination was already used" >&2
+    return 1
+  fi
+  printf '%s\n' "$requested"
+}
+
 stage() { # name prerequisite... -- function
   local name=$1; shift
   local prerequisites=()
@@ -1243,10 +1262,7 @@ stage() { # name prerequisite... -- function
   groups=${groups//[[:space:]]/}
   if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 ]] &&
     [[ "$groups" == *,rows,* || "$groups" == ,, ]]; then
-    row_capture_dir=${E2E_ALL_CAPTURE_DIR:-}
-    if [[ -z "$row_capture_dir" ]]; then
-      row_capture_dir=$(mktemp -d "$WORK/row-captures.XXXXXX")
-    fi
+    row_capture_dir="$(row_capture_directory "${E2E_ALL_CAPTURE_DIR:-}")" || return 1
     capture_started=$(mktemp "$WORK/capture-start.XXXXXX")
   fi
   set +e
@@ -1728,6 +1744,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \
