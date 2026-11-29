@@ -47,11 +47,24 @@ fn e2e_c05_replays_exiva_mode_change_and_player_list() -> Result<(), Box<dyn std
     if sequences != Some(expected_sequences.as_str()) {
         return Err("C05 capture sequences differ from the live List results".into());
     }
-    assert_replay(
+    let mut mixed = ExivaPanel {
+        selected: true,
+        ..ExivaPanel::default()
+    };
+    assert!(mixed.apply(&std::fs::read(path.join("c05-mixed-modes.bin"))?));
+    assert_eq!(
+        mixed.list,
+        Some(PlayerList {
+            modes: 21,
+            players: Vec::new()
+        })
+    );
+    let mut panel = assert_replay(
         &std::fs::read(path.join("c05-modes.bin"))?,
         &std::fs::read(path.join("c05-list.bin"))?,
         parse_expected(&expected)?,
     );
+    assert_preserves_authority(&mut panel);
     Ok(())
 }
 
@@ -74,6 +87,10 @@ fn exiva_panel_applies_list_and_rejects_malformed_payloads() {
         (modes, [7; 16], "Vaelor Quin".to_owned()),
     );
 
+    assert_preserves_authority(&mut panel);
+}
+
+fn assert_preserves_authority(panel: &mut ExivaPanel) {
     let accepted = panel.list.clone();
     assert!(!panel.apply(&[0]));
     assert_eq!(panel.list, accepted);

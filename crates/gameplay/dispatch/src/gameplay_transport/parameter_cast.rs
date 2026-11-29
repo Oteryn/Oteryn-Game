@@ -1301,14 +1301,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 let exiva_evidence = (attempt.definition.production_key == "candidate:spell/find_person")
                     .then(|| {
                         let cost = &installation.request.cost;
-                        let deadline = cost.cooldowns_after.iter()
-                            .find(|(key, _)| key == "spell:candidate:spell/find_person")
-                            .map_or(0, |(_, deadline)| *deadline);
-                        let support = cost.cooldowns_after.iter()
-                            .find(|(key, _)| key == "group:support")
-                            .map_or(0, |(_, deadline)| *deadline);
                         let now = attempt.batch.now_us.map_or(0, |now| now.get());
-                        format!("SEAM_EVIDENCE exiva_commit {} {} {now} {deadline} {support} {} {}",
+                        format!("SEAM_EVIDENCE exiva_commit {} {} {now} {} {}",
                             super::super::canonical_uuid(session.as_bytes()), command_id,
                             cost.mana_before, cost.mana_after)
                     });
@@ -1317,7 +1311,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 let _=install_owner_batch(&mut runtime,&mut states,installation.physical,Some(installation.player),checked);
                 #[cfg(feature = "qualification-cast-evidence")]
                 if let Some(line) = exiva_evidence {
-                    eprintln!("{line}");
+                    let cooldowns = states.get(&runtime, actor, session)
+                        .map(|state| state.source_cooldown_deadlines())
+                        .unwrap_or_default();
+                    let deadline = |key| cooldowns.iter().find(|(name, _)| name == key)
+                        .map_or(0, |(_, deadline)| *deadline);
+                    eprintln!("{line} {} {}", deadline("spell:candidate:spell/find_person"), deadline("group:support"));
                 }
                 // NPC-TALK-2: a caster the spell relocated out of talk range ends its conversation.
                 owner.states.chat.close_out_of_range(&runtime,session);

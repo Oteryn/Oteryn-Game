@@ -34,7 +34,10 @@ where
     let Some(capacity) = authority.observe_inventory_capacity(session.admitted).await else {
         #[cfg(feature = "qualification-cast-evidence")]
         if session.inventory_capacity.is_none() {
-            operator_event("event=qualification_capacity_unavailable stage=initial_capacity");
+            operator_event(&format!(
+                "event=qualification_capacity_unavailable session={} stage=initial_capacity",
+                crate::gameplay_transport::canonical_uuid(session.admitted.game_session_id.as_bytes())
+            ));
         }
         return Ok(());
     };

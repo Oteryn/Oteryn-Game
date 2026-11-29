@@ -133,6 +133,11 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     require_list(&mut target, INITIAL_MODES, &[]).await?;
     stage.set("untouched-target-refusal");
     require_protected(&mut caster, &target_name, "untouched target").await?;
+    stage.set("mixed-mode-round-trip");
+    if settings(&mut target, &[0, 21]).await?.payload != [1] {
+        return Err("C05 mixed-mode settings lacked an accepted receipt".into());
+    }
+    let mixed_modes = require_list(&mut target, 21, &[]).await?;
     stage.set("enable-whitelist");
     if settings(&mut target, &[0, WHITELIST_ONLY]).await?.payload != [1] {
         return Err("C05 SetModes lacked an accepted receipt".into());
@@ -149,7 +154,9 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     }
     let expected = [(caster_id, caster_name.clone())];
     let added = require_list(&mut target, WHITELIST_ONLY, &expected).await?;
-    if modes.server_sequence >= added.server_sequence {
+    if mixed_modes.server_sequence >= modes.server_sequence
+        || modes.server_sequence >= added.server_sequence
+    {
         return Err("C05 List sequence did not advance".into());
     }
     stage.set("grant-logout-and-relog");
@@ -232,17 +239,21 @@ async fn journey(clients: &SeamClients<'_>, stage: &Cell<&'static str>) -> TestR
     let session = uuid_text(old_session.as_bytes());
     let capture = Path::new(&capture_root).join(format!("c05-{session}"));
     std::fs::create_dir(&capture)?;
+    std::fs::write(capture.join("c05-mixed-modes.bin"), mixed_modes.payload)?;
     std::fs::write(capture.join("c05-modes.bin"), modes.payload)?;
     std::fs::write(capture.join("c05-list.bin"), added.payload)?;
     let hex: String = caster_id.iter().map(|byte| format!("{byte:02x}")).collect();
     std::fs::write(
         capture.join("c05-expected.txt"),
         format!(
-            "modes={WHITELIST_ONLY}\nplayer={hex} {caster_name}\nsession={session}\nsequences={}:{}\n",
-            modes.server_sequence, added.server_sequence
+            "modes={WHITELIST_ONLY}\nplayer={hex} {caster_name}\nsession={session}\nsequences={}:{}:{}\n",
+            mixed_modes.server_sequence, modes.server_sequence, added.server_sequence
         ),
     )?;
-    let sequences = format!("{}:{}", modes.server_sequence, added.server_sequence);
+    let sequences = format!(
+        "{}:{}:{}",
+        mixed_modes.server_sequence, modes.server_sequence, added.server_sequence
+    );
     stage.set("named-ui-replay");
     let output = tokio::task::spawn_blocking(move || {
         std::process::Command::new(replay_binary)

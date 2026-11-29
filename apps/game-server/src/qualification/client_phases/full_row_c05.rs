@@ -108,7 +108,7 @@ fn verify_commit(log: &str, session: &str, command: u64, before: u32, after: u32
         .split_ascii_whitespace()
         .map(str::parse::<u64>)
         .collect::<Result<Vec<_>, _>>()?;
-    if !matches!(values.as_slice(), [now, ready, support, debit_before, debit_after]
+    if !matches!(values.as_slice(), [now, debit_before, debit_after, ready, support]
         if *now > 0 && now.checked_add(2_000_000) == Some(*ready) && ready == support
             && *debit_before == u64::from(before) && *debit_after == u64::from(after)
             && before.checked_sub(20) == Some(after))
@@ -244,6 +244,16 @@ pub(super) async fn connect_target(
     Ok(target)
 }
 
+fn verify_initial_capacity(log: &str, session: &str) -> TestResult {
+    let marker = format!(
+        "event=qualification_capacity_unavailable session={session} stage=initial_capacity"
+    );
+    if log.lines().any(|line| line.contains(&marker)) {
+        return Err(format!("C05 initial capacity publication failed for {session}").into());
+    }
+    Ok(())
+}
+
 async fn require_admission_capacity(
     client: &mut DevClientSession,
     expected: (u32, u32),
@@ -253,7 +263,9 @@ async fn require_admission_capacity(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(12);
     loop {
         if check_quiet(client, None, Some(expected))? {
-            return Ok(());
+            let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+            let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+            return verify_initial_capacity(&log, &session);
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(
@@ -694,6 +706,13 @@ mod tests {
     use super::*;
 
     #[test]
+    fn later_capacity_refresh_cannot_mask_initial_miss() {
+        let log = "event=qualification_capacity_unavailable session=target stage=initial_capacity";
+        assert!(verify_initial_capacity(log, "target").is_err());
+        assert!(verify_initial_capacity(log, "other").is_ok());
+    }
+
+    #[test]
     fn exiva_debit_is_checked_before_regeneration() -> TestResult {
         let mut exact = ManaDebit::default();
         exact.observe(90, 70)?;
@@ -710,14 +729,14 @@ mod tests {
         let mut wire = ManaDebit::default();
         wire.observe(90, 70)?;
         assert!(wire.observed);
-        let wrong_command = "SEAM_EVIDENCE exiva_commit session 2 10 2000010 2000010 90 70";
+        let wrong_command = "SEAM_EVIDENCE exiva_commit session 2 10 90 70 2000010 2000010";
         assert!(verify_commit(wrong_command, "session", 3, 90, 70).is_err());
-        let no_debit = "SEAM_EVIDENCE exiva_commit session 3 10 2000010 2000010 90 90";
+        let no_debit = "SEAM_EVIDENCE exiva_commit session 3 10 90 90 2000010 2000010";
         assert!(verify_commit(no_debit, "session", 3, 90, 70).is_err());
-        let wrong_deadline = "SEAM_EVIDENCE exiva_commit session 3 10 2000011 2000010 90 70";
+        let wrong_deadline = "SEAM_EVIDENCE exiva_commit session 3 10 90 70 2000011 2000010";
         assert!(verify_commit(wrong_deadline, "session", 3, 90, 70).is_err());
         verify_commit(
-            "SEAM_EVIDENCE exiva_commit session 3 10 2000010 2000010 90 70",
+            "SEAM_EVIDENCE exiva_commit session 3 10 90 70 2000010 2000010",
             "session",
             3,
             90,
@@ -728,7 +747,7 @@ mod tests {
     #[test]
     fn rejects_missing_support_and_refusal_cooldown_mutations() -> TestResult {
         for support in [0, 2_000_011] {
-            let log = format!("SEAM_EVIDENCE exiva_commit session 3 10 2000010 {support} 90 70");
+            let log = format!("SEAM_EVIDENCE exiva_commit session 3 10 90 70 2000010 {support}");
             assert!(verify_commit(&log, "session", 3, 90, 70).is_err());
         }
         assert!(verify_refusal_cooldowns("", "session", 4).is_err());
