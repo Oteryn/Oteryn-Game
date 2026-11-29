@@ -1354,7 +1354,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
     )?;
 
     baseline = inventory(&client)?;
-    let mut armed = relog(&mut client, clients).await?;
+    let armed = relog(&mut client, clients).await?;
     check_step_frames(&mut client, &baseline, &[], None)?;
     require_capacity(client.expected_capacity, armed.expected_capacity)?;
     require_custody(&armed, halberd, weapon_hand)?;
@@ -1714,6 +1714,20 @@ mod tests {
             .err()
             .ok_or("Busy retry accepted movement followed by return")?;
         assert!(error.to_string().contains("sequence=1"));
+        let late = SessionEvent::WorldSpatialEntities(AppliedDelta {
+            server_sequence: 3,
+            base_revision: 2,
+            new_revision: 3,
+            value: oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntitiesDelta {
+                content_generation: moved.content_generation,
+                actor_position: moved.actor_position,
+                enter: vec![],
+                update: vec![],
+                leave: vec![],
+            },
+        });
+        check_busy_frames(&[frame(2, before)], None, &before)?;
+        assert!(check_busy_frames(&[late, frame(4, before)], None, &before).is_err());
         Ok(())
     }
 

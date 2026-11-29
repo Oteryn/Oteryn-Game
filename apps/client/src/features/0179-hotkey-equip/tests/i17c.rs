@@ -98,6 +98,29 @@ impl Stepper for ReplayPeer {
     }
 }
 
+fn require_full_quiver(
+    inventory: &item_view::CharacterInventory,
+    views: &container_tree::ContainerViews,
+) -> Result<(), &'static str> {
+    let worn = inventory
+        .equipment
+        .iter()
+        .find(|entry| entry.slot == item_view::EquipmentSlot::LeftHand)
+        .ok_or("I17c full quiver replay lost the shield-hand item")?;
+    let [view] = views.views.as_slice() else {
+        return Err("I17c full quiver replay requires its one live view");
+    };
+    if view.container_handle != worn.item.handle
+        || view.capacity != 6
+        || view.entries.len() != 6
+        || view.parent_handle.is_some()
+        || view.browse.is_some()
+    {
+        return Err("I17c full quiver replay requires six occupied slots on the worn root quiver");
+    }
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires a fresh live I17c receipt capture"]
 fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::error::Error>> {
@@ -157,25 +180,14 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
         )
         .map_err(|error| format!("invalid live container view payload: {error:?}"))?;
         if index == 9 {
-            let worn = inventory
-                .equipment
-                .iter()
-                .find(|entry| entry.slot == item_view::EquipmentSlot::LeftHand)
-                .ok_or("I17c full quiver replay lost the shield-hand item")?;
-            let [view] = views.views.as_slice() else {
-                return Err("I17c full quiver replay requires its one live view".into());
-            };
-            if view.container_handle != worn.item.handle
-                || view.capacity != 6
-                || view.entries.len() != 6
-                || view.parent_handle.is_some()
-                || view.browse.is_some()
-            {
-                return Err(
-                    "I17c full quiver replay requires six occupied slots on the worn root quiver"
-                        .into(),
-                );
-            }
+            require_full_quiver(&inventory, &views)?;
+            assert!(
+                require_full_quiver(&inventory, &container_tree::ContainerViews::default())
+                    .is_err()
+            );
+            let mut stale = views.clone();
+            stale.views[0].entries.pop();
+            assert!(require_full_quiver(&inventory, &stale).is_err());
         }
         let dispatched = Arc::new(AtomicUsize::new(0));
         let peer = ReplayPeer {
