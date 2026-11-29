@@ -156,6 +156,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         match applied {
             Ok((disposition, source)) => {
+                if disposition == "APPLIED" {
+                    self.states.party_icon_updates.publish(&source);
+                }
                 if runtime.project_world_party(actor, session, source).is_err() {
                     return Ok(result(ChatDisposition::ChatUnavailable));
                 }
