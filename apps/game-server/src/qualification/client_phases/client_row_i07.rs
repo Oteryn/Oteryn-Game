@@ -1909,24 +1909,13 @@ async fn run_journey(
         }
         nearby_cap.push((id, entries));
     }
-    // The old skipped corpses still have entries and therefore compete for the cap.
-    let mut nearby_candidates: Vec<_> = nearby_cap
-        .iter()
-        .map(|(id, items)| (id.as_slice(), items.as_slice(), true))
-        .chain([
-            (corpse.as_slice(), std::slice::from_ref(spare), false),
-            (
-                listed_corpse.as_slice(),
-                std::slice::from_ref(listed),
-                false,
-            ),
-        ])
-        .collect();
-    nearby_candidates.sort_unstable_by_key(|(id, _, _)| *id);
-    let nearby_batch = &nearby_candidates[..30];
+    // The west field contributes 30 corpses and the other two fields each
+    // contribute their skipped entry. A single global limit cannot yield this reply.
+    let nearby_batch = &nearby_cap[..30];
     let nearby_outcomes: Vec<_> = nearby_batch
         .iter()
-        .flat_map(|(_, items, accepted)| items.iter().map(|item| (item, *accepted)))
+        .flat_map(|(_, items)| items.iter().map(|item| (item, true)))
+        .chain([(spare, false), (listed, false)])
         .collect();
     let platinum: Vec<_> = nearby_outcomes
         .iter()
@@ -1953,9 +1942,7 @@ async fn run_journey(
     )
     .await?;
     for (id, items) in &nearby_cap {
-        let moved = nearby_batch
-            .iter()
-            .any(|(picked, _, _)| *picked == id.as_slice());
+        let moved = nearby_batch.iter().any(|(picked, _)| picked == id);
         require_placements(
             &mut database,
             Storage::Corpse,
@@ -1966,7 +1953,7 @@ async fn run_journey(
         .await?;
     }
     evidence(&format!(
-        "I07_NEARBY_CAP corpses=30 platinum_delta={}",
+        "I07_NEARBY_CAP west_corpses=30 other_fields=2 platinum_delta={}",
         platinum.len()
     ));
     timing.enter("corpse_logout");
@@ -2050,9 +2037,7 @@ async fn run_journey(
         }
     }
     for (id, items) in &nearby_cap {
-        let moved = nearby_batch
-            .iter()
-            .any(|(picked, _, _)| *picked == id.as_slice());
+        let moved = nearby_batch.iter().any(|(picked, _)| picked == id);
         require_placements(
             &mut database,
             Storage::Corpse,
@@ -2070,7 +2055,7 @@ async fn run_journey(
     let inventory = readback
         .inventory()
         .ok_or("I07 fresh client inventory snapshot absent")?;
-    let mut actual: Vec<_> = inventory
+    let actual: Vec<_> = inventory
         .entries
         .iter()
         .map(|entry| {
@@ -2092,15 +2077,13 @@ async fn run_journey(
             entry.quantity,
         ));
     }
-    actual.sort_unstable();
-    expected.sort_unstable();
     if actual != expected {
         return Err(format!(
             "I07 relog inventory hydration differs: expected={expected:?} actual={actual:?}"
         )
         .into());
     }
-    evidence("I07_CLIENT_INVENTORY final_relog=exact_definitions_and_quantities");
+    evidence("I07_CLIENT_INVENTORY final_relog=exact_ordered_definitions_and_quantities");
     if let Some((quiver, ammunition)) = quiver {
         require_quiver(&mut database, character, &quiver, &ammunition).await?;
         let index = provisioning::item_index()?;

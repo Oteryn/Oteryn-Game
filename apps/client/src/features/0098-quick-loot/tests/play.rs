@@ -1105,23 +1105,21 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         28,
         (Action::LootAll, &remainder, Some("Looted 2 of 2 items")),
     ));
-    let near_cap_moved = expected
-        .nearby_cap_items
-        .iter()
-        .filter(|(_, accepted)| *accepted)
-        .count();
-    assert!((56..=60).contains(&near_cap_moved) && near_cap_moved % 2 == 0);
-    assert_eq!(expected.nearby_cap_items.len(), 30 + near_cap_moved / 2);
-    let near_cap_notice = format!(
-        "Looted {near_cap_moved} of {} items",
-        expected.nearby_cap_items.len()
+    assert_eq!(expected.nearby_cap_items.len(), 62);
+    assert_eq!(
+        expected
+            .nearby_cap_items
+            .iter()
+            .filter(|(_, accepted)| *accepted)
+            .count(),
+        60
     );
     probes.push((
         29,
         (
             Action::LootAll,
             &expected.nearby_cap_items,
-            Some(&near_cap_notice),
+            Some("Looted 60 of 62 items"),
         ),
     ));
     for (key, (action, expected_items, notice)) in probes {
