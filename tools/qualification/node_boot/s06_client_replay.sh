@@ -73,6 +73,8 @@ if ! NODE_BOOT_S06_CAPTURE_DIR="$capture" NODE_BOOT_S06_CAPTURE_RUN="$run" cargo
   failed client-replay-failed
 fi
 grep -Fxq "test $test_name ... ok" "$capture/replay.log" || failed client-replay-not-executed
+grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored; 0 measured;' "$capture/replay.log" \
+  || failed client-replay-verdict-missing
 if [[ "$full" == 1 ]]; then
   printf 'SEAM_EVIDENCE e2e_all scenario=S06.full status=PASS seconds=%d evidence=live-lifecycle-and-client-replay\n' "$((SECONDS - started))"
 fi
