@@ -15,16 +15,17 @@ pub(super) async fn refresh<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
         .cyclopedia_tracker_refresh(session.admitted, selected)
         .await
     {
-        let payload = wire::encode_snapshot(&tracker)
-            .ok_or_else(|| ServeEnd::server("serve_state_unavailable"))?;
+        let payload = wire::encode_snapshot(&tracker).ok_or_else(|| {
+            command::disconnected("cyclopedia_tracker.refresh.encode_snapshot", "none")
+        })?;
         let sequence = session
             .sequence
             .checked_add(1)
-            .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+            .ok_or_else(|| command::disconnected("cyclopedia_tracker.refresh.sequence", "none"))?;
         let base = session.cyclopedia_tracker_revision;
         let revision = base
             .checked_add(1)
-            .ok_or_else(|| ServeEnd::server("serve_state_unavailable"))?;
+            .ok_or_else(|| command::disconnected("cyclopedia_tracker.refresh.revision", "none"))?;
         let frame = oteryn_protocol_oteryn::encode_state_delta(
             session.generation,
             sequence,
@@ -34,10 +35,18 @@ pub(super) async fn refresh<S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmission
             wire::DELTA_TYPE_CYCLOPEDIA_TRACKER_V1,
             &payload,
         )
-        .map_err(|_| ServeEnd::server("serve_state_unavailable"))?;
-        write_frame(stream, &frame)
-            .await
-            .map_err(|_| ServeEnd::server("frame_write_refused"))?;
+        .map_err(|error| {
+            command::disconnected(
+                "cyclopedia_tracker.refresh.encode_delta",
+                format_args!("{error:?}"),
+            )
+        })?;
+        write_frame(stream, &frame).await.map_err(|error| {
+            command::disconnected(
+                "cyclopedia_tracker.refresh.write_delta",
+                format_args!("{:?}", error.kind()),
+            )
+        })?;
         session.sequence = sequence;
         session.admitted.continuity.server_sequence = sequence;
         session.cyclopedia_tracker_revision = revision;

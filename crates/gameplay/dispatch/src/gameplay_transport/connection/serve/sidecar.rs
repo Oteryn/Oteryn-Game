@@ -15,7 +15,7 @@ where
     let view = session
         .visibility
         .as_ref()
-        .ok_or_else(|| ServeEnd::server("state_projection_unavailable"))?;
+        .ok_or_else(|| command::disconnected("sidecar.write.visibility", "none"))?;
     let (sequence, revision) = write_view(
         stream,
         view,
@@ -44,16 +44,21 @@ pub(super) async fn write_view<S: AsyncWrite + Unpin>(
     // relocation during the sidecar read), and the client holds it where that view put it.
     let (content_generation, actor_position) = view
         .published()
-        .ok_or_else(|| ServeEnd::server("state_projection_unavailable"))?;
+        .ok_or_else(|| command::disconnected("sidecar.write_view.published_view", "none"))?;
     let payload =
         encode_world_spatial_entities_sidecar_delta(content_generation, actor_position, sidecar)
-            .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
+            .map_err(|error| {
+                command::disconnected(
+                    "sidecar.write_view.encode_payload",
+                    format_args!("{error:?}"),
+                )
+            })?;
     let sequence = previous_sequence
         .checked_add(1)
-        .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+        .ok_or_else(|| command::disconnected("sidecar.write_view.sequence", "none"))?;
     let revision = previous_revision
         .checked_add(1)
-        .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+        .ok_or_else(|| command::disconnected("sidecar.write_view.revision", "none"))?;
     let frame = encode_state_delta(
         generation,
         sequence,
@@ -63,9 +68,14 @@ pub(super) async fn write_view<S: AsyncWrite + Unpin>(
         2,
         &payload,
     )
-    .map_err(|_| ServeEnd::server("state_projection_unavailable"))?;
-    write_frame(stream, &frame)
-        .await
-        .map_err(|error| ServeEnd::Transport(TransportEnd::Write(error.kind())))?;
+    .map_err(|error| {
+        command::disconnected("sidecar.write_view.encode_delta", format_args!("{error:?}"))
+    })?;
+    write_frame(stream, &frame).await.map_err(|error| {
+        command::disconnected(
+            "sidecar.write_view.write_delta",
+            format_args!("{:?}", error.kind()),
+        )
+    })?;
     Ok((sequence, revision))
 }

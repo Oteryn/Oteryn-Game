@@ -16,7 +16,10 @@ where
     if command.command_type == COMMAND_TYPE_BED_SLEEP_INTENT
         && outcome.disposition == UseDisposition::OfflineTraining
     {
-        return Err(ServeEnd::server("serve_state_unavailable"));
+        return Err(command::disconnected(
+            "use_effects.use_effects.training_handoff",
+            "unavailable",
+        ));
     }
     // ITEM-VIEW-1b: a committed `USE` (the chest MINT) may have changed the
     // backpack or open bags; their deltas follow the durable commit when changed.
@@ -35,7 +38,10 @@ where
         .await
         .is_none()
     {
-        return Err(ServeEnd::server("serve_state_unavailable"));
+        return Err(command::disconnected(
+            "use_effects.use_effects.inventory_refresh",
+            "none",
+        ));
     }
     // ITEM-USE-1c: a committed food or potion changed the owner's vitals revision
     // (fed time or health/mana); its ACTOR_VITALS delta follows at once, as a spell's.
@@ -55,12 +61,18 @@ where
             to,
             &value,
         ) else {
-            return Err(ServeEnd::server("serve_state_unavailable"));
+            return Err(command::disconnected(
+                "use_effects.use_effects.vitals_delta",
+                "none",
+            ));
         };
         session.sequence = delta_sequence;
         session.admitted.continuity.server_sequence = session.sequence;
-        if write_frame(stream, &delta).await.is_err() {
-            return Err(ServeEnd::server("frame_write_refused"));
+        if let Err(error) = write_frame(stream, &delta).await {
+            return Err(command::disconnected(
+                "use_effects.use_effects.write_vitals",
+                format_args!("{:?}", error.kind()),
+            ));
         }
         session.admitted.continuity.vitals_revision = to;
     }
@@ -77,17 +89,26 @@ where
         // that selected capability 18 has no domain 17 form: fail closed, never send
         // domain 2 or drop the state.
         if !session.overlay_served {
-            return Err(ServeEnd::server("serve_state_unavailable"));
+            return Err(command::disconnected(
+                "use_effects.use_effects.overlay_domain",
+                "unselected",
+            ));
         }
         let (Some(delta_sequence), Some(prior_revision)) = (
             session.sequence.checked_add(1),
             entry.revision.checked_sub(1),
         ) else {
-            return Err(ServeEnd::server("serve_state_unavailable"));
+            return Err(command::disconnected(
+                "use_effects.use_effects.overlay_sequence_or_revision",
+                "none",
+            ));
         };
-        let Ok(payload) = encode_world_object_overlay_delta(&entry) else {
-            return Err(ServeEnd::server("frame_encode_failed"));
-        };
+        let payload = encode_world_object_overlay_delta(&entry).map_err(|error| {
+            command::disconnected(
+                "use_effects.use_effects.encode_overlay",
+                format_args!("{error:?}"),
+            )
+        })?;
         let Ok(delta) = encode_state_delta(
             session.generation,
             delta_sequence,
@@ -97,12 +118,18 @@ where
             DELTA_TYPE_WORLD_OBJECT_OVERLAY_V1,
             &payload,
         ) else {
-            return Err(ServeEnd::server("serve_state_unavailable"));
+            return Err(command::disconnected(
+                "use_effects.use_effects.overlay_delta",
+                "none",
+            ));
         };
         session.sequence = delta_sequence;
         session.admitted.continuity.server_sequence = session.sequence;
-        if write_frame(stream, &delta).await.is_err() {
-            return Err(ServeEnd::server("frame_write_refused"));
+        if let Err(error) = write_frame(stream, &delta).await {
+            return Err(command::disconnected(
+                "use_effects.use_effects.write_overlay",
+                format_args!("{:?}", error.kind()),
+            ));
         }
         // r4122508665: only record the new overlay revision once the delta that
         // carries it has actually been transmitted.
@@ -118,6 +145,6 @@ where
         &mut session.sequence,
     )
     .await
-    .ok_or_else(|| ServeEnd::server("serve_state_unavailable"))?;
+    .ok_or_else(|| command::disconnected("use_effects.use_effects.tutorial_notice", "none"))?;
     Ok(())
 }

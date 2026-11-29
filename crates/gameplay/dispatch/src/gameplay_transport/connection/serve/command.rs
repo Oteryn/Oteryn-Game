@@ -3,6 +3,33 @@
 use super::*;
 use crate::gameplay_transport::hotkey_equip::RejectionStage;
 use oteryn_protocol_oteryn::chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition};
+use std::cell::Cell;
+use std::fmt::Display;
+use tokio::time::Instant;
+
+tokio::task_local! {
+    static DISCONNECT_COMMAND: Cell<Option<(u64, Instant)>>;
+}
+
+#[track_caller]
+pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEnd {
+    // Shared refresh and write paths also run between commands. Only label failures
+    // belonging to the command future, even if Tokio moves it to another thread.
+    if let Ok(Some((command_id, started))) = DISCONNECT_COMMAND.try_with(Cell::get) {
+        let error = error.to_string();
+        // Keep only the kind of a typed error, without its arguments or message.
+        let kind = error
+            .split(['(', '{', ' '])
+            .next()
+            .filter(|kind| !kind.is_empty());
+        operator_event(&format!(
+            "event=serve_disconnect source={source} command_id={command_id} elapsed_ms={} error={}",
+            started.elapsed().as_millis(),
+            kind.unwrap_or("error"),
+        ));
+    }
+    ServeEnd::server(source)
+}
 
 pub(super) struct CommandOutcome {
     pub(super) second_logout: bool,
@@ -11,7 +38,23 @@ pub(super) struct CommandOutcome {
     pub(super) training_logged_out: bool,
 }
 
-pub(super) async fn execute<S, A>(
+pub(super) fn execute<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    input: inbound::Input,
+) -> impl std::future::Future<Output = Result<(), ServeEnd>> + 'a
+where
+    S: AsyncRead + AsyncWrite + Unpin + 'a,
+    A: FreshAdmissionAuthority + 'a,
+{
+    DISCONNECT_COMMAND.scope(
+        Cell::new(None),
+        execute_inner(stream, authority, session, input),
+    )
+}
+
+async fn execute_inner<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
@@ -21,6 +64,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    let started = Instant::now();
     let inbound::Input {
         frame,
         arrived_while_buffered,
@@ -66,6 +110,7 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         },
     };
+    DISCONNECT_COMMAND.with(|context| context.set(Some((command.command_id, started))));
     // Charge network commands, including replays, but never the server's delayed step.
     // A full window backpressures reads for at most one second. The bounded held-frame
     // queue and frame reader remain the only buffering; no work reaches the owner yet.
@@ -96,7 +141,10 @@ where
             session.sequence += 1; // begin checked the successor before encoding the replay.
             session.admitted.continuity.server_sequence = session.sequence;
             if let Err(error) = write_frame(stream, &frame).await {
-                return Err(ServeEnd::Transport(TransportEnd::Write(error.kind())));
+                return Err(disconnected(
+                    "command.execute.replay_write",
+                    format_args!("{:?}", error.kind()),
+                ));
             }
             return Ok(());
         }
@@ -116,6 +164,11 @@ where
             RejectionStage::Throttled.log(command.command_id);
         }
         let mut dispatch = integrity::refusal(session, command.command_type);
+        session.sequence = session
+            .sequence
+            .checked_add(1)
+            .ok_or_else(|| disconnected("command.execute.throttled_sequence", "none"))?;
+        session.admitted.continuity.server_sequence = session.sequence;
         let result = result::encode(session, command, &mut dispatch)?;
         return outbound::finish(
             stream,
@@ -190,7 +243,7 @@ where
     if input_permit.is_none() && session.reconcile_original_bank {
         // No current input grant: do not run money work, and do not falsely terminate an
         // accepted original command whose retained Bank status has not been classified.
-        return Err(ServeEnd::server("command_outcome_unavailable"));
+        return Err(disconnected("command.execute.bank_permit", "none"));
     }
     let retained_bank = if input_permit.is_some() && session.reconcile_original_bank {
         let outcome = authority
@@ -204,7 +257,7 @@ where
             )
             .await;
         if outcome.as_ref().is_some_and(|outcome| outcome.unknown) {
-            return Err(ServeEnd::server("command_outcome_unavailable"));
+            return Err(disconnected("command.execute.bank_unknown", "unknown"));
         }
         session.reconcile_original_bank = false;
         outcome
@@ -233,7 +286,10 @@ where
             .training_activity(session.admitted, command.command_type)
             .await
     {
-        return Err(ServeEnd::server("command_outcome_unavailable"));
+        return Err(disconnected(
+            "command.execute.training_activity",
+            "unavailable",
+        ));
     }
     let mut outcome = CommandOutcome {
         second_logout,
@@ -304,7 +360,7 @@ where
                 session
                     .commands
                     .buffer_step(command)
-                    .ok_or_else(|| ServeEnd::server("command_continuity_invalid"))?;
+                    .ok_or_else(|| disconnected("command.execute.buffer_step", "none"))?;
                 // Pacing throttled this input; the buffered original is charged only once.
                 session
                     .integrity
@@ -393,16 +449,37 @@ where
             .quest_callback_unresolved(session.admitted.game_session_id)
             .await
     {
-        return Err(ServeEnd::server("command_outcome_unavailable"));
+        return Err(disconnected("command.execute.quest_callback", "unresolved"));
     }
     dispatch = bank_inventory(authority, session, dispatch).await?;
     drop(input_permit);
     if matches!(dispatch, Dispatch::Appearance(None) | Dispatch::House(None)) {
-        return Err(ServeEnd::server("command_outcome_unavailable"));
+        return Err(disconnected(
+            "command.execute.appearance_or_house_none",
+            "none",
+        ));
     }
     if matches!(dispatch, Dispatch::Vip(None)) {
-        return Err(ServeEnd::server("command_outcome_unavailable"));
+        return Err(disconnected("command.execute.vip_none", "none"));
     }
+    let cast_revision = match &dispatch {
+        Dispatch::Spell(cast) | Dispatch::ParameterSpell(cast, _) => {
+            cast.vitals.map(|(revision, _)| revision)
+        }
+        _ => None,
+    };
+    let cooldown_frames = cooldowns::frames(
+        authority,
+        session.cooldowns.as_ref(),
+        &mut session.admitted.continuity,
+        cast_revision,
+    )?;
+    session.sequence = session.admitted.continuity.server_sequence;
+    let Some(result_sequence) = session.sequence.checked_add(1) else {
+        return Err(disconnected("command.execute.result_sequence", "none"));
+    };
+    session.sequence = result_sequence;
+    session.admitted.continuity.server_sequence = session.sequence;
     outcome.training_logged_out =
         matches!(&dispatch, Dispatch::Training(result) if result.disposition == 3);
     if guard_deferred
@@ -459,7 +536,7 @@ where
             &TutorialNotice::StatusText("There is no way.".into()),
         )
         .await
-        .ok_or_else(|| ServeEnd::server("command_outcome_unavailable"))?;
+        .ok_or_else(|| disconnected("command.execute.no_path_notice", "none"))?;
     }
     Ok(())
 }
@@ -487,11 +564,17 @@ where
                     )
                     .await
                     else {
-                        return Err(ServeEnd::server("command_outcome_unavailable"));
+                        return Err(disconnected(
+                            "command.bank_inventory.observe_inventory",
+                            "none",
+                        ));
                     };
-                    let Ok(delta) = view.inventory_committed(inventory) else {
-                        return Err(ServeEnd::server("command_outcome_unavailable"));
-                    };
+                    let delta = view.inventory_committed(inventory).map_err(|error| {
+                        disconnected(
+                            "command.bank_inventory.inventory_committed",
+                            format_args!("{error:?}"),
+                        )
+                    })?;
                     session.admitted.continuity.item_view = view.continuity();
                     deltas.extend(delta);
                 }
@@ -562,7 +645,10 @@ async fn input_guards<A: FreshAdmissionAuthority>(
                 "event=command_guard_failed guard={guard} command_type={} command_id={}",
                 command.command_type, command.command_id,
             ));
-            return Err(ServeEnd::server("command_outcome_unavailable"));
+            return Err(disconnected(
+                "command.guards.input",
+                format_args!("{error:?}"),
+            ));
         }
     };
     operator_event(&format!(
