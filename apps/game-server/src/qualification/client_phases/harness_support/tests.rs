@@ -444,21 +444,24 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 
 #[test]
 fn migrated_rows_keep_shared_logout_and_route_assertions() {
-    for (source, expected) in [
-        (include_str!("../full_row_c17b.rs"), 4),
-        (include_str!("../client_row_c17b.rs"), 3),
-    ] {
-        assert_eq!(
-            source.matches("harness_support::asserted_logout(").count(),
-            expected
-        );
+    let full = include_str!("../full_row_c17b.rs");
+    let client = include_str!("../client_row_c17b.rs");
+    for (source, expected) in [(full, 5), (client, 3)] {
+        assert_eq!(source.matches("logout_with_capacity(").count(), expected);
         assert!(!source.contains(".logout().await"));
     }
+    assert_eq!(full.matches("harness_support::asserted_logout(").count(), 1);
+    let logout = full.split("async fn logout_with_capacity(").nth(1)
+        .and_then(|body| body.split("fn verify_capacity").next())
+        .expect("C17b capacity-aware logout wrapper");
+    assert!(logout.contains("harness_support::asserted_logout("));
+    assert!(logout.contains("verify_capacity(client)"));
     let walk = include_str!("../full_row_c17b.rs")
         .split("async fn walk(")
         .nth(1)
         .and_then(|body| body.split("async fn ").next())
         .expect("C17b route step loop");
+    assert!(walk.contains("harness_support::route_step("));
     assert!(walk.contains("harness_support::route_occupant("));
     assert!(!walk.contains("step_retrying("));
 }

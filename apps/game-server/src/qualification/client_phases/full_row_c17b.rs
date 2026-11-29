@@ -435,36 +435,62 @@ async fn prepare_caster(
     if level != 35 || vitals.mana != vitals.max_mana || vitals.max_mana < 440 {
         return Err(format!("C17b seeded caster has level={level} vitals={vitals:?}").into());
     }
-    use oteryn_protocol_oteryn::item_view::{ItemMoveDestination, ItemMoveIntent, ItemMoveOutcome};
+    use oteryn_protocol_oteryn::item_view::{ItemMoveDestination, ItemMoveIntent};
     let equipment = caster
         .inventory()
         .ok_or("C17b caster inventory absent")?
         .equipment
         .clone();
     for equipped in equipment {
-        let result = caster
-            .move_item(&ItemMoveIntent {
-                source: equipped.item.handle,
-                destination: ItemMoveDestination::MainBackpack,
-            })
-            .await?;
-        if result.outcome != ItemMoveOutcome::Moved {
-            return Err(format!("FIXTURE C17b unequip {:?}: {result:?}", equipped.slot).into());
-        }
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-        loop {
-            if caster.inventory().is_some_and(|inventory| {
-                inventory.equipment.iter().all(|entry| entry.slot != equipped.slot)
-            }) {
-                break;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return Err(format!("FIXTURE C17b slot {:?} remained equipped", equipped.slot).into());
-            }
-            caster.service_liveness(Duration::from_millis(50)).await?;
-        }
+        require_no_inventory_changes(&caster.take_events())?;
+        let mut expected = caster.inventory().cloned().ok_or("C17b unequip baseline absent")?;
+        expected.equipment.retain(|entry| entry.slot != equipped.slot);
+        expected.entries.push(equipped.item);
+        let result = caster.move_item(&ItemMoveIntent {
+            source: equipped.item.handle,
+            destination: ItemMoveDestination::MainBackpack,
+        }).await?;
+        require_equipment_move(&mut caster, result, expected).await?;
     }
     Ok(caster)
+}
+
+async fn require_equipment_move(
+    caster: &mut DevClientSession,
+    result: oteryn_dev_client::native_session::ItemMoveOutcomeResult,
+    mut expected: oteryn_protocol_oteryn::item_view::CharacterInventory,
+) -> TestResult {
+    use oteryn_protocol_oteryn::{CommandStatus, item_view::ItemMoveOutcome};
+    evidence(&format!("FIXTURE C17b equipment move command={} sequence={} outcome={result:?}",
+        result.command_id, result.result_server_sequence));
+    if result.status != CommandStatus::Accepted || result.outcome != ItemMoveOutcome::Moved {
+        return Err(format!("C17b equipment move refused: {result:?}").into());
+    }
+    expected.entries.sort_unstable_by_key(|item| item.handle);
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        let mut publication = None;
+        for event in caster.take_events() {
+            match event {
+                SessionEvent::Inventory(mut delta) => {
+                    delta.value.entries.sort_unstable_by_key(|item| item.handle);
+                    if delta.server_sequence <= result.result_server_sequence
+                        || delta.value != expected || publication.replace(delta.server_sequence).is_some()
+                    {
+                        return Err(format!("C17b incorrect or duplicate equipment publication: {delta:?}; expected {expected:?}").into());
+                    }
+                }
+                event => require_no_inventory_changes(&[event])?,
+            }
+        }
+        if publication.is_some() {
+            return Ok(());
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("C17b missing first equipment publication for {result:?}").into());
+        }
+        caster.service_liveness(Duration::from_millis(25)).await?;
+    }
 }
 
 // Plan with occupancy before sending STEP. An unsuccessful STEP ends the
@@ -865,25 +891,21 @@ pub(super) async fn require_rat_stops(
 // The full-row caster wears no armour or shield. A plain spear replaces
 // fist defence with zero without changing the Rat or its damage rolls.
 async fn full_caster_loadout(caster: &mut DevClientSession) -> TestResult<Defence> {
-    use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
+    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
     let spear = provisioning::item_reference(&provisioning::item_index()?, SPEAR)?;
+    require_no_inventory_changes(&caster.take_events())?;
+    let mut expected = caster.inventory().cloned().ok_or("C17b spear baseline absent")?;
+    if !expected.equipment.is_empty() {
+        return Err("C17b spear equip requires empty equipment slots".into());
+    }
+    let index = expected.entries.iter().position(|item| item.item_definition_ref == spear)
+        .ok_or("C17b seeded spear absent")?;
+    let item = expected.entries.remove(index);
+    expected.equipment.push(oteryn_protocol_oteryn::item_view::EquippedItem {
+        slot: EquipmentSlot::RightHand, item,
+    });
     let result = caster.session_mut().equip_item_definition(spear).await?;
-    if result.outcome != ItemMoveOutcome::Moved {
-        return Err(format!("FIXTURE C17b spear equip refused: {result:?}").into());
-    }
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        if caster.inventory().is_some_and(|inventory| {
-            matches!(inventory.equipment.as_slice(), [entry]
-                if entry.slot == EquipmentSlot::RightHand && entry.item.item_definition_ref == spear)
-        }) {
-            break;
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err("FIXTURE C17b expected only the spear in the right hand".into());
-        }
-        caster.service_liveness(Duration::from_millis(50)).await?;
-    }
+    require_equipment_move(caster, result, expected).await?;
     let defence = read_defence(caster).await?;
     if defence.total != Some(0) || defence.equipment != Some(0) {
         return Err(format!("FIXTURE C17b spear defence total={:?} equipment={:?}", defence.total, defence.equipment).into());
