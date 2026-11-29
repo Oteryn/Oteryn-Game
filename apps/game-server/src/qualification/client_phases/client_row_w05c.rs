@@ -65,7 +65,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let mut client = super::full_row_w05c::admit_weekday(clients, world, target, 0x08).await?;
     let items = super::full_row_w05c::durable_items(clients).await?;
     let actor = super::full_row_w05c::approach(&mut client, world, target).await?;
-    super::full_row_w05c::require_recognition(clients, &mut client, actor).await?;
+    super::full_row_w05c::assert_unrecognized_refusal(clients, &mut client, actor).await?;
+    super::full_row_w05c::logout(&mut client).await?;
+    drop(client);
+    super::full_row_w05c::grant_trader_precondition(clients).await?;
+
+    let mut client = connect_character(clients, 0x0a, 0).await?;
+    let actor = super::full_row_w05c::approach(&mut client, world, target).await?;
     let (conversation_sequence, conversation_bytes) = talk(
         &mut client,
         actor,

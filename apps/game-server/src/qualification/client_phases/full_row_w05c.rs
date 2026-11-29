@@ -38,6 +38,7 @@ const W05C_BUDGET_SECONDS: u64 = 3_600;
 
 const ACTIONS: &[&str] = &[
     "walk-weekday-destination",
+    "unrecognized-trader-refusal",
     "weekday-dialogue-trade",
     "out-of-range-refusal",
     "fresh-admission-weekday-trade",
@@ -644,13 +645,13 @@ pub(super) async fn recognized_trader(clients: &SeamClients<'_>) -> TestResult<b
     Ok(recognized)
 }
 
-pub(super) async fn require_recognition(
+pub(super) async fn assert_unrecognized_refusal(
     clients: &SeamClients<'_>,
     client: &mut DevClientSession,
     actor: EntityRef,
 ) -> TestResult {
     if recognized_trader(clients).await? {
-        return Ok(());
+        return Err("step=Rashid-quest-access observed=eligible-before-fixture".into());
     }
     const GLOBAL_REFUSAL: &str = "Sorry, but you do not belong to my exclusive customers. I have to make sure that I can trust in the quality of your wares.";
     let greeting = talk(client, actor, "hi").await?;
@@ -670,24 +671,76 @@ pub(super) async fn require_recognition(
     let result = talk(client, actor, "trade").await?;
     client.service_liveness(Duration::from_secs(1)).await?;
     let mut refused = false;
-    for event in client.take_events() {
-        match event {
-            SessionEvent::NpcTradeWindow(delta) if delta.value.open.is_some() => {
-                return Err(format!(
-                    "step=Rashid-quest-access observed=unrecognized-shop-open result_sequence={result} window_sequence={} offers={}",
-                    delta.server_sequence, delta.value.offers.len(),
-                ).into());
+    for event in checked_events(client, Some(u64::MAX))? {
+        if let SessionEvent::NpcConversation(delta) = event {
+            if delta.server_sequence <= result
+                || delta.value.open != Some((actor, npc::NpcConversationState::Open))
+                || delta.value.lines.as_slice() != [GLOBAL_REFUSAL]
+            {
+                return Err(format!("step=Rashid-quest-access unexpected refusal {delta:?}").into());
             }
-            SessionEvent::NpcConversation(delta) if delta.server_sequence > result => {
-                refused |= delta.value.open.is_some_and(|open| open.0 == actor)
-                    && delta.value.lines.iter().any(|line| line == GLOBAL_REFUSAL);
-            }
-            _ => {}
+            refused = true;
         }
     }
-    Err(format!(
-        "step=Rashid-quest-access observed=unrecognized-character global_refusal={refused} result_sequence={result} need=completed-Travelling-Trader-Quest"
-    ).into())
+    if !refused {
+        return Err("step=Rashid-quest-access missing Global refusal".into());
+    }
+    evidence(&format!("W05c_REFUSAL actor={actor:?} result_sequence={result}"));
+    Ok(())
+}
+
+/// Provision the positive shop precondition once, between admitted sessions.
+pub(super) async fn grant_trader_precondition(clients: &SeamClients<'_>) -> TestResult {
+    use oteryn_gameplay_content::content::npc_catalogue::quest_access;
+    use oteryn_gameplay_quests::quest::loader::load_embedded_quest_state;
+    use sqlx::Connection as _;
+
+    wait_character_released(clients, 0).await?;
+    let rule = quest_access::rule(oteryn_gameplay_entities::rashid_schedule::RASHID_NPC_KEY)?
+        .ok_or("W05c Rashid has no native service access rule")?;
+    let revision = super::super::SERVED_CONTENT_REVISION;
+    let lowered = load_embedded_quest_state(revision)
+        .map_err(|error| format!("W05c quest catalogue: {error:?}"))?;
+    let hash = lowered.catalogue().definition_hash(&rule.quest)
+        .ok_or("W05c Travelling Trader definition absent")?;
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let inserted: i64 = sqlx::query_scalar(
+        "WITH root AS (
+             UPDATE game_character_roots AS c SET character_revision=c.character_revision+1
+             WHERE c.character_id=encode($1,'hex')::uuid AND c.world_id=encode($2,'hex')::uuid
+               AND c.content_revision=$3
+               AND NOT EXISTS (
+                   SELECT 1 FROM game_durability_reconnect_sessions AS s
+                   WHERE s.character_id=c.character_id AND s.world_id=c.world_id AND s.session_state<>3
+               )
+             RETURNING c.character_id, c.character_revision
+         ), completion AS (
+             INSERT INTO game_character_quest_states
+                 (character_id,quest_key,pinned_content_revision,definition_hash,
+                  started_character_revision,completed_character_revision,committed_character_revision)
+             SELECT character_id,$4,$3,$5,character_revision,character_revision,character_revision
+             FROM root RETURNING character_id,committed_character_revision
+         ), stage AS (
+             INSERT INTO game_character_quest_tracks
+                 (character_id,track_key,quest_key,value,committed_character_revision)
+             SELECT character_id,$6,$4,$7,committed_character_revision FROM completion
+             RETURNING character_id
+         ) SELECT count(*) FROM stage",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .bind(revision)
+    .bind(hash.as_slice())
+    .bind(&rule.quest)
+    .bind(&rule.track)
+    .bind(rule.minimum)
+    .fetch_one(&mut db)
+    .await?;
+    if inserted != 1 || !recognized_trader(clients).await? {
+        return Err("W05c shop precondition requires one offline character with completed trader quest".into());
+    }
+    evidence(&format!("W05c_FIXTURE step=eligible-shop-precondition quest={} stage={}", rule.quest, rule.minimum));
+    Ok(())
 }
 
 struct NightTransitions {
@@ -835,12 +888,19 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let clients = &dedicated.clients(clients);
     let target = weekday_tile(clients).await?;
     let mut client = admit_weekday(clients, world, target, 0xe5).await?;
-    let first_session = client.join_snapshot().game_session_id;
     let admitted_tile = tile(client.world_spatial().actor_position)?;
     let items = durable_items(clients).await?;
     let actor = approach(&mut client, world, target).await?;
     row.pass("walk-weekday-destination");
-    require_recognition(clients, &mut client, actor).await?;
+    assert_unrecognized_refusal(clients, &mut client, actor).await?;
+    logout(&mut client).await?;
+    drop(client);
+    row.pass("unrecognized-trader-refusal");
+    grant_trader_precondition(clients).await?;
+
+    let mut client = connect_character(clients, 0xe7, 0).await?;
+    let first_session = client.join_snapshot().game_session_id;
+    let actor = approach(&mut client, world, target).await?;
     open_trade(&mut client, actor).await?;
     row.pass("weekday-dialogue-trade");
     refusal(&mut client, world, actor, target, admitted_tile).await?;
