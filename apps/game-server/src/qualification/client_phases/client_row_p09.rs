@@ -10,7 +10,7 @@ use sha2::{Digest, Sha256};
 mod p09_wire;
 use p09_wire::{Tap, Transcript};
 
-const CAPABILITIES: &[u32] = &[4, 6, 11, 12, 14, 18, 21, 30, 182, 371, 508];
+const CAPABILITIES: &[u32] = &[4, 6, 11, 12, 14, 15, 18, 21, 30, 182, 371, 508];
 type LiveClient = oteryn_dev_client::DevClientSession<Tap<oteryn_dev_client::TcpTlsStream>>;
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
