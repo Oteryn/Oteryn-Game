@@ -256,7 +256,7 @@ impl DurabilityRoot {
             let offline=offline_training_state::load(&mut tx,fence.character_id.as_bytes()).await?;
             // The immediate predecessor is an explicit immutable DB-stamped session relation.
             // The latest build-carrying receipt must be that predecessor's logout marker.
-            let elapsed:Option<i64>=sqlx::query_scalar("SELECT greatest(0,(s.training_created_at_us-m.committed_at_us)/1000000)::bigint FROM \
+            let interval:Option<(i64,i64)>=sqlx::query_as("SELECT s.training_created_at_us/1000000, greatest(0,(s.training_created_at_us-m.committed_at_us)/1000000)::bigint FROM \
                      game_durability_reconnect_sessions s JOIN game_durability_reconnect_sessions p ON \
                      p.game_session_id=s.training_predecessor_session JOIN game_character_training_markers m ON \
                      m.game_session_id=p.game_session_id AND m.character_id=p.character_id AND \
@@ -266,11 +266,15 @@ impl DurabilityRoot {
                      s.training_created_at_us IS NOT NULL AND p.session_state=3 AND p.world_id=s.world_id AND \
                      m.committed_at_us<=s.training_created_at_us")
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut *tx).await?;
-            let elapsed=u64::try_from(elapsed.unwrap_or(0)).map_err(unavailable)?;
+            let (settled_at,elapsed)=interval.unwrap_or_default();
+            let elapsed=u64::try_from(elapsed).map_err(unavailable)?;
             let plan=plan_offline(offline.pool_seconds,offline.skill,elapsed).map_err(unavailable)?;
             let mut after=before.clone();
             if let Some(family)=offline.skill.filter(|_| plan.training_seconds>=60) {
+                use oteryn_gameplay_foundation::scheduled_events::{rates_at, scale_gain};
+                let rate = rates_at(settled_at).skill;
                 let gain=context.rates.offline_gain(before.vocation(),family,plan.training_seconds).map_err(unavailable)?;
+                let gain=scale_gain(gain,rate);
                 if gain>0 {
                     after=add_gain(&before,&context.formula,family,gain).map_err(unavailable)?;
                     let old=if family==0 { before.magic() } else { before.skills()[family-1] };
@@ -280,7 +284,7 @@ impl DurabilityRoot {
                         u64::try_from(u128::from(pair.1)*u128::from(context.rates.percent_scale)/u128::from(required.max(1))).map_err(unavailable)
                     };
                     if old.0!=new.0 || percent(old)?!=percent(new)? {
-                        after=add_gain(&after,&context.formula,6,u64::from(plan.training_seconds/context.rates.offline_divisors[6])).map_err(unavailable)?;
+                        after=add_gain(&after,&context.formula,6,scale_gain(u64::from(plan.training_seconds/context.rates.offline_divisors[6]),rate)).map_err(unavailable)?;
                     }
                 }
             }

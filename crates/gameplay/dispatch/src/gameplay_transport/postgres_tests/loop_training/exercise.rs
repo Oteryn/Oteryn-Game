@@ -1052,6 +1052,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             spent: 1,
             family: 3,
             gain_per_charge: 7,
+            rate_at_unix_seconds: 0,
         };
         let context = crate::durability::loop_training::TrainingContext {
             rates: owner

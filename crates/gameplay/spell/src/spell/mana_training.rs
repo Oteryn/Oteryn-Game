@@ -47,6 +47,11 @@ pub enum TrainingStage {
     Live(LiveManaTraining),
     Durable(PreparedManaTraining),
 }
+fn mana_training_gain(paid: u32) -> u64 {
+    use oteryn_gameplay_foundation::scheduled_events::{current_rates, scale_gain};
+    scale_gain(u64::from(paid), current_rates().skill)
+}
+
 impl LiveManaTraining {
     pub fn from_owned_build(build: &DurableBuildState) -> Self {
         Self {
@@ -141,7 +146,7 @@ impl LiveManaTraining {
         let mut live = self.clone();
         live.pending_mana = live
             .pending_mana
-            .saturating_add(u64::from(paid_mana))
+            .saturating_add(mana_training_gain(paid_mana))
             .min(MAX_BUILD_PROGRESS);
         live.last_cast_micros = Some(now);
         let skills_pending = live.pending_skills.iter().any(|tries| *tries > 0);
@@ -282,6 +287,31 @@ mod tests {
     }
     fn seed() -> DurableBuildState {
         DurableBuildState::new("druid", (0, 0), [(10, 0); 7]).unwrap()
+    }
+    #[test]
+    fn double_skill_credits_paid_mana_once() {
+        use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+        let schedule = Schedule::parse(
+            r#"{"events":[{"name":"double","startdate":"01/01/2030","enddate":"01/01/2030","ingame":{"skillrate":200}}]}"#,
+        )
+        .unwrap();
+        let _clock = test_clock::set(schedule, 1_893_456_000);
+        let formula = formula();
+        let live = LiveManaTraining::from_owned_build(&seed());
+        let TrainingStage::Live(first) = live
+            .prepare_paid_cast(20, 0, &formula, occurrence())
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(first.pending_mana(), 40);
+        let TrainingStage::Durable(checkpoint) = first
+            .prepare_paid_cast(10, 60_000_000, &formula, occurrence())
+            .unwrap()
+        else {
+            panic!()
+        };
+        assert_eq!(checkpoint.request.after.magic(), (0, 60));
     }
     #[test]
     fn live_cost_does_not_write_until_advance_or_sixty_second_checkpoint() {
@@ -1033,7 +1063,7 @@ impl super::cast::PlayerSpellState {
             }
             training.pending_mana = training
                 .pending_mana
-                .saturating_add(u64::from(mana))
+                .saturating_add(mana_training_gain(mana))
                 .min(MAX_BUILD_PROGRESS);
             training.checkpoint_started_micros.get_or_insert(now);
             training.last_cast_micros = Some(now);
