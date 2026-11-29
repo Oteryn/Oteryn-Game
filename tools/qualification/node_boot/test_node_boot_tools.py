@@ -470,7 +470,7 @@ class S01ClientReplayTests(unittest.TestCase):
                         cargo() {{
                             echo TEST_CARGO_CALLED
                             [[ "$E2E_ALL_CAPTURE_DIR" == "$WORK/fresh" ]] || return 4
-                            [[ "$*" == *'--lib party::e2e_s01::party_replay_invite_join_and_leadership_pass -- --exact' ]] || return 5
+                            [[ "$*" == *'--lib party::e2e_s01::party_replay_invite_join_and_leadership_pass -- --exact --ignored' ]] || return 5
                             case {outcome} in
                                 error) return 6 ;;
                                 zero) echo 'test result: ok. 0 passed; 0 failed; 0 ignored;' ;;

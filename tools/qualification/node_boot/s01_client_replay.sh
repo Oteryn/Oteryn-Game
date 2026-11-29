@@ -30,7 +30,7 @@ s01_client_replay() {
   if [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=S01\.client status=CAPTURED ' "$seam_log") != 1 ]]; then
     reason=live-capture-missing-or-duplicate
   elif output=$(E2E_ALL_CAPTURE_DIR="$NODE_BOOT_S01_CAPTURE_DIR" cargo +1.100.0 test --locked \
-      -p oteryn-client-ui --lib "$test_name" -- --exact 2>&1); then
+      -p oteryn-client-ui --lib "$test_name" -- --exact --ignored 2>&1); then
     printf '%s\n' "$output"
     if grep -Fxq "test $test_name ... ok" <<< "$output" &&
       grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' <<< "$output"; then

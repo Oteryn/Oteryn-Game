@@ -183,6 +183,25 @@ async fn retry_busy_observed(
     }
 }
 
+/// Assert one fixed route step using the first command result.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    expected: super::TilePos,
+) -> TestResult<()> {
+    let outcome = client.step(direction).await?;
+    let actual = super::tile(client.world_spatial().actor_position)?;
+    if outcome.status != CommandStatus::Accepted
+        || outcome.disposition != super::StepDisposition::Moved
+        || actual != expected
+    {
+        return Err(format!(
+            "route step direction={direction:?} expected={expected:?} actual={actual:?} reply={outcome:?}"
+        ).into());
+    }
+    Ok(())
+}
+
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,

@@ -1195,10 +1195,7 @@ pub(super) async fn journeys(
         .into());
     }
     if groups.runs("rows") && client_row_s01::selected() {
-        let logout = client.session_mut().logout().await?;
-        if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err(format!("S01 first town entry logout refused: {logout:?}").into());
-        }
+        harness_support::asserted_logout(&mut client, clients.url).await?;
     } else {
         let (result, logout, attempts, busy_timed_out) =
             fixture_logout_retrying_busy(&mut client).await?;

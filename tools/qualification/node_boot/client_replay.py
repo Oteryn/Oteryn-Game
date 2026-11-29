@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Gate node boot's selected client rows on their fresh Rust replays."""
 
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -142,15 +143,30 @@ def replay_cause(row, package, test, names, captures, server, log):
     if not package or not server:
         return "replay-not-run"
 
+    test_args = [test, "--", "--nocapture"]
+    if row == "S01":
+        test_args = [f"party::e2e_s01::{test}", "--", "--exact", "--ignored", "--nocapture"]
+    before = None
+    if row == "S01":
+        def contents():
+            return {name: hashlib.sha256((captures / name).read_bytes()).hexdigest()
+                    for name in sorted(files)}
+        before = contents()
+        print(f"NODE_BOOT_REPLAY_CAPTURE row={row} directory={captures} files={len(files)}")
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", test, "--", "--nocapture"],
+             "--lib", *test_args],
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
         return "replay-not-run"
-    log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    replay_log = log.with_name(f"{log.stem}-{row}.replay.log")
+    replay_log.write_text(result.stdout)
+    if before is not None:
+        print(f"NODE_BOOT_REPLAY_LOG row={row} path={replay_log}")
+        if before != contents():
+            return "capture-changed"
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout
