@@ -125,8 +125,10 @@ where
                 .held
                 .iter()
                 .any(|(frame, _, _)| is_logout_command(frame, session.generation));
-            let mut logout =
-                std::pin::pin!(authority.logout_command(session.admitted, command.command_id));
+            let logout = authority.logout_command(session.admitted, command.command_id);
+            #[cfg(feature = "qualification-clock")]
+            let logout = step_clock_trace::observe_logout(logout);
+            let mut logout = std::pin::pin!(logout);
             let reply = loop {
                 let reading = !outcome.lost_while_logging_out
                     && session.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
@@ -152,6 +154,12 @@ where
                     Err(Err(_)) => outcome.lost_while_logging_out = true,
                 }
             };
+            #[cfg(feature = "qualification-clock")]
+            let (reply, release) = reply;
+            #[cfg(feature = "qualification-clock")]
+            {
+                outcome.logout_release = release;
+            }
             match reply {
                 LogoutReply::NoLogout => Dispatch::NoLogout,
                 LogoutReply::Result(result) => Dispatch::Logout(result),

@@ -59,6 +59,8 @@ use routing::Dispatch;
 #[cfg(test)]
 pub(in crate::gameplay_transport) use serve::regression_routed_step;
 use serve::serve_admitted_actor;
+#[cfg(feature = "qualification-clock")]
+pub(super) use serve::step_clock_trace;
 #[path = "newhaven_travel_transport.rs"]
 mod newhaven_travel_transport;
 #[path = "server_save_countdown_transport.rs"]

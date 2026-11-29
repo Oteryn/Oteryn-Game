@@ -33,7 +33,7 @@ mod snapshot;
 mod spell_catalog;
 mod spell_repair;
 #[cfg(feature = "qualification-clock")]
-mod step_clock_trace;
+pub(in crate::gameplay_transport) mod step_clock_trace;
 mod target_move;
 use command::CommandOutcome;
 mod cooldowns;

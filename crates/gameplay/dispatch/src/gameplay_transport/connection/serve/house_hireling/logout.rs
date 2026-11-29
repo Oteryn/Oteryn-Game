@@ -2,6 +2,8 @@
 use super::*;
 
 pub(in crate::gameplay_transport::connection::serve) struct Outcome {
+    #[cfg(feature = "qualification-clock")]
+    pub(in crate::gameplay_transport::connection::serve) release: Option<tokio::time::Instant>,
     pub(in crate::gameplay_transport::connection::serve) dispatch: Dispatch,
     pub(in crate::gameplay_transport::connection::serve) second: bool,
     pub(in crate::gameplay_transport::connection::serve) lost: bool,
@@ -24,7 +26,10 @@ impl Queue {
             .iter()
             .any(|(frame, _)| is_logout_command(frame, generation));
         let mut lost = false;
-        let mut logout = std::pin::pin!(authority.logout(admitted));
+        let logout = authority.logout(admitted);
+        #[cfg(feature = "qualification-clock")]
+        let logout = super::super::step_clock_trace::observe_logout(logout);
+        let mut logout = std::pin::pin!(logout);
         let reply = loop {
             let reading = !lost && self.held.len() < MAX_FRAMES_HELD_BEHIND_A_BUFFERED_STEP;
             let mut read = std::pin::pin!(self.frames.next(stream));
@@ -47,12 +52,16 @@ impl Queue {
                 Err(Err(_)) => lost = true,
             }
         };
+        #[cfg(feature = "qualification-clock")]
+        let (reply, release) = reply;
         let dispatch = match reply {
             LogoutReply::NoLogout => Dispatch::NoLogout,
             LogoutReply::Result(result) => Dispatch::Logout(result),
             LogoutReply::Unknown => return Err(ServeEnd::Disconnected),
         };
         Ok(Outcome {
+            #[cfg(feature = "qualification-clock")]
+            release,
             dispatch,
             second,
             lost,

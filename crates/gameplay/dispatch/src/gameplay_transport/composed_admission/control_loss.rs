@@ -71,6 +71,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UnendedSettle::Unknown;
         };
         if current.session_state() == GameSessionState::Terminal {
+            #[cfg(feature = "qualification-clock")]
+            super::super::connection::step_clock_trace::record_logout_release();
             return UnendedSettle::Terminal;
         }
         match self

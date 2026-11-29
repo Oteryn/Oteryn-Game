@@ -5,6 +5,8 @@ use crate::gameplay_transport::hotkey_equip::RejectionStage;
 use oteryn_protocol_oteryn::chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition};
 
 pub(super) struct CommandOutcome {
+    #[cfg(feature = "qualification-clock")]
+    pub(super) logout_release: Option<tokio::time::Instant>,
     pub(super) second_logout: bool,
     pub(super) lost_while_logging_out: bool,
     pub(super) npc_relocation: Option<WorldSpatialObservation>,
@@ -130,6 +132,8 @@ where
             dispatch,
             (Vec::new(), result),
             CommandOutcome {
+                #[cfg(feature = "qualification-clock")]
+                logout_release: None,
                 second_logout: false,
                 lost_while_logging_out: false,
                 npc_relocation: None,
@@ -241,6 +245,8 @@ where
         return Err(ServeEnd::Disconnected);
     }
     let mut outcome = CommandOutcome {
+        #[cfg(feature = "qualification-clock")]
+        logout_release: None,
         second_logout,
         lost_while_logging_out,
         npc_relocation,

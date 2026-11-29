@@ -345,6 +345,47 @@
       "note": "NBTRADE-1: a player trade offer, accept or look refused with Rejected; intent is offer, accept or look, cause names the refusal (refusal_*, durability_*, retry_budget_exhausted, native_gameplay_missing, book_poisoned, other). No player identifiers, payloads or raw errors."
     },
     {
+      "event": "qualification_logout_release",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "release_committed_ns",
+        "result_server_sequence"
+      ],
+      "codes": [],
+      "note": "Disposable qualification trace. The monotonic timestamp records durable release confirmation. The server sequence identifies the encoded Accepted logout result."
+    },
+    {
+      "event": "qualification_step_moved",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "committed_ns",
+        "duration_ns",
+        "deadline_ns"
+      ],
+      "codes": [],
+      "note": "Disposable qualification trace of a committed step and its next pacing deadline."
+    },
+    {
+      "event": "qualification_step_refused",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "session",
+        "command_id",
+        "received_ns",
+        "before_ns",
+        "after_ns"
+      ],
+      "codes": [],
+      "note": "Disposable qualification trace of a refused step and its pacing deadline before and after refusal."
+    },
+    {
       "event": "release_deferred",
       "level": "warn",
       "span": false,

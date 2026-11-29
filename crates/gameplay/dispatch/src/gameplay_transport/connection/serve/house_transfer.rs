@@ -398,6 +398,8 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 )
                 && super::super::gameplay_idle::meaningful(command, selected.as_slice());
             let mut effects = None;
+            #[cfg(feature = "qualification-clock")]
+            let mut logout_release = None;
             let mut second_logout = false;
             let mut lost_while_logging_out = false;
             let (next, payload, status) = if permit.is_some()
@@ -433,6 +435,10 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                         Dispatch::Unregistered
                     } else {
                         let outcome = queue.logout(stream, authority, admitted).await?;
+                        #[cfg(feature = "qualification-clock")]
+                        {
+                            logout_release = outcome.release;
+                        }
                         second_logout = outcome.second;
                         lost_while_logging_out = outcome.lost;
                         outcome.dispatch
@@ -553,6 +559,15 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 admitted.continuity.gameplay_idle.activity(activity_at);
             }
             authority.observe_gameplay_idle(admitted);
+            #[cfg(feature = "qualification-clock")]
+            if matches!(effects, Some(Dispatch::Logout(LogoutResult::Accepted))) {
+                step_clock_trace::logout_released(
+                    admitted,
+                    command.command_id,
+                    logout_release,
+                    sequence,
+                );
+            }
             if matches!(
                 effects,
                 Some(
