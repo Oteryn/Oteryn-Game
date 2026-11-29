@@ -92,10 +92,12 @@ fn w05c_rashid_payloads_replay_into_service_panel() -> TestResult {
         npc_service::decode_npc_trade_window_for(payload, details)
             .map_err(|e| format!("{e:?}").into())
     })?;
-    assert_eq!(
-        format!("{:x}", digest.finalize()),
-        std::env::var("W05C_CAPTURE_SHA256")?
-    );
+    let digest: String = digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
+    assert_eq!(digest, std::env::var("W05C_CAPTURE_SHA256")?);
     assert_eq!(greeting_stamp.0, trade_stamp.0);
     assert!(greeting_stamp.1 < trade_stamp.1 && greeting_stamp.3 < trade_stamp.2);
     let (actor, revision) = window.value.open.ok_or("captured window is closed")?;

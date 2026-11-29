@@ -123,9 +123,13 @@ pub(super) fn completed_capture(root: &Path, row: &str) -> TestResult {
         digest.update((bytes.len() as u64).to_be_bytes());
         digest.update(bytes);
     }
+    let digest: String = digest
+        .finalize()
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect();
     evidence(&format!(
-        "e2e_capture scenario={row} status=CAPTURED sha256={:x}",
-        digest.finalize()
+        "e2e_capture scenario={row} status=CAPTURED sha256={digest}"
     ));
     Ok(())
 }
