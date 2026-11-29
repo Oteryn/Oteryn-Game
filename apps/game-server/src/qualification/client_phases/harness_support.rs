@@ -259,6 +259,18 @@ impl CapacityChange {
     }
 }
 
+/// Bind admission's first capacity frame to the committed carrying capacity and weight.
+pub(super) fn capacity_baseline(
+    selected: &[u32],
+    capacity: u64,
+    carried: u64,
+    first_sequence: u64,
+) -> TestResult<CapacityAssertions> {
+    let committed = InventoryCapacity::from_carried(capacity, carried)
+        .ok_or("committed inventory capacity exceeds the wire bounds")?;
+    CapacityAssertions::new(selected, committed, carried, first_sequence)
+}
+
 /// Checks capacity sidecars in wire order from admission through logout.
 #[allow(dead_code)] // Row migrations are separate from the shared harness lane.
 pub(in crate::qualification) struct CapacityAssertions {
@@ -289,6 +301,22 @@ impl CapacityAssertions {
             carried,
             initial_sequence,
         })
+    }
+
+    pub(super) async fn verify_transcript(mut self, mut wire: &[u8]) -> TestResult {
+        while !wire.is_empty() {
+            let frame = read_frame(&mut wire).await?;
+            let envelope = decode_wire_envelope(&frame)?;
+            if envelope.message_type() == MessageType::StateDelta {
+                self.observe_delta(
+                    decode_state_delta(envelope.payload())?,
+                    envelope.server_sequence(),
+                    &mut None,
+                )?;
+            }
+        }
+        self.last.ok_or("admission capacity publication absent")?;
+        Ok(())
     }
 
     /// The row supplies the committed result of an asserted command as a

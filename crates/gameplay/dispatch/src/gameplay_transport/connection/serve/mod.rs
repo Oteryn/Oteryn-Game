@@ -379,6 +379,12 @@ where
             authority.player_trade_disconnected(session.admitted.game_session_id);
             return end.finish(authority.current_activity_connection(session.admitted));
         }
+        if let Some(capacity) = session.inventory_capacity {
+            operator_event(&format!(
+                "event=initial_inventory_capacity session={:?} sequence={} capacity={} free={}",
+                session.admitted.game_session_id, session.sequence, capacity.capacity, capacity.free
+            ));
+        }
         let mut live_started = false;
         loop {
             if !authority.remember_activity_connection(session.admitted) {

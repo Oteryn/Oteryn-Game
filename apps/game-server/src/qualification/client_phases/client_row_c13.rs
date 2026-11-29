@@ -22,7 +22,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             .await;
     match result.unwrap_or_else(|_| Err("C13.client journey timeout".into())) {
         Ok(()) => evidence(
-            "e2e_all scenario=C13.client status=FAIL evidence=named-production-replay-passed-capacity-proof-required",
+            "e2e_all scenario=C13.client status=PASS evidence=named-production-replay-and-committed-admission-capacity",
         ),
         Err(error) => evidence(&format!(
             "e2e_all scenario=C13.client status=FAIL evidence={error}"
@@ -130,6 +130,116 @@ async fn walk_once(
     Ok(())
 }
 
+type Custody = Vec<(String, String, i64, Option<String>)>;
+
+async fn committed_custody(
+    db: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+) -> TestResult<Custody> {
+    Ok(sqlx::query_as(
+        "WITH RECURSIVE carried(id, parent) AS (
+           SELECT item_instance_id, NULL::uuid FROM game_item_container_slots
+             WHERE character_id=encode($1,'hex')::uuid
+           UNION
+           SELECT item_instance_id, NULL::uuid FROM game_character_equipment_slots
+             WHERE character_id=encode($1,'hex')::uuid
+           UNION
+           SELECT n.item_instance_id, n.parent_item_instance_id FROM game_item_character_inbox_locations p
+             JOIN game_item_instances pouch ON pouch.item_instance_id=p.item_instance_id
+             JOIN game_item_nested_entries n ON n.parent_item_instance_id=p.item_instance_id
+             WHERE p.character_id=encode($1,'hex')::uuid AND pouch.definition_production_key='oteryn:item.tibia.i23721'
+           UNION
+           SELECT e.item_instance_id, e.parent_item_instance_id FROM carried c
+           JOIN (SELECT item_instance_id, parent_item_instance_id FROM game_item_container_entries
+                 UNION ALL SELECT item_instance_id, parent_item_instance_id FROM game_item_nested_entries) e
+             ON e.parent_item_instance_id=c.id
+         )
+         SELECT i.item_instance_id::text, i.definition_production_key, i.quantity, c.parent::text
+         FROM carried c JOIN game_item_instances i ON i.item_instance_id=c.id
+         WHERE i.lifecycle=1 ORDER BY i.item_instance_id LIMIT 16",
+    )
+    .bind(character.as_slice())
+    .fetch_all(db)
+    .await?)
+}
+
+async fn committed_baseline(
+    db: &mut sqlx::PgConnection,
+    character: &[u8; 16],
+    client: &oteryn_dev_client::DevClientSession,
+    expected_level: i64,
+) -> TestResult<(harness_support::CapacityAssertions, Custody)> {
+    let (vocation, level): (String, i64) = sqlx::query_as(
+        "SELECT b.vocation, p.level FROM game_character_build_state b
+         JOIN game_character_progression_state p USING (character_id)
+         WHERE b.character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character.as_slice())
+    .fetch_one(&mut *db)
+    .await?;
+    if vocation != "sorcerer" || level != expected_level {
+        return Err(format!("C13 committed admission build {vocation} level={level}, expected sorcerer level={expected_level}").into());
+    }
+    let custody = committed_custody(db, character).await?;
+    // Newhaven sorcerer kit: Crystal 201189f8 data-global/lib/others/newhaven.lua,
+    // plus the starter backpack, rope and shovel. Weights in centi-oz from the
+    // Tibia Fandom item infoboxes, including Gold_Coin (15.12, 0.01 oz).
+    const KIT: [(u32, i64, u64); 15] = [
+        (266, 2, 270),
+        (268, 10, 270),
+        (2854, 1, 1800),
+        (3003, 1, 1800),
+        (3031, 50, 1),
+        (3355, 1, 2200),
+        (3457, 1, 3500),
+        (3552, 1, 900),
+        (3559, 1, 1800),
+        (3561, 1, 2400),
+        (3578, 1, 520),
+        (21348, 1, 1500),
+        (21351, 1, 210),
+        (21400, 1, 1400),
+        (34017, 1, 500),
+    ];
+    let mut actual = custody
+        .iter()
+        .map(|(_, key, count, _)| (key.clone(), *count))
+        .collect::<Vec<_>>();
+    let mut expected = KIT
+        .iter()
+        .map(|(id, count, _)| (format!("oteryn:item.tibia.i{id}"), *count))
+        .collect::<Vec<_>>();
+    actual.sort_unstable();
+    expected.sort_unstable();
+    if actual != expected {
+        return Err(format!("C13 unexpected committed admission kit: {actual:?}").into());
+    }
+    let carried = KIT
+        .iter()
+        .map(|(_, count, unit)| count.unsigned_abs() * unit)
+        .sum();
+    // Global Newhaven baseline as recorded in ITEM-LOOP-1 (D1199), and
+    // https://tibia.fandom.com/wiki/Formulae (10 oz for each sorcerer level).
+    let capacity = 59_000 + 1_000 * u64::try_from(level)?;
+    let first_sequence = client
+        .last_server_sequence()
+        .checked_add(1)
+        .ok_or("C13 capacity sequence overflow")?;
+    evidence(&format!(
+        "C13_CAPACITY_BASELINE session={:?} level={level} coins=50 capacity={capacity} carried={carried} first_sequence={first_sequence}",
+        client.join_snapshot().game_session_id
+    ));
+    Ok((
+        harness_support::capacity_baseline(
+            client.selected_capabilities(),
+            capacity,
+            carried,
+            first_sequence,
+        )?,
+        custody,
+    ))
+}
+
 async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
@@ -166,6 +276,14 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     if owner_session == seed_session {
         return Err("C13.client seed logout did not end the session".into());
     }
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let (owner_capacity, owner_custody) = committed_baseline(
+        &mut db,
+        &owner_clients.characters[0],
+        &owner,
+        i64::from(CASTER_LEVEL),
+    )
+    .await?;
     let level = full_e2ef7::player_level(&mut owner).await?;
     if level != CASTER_LEVEL {
         return Err(
@@ -175,6 +293,8 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let observer_capture = oteryn_dev_client::WireCaptureHandle::default();
     let mut observer =
         connect_character_captured(clients, 0x2e, 0, Some(&observer_capture)).await?;
+    let (observer_capacity, observer_custody) =
+        committed_baseline(&mut db, &clients.characters[0], &observer, 1).await?;
     if !FIELD_CAPABILITIES
         .iter()
         .all(|capability| observer.selected_capabilities().contains(capability))
@@ -244,7 +364,6 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     if reply.status != CommandStatus::Accepted || reply.disposition != ChatDisposition::Ok {
         return Err(format!("C13.client summon refused: {reply:?}").into());
     }
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let receipt: (Vec<u8>, String, i64, i64) = sqlx::query_as(
         "SELECT uuid_send(d.actor_placement_identity), d.actor_local_generation::text,
                 (convert_from(r.cost, 'UTF8')::jsonb->>'mana_before')::bigint,
@@ -362,7 +481,18 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     }) {
         return Err("C13.client observer did not remove the exact caster and Rat".into());
     }
-    let fresh = connect_character(&owner_clients, 0x2d, 0).await?;
+    let fresh_capture = oteryn_dev_client::WireCaptureHandle::default();
+    let fresh = connect_character_captured(&owner_clients, 0x2d, 0, Some(&fresh_capture)).await?;
+    let (fresh_capacity, fresh_custody) = committed_baseline(
+        &mut db,
+        &owner_clients.characters[0],
+        &fresh,
+        i64::from(CASTER_LEVEL),
+    )
+    .await?;
+    if fresh_custody != owner_custody {
+        return Err("C13 durable caster custody changed through relog".into());
+    }
     if fresh.inventory() != Some(&inventory_before)
         || fresh.join_snapshot().game_session_id == owner_session
         || fresh
@@ -418,6 +548,23 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         cast_command: reply.command_id,
         logout_marker: owner_logout_marker,
     };
+    drop(fresh);
+    let fresh_wire = fresh_capture.finish()?;
+    if committed_custody(&mut db, &clients.characters[0]).await? != observer_custody {
+        return Err("C13 durable observer custody changed through logout".into());
+    }
+    owner_capacity
+        .verify_transcript(&owner.server)
+        .await
+        .map_err(|error| format!("C13 caster session={owner_session:?}: {error}"))?;
+    observer_capacity
+        .verify_transcript(&observer.server)
+        .await
+        .map_err(|error| format!("C13 observer: {error}"))?;
+    fresh_capacity
+        .verify_transcript(&fresh_wire.server)
+        .await
+        .map_err(|error| format!("C13 fresh caster: {error}"))?;
     tokio::task::spawn_blocking(move || {
         run_named_replay((owner, observer)).map_err(|error| error.to_string())
     })
