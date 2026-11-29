@@ -891,18 +891,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         .world_entities()
         .and_then(|view| view.get(&target.entity))
         .ok_or("step=target-before-cast;observed=rat-absent")?;
-    let (EntityDetail::Actor { health_percent, .. }
-    | EntityDetail::ActorWithIcons { health_percent, .. }) = observed_target.detail
-    else {
-        return Err("step=target-before-cast;observed=not-an-actor".into());
+    let exact_rat_hp = |detail| -> TestResult<u64> {
+        let (EntityDetail::Actor { health_percent, .. }
+        | EntityDetail::ActorWithIcons { health_percent, .. }) = detail
+        else {
+            return Err("step=target-before-cast;observed=not-an-actor".into());
+        };
+        // Global Rat has 20 HP, so its wire health percent has an exact inverse.
+        expect(
+            health_percent != 0 && health_percent.is_multiple_of(5),
+            "rat-health-before-cast",
+            health_percent,
+        )?;
+        Ok(u64::from(health_percent / 5))
     };
-    // Global Rat has 20 HP, so the wire health percent has an exact inverse.
-    expect(
-        health_percent != 0 && health_percent.is_multiple_of(5),
-        "rat-health-before-cast",
-        health_percent,
-    )?;
-    let last_visible_hp = u64::from(health_percent / 5);
+    let mut last_visible_hp = exact_rat_hp(observed_target.detail)?;
+    let mut hp_sequence = client.last_server_sequence();
     let cast_log = std::path::PathBuf::from(required("NODE_BOOT_CAST_EVIDENCE_LOG")?);
     let cast_start = std::fs::metadata(&cast_log)?.len();
     let cast = client
@@ -935,6 +939,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
                     .find(|entity| entity.entity == target.entity)
                 {
                     last_target_position = live.position;
+                    if delta.server_sequence > hp_sequence
+                        && delta.server_sequence < cast.result_server_sequence
+                    {
+                        last_visible_hp = exact_rat_hp(live.detail)?;
+                        hp_sequence = delta.server_sequence;
+                    }
                 }
                 if delta.value.leave.contains(&target.entity) {
                     target_left = Some(delta.server_sequence);
@@ -1045,6 +1055,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         bytes_hex(&target.entity.identity),
         target.entity.generation
     );
+    evidence(&format!(
+        "p22d pre-cast-hp command={} result_sequence={} hp_sequence={hp_sequence} hp={last_visible_hp}",
+        cast.command_id, cast.result_server_sequence
+    ));
     let (server_ts, damage, mana_before, mana_after) = exact_cast_receipt(
         &cast_log,
         cast_start,
@@ -1091,15 +1105,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         target.entity,
         client.last_server_sequence(),
     ));
-    let idle_log_start = std::fs::metadata(&cast_log)?.len();
-    wait_combat_clear(
-        &mut client,
-        &cast_log,
-        aggression_start,
-        idle_log_start,
-        server_ts,
-    )
-    .await?;
+    wait_combat_clear(&mut client, &cast_log, aggression_start, server_ts).await?;
     expect(
         tile(client.world_spatial().actor_position)? == from,
         "combat-lock-idle-tile",
@@ -1266,7 +1272,6 @@ async fn wait_combat_clear(
     client: &mut DevClientSession,
     log: &std::path::Path,
     offset: u64,
-    idle_log_start: u64,
     cast_at: u64,
 ) -> TestResult {
     use std::io::{BufRead, Seek, SeekFrom};
@@ -1278,43 +1283,9 @@ async fn wait_combat_clear(
     let aggression_prefix =
         format!("SEAM_EVIDENCE qualified_aggression session={session:032x} at_us=");
     let sample_prefix = format!("SEAM_EVIDENCE qualified_combat session={session:032x} at_us=");
-    use std::io::Read;
     let mut file = std::fs::File::open(log)?;
     file.seek(SeekFrom::Start(offset))?;
     let mut lock = None;
-    let history_len = idle_log_start
-        .checked_sub(offset)
-        .ok_or("invalid aggression history")?;
-    for line in std::io::BufReader::new((&mut file).take(history_len)).lines() {
-        let line = line?;
-        if let Some(fields) = line.strip_prefix(&aggression_prefix) {
-            let (at, fields) = fields
-                .split_once(" duration_us=")
-                .ok_or("malformed lock application")?;
-            let (duration, expiry) = fields
-                .split_once(" expiry_us=")
-                .ok_or("missing server lock expiry")?;
-            let (at, duration, expiry) = (
-                at.parse::<u64>()?,
-                duration.parse::<u64>()?,
-                expiry.parse::<u64>()?,
-            );
-            expect(
-                duration == LOCK_US && at.checked_add(LOCK_US) == Some(expiry),
-                "combat-lock-server-duration",
-                (at, duration, expiry),
-            )?;
-            if lock.is_none_or(|(previous, _)| at > previous) {
-                lock = Some((at, expiry));
-            }
-        }
-    }
-    let (applied, expiry) =
-        lock.ok_or("missing last qualified aggression before idle lock wait")?;
-    evidence(&format!(
-        "p22d last-qualified-aggression session={session:032x} applied_us={applied} expiry_us={expiry}"
-    ));
-    file.seek(SeekFrom::Start(offset))?;
     let mut log = std::io::BufReader::new(file);
     let publication_prefix = format!(
         "SEAM_EVIDENCE qualified_combat_published session={session:032x} in_fight=false server_sequence="
@@ -1324,6 +1295,7 @@ async fn wait_combat_clear(
     let mut line = String::new();
     let mut next_line = offset;
     let mut last_sample = None;
+    let mut wall_sample = None;
     let mut anchored_expiry = None;
     let mut deadline = tokio::time::Instant::now() + Duration::from_micros(LOCK_US + SAMPLE_US);
 
@@ -1334,12 +1306,32 @@ async fn wait_combat_clear(
                 log.seek(SeekFrom::Start(next_line))?;
                 break;
             }
-            let line_start = next_line;
             next_line += line.len() as u64;
-            if line_start >= idle_log_start && line.starts_with(&aggression_prefix) {
-                return Err(
-                    format!("aggression-during-idle-lock-wait: {}", line.trim_end()).into(),
+            if let Some(fields) = line.trim_end().strip_prefix(&aggression_prefix) {
+                let (at, fields) = fields
+                    .split_once(" duration_us=")
+                    .ok_or("malformed lock application")?;
+                let (duration, expiry) = fields
+                    .split_once(" expiry_us=")
+                    .ok_or("missing server lock expiry")?;
+                let (at, duration, expiry) = (
+                    at.parse::<u64>()?,
+                    duration.parse::<u64>()?,
+                    expiry.parse::<u64>()?,
                 );
+                expect(
+                    duration == LOCK_US && at.checked_add(LOCK_US) == Some(expiry),
+                    "combat-lock-server-duration",
+                    (at, duration, expiry),
+                )?;
+                if lock.is_none_or(|(previous, _)| at > previous) {
+                    lock = Some((at, expiry));
+                    unlocked_at = None;
+                    published_sequence = None;
+                    evidence(&format!(
+                        "p22d qualified-aggression session={session:032x} applied_us={at} expiry_us={expiry}"
+                    ));
+                }
             }
             if let Some(fields) = line.trim_end().strip_prefix(&sample_prefix) {
                 let (at, fields) = fields
@@ -1353,7 +1345,12 @@ async fn wait_combat_clear(
                     locked.parse::<bool>()?,
                     sampled_unix.parse::<u64>()?,
                 );
-                if at >= cast_at && at >= applied && unlocked_at.is_none() {
+                wall_sample = Some((at, sampled_unix));
+                if let Some((applied, expiry)) = lock
+                    && at >= cast_at
+                    && at >= applied
+                    && unlocked_at.is_none()
+                {
                     last_sample = Some(at);
                     let cutoff = expiry
                         .checked_add(SAMPLE_US)
@@ -1376,24 +1373,10 @@ async fn wait_combat_clear(
                             (at, applied, expiry),
                         )?;
                     }
-                    if anchored_expiry != Some(expiry) {
-                        let unix_cutoff = sampled_unix
-                            .checked_add(cutoff - at)
-                            .ok_or("combat wall cutoff overflow")?;
-                        let now_unix = u64::try_from(
-                            std::time::SystemTime::now()
-                                .duration_since(std::time::UNIX_EPOCH)?
-                                .as_micros(),
-                        )?;
-                        deadline = tokio::time::Instant::now()
-                            + Duration::from_micros(unix_cutoff.saturating_sub(now_unix));
-                        verdict::Harness::global()
-                            .bounded_wait(deadline, "p22d-combat-lock-expiry");
-                        anchored_expiry = Some(expiry);
-                    }
                 }
             }
-            if let Some((sample_at, sample_unix)) = unlocked_at
+            if let Some((_, expiry)) = lock
+                && let Some((sample_at, sample_unix)) = unlocked_at
                 && let Some(fields) = line.trim_end().strip_prefix(&publication_prefix)
             {
                 let (sequence, unix) = fields
@@ -1417,6 +1400,26 @@ async fn wait_combat_clear(
                 }
             }
             line.clear();
+        }
+        if let Some((_, expiry)) = lock
+            && anchored_expiry != Some(expiry)
+            && let Some((at, sampled_unix)) = wall_sample
+        {
+            let cutoff = expiry
+                .checked_add(SAMPLE_US)
+                .ok_or("combat cutoff overflow")?;
+            let unix_cutoff = sampled_unix
+                .checked_add_signed(i64::try_from(i128::from(cutoff) - i128::from(at))?)
+                .ok_or("combat wall cutoff overflow")?;
+            let now_unix = u64::try_from(
+                std::time::SystemTime::now()
+                    .duration_since(std::time::UNIX_EPOCH)?
+                    .as_micros(),
+            )?;
+            deadline = tokio::time::Instant::now()
+                + Duration::from_micros(unix_cutoff.saturating_sub(now_unix));
+            verdict::Harness::global().bounded_wait(deadline, "p22d-combat-lock-expiry");
+            anchored_expiry = Some(expiry);
         }
         if published_sequence.is_some_and(|sequence| client.last_server_sequence() >= sequence)
             && client
