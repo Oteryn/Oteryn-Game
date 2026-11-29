@@ -437,6 +437,28 @@ where
     Ok(())
 }
 
+pub(super) async fn combat_unlock<S, A>(
+    stream: &mut S,
+    authority: &A,
+    session: &mut ServeState,
+) -> Result<(), ServeEnd>
+where
+    S: AsyncRead + AsyncWrite + Unpin,
+    A: FreshAdmissionAuthority,
+{
+    // A hit since the timer was armed can move the deadline. Re-read the owner
+    // before publishing, and let the poller rearm if the lock still runs.
+    session.combat_unlock_due = None;
+    if let Some(state) = authority
+        .observe_combat_state(session.actor, session.admitted.game_session_id)
+        .await
+        && !state.in_fight
+    {
+        combat_state(stream, session, state).await?;
+    }
+    Ok(())
+}
+
 pub(super) async fn combat<S, A>(
     stream: &mut S,
     authority: &A,
@@ -457,10 +479,31 @@ where
     }
     // ATTACK-1b: due swings run; a changed domain 10 state sends a delta.
     pvp_expert::refresh(stream, authority, session).await?;
-    let Some(state) = authority
-        .tick_combat(session.actor, session.admitted.game_session_id)
-        .await
-    else {
+    let actor = session.actor;
+    let game_session_id = session.admitted.game_session_id;
+    let tick = std::pin::pin!(authority.tick_combat(actor, game_session_id));
+    let state = if let Some(due) = session.combat_unlock_due {
+        let mut tick = tick;
+        tokio::select! {
+            biased;
+            // Keep polling a slow swing/reward turn while the deadline read waits
+            // for the owner. Only the read can be cancelled, never a frame write.
+            unlocked = async {
+                tokio::time::sleep_until(due).await;
+                authority.observe_combat_state(actor, game_session_id).await
+            } => {
+                if let Some(state) = unlocked && !state.in_fight {
+                    session.combat_unlock_due = None;
+                    combat_state(stream, session, state).await?;
+                }
+                tick.await
+            }
+            state = &mut tick => state,
+        }
+    } else {
+        tick.await
+    };
+    let Some(state) = state else {
         return Ok(());
     };
     sounds(stream, authority, session).await?;
@@ -471,6 +514,14 @@ where
         let now = tokio::time::Instant::now();
         session.chase_due = Some(session.pacer.wait_until(now).unwrap_or(now));
     }
+    combat_state(stream, session, state).await
+}
+
+async fn combat_state<S: AsyncWrite + Unpin>(
+    stream: &mut S,
+    session: &mut ServeState,
+    state: ActorCombatState,
+) -> Result<(), ServeEnd> {
     combat_state(stream, session, state).await
 }
 

@@ -106,6 +106,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         let mut attack = self.states.attack.lock().await;
+        let now = self.owner_now();
         attack.settle_pacified_target(&runtime, &states, actor, game_session_id);
         let now = self.owner_now();
         let mut state = attack.combat_state(actor, game_session_id, now);
