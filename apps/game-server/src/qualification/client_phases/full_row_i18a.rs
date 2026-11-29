@@ -358,6 +358,45 @@ async fn wait_inventory(
     }
 }
 
+async fn wait_for_release_write(database: &mut sqlx::PgConnection, blocker: i32) -> TestResult {
+    loop {
+        let blocked: bool = sqlx::query_scalar(
+            "SELECT EXISTS(
+                 SELECT 1 FROM pg_stat_activity
+                 WHERE datname = current_database()
+                 AND $1 = ANY(pg_blocking_pids(pid))
+             )",
+        )
+        .bind(blocker)
+        .fetch_one(&mut *database)
+        .await?;
+        if blocked {
+            return Ok(());
+        }
+        tokio::time::sleep(Duration::from_millis(10)).await;
+    }
+}
+
+async fn require_release_write_before_reply(
+    phase: &str,
+    request: Pin<&mut impl Future<Output = Result<
+        oteryn_dev_client::native_session::LogoutOutcome,
+        oteryn_dev_client::SessionError,
+    >>>,
+    blocked: impl Future<Output = TestResult>,
+) -> TestResult {
+    tokio::select! {
+        biased;
+        early = request => {
+            require_logout(phase, early?)?;
+            Err(format!("step=logout phase={phase} observed=accepted-with-release-locked").into())
+        }
+        waiting = tokio::time::timeout(Duration::from_secs(20), blocked) => {
+            waiting.map_err(|_| format!("step=logout phase={phase} observed=no-blocked-release-write"))?
+        }
+    }
+}
+
 async fn logout(
     clients: &SeamClients<'_>,
     client: &mut BrowseSession,
@@ -366,6 +405,10 @@ async fn logout(
     phase: &str,
 ) -> TestResult {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let mut monitor = sqlx::PgConnection::connect(clients.url).await?;
+    let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut database)
+        .await?;
     let before = inventory(client)?.clone();
     observed
         .lock()
@@ -388,17 +431,14 @@ async fn logout(
     }
     let outcome = {
         let mut request = std::pin::pin!(client.logout());
-        match tokio::time::timeout(Duration::from_millis(60), request.as_mut()).await {
-            Ok(Ok(outcome)) => {
-                require_logout(phase, outcome)?;
-                return Err(format!("step=logout phase={phase} observed=accepted-with-release-locked").into());
-            }
-            Ok(Err(error)) => return Err(error.into()),
-            Err(_) => {
-                release_gate.rollback().await?;
-                request.await?
-            }
-        }
+        require_release_write_before_reply(
+            phase,
+            request.as_mut(),
+            wait_for_release_write(&mut monitor, blocker),
+        )
+        .await?;
+        release_gate.rollback().await?;
+        request.await?
     };
     let command_id = outcome.command_id;
     require_logout(phase, outcome)?;
@@ -1877,6 +1917,30 @@ fn browse_audit_reports_logout_refusal() -> TestResult {
         "step=logout phase=final command=2 sequence=9 status=Rejected result=Some(Busy)"
     );
     Ok(())
+}
+
+#[test]
+fn browse_audit_rejects_accepted_while_terminal_write_is_blocked() -> TestResult {
+    use oteryn_dev_client::native_session::LogoutOutcome;
+    use oteryn_protocol_oteryn::{CommandStatus, logout::LogoutResult};
+
+    let runtime = tokio::runtime::Builder::new_current_thread().enable_all().build()?;
+    runtime.block_on(async {
+        let accepted = LogoutOutcome {
+            command_id: 2,
+            status: CommandStatus::Accepted,
+            result: Some(LogoutResult::Accepted),
+            result_server_sequence: 9,
+        };
+        let mut early = std::pin::pin!(std::future::ready(Ok(accepted)));
+        let outcome = require_release_write_before_reply("test", early.as_mut(), async { Ok(()) }).await;
+        assert_eq!(
+            outcome.unwrap_err().to_string(),
+            "step=logout phase=test observed=accepted-with-release-locked"
+        );
+        let mut pending = std::pin::pin!(std::future::pending());
+        require_release_write_before_reply("test", pending.as_mut(), async { Ok(()) }).await
+    })
 }
 
 #[test]
