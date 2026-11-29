@@ -127,15 +127,13 @@ pub(in crate::bevy_shell) fn observe(
                     }
                     return;
                 }
+                let current_triggers = owner.settings.pending_screenshot_triggers();
                 if !manual
                     && (!same_crop
                         || (matches!(action, CaptureAction::Save)
-                            && !triggers
-                                .into_iter()
-                                .zip(owner.settings.pending_screenshot_triggers())
-                                .any(|(original, current)| {
-                                    original.is_some() && original == current
-                                })
+                            && !triggers.into_iter().zip(current_triggers).any(
+                                |(original, current)| original.is_some() && original == current,
+                            )
                             && !owner.settings.manual_capture_requested()))
                 {
                     return;
@@ -160,7 +158,8 @@ pub(in crate::bevy_shell) fn observe(
                                     .manual_screenshot_batch(at, directory.clone()),
                             )
                         } else {
-                            Some((owner.settings.submit_screenshot(at), true))
+                            let pvp = triggers[3].is_some() && triggers[3] == current_triggers[3];
+                            Some((owner.settings.submit_screenshot(at, pvp), true))
                         }
                     }
                 };
@@ -199,18 +198,31 @@ pub(super) mod pvp_test {
     use super::super::*;
     use crate::play::screenshot::TestDir;
 
+    #[derive(Clone, Copy)]
+    enum Delivery {
+        HitFirst,
+        StatusFirst,
+        DefensiveHit,
+        TwoAttackers,
+        Legacy,
+    }
+
     pub(in crate::bevy_shell::screenshots) fn run()
     -> Result<(), crate::play::capture_test_support::Error> {
+        run_delivery(Delivery::HitFirst)
+    }
+
+    fn run_delivery(delivery: Delivery) -> Result<(), crate::play::capture_test_support::Error> {
         std::thread::Builder::new()
             .stack_size(64 << 20)
-            .spawn(|| {
+            .spawn(move || {
                 tokio::runtime::Builder::new_current_thread()
                     .enable_all()
                     .build()?
                     .block_on(async {
                         tokio::time::timeout(
                             std::time::Duration::from_secs(10),
-                            pvp_screenshot_scenario(),
+                            pvp_screenshot_scenario(delivery),
                         )
                         .await?
                         .map_err(|error| error.to_string().into())
@@ -220,7 +232,31 @@ pub(super) mod pvp_test {
             .map_err(|_| "PvP screenshot scenario panicked")?
     }
 
-    async fn pvp_screenshot_scenario() -> TestResult {
+    #[test]
+    fn pvp_screenshot_status_first_saves_once()
+    -> Result<(), crate::play::capture_test_support::Error> {
+        run_delivery(Delivery::StatusFirst)
+    }
+
+    #[test]
+    fn pvp_screenshot_defensive_hit_cannot_suppress_another_attacker()
+    -> Result<(), crate::play::capture_test_support::Error> {
+        run_delivery(Delivery::DefensiveHit)
+    }
+
+    #[test]
+    fn pvp_screenshot_legacy_status_does_not_double_save()
+    -> Result<(), crate::play::capture_test_support::Error> {
+        run_delivery(Delivery::Legacy)
+    }
+
+    #[test]
+    fn pvp_screenshot_saves_each_attacker_from_one_frame()
+    -> Result<(), crate::play::capture_test_support::Error> {
+        run_delivery(Delivery::TwoAttackers)
+    }
+
+    async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
         use oteryn_session::{Admission, Session, read_frame, test_support::wire, write_frame};
         use std::time::Duration;
         use wire::{analyser::*, party_skull::*};
@@ -231,11 +267,15 @@ pub(super) mod pvp_test {
             id[8] = 0x80;
             id
         };
-        let caps = [
-            CAPABILITY_ANALYSER_V1,
-            CAPABILITY_PARTY_SKULL_V1,
-            CAPABILITY_PVP_SITUATION_ID_V1,
-        ];
+        let identified = !matches!(delivery, Delivery::Legacy);
+        let mut caps = vec![CAPABILITY_ANALYSER_V1, CAPABILITY_PARTY_SKULL_V1];
+        let attributed = matches!(delivery, Delivery::DefensiveHit | Delivery::TwoAttackers);
+        if attributed {
+            caps.push(CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1);
+        }
+        if identified {
+            caps.push(CAPABILITY_PVP_SITUATION_ID_V1);
+        }
         let (client, mut peer) = tokio::io::duplex(64 * 1024);
         // Buffer the handshake so the main test can drive each later exchange in order.
         write_frame(
@@ -338,38 +378,29 @@ pub(super) mod pvp_test {
             app.update();
         };
         let mut sequence = 0;
-        for (seconds, ids, captures) in [
-            (0, &[][..], 0),
-            (3, &[9][..], 0),
-            (6, &[9, 10][..], 1), // A separate status-only attack still triggers.
-        ] {
-            if seconds == 3 {
+        let steps: &[(u64, &[u64], usize)] = match delivery {
+            Delivery::HitFirst => &[(0, &[], 0), (3, &[9], 0), (6, &[9, 10], 1)],
+            Delivery::StatusFirst => &[(0, &[], 0), (3, &[9], 1)],
+            Delivery::DefensiveHit => &[(0, &[8], 0), (3, &[9], 1)],
+            Delivery::Legacy => &[(0, &[], 0), (3, &[9], 0)],
+            Delivery::TwoAttackers => &[(0, &[], 0), (3, &[], 0)],
+        };
+        for &(seconds, ids, captures) in steps {
+            if seconds == 3 && !matches!(delivery, Delivery::StatusFirst) {
                 sequence += 1;
-                let facts = encode_analyser_facts(&[AnalyserFact::DamageInput {
-                    value: std::num::NonZeroU32::MIN,
-                    element: wire::damage_element::DamageElement::Physical,
-                    source: AnalyserDamageSource::Player,
-                }])
-                .map_err(|error| format!("{error:?}"))?;
-                write_frame(
-                    &mut peer,
-                    &wire::encode_state_delta(
-                        1,
-                        sequence,
-                        STATE_DOMAIN_ACTOR_ANALYSER,
-                        1,
-                        2,
-                        DELTA_TYPE_ANALYSER_FACTS_V1,
-                        &facts,
-                    )?,
-                )
-                .await?;
-                while active_link(&app)?.combat_capture_facts().player_hits == 0 {
-                    tokio::task::yield_now().await;
+                deliver_hit(&app, &mut peer, sequence, attributed.then_some(17)).await?;
+                let captures = if matches!(delivery, Delivery::TwoAttackers) {
+                    sequence += 1;
+                    deliver_hit(&app, &mut peer, sequence, Some(18)).await?;
+                    2
+                } else {
+                    1
+                };
+                for saved in 1..=captures {
+                    app.update();
+                    complete_automatic_capture(&mut app)?;
+                    assert_eq!(std::fs::read_dir(fixture.path())?.count(), saved);
                 }
-                app.update();
-                complete_automatic_capture(&mut app)?;
-                assert_eq!(std::fs::read_dir(fixture.path())?.count(), 1);
             }
             advance(&mut app, seconds);
             let packet = read_frame(&mut peer).await?;
@@ -387,7 +418,7 @@ pub(super) mod pvp_test {
                     .iter()
                     .map(|id| PvpSituation {
                         incoming: true,
-                        situation_id: Some(*id),
+                        situation_id: identified.then_some(*id),
                         remaining_ms: 9000,
                     })
                     .collect(),
@@ -412,7 +443,7 @@ pub(super) mod pvp_test {
                     .party_skull_panel()
                     .incoming_ids
                     .as_deref(),
-                Some(ids)
+                identified.then_some(ids)
             );
             app.update();
             let requested = app
@@ -428,9 +459,67 @@ pub(super) mod pvp_test {
                 complete_automatic_capture(&mut app)?;
             }
         }
-        assert_eq!(std::fs::read_dir(fixture.path())?.count(), 2);
+        if matches!(delivery, Delivery::StatusFirst) {
+            sequence += 1;
+            deliver_hit(&app, &mut peer, sequence, None).await?;
+            app.update();
+            let requested = app
+                .world_mut()
+                .query::<&Screenshot>()
+                .iter(app.world())
+                .count();
+            assert_eq!(requested, 0, "the hit arrived after the status readback");
+        }
+        let saved = match delivery {
+            Delivery::HitFirst | Delivery::DefensiveHit | Delivery::TwoAttackers => 2,
+            Delivery::StatusFirst | Delivery::Legacy => 1,
+        };
+        assert_eq!(std::fs::read_dir(fixture.path())?.count(), saved);
         drop(app);
         runner.await?;
+        Ok(())
+    }
+
+    async fn deliver_hit(
+        app: &App,
+        peer: &mut tokio::io::DuplexStream,
+        sequence: u64,
+        attacker: Option<u8>,
+    ) -> TestResult {
+        use oteryn_session::{test_support::wire, write_frame};
+        use wire::analyser::*;
+        let mut hits = AnalyserPendingQueue::default();
+        let received = active_link(app)?.analyser_panel().received;
+        let attacker = attacker.map(|marker| wire::world_spatial_entities::EntityRef {
+            identity: [marker; 16],
+            generation: 1,
+        });
+        hits.push_attributed(
+            &AnalyserFact::DamageInput {
+                value: std::num::NonZeroU32::MIN,
+                element: wire::damage_element::DamageElement::Physical,
+                source: AnalyserDamageSource::Player,
+            },
+            attacker.as_ref(),
+        )
+        .map_err(|error| format!("{error:?}"))?;
+        let facts = hits.take_batch().ok_or("player hit fact")?;
+        write_frame(
+            peer,
+            &wire::encode_state_delta(
+                1,
+                sequence,
+                STATE_DOMAIN_ACTOR_ANALYSER,
+                received + 1,
+                received + 2,
+                DELTA_TYPE_ANALYSER_FACTS_V1,
+                &facts,
+            )?,
+        )
+        .await?;
+        while active_link(app)?.analyser_panel().received == received {
+            tokio::task::yield_now().await;
+        }
         Ok(())
     }
 

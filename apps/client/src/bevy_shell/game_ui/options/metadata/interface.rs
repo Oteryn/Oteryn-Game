@@ -263,10 +263,14 @@ macro_rules! side_bars {
             id: $id,
             label: $label,
             editor: Editor::Check {
-                read: |p| [$($row),+].iter().all(|&i| p.bar_layout.rows[i].enabled),
+                read: |p| [$($row),+].iter().all(|&i| {
+                    let enabled = p.bar_layout.rows[i].enabled;
+                    if i < 3 { p.action_bar.row_enabled(i, enabled) } else { enabled }
+                }),
                 write: |p, v| {
                     for i in [$($row),+] {
                         p.bar_layout.rows[i].enabled = v;
+                        p.action_bar.clear_row_override(i);
                     }
                 },
             },
@@ -326,11 +330,19 @@ pub(super) const ACTION_BARS: [Row; 27] = [
         "Show Action Bars",
         action_bar.visible
     ),
-    check!(
-        "action_bars.three_rows",
-        "Show Three Action Bar Rows",
-        action_bar.three_rows
-    ),
+    Row {
+        id: "action_bars.three_rows",
+        label: "Show Three Action Bar Rows",
+        editor: Editor::Check {
+            read: |p| p.action_bar.three_rows,
+            write: |p, enabled| {
+                if p.action_bar.three_rows != enabled {
+                    p.action_bar.three_rows = enabled;
+                    p.action_bar.three_row_overrides_cleared = [false; 3];
+                }
+            },
+        },
+    },
     check!(
         "action_bars.cooldown_bar",
         "Show Cooldown Bar",
@@ -368,37 +380,13 @@ pub(super) const ACTION_BARS: [Row; 27] = [
         3,
         4
     ),
-    check!(
-        "action_bars.bottom_1",
-        "Show Bottom Action Bar 1",
-        bar_layout.rows[0].enabled
-    ),
-    check!(
-        "action_bars.bottom_2",
-        "Show Bottom Action Bar 2",
-        bar_layout.rows[3].enabled
-    ),
-    check!(
-        "action_bars.bottom_3",
-        "Show Bottom Action Bar 3",
-        bar_layout.rows[4].enabled
-    ),
+    side_bars!("action_bars.bottom_1", "Show Bottom Action Bar 1", 0),
+    side_bars!("action_bars.bottom_2", "Show Bottom Action Bar 2", 3),
+    side_bars!("action_bars.bottom_3", "Show Bottom Action Bar 3", 4),
     side_bars!("action_bars.left_all", "Show All Left Action Bars", 1, 5, 6),
-    check!(
-        "action_bars.left_1",
-        "Show Left Action Bar 1",
-        bar_layout.rows[1].enabled
-    ),
-    check!(
-        "action_bars.left_2",
-        "Show Left Action Bar 2",
-        bar_layout.rows[5].enabled
-    ),
-    check!(
-        "action_bars.left_3",
-        "Show Left Action Bar 3",
-        bar_layout.rows[6].enabled
-    ),
+    side_bars!("action_bars.left_1", "Show Left Action Bar 1", 1),
+    side_bars!("action_bars.left_2", "Show Left Action Bar 2", 5),
+    side_bars!("action_bars.left_3", "Show Left Action Bar 3", 6),
     side_bars!(
         "action_bars.right_all",
         "Show All Right Action Bars",
@@ -406,21 +394,9 @@ pub(super) const ACTION_BARS: [Row; 27] = [
         7,
         8
     ),
-    check!(
-        "action_bars.right_1",
-        "Show Right Action Bar 1",
-        bar_layout.rows[2].enabled
-    ),
-    check!(
-        "action_bars.right_2",
-        "Show Right Action Bar 2",
-        bar_layout.rows[7].enabled
-    ),
-    check!(
-        "action_bars.right_3",
-        "Show Right Action Bar 3",
-        bar_layout.rows[8].enabled
-    ),
+    side_bars!("action_bars.right_1", "Show Right Action Bar 1", 2),
+    side_bars!("action_bars.right_2", "Show Right Action Bar 2", 7),
+    side_bars!("action_bars.right_3", "Show Right Action Bar 3", 8),
 ];
 
 #[cfg(test)]

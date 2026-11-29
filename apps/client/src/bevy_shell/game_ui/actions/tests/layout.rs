@@ -47,3 +47,67 @@ fn hiding_assigned_hotkeys_removes_live_slot_corner_text() -> TestResult {
     );
     Ok(())
 }
+
+#[test]
+fn action_bar_hide_in_three_rows_updates_the_hud_and_survives_reload() -> TestResult {
+    let fixture_dir = tempfile::tempdir()?;
+    let path = fixture_dir.path().join("settings.json");
+    let (mut app, _) = fixture()?;
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let owner = &mut *owner;
+        owner.settings = crate::play::SettingsState::new(Some(path.clone()));
+        let mut preferences = owner.settings.preferences.clone();
+        preferences.action_bar.three_rows = true;
+        owner.settings.apply(preferences);
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        owner.settings.sync_bar_actions(link);
+        owner.settings.sync_local_preferences(link);
+    }
+    let display = |app: &mut App| {
+        app.world_mut()
+            .query::<(&BarRow, &Node)>()
+            .iter(app.world())
+            .find_map(|(row, node)| (row.0 == 0).then_some(node.display))
+            .ok_or("bottom action bar")
+    };
+    app.update();
+    assert_eq!(display(&mut app)?, Display::Flex);
+    let target = slot(&mut app, 0)?;
+    app.world_mut().trigger(secondary_click(target));
+    app.update();
+    let entity = app
+        .world_mut()
+        .query::<(Entity, &MenuEntry)>()
+        .iter(app.world())
+        .find_map(|(entity, entry)| (entry.choice == MenuChoice::Hide).then_some(entity))
+        .ok_or("Hide Action Bar menu entry")?;
+    app.world_mut().trigger(Activate { entity });
+    app.update();
+    assert_eq!(
+        display(&mut app)?,
+        Display::None,
+        "Hide must update the HUD"
+    );
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let owner = &mut *owner;
+        owner
+            .settings
+            .sync_bar_actions(&owner.play.as_ref().ok_or("play")?.link);
+        let (link, _, _) = play_channel();
+        let mut reloaded = crate::play::SettingsState::new(Some(path));
+        assert!(reloaded.preferences.action_bar.three_rows);
+        reloaded.sync_bar_actions(&link);
+        reloaded.sync_local_preferences(&link);
+        owner.play.as_mut().ok_or("play")?.link = link;
+        owner.settings = reloaded;
+    }
+    app.update();
+    assert_eq!(
+        display(&mut app)?,
+        Display::None,
+        "Hide must survive reload"
+    );
+    Ok(())
+}

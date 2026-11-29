@@ -10,7 +10,7 @@ pub(in crate::play) use multiaction::bar_cast_current;
 use multiaction::activate_multi;
 use crate::play::feature_0287_actor_spell_catalog::view::ArchiveBindings;
 use crate::play::{
-    PlayLink, SettingsState,
+    PlayLink,
     mailbox::{Mailbox, lock},
 };
 use serde::{Deserialize, Serialize};
@@ -268,30 +268,6 @@ pub(in crate::play) fn set_action(mailbox: &mut Mailbox, slot: usize, action: Ba
     mailbox.bar_actions.edited();
     true
 }
-impl SettingsState {
-    pub fn sync_bar_actions(&mut self, link: &PlayLink) {
-        let mut mailbox = lock(&link.mailbox);
-        let state = &mut mailbox.bar_actions;
-        state.reserved = super::hotkeys::reservations(&self.preferences);
-        if state.dirty && state.edit > self.bar_actions_edit {
-            let edit = state.edit;
-            let mut preferences = self.preferences.clone();
-            preferences.bar_actions = state.saved.clone();
-            preferences.bar_layout = state.layout.clone();
-            preferences.action_keys = state.keys.clone();
-            state.dirty = false;
-            drop(mailbox);
-            self.apply(preferences);
-            self.bar_actions_edit = edit;
-        } else {
-            state.dirty = false;
-            state.saved.clone_from(&self.preferences.bar_actions);
-            state.layout.clone_from(&self.preferences.bar_layout);
-            state.keys.clone_from(&self.preferences.action_keys);
-        }
-    }
-}
-
 fn action_ready(mailbox: &Mailbox, action: &BarAction, preview: bool) -> bool {
     action.equip_tier_supported(mailbox.hotkey_equip.tiered)
         && readiness::action_ready(mailbox, action, preview)

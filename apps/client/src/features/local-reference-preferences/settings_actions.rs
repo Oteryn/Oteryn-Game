@@ -466,6 +466,9 @@ impl SettingsState {
 
     pub fn apply(&mut self, mut preferences: ReferencePreferences) {
         preferences.impact_records = self.preferences.impact_records;
+        if !preferences.action_bar.three_rows {
+            preferences.action_bar.three_row_overrides_cleared = [false; 3];
+        }
         if let Err(error) = preferences.validate() {
             self.feedback = error.to_string();
             return;
