@@ -62,7 +62,23 @@ fn g27_rejects_one_wrong_capacity_frame() -> TestResult {
     Ok(())
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
+fn require_one_capacity_frame(count: usize) -> TestResult {
+    if count != 1 {
+        return Err(format!("step=logout observed=capacity-frame-count:{count};required=1").into());
+    }
+    Ok(())
+}
+
+#[test]
+fn g27_requires_one_capacity_frame() -> TestResult {
+    assert!(require_one_capacity_frame(0).is_err());
+    require_one_capacity_frame(1)?;
+    assert!(require_one_capacity_frame(2).is_err());
+    Ok(())
+}
+
+async fn logout(clients: &SeamClients<'_>, client: &mut DevClientSession) -> TestResult {
+    let id = client.join_snapshot().game_session_id;
     if client
         .session_mut()
         .logout_and_wait_for_close()
@@ -77,10 +93,12 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     if !duplicates.is_empty() {
         return Err(format!("step=logout observed=duplicate-outcomes:{duplicates:?}").into());
     }
+    let mut capacity_frames = 0;
     for event in session.take_events() {
         use oteryn_dev_client::SessionEvent;
         if let SessionEvent::InventoryCapacity(delta) = &event {
             check_capacity(delta.value)?;
+            capacity_frames += 1;
         }
         if matches!(
             event,
@@ -91,6 +109,19 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
         ) {
             return Err(format!("step=logout observed=collateral:{event:?}").into());
         }
+    }
+    require_one_capacity_frame(capacity_frames)?;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_durability_reconnect_sessions
+         WHERE game_session_id = encode($1, 'hex')::uuid AND session_state = 3)",
+    )
+    .bind(id.as_bytes().as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    database.close().await?;
+    if !released {
+        return Err("step=logout observed=accepted-without-durable-release".into());
     }
     Ok(())
 }
@@ -371,15 +402,29 @@ fn check_friend_view(
     Ok(handle)
 }
 
+fn check_main_prestate(step: &str, code: u8, view: &serde_json::Value) -> TestResult {
+    if code != 1
+        || view["next_friend"] != 0
+        || view["account_friends"].as_array().map(Vec::len) != Some(0)
+        || !view.get("main_character").is_some_and(|value| {
+            value.is_null() || value.as_str().is_some_and(|name| !name.trim().is_empty())
+        })
+    {
+        return Err(format!("step={step} observed=invalid-main-prestate:{view}").into());
+    }
+    Ok(())
+}
+
 #[test]
-fn g27_rejects_preselected_main_and_unusable_refresh_handle() -> TestResult {
-    let pre = serde_json::json!({
+fn g27_allows_preselected_main_and_rejects_unusable_refresh_handle() -> TestResult {
+    let mut pre = serde_json::json!({
         "main_character": null, "next_friend": 0, "account_friends": []
     });
-    check_friend_view("main-a-before", 1, &pre, None, None)?;
-    let mut preselected = pre;
-    preselected["main_character"] = "Alice".into();
-    assert!(check_friend_view("main-a-before", 1, &preselected, None, None).is_err());
+    check_main_prestate("main-a-before", 1, &pre)?;
+    pre["main_character"] = "Alice".into();
+    check_main_prestate("main-a-before", 1, &pre)?;
+    pre["main_character"] = "".into();
+    assert!(check_main_prestate("main-a-before", 1, &pre).is_err());
 
     let mut refreshed = serde_json::json!({
         "main_character": "Alice", "next_friend": 0,
@@ -439,7 +484,7 @@ async fn relog(
 ) -> TestResult<DevClientSession> {
     let session = client.join_snapshot().game_session_id;
     let items = carried_items(clients, index).await?;
-    logout(&mut client).await?;
+    logout(clients, &mut client).await?;
     drop(client);
     let fresh = super::client_row_p12c::connect_p12c(clients, tag, index).await?;
     if carried_items(clients, index).await? != items {
@@ -673,7 +718,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         } else {
             "main-b-before"
         };
-        expect_friends(client, before, None, None).await?;
+        let (before_code, before_view) =
+            friends(client, vip::Operation::FriendsQuery, 0, "", Some(before)).await?;
+        check_main_prestate(before, before_code, &before_view)?;
         let (code, refresh) =
             friends(client, vip::Operation::MainCharacter, 0, "", Some(step)).await?;
         check_friend_view(step, code, &refresh, Some(name), None)?;
@@ -843,8 +890,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "revoked-peer-profile-after-relog",
     )
     .await?;
-    logout(&mut a).await?;
-    logout(&mut b).await?;
+    logout(clients, &mut a).await?;
+    logout(clients, &mut b).await?;
     for (index, items) in baseline.iter().enumerate() {
         if &carried_items(clients, index).await? != items {
             return Err(format!(

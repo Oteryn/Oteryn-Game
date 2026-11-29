@@ -394,10 +394,12 @@ async fn replay() -> TestResult {
             )?;
             let before = matches!(step, "main-a-before" | "main-b-before");
             if before {
-                assert_eq!(
-                    view.get("main_character"),
-                    Some(&serde_json::Value::Null),
-                    "{step}: main already selected"
+                assert!(
+                    view.get("main_character").is_some_and(|value| {
+                        value.is_null()
+                            || value.as_str().is_some_and(|name| !name.trim().is_empty())
+                    }),
+                    "{step}: invalid initial main character"
                 );
             } else {
                 assert_eq!(

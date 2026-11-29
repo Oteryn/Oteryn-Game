@@ -298,14 +298,13 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
-    /// Sends one logout and checks that an accepted result is followed by a transport close.
+    /// Sends one logout and checks that an accepted result is followed by clean EOF (TLS close_notify on a TLS stream).
     pub async fn logout_and_wait_for_close(&mut self) -> Result<LogoutOutcome, SessionError> {
         let outcome = self.logout().await?;
         if outcome.result == Some(LogoutResult::Accepted) {
             let mut first = [0_u8; 1];
             match tokio::time::timeout(self.deadline, self.stream.read(&mut first)).await {
                 Ok(Ok(0)) => {}
-                Ok(Err(error)) if error.kind() == io::ErrorKind::UnexpectedEof => {}
                 Ok(Err(error)) => return Err(error.into()),
                 Ok(Ok(_)) => {
                     return Err(io::Error::new(
