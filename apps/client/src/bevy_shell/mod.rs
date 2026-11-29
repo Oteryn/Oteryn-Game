@@ -54,15 +54,20 @@ impl I17cReplayShell {
         &mut self,
         key: winit::keyboard::KeyCode,
     ) -> Result<(), oteryn_input_platform::InputPlatformError> {
-        let events = self.1.process_winit_key(
-            winit::keyboard::PhysicalKey::Code(key),
+        for state in [
             winit::event::ElementState::Pressed,
-            false,
-            None,
-            false,
-        )?;
-        for event in events {
-            input::route_keyboard(&mut self.0, event, !self.1.focused(), None);
+            winit::event::ElementState::Released,
+        ] {
+            let events = self.1.process_winit_key(
+                winit::keyboard::PhysicalKey::Code(key),
+                state,
+                false,
+                None,
+                false,
+            )?;
+            for event in events {
+                input::route_keyboard(&mut self.0, event, !self.1.focused(), None);
+            }
         }
         Ok(())
     }

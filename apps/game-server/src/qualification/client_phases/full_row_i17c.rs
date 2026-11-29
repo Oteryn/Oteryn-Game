@@ -13,8 +13,8 @@ const HALBERD: u32 = 3269;
 const BOW: u32 = 3350;
 const QUIVER: u32 = 35848;
 const ARROW: u32 = 3447;
-const STARTER_LEFT_HAND: u32 = 21400;
-const STARTER_RIGHT_HAND: u32 = 21348;
+const STARTER_LEFT_HAND: u32 = 3426;
+const STARTER_RIGHT_HAND: u32 = 3272;
 const ARROWS: u32 = 10;
 const STARTER_BACKPACK: u32 = 2854;
 // Native Item profiles i2854 and i35848. The container view's advertised
@@ -632,7 +632,11 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<AuditedClie
     if bag.item_definition_ref != reference(STARTER_BACKPACK)? {
         return Err("I17c requires the native 20-slot starter backpack".into());
     }
-    for id in QUIVER_FILLERS.into_iter().chain([BLOCKED_AMMO]) {
+    for id in
+        QUIVER_FILLERS
+            .into_iter()
+            .chain([BLOCKED_AMMO, STARTER_LEFT_HAND, STARTER_RIGHT_HAND])
+    {
         character_prep::grant_item(&client, id, 1).await?;
         evidence(&format!("FIXTURE row=I17c.full item={id} count=1"));
     }
@@ -664,6 +668,47 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<AuditedClie
     ));
     let mut client = relog(&mut client, clients).await?;
     assert_build(&mut client).await?;
+    for (id, slot) in [
+        (STARTER_LEFT_HAND, EquipmentSlot::LeftHand),
+        (STARTER_RIGHT_HAND, EquipmentSlot::RightHand),
+    ] {
+        let definition = reference(id)?;
+        let before = inventory(&client)?;
+        let source = before
+            .entries
+            .iter()
+            .find(|entry| entry.item_definition_ref == definition)
+            .ok_or("I17c legal opening equipment absent from the backpack")?;
+        move_item(
+            &mut client,
+            source.handle,
+            oteryn_dev_client::ItemMoveDestination::Equipment(slot),
+        )
+        .await?;
+        await_custody(
+            &mut client,
+            definition,
+            Custody {
+                carried: 0,
+                worn: Some(slot),
+            },
+        )
+        .await?;
+        let displaced = before
+            .equipment
+            .iter()
+            .find(|entry| entry.slot == slot)
+            .ok_or("I17c original opening equipment absent")?;
+        check_step_frames(
+            &mut client,
+            &before,
+            &[
+                (definition, Destination::Hand(slot)),
+                (displaced.item.item_definition_ref, Destination::Backpack),
+            ],
+            None,
+        )?;
+    }
     for (id, count) in INPUTS {
         require_custody(
             &client,

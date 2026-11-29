@@ -84,7 +84,6 @@ macro_rules! dispatch {
 }
 pub(in crate::play) use dispatch;
 
-
 impl crate::play::mailbox::Mailbox {
     pub(in crate::play) fn container_events(&mut self, events: &[SessionEvent]) {
         for event in events {
@@ -93,6 +92,11 @@ impl crate::play::mailbox::Mailbox {
                     &mut self.containers,
                     Some(delta.value.clone()),
                 );
+                #[cfg(all(test, bevy_shell))]
+                self.i17c_publications
+                    .push(crate::play::I17cPublication::Containers(
+                        self.containers.views.clone(),
+                    ));
             }
         }
     }

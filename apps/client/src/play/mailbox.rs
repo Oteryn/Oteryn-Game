@@ -249,6 +249,8 @@ pub(super) struct Mailbox {
     pub(super) tutorial_vocation: oteryn_client_ui::tutorial_vocation::VocationPanel,
     pub(super) sanctions: oteryn_client_ui::sanction_record::SanctionsPanel,
     pub(super) depot_search: oteryn_client_ui::depot_search::DepotSearchPanel,
+    #[cfg(all(test, bevy_shell))]
+    pub(super) i17c_publications: Vec<super::I17cPublication>,
     pub(super) hotkey_equip: oteryn_client_ui::hotkey_equip::HotkeyEquipPanel,
     pub(super) potion_durations: oteryn_client_ui::potion_durations::PotionDurationsPanel,
     pub(super) item_forge: oteryn_client_ui::item_forge::ItemForgePanel,

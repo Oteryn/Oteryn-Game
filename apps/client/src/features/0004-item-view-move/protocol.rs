@@ -18,7 +18,6 @@ impl Outbox {
             oteryn_client_ui::container_manual_sort::admitted(selected);
     }
 
-
     pub(in crate::play) fn inventory_end(&self) {
         self.equipment_initialize(false);
         let mut mailbox = lock(&self.0);
@@ -112,12 +111,16 @@ impl Outbox {
     }
 }
 
-
 impl crate::play::mailbox::Mailbox {
     pub(in crate::play) fn inventory_events(&mut self, events: &[SessionEvent]) {
         for event in events {
             if let SessionEvent::Inventory(delta) = event {
                 self.inventory.apply(Some(delta.value.clone()));
+                #[cfg(all(test, bevy_shell))]
+                self.i17c_publications
+                    .push(crate::play::I17cPublication::Inventory(
+                        self.inventory.inventory.clone(),
+                    ));
             }
             if let SessionEvent::InventoryCapacity(delta) = event {
                 oteryn_client_ui::inventory_capacity::apply(&mut self.inventory, delta.value);

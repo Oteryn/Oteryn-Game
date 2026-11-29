@@ -215,3 +215,17 @@ pub(crate) fn route_feature_forms(
         || link.hotkey_equip_input(events)
         || link.potion_durations_input(events)
 }
+
+#[cfg(all(test, bevy_shell))]
+#[derive(Debug)]
+enum I17cPublication {
+    Inventory(Option<oteryn_session::CharacterInventory>),
+    Containers(Option<oteryn_session::container_tree::ContainerViews>),
+}
+
+#[cfg(all(test, bevy_shell))]
+impl PlayLink {
+    fn take_i17c_publications(&self) -> Vec<I17cPublication> {
+        std::mem::take(&mut mailbox::lock(&self.mailbox).i17c_publications)
+    }
+}
