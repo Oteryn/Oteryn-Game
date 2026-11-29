@@ -174,9 +174,40 @@ async fn level_journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestRe
     let (mut client, trace) = connect(clients, 0xb7, index).await?;
     let before = progression(&mut db, character).await?;
     assert_eq!(before, (i64::from(LEVEL - 1), THRESHOLD - 1));
+    let vocation: String = sqlx::query_scalar(
+        "SELECT vocation::text FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(character)
+    .fetch_one(&mut db)
+    .await?;
+    let maxima = |level| {
+        oteryn_gameplay_characters::vitals::maxima(
+            &vocation,
+            level,
+            oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL,
+            oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
+        )
+        .map(|(health, mana, _)| (health, mana))
+        .ok_or("M06 missing vocation vitals formula")
+    };
+    let live = |session: &Session<_>| {
+        session.actor_vitals().map(|vitals| (vitals.max_health, vitals.max_mana))
+    };
+    let before_vitals = maxima(LEVEL - 1)?;
+    let expected_vitals = maxima(LEVEL)?;
+    assert_ne!(before_vitals, expected_vitals);
+    assert_eq!(live(&client), Some(before_vitals));
     LEVEL_DOOR.locked(&mut client, world).await?;
     assert_eq!(progression(&mut db, character).await?, before);
     let earned = hunt(&mut client, &mut db, character).await?;
+    // The XP receipt precedes the cadence that installs the level in the door's live actor state.
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+    while live(&client) != Some(expected_vitals) {
+        client.wait_for_events(deadline.saturating_duration_since(tokio::time::Instant::now())).await
+            .map_err(|error| format!("M06 waiting for live level-{LEVEL} vitals: {error}"))?;
+    }
+    let (max_health, max_mana) = expected_vitals;
+    evidence(&format!("M06_LIVE level={LEVEL} max_health={max_health} max_mana={max_mana} source=ACTOR_VITALS"));
     let approach = wire_position(LEVEL_DOOR.approach);
     if client.world_spatial().actor_position != approach {
         assert_eq!(client.target_walk(approach).await?.status, CommandStatus::Accepted);
