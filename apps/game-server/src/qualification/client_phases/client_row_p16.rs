@@ -1,12 +1,14 @@
 //! P16 client replay capture: the real Eremo blessing dialogue (greeting, the quote for The
 //! Wisdom of Solitude and the answer to the confirmation). The consumer is
 //! `DialoguePanel::request`/`apply` in `crates/client-ui/src/features/0003-npc-service`.
-use super::client_row_p20::{capture, hex, talk};
+use super::client_row_p20::{hex, talk};
 use super::*;
 
 use crate::map::view::{MapFacts, placement_key};
 use oteryn_dev_client::{DevClientSession, EntityKind, EntityRef};
 use oteryn_protocol_oteryn::npc_service as wire;
+use sha2::{Digest, Sha256};
+use std::io::Write;
 
 const FERRIES: [(&str, &str, TilePos, u64); 3] = [
     (
@@ -89,43 +91,7 @@ async fn walk_p16(
         let before = client.world_spatial().actor_position;
         let expected =
             destination(world, tile(before)?, *direction).ok_or("planned step has no landing")?;
-        let mut result = client.step(*direction).await?;
-        if result.disposition == StepDisposition::Blocked
-            && client.world_spatial().actor_position == before
-        {
-            let blocker = client.world_entities().into_iter().flat_map(|entities| entities.iter())
-                .find(|actor| actor.kind == EntityKind::Creature && tile(actor.position).ok() == Some(expected))
-                .map(|actor| actor.entity)
-                .ok_or_else(|| format!("P16 blocked step without visible creature from={before:?} landing={expected:?} result={result:?}"))?;
-            evidence(&format!(
-                "P16 travel_blocked creature={blocker:?} landing={expected:?} result={result:?}"
-            ));
-            tokio::time::timeout(Duration::from_secs(3), async {
-                loop {
-                    client.service_liveness(Duration::from_millis(50)).await?;
-                    let entities = client
-                        .world_entities()
-                        .ok_or("P16 creature census absent")?;
-                    if !entities.iter().any(|actor| {
-                        actor.entity == blocker && tile(actor.position).ok() == Some(expected)
-                    }) {
-                        if entities.iter().any(|actor| {
-                            actor.kind == EntityKind::Creature
-                                && tile(actor.position).ok() == Some(expected)
-                        }) {
-                            return Err("P16 landing occupied by a different creature".into());
-                        }
-                        return TestResult::Ok(());
-                    }
-                }
-            })
-            .await
-            .map_err(|_| format!("P16 creature {blocker:?} remained on {expected:?}"))??;
-            evidence(&format!(
-                "P16 travel_blocker_cleared creature={blocker:?} landing={expected:?}"
-            ));
-            result = client.step(*direction).await?;
-        }
+        let result = client.step(*direction).await?;
         if result.disposition != StepDisposition::Moved
             || result.world_spatial_delta.is_none()
             || tile(client.world_spatial().actor_position)? != expected
@@ -379,7 +345,6 @@ async fn capture_dialogue(client: &mut DevClientSession, npc: EntityRef) -> Test
             return Err("hi produced an empty conversation".into());
         }
         let greeting_sequence = client.last_server_sequence();
-        capture("P16", "p16-greeting.bin", &greeting_bytes);
         let (quote_bytes, quote) = talk(client, npc, "solitude").await?;
         evidence(&format!(
             "P16_BLESSING_DIALOGUE sent=\"solitude\" server_sequence={} lines={quote:?}",
@@ -391,30 +356,46 @@ async fn capture_dialogue(client: &mut DevClientSession, npc: EntityRef) -> Test
             return Err(format!("blessing quote observed={quote:?}").into());
         }
         let quote_sequence = client.last_server_sequence();
-        capture("P16", "p16-quote.bin", &quote_bytes);
         let (answer_bytes, answer) = talk(client, npc, "no").await?;
         if answer != ["Fine. You are free to decline my offer."] {
             return Err(format!("blessing decline observed={answer:?}").into());
         }
         let answer_sequence = client.last_server_sequence();
-        capture("P16", "p16-answer.bin", &answer_bytes);
         if !(greeting_sequence < quote_sequence && quote_sequence < answer_sequence) {
             return Err("P16 capture sequences did not advance".into());
         }
         let capture_session = hex(client.join_snapshot().game_session_id.as_bytes());
         let binding =
             format!("{capture_session}:{greeting_sequence}:{quote_sequence}:{answer_sequence}");
-        let expected = format!(
-            "binding={binding}\nnpc_identity={}\nnpc_generation={}\ngreeting={}\nquote={}\nanswer={}\n",
+        let mut manifest = format!(
+            "binding={binding}\nnpc_identity={}\nnpc_generation={}\n",
             hex(&npc.identity),
             npc.generation,
-            greeting.join("|"),
-            quote.join("|"),
-            answer.join("|")
         );
-        capture("P16", "p16-expected.txt", expected.as_bytes());
-        let _ = client.session_mut().logout().await?;
-        Ok(binding)
+        let capture_root = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+            .ok_or("P16 fresh capture directory is required")?;
+        let capture_root = std::path::Path::new(&capture_root);
+        for (name, bytes) in [
+            ("greeting", greeting_bytes),
+            ("quote", quote_bytes),
+            ("answer", answer_bytes),
+        ] {
+            manifest.push_str(&format!("{name}={}\n", hex(&Sha256::digest(&bytes))));
+            std::fs::File::create_new(capture_root.join(format!("p16-{name}.bin")))?
+                .write_all(&bytes)?;
+        }
+        std::fs::File::create_new(capture_root.join("p16-expected.txt"))?
+            .write_all(manifest.as_bytes())?;
+        let logout = client.session_mut().logout().await?;
+        if logout.status != CommandStatus::Accepted
+            || logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
+        {
+            return Err(format!("P16 final logout refused: {logout:?}").into());
+        }
+        Ok(format!(
+            "{binding}:{}",
+            hex(&Sha256::digest(manifest.as_bytes()))
+        ))
     };
     verdict::indexed_timeout(Duration::from_secs(120), observations)
         .await

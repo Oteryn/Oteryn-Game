@@ -770,7 +770,7 @@ class CloudRunSummaryTests(unittest.TestCase):
     def test_p16_replay_requires_one_bound_capture_and_executed_test(self):
         cloud = (HERE / "cloud_run.sh").read_text()
         helper = cloud[cloud.index("replay_eremo_capture()"):cloud.index('if [[ ${1:-} == --summarize ]]')]
-        binding = "a" * 32 + ":5:7:9"
+        binding = "a" * 32 + ":5:7:9:" + "b" * 64
         capture = f"SEAM_EVIDENCE e2e_capture scenario=P16.client status=CAPTURED binding={binding}\n"
         command = helper + textwrap.dedent(r'''
             cargo() {
@@ -778,6 +778,7 @@ class CloudRunSummaryTests(unittest.TestCase):
                 [[ "$E2E_ALL_CAPTURE_DIR" == "$EXPECTED_CAPTURE_DIR" ]] || return 1
                 [[ "$REPLAY_RESULT" == pass ]] || return 0
                 printf 'test %s ... ok\n' "$7"
+                printf 'test result: ok. 1 passed; 0 failed; 0 ignored; 0 measured;\n'
             }
             export EXPECTED_BINDING="$4" EXPECTED_CAPTURE_DIR="$2"
             replay_eremo_capture "$1" "$2" "$3"

@@ -121,11 +121,12 @@ replay_eremo_capture() {
   if grep -q '^SEAM_EVIDENCE e2e_all scenario=P16\.client status=FAIL ' "$log"; then
     return 1
   fi
-  binding=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=P16\.client status=CAPTURED binding=([0-9a-f]{32}:[0-9]+:[0-9]+:[0-9]+)$/\1/p' "$log")
+  binding=$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=P16\.client status=CAPTURED binding=([0-9a-f]{32}:[0-9]+:[0-9]+:[0-9]+:[0-9a-f]{64})$/\1/p' "$log")
   if [[ -n "$binding" && "$binding" != *$'\n'* ]] &&
     E2E_ALL_CAPTURE_DIR="$capture_dir" OTERYN_P16_CAPTURE_BINDING="$binding" \
-      cargo +1.100.0 test --locked -p oteryn-client-ui --lib "$test" -- --exact >"$replay_log" 2>&1 &&
-    grep -Fqx "test $test ... ok" "$replay_log"; then
+      cargo +1.100.0 test --locked -p oteryn-client-ui --lib "$test" -- --ignored --exact >"$replay_log" 2>&1 &&
+    grep -Fqx "test $test ... ok" "$replay_log" &&
+    grep -Fq "test result: ok. 1 passed; 0 failed; 0 ignored;" "$replay_log"; then
     printf 'SEAM_EVIDENCE e2e_all scenario=P16.client status=PASS seconds=%s evidence=live-capture-replayed\n' "$((SECONDS - started))" >>"$log"
     return 0
   fi
