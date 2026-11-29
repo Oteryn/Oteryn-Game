@@ -180,9 +180,8 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
         notice,
         tutorial_notices::TutorialNotice::StatusText(DISCOVERY_NOTICE.into())
     );
-    let (link, _, _) = play_channel();
-    let mut mailbox = lock(&link.mailbox);
-    mailbox.push_events(vec![oteryn_session::SessionEvent::TutorialNotice(
+    let (link, _, outbox) = play_channel();
+    outbox.push(vec![oteryn_session::SessionEvent::TutorialNotice(
         oteryn_session::AppliedDelta {
             server_sequence: sequence,
             base_revision: delta.base_revision,
@@ -191,7 +190,10 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
         },
     )]);
     assert_eq!(
-        mailbox.properties.cyclopedia_map.discovery_banner,
+        lock(&link.mailbox)
+            .properties
+            .cyclopedia_map
+            .discovery_banner,
         Some(sequence)
     );
 
@@ -438,18 +440,15 @@ fn assert_map_reply_guards(
     partial: &wire::MapResult,
     partial_summary: &str,
 ) {
+    // Fault-inject only the captured completion response. The ordinary live
+    // scenario above continues to use the original replies byte-for-byte.
+    let mut truncated = completion.clone();
+    assert!(truncated.payload.pop().is_some());
+    let mut rejected = completion.clone();
+    rejected.status = CommandStatus::Rejected;
     let responses = [
-        (
-            result(
-                CommandStatus::Accepted,
-                &completion.payload[..completion.payload.len() - 1],
-            ),
-            "Invalid cyclopedia map reply",
-        ),
-        (
-            result(CommandStatus::Rejected, &completion.payload),
-            "The server refused the request",
-        ),
+        (truncated, "Invalid cyclopedia map reply"),
+        (rejected, "The server refused the request"),
     ];
     for (response, feedback) in responses {
         let mut panel = pending(request.kind);
