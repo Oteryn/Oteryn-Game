@@ -401,7 +401,7 @@ fn map_cache_identity(map: &WorldMapViewSnapshot) -> ([u8; 32], [u8; 32], u64) {
 async fn durable_inventory(clients: &SeamClients<'_>) -> TestResult<Vec<String>> {
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
     Ok(sqlx::query_scalar(
-        "WITH RECURSIVE owned AS (
+        "WITH RECURSIVE roots(item_instance_id, location) AS (
             SELECT item_instance_id, to_jsonb(s) AS location FROM game_item_container_slots s
               WHERE character_id = encode($1, 'hex')::uuid
             UNION ALL
@@ -410,6 +410,8 @@ async fn durable_inventory(clients: &SeamClients<'_>) -> TestResult<Vec<String>>
             UNION ALL
             SELECT item_instance_id, to_jsonb(e) FROM game_item_container_entries e
               WHERE character_id = encode($1, 'hex')::uuid
+         ), owned AS (
+            SELECT item_instance_id, location FROM roots
             UNION ALL
             SELECT n.item_instance_id, to_jsonb(n) FROM owned o
               JOIN game_item_nested_entries n ON n.parent_item_instance_id = o.item_instance_id
