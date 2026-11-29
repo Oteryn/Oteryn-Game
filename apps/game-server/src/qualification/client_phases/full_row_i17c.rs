@@ -375,9 +375,11 @@ async fn expected_capacity(clients: &SeamClients<'_>) -> TestResult<InventoryCap
     .fetch_one(&mut *snapshot)
     .await?;
     // Global Formulae profile for Paladins (20 oz/level, 310 oz offset)
-    // with D1199's 200 oz base increase. D1230l establishes the novice curve.
+    // with D1199's 200 oz base increase. The bootstrap Sorcerer uses the
+    // rookie curve (10 oz/level, 390 oz offset); D1230l covers no vocation.
     let ounces = match (vocation.as_str(), level) {
         ("paladin", 8..) => 20 * level + 510,
+        ("sorcerer", 1..=7) => 10 * level + 590,
         ("none", 1..) => 20 * level + 560,
         _ => {
             return Err(
