@@ -35,12 +35,15 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         &self,
         session: crate::foundation::GameSessionId,
         equipment: &crate::durability::character_equipment::EquipmentSnapshot,
-    ) -> Result<(), ()> {
+    ) -> Result<(), crate::durability::DurabilityError> {
+        use crate::durability::{
+            DurabilityError, character_progression::CharacterProgressionError,
+        };
         let Some(catalogue) = &self.proficiency_catalogue else {
             return Ok(());
         };
-        let character =
-            crate::domain::CharacterId::from_bytes(equipment.character).map_err(|_| ())?;
+        let character = crate::domain::CharacterId::from_bytes(equipment.character)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
         let (tracks, _) = self
             .root
             .read_character_proficiency_with_definitions(
@@ -50,8 +53,16 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                 Arc::clone(catalogue) as Arc<dyn ProficiencyDefinitions>,
             )
             .await
-            .map_err(|_| ())?;
-        let mut states = self.states.proficiencies.lock().map_err(|_| ())?;
+            .map_err(|error| match error {
+                CharacterProgressionError::Unavailable(error) => error,
+                CharacterProgressionError::AuthorityRejected => DurabilityError::CommitRejected,
+                _ => DurabilityError::InvalidStoredState,
+            })?;
+        let mut states = self
+            .states
+            .proficiencies
+            .lock()
+            .map_err(|_| DurabilityError::Unavailable)?;
         let owner = states.entry(session).or_default();
         for stored in tracks {
             if let Some(track) = catalogue.live_track(&stored) {

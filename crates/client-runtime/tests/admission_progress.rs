@@ -3,6 +3,7 @@ use oteryn_foundation::CancellationToken;
 use oteryn_session::AdmissionPublicClass;
 use std::time::{Duration, Instant};
 struct Attempt {
+    first_refusal: u32,
     calls: u8,
     waits: Vec<AdmissionWait>,
     cancel_on_wait: Option<CancellationToken>,
@@ -13,7 +14,7 @@ impl AdmissionAttempt for Attempt {
     async fn admit(&mut self) -> Result<u8, Option<u32>> {
         self.calls += 1;
         if self.calls == 1 {
-            Err(Some(1115))
+            Err(Some(self.first_refusal))
         } else {
             Ok(42)
         }
@@ -40,6 +41,7 @@ fn capacity_countdown_is_published_before_one_retry() -> Result<(), Box<dyn std:
         .enable_time()
         .build()?;
     let mut attempt = Attempt {
+        first_refusal: 1115,
         calls: 0,
         waits: Vec::new(),
         cancel_on_wait: None,
@@ -64,6 +66,7 @@ fn cancelled_wait_never_retries_admission() -> Result<(), Box<dyn std::error::Er
         .build()?;
     let token = CancellationToken::new();
     let mut attempt = Attempt {
+        first_refusal: 1115,
         calls: 0,
         waits: Vec::new(),
         cancel_on_wait: Some(token.clone()),
@@ -74,5 +77,30 @@ fn cancelled_wait_never_retries_admission() -> Result<(), Box<dyn std::error::Er
             .is_err()
     );
     assert_eq!(attempt.calls, 1);
+    Ok(())
+}
+
+#[test]
+fn root_unavailable_retries_the_same_grant() -> Result<(), Box<dyn std::error::Error>> {
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_time()
+        .build()?;
+    let mut attempt = Attempt {
+        first_refusal: 1119,
+        calls: 0,
+        waits: Vec::new(),
+        cancel_on_wait: None,
+    };
+    assert_eq!(
+        runtime.block_on(enter(
+            &mut attempt,
+            Duration::ZERO,
+            CancellationToken::new()
+        )),
+        Ok(42)
+    );
+    assert_eq!(attempt.calls, 2);
+    assert_eq!(attempt.waits.len(), 1);
+    assert_eq!(attempt.waits[0].code, 1119);
     Ok(())
 }

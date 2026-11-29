@@ -156,9 +156,29 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
     ) -> Result<CharacterAuthorityRecord> {
-        let character = *character_id.as_bytes();
         let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        Self::read_character_pass(self.try_issue_semantic_pass()?, recovery, character_id).await
+    }
+
+    /// Admission's first Character read waits for the holder to be returned or recovered.
+    /// Acquire the actual pass so another owner cannot take it between readiness and the read.
+    pub async fn read_current_character_when_ready(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> Result<CharacterAuthorityRecord> {
+        let recovery = authority.record_for(self)?;
+        let pass = self.issue_ready_semantic_pass().await?;
+        Self::read_character_pass(pass, recovery, character_id).await
+    }
+
+    async fn read_character_pass(
+        pass: super::db::IssuedSemanticPass,
+        recovery: CharacterRecoveryFenceV1,
+        character_id: CharacterId,
+    ) -> Result<CharacterAuthorityRecord> {
+        let character = *character_id.as_bytes();
+        pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let Some(record) = read_current_character_in_transaction(&mut tx, character).await? else {

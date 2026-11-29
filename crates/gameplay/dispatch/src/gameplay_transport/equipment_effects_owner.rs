@@ -2,7 +2,10 @@
 
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceEquipmentSlot, ReferenceItemField};
+use crate::durability::DurabilityError;
 use crate::durability::character_equipment::EquipmentSnapshot;
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::gameplay_transport::{AdmissionRetryBudget, operator_event};
 use oteryn_gameplay_combat_rules::attack::AttackConstants;
 use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
 use oteryn_gameplay_combat_rules::resolution::player_defence::{HandDefence, hand_defence};
@@ -13,6 +16,7 @@ use oteryn_gameplay_domain::domain::death::EquipmentSlot;
 use oteryn_gameplay_items::equipment_effects::{
     EquipmentEffectInput, EquipmentEffects, derive_equipment_effects,
 };
+use std::sync::atomic::{AtomicBool, Ordering};
 
 /// Durable slot codes are neither wire discriminants nor death draw indexes.
 fn canonical_slot(slot: u8) -> Option<(EquipmentSlot, ReferenceEquipmentSlot)> {
@@ -635,6 +639,12 @@ pub(in crate::gameplay_transport) fn speed_term(
     i32::try_from(equipment_effects_inner(equipment, content, true, &[])?.speed).ok()
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static ADMISSION_IMBUEMENT_CHECKOUT:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 /// Equipment effects and the owner snapshot one admission installs.
 pub(in crate::gameplay_transport) type AdmissionEffects = (
     EquipmentEffects,
@@ -645,11 +655,53 @@ pub(in crate::gameplay_transport) type AdmissionEffects = (
     EquipmentSnapshot,
 );
 
+/// A first-entry checkout waits at the failing dependency instead of replaying placement preparation.
+async fn read_effects_dependency<T, F, Fut>(
+    budget: Option<&AdmissionRetryBudget<'_>>,
+    stage: &'static str,
+    mut read: F,
+) -> Result<T, ()>
+where
+    F: FnMut() -> Fut,
+    Fut: Future<Output = Result<T, DurabilityError>>,
+{
+    let Some(budget) = budget else {
+        return read().await.map_err(|_| ());
+    };
+    let logged = AtomicBool::new(false);
+    budget
+        .retry_durability(stage, || {
+            let read = read();
+            let logged = &logged;
+            async move {
+                let result = read.await;
+                if matches!(&result, Err(DurabilityError::RootUnavailable))
+                    && !logged.swap(true, Ordering::Relaxed)
+                {
+                    operator_event(&format!(
+                        "event=admission_equipment_effects_wait stage={stage} kind=holder_busy"
+                    ));
+                }
+                result
+            }
+        })
+        .await
+        .map_err(|_| ())
+}
+
 /// EQUIP-0 §4: read under the caller's spell lane, before its runtime lock.
 impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn read_admission_effects(
         &self,
         session: crate::foundation::GameSessionId,
+    ) -> Result<Option<AdmissionEffects>, ()> {
+        self.read_admission_effects_within(session, None).await
+    }
+
+    pub(in crate::gameplay_transport) async fn read_admission_effects_within(
+        &self,
+        session: crate::foundation::GameSessionId,
+        entry: Option<(&AdmissionRetryBudget<'_>, CurrentCharacterItemFence)>,
     ) -> Result<Option<AdmissionEffects>, ()> {
         let Some(native) = self
             .active_generation
@@ -657,15 +709,23 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
-        let equipment = super::read_current_equipment(self, session)
-            .await
-            .ok_or(())?;
-        let fence = self
-            .current_quest_fence(session)
-            .await
-            .map_err(|_| ())?
-            .ok_or(())?;
-        self.equipment_effects_from_snapshot(session, equipment, fence, native, None)
+        let equipment = match entry {
+            Some((budget, _)) => super::read_current_equipment_within(self, session, budget).await,
+            None => super::read_current_equipment(self, session).await,
+        }
+        .ok_or(())?;
+        let budget = entry.map(|(budget, _)| budget);
+        let fence = read_effects_dependency(budget, "equipment_session_fence", || {
+            self.current_quest_fence_durable(session)
+        })
+        .await?
+        .ok_or(())?;
+        if let Some((_, expected)) = entry
+            && fence.item_fence() != expected
+        {
+            return Err(());
+        }
+        self.equipment_effects_from_snapshot(session, equipment, fence, native, None, budget)
             .await
             .map(Some)
     }
@@ -711,6 +771,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             current,
             native,
             Some(*self.channel_id.as_bytes()),
+            None,
         )
         .await
         .map(Some)
@@ -774,6 +835,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             fence,
             native,
             None,
+            None,
         )
         .await
         .map(Some)
@@ -786,21 +848,33 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         fence: crate::durability::character_progression::CurrentCharacterGameplayFence,
         native: &NativeGameplayState,
         house_origin: Option<[u8; 16]>,
+        budget: Option<&AdmissionRetryBudget<'_>>,
     ) -> Result<AdmissionEffects, ()> {
-        self.load_proficiency_equipment(session, &equipment).await?;
-        let mut imbuements = match house_origin {
-            Some(origin) => {
-                self.root
-                    .read_house_worn_imbuements(self.character, self.holder, fence, origin)
-                    .await
-            }
-            None => {
-                self.root
-                    .read_worn_imbuements(self.character, self.holder, fence)
-                    .await
-            }
+        read_effects_dependency(budget, "equipment_proficiency", || {
+            self.load_proficiency_equipment(session, &equipment)
+        })
+        .await?;
+        #[cfg(test)]
+        if let Ok(proceed) = ADMISSION_IMBUEMENT_CHECKOUT.try_with(std::sync::Arc::clone) {
+            proceed.0.notify_one();
+            proceed.1.notified().await;
         }
-        .map_err(|_| ())?;
+        let mut imbuements =
+            read_effects_dependency(budget, "equipment_worn_imbuements", || async {
+                match house_origin {
+                    Some(origin) => {
+                        self.root
+                            .read_house_worn_imbuements(self.character, self.holder, fence, origin)
+                            .await
+                    }
+                    None => {
+                        self.root
+                            .read_worn_imbuements(self.character, self.holder, fence)
+                            .await
+                    }
+                }
+            })
+            .await?;
         if self
             .states
             .timed_items

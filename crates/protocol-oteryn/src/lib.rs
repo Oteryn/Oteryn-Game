@@ -240,6 +240,8 @@ pub enum FoundationProtocolError {
     /// ADMIT0 §5 (CP D1187): an authenticated recovery lacks a required capability; nothing
     /// is mutated and no recovery grant is consumed.
     RecoveryCapabilityRequired = 1118,
+    /// Fresh admission could not acquire the ready durability holder before any session write.
+    AdmissionRootUnavailable = 1119,
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -281,7 +283,8 @@ impl FoundationProtocolError {
             | Self::AdmissionAccountCharacterConflict
             | Self::AdmissionIncumbentProtected
             | Self::AdmissionCapacityExceeded
-            | Self::AdmissionCapabilityRequired => ProtocolDisposition::TransportFatal,
+            | Self::AdmissionCapabilityRequired
+            | Self::AdmissionRootUnavailable => ProtocolDisposition::TransportFatal,
             Self::UnknownMessageType
             | Self::ProtocolMajorMismatch
             | Self::TransportProfileMismatch
@@ -357,6 +360,7 @@ impl Display for FoundationProtocolError {
             Self::AdmissionCapabilityRequired => "a required capability is missing",
             Self::ReconnectCapabilityRequired => "a required reconnect capability is missing",
             Self::RecoveryCapabilityRequired => "a required recovery capability is missing",
+            Self::AdmissionRootUnavailable => "admission is temporarily unavailable",
         })
     }
 }
@@ -364,7 +368,8 @@ impl Display for FoundationProtocolError {
 impl Error for FoundationProtocolError {}
 
 /// The codes FND-04A §11 fresh-admission refusals use (ARCH-LOGIN-FIRST-PACKETS-V1 §1.2), and
-/// the ADMIT0 §5 reconnect (1117) and recovery (1118) rows; 1119..1199 are reserved for later
+/// the ADMIT0 §5 reconnect (1117) and recovery (1118) rows and root readiness refusal (1119).
+/// 1120..1199 are reserved for later
 /// admission rows and never reused.
 pub const ADMISSION_REFUSAL_CODES: std::ops::RangeInclusive<u32> = 1100..=1199;
 
@@ -395,7 +400,7 @@ const ADMISSION_REFUSAL_ROWS: [(
     FoundationProtocolError,
     AdmissionProgression,
     AdmissionPublicClass,
-); 19] = {
+); 20] = {
     use AdmissionProgression::{Retryable, SecurityTerminal, Terminal};
     use AdmissionPublicClass::{
         AuthenticationRequired, CharacterAlreadyActive, ClientUpdateRequired, RetryLogin,
@@ -481,6 +486,11 @@ const ADMISSION_REFUSAL_ROWS: [(
             E::RecoveryCapabilityRequired,
             Terminal,
             ClientUpdateRequired,
+        ),
+        (
+            E::AdmissionRootUnavailable,
+            Retryable,
+            TemporarilyUnavailable,
         ),
     ]
 };
