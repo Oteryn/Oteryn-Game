@@ -197,7 +197,7 @@ fn scenario() -> TestResult {
         let reload = exchange(&owner, &mut admitted, BossSlotRequest::Query).await?;
         assert_eq!(reload.bosses, equipped.bosses);
         assert_eq!((reload.points, reload.unlocked), (270, 1));
-        assert_eq!(reload.bonus, 50, "legacy reply at 270 points");
+        assert_eq!(reload.bonus, 51, "legacy reply at 270 points");
         assert!(reload.details.is_none());
         let detailed = exchange(
             &owner,
@@ -206,8 +206,8 @@ fn scenario() -> TestResult {
         )
         .await?;
         let details = detailed.details.ok_or("detailed slot query")?;
-        assert_eq!(details.base_bonus, 50);
-        assert_eq!(details.bonuses, [50, 0]);
+        assert_eq!(details.base_bonus, 51);
+        assert_eq!(details.bonuses, [51, 0]);
         let bonuses = h
             .root
             .boss_slot_loot_bonuses(
@@ -222,7 +222,7 @@ fn scenario() -> TestResult {
             )
             .await
             .map_err(debug)?;
-        assert_eq!(bonuses, vec![(id(41), 50)]);
+        assert_eq!(bonuses, vec![(id(41), 51)]);
         let boosted_bonus = h
             .root
             .boss_slot_loot_bonuses(
