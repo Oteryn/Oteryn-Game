@@ -827,7 +827,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         false,
     );
     assert_eq!(expected.nearby_extra_coins.len(), 6);
-    assert_eq!(expected.cap_coins.len(), 62);
+    assert_eq!(expected.cap_coins.len(), 31);
     let nearby_items: Vec<_> = expected
         .nearby_extra_coins
         .iter()
@@ -848,7 +848,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     let cap_items: Vec<_> = expected
         .cap_coins
         .iter()
-        .take(60)
+        .take(30)
         .copied()
         .map(|item| (item, true))
         .collect();
@@ -1093,10 +1093,10 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     {
         probes.push((
             26,
-            (Action::LootAll, &cap_items, Some("Looted 60 of 60 items")),
+            (Action::LootAll, &cap_items, Some("Looted 30 of 30 items")),
         ));
     }
-    let remainder: Vec<_> = expected.cap_coins[60..]
+    let remainder: Vec<_> = expected.cap_coins[30..]
         .iter()
         .copied()
         .map(|item| (item, true))
@@ -1104,7 +1104,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         .collect();
     probes.push((
         28,
-        (Action::LootAll, &remainder, Some("Looted 2 of 3 items")),
+        (Action::LootAll, &remainder, Some("Looted 1 of 2 items")),
     ));
     assert_eq!(expected.nearby_followup_items.len(), 4);
     assert_eq!(

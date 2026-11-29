@@ -1827,14 +1827,11 @@ async fn run_journey(
         }
         for id in ids {
             let contents = placements(&mut database, Storage::Corpse, character, &id).await?;
-            if contents.len() != 2
-                || contents.iter().enumerate().any(|(index, item)| {
-                    item.key != "oteryn:item.tibia.i3031"
-                        || item.quantity != 1
-                        || item.slot != (index as i64 + 1)
-                })
-            {
-                return Err("I07 cap corpse must contain two separate one-coin entries".into());
+            let [item] = contents.as_slice() else {
+                return Err("I07 cap corpse must contain exactly one entry".into());
+            };
+            if (item.key.as_str(), item.quantity, item.slot) != ("oteryn:item.tibia.i3031", 1, 1) {
+                return Err("I07 cap corpse entry must be one gold coin in slot one".into());
             }
             cap_items.push((id, contents));
         }
@@ -1843,7 +1840,7 @@ async fn run_journey(
             .flat_map(|(_, items)| items.iter().map(|item| (item, true)))
             .collect();
         capture.loot_all(&mut fresh, 26, true, &outcomes).await?;
-        expected_pouch[0].quantity += 60;
+        expected_pouch[0].quantity += 30;
         require_placements(
             &mut database,
             Storage::InboxPouch,
@@ -1864,7 +1861,7 @@ async fn run_journey(
         capture
             .loot_all(&mut fresh, 28, true, &remainder_outcomes)
             .await?;
-        expected_pouch[0].quantity += 2;
+        expected_pouch[0].quantity += 1;
         require_placements(&mut database, Storage::Corpse, character, remainder, &[]).await?;
         require_placements(
             &mut database,
@@ -1882,7 +1879,7 @@ async fn run_journey(
             std::slice::from_ref(listed),
         )
         .await?;
-        evidence("I07_STACK_CAP_REPEAT moved=2 skipped=1");
+        evidence("I07_STACK_CAP_REPEAT moved=1 skipped=1");
     }
     budget.begin_fixture();
     timing.enter("nearby_followup_provisioning");

@@ -172,8 +172,7 @@ pub(super) async fn seed(
         let two_platinum = &[(1, 3035, 1), (2, 3035, 1)][..];
         corpses.push((u32::MAX - 170, -1, 0, two_platinum));
     } else if matches!(layout, Layout::Cap) {
-        let two_coins = &[(1, 3031, 1), (2, 3031, 1)][..];
-        corpses.extend((0..31).map(|index| (u32::MAX - 100 + index, 1, 0, two_coins)));
+        corpses.extend((0..31).map(|index| (u32::MAX - 100 + index, 1, 0, coin)));
     } else {
         corpses.extend([
             (
