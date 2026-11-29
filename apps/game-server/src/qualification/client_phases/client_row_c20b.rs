@@ -1117,20 +1117,36 @@ mod journey {
         if tile(observer.world_spatial().actor_position)? != observer_tile {
             return Err("C20b observer did not enter its assigned observation tile".into());
         }
+        // Service post-admission publications before resolving any handle. Session applies
+        // map replacements and tile deltas to this same projection.
+        observer.service_liveness(Duration::from_millis(50)).await?;
+        let map_revision = observer.session_mut()
+            .gated_snapshot(oteryn_protocol_oteryn::world_map::STATE_DOMAIN_WORLD_MAP_VIEW)
+            .ok_or("C20b observer map revision missing")?.revision;
         let map = observer.session_mut().world_map_snapshot().ok_or("C20b observer map missing")?;
-        let mut handles = map.tiles.iter().filter(|tile| tile.position == lethal_tile)
-            .flat_map(|tile| &tile.items)
-            .filter(|item| item.appearance_id == appearance && item.count == 1)
-            .filter_map(|item| match item.origin {
-                MapOrigin::Handle(handle) => Some(handle),
+        let definition = provisioning::item_reference(&provisioning::item_index()?, u32::from(appearance))?;
+        let mut targets = map.tiles.iter().filter(|entry| entry.position == lethal_tile)
+            .flat_map(|entry| entry.items.iter().map(move |item| (entry.position, item)))
+            .filter(|(_, item)| item.appearance_id == appearance && item.count == 1
+                && item.definition == oteryn_protocol_oteryn::world_map::MapDefinition::Item(definition))
+            .filter_map(|(position, item)| match item.origin {
+                MapOrigin::Handle(handle) => Some((position, handle)),
                 _ => None,
             });
-        let handle = handles.next().ok_or("C20b corpse handle missing at lethal tile")?;
-        if handles.next().is_some() {
+        let (position, handle) = targets.next().ok_or("C20b corpse handle missing at lethal tile")?;
+        if targets.next().is_some() {
             return Err("C20b corpse handle ambiguous at lethal tile".into());
         }
-        observer.take_events();
+        let actor = observer.world_spatial().actor_position;
+        if actor.floor != position.floor
+            || actor.x.abs_diff(position.x).max(actor.y.abs_diff(position.y)) > 1
+        {
+            return Err(format!("C20b corpse {corpse} is out of reach: actor={actor:?} corpse={position:?}").into());
+        }
         let boundary = observer.last_server_sequence();
+        evidence(&format!(
+            "C20b corpse target id={corpse} position={position:?} handle={handle} map_revision={map_revision} through_sequence={boundary}"
+        ));
         let used = observer.use_item(handle).await?;
         if used.status != oteryn_protocol_oteryn::CommandStatus::Accepted
             || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
