@@ -802,7 +802,10 @@ async fn run_journey(
     timing.enter("picker_admission");
     let mut client = connect_world(clients, 0x07).await?;
     timing.enter("picker_grants");
-    let initial_inventory = client.inventory().ok_or("I07 starter inventory missing")?;
+    let initial_inventory = client
+        .inventory()
+        .ok_or("I07 starter inventory missing")?
+        .clone();
     let missing: Vec<_> = [
         (3577, skip_reference),
         (3031, gold_reference),
@@ -823,6 +826,52 @@ async fn run_journey(
             "I07_CAPTURE_GRANT definition={id} elapsed_ms={}",
             started.elapsed().as_millis(),
         ));
+    }
+    // The control-socket completion can precede the gameplay inventory publication.
+    // Check the publications for the granted inputs before asserting a clean logout.
+    let mut published = 0;
+    while published < missing.len() {
+        let remaining = budget
+            .deadline
+            .borrow()
+            .saturating_duration_since(tokio::time::Instant::now());
+        for event in client.wait_for_events(remaining).await? {
+            use oteryn_dev_client::SessionEvent;
+            match event {
+                SessionEvent::Inventory(delta) => {
+                    let inventory = delta.value;
+                    let added = inventory
+                        .entries
+                        .len()
+                        .saturating_sub(initial_inventory.entries.len());
+                    if added <= published
+                        || added > missing.len()
+                        || inventory.main_backpack != initial_inventory.main_backpack
+                        || inventory.equipment != initial_inventory.equipment
+                        || inventory.entries[added..] != initial_inventory.entries
+                        || !inventory.entries[..added]
+                            .iter()
+                            .map(|entry| (entry.item_definition_ref.get(), entry.count.get()))
+                            .eq(missing[..added]
+                                .iter()
+                                .rev()
+                                .map(|&(_, definition)| (definition, 1)))
+                    {
+                        return Err(format!(
+                            "I07 unexpected picker grant publication: {inventory:?}"
+                        )
+                        .into());
+                    }
+                    published = added;
+                }
+                SessionEvent::OpenContainer(_) | SessionEvent::ContainerViews(_) => {
+                    return Err(
+                        format!("I07 picker grants changed container views: {event:?}").into(),
+                    );
+                }
+                _ => {}
+            }
+        }
     }
     timing.enter("picker_logout");
     let picker_seed_session = client.join_snapshot().game_session_id;
