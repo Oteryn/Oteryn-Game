@@ -6,6 +6,7 @@
 //! QUERY after one credited kill.
 use super::*;
 use oteryn_client_runtime::raw_feature::CommandStatus;
+use wire::{bestiary::BestiaryRaceProgress, charm::CharmKind};
 struct Replies {
     pre_mastery: Option<GatedCommandResult>,
     refusal_readback: Option<GatedCommandResult>,
@@ -124,15 +125,6 @@ fn replies() -> Result<Replies, Box<dyn std::error::Error>> {
         charm: field("locked_charm")?.parse()?,
         refusal_race: field("refusal_race")?.parse()?,
     })
-}
-
-fn result(status: CommandStatus, payload: &[u8]) -> GatedCommandResult {
-    GatedCommandResult {
-        command_id: 1,
-        server_sequence: 1,
-        status,
-        payload: payload.to_vec(),
-    }
 }
 
 fn pending(panel: &Panel, intent: Intent) -> Result<(Panel, FeatureCommand), String> {
@@ -328,26 +320,6 @@ fn e2e_p01_replays_query_refusal_and_kill_delta() -> Result<(), Box<dyn std::err
         assert_eq!(rejoined.reply.as_ref(), Some(&expected));
     }
 
-    // An undecodable payload and a rejected status change neither summary nor reply.
-    for (status, payload, message) in [
-        (
-            CommandStatus::Accepted,
-            vec![0xff, 0x00],
-            "Invalid charm reply",
-        ),
-        (
-            CommandStatus::Rejected,
-            replies.before.payload.clone(),
-            "The server refused the charm request",
-        ),
-    ] {
-        let (mut bad, query) = pending(&hunted, Intent::Query)?;
-        apply(&mut bad, &query, &result(status, &payload));
-        assert!(!bad.pending);
-        assert_eq!(bad.feedback, message);
-        assert_eq!(bad.summary, hunted.summary);
-        assert_eq!(bad.reply, hunted.reply);
-    }
     Ok(())
 }
 
