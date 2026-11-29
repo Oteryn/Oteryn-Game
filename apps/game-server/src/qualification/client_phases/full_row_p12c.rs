@@ -1099,6 +1099,14 @@ pub(super) async fn die_to_isolated_spider(
     world: &BundleWorld,
     temple: TilePos,
 ) -> TestResult {
+    approach_isolated_spider(client, world).await?;
+    observe_temple_respawn(client, temple).await
+}
+
+pub(super) async fn approach_isolated_spider(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+) -> TestResult {
     // Approach from west of the authored x32464_y32227_z7 nest. This tile is
     // within the spiders' sight and outside the neighboring Snake and Wolf
     // spawn points' eleven-tile native perception radius.
@@ -1150,10 +1158,10 @@ pub(super) async fn die_to_isolated_spider(
     evidence(&format!(
         "P12C_ENCOUNTER creature=Poison_Spider entity={spider:?} lure={lure:?} distance={distance}"
     ));
-    observe_temple_respawn(client, temple).await
+    Ok(())
 }
 
-async fn observe_temple_respawn(client: &mut DevClientSession, temple: TilePos) -> TestResult {
+pub(super) async fn observe_temple_respawn(client: &mut DevClientSession, temple: TilePos) -> TestResult {
     let custody = StableCustody::begin(client);
     let cancel = client.session_mut().attack_target(None).await?;
     if cancel.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {

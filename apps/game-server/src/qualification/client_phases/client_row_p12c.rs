@@ -192,7 +192,13 @@ fn confirm_summary(
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+struct Encounter {
+    client: DevClientSession,
+    temple: TilePos,
+    target_summary: String,
+}
+
+async fn prepare_encounter(clients: &SeamClients<'_>) -> TestResult<Encounter> {
     let target = clients.characters[1];
     let mut peer = connect_p12c(clients, 0x30, 1).await?;
     let peer_values = expected_summary(&peer, clients.url, target).await?;
@@ -206,8 +212,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let target_summary = format!("{peer_values}|deaths=0|kills=0");
 
     let mut client = connect_p12c(clients, 0x31, 0).await?;
-    let session_id = client.join_snapshot().game_session_id;
-    let session = uuid_text(session_id.as_bytes());
     let self_query =
         info::CharacterInfoOperation::QuerySelf(info::PageRequest::new(0, 50).ok_or("full page")?);
     let empty = format!(
@@ -223,7 +227,26 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let world = full_e2ef7::qualification_world(clients)?;
     let temple = full_row_p12c::expected_home_temple(clients, world, clients.characters[0]).await?;
     full_row_p12c::stow_combat_equipment(&mut client).await?;
-    full_row_p12c::die_to_isolated_spider(&mut client, world, temple).await?;
+    full_row_p12c::approach_isolated_spider(&mut client, world).await?;
+    Ok(Encounter {
+        client,
+        temple,
+        target_summary,
+    })
+}
+
+async fn finish_journey(clients: &SeamClients<'_>, encounter: Encounter) -> TestResult<String> {
+    let Encounter {
+        mut client,
+        temple,
+        target_summary,
+    } = encounter;
+    let target = clients.characters[1];
+    let session_id = client.join_snapshot().game_session_id;
+    let session = uuid_text(session_id.as_bytes());
+    let self_query =
+        info::CharacterInfoOperation::QuerySelf(info::PageRequest::new(0, 50).ok_or("full page")?);
+    full_row_p12c::observe_temple_respawn(&mut client, temple).await?;
     let death_at = full_row_p12c::death_timestamp(clients, clients.characters[0]).await?;
     full_row_p12c::verify_spider_death(&mut client, death_at, 1).await?;
 
@@ -365,16 +388,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     Ok(expected.replace('\n', ";"))
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(journey(clients)))
+async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
+    const PHASE_BUDGET: Duration = Duration::from_secs(420);
+    let encounter = verdict::indexed_timeout(PHASE_BUDGET, prepare_encounter(clients))
         .await
-    {
-        Ok(Ok(expected)) => evidence(&format!(
+        .map_err(|_| "P12c encounter preparation timed out")??;
+    verdict::indexed_timeout(PHASE_BUDGET, finish_journey(clients, encounter))
+        .await
+        .map_err(|_| "P12c encounter verification and replay timed out")?
+}
+
+pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+    match verdict::observe(journey(clients)).await {
+        Ok(expected) => evidence(&format!(
             "e2e_all scenario=P12c.client status=PASS evidence={expected}"
         )),
-        Ok(Err(error)) => evidence(&format!(
+        Err(error) => evidence(&format!(
             "e2e_all scenario=P12c.client status=FAIL evidence={error}"
         )),
-        Err(_) => evidence("e2e_all scenario=P12c.client status=FAIL evidence=timeout"),
     }
 }
