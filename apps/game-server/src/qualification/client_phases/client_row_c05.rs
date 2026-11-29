@@ -1,7 +1,8 @@
 //! Live Exiva whitelist, relog and client replay.
 use super::*;
+use full_row_c05::logout;
 use oteryn_dev_client::{ChatDisposition, DevClientSession};
-use oteryn_protocol_oteryn::{exiva, logout::LogoutResult};
+use oteryn_protocol_oteryn::exiva;
 
 const INITIAL_MODES: u8 = 30;
 const WHITELIST_ONLY: u8 = 2;
@@ -54,14 +55,6 @@ async fn require_list(
         return Err(format!("C05 expected modes={modes} players={players:?}; got {list:?}").into());
     }
     Ok(reply)
-}
-
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(LogoutResult::Accepted) {
-        return Err(format!("C05 expected accepted logout, got {:?}", reply.result).into());
-    }
-    Ok(())
 }
 
 async fn require_protected(
@@ -151,13 +144,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         || locate.disposition != ChatDisposition::Ok
         || feedback != [format!("{target_name} is standing next to you.")]
     {
-        return Err(format!(
-            "C05 persisted whitelist locate failed: {locate:?} {feedback:?}"
-        )
-        .into());
+        return Err(
+            format!("C05 persisted whitelist locate failed: {locate:?} {feedback:?}").into(),
+        );
     }
 
-    full_row_c05::restore_mana(&mut caster).await?;
     let mut remove = vec![2];
     remove.extend(caster_id);
     if settings(&mut target, &remove).await?.payload != [1] {
@@ -182,7 +173,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     logout(&mut target).await?;
     drop(target);
     let mut target = connect_character(&target_clients, 0xc9, 0).await?;
-    if [old_session, granted_session, revoked_session].contains(&target.join_snapshot().game_session_id) {
+    if [old_session, granted_session, revoked_session]
+        .contains(&target.join_snapshot().game_session_id)
+    {
         return Err("C05 restoration relog reused an earlier session".into());
     }
     require_list(&mut target, INITIAL_MODES, &[]).await?;
@@ -215,7 +208,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await??;
     let stdout = String::from_utf8(output.stdout)?;
     if !output.status.success()
-        || !stdout.contains("test result: ok. 1 passed; 0 failed; 0 ignored;")
+        || stdout
+            .lines()
+            .filter(|line| *line == format!("test {REPLAY_TEST} ... ok"))
+            .count()
+            != 1
+        || stdout
+            .lines()
+            .filter(|line| line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored;"))
+            .count()
+            != 1
     {
         return Err(format!(
             "C05 UI replay failed: {stdout} {}",

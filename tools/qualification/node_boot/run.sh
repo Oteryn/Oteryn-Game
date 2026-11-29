@@ -1231,6 +1231,11 @@ stage() { # name prerequisite... -- function
       [[ -f "$failed_node_log" || ! -f "$node_log" ]] || cp "$node_log" "$failed_node_log"
       echo "NODE_BOOT_STAGE_FAILED $name rows=$new_rows"
     fi
+    if [[ "$name" == seam_stages && -n "${c05_replay_bin:-}" ]] &&
+      ! grep -qE '^SEAM_EVIDENCE C05_REPLAY PASS test=exiva_settings::e2e_c05::e2e_c05_replays_exiva_mode_change_and_player_list$' "$WORK/stage-$name.log"; then
+      STATUS[$name]="FAIL(C05 replay)"
+      echo "NODE_BOOT_STAGE_FAILED $name row=C05.client required_status=exact-replay-pass"
+    fi
     if grep -q 'e2e_all scenario=.* status=FAIL' "$WORK/stage-$name.log"; then
       echo "--- session close events behind failed e2e rows"
       grep -E 'event=(serve_end|serve_command_end|command_guard_failed|join_prepare_failed|connection_[a-z_]+)( |$)' "$node_log" 2>/dev/null | tail -n 120 || true

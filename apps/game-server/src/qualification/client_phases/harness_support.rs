@@ -1,9 +1,6 @@
 //! Shared assertions for indexed qualification rows.
 
 use super::TestResult;
-// The merged fixture split removed this name while newer rows still import it.
-// Preserve those callers and apply the first-attempt mechanic assertion.
-pub(super) use super::logout_once as logout_retrying_busy;
 use oteryn_dev_client::native_session::{SessionError, read_frame};
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
 use oteryn_protocol_oteryn::item_view::{

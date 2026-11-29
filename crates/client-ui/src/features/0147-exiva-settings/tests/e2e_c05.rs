@@ -68,14 +68,25 @@ fn exiva_panel_applies_list_and_rejects_malformed_payloads() {
     let (Some(modes_payload), Some(list_payload)) = (modes_payload, list_payload) else {
         unreachable!("valid Exiva fixture");
     };
-    assert_replay(
+    let mut panel = assert_replay(
         &modes_payload,
         &list_payload,
         (modes, [7; 16], "Vaelor Quin".to_owned()),
     );
+
+    let accepted = panel.list.clone();
+    assert!(!panel.apply(&[0]));
+    assert_eq!(panel.list, accepted);
+    assert_eq!(panel.error, Some("Exiva request refused; refresh the list"));
+    assert!(!panel.apply(&[2, 0xe0, 0]));
+    assert_eq!(panel.list, accepted);
 }
 
-fn assert_replay(modes_payload: &[u8], list_payload: &[u8], (modes, id, name): Expectation) {
+fn assert_replay(
+    modes_payload: &[u8],
+    list_payload: &[u8],
+    (modes, id, name): Expectation,
+) -> ExivaPanel {
     let mut panel = ExivaPanel {
         selected: true,
         ..ExivaPanel::default()
@@ -105,12 +116,5 @@ fn assert_replay(modes_payload: &[u8], list_payload: &[u8], (modes, id, name): E
         format!("Exiva allow list (1/100)\r\n{name}")
     );
 
-    // A malformed payload and a mode byte outside the five Exiva bits are refused and leave the
-    // last authoritative list untouched.
-    let accepted = panel.list.clone();
-    assert!(!panel.apply(&[0]));
-    assert_eq!(panel.list, accepted);
-    assert_eq!(panel.error, Some("Exiva request refused; refresh the list"));
-    assert!(!panel.apply(&[2, 0xe0, 0]));
-    assert_eq!(panel.list, accepted);
+    panel
 }

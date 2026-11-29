@@ -15,7 +15,6 @@ use oteryn_dev_client::{
 };
 use oteryn_protocol_oteryn::{exiva, logout::LogoutResult};
 
-const MANA_POTION: u32 = 268;
 const PROTECTED_FEEDBACK: &str =
     "The character you are trying to find with Exiva is currently protected from your spell.";
 
@@ -86,7 +85,9 @@ impl ManaDebit {
     fn observe(&mut self, before: u32, after: u32) -> TestResult {
         if after < before {
             if self.observed || before.checked_sub(20) != Some(after) {
-                return Err(format!("C05 expected one 20-mana debit, observed {before}->{after}").into());
+                return Err(
+                    format!("C05 expected one 20-mana debit, observed {before}->{after}").into(),
+                );
             }
             self.observed = true;
         }
@@ -98,8 +99,11 @@ pub(super) async fn cast(
     client: &mut DevClientSession,
     target: &str,
 ) -> TestResult<(oteryn_dev_client::ChatOutcome, Vec<String>)> {
-    client.take_events();
-    let before = client.actor_vitals().copied().ok_or("C05 caster vitals absent")?;
+    check_quiet(client)?;
+    let before = client
+        .actor_vitals()
+        .copied()
+        .ok_or("C05 caster vitals absent")?;
     let reply = client
         .chat(&ChatIntent::Say {
             mode: ChatSpeechMode::Say,
@@ -112,6 +116,7 @@ pub(super) async fn cast(
     let mut previous = before;
     loop {
         for event in client.take_events() {
+            check_collateral(&event)?;
             match event {
                 SessionEvent::ChatLine(delta) => {
                     if let ChatLine::Private { speaker_name, text } = delta.value
@@ -125,13 +130,11 @@ pub(super) async fn cast(
                         return Err(format!(
                             "C05 rejected cast changed vitals at sequence {}: {before:?} -> {:?}",
                             delta.server_sequence, delta.value
-                        ).into());
+                        )
+                        .into());
                     }
                     debit.observe(previous.mana, delta.value.mana)?;
                     previous = delta.value;
-                }
-                SessionEvent::Inventory(_) | SessionEvent::ContainerViews(_) | SessionEvent::OpenContainer(_) => {
-                    return Err("C05 cast changed inventory or container state".into());
                 }
                 _ => {}
             }
@@ -144,6 +147,7 @@ pub(super) async fn cast(
     if reply.status == CommandStatus::Accepted && !debit.observed {
         return Err("C05 accepted cast emitted no 20-mana debit".into());
     }
+    check_duplicates(client)?;
     Ok((reply, messages))
 }
 
@@ -163,11 +167,7 @@ async fn prepare_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSessio
         "c05-exiva".into(),
     )
     .await?;
-    character_prep::grant_item(&initial, MANA_POTION, 1).await?;
-    let logout = initial.session_mut().logout().await?;
-    if logout.status != CommandStatus::Accepted || logout.result != Some(LogoutResult::Accepted) {
-        return Err(format!("C05 caster preparation logout refused: {logout:?}").into());
-    }
+    logout(&mut initial).await?;
     drop(initial);
     let mut caster = connect_character(clients, 0xc5, 0)
         .await
@@ -197,33 +197,52 @@ async fn prepare_caster(clients: &SeamClients<'_>) -> TestResult<DevClientSessio
     Ok(caster)
 }
 
-pub(super) async fn restore_mana(caster: &mut DevClientSession) -> TestResult {
-    let potion = provisioning::item_reference(&provisioning::item_index()?, MANA_POTION)?;
-    let handle = caster
-        .inventory()
-        .and_then(|inventory| {
-            inventory
-                .entries
-                .iter()
-                .find(|entry| entry.item_definition_ref == potion)
-        })
-        .map(|entry| entry.handle)
-        .ok_or("C05 caster has no provisioned Mana Potion")?;
-    let result = caster.use_item(handle).await?;
-    if result.status != CommandStatus::Accepted
-        || result.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
-    {
-        return Err(format!("C05 Mana Potion USE refused: {result:?}").into());
+/// Validate every queued publication up to the correlated logout result. The
+/// session validates envelope sequence and rejects mismatched command results.
+pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
+    let reply = client.session_mut().logout().await?;
+    check_quiet(client)?;
+    if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
+        return Err(format!("C05 expected accepted logout, got {reply:?}").into());
     }
-    let potion_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while !caster
-        .actor_vitals()
-        .is_some_and(|vitals| vitals.mana == vitals.max_mana)
-    {
-        if tokio::time::Instant::now() >= potion_deadline {
-            return Err("C05 Mana Potion did not restore the full mana pool".into());
+    Ok(())
+}
+
+fn check_quiet(client: &mut DevClientSession) -> TestResult {
+    for event in client.take_events() {
+        check_collateral(&event)?;
+        if matches!(event, SessionEvent::ChatLine(delta)
+            if matches!(&delta.value, ChatLine::Private { speaker_name, .. } if speaker_name == "Game"))
+        {
+            return Err("C05 unexpected late private Game reply".into());
         }
-        caster.service_liveness(Duration::from_millis(50)).await?;
+    }
+    check_duplicates(client)
+}
+
+fn check_duplicates(client: &mut DevClientSession) -> TestResult {
+    let duplicates = client.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("C05 unexpected duplicate replies: {duplicates:?}").into());
+    }
+    Ok(())
+}
+
+fn check_collateral(event: &SessionEvent) -> TestResult {
+    use oteryn_protocol_oteryn::{
+        container_tree::STATE_DOMAIN_CONTAINER_VIEWS,
+        item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER},
+    };
+    if matches!(
+        event.domain_id(),
+        STATE_DOMAIN_CHARACTER_INVENTORY
+            | STATE_DOMAIN_OPEN_CONTAINER
+            | STATE_DOMAIN_CONTAINER_VIEWS
+    ) || matches!(
+        event,
+        SessionEvent::AchievementEarned(_) | SessionEvent::InventoryCapacity(_)
+    ) {
+        return Err(format!("C05 unexpected grant or collateral publication: {event:?}").into());
     }
     Ok(())
 }
@@ -307,14 +326,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         || reply.disposition != ChatDisposition::Ok
         || messages != [format!("{target_name} is standing next to you.")]
     {
-        return Err(format!("locate step command={} observed status={:?} disposition={:?} replies={messages:?}", reply.command_id, reply.status, reply.disposition).into());
+        return Err(format!(
+            "locate step command={} observed status={:?} disposition={:?} replies={messages:?}",
+            reply.command_id, reply.status, reply.disposition
+        )
+        .into());
     }
     evidence(&format!(
         "C05_CHECK {} PASS locate-reply-and-mana-delta",
         ACTIONS[1]
     ));
-
-    restore_mana(&mut caster).await?;
 
     if setting(&mut target, &[0, 0]).await? != [1] {
         return Err("deny step missing committed [1] reply".into());
@@ -332,9 +353,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .copied()
         .ok_or("refusal step missing vitals")?;
-    if before_refusal.mana != before_refusal.max_mana {
-        return Err("refusal step expected an unspent mana pool".into());
-    }
     let (refused, messages) = cast(&mut caster, &target_name).await?;
     let after_refusal = caster
         .actor_vitals()
@@ -350,10 +368,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     evidence(&format!("C05_CHECK {} PASS protected-no-cost", ACTIONS[3]));
 
     let old_session = target.join_snapshot().game_session_id;
-    let logout = target.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("fresh-admission step logout refused: {:?}", logout.result).into());
-    }
+    logout(&mut target).await?;
     drop(target);
     let mut target = connect_character(&target_clients, 0xc7, 0)
         .await
@@ -370,9 +385,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .actor_vitals()
         .copied()
         .ok_or("fresh refusal missing vitals")?;
-    if before.mana != before.max_mana {
-        return Err("fresh refusal expected an unspent mana pool".into());
-    }
     let (refused, messages) = cast(&mut caster, &target_name).await?;
     let after = caster
         .actor_vitals()
@@ -390,12 +402,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     evidence(&format!("C05_CHECK {} PASS durable-denial", ACTIONS[4]));
-    for client in [&mut caster, &mut target] {
-        let logout = client.session_mut().logout().await?;
-        if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-            return Err(format!("C05 final logout refused: {:?}", logout.result).into());
-        }
-    }
+    logout(&mut target).await?;
+    logout(&mut caster).await?;
     Ok(())
 }
 
