@@ -197,6 +197,40 @@ pub(super) fn route_occupant(
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
 }
 
+/// Run one exact route step and return the authoritative movement receipt.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    destination: super::TilePos,
+) -> TestResult<oteryn_dev_client::native_session::StepOutcome> {
+    let before = client.world_spatial().actor_position;
+    let reply = client.step(direction).await?;
+    let after = client.world_spatial().actor_position;
+    super::evidence(&format!(
+        "ROUTE_STEP direction={direction:?} destination={destination:?} reply={reply:?}"
+    ));
+    if reply.disposition == super::StepDisposition::Blocked {
+        let occupants = client.world_entities().into_iter().flat_map(|view| {
+            view.iter()
+                .filter(|entity| {
+                    &entity.entity.identity != view.own_identity()
+                        && super::tile(entity.position).ok() == Some(destination)
+                        && matches!(
+                            entity.kind,
+                            EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                        )
+                })
+                .map(|entity| entity.entity)
+        });
+        let blocker = route_occupant(before == after, occupants)?;
+        return Err(format!("asserted route step blocked by {blocker:?}: {reply:?}").into());
+    }
+    if reply.disposition != super::StepDisposition::Moved || super::tile(after)? != destination {
+        return Err(format!("asserted route step did not reach {destination:?}: {reply:?}").into());
+    }
+    Ok(reply)
+}
+
 /// A publication the row explicitly permits once in the logout tail.
 // Row migrations are separate from the shared harness lane.
 #[allow(dead_code)]
@@ -489,6 +523,7 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
+#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.

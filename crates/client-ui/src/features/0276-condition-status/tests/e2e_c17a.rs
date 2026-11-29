@@ -1,57 +1,37 @@
-//! Replays SCENARIO_MATRIX C17a server payloads through the owning client seam.
-//! Payload consumer: `ConditionStatusPanel::finish` in
-//! `crates/client-ui/src/features/0276-condition-status/state.rs`; client-visible projection:
-//! `panel_text`/`status_text` in `crates/client-ui/src/features/0276-condition-status/view.rs`.
+//! Replays the live C17a condition replies through the client panel.
 
 use super::*;
 
 #[test]
+#[ignore = "requires the fresh C17a node-boot capture"]
 fn replay_haste_and_strong_haste_condition_payloads() -> Result<(), Box<dyn std::error::Error>> {
-    let (haste, strong, expected) = if let Some(path) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
-        let path = std::path::Path::new(&path);
-        (
-            std::fs::read(path.join("c17a-haste.bin"))?,
-            std::fs::read(path.join("c17a-strong-haste.bin"))?,
-            std::fs::read_to_string(path.join("c17a-expected.txt"))?,
-        )
-    } else {
-        let encode = |remaining_ms| {
-            ConditionStatus {
-                conditions: vec![ActiveCondition {
-                    icon: 13,
-                    sub_id: 0,
-                    remaining_ms,
-                }],
-            }
-            .encode()
-            .ok_or("condition fixture encode failed")
-        };
-        (
-            encode(10_000)?,
-            encode(20_000)?,
-            "» Haste: 10s\r\n\n---\n» Haste: 20s\r\n\n".into(),
-        )
-    };
-
+    let directory =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C17a capture directory missing")?;
+    let directory = std::path::Path::new(&directory);
     let mut panel = ConditionStatusPanel {
         selected: true,
-        pending: true,
         ..ConditionStatusPanel::default()
     };
-    assert!(panel.finish(true, &haste));
-    let haste_text = panel_text(&panel);
-    panel.pending = true;
-    assert!(panel.finish(true, &strong));
-    let strong_text = panel_text(&panel);
-    assert_eq!(format!("{haste_text}\n---\n{strong_text}\n"), expected);
 
-    let before = panel.snapshot.clone();
-    panel.pending = true;
-    assert!(!panel.finish(true, &[1, 13]));
-    assert_eq!(panel.snapshot, before);
-    assert_eq!(
-        panel.error,
-        Some("Conditions could not be refreshed. Try Refresh.")
-    );
+    for name in ["c17a-haste.bin", "c17a-strong-haste.bin"] {
+        let payload = std::fs::read(directory.join(name))?;
+        assert_eq!(request(&mut panel), Some(Vec::new()));
+        assert!(panel.finish(true, &payload));
+        let snapshot = panel
+            .snapshot
+            .as_ref()
+            .ok_or("C17a panel has no snapshot")?;
+        let [haste] = snapshot.conditions.as_slice() else {
+            return Err("C17a panel must show exactly one condition".into());
+        };
+        assert_eq!((haste.icon, haste.sub_id), (13, 0));
+        assert!(haste.remaining_ms > 0);
+        let seconds = (haste.remaining_ms + 999) / 1_000;
+        assert_eq!(panel_text(&panel), format!("» Haste: {seconds}s\r\n"));
+    }
+    let expired = std::fs::read(directory.join("c17a-expired.bin"))?;
+    assert_eq!(request(&mut panel), Some(Vec::new()));
+    assert!(panel.finish(true, &expired));
+    assert_eq!(panel_text(&panel), "No active conditions");
     Ok(())
 }

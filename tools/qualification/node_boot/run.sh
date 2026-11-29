@@ -1149,7 +1149,7 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
 # Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w19a
+node_boot_row_selection() { # batch|w19a|c17a
   python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
@@ -1186,7 +1186,11 @@ else:
     groups = env_text(raw_groups, "").strip()
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
-        for index, row in ((12, "W19a.full"), (216, "W19a.client")):
+        selectors = {
+            "w19a": ((12, "W19a.full"), (216, "W19a.client")),
+            "c17a": ((105, "C17a.client"),),
+        }
+        for index, row in selectors[mode]:
             if index >= start and index - start < length:
                 print(row)
 PY_ROW_SELECTION
@@ -1660,19 +1664,8 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
   local c17a_capture='' c17a_log='' c17a_started=$SECONDS
-  local selected_groups="${NODE_BOOT_E2E_ONLY:-}"
-  selected_groups=",${selected_groups//[[:space:]]/},"
-  local first length
-  if [[ "$NODE_BOOT_WORLD" == 1 && ( "$selected_groups" == ',,' || "$selected_groups" == *,rows,* ) ]]; then
-    if [[ "${OTERYN_E2E_ROW_BATCH:-}" == all ]]; then
-      c17a_capture="$(mktemp -d "$WORK/c17a-capture.XXXXXX")"
-    elif [[ "${OTERYN_E2E_ROW_BATCH:-}" =~ ^([0-9]{1,6}):([0-9]{1,6})$ ]]; then
-      first=$((10#${BASH_REMATCH[1]}))
-      length=$((10#${BASH_REMATCH[2]}))
-      if (( first <= 105 && 105 - first < length )); then
-        c17a_capture="$(mktemp -d "$WORK/c17a-capture.XXXXXX")"
-      fi
-    fi
+  if [[ "$NODE_BOOT_WORLD" == 1 && "$(node_boot_row_selection c17a)" == C17a.client ]]; then
+    c17a_capture="$(row_capture_directory '')"
   fi
   if [[ -n "$c17a_capture" ]]; then
     test_env+=("E2E_ALL_CAPTURE_DIR=$c17a_capture")
@@ -1714,12 +1707,19 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       fi
       return 1
     fi
-    if replay="$(E2E_ALL_CAPTURE_DIR="$c17a_capture" cargo +1.100.0 test --locked -p oteryn-client-ui --lib replay_haste_and_strong_haste_condition_payloads -- --nocapture)" &&
+    local capture_hashes
+    capture_hashes="$(grep '^SEAM_EVIDENCE C17A_CAPTURE_SHA ' "$c17a_log" | cut -d' ' -f3-)"
+    if [[ "$(wc -l <<< "$capture_hashes")" != 3 ]] ||
+       ! (cd "$c17a_capture" && sha256sum --check --strict <<< "$capture_hashes"); then
+      echo 'SEAM_EVIDENCE e2e_all scenario=C17a.client status=FAIL seconds=0 evidence=capture_digest'
+      return 1
+    fi
+    if replay="$(E2E_ALL_CAPTURE_DIR="$c17a_capture" cargo +1.100.0 test --locked -p oteryn-client-ui --lib condition_status::e2e_c17a::replay_haste_and_strong_haste_condition_payloads -- --ignored --exact --nocapture 2>&1)" &&
       grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' <<< "$replay"; then
-      printf '%s\n' "$replay"
+      printf '%s\n' "$replay" | tee "$c17a_capture/replay.log"
       echo "SEAM_EVIDENCE e2e_all scenario=C17a.client status=PASS seconds=$((SECONDS - c17a_started)) evidence=live_capture_replay"
     else
-      printf '%s\n' "$replay"
+      printf '%s\n' "$replay" | tee "$c17a_capture/replay.log"
       echo 'SEAM_EVIDENCE e2e_all scenario=C17a.client status=FAIL seconds=0 evidence=client_replay'
       return 1
     fi

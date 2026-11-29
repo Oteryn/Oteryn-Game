@@ -1116,7 +1116,7 @@ fn prepare_paid_self(
             decision_root: &root,
             occurrence: decision,
         };
-        let paid = crate::spell::companion_execution::prepare_haste_owner_cast_with_caster(
+        let result = crate::spell::companion_execution::prepare_haste_owner_cast_with_caster(
             runtime,
             room.movement_cells(),
             before,
@@ -1131,7 +1131,26 @@ fn prepare_paid_self(
             ),
             &facts,
             draw,
-        )?;
+        );
+        #[cfg(feature = "qualification-cast-evidence")]
+        if let Err(disposition) = &result {
+            let session = super::hex(command.game_session_id().as_bytes());
+            let command_id = command.command_id().get();
+            let timestamp = now.get();
+            let before_group = before
+                .cooldowns
+                .group_ready_at("support")
+                .map_or(0, |at| at.get());
+            let before_spell = before
+                .cooldowns
+                .spell_ready_at(&spell.key)
+                .map_or(0, |at| at.get());
+            let access = owned.check_current_access(spell, now.get());
+            eprintln!(
+                "SEAM_EVIDENCE HASTE_OWNER session={session} command_id={command_id} result={disposition:?} server_us={timestamp} before_group={before_group} before_spell={before_spell} access={access:?}"
+            );
+        }
+        let paid = result?;
         return Ok(PaidOwnerSelf {
             next: paid.next,
             anchor: paid.anchor,
@@ -1240,7 +1259,12 @@ async fn prepare_source_self_from_owners(
             before.owned_harmony_multiplier(spell)?,
             now.get(),
         )
-        .map_err(|_| SpellCastDisposition::Rejected)?;
+        .map_err(|error| match error {
+            OwnedFactsError::UnavailablePremium | OwnedFactsError::UnavailableLearning => {
+                SpellCastDisposition::NotAvailable
+            }
+            _ => SpellCastDisposition::Rejected,
+        })?;
     let current = runtime
         .read_actor_position(b.actor)
         .map_err(|_| SpellCastDisposition::Rejected)?;
@@ -1456,6 +1480,36 @@ async fn prepare_source_self_from_owners(
         draw,
     )?;
     item_spell_augments::cooldown(owned, spell, &mut paid.next, &mut paid.anchor, now)?;
+    #[cfg(feature = "qualification-cast-evidence")]
+    if matches!(&spell.execution, Execution::NativeProfile(profile) if profile.spell()["execution"]["native_behavior"]["key"] == "companion_haste")
+        && let Some(speed) = paid
+            .next
+            .owned_conditions()
+            .get(oteryn_gameplay_domain::domain::condition::ConflictKey::Speed)
+    {
+        let session = super::hex(command.game_session_id().as_bytes());
+        let command_id = command.command_id().get();
+        let timestamp = now.get();
+        let before_group = before
+            .cooldowns
+            .group_ready_at("support")
+            .map_or(0, |at| at.get());
+        let group = paid
+            .next
+            .cooldowns
+            .group_ready_at("support")
+            .map_or(0, |at| at.get());
+        let spell_ready = paid
+            .next
+            .cooldowns
+            .spell_ready_at(&spell.key)
+            .map_or(0, |at| at.get());
+        let duration = speed.remaining_duration_ms(now.get()).unwrap_or(-1);
+        let delta = speed.speed_delta();
+        eprintln!(
+            "SEAM_EVIDENCE HASTE_OWNER session={session} command_id={command_id} result=Cast server_us={timestamp} before_group={before_group} group_ready={group} spell_ready={spell_ready} duration_ms={duration} speed_delta={delta}"
+        );
+    }
     let mut selected_cues = BTreeSet::new();
     if let Some(p) = &profile.header.presentation {
         selected_cues.extend(

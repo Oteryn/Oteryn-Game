@@ -166,14 +166,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let states = self.states.spell_states.try_lock().ok()?;
-        snapshot(
-            &runtime,
-            &states,
-            actor,
-            admitted.game_session_id,
-            self.owner_now().get(),
-        )?
-        .encode()
+        let now = self.owner_now().get();
+        let payload =
+            snapshot(&runtime, &states, actor, admitted.game_session_id, now)?.encode()?;
+        #[cfg(feature = "qualification-cast-evidence")]
+        {
+            let session: String = admitted
+                .game_session_id
+                .as_bytes()
+                .iter()
+                .map(|byte| format!("{byte:02x}"))
+                .collect();
+            eprintln!("SEAM_EVIDENCE CONDITION_QUERY_OWNER session={session} server_us={now}");
+        }
+        Some(payload)
     }
 }
 macro_rules! composed_methods {

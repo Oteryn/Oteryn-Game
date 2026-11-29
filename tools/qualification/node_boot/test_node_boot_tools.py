@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Tests for the node boot knobs, stack reuse, PostgreSQL observability, failure summary and timeline."""
 from pathlib import Path
+import hashlib
 import importlib.util
 import json
 import os
@@ -55,6 +56,9 @@ class C17aReplayTests(unittest.TestCase):
         capture = 'SEAM_EVIDENCE e2e_capture scenario=C17a.client status=CAPTURED'
         marker = 'SEAM_EVIDENCE C17A_CAPTURE session=fixture haste_sequence=19 strong_sequence=26'
         gate = section('  if [[ -n "$c17a_capture" ]]; then\n    local replay', '}')
+        filenames = ("c17a-haste.bin", "c17a-strong-haste.bin", "c17a-expired.bin")
+        digests = [f'SEAM_EVIDENCE C17A_CAPTURE_SHA {hashlib.sha256(name.encode()).hexdigest()}  {name}'
+                   for name in filenames]
         stage_rows = section('stage_rows()', '# Row ids listed')
         script = """set -euo pipefail
 cargo() {
@@ -73,7 +77,9 @@ replay_gate() {
             ([capture, capture, marker], False),
         ):
             with self.subTest(lines=lines), tempfile.TemporaryDirectory() as directory:
-                Path(directory, 'seam.log').write_text('\n'.join(lines) + '\n')
+                for filename in filenames:
+                    Path(directory, filename).write_text(filename)
+                Path(directory, 'seam.log').write_text('\n'.join([*lines, *digests]) + '\n')
                 result = bash(stage_rows + script, cwd=directory)
                 self.assertEqual(result.returncode, 0 if passes else 1, result.stdout + result.stderr)
                 self.assertEqual(result.stdout.count('REPLAY_INVOKED'), int(passes))
