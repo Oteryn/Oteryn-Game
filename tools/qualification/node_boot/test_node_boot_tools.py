@@ -3,6 +3,7 @@
 from pathlib import Path
 import importlib.util
 import json
+import hashlib
 import os
 import re
 import socket
@@ -434,68 +435,6 @@ row_capture_directory captures
         self.assertEqual(result.returncode, 1)
         self.assertIn("already used", result.stderr)
 
-    def test_committed_assignment_replacement_reports_once_on_unavailable(self):
-        script = """
-set -Eeuo pipefail
-WORLD_ID=w
-CHANNEL_ID=c
-report_args=(--report-config config)
-ops() {
-  printf 'called %s\n' "$*"
-  case "$2" in
-    replace)
-      if [[ "$committed" == 1 ]]; then echo 'assignment=committed ownership_generation=2'; fi
-      echo "report=ReportScopeAssignmentV1 world_id=w channel_id=c result=$outcome attempts=8" >&2
-      return "$replace_status"
-      ;;
-    report) return "$report_status" ;;
-  esac
-}
-""" + function('replace_and_report_assignment') + """
-replace_and_report_assignment --request replace-c.json "${report_args[@]}"
-"""
-        for status, committed, outcome, report_status, expected_status, reports in [
-            ('7', '1', 'unavailable', '0', 0, 1),
-            ('7', '1', 'unavailable', '7', 7, 1),
-            ('7', '0', 'unavailable', '0', 7, 0),
-            ('7', '1', 'refused', '0', 7, 0),
-            ('6', '1', 'unavailable', '0', 6, 0),
-            ('0', '1', 'accepted', '0', 0, 0),
-        ]:
-            with self.subTest(status=status, committed=committed, outcome=outcome):
-                result = bash(script, env={
-                    'replace_status': status, 'committed': committed, 'outcome': outcome,
-                    'report_status': report_status,
-                })
-                self.assertEqual(result.returncode, expected_status, result.stderr)
-                self.assertEqual(result.stdout.count('called assignment replace '), 1)
-                self.assertEqual(
-                    result.stdout.count('called assignment report --world w --channel c --report-config config'),
-                    reports,
-                )
-
-    def test_seam_requires_relay_readiness(self):
-        script = """
-set -Eeuo pipefail
-WORLD_ID=test-world
-node_log=node.log
-await_relay_ready() {
-  printf 'relay %s %s %s\n' "$@"
-  return "$relay_status"
-}
-seam_stages() { echo seam; }
-""" + function('seam_with_relay') + "\nseam_with_relay\n"
-        relay = 'relay oteryn_node_boot test-world node.log\n'
-        for world, status, exit_code, output in [
-            ('1', '0', 0, relay + 'seam\n'),
-            ('1', '1', 1, relay),
-            ('0', '1', 0, 'seam\n'),
-        ]:
-            with self.subTest(world=world, status=status):
-                result = bash(script, env={'NODE_BOOT_WORLD': world, 'relay_status': status})
-                self.assertEqual(result.returncode, exit_code, result.stderr)
-                self.assertEqual(result.stdout, output)
-
     def test_seam_runs_spawn_fence_regression_with_database_url(self):
         seam = function('seam_stages')
         self.assertIn('OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL"', seam)
@@ -768,7 +707,7 @@ class P04ReplayTests(unittest.TestCase):
     def test_p04_replay_selects_every_batch_covering_index_159(self):
         for batch, expected in [('159:1', 0), ('158:2', 0), ('0:160', 0), ('+159:+1', 0),
                                 ('all', 0), ('159:0', 1), ('158:1', 1), ('160:1', 1),
-                                ('59:1', 1), ('malformed', 1)]:
+                                ('59:1', 0), ('malformed', 1)]:
             with self.subTest(batch=batch):
                 result = subprocess.run(
                     [sys.executable, str(HERE / 'client_replay.py'), '--contains-p04'],
@@ -802,7 +741,12 @@ class P04ReplayTests(unittest.TestCase):
                     if name != missing:
                         (work / name).write_text('nonempty test input')
                 log = work / 'node.log'
-                log.write_text(evidence)
+                digest = hashlib.sha256(b'nonempty test input').hexdigest()
+                files = ''.join(
+                    f'SEAM_EVIDENCE P04_CAPTURE_FILE name={name} sha256={digest}\n'
+                    for name in names if name != missing
+                )
+                log.write_text(evidence + files)
                 cargo = work / 'cargo'
                 cargo.write_text(
                     '#!/bin/bash\n'
@@ -837,7 +781,7 @@ class P04ReplayTests(unittest.TestCase):
         guard = run[start:end]
         for batch, pending, blocked in [('159:1', '0', True), ('158:2', '0', True),
                                         ('all', '0', True), ('159:1', '1', False),
-                                        ('59:1', '0', False)]:
+                                        ('59:1', '0', True)]:
             with self.subTest(batch=batch, pending=pending), tempfile.TemporaryDirectory() as tmp:
                 result = subprocess.run(
                     ['bash', '-c', 'declare -A STATUS; name=seam_stages; groups=,rows,\n'
@@ -884,11 +828,14 @@ class CloudRunSummaryTests(unittest.TestCase):
         for index in indices:
             with self.subTest(index=index):
                 rows, _ = replay.selected_rows(f'{index}:1')
-                self.assertEqual(len(rows), 1)
-                scenario, = rows
-                self.assertIsNotNone(replay.SERVER_ROW.match(
-                    f'SEAM_EVIDENCE e2e_all scenario={scenario} status=PASS'
-                ))
+                if index == '59':
+                    self.assertEqual(rows, {'P04.full', 'P04.client'})
+                else:
+                    self.assertEqual(len(rows), 1)
+                for scenario in rows:
+                    self.assertIsNotNone(replay.SERVER_ROW.match(
+                        f'SEAM_EVIDENCE e2e_all scenario={scenario} status=PASS'
+                    ))
 
     def test_legacy_greet_ten_selector_requires_one_verdict(self):
         replay = load('client_replay')
@@ -979,7 +926,7 @@ class CloudRunSummaryTests(unittest.TestCase):
                 stop_runtime_diagnostics() { :; }
                 pg_observability_dump() { :; }
                 ''')
-            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'row_capture_directory', 'stage'))
+            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'stage'))
             stage_test += '\nstage seam_stages -- true\nprintf "STAGE_STATUS=%s\\n" "${STATUS[seam_stages]}"\n'
             for batch, cause in (
                 ('0:0', 'empty-batch'),

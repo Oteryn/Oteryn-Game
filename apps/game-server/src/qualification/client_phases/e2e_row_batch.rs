@@ -21,7 +21,9 @@ fn e2e_row_selected(index: usize) -> bool {
         evidence("e2e_row_batch invalid OTERYN_E2E_ROW_BATCH; running no rows");
         return false;
     };
-    index >= start && index - start < len
+    let selected = |row| row >= start && row - start < len;
+    // The P04 full row shares its Task Board surface with the mandatory client replay.
+    selected(index) || (index == 159 && selected(59))
 }
 
 // A failed row can leave its socket open or its session in loss/grace; the

@@ -291,23 +291,15 @@ class RuntimeEvidenceTests(unittest.TestCase):
             root = Path(temp)
             work = root / 'work'
             work.mkdir()
-            (work / "vars").touch()
-            (work / "node.log").touch()
-            definitions = "\n".join(
-                function(name)
-                for name in [
-                    "start_runtime_diagnostics",
-                    "stop_runtime_diagnostics",
-                    "stop_pg_sampler",
-                    "pg_observability_dump",
-                    "interrupted",
-                    "cleanup",
-                    "row_capture_directory",
-                    "stage",
-                ]
-            )
-            trap_lines = "\n".join(re.findall(r"^trap .+$", TEXT, re.MULTILINE))
-            script = f"""#!/usr/bin/env bash
+            (work / 'vars').touch()
+            (work / 'node.log').touch()
+            definitions = '\n'.join(function(name) for name in [
+                'start_runtime_diagnostics', 'stop_runtime_diagnostics',
+                'stop_pg_sampler', 'pg_observability_dump',
+                'interrupted', 'cleanup', 'stage',
+            ])
+            trap_lines = '\n'.join(re.findall(r'^trap .+$', TEXT, re.M))
+            script = f'''#!/usr/bin/env bash
 set -Eeuo pipefail
 WORK={work}
 BASE={root / 'base'}

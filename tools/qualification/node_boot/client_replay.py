@@ -1,6 +1,7 @@
 #!/usr/bin/env python3
 """Gate the cloud wrapper's selected client rows on their fresh Rust replays."""
 
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -65,7 +66,10 @@ def selected_rows(batch):
         if index in rows:
             raise RuntimeError(f"duplicate row selector {index}")
         rows[index] = scenario
-    return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())
+    scenarios = {scenario for index, scenario in rows.items() if index in selected}
+    if "P04.full" in scenarios:
+        scenarios.add("P04.client")
+    return scenarios, set(rows.values())
 
 
 def read_verdicts(log):
@@ -145,6 +149,22 @@ def replay_targets():
     return targets
 
 
+P04_FILE = re.compile(r"^SEAM_EVIDENCE P04_CAPTURE_FILE name=([a-z0-9.-]+) sha256=([a-f0-9]{64})$", re.MULTILINE)
+
+
+def matching_p04_capture(captures, names, evidence):
+    if len(evidence) != len(names) or {name for name, _ in evidence} != names:
+        return False
+    try:
+        return all(
+            not (captures / name).is_symlink()
+            and hashlib.sha256((captures / name).read_bytes()).hexdigest() == digest
+            for name, digest in evidence
+        )
+    except OSError:
+        return False
+
+
 def replay_cause(row, package, test, names, captures, server, log):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
@@ -162,7 +182,11 @@ def replay_cause(row, package, test, names, captures, server, log):
     if row == "P04":
         if server != [("e2e_capture", "CAPTURED")]:
             return "server-failed"
-        bindings = P04_BINDING.findall(log.read_text(errors="replace"))
+        live_log = log.read_text(errors="replace")
+        bindings = P04_BINDING.findall(live_log)
+        capture_evidence = P04_FILE.findall(live_log)
+        if not matching_p04_capture(captures, names, capture_evidence):
+            return "capture-missing"
         if len(bindings) != 1:
             return "capture-missing"
         cargo_filter = f"task_board::e2e_p04::{test}"
@@ -185,6 +209,8 @@ def replay_cause(row, package, test, names, captures, server, log):
     except OSError:
         return "replay-not-run"
     log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    if row == "P04" and not matching_p04_capture(captures, names, capture_evidence):
+        return "capture-missing"
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout

@@ -624,12 +624,6 @@ where
                             "inventory_unavailable",
                         ));
                     };
-                    let delta = view.inventory_committed(inventory).map_err(|error| {
-                        disconnected(
-                            "command.bank_inventory.inventory_committed",
-                            format_args!("{error:?}"),
-                        )
-                    })?;
                     let delta = view
                         .inventory_committed(inventory)
                         .map_err(|error| disconnect(command, "npc_inventory_delta", error))?;
