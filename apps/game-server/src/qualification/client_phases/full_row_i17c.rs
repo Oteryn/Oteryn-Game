@@ -382,18 +382,30 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<(DevClientS
     let initial = inventory(&client)?;
     let bag = initial.main_backpack.ok_or("missing starter backpack")?;
     let capacity = usize::from(open_item_view(&mut client, bag.handle).await?.capacity);
-    let occupied = initial.entries.len() + INPUTS.len() + QUIVER_FILLERS.len() + 1;
-    let filler_count = capacity
-        .checked_sub(occupied)
-        .filter(|count| *count > 0)
-        .ok_or("starter backpack has no fixture filler space")?;
-    character_prep::grant_item(&client, BACKPACK_FILLER, u32::try_from(filler_count)?).await?;
     for id in QUIVER_FILLERS.into_iter().chain([BLOCKED_AMMO]) {
         character_prep::grant_item(&client, id, 1).await?;
     }
     for (id, count) in INPUTS {
         character_prep::grant_item(&client, id, count).await?;
     }
+    // Setup grants install inventory on the next admission. Count their durable
+    // entries, including the profile's starter gear, before filling the last slots.
+    let mut connection = sqlx::PgConnection::connect(clients.url).await?;
+    let occupied: i64 = sqlx::query_scalar(
+        "SELECT count(*)
+         FROM game_item_container_slots s
+         JOIN game_item_nested_entries e
+           ON e.parent_item_instance_id = s.item_instance_id AND e.world_id = s.world_id
+         WHERE s.character_id = $1::uuid",
+    )
+    .bind(uuid_text(&clients.characters[0]))
+    .fetch_one(&mut connection)
+    .await?;
+    let filler_count = capacity
+        .checked_sub(usize::try_from(occupied)?)
+        .filter(|count| *count > 0)
+        .ok_or("starter backpack has no fixture filler space")?;
+    character_prep::grant_item(&client, BACKPACK_FILLER, u32::try_from(filler_count)?).await?;
     let mut client = relog(&mut client, clients).await?;
     assert_build(&mut client).await?;
     for (id, count) in INPUTS {

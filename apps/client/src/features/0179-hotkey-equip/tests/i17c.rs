@@ -139,6 +139,7 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
         }
         assert!(link.hotkey_equip_assign(0, definition));
         assert!(!link.hotkey_equip_input(std::slice::from_ref(&wrong_key)));
+        assert!(!link.hotkey_equip_panel().pending);
         assert!(link.hotkey_equip_input(std::slice::from_ref(&event)));
         let deadline = std::time::Instant::now() + Duration::from_secs(3);
         loop {
