@@ -3,9 +3,7 @@ use crate::combat_input::{CombatCommand, CombatReport};
 use crate::play::{Stepper, feature_0043_vip::protocol::send_vip, play_channel};
 use crate::vip_sidebar_model::Snapshot;
 use oteryn_client_runtime::vip::CommandStatus;
-use oteryn_client_ui::vip::{
-    Intent, VipCommand, VipPanel, VipResponse, apply_result, panel_text, request, vip,
-};
+use oteryn_client_ui::vip::{Intent, VipCommand, VipPanel, VipResponse, panel_text, request, vip};
 use oteryn_session::{LogoutResult, SessionError, SessionEvent, StepDirection, StepOutcome};
 use sha2::{Digest, Sha256};
 use std::collections::VecDeque;
@@ -18,7 +16,7 @@ struct Replay {
     listed: Vec<u8>,
     duplicate: Vec<u8>,
     expected: String,
-    refresh: Option<[Vec<u8>; 6]>,
+    refresh: [Vec<u8>; 6],
 }
 
 fn payload_digest(bytes: &[u8]) -> String {
@@ -46,9 +44,7 @@ fn load() -> Result<Replay, Error> {
     if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
         let root = std::path::Path::new(&root);
         let expected = std::fs::read_to_string(root.join("s04a-expected.txt"))?;
-        if std::env::var_os("OTERYN_S04A_CAPTURE_REQUIRED").is_some()
-            && std::env::var("OTERYN_S04A_LIVE_MANIFEST")? != expected.replace('\n', ";")
-        {
+        if std::env::var("OTERYN_S04A_LIVE_MANIFEST")? != expected.replace('\n', ";") {
             return Err("S04a manifest does not match the live capture evidence".into());
         }
         let read = |label: &str| -> Result<Vec<u8>, Error> {
@@ -60,33 +56,18 @@ fn load() -> Result<Replay, Error> {
             added: read("added")?,
             listed: read("listed")?,
             duplicate: read("duplicate")?,
-            refresh: Some([
+            refresh: [
                 read("after-add")?,
                 read("group")?,
                 read("after-group")?,
                 read("edited")?,
                 read("after-edit")?,
                 read("renamed")?,
-            ]),
+            ],
             expected,
         });
     }
-    if std::env::var_os("OTERYN_S04A_CAPTURE_REQUIRED").is_some() {
-        return Err("missing live S04a capture directory".into());
-    }
-    let view = "{\"entries\":[{\"entry\":4,\"name\":\"Berenike\",\"description\":\"node-boot friend\",\"icon\":7,\"notify\":true,\"groups\":[2]}],\"groups\":[{\"group\":2,\"name\":\"Raid Team\"}]}";
-    let encode = |code, revision, number, view: &str| {
-        vip::encode_result(code, revision, number, 0, view).map_err(|e| format!("{e:?}"))
-    };
-    Ok(Replay {
-        refresh: None,
-        added: encode(1, 5, 4, "")?,
-        listed: encode(1, 8, 0, view)?,
-        duplicate: encode(3, 9, 0, "")?,
-        expected:
-            "name=Berenike\nentry=4\ngroup=2\nrevision=8\nadded_revision=5\nduplicate_code=3\n"
-                .into(),
-    })
+    Err("missing live S04a capture directory".into())
 }
 
 fn response(bytes: &[u8]) -> Result<VipResponse, Error> {
@@ -200,6 +181,7 @@ fn check_catalog(
     catalog: &[crate::vip_sidebar_model::Group],
     custom: Option<(u8, &str)>,
 ) -> Result<(), Error> {
+    // https://tibia.fandom.com/wiki/VIP#VIP_Groups
     let expected = [(1, "Enemies"), (2, "Friends"), (3, "Trading Partners")]
         .into_iter()
         .chain(custom);
@@ -266,11 +248,21 @@ async fn replay_native_refresh(
             ),
         ]),
     };
-    let (link, _, outbox) = play_channel();
+    let (link, mut commands, outbox) = play_channel();
     outbox.vip_initialize(true);
     let readbacks = [after_add, after_group, after_edit, &replay.listed];
-    let mut panel = link.vip_panel();
-    for ((intent, readback), custom) in [
+    for receipt in [group_added, renamed] {
+        let result = response(receipt)?.result;
+        assert_eq!((result.code, result.number), (1, u64::from(group)));
+    }
+    let next =
+        |commands: &mut tokio::sync::mpsc::UnboundedReceiver<crate::combat_input::PlayCommand>| {
+            match commands.try_recv()? {
+                crate::combat_input::PlayCommand::Vip(command) => Ok::<_, Error>(command),
+                _ => Err("native VIP control sent an unexpected command".into()),
+            }
+        };
+    for (index, ((intent, readback), custom)) in [
         Intent::Add(name.into()),
         Intent::GroupAdd("Raid Friends".into()),
         Intent::Edit {
@@ -289,24 +281,54 @@ async fn replay_native_refresh(
         Some("Raid Friends"),
         Some("Raid Friends"),
         Some("Raid Team"),
-    ]) {
-        let command = request(&mut panel, intent).ok_or("native VIP mutation did not encode")?;
+    ])
+    .enumerate()
+    {
+        link.vip_request(intent);
+        let command = next(&mut commands)?;
         send_vip(&mut peer, &outbox, &command).await?;
-        panel = link.vip_panel();
+        let panel = link.vip_panel();
         check_refresh_view(&panel, &response(readback)?)?;
         let snapshot = checked_sidebar(&panel)?;
         check_catalog(&snapshot.group_catalog(), custom.map(|name| (group, name)))?;
+        let [contact] = snapshot.entries.as_slice() else {
+            return Err("native VIP sidebar requires exactly one contact".into());
+        };
+        let edited = index >= 2;
+        assert_eq!((contact.entry, contact.name.as_str()), (entry, name));
+        assert_eq!(
+            contact.description.as_deref(),
+            Some(if edited { "node-boot friend" } else { "" })
+        );
+        assert_eq!(contact.icon, Some(if edited { 7 } else { 0 }));
+        assert_eq!(contact.notify, Some(edited));
+        let groups: &[u8] = if edited {
+            std::slice::from_ref(&group)
+        } else {
+            &[]
+        };
+        assert_eq!(contact.groups.as_deref(), Some(groups));
+        assert!(!panel.pending);
+        assert!(panel.feedback.is_none());
     }
-    let listed = panel.view.clone();
-    let command =
-        request(&mut panel, Intent::Add(name.into())).ok_or("duplicate Add did not encode")?;
+    let before = link.vip_panel();
+    link.vip_request(Intent::Add(name.into()));
+    let command = next(&mut commands)?;
     send_vip(&mut peer, &outbox, &command).await?;
     let refused = link.vip_panel();
     assert_eq!(
         refused.feedback.as_deref(),
         Some("Character is already listed")
     );
-    assert_eq!(refused.view, listed);
+    assert_eq!(refused.view, before.view);
+    assert_eq!(Some(refused.revision), before.revision.checked_add(1));
+    assert_eq!(
+        panel_text(&refused),
+        format!(
+            "{}\r\nCharacter is already listed",
+            before.view.ok_or("VIP view absent")?
+        )
+    );
     assert!(
         peer.exchanges.is_empty(),
         "VIP refresh did not consume the captured exchanges"
@@ -315,132 +337,22 @@ async fn replay_native_refresh(
 }
 
 #[test]
+#[ignore = "requires the live node-boot capture and manifest"]
 fn vip_replay_add_edit_query_and_duplicate_refusal() -> Result<(), Error> {
     let replay = load()?;
     let name = value(&replay.expected, "name")?;
     let entry: u64 = value(&replay.expected, "entry")?.parse()?;
     let group: u64 = value(&replay.expected, "group")?.parse()?;
-    let revision: u64 = value(&replay.expected, "revision")?.parse()?;
-    let added_revision: u64 = value(&replay.expected, "added_revision")?.parse()?;
-    let group_number = u8::try_from(group)?;
-    if let Some(refresh) = &replay.refresh {
-        assert!((4..=8).contains(&group_number), "invalid custom VIP group");
-        let runtime = oteryn_client_runtime::ClientRuntime::new()?;
-        runtime.block_on(replay_native_refresh(
-            &replay,
-            refresh,
-            name,
-            entry,
-            group_number,
-        ))??;
-    }
-    for (intent, operation, number, text) in [
-        (
-            Intent::GroupAdd("Raid Friends".into()),
-            vip::Operation::GroupAdd,
-            0,
-            "Raid Friends",
-        ),
-        (
-            Intent::GroupRename(group, "Raid Team".into()),
-            vip::Operation::GroupRename,
-            group,
-            "Raid Team",
-        ),
-    ] {
-        check_group_encoder(
-            intent,
-            vip::Request {
-                operation,
-                number,
-                text: text.into(),
-                icon: 0,
-                notify: false,
-                groups: vec![],
-            },
-        )?;
-    }
-    check_group_encoder(
-        Intent::Edit {
-            number: entry,
-            text: "node-boot friend".into(),
-            icon: 7,
-            notify: true,
-            groups: vec![group_number],
-        },
-        vip::Request {
-            operation: vip::Operation::Edit,
-            number: entry,
-            text: "node-boot friend".into(),
-            icon: 7,
-            notify: true,
-            groups: vec![group_number],
-        },
-    )?;
-    let mut panel = VipPanel {
-        selected: true,
-        ..VipPanel::default()
-    };
-
-    let add = request(&mut panel, Intent::Add(name.into())).ok_or("Add request refused")?;
-    assert_eq!(
-        vip::decode_request(add.kind, &add.payload).map_err(|e| format!("{e:?}"))?,
-        vip::Request {
-            operation: vip::Operation::Add,
-            number: 0,
-            text: name.into(),
-            icon: 0,
-            notify: false,
-            groups: vec![],
-        }
-    );
-    apply_result(&mut panel, &response(&replay.added)?);
-    assert_eq!(
-        (panel.revision, panel.feedback.clone()),
-        (added_revision, None)
-    );
-    assert!(!panel.pending);
-
-    let query = request(&mut panel, Intent::Query(0)).ok_or("Query request refused")?;
-    check_first_page_query(&query)?;
-    apply_result(&mut panel, &response(&replay.listed)?);
-    assert_eq!((panel.revision, panel.feedback.clone()), (revision, None));
-    let view: serde_json::Value =
-        serde_json::from_str(panel.view.as_deref().ok_or("view absent")?)?;
-    let item = only_item(&view, "entries")?;
-    assert_eq!(item["entry"].as_u64(), Some(entry));
-    assert_eq!(item["name"].as_str(), Some(name));
-    assert_eq!(item["description"].as_str(), Some("node-boot friend"));
-    assert_eq!(item["icon"].as_u64(), Some(7));
-    assert_eq!(item["notify"].as_bool(), Some(true));
-    assert_eq!(item["groups"], serde_json::json!([group]));
-    let renamed = only_item(&view, "groups")?;
-    assert_eq!(renamed["group"].as_u64(), Some(group));
-    assert_eq!(renamed["name"].as_str(), Some("Raid Team"));
-    assert_eq!(Some(panel_text(&panel)), panel.view.clone());
-    let listed_view = panel.view.clone();
-
-    // The duplicate Add advances the receipt revision and preserves the displayed list.
-    assert!(request(&mut panel, Intent::Add(name.into())).is_some());
-    apply_result(&mut panel, &response(&replay.duplicate)?);
-    assert_eq!(value(&replay.expected, "duplicate_code")?, "3");
-    assert_eq!(Some(panel.revision), revision.checked_add(1));
-    assert_eq!(
-        panel.feedback.as_deref(),
-        Some("Character is already listed")
-    );
-    assert_eq!(panel.view, listed_view);
-    assert_eq!(
-        panel_text(&panel),
-        format!(
-            "{}\r\nCharacter is already listed",
-            listed_view.unwrap_or_default()
-        )
-    );
-
-    // A truncated reply never reaches the panel.
-    assert!(vip::decode_result(&replay.listed[..replay.listed.len() - 3]).is_err());
-    Ok(())
+    let group = u8::try_from(group)?;
+    assert!((4..=8).contains(&group), "invalid custom VIP group");
+    let runtime = oteryn_client_runtime::ClientRuntime::new()?;
+    runtime.block_on(replay_native_refresh(
+        &replay,
+        &replay.refresh,
+        name,
+        entry,
+        group,
+    ))?
 }
 
 #[test]

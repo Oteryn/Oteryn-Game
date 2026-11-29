@@ -65,7 +65,7 @@ fn request(operation: wire::Operation, number: u64, text: &str) -> wire::Request
 }
 
 /// The raw VIP reply payload and its decoded result.
-async fn raw(
+pub(super) async fn raw(
     client: &mut DevClientSession,
     request: &wire::Request,
 ) -> TestResult<(Vec<u8>, wire::ResultView, u64)> {
@@ -76,10 +76,16 @@ async fn raw(
         .gated_command(wire::CAPABILITY_VIP_V1, kind, &payload)
         .await?;
     if reply.status != CommandStatus::Accepted {
+        evidence(&format!("VIP_REFUSAL command_id={} server_sequence={} status={:?}",
+            reply.command_id, reply.server_sequence, reply.status));
         return Err(format!("VIP command status {:?}", reply.status).into());
     }
     let decoded =
         wire::decode_result(&reply.payload).map_err(|e| format!("VIP reply undecodable: {e:?}"))?;
+    if decoded.code != 1 {
+        evidence(&format!("VIP_REFUSAL command_id={} server_sequence={} code={}",
+            reply.command_id, reply.server_sequence, decoded.code));
+    }
     Ok((reply.payload, decoded, reply.server_sequence))
 }
 
@@ -89,7 +95,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
     let mut watcher = connect_character(clients, 0x4b, 0).await?;
     character_prep::grant_premium(&watcher).await?;
-    evidence("S04A_FIXTURE account=q_s04a input=premium");
+    evidence("FIXTURE row=S04a account=q_s04a input=premium");
     let mut target = connect_character(clients, 0x4c, 1).await?;
     let name = super::full_row_s04a::peer_name(&mut watcher, &mut target).await?;
     evidence("S04A_CLIENT_DIAG step=discover-target observed=served-player-name");
@@ -99,8 +105,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         capture_and_relog(clients, watcher, &name),
     )
     .await?;
-    while_peer_live(&mut target, logout_once(&mut watcher, "watcher cleanup")).await?;
-    logout_once(&mut target, "target cleanup").await?;
+    while_peer_live(&mut target, async {
+        harness_support::asserted_logout(&mut watcher, clients.url).await?;
+        super::full_row_s04a::assert_no_collateral(&mut watcher)
+    }).await?;
+    harness_support::asserted_logout(&mut target, clients.url).await?;
+    super::full_row_s04a::assert_no_collateral(&mut target)?;
     Ok(expected)
 }
 
@@ -119,11 +129,12 @@ async fn while_peer_live<T>(
     let maintain = async {
         while matches!(done.try_recv(), Err(tokio::sync::oneshot::error::TryRecvError::Empty)) {
             peer.session_mut()
-                .service_liveness_discarding_events(Duration::from_millis(100))
+                .service_liveness(Duration::from_millis(100))
                 .await
                 .map_err(|error| format!("S04a fixture peer liveness failed: {error}"))?;
+            super::full_row_s04a::assert_no_collateral(peer)?;
         }
-        Ok::<(), String>(())
+        TestResult::Ok(())
     };
     let (result, liveness) = tokio::join!(action, maintain);
     let result = result?;
@@ -131,13 +142,6 @@ async fn while_peer_live<T>(
     Ok(result)
 }
 
-async fn logout_once(client: &mut DevClientSession, step: &str) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("S04a {step} logout refused: {reply:?}").into());
-    }
-    Ok(())
-}
 
 async fn capture_and_relog(
     clients: &SeamClients<'_>,
@@ -294,7 +298,9 @@ async fn capture_and_relog(
     }
     capture("s04a-expected.txt", expected.as_bytes())?;
     let old_session = watcher.join_snapshot().game_session_id;
-    logout_once(&mut watcher, "watcher before relog").await?;
+    super::full_row_s04a::assert_no_collateral(&mut watcher)?;
+    harness_support::asserted_logout(&mut watcher, clients.url).await?;
+    super::full_row_s04a::assert_no_collateral(&mut watcher)?;
     drop(watcher);
     let mut watcher = connect_character(clients, 0x4d, 0).await?;
     let (_, persisted, _) = raw(&mut watcher, &query).await?;
@@ -304,6 +310,8 @@ async fn capture_and_relog(
     {
         return Err("S04a client relog did not recover the exact edited list".into());
     }
+    super::full_row_s04a::assert_no_collateral(&mut watcher)?;
+    super::full_row_s04a::assert_saved_vip(clients, entry, group.number, persisted.revision, 1).await?;
     Ok((watcher, expected.replace('\n', ";")))
 }
 

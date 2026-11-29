@@ -16,8 +16,7 @@
 //!    removing the group from both the catalogue and entry. Remove the entry itself, then logout.
 use super::*;
 use oteryn_dev_client::DevClientSession;
-use oteryn_dev_client::client_runtime::vip::{self, vip as wire};
-use oteryn_protocol_oteryn::CommandStatus;
+use oteryn_dev_client::client_runtime::vip::vip as wire;
 use oteryn_protocol_oteryn::vip_presence::Status;
 use std::collections::BTreeSet;
 
@@ -127,19 +126,10 @@ async fn command(
     request: &wire::Request,
     step: &str,
 ) -> TestResult<wire::ResultView> {
-    let command = vip::VipCommand::new(request)
-        .ok_or_else(|| format!("step={step} observed=client-encoder-refused-request"))?;
-    let response = vip::send(client.session_mut(), &command)
+    let (_, result, _) = super::client_row_s04a::raw(client, request)
         .await
-        .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step={step} observed=transport-error:{error}"), error) })?;
-    if response.status != CommandStatus::Accepted {
-        return Err(format!(
-            "step={step} observed=status:{:?},code:{} need=accepted-command-frame",
-            response.status, response.result.code
-        )
-        .into());
-    }
-    Ok(response.result)
+        .map_err(|error| format!("step={step} {error}"))?;
+    Ok(result)
 }
 
 async fn ok(
@@ -241,10 +231,65 @@ async fn wait_presence(
     }
 }
 
-async fn logout(client: &mut DevClientSession, step: &str) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("step={step} observed=logout-reply:{reply:?}").into());
+
+pub(super) fn assert_no_collateral(client: &mut DevClientSession) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    for event in client.take_events() {
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::AchievementEarned(_)
+        ) {
+            return Err(format!("S04a unexpected collateral update: {event:?}").into());
+        }
+    }
+    Ok(())
+}
+
+/// Check the durable row independently of the VIP Query projection.
+pub(super) async fn assert_saved_vip(
+    clients: &SeamClients<'_>,
+    entry: u64,
+    group: u64,
+    revision: u64,
+    consent: i16,
+) -> TestResult {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let saved: serde_json::Value = sqlx::query_scalar(
+        "WITH vip AS (
+           SELECT account_id, world_id, revision FROM game_vip_lists
+           WHERE account_id=$1::uuid AND world_id=encode($2,'hex')::uuid
+         )
+         SELECT jsonb_build_array(
+           revision,
+           (SELECT jsonb_agg(jsonb_build_array(e.character_id, entry_no, description, icon, notify))
+            FROM game_vip_entries e JOIN vip USING (account_id, world_id)),
+           (SELECT jsonb_agg(jsonb_build_array(group_no, name))
+            FROM game_vip_groups g JOIN vip USING (account_id, world_id)),
+           (SELECT jsonb_agg(jsonb_build_array(m.character_id, group_no))
+            FROM game_vip_group_members m JOIN vip USING (account_id, world_id)),
+           (SELECT jsonb_agg(jsonb_build_array(c.inviter_character_id, c.character_id, c.consent))
+            FROM game_vip_consents c JOIN vip USING (account_id, world_id))
+         ) FROM vip",
+    )
+    .bind(&clients.accounts[0])
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    let watcher = uuid_text(&clients.characters[0]);
+    let peer = uuid_text(&clients.characters[1]);
+    let expected = serde_json::json!([
+        revision,
+        [[peer, entry, "node-boot friend", 7, true]],
+        [[group, "Raid Team"]],
+        [[peer, group]],
+        [[watcher, peer, consent]]
+    ]);
+    if saved != expected {
+        return Err(format!("S04a durable VIP mismatch: {saved}").into());
     }
     Ok(())
 }
@@ -255,7 +300,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     let clients = &SeamClients { accounts: &accounts, characters: &characters, ..*clients };
     let mut watcher = connect_character(clients, 0xb0, 0).await?;
     character_prep::grant_premium(&watcher).await?;
-    evidence("S04A_FIXTURE account=q_s04a input=premium");
+    evidence("FIXTURE row=S04a account=q_s04a input=premium");
     let mut target = connect_character(clients, 0xb1, 1).await?;
     for capability in [7, 43, 258] {
         if !watcher.selected_capabilities().contains(&capability) {
@@ -412,7 +457,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
                 && item["name"].as_str() == Some("Raid Team")
         })
     });
-    if !entry_ok
+    if renamed.number != group.number
+        || edited.revision.checked_add(1) != Some(renamed.revision)
+        || !entry_ok
         || !group_ok
         || edited.revision > retained.revision
         || renamed.revision != retained.revision
@@ -487,7 +534,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
     row.pass("online-presence", online);
-    logout(&mut target, "target-logout").await?;
+    harness_support::asserted_logout(&mut target, clients.url).await?;
     let offline = wait_presence(
         &mut watcher,
         entry,
@@ -510,7 +557,9 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     row.pass("login-notification", login);
 
     let old_session = watcher.join_snapshot().game_session_id;
-    logout(&mut watcher, "watcher-logout-for-relog").await?;
+    assert_no_collateral(&mut watcher)?;
+    harness_support::asserted_logout(&mut watcher, clients.url).await?;
+    assert_no_collateral(&mut watcher)?;
     drop(watcher);
     let mut watcher = connect_character(clients, 0xb3, 0).await?;
     if watcher.join_snapshot().game_session_id == old_session {
@@ -531,6 +580,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
+    assert_saved_vip(clients, entry, group.number, fresh.revision, 2).await?;
     row.pass("fresh-admission-durability", fresh.revision);
 
     let remove = ok(
@@ -604,8 +654,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         );
     }
     row.pass("entry-remove", removed.revision);
-    logout(&mut watcher, "watcher-final-logout").await?;
-    logout(&mut target, "target-final-logout").await?;
+    assert_no_collateral(&mut watcher)?;
+    harness_support::asserted_logout(&mut watcher, clients.url).await?;
+    assert_no_collateral(&mut watcher)?;
+    harness_support::asserted_logout(&mut target, clients.url).await?;
     row.pass("logout", "both-accepted");
     Ok(())
 }
