@@ -1012,27 +1012,55 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Verdict> {
         "clear-target",
         clear,
     )?;
-    client.service_liveness(Duration::from_millis(25)).await?;
-    let target_after = client
-        .session_mut()
-        .combat_state()
-        .map(|state| state.target);
-    expect(
-        target_after == Some(None),
-        "clear-target-state",
-        target_after,
-    )?;
-    reject_tracker_pushes(&mut client, "tracker-after-target-clear")?;
+    let clear_deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    loop {
+        reject_tracker_pushes(&mut client, "tracker-after-target-clear")?;
+        let state = client.session_mut().combat_state().copied();
+        if state.is_some_and(|state| state.target.is_none()) {
+            break;
+        }
+        let remaining = clear_deadline.saturating_duration_since(tokio::time::Instant::now());
+        expect(!remaining.is_zero(), "clear-target-state", state)?;
+        client
+            .service_liveness(remaining.min(Duration::from_millis(250)))
+            .await?;
+    }
     let from = tile(client.world_spatial().actor_position)?;
-    let path = route(world, from, |at| at == STAGING_TILE)
-        .ok_or("no route out of the active rat spawn")?;
+    let path = route(world, from, |at| is_logout_rest_tile(world, at))
+        .ok_or("no route from the rat spawn to a protection zone")?;
+    evidence(&format!(
+        "p22d sanctuary-route from={from:?} steps={}",
+        path.len()
+    ));
     walk_path(&mut client, world, path).await?;
+    let sanctuary = tile(client.world_spatial().actor_position)?;
     expect(
-        tile(client.world_spatial().actor_position)? == STAGING_TILE,
-        "post-combat-staging",
-        STAGING_TILE,
+        is_logout_rest_tile(world, sanctuary),
+        "post-combat-protection-zone",
+        sanctuary,
     )?;
-    wait_combat_clear(&mut client, &cast_log, aggression_start, server_ts).await?;
+    expect(
+        client
+            .session_mut()
+            .combat_state()
+            .is_some_and(|state| state.target.is_none()),
+        "sanctuary-attack-stopped",
+        sanctuary,
+    )?;
+    let sanctuary_sequence = client.last_server_sequence();
+    evidence(&format!(
+        "p22d aggression-ended target={:?} protection_zone={sanctuary:?} sequence={sanctuary_sequence}",
+        target.entity
+    ));
+    let sanctuary_log_end = std::fs::metadata(&cast_log)?.len();
+    wait_combat_clear(
+        &mut client,
+        &cast_log,
+        aggression_start,
+        sanctuary_log_end,
+        server_ts,
+    )
+    .await?;
     reject_tracker_pushes(&mut client, "tracker-before-logout")?;
     let original_session = client.join_snapshot().game_session_id;
     logout(&mut client).await?;
@@ -1133,6 +1161,7 @@ async fn wait_combat_clear(
     client: &mut DevClientSession,
     log: &std::path::Path,
     offset: u64,
+    sanctuary_log_end: u64,
     cast_at: u64,
 ) -> TestResult {
     use std::io::{BufRead, Seek, SeekFrom};
@@ -1144,9 +1173,44 @@ async fn wait_combat_clear(
     let aggression_prefix =
         format!("SEAM_EVIDENCE qualified_aggression session={session:032x} at_us=");
     let sample_prefix = format!("SEAM_EVIDENCE qualified_combat session={session:032x} at_us=");
-    let mut log = std::io::BufReader::new(std::fs::File::open(log)?);
-    log.seek(SeekFrom::Start(offset))?;
+    use std::io::Read;
+    let mut file = std::fs::File::open(log)?;
+    file.seek(SeekFrom::Start(offset))?;
     let mut lock = None;
+    let history_len = sanctuary_log_end
+        .checked_sub(offset)
+        .ok_or("invalid aggression history")?;
+    for line in std::io::BufReader::new((&mut file).take(history_len)).lines() {
+        let line = line?;
+        if let Some(fields) = line.strip_prefix(&aggression_prefix) {
+            let (at, fields) = fields
+                .split_once(" duration_us=")
+                .ok_or("malformed lock application")?;
+            let (duration, expiry) = fields
+                .split_once(" expiry_us=")
+                .ok_or("missing server lock expiry")?;
+            let (at, duration, expiry) = (
+                at.parse::<u64>()?,
+                duration.parse::<u64>()?,
+                expiry.parse::<u64>()?,
+            );
+            expect(
+                duration == LOCK_US && at.checked_add(LOCK_US) == Some(expiry),
+                "combat-lock-server-duration",
+                (at, duration, expiry),
+            )?;
+            if lock.is_none_or(|(previous, _)| at > previous) {
+                lock = Some((at, expiry));
+            }
+        }
+    }
+    let (applied, expiry) =
+        lock.ok_or("missing last qualified aggression before protection zone")?;
+    evidence(&format!(
+        "p22d last-qualified-aggression session={session:032x} applied_us={applied} expiry_us={expiry}"
+    ));
+    file.seek(SeekFrom::Start(offset))?;
+    let mut log = std::io::BufReader::new(file);
     let mut unlocked_at = None;
     let mut line = String::new();
     let mut next_line = offset;
@@ -1161,31 +1225,12 @@ async fn wait_combat_clear(
                 log.seek(SeekFrom::Start(next_line))?;
                 break;
             }
+            let line_start = next_line;
             next_line += line.len() as u64;
-            if let Some(fields) = line.trim_end().strip_prefix(&aggression_prefix) {
-                let (at, fields) = fields
-                    .split_once(" duration_us=")
-                    .ok_or("malformed lock application")?;
-                let (duration, expiry) = fields
-                    .split_once(" expiry_us=")
-                    .ok_or("missing server lock expiry")?;
-                let (at, duration, expiry) = (
-                    at.parse::<u64>()?,
-                    duration.parse::<u64>()?,
-                    expiry.parse::<u64>()?,
+            if line_start >= sanctuary_log_end && line.starts_with(&aggression_prefix) {
+                return Err(
+                    format!("aggression-after-protection-zone: {}", line.trim_end()).into(),
                 );
-                if lock.is_none_or(|(previous, _)| at > previous) {
-                    evidence(&format!(
-                        "p22d lock session={session:032x} applied_us={at} duration_us={duration} expiry_us={expiry}"
-                    ));
-                    expect(
-                        duration == LOCK_US && at.checked_add(LOCK_US) == Some(expiry),
-                        "combat-lock-server-duration",
-                        (at, duration, expiry),
-                    )?;
-                    lock = Some((at, expiry));
-                    unlocked_at = None;
-                }
             }
             if let Some(fields) = line.trim_end().strip_prefix(&sample_prefix) {
                 let (at, fields) = fields
@@ -1199,11 +1244,7 @@ async fn wait_combat_clear(
                     locked.parse::<bool>()?,
                     sampled_unix.parse::<u64>()?,
                 );
-                if at >= cast_at
-                    && let Some((applied, expiry)) = lock
-                    && at >= applied
-                    && unlocked_at.is_none()
-                {
+                if at >= cast_at && at >= applied && unlocked_at.is_none() {
                     last_sample = Some(at);
                     let cutoff = expiry
                         .checked_add(SAMPLE_US)
