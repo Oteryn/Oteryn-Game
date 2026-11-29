@@ -77,8 +77,8 @@ async fn first_entry(client: &mut DevClientSession) -> TestResult<Option<wire::E
     }
 }
 
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let (result, detail, _, _) = logout_retrying_busy(client).await?;
+async fn logout(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+    let (result, detail, _, _) = harness_support::asserted_logout(client, clients.url).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());
     }
@@ -199,7 +199,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .contains(&wire::CAPABILITY_HOUSE_FURNITURE_ROTATION_V1)
     {
         let selected = format!("{:?}", client.selected_capabilities());
-        logout(&mut client).await?;
+        logout(&mut client, clients).await?;
         return Err(format!(
             "step=admit observed=capability-445-not-selected;selected={selected};needed=house-capability"
         )
@@ -214,7 +214,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 Ok(_) => "empty-catalogue;needed=owned-house-with-rotatable-furniture".to_owned(),
                 Err(error) => error.to_string(),
             };
-            logout(&mut client).await?;
+            logout(&mut client, clients).await?;
             return Err(format!("step=query observed={observed}").into());
         }
     };
@@ -229,7 +229,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             format!("step=rotate observed=revision:{before}->{after};needed=advance").into(),
         );
     }
-    logout(&mut client).await?;
+    logout(&mut client, clients).await?;
     drop(client);
     let mut fresh = connect_character(clients, 0xca, 0).await?;
     // Fresh admission may restore the saved House scope. Enter from the
@@ -242,7 +242,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         enter_house(&mut fresh, clients).await?;
     }
     let durable = first_entry_with(&mut fresh, &key).await;
-    logout(&mut fresh).await?;
+    logout(&mut fresh, clients).await?;
     if durable? != after {
         return Err("step=fresh observed=revision-not-durable".into());
     }
