@@ -72,7 +72,10 @@ async fn prepare_player(
     Ok(client)
 }
 
-async fn observe(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
+pub(super) async fn with_open_pvp<T>(
+    clients: &SeamClients<'_>,
+    journey: impl AsyncFnOnce(&SeamClients<'_>) -> TestResult<T>,
+) -> TestResult<T> {
     let url = required("NODE_BOOT_PVP_DATABASE_URL")?;
     let address = required("NODE_BOOT_PVP_ADDRESS")?.parse()?;
     let world = crate::node::uuid_bytes(&required("NODE_BOOT_PVP_WORLD_ID")?)
@@ -129,7 +132,7 @@ async fn observe(clients: &SeamClients<'_>) -> TestResult<(Vec<u8>, String)> {
         runtime: None,
         ..*clients
     };
-    flow(&scope).await
+    journey(&scope).await
 }
 
 async fn walk_pair(
@@ -491,7 +494,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         let root = std::env::var_os("NODE_BOOT_S08_CAPTURE_DIR")
             .ok_or("step=capture no capture directory")?;
         let root = Path::new(&root);
-        let (payload, expected) = observe(clients).await?;
+        let (payload, expected) = with_open_pvp(clients, flow).await?;
         for (name, bytes) in [
             ("s08-skull.bin", payload.as_slice()),
             ("s08-expected.txt", expected.as_bytes()),

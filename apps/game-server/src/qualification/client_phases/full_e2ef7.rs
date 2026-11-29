@@ -797,7 +797,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, groups: &verdict::Grou
         additional_rows(clients).await;
     }
     if groups.runs("f7cont") {
-        continuation_rows(clients).await;
+        continuation_row(clients, "P21", IMBUE_ACTIONS).await;
     }
     if groups.runs("f7forge") {
         forge_row(clients).await;
@@ -3588,72 +3588,81 @@ const IMBUE_ACTIONS: &[&str] = &[
     "final-logout",
 ];
 
-async fn continuation_rows(clients: &SeamClients<'_>) {
-    for (id, actions) in [("S08", PVP_ACTIONS), ("P21", IMBUE_ACTIONS)] {
-        let mut row = JourneyRow::new(id, actions);
-        let watch = row.actions.watch();
-        let mut connections = [None, None];
-        let mut pvp_connections = [None, None];
-        let result = async {
-            let world = qualification_world(clients)?;
-            if id == "S08" {
-                pvp_journey(
-                    &mut row,
-                    &mut connections,
-                    &mut pvp_connections,
-                    clients,
-                    world,
-                )
-                .await
-            } else {
-                imbuement_journey(&mut row, &mut connections[0], clients, world).await
-            }
-        };
-        let mut completed = false;
-        let mut result = watch
-            .bound(
-                Duration::from_secs(1_800),
-                format!("{id}: journey deadline; required observations incomplete"),
-                async {
-                    let result = result.await;
-                    completed = true;
-                    result
-                },
-            )
-            .await;
-        if !completed || observer_cancelled(&result) {
-            connections = [None, None];
-            pvp_connections = [None, None];
-        }
-        let admitted = connections.iter().flatten().count();
-        let mut released = 0;
-        for connection in connections.iter_mut().rev().flatten() {
-            let cleanup = async {
-                connection.session_mut().attack_target(None).await?;
-                release_when_unlocked(connection, Duration::from_secs(920)).await
-            };
-            match tokio::time::timeout(Duration::from_secs(940), cleanup).await {
-                Ok(Ok(())) => released += 1,
-                other => result = Err(format!("{id}: cleanup={other:?};journey={result:?}").into()),
-            }
-        }
-        let raw_admitted = pvp_connections.iter().flatten().count();
-        let [first, second] = &mut pvp_connections;
-        let (first, second) = join(cleanup_pvp(first.as_mut()), cleanup_pvp(second.as_mut())).await;
-        let mut raw_released = 0;
-        for cleanup in [first, second] {
-            match cleanup {
-                Ok(count) => raw_released += count,
-                Err(error) => {
-                    result = Err(format!("PvP raw cleanup:{error};journey={result:?}").into())
-                }
-            }
-        }
-        if admitted + raw_admitted > 0 && admitted == released && raw_admitted == raw_released {
-            row.pass("final-logout");
-        }
-        row.finish(&result);
+pub(super) async fn s08_packet(clients: &SeamClients<'_>) {
+    let result = client_row_s08::with_open_pvp(clients, async |scope| {
+        continuation_row(scope, "S08", PVP_ACTIONS).await;
+        Ok(())
+    })
+    .await;
+    if result.is_err() {
+        JourneyRow::new("S08", PVP_ACTIONS).finish(&result);
     }
+}
+
+async fn continuation_row(clients: &SeamClients<'_>, id: &'static str, actions: &'static [&'static str]) {
+    let mut row = JourneyRow::new(id, actions);
+    let watch = row.actions.watch();
+    let mut connections = [None, None];
+    let mut pvp_connections = [None, None];
+    let result = async {
+        let world = qualification_world(clients)?;
+        if id == "S08" {
+            pvp_journey(
+                &mut row,
+                &mut connections,
+                &mut pvp_connections,
+                clients,
+                world,
+            )
+            .await
+        } else {
+            imbuement_journey(&mut row, &mut connections[0], clients, world).await
+        }
+    };
+    let mut completed = false;
+    let mut result = watch
+        .bound(
+            Duration::from_secs(1_800),
+            format!("{id}: journey deadline; required observations incomplete"),
+            async {
+                let result = result.await;
+                completed = true;
+                result
+            },
+        )
+        .await;
+    if !completed || observer_cancelled(&result) {
+        connections = [None, None];
+        pvp_connections = [None, None];
+    }
+    let admitted = connections.iter().flatten().count();
+    let mut released = 0;
+    for connection in connections.iter_mut().rev().flatten() {
+        let cleanup = async {
+            connection.session_mut().attack_target(None).await?;
+            release_when_unlocked(connection, Duration::from_secs(920)).await
+        };
+        match tokio::time::timeout(Duration::from_secs(940), cleanup).await {
+            Ok(Ok(())) => released += 1,
+            other => result = Err(format!("{id}: cleanup={other:?};journey={result:?}").into()),
+        }
+    }
+    let raw_admitted = pvp_connections.iter().flatten().count();
+    let [first, second] = &mut pvp_connections;
+    let (first, second) = join(cleanup_pvp(first.as_mut()), cleanup_pvp(second.as_mut())).await;
+    let mut raw_released = 0;
+    for cleanup in [first, second] {
+        match cleanup {
+            Ok(count) => raw_released += count,
+            Err(error) => {
+                result = Err(format!("PvP raw cleanup:{error};journey={result:?}").into())
+            }
+        }
+    }
+    if admitted + raw_admitted > 0 && admitted == released && raw_admitted == raw_released {
+        row.pass("final-logout");
+    }
+    row.finish(&result);
 }
 
 async fn character_tab(

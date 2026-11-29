@@ -522,6 +522,12 @@ class StageDumpTests(unittest.TestCase):
         failed = self.run_stage('false')
         self.assertRegex(failed, r'PG_OBSERVE dump --stage sample --dir \S+ --activity \S+activity.log --verbose')
 
+    def test_s08_full_has_no_known_failure_waiver(self):
+        known = Path(__file__).with_name("known_fail_rows.txt").read_text()
+        rows = {line.split()[0] for line in known.splitlines()
+                if line.strip() and not line.lstrip().startswith("#")}
+        self.assertNotIn("S08.full", rows)
+
     def test_unexpected_row_failure_preserves_first_node_log(self):
         with tempfile.TemporaryDirectory() as temp:
             script = textwrap.dedent(f'''\

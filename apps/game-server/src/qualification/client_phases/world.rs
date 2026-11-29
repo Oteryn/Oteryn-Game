@@ -2503,6 +2503,7 @@ pub(super) async fn journeys(
                     release_row_characters(clients).await
                 })
                 .await;
+                full_e2ef7::s08_packet(clients).await;
             }
             if e2e_row_selected(199) {
                 verdict::indexed("S13c.client", async {

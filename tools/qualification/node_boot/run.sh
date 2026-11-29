@@ -1255,6 +1255,11 @@ stage() { # name prerequisite... -- function
     fi
     if [[ "$name" == seam_stages ]]; then
       local row expected w19a
+      if s08_client_selected &&
+        [[ $(grep -Ec '^SEAM_EVIDENCE e2e_all scenario=S08\.full status=PASS( |$)' "$WORK/stage-$name.log" || true) != 1 ]]; then
+        STATUS[$name]="FAIL(rows)"
+        echo "NODE_BOOT_STAGE_FAILED $name row=S08.full required_status=PASS"
+      fi
       w19a="$(w19a_rows)"
       for row in $w19a; do
         case "$row" in W19a.full) expected=PASS ;; W19a.client) expected=CAPTURED ;; esac
