@@ -2613,7 +2613,8 @@ pub(super) async fn journeys(
             }
             if e2e_row_selected(214) || w16_full_selected {
                 verdict::indexed("W16.client", async {
-                    client_row_w16::run_packet(clients, world).await;
+                    let occupied = client_row_w16::occupied_cells(&metadata.npcs, &metadata.spawns);
+                    client_row_w16::run_packet(clients, world, &occupied).await;
                     release_row_characters(clients).await
                 })
                 .await;

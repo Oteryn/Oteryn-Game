@@ -96,13 +96,46 @@ fn approach_route(
         .map_err(|visited| format!("W16 no route from town to Venore ({visited} visited)").into())
 }
 
+pub(super) fn occupied_cells(
+    npcs: &oteryn_world_bundle::npc::Table,
+    spawns: &oteryn_world_bundle::spawn::Table,
+) -> std::collections::BTreeSet<TilePos> {
+    let npcs = npcs
+        .npcs
+        .iter()
+        .flat_map(|npc| &npc.placements)
+        .map(|placement| TilePos {
+            x: placement.x,
+            y: placement.y,
+            floor: placement.floor,
+        });
+    let spawns = spawns.sources.iter().flat_map(|source| {
+        source.points.iter().map(|point| TilePos {
+            x: point.x,
+            y: point.y,
+            floor: source.floor,
+        })
+    });
+    npcs.chain(spawns).collect()
+}
+
+fn approach_landing(
+    world: &BundleWorld,
+    occupied: &std::collections::BTreeSet<TilePos>,
+    cell: TilePos,
+    direction: StepDirection,
+) -> Option<TilePos> {
+    destination(world, cell, direction).filter(|landing| !occupied.contains(landing))
+}
+
 async fn drive<S: oteryn_dev_client::native_session::SessionStream>(
     session: &mut Session<S>,
     world: &BundleWorld,
+    occupied: &std::collections::BTreeSet<TilePos>,
     live: bool,
 ) -> TestResult {
     // Plan once from the admitted town. Every landing must then be earned by STEP.
-    let next = |cell, direction| destination(world, cell, direction);
+    let next = |cell, direction| approach_landing(world, occupied, cell, direction);
     let route = approach_route(session.world_spatial().actor_position, next)?;
     let mut at = TOWN;
     for direction in route {
@@ -120,7 +153,10 @@ async fn drive<S: oteryn_dev_client::native_session::SessionStream>(
                 occupants,
             )
             .map_err(|error| format!("W16 blocked: {outcome:?}: {error}"))?;
-            return Err(format!("W16 blocked by {occupant:?}: {outcome:?}").into());
+            return Err(format!(
+                "W16 blocked from {at:?} to {landing:?} by {occupant:?}: {outcome:?}"
+            )
+            .into());
         }
         harness_support::route_step(&outcome, position(landing))?;
         for event in session.take_events() {
@@ -377,7 +413,11 @@ pub(super) fn check_logout_tail<S: oteryn_dev_client::native_session::SessionStr
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<String> {
+async fn journey(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    occupied: &std::collections::BTreeSet<TilePos>,
+) -> TestResult<String> {
     let fixture = character_prep::dedicated_character(clients, "NODE_BOOT_W16_ACCOUNT").await?;
     let fixture_clients = fixture.clients(clients);
     let initial = &fixture_clients;
@@ -388,7 +428,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult<S
     let inventory = client.inventory().cloned();
     let containers = client.session_mut().container_views().cloned();
     let stored_inventory = durable_inventory(initial).await?;
-    drive(client.session_mut(), world, true).await?;
+    drive(client.session_mut(), world, occupied, true).await?;
     harness_support::asserted_logout(&mut client, initial.url).await?;
     check_logout_tail(client.session_mut(), LANDING)?;
     if client.inventory() != inventory.as_ref()
@@ -526,9 +566,12 @@ fn capture_proof(server: &[u8], commands: &[u8], character: &[u8]) -> String {
         .collect()
 }
 
-fn qualification_bundle() -> TestResult<&'static BundleWorld> {
-    load_world(
-        std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?,
+fn qualification_bundle() -> TestResult<(&'static BundleWorld, std::collections::BTreeSet<TilePos>)>
+{
+    let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+    let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+    let world = load_world(
+        bytes,
         &serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?,
         WorldId::decode(
             &crate::node::uuid_bytes(&required("NODE_BOOT_WORLD_ID")?)
@@ -538,7 +581,8 @@ fn qualification_bundle() -> TestResult<&'static BundleWorld> {
             &crate::node::uuid_bytes(&required("NODE_BOOT_CHANNEL_ID")?)
                 .ok_or("invalid W16 channel id")?,
         )?,
-    )
+    )?;
+    Ok((world, occupied_cells(&metadata.npcs, &metadata.spawns)))
 }
 
 #[test]
@@ -553,7 +597,7 @@ fn w16_native_dialogue_replay() -> TestResult {
     }
     let expected_session = required("NODE_BOOT_W16_CAPTURE_SESSION")?;
     let character_id = crate::foundation::CharacterId::decode(&character)?;
-    let world = qualification_bundle()?;
+    let (world, occupied) = qualification_bundle()?;
     tokio::runtime::Builder::new_current_thread()
         .enable_all()
         .build()?
@@ -574,17 +618,22 @@ fn w16_native_dialogue_replay() -> TestResult {
                 {
                     return Err("W16 replay admission belongs to a different session".into());
                 }
-                drive(session, world, false).await?;
+                drive(session, world, &occupied, false).await?;
                 harness_support::asserted_replay_logout(session).await?;
                 check_logout_tail(session, LANDING)
             },
         ))
 }
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
+pub(super) async fn run_packet(
+    clients: &SeamClients<'_>,
+    world: &BundleWorld,
+    occupied: &std::collections::BTreeSet<TilePos>,
+) {
     match verdict::indexed_timeout(
-        Duration::from_secs(1200),
-        verdict::observe(journey(clients, world)),
+        // The approach is roughly a thousand paced commands. Each command retains its own deadline.
+        Duration::from_secs(3600),
+        verdict::observe(journey(clients, world, occupied)),
     )
     .await
     {
@@ -606,10 +655,37 @@ mod tests {
     #[test]
     #[ignore = "requires the compiled W16 qualification bundle"]
     fn w16_compiled_town_to_wayland_route() -> TestResult {
-        let world = qualification_bundle()?;
-        let route = approach_route(position(TOWN), |cell, direction| {
+        let (world, occupied) = qualification_bundle()?;
+        let previous = approach_route(position(TOWN), |cell, direction| {
             destination(world, cell, direction)
         })?;
+        let mut cell = TOWN;
+        let mut crossed_occupant = false;
+        for (index, direction) in previous.into_iter().enumerate() {
+            cell = destination(world, cell, direction).ok_or("missing legacy edge")?;
+            if occupied.contains(&cell) {
+                println!(
+                    "W16 terrain-only route enters an authored occupant cell at STEP {}: {cell:?}",
+                    index + 1
+                );
+                crossed_occupant = true;
+            }
+        }
+        assert!(
+            crossed_occupant,
+            "qualification bundle no longer reproduces the terrain-only planning gap"
+        );
+        let next = |cell, direction| approach_landing(world, &occupied, cell, direction);
+        let route = approach_route(position(TOWN), next)?;
+        let mut at = TOWN;
+        for &direction in &route {
+            at = destination(world, at, direction).ok_or("missing planned edge")?;
+            assert!(
+                !occupied.contains(&at),
+                "route enters an authored occupant cell"
+            );
+        }
+        assert_eq!(position(at), APPROACH);
         println!("W16 town-to-Wayland STEP count={}", route.len());
         assert!(!route.is_empty());
         Ok(())
