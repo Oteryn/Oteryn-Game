@@ -170,6 +170,71 @@ fn private_channel_legacy_sender_entry_never_creates_a_parallel_local_room() -> 
 }
 
 #[test]
+fn private_channel_send_bypasses_active_spam_mute_and_preserves_the_bucket() -> TestResult {
+    use crate::chat::relay::{RelayKey, RelayKeyRing};
+    use crate::domain::character_name::CharacterName;
+    use crate::durability::private_channel::Publication;
+    use crate::gameplay_transport::{chat_intent::ChatRuntime, chat_relay::ChatRelay};
+    use oteryn_gameplay_social_rules::spam::BUCKET_LINES;
+    use oteryn_simulation_determinism::SemanticTimeMicros;
+    use std::str::FromStr as _;
+    use std::sync::Arc;
+
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    let _guard = runtime.enter();
+    let admitted = admitted(1)?;
+    let session = admitted.game_session_id;
+    let now = SemanticTimeMicros::from_micros(1);
+    let chat = ChatRuntime::default();
+    chat.admit(session, "Aela", now);
+    let ring = RelayKeyRing::new(vec![RelayKey::new(1, 0, [1; 32])])?;
+    let options =
+        sqlx::postgres::PgConnectOptions::from_str("postgresql://nobody@127.0.0.1:1/none")?;
+    let relay = Arc::new(
+        ChatRelay::new(ring, *admitted.world_id.as_bytes(), options)
+            .map_err(|error| format!("relay fixture: {error:?}"))?,
+    );
+    chat.install_relay(Arc::clone(&relay));
+    let publication = Publication {
+        channel_id: interest().channel_id,
+        epoch: interest().epoch,
+        sender_name: CharacterName::parse("Aela").map_err(|_| "invalid fixture name")?,
+    };
+    let text = ChatText::parse("private room line").map_err(|_| "invalid fixture text")?;
+    let send = || send::seal(&chat, session, &publication, text.clone());
+    assert_eq!(send(), Err(result(ChatDisposition::ChatUnavailable)));
+    relay.force_ready(now.get());
+    let ordinary_line = || chat.pre_gate_relay(session, None, text.as_str(), now);
+    for _ in 0..BUCKET_LINES {
+        assert_eq!(ordinary_line(), None);
+    }
+    let mute = ordinary_line().ok_or("expected an ordinary-chat spam mute")?;
+    assert_eq!(mute.disposition, ChatDisposition::Muted);
+    let sent = send();
+    assert_eq!(
+        sent.as_ref().err(),
+        None,
+        "private room send during spam mute"
+    );
+    assert_eq!(
+        ordinary_line(),
+        Some(mute),
+        "the room leaves the spam mute active"
+    );
+
+    let fresh = GameSessionId::decode(&id(4))?;
+    chat.admit(fresh, "Aela", now);
+    let sent = send::seal(&chat, fresh, &publication, text.clone());
+    assert_eq!(sent.as_ref().err(), None);
+    for _ in 0..BUCKET_LINES {
+        assert_eq!(chat.pre_gate_relay(fresh, None, text.as_str(), now), None);
+    }
+    Ok(())
+}
+
+#[test]
 fn private_channel_member_reads_show_the_extension_and_notify_after_the_baseline() -> TestResult {
     use oteryn_protocol_oteryn::chat::line_extended::ChannelNoticeKind;
     use oteryn_protocol_oteryn::chat::private_channel::InvitedChannel;
