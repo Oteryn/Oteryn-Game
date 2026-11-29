@@ -7,6 +7,7 @@
 //! The index is read from the active generation rather than carried on `ChannelContentPin`:
 //! `foundation` is also compiled into the durability integration tests without `content`.
 
+use super::ComposedFreshAdmission;
 use super::capabilities::{
     ITEM_VIEW_OFFERED_CAPABILITIES, OfferedCapability, PRODUCTION_OFFERED_CAPABILITIES,
 };
@@ -16,7 +17,6 @@ use super::item_view::{
     inventory_from_backpack,
 };
 use super::world_spatial::{ActorPosition, ChannelEntity, VisibleKind};
-use super::{AdmissionRetryBudget, ComposedFreshAdmission};
 use super::{FreshAdmissionStore, GameSessionId, GameSessionState};
 use crate::combat_pickup::GroundPickupError;
 use crate::content::ActiveGeneration;
@@ -207,20 +207,16 @@ pub(super) async fn observe_item_target(
     let Some(corpse) = corpse else {
         return Some(gone);
     };
-    let budget = AdmissionRetryBudget::for_command(admission.root);
-    let entries = budget
-        .retry_durability("corpse_open_contents", || async {
-            match admission
-                .root
-                .read_corpse_contents(admission.character, corpse.item.item_instance_id)
-                .await
-            {
-                Err(ItemTransferError::Unavailable(error)) => Err(error),
-                outcome => Ok(outcome),
-            }
-        })
+    let entries = admission
+        .root
+        .read_corpse_contents(admission.character, corpse.item.item_instance_id)
         .await;
-    let Ok(Ok(Some(entries))) = entries else {
+    if let Err(ItemTransferError::Unavailable(error)) = &entries {
+        super::operator_event(&format!(
+            "event=corpse_open_contents_refused error={error:?}"
+        ));
+    }
+    let Ok(Some(entries)) = entries else {
         return Some(gone);
     };
     let contents = entries

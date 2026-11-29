@@ -578,7 +578,8 @@ n07c_client_replay "$WORK/seam.log"
             seam_log = Path(work, 'seam.log')
             seam_log.write_text(
                 'SEAM_EVIDENCE e2e_capture scenario=N07c.client status=CAPTURED '
-                f'evidence=session={session};sequence_before=3;sequence_after=5;\n'
+                'evidence=raw-analyser-deltas;'
+                + (capture / 'n07c-expected.txt').read_text().replace('\n', ';') + '\n'
             )
             env['REPLAY_TEST_RESULT'] = 'test result: ok. 0 passed; 0 failed; 0 ignored;'
             empty = bash(script, env=env)
@@ -605,6 +606,13 @@ n07c_client_replay "$WORK/seam.log"
             self.assertNotEqual(foreign.returncode, 0)
             self.assertIn('outside the live combat sequence', foreign.stderr)
             self.assertNotIn('status=PASS', foreign.stdout)
+            bound.write_text(original.replace('event_0=legacy 4 0 1 ff\n', ''))
+            omitted = bash(script, env=env)
+            self.assertNotEqual(omitted.returncode, 0)
+            bound.write_text(original.replace('1 ff', '1 aa'))
+            changed = bash(script, env=env)
+            self.assertIn('capture differs from the complete live verdict', changed.stderr)
+            self.assertNotEqual(changed.returncode, 0)
             bound.write_text(original)
             with seam_log.open('a') as log:
                 log.write('SEAM_EVIDENCE e2e_row_release account=1 error=fixture still held\n')

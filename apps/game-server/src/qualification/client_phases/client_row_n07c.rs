@@ -138,22 +138,11 @@ fn drain_rat_tail(
     for event in client.take_events() {
         check_collateral(&event, inventory_before, Some(corpse))?;
         track_aggressors(&event, aggressors)?;
-        let settlement = |fact: &AnalyserFact| {
-            matches!(
-                fact,
-                AnalyserFact::Kill { .. }
-                    | AnalyserFact::Experience { .. }
-                    | AnalyserFact::KillLoot { .. }
-                    | AnalyserFact::Dropped(_)
-            )
-        };
         let late_sequence = match &event {
-            SessionEvent::AnalyserFacts(delta) if delta.value.iter().any(settlement) => {
+            SessionEvent::AnalyserFacts(delta) if !delta.value.is_empty() => {
                 Some(delta.server_sequence)
             }
-            SessionEvent::AnalyserAttributedFacts(delta)
-                if delta.value.iter().any(|fact| settlement(&fact.fact)) =>
-            {
+            SessionEvent::AnalyserAttributedFacts(delta) if !delta.value.is_empty() => {
                 Some(delta.server_sequence)
             }
             _ => None,
@@ -249,7 +238,6 @@ async fn walk_rat_route(
         let step = client.step(direction).await?;
         let actual = tile(client.world_spatial().actor_position)?;
         if step.disposition == StepDisposition::Blocked && actual == from {
-            client.service_liveness(Duration::from_millis(100)).await?;
             let occupant = client
                 .world_entities()
                 .and_then(|view| {
@@ -327,7 +315,7 @@ async fn move_to_encounter_tile(
     world: &BundleWorld,
     spawns: &oteryn_world_bundle::spawn::Table,
     aggressors: &mut Vec<EntityRef>,
-) -> TestResult<std::collections::BTreeSet<TilePos>> {
+) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
     let mut spawn_exclusions = std::collections::BTreeSet::new();
     for source in &spawns.sources {
@@ -392,7 +380,7 @@ async fn move_to_encounter_tile(
         return Err(format!("Rat approach has no detour around {blocked:?}").into());
     }
     verify_no_aggressor(client, aggressors)?;
-    Ok(spawn_exclusions)
+    Ok(())
 }
 
 async fn place_rat(client: &mut DevClientSession) -> TestResult<EntityRef> {
@@ -424,82 +412,6 @@ async fn place_rat(client: &mut DevClientSession) -> TestResult<EntityRef> {
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     }
-}
-
-async fn retreat_for_logout(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    aggressors: &mut Vec<EntityRef>,
-    inventory_before: &CharacterInventory,
-    corpse: &OpenContainer,
-    spawn_exclusions: &std::collections::BTreeSet<TilePos>,
-) -> TestResult {
-    use crate::movement::interest::{VisibilityPosition, VisibilitySettings};
-
-    let mut blocked_steps = std::collections::BTreeSet::new();
-    for _ in 0..8 {
-        let Some(attacker) = live_aggressor(client, aggressors)? else {
-            return Ok(());
-        };
-        let from = tile(client.world_spatial().actor_position)?;
-        let view = client
-            .world_entities()
-            .ok_or("Rat retreat entity view missing")?;
-        let occupied: std::collections::BTreeSet<_> = view
-            .iter()
-            .filter(|entry| &entry.entity.identity != view.own_identity())
-            .filter_map(|entry| tile(entry.position).ok())
-            .collect();
-        let attacker_positions = aggressors
-            .iter()
-            .filter_map(|entity| view.get(entity))
-            .filter(|entry| entry.kind == EntityKind::Creature)
-            .map(|entry| {
-                VisibilityPosition::new(entry.position.x, entry.position.y, entry.position.floor)
-            })
-            .collect::<Result<Vec<_>, _>>()
-            .map_err(|error| format!("Rat retreat attacker position: {error:?}"))?;
-        let logout_tile = |at: TilePos| {
-            world
-                .base()
-                .tile(at.x, at.y, at.floor)
-                .is_some_and(|tile| !tile.no_logout())
-        };
-        let goal = |at: TilePos| {
-            logout_tile(at)
-                && VisibilityPosition::new(i32::from(at.x), i32::from(at.y), -i16::from(at.floor))
-                    .is_ok_and(|position| {
-                        attacker_positions
-                            .iter()
-                            .all(|&enemy| !VisibilitySettings::REFERENCE.can_see(position, enemy))
-                    })
-        };
-        let preferred_exclusions = spawn_exclusions.union(&blocked_steps).copied().collect();
-        let plan = |exclusions: &std::collections::BTreeSet<TilePos>| {
-            route_avoiding(world, from, goal, |at| {
-                !occupied.contains(&at) && !exclusions.contains(&at)
-            })
-            .filter(|path| !path.is_empty())
-        };
-        let (path, exclusions) = plan(&preferred_exclusions)
-            .map(|path| (path, &preferred_exclusions))
-            .or_else(|| plan(&blocked_steps).map(|path| (path, &blocked_steps)))
-            .ok_or("Rat retreat has no reachable tile out of the observed attackers’ view")?;
-        evidence(&format!(
-            "N07C_RAT_RETREAT attacker={attacker:?} steps={}",
-            path.len()
-        ));
-        let blocked = walk_rat_route(client, world, &path, exclusions, |client| {
-            drain_rat_tail(client, aggressors, inventory_before, corpse)?;
-            let at = tile(client.world_spatial().actor_position)?;
-            Ok(logout_tile(at) && live_aggressor(client, aggressors)?.is_none())
-        })
-        .await?;
-        if let Some(blocked) = blocked {
-            blocked_steps.insert(blocked);
-        }
-    }
-    verify_no_aggressor(client, aggressors)
 }
 
 /// Fight the adjacent creature and collect every analyser fact the server pushes for the kill.
@@ -694,7 +606,7 @@ async fn fight(
             _ => None,
         })
         .sum();
-    if actual_gold != reported_gold || actual_gold > 4 || actual_cheese > 1 {
+    if actual_gold != reported_gold || !(1..=4).contains(&actual_gold) || actual_cheese > 1 {
         return Err(format!("Rat corpse totals gold={actual_gold} cheese={actual_cheese} analyser_gold={reported_gold}").into());
     }
     if actual != reported {
@@ -817,15 +729,22 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     enable_chase(&mut client).await?;
     let mut aggressors = Vec::new();
-    let spawn_exclusions =
-        move_to_encounter_tile(&mut client, world, &metadata.spawns, &mut aggressors).await?;
+    move_to_encounter_tile(&mut client, world, &metadata.spawns, &mut aggressors).await?;
     verdict::Harness::global().progress("rat-attack");
     let attribution_selected = client
         .selected_capabilities()
         .contains(&oteryn_protocol_oteryn::analyser::CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1);
     let before_xp = experience(&mut client).await?;
     let exact = place_rat(&mut client).await?;
-    drain_aggressors(&mut client, &mut aggressors)?;
+    for event in client.take_events() {
+        if matches!(
+            event,
+            SessionEvent::AnalyserFacts(_) | SessionEvent::AnalyserAttributedFacts(_)
+        ) {
+            return Err("unexpected analyser event before the Rat attack".into());
+        }
+        track_aggressors(&event, &mut aggressors)?;
+    }
     let combat_session = client.join_snapshot().game_session_id;
     let sequence_before = client.last_server_sequence();
     let inventory_before = client
@@ -880,7 +799,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         || loot_grants != usize::from(items > 0)
         || damage != 20
         || raw != 5
-        || gained == 0
+        || gained != 10
+        || gold == 0
+        || items == 0
+        || facts
+            .iter()
+            .filter(|fact| matches!(fact, AnalyserFact::KillLoot { .. }))
+            .count()
+            != 1
         || facts.iter().any(|fact| {
             matches!(fact, AnalyserFact::Dropped(_))
                 || matches!(fact, AnalyserFact::Kill { race } | AnalyserFact::KillLoot { race, .. }
@@ -891,9 +817,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             "incomplete Rat analyser settlement kills={kills} damage={damage} raw_xp={raw} gained_xp={gained} gold={gold}"
         ).into());
     }
-    let expected_xp = before_xp
-        .checked_add(gained)
-        .ok_or("Rat experience overflow")?;
+    let expected_xp = before_xp.checked_add(10).ok_or("Rat experience overflow")?;
     let after_xp = experience(&mut client).await?;
     if after_xp != expected_xp {
         return Err(format!(
@@ -902,28 +826,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .into());
     }
     drain_rat_tail(&mut client, &mut aggressors, &inventory_before, &corpse)?;
-    retreat_for_logout(
-        &mut client,
-        world,
-        &mut aggressors,
-        &inventory_before,
-        &corpse,
-        &spawn_exclusions,
-    )
-    .await?;
+    verify_no_aggressor(&client, &aggressors)?;
+    let saved_position = client.world_spatial().actor_position;
     let combat_expiry = tokio::time::Instant::now() + Duration::from_secs(60);
     verdict::Harness::global().bounded_wait(combat_expiry, "pve-logout-lock");
     tokio::time::timeout_at(combat_expiry, async {
         loop {
-            retreat_for_logout(
-                &mut client,
-                world,
-                &mut aggressors,
-                &inventory_before,
-                &corpse,
-                &spawn_exclusions,
-            )
-            .await?;
+            verify_no_aggressor(&client, &aggressors)?;
+            if client.world_spatial().actor_position != saved_position {
+                return Err("Rat logout checkpoint moved after settlement".into());
+            }
             if client
                 .session_mut()
                 .combat_state()
@@ -938,7 +850,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await
     .map_err(|_| "Rat combat did not release the observed PvE logout lock")??;
     verify_no_aggressor(&client, &aggressors)?;
-    let saved_position = client.world_spatial().actor_position;
     logout(&mut client).await?;
     drain_rat_tail(&mut client, &mut aggressors, &inventory_before, &corpse)?;
     if client.inventory() != Some(&inventory_before) {

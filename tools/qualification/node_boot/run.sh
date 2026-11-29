@@ -1683,6 +1683,8 @@ if (header.get("capture_kind") != "raw-analyser-v1"
 events = [int(line.split()[1]) for line in capture if re.match(r"event_[0-9]+=", line)]
 if not events or events != sorted(set(events)) or not before < events[0] <= events[-1] <= after:
     sys.exit("N07c capture contains events outside the live combat sequence")
+if verdict[0].split(" evidence=", 1)[1] != "raw-analyser-deltas;" + ";".join(capture) + ";":
+    sys.exit("N07c capture differs from the complete live verdict")
 PY_N07C_BINDING
   E2E_ALL_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client --lib "$replay" -- --exact --ignored --nocapture >"$WORK/n07c-replay.log" 2>&1 || {
     cat "$WORK/n07c-replay.log"

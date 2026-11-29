@@ -108,6 +108,21 @@ fn e2e_n07c_replays_kill_facts_into_the_analyser_selector() -> Result<(), Error>
     );
     let (gold, items) = (value(&e, "gold")?, value(&e, "loot_items")?);
 
+    let total = |prefix: &str| -> Result<u64, Error> {
+        lines
+            .iter()
+            .filter_map(|line| line.strip_prefix(prefix))
+            .map(str::parse::<u64>)
+            .try_fold(0u64, |sum, value| {
+                sum.checked_add(value?)
+                    .ok_or_else(|| "analyser total overflow".into())
+            })
+    };
+    let damage = total("damage ")?;
+    let received = total("received ")?;
+    assert_eq!((kills, raw, gained, damage), ("1", "5", "10", 20));
+    assert!(gold.parse::<u64>()? > 0 && items.parse::<u64>()? > 0);
+
     let (link, _, outbox) = play_channel();
     outbox.analyser_initialize(true);
     // Decode the retained live payloads before delivering them to the shipped client reducer.
@@ -120,6 +135,8 @@ fn e2e_n07c_replays_kill_facts_into_the_analyser_selector() -> Result<(), Error>
     assert_eq!(panel.gold.to_string(), gold);
     assert_eq!(panel.loot_items.to_string(), items);
     assert_eq!(panel.dropped, dropped);
+    assert_eq!(panel.damage, damage);
+    assert_eq!(panel.received, received);
 
     let select = |tool: Tool| {
         assert!(link.analyser_select(tool.key()));
