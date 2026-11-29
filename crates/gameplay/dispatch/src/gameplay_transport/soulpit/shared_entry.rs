@@ -177,6 +177,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             command_id: intent.command.command_id,
             initiating_character_id: CharacterId::decode(fence.character_id.as_bytes())
                 .map_err(|_| ())?,
+            source_activation_sequence: None,
             activity_key: SOULPIT_ACTIVITY_KEY.into(),
             template_revision: "crystal-201189f".into(),
             content_revision,

@@ -210,6 +210,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     cyclopedia_character::gallery::owned::CAPABILITY,
     account_achievements::CAPABILITY_ACHIEVEMENT_COMPLETION_FILTER_V1,
     oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
+    npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in

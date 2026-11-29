@@ -9,7 +9,8 @@ pub struct BakPhaseOrigin {
     pub(super) activation: u64,
     pub(super) server: [u8; 32],
     pub(super) client: [u8; 32],
-    pub(super) frame: [u8; 32],
+    activation_frame: [u8; 32],
+    source_frame: [u8; 32],
     pub(super) map: [u8; 32],
 }
 impl BakPhaseOrigin {
@@ -27,7 +28,7 @@ impl BakPhaseOrigin {
             && pin.activation_sequence() == self.activation
             && pin.server_artifact_digest() == self.server
             && pin.client_artifact_digest() == self.client
-            && pin.frame_binding_digest() == self.frame
+            && pin.frame_binding_digest() == self.source_frame
             && pin.map_revision_digest() == self.map
     }
 }
@@ -47,7 +48,7 @@ async fn origin_row(
     else {
         return Err(DurabilityError::Unavailable);
     };
-    sqlx::query("SELECT o.*,o.handoff_id::text AS handoff,o.source_channel_id::text AS channel,o.source_generation::text AS generation,o.reset_epoch::text AS epoch,o.activation_sequence::text AS activation FROM game_rotten_bak_phase_origins o JOIN game_activity_handoff_groups g USING(handoff_id) JOIN game_activity_runtime_entries e USING(handoff_id) WHERE g.world_id=encode($1,'hex')::uuid AND g.instance_id=encode($2,'hex')::uuid AND g.ownership_generation=$3::text::numeric(20,0) AND g.activity_key='oteryn:boss.bakragore' AND g.state=2 AND e.destination_server_artifact_digest=$4 AND e.destination_coordinate_frame_digest=$5 AND e.destination_map_revision_digest=$6 FOR SHARE OF o,g,e")
+    sqlx::query("SELECT o.*,m.coordinate_frame_digest AS source_frame,o.handoff_id::text AS handoff,o.source_channel_id::text AS channel,o.source_generation::text AS generation,o.reset_epoch::text AS epoch,o.activation_sequence::text AS activation FROM game_rotten_bak_phase_origins o JOIN game_activity_handoff_groups g USING(handoff_id) JOIN game_activity_runtime_entries e USING(handoff_id) JOIN game_activity_handoff_participants m ON m.handoff_id=g.handoff_id AND m.character_id=e.initiating_character_id WHERE g.world_id=encode($1,'hex')::uuid AND g.instance_id=encode($2,'hex')::uuid AND g.ownership_generation=$3::text::numeric(20,0) AND g.activity_key='oteryn:boss.bakragore' AND g.state=2 AND e.destination_server_artifact_digest=$4 AND e.destination_coordinate_frame_digest=$5 AND e.destination_map_revision_digest=$6 FOR SHARE OF o,g,e")
         .bind(world_id.as_bytes().as_slice()).bind(instance_id.as_slice()).bind(claim.generation.get().to_string())
         .bind(claim.server.as_slice()).bind(claim.frame.as_slice()).bind(claim.map.as_slice())
         .fetch_optional(&mut **tx).await?.ok_or(DurabilityError::Unavailable)
@@ -73,7 +74,8 @@ fn decode_origin(
         activation: numeric_u64(row, "activation")?,
         server: digest(row, "server_digest")?,
         client: digest(row, "client_digest")?,
-        frame: digest(row, "frame_digest")?,
+        activation_frame: digest(row, "frame_digest")?,
+        source_frame: digest(row, "source_frame")?,
         map: digest(row, "map_digest")?,
     })
 }
@@ -101,7 +103,7 @@ async fn assert_origin(
     };
     let current:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_content_activations a WHERE a.world_id=encode($1,'hex')::uuid AND a.channel_id=encode($2,'hex')::uuid AND a.activation_sequence=$3::text::numeric(20,0) AND a.server_artifact_digest=$4 AND a.client_artifact_digest=$5 AND a.frame_binding_digest=$6 AND NOT EXISTS(SELECT 1 FROM game_content_activations later WHERE later.world_id=a.world_id AND later.channel_id=a.channel_id AND later.activation_sequence>a.activation_sequence)) AND coalesce((SELECT reset_epoch FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid),0)=$7::text::numeric(20,0)")
         .bind(world_id.as_bytes().as_slice()).bind(channel_id.as_bytes().as_slice()).bind(origin.activation.to_string())
-        .bind(origin.server.as_slice()).bind(origin.client.as_slice()).bind(origin.frame.as_slice()).bind(origin.epoch.to_string())
+        .bind(origin.server.as_slice()).bind(origin.client.as_slice()).bind(origin.activation_frame.as_slice()).bind(origin.epoch.to_string())
         .fetch_one(&mut **tx).await?;
     if !current {
         return Err(DurabilityError::Unavailable);
