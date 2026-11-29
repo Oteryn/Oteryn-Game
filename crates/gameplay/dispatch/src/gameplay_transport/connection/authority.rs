@@ -1828,15 +1828,6 @@ pub trait FreshAdmissionAuthority {
         }
     }
 
-    /// Advance the live regeneration clock without waiting for periodic maintenance.
-    fn tick_native_regeneration(
-        &self,
-        _actor: ExactActorRef,
-        _admitted: AdmittedSession,
-    ) -> Option<(u64, ActorVitals)> {
-        None
-    }
-
     /// The periodic Serene evaluation of the admitted actor (SPELL-D8 §8.2), run every
     /// [`SERENE_EVALUATION`] while it has `ACTOR_VITALS`: the new revision and value when Serene
     /// changed, which the loop publishes as a delta.
