@@ -88,9 +88,10 @@ pub(super) async fn execute(
     let presence_selected = admitted.continuity.selected_capabilities.contains(
         oteryn_protocol_oteryn::vip_presence::CAPABILITY_VIP_PRESENCE_V1,
     );
+    let friend_invite = request.operation == Operation::FriendInvite;
     let growth = matches!(
         request.operation,
-        Operation::Add | Operation::GroupAdd | Operation::GroupRename
+        Operation::Add | Operation::GroupAdd | Operation::GroupRename | Operation::FriendInvite
     );
     let budget = super::AdmissionRetryBudget::for_command(owner.root);
     let prepared = match budget
@@ -121,21 +122,42 @@ pub(super) async fn execute(
         }
         Err(_) => return None,
     };
+    let relay_unavailable = !is_query
+        && presence_selected
+        && !owner
+            .states
+            .chat
+            .relay()
+            .is_some_and(super::chat_relay::ChatRelay::is_ready);
     let result = match prepared {
         VipPrepared::Replayed(result) => result,
         // Immutable replay above remains available while the relay is down. A new write
         // cannot grant visibility until this node can observe the World relay again.
-        VipPrepared::Fresh(write) if !is_query && presence_selected
-            && !owner.states.chat.relay().is_some_and(super::chat_relay::ChatRelay::is_ready) => {
-                write.refuse_unavailable().await.ok()?
-            }
-        VipPrepared::Fresh(write) if growth => owner
-            .with_premium_gate(write.account, move |status, tx| {
-                Box::pin(async move { write.commit(status, tx).await })
-            })
-            .await
-            .ok()?
-            .ok()?,
+        VipPrepared::Fresh(write) if relay_unavailable && !friend_invite => {
+            write.refuse_unavailable().await.ok()?
+        }
+        VipPrepared::Fresh(write) if growth => {
+            let result = owner
+                .with_premium_gate(write.account, move |status, tx| {
+                    Box::pin(async move {
+                        if friend_invite && status.gate().require().is_err() {
+                            return Ok(None);
+                        }
+                        if relay_unavailable {
+                            write.refuse_unavailable().await.map(Some)
+                        } else {
+                            write.commit(status, tx).await.map(Some)
+                        }
+                    })
+                })
+                .await
+                .ok()?
+                .ok()?;
+            let Some(result) = result else {
+                return refused();
+            };
+            result
+        }
         VipPrepared::Fresh(write) => write.commit(PremiumStatus::NotCurrent, None).await.ok()?,
     };
     if !is_query && result.get("code").and_then(serde_json::Value::as_u64) == Some(1) {
