@@ -505,6 +505,10 @@ mod connection {
             requires: &[],
         },
         OfferedCapability {
+            id: oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+            requires: &[],
+        },
+        OfferedCapability {
             id: 451,
             requires: &[],
         },
@@ -520,6 +524,7 @@ mod connection {
         facts: RefCell<Option<Facts>>,
         version: RefCell<u64>,
         receipt: RefCell<Option<Facts>>,
+        settled: RefCell<Option<tokio::sync::oneshot::Sender<()>>>,
         reads: RefCell<Vec<Option<u64>>>,
         map_marks: Vec<oteryn_protocol_oteryn::quest_log::QuestMapMark>,
         content: QuestLogLines,
@@ -532,6 +537,7 @@ mod connection {
                 facts: RefCell::new(facts),
                 version: RefCell::new(1),
                 receipt: RefCell::new(None),
+                settled: RefCell::new(None),
                 reads: RefCell::new(Vec::new()),
                 map_marks: Vec::new(),
                 content: content(),
@@ -581,7 +587,12 @@ mod connection {
             let version = *self.version.borrow();
             let observation = match self.facts.borrow().clone() {
                 None => QuestLogObservation::Unavailable,
-                Some(_) if since == Some(version) => QuestLogObservation::Unchanged,
+                Some(_) if since == Some(version) => {
+                    if let Some(settled) = self.settled.borrow_mut().take() {
+                        let _ = settled.send(());
+                    }
+                    QuestLogObservation::Unchanged
+                }
                 Some(facts) => {
                     let mut source = source(facts, version);
                     source.map_marks.clone_from(&self.map_marks);
@@ -693,6 +704,10 @@ mod connection {
         client.shutdown().await?;
         let end = serve_admitted(&mut server, admitted, authority, IDLE_LIVENESS).await;
         drop(server);
+        Ok((end, read_frames(&mut client).await?))
+    }
+
+    async fn read_frames(client: &mut DuplexStream) -> Result<Vec<Vec<u8>>, Box<dyn Error>> {
         let mut output = Vec::new();
         client.read_to_end(&mut output).await?;
         let mut frames = Vec::new();
@@ -702,7 +717,7 @@ mod connection {
             frames.push(output[cursor + 4..cursor + 4 + length].to_vec());
             cursor += 4 + length;
         }
-        Ok((end, frames))
+        Ok(frames)
     }
 
     fn run(test: impl std::future::Future<Output = TestResult>) -> TestResult {
@@ -1069,6 +1084,104 @@ mod connection {
             assert_eq!(continuity.quest_log.tracked.as_slice(), [RATS_INDEX]);
             Ok(())
         })
+    }
+
+    #[test]
+    fn quest_log_update_notice_once_per_frame() -> TestResult {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(|| {
+                run(async {
+                    use oteryn_protocol_oteryn::zones_nologout::{
+                        CAPABILITY_ZONES_NOLOGOUT_V1, STATE_DOMAIN_SERVER_MESSAGES, ServerMessage,
+                        decode_server_message,
+                    };
+                    use oteryn_protocol_oteryn::{
+                        MessageType, decode_state_delta, decode_wire_envelope,
+                    };
+
+                    for (tomb, completed, notices) in [(1, 1, 1), (3, 2, 1), (1, 0, 0)] {
+                        let before =
+                            Facts::with(&[(RATS_START, 1), (RATS_STAGE, 1), (TOMB_START, 1)]);
+                        let mut committed = before.clone();
+                        committed.tracks.insert(TOMB_START.into(), tomb);
+                        if completed != 0 {
+                            committed.tracks.insert(RATS_STAGE.into(), 2);
+                        } else {
+                            committed.tracks.insert(RATS_START.into(), 2);
+                        }
+                        let authority = QuestAuthority::new(Some(before));
+                        *authority.receipt.borrow_mut() = Some(committed);
+                        let (settled, observed) = tokio::sync::oneshot::channel();
+                        *authority.settled.borrow_mut() = Some(settled);
+                        let continuity = SessionContinuity {
+                            quest_log: QuestLogContinuity {
+                                tracked: TrackedQuests::new(&[RATS_INDEX, TOMB_INDEX])
+                                    .ok_or("tracked")?,
+                                ..QuestLogContinuity::FRESH
+                            },
+                            ..selected(&[CAPABILITY_QUEST_LOG_V1, CAPABILITY_ZONES_NOLOGOUT_V1])
+                        };
+                        let (mut server, mut client) = tokio::io::duplex(1 << 16);
+                        let admitted = session(continuity)?;
+                        let exchange = async {
+                            let end =
+                                serve_admitted(&mut server, admitted, &authority, IDLE_LIVENESS)
+                                    .await;
+                            drop(server);
+                            end
+                        };
+                        let capture = async {
+                            observed.await?;
+                            client.shutdown().await?;
+                            read_frames(&mut client).await
+                        };
+                        let (end, frames) = tokio::time::timeout(IDLE_LIVENESS.interval, async {
+                            tokio::join!(exchange, capture)
+                        })
+                        .await?;
+                        let mut observed_notices = Vec::new();
+                        let mut done = 0;
+                        for frame in frames? {
+                            let envelope = decode_wire_envelope(&frame)?;
+                            if envelope.message_type() != MessageType::StateDelta {
+                                continue;
+                            }
+                            let delta = decode_state_delta(envelope.payload())?;
+                            match delta.domain_id {
+                                STATE_DOMAIN_SERVER_MESSAGES => observed_notices.push(
+                                    decode_server_message(delta.payload)
+                                        .map_err(|error| format!("{error:?}"))?,
+                                ),
+                                STATE_DOMAIN_QUEST_LOG => {
+                                    done += decode_quest_log(delta.payload)
+                                        .map_err(|error| format!("{error:?}"))?
+                                        .tracked
+                                        .iter()
+                                        .flat_map(|line| &line.missions)
+                                        .filter(|mission| mission.done)
+                                        .count();
+                                }
+                                _ => continue,
+                            }
+                        }
+                        assert_eq!(done, completed);
+                        assert_eq!(
+                            observed_notices,
+                            vec![
+                                ServerMessage::Advance("Your questlog has been updated.".into());
+                                notices
+                            ]
+                        );
+                        assert_eq!(ended(end)?.server_message_revision, u64::try_from(notices)?);
+                    }
+                    Ok(())
+                })
+                .map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "quest log notice test panicked")??;
+        Ok(())
     }
 
     #[test]
