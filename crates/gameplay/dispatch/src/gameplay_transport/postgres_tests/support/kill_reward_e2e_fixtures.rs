@@ -121,7 +121,7 @@ pub(super) fn scenario_with_creature_charmed(
     settings: KillScenarioSettings<'_>,
 ) -> TestResult {
     scenario_with_creature_observed(
-        reconcile,
+        reconcile.map(CorpseDecayCheck::Retirement),
         capacity,
         radiant,
         settle_radiant,
@@ -147,33 +147,9 @@ pub(super) fn analyser_scenario() -> TestResult {
     )
 }
 
-<<<<<<< ours
-pub(super) fn scenario_with_blocked_bounty_read() -> TestResult {
-||||||| base
-#[derive(Clone, Copy)]
-enum CorpseDecayCheck {
-    RatTransform { drag: bool, successor: bool },
-    Retirement(bool),
-}
-
-pub(super) fn scenario_with_rat_transform() -> TestResult {
-    scenario_with_rat_decay(false, false)
-}
-
-pub(super) fn scenario_with_rat_drag() -> TestResult {
-    scenario_with_rat_decay(true, false)
-}
-
-pub(super) fn scenario_with_rat_successor() -> TestResult {
-    scenario_with_rat_decay(true, true)
-}
-
-fn scenario_with_rat_decay(drag: bool, successor: bool) -> TestResult {
-=======
 #[derive(Clone, Copy)]
 enum CorpseDecayCheck {
     LogoutBlock { loot_corpse: bool },
-    RatTransform { drag: bool, successor: bool },
     Retirement(bool),
 }
 
@@ -187,27 +163,14 @@ pub(super) fn scenario_with_logout_block(loot_corpse: bool) -> TestResult {
         false,
         (None, None, None),
         false,
-        None,
+        false,
     )
 }
 
 #[path = "kill_reward_e2e/logout_block.rs"]
 mod logout_block;
 
-pub(super) fn scenario_with_rat_transform() -> TestResult {
-    scenario_with_rat_decay(false, false)
-}
-
-pub(super) fn scenario_with_rat_drag() -> TestResult {
-    scenario_with_rat_decay(true, false)
-}
-
-pub(super) fn scenario_with_rat_successor() -> TestResult {
-    scenario_with_rat_decay(true, true)
-}
-
-fn scenario_with_rat_decay(drag: bool, successor: bool) -> TestResult {
->>>>>>> incoming
+pub(super) fn scenario_with_blocked_bounty_read() -> TestResult {
     scenario_with_creature_observed(
         None, false, None, false, false, false, (None, None, None), false, true,
     )
@@ -218,7 +181,7 @@ fn scenario_with_rat_decay(drag: bool, successor: bool) -> TestResult {
     reason = "existing composed scenario options plus focused observations"
 )]
 fn scenario_with_creature_observed(
-    reconcile: Option<bool>,
+    decay_check: Option<CorpseDecayCheck>,
     capacity: bool,
     radiant: Option<&str>,
     settle_radiant: bool,
@@ -694,13 +657,7 @@ fn scenario_with_creature_observed(
                             // Level 50 overcomes the rat's defence and armor. A high-level
                             // attacker kills the real Radiant in bounded swings;
                             // its native HP, defence, loot and corpse facts stay unchanged.
-<<<<<<< ours
-                            level: if settle_radiant {
-||||||| base
-                            level: if settle_radiant || letter_creature.is_some() {
-=======
-                            level: if settle_radiant || letter_creature.is_some() || check_logout_block {
->>>>>>> incoming
+                            level: if settle_radiant || check_logout_block {
                                 1_000_000
                             } else if charm.is_some() {
                                 30
@@ -1177,16 +1134,9 @@ fn scenario_with_creature_observed(
         // ARCH-PROGRESSION-SOURCE-0 §1.5: the session's progression binding, formed by the
         // production admission step from the Character root's stored revisions.
         owner.admit_progression_session(&mut admitted).await;
-<<<<<<< ours
-||||||| base
-        if letter_creature.is_some() || matches!(decay_check, Some(CorpseDecayCheck::RatTransform { successor: true, .. })) {
+        if matches!(decay_check, Some(CorpseDecayCheck::LogoutBlock { loot_corpse: true })) {
             super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
         }
-=======
-        if matches!(decay_check, Some(CorpseDecayCheck::LogoutBlock { loot_corpse: true } | CorpseDecayCheck::RatTransform { successor: true, .. })) || letter_creature.is_some() {
-            super::item_look_fixtures::seed_main_backpack(&harness, &[]).await?;
-        }
->>>>>>> incoming
         if analyser {
             admitted.continuity.selected_capabilities =
                 crate::gameplay_transport::capabilities::SelectedCapabilities::select(
@@ -1732,7 +1682,7 @@ fn scenario_with_creature_observed(
                 &creature_key,
                 expected_xp,
                 children,
-                reconcile == Some(true),
+                matches!(decay_check, Some(CorpseDecayCheck::Retirement(true))),
                 replay
                     .map(|(_, target, _)| target)
                     .ok_or("real captured kill")?,
@@ -1769,57 +1719,11 @@ fn scenario_with_creature_observed(
         } else {
             children
         };
-<<<<<<< ours
-        let decay = match reconcile.filter(|_| !settle_radiant) {
-            Some(reconcile) => {
-||||||| base
-        let decay = match decay_check.filter(|_| !settle_radiant) {
-            Some(CorpseDecayCheck::RatTransform { drag, successor }) => {
-                let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
-                    harness.root.clone(),
-                )
-                .current_session_at(session)
-                .await?;
-                let item_fence = crate::gameplay_transport::item_fence_of(current)
-                    .ok_or("Rat floor move item fence")?;
-                super::corpse_decay_fixtures::qualify_first_transform(
-                    &mut owner, &harness, actor,
-                    crate::gameplay_transport::connection::UseCommand {
-                        game_session_id: session,
-                        command_id: 1000,
-                        item_fence: Some(item_fence),
-                    },
-                    if drag { Some(open_player) } else { None },
-                    successor,
-                ).await
-            }
-            Some(CorpseDecayCheck::Retirement(reconcile)) => {
-=======
         let decay = match decay_check.filter(|_| !settle_radiant) {
             Some(CorpseDecayCheck::LogoutBlock { loot_corpse }) => {
                 logout_block::qualify(&owner, admitted, lethal_swing_at.get(), loot_corpse).await
             }
-            Some(CorpseDecayCheck::RatTransform { drag, successor }) => {
-                let (current, _) = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
-                    harness.root.clone(),
-                )
-                .current_session_at(session)
-                .await?;
-                let item_fence = crate::gameplay_transport::item_fence_of(current)
-                    .ok_or("Rat floor move item fence")?;
-                super::corpse_decay_fixtures::qualify_first_transform(
-                    &mut owner, &harness, actor,
-                    crate::gameplay_transport::connection::UseCommand {
-                        game_session_id: session,
-                        command_id: 1000,
-                        item_fence: Some(item_fence),
-                    },
-                    if drag { Some(open_player) } else { None },
-                    successor,
-                ).await
-            }
             Some(CorpseDecayCheck::Retirement(reconcile)) => {
->>>>>>> incoming
                 super::corpse_decay_fixtures::qualify(&mut owner, &harness, children, reconcile)
                     .await
                     .map_err(|error| format!("corpse decay qualification: {error}").into())
