@@ -101,6 +101,7 @@ fn spike_native_deaths_credit_each_eligible_shared_party_member() -> Result<(), 
                 true,
                 rule.creature,
                 Some(at),
+                None,
                 &party_members,
             );
             let recipients: Vec<_> = frozen
@@ -387,6 +388,7 @@ fn qn5_grimvale_area_uses_frozen_victim_position_and_retains_first_capture() -> 
                 y,
                 floor: i16::try_from(floor).expect("fixture floor"),
             }),
+            None,
             &snapshots,
         )
     };

@@ -117,10 +117,8 @@ fn i05_time_ring_is_admitted_and_remaining_rings_are_pinned() {
         assert!(target.is_none(), "{base}");
     }
 
-    // I05 (2026-10-31): the skill rings left this pin when they were admitted above. These three
-    // active forms stay out: stealth 3049 -> 3086 needs invisibility, life 3052 -> 3089
-    // and healing 3098 -> 3100 need regeneration; neither effect is production-ready.
-    for base in [3049, 3052, 3098] {
+    // Custody of a base ring or the active hoard reward grants no worn effect.
+    for base in [3049, 3052, 3089, 3098] {
         let definition = typed_of(native, base);
         // W15b admits the base stealth/life rings as chest rewards and E12 (915cc3787) admits
         // the base healing ring as Trader stock. E12 also closes their equipment path until
@@ -138,7 +136,8 @@ fn i05_time_ring_is_admitted_and_remaining_rings_are_pinned() {
             "{base}"
         );
     }
-    for active in [3086, 3089, 3100] {
+    assert!(native.item_policy(&key(3089), "definition-r1").is_some());
+    for active in [3086, 3100] {
         assert!(
             native.item_policy(&key(active), "definition-r1").is_none(),
             "{active}"
@@ -155,7 +154,7 @@ fn i05_trader_custody_keeps_unhosted_ring_equipment_closed() {
     let controller = native();
     let native = native_state(&controller);
     let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native);
-    for base in [3049, 3052, 3098] {
+    for base in [3049, 3052, 3089, 3098] {
         let definition = typed_of(native, base).expect("source Trader identity");
         let physical = crate::gameplay_transport::item_ref_admission::generation_item_facts(
             native,

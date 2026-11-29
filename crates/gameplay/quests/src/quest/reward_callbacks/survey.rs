@@ -23,7 +23,7 @@ impl Survey {
     }
 
     /// The report timestamp identifies the commission across reconnects. Each floor
-    /// draws its own coordinates from the detector rectangle. The first
+    /// selects a reachable authored site inside the detector rectangle. The first
     /// commission keeps any existing in-bounds target.
     pub fn presence(&self, character: &[u8; 16], reported_at: i64) -> Option<(i32, i32, i16)> {
         if self.selection != Selection::Personal {
@@ -33,24 +33,22 @@ impl Survey {
         let mut hash = Sha256::new();
         hash.update(character);
         hash.update(floor.to_le_bytes());
-        if reported_at == 0 {
-            let digest = hash.clone().finalize();
-            let index = usize::from(u16::from_le_bytes([digest[0], digest[1]])) % self.areas.len();
-            let area = &self.areas[index];
+        if reported_at != 0 {
+            hash.update(reported_at.to_le_bytes());
+        }
+        let digest = hash.finalize();
+        let draw = usize::from(u16::from_le_bytes([digest[0], digest[1]]));
+        let center = |area: &SelfTarget| {
             let x = (i32::from(area.minimum.x) + i32::from(area.maximum.x)) / 2;
             let y = (i32::from(area.minimum.y) + i32::from(area.maximum.y)) / 2;
-            if (32171..=32352).contains(&x) && (32512..=32671).contains(&y) {
-                return Some((x, y, -i16::from(floor)));
-            }
-        }
-        hash.update(reported_at.to_le_bytes());
-        let digest = hash.finalize();
-        let draw = |bytes: [u8; 4], width| (u32::from_le_bytes(bytes) % width) as i32;
-        Some((
-            32171 + draw(digest[..4].try_into().ok()?, 32352 - 32171 + 1),
-            32512 + draw(digest[4..8].try_into().ok()?, 32671 - 32512 + 1),
-            -i16::from(floor),
-        ))
+            ((32171..=32352).contains(&x) && (32512..=32671).contains(&y)).then_some((
+                x,
+                y,
+                -i16::from(floor),
+            ))
+        };
+        let sites = self.areas.len();
+        (0..sites).find_map(|offset| center(&self.areas[(draw + offset) % sites]))
     }
 
     pub fn clue(
@@ -146,7 +144,16 @@ mod tests {
         let character = 0x00000000_0000_4000_8000_000000000031_u128.to_be_bytes();
         assert_eq!(
             survey.presence(&character, 1_800_000_000),
-            Some((32337, 32524, 8))
+            Some((32197, 32527, 8))
+        );
+        let renewed = 0x01900000_0000_7000_8000_000000000031_u128.to_be_bytes();
+        assert_eq!(
+            survey.presence(&renewed, 1_795_000_006),
+            Some((32197, 32527, 8))
+        );
+        assert_eq!(
+            survey.clue(&renewed, 1_795_000_006, 0, 32197, 32527, 8),
+            None
         );
         let reported_at = 1_800_000_329;
         assert!(

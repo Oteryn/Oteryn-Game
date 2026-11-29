@@ -108,6 +108,7 @@ def append(root, add, storage, callbacks, offers, declare, elapsed, stamp, fame_
         offers, storage, npc, ["deliver", "delivery"], 31, phase, reported, 4, 80, None,
         "Will you deliver supplies to four different gnome outposts?",
         "Gnowful! Deliver the four parcels to some of our far away outposts in the caverns.",
+        report_words=["delivery"],
     )
     add(
         "l12-spike-parcel-accept",
@@ -209,6 +210,7 @@ def append_surveys(
             "Gnowful! Take the tracking device in the caves and locate the residual spirit energy."
             if selection == "personal"
             else "Gnowful! Use the gnomish temperature measurement device to locate the hottest spot at the lava pools in the cave.",
+            report_words=[label],
         )
         name = "l12-spike-" + label + "-"
         add(

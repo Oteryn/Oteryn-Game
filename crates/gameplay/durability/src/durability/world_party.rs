@@ -340,22 +340,20 @@ pub(super) async fn observe_world_party(
 }
 
 /// A quest kill already holds its independently current recipient gameplay/root
-/// fence. Hunts that award at death only consult the captured roster.
+/// fence. Hunts consult durable membership and shared XP at the lethal timestamp.
 pub(super) async fn frozen_kill_membership(
     tx: &mut Transaction<'_, Postgres>,
     fence: &super::character_progression::CurrentCharacterGameplayFence,
     expected: &PartySnapshot,
-    credit_at_death: bool,
+    hunt_at: Option<i64>,
 ) -> Result<bool> {
     let world = *fence.runtime_scope.world_id().as_bytes();
     let recipient = *fence.character_id.as_bytes();
     if expected.world != world || !expected.is_well_formed() {
         return Ok(false);
     }
-    if credit_at_death {
-        return Ok(recipient == expected.character
-            || (expected.shared_xp_enabled
-                && expected.members.iter().any(|member| member.character == recipient)));
+    if hunt_at.is_some() && recipient == expected.character {
+        return Ok(true);
     }
     // Native party commands hold their acting root before this World lock and
     // may then lock an invitation target. Do not wait with the recipient root
@@ -373,6 +371,32 @@ pub(super) async fn frozen_kill_membership(
         return Err(SpellItemError::Durability(
             super::DurabilityError::Unavailable,
         ));
+    }
+    if let Some(at) = hunt_at {
+        let eligible = sqlx::query_scalar(
+            "WITH death AS (SELECT TIMESTAMPTZ 'epoch' + $4::bigint * INTERVAL '1 microsecond' AS at)
+             SELECT EXISTS (
+                 SELECT FROM death
+                 CROSS JOIN LATERAL (
+                     SELECT world_id, party_id, left_at FROM game_party_membership_history
+                     WHERE character_id = encode($2,'hex')::uuid AND joined_at <= death.at
+                     ORDER BY joined_at DESC LIMIT 1
+                 ) killer
+                 CROSS JOIN LATERAL (
+                     SELECT party_id, left_at FROM game_party_membership_history
+                     WHERE character_id = encode($3,'hex')::uuid AND joined_at <= death.at
+                     ORDER BY joined_at DESC LIMIT 1
+                 ) peer
+                 WHERE killer.world_id = encode($1,'hex')::uuid AND killer.party_id = peer.party_id
+                   AND (killer.left_at IS NULL OR killer.left_at > death.at)
+                   AND (peer.left_at IS NULL OR peer.left_at > death.at)
+                   AND (SELECT enabled FROM game_party_shared_xp_history
+                        WHERE party_id = killer.party_id AND changed_at <= death.at
+                        ORDER BY changed_at DESC, revision DESC LIMIT 1)
+             )"
+        ).bind(world.as_slice()).bind(expected.character.as_slice()).bind(recipient.as_slice())
+         .bind(at).fetch_one(&mut **tx).await?;
+        return Ok(eligible);
     }
     // The existing batch reader observes a single statement snapshot under the
     // World owner, without taking an additional source Character row lock.

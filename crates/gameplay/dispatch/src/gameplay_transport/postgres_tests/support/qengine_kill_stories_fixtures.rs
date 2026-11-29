@@ -1029,7 +1029,7 @@ async fn spike_surveys(
                 owner, *admitted, admitted.continuity.next_command_id, &hotkey, None, None,
             ).await?;
             *admitted = end;
-            assert_eq!(result, UseDisposition::NotPossible, "definition hotkey gives the off-target reading");
+            assert_eq!(result, UseDisposition::Committed, "definition hotkey gives the off-target reading");
             assert_eq!(count(h, TRACK).await?, 1);
         }
         let at = MovementLocalPosition { x, y, floor };

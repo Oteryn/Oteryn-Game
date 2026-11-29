@@ -13,7 +13,10 @@ use crate::durability::item_timed_state::{TimedDefinitionFacts, TimedExpiryTarge
 pub(super) fn unhosted_equipment_effect(production_key: &str) -> bool {
     matches!(
         production_key,
-        "oteryn:item.tibia.i3049" | "oteryn:item.tibia.i3052" | "oteryn:item.tibia.i3098"
+        "oteryn:item.tibia.i3049"
+            | "oteryn:item.tibia.i3052"
+            | "oteryn:item.tibia.i3089"
+            | "oteryn:item.tibia.i3098"
     )
 }
 

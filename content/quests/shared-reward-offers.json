@@ -2853,7 +2853,6 @@
       "npc": "oteryn:npc.gnomargery",
       "crystal_keyword": true,
       "keywords": [
-        "deliver",
         "delivery"
       ],
       "topic": 1,
@@ -2875,7 +2874,6 @@
       "npc": "oteryn:npc.gnomargery",
       "crystal_keyword": true,
       "keywords": [
-        "deliver",
         "delivery"
       ],
       "topic": 1,
@@ -3498,7 +3496,6 @@
       "npc": "oteryn:npc.gnomilly",
       "crystal_keyword": true,
       "keywords": [
-        "track",
         "tracking"
       ],
       "topic": 1,
@@ -3520,7 +3517,6 @@
       "npc": "oteryn:npc.gnomilly",
       "crystal_keyword": true,
       "keywords": [
-        "track",
         "tracking"
       ],
       "topic": 1,

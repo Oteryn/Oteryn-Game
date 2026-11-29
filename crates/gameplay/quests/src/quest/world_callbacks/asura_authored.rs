@@ -139,6 +139,12 @@ mod tests {
             catalogue.evaluate(entry, &tracks, 100_000).is_ok(),
             "saved admission cannot restart the unfinished encounter"
         );
+        for change in catalogue
+            .evaluate(entry, &tracks, 100_000)
+            .map_err(|e| format!("{e:?}"))?
+        {
+            tracks.insert(change.track, change.after);
+        }
         let death = catalogue
             .transition("oteryn:quest-transition/native-kills/engenc-asura-orchid")
             .ok_or("Orchid death")?;
@@ -157,6 +163,23 @@ mod tests {
             .transition("oteryn:quest-callback/engenc/asura/orchid-exit/door")
             .ok_or("unlocked fire door")?;
         assert!(catalogue.evaluate(exit, &tracks, 100_001).is_ok());
+        let reentry = catalogue
+            .transition("oteryn:quest-callback/engenc/asura/s3/entry")
+            .ok_or("S3 entry")?;
+        let mut defenders = tracks.clone();
+        defenders.insert("oteryn:quest-progress/engenc/asura/s2/opened".into(), 1);
+        for change in catalogue
+            .evaluate(reentry, &defenders, 100_001)
+            .map_err(|e| format!("{e:?}"))?
+        {
+            defenders.insert(change.track, change.after);
+        }
+        assert!(catalogue.evaluate(exit, &defenders, 100_001).is_err());
+        let counter = crate::quest::native_kills::counter_for(catalogue, &death.key)
+            .ok_or("Orchid kill gate")?;
+        assert_eq!(tracks.get(counter.gate), Some(&counter.gate_value));
+        assert_eq!(defenders.get(counter.gate), Some(&2));
+        assert_eq!(counter.gate_value, 1);
         assert!(catalogue.evaluate(entry, &tracks, 172_000).is_err());
         tracks.insert("oteryn:quest-progress/engenc/asura/hydra/count".into(), 3);
         tracks.insert("oteryn:quest-progress/engenc/asura/s3/count".into(), 2);

@@ -54,7 +54,8 @@ pub fn message(changes: &[super::QuestTrackChange]) -> Option<&'static str> {
     let line = changes.iter().find(|c| c.track == TRACKS[0])?;
     let draw = changes.iter().find(|c| c.track == DRAW)?;
     if line.after == 1 {
-        Some("Ask Sven for another round.")
+        (changes.iter().find(|c| c.track == TRACKS[3])?.before > 20)
+            .then_some("Ask Sven for another round.")
     } else if line.before >= 3 && line.after == line.before {
         Some("You already passed the test, no need to torture yourself anymore.")
     } else if line.after == 3 {
@@ -297,6 +298,18 @@ mod tests {
         for roll in 2..=5 {
             assert_eq!(apply([2, 2, -1, 0], roll), Ok([2, 2, 0, 1]));
             assert_eq!(apply([2, 2, 8, 18], roll), Ok([3, 3, 9, 18]));
+        }
+        for (total, expected) in [(20, None), (21, Some("Ask Sven for another round."))] {
+            let changes: Vec<_> = NATIVE_TRACKS
+                .into_iter()
+                .zip([1, 1, 0, total, 0])
+                .map(|(track, value)| super::super::QuestTrackChange {
+                    track: track.into(),
+                    before: value,
+                    after: value,
+                })
+                .collect();
+            assert_eq!(message(&changes), expected);
         }
         assert_eq!(apply([1, 1, 0, 20], 5), Ok([1, 1, 0, 20]));
         assert!(apply([1, 1, 0, 0], 5).is_err());

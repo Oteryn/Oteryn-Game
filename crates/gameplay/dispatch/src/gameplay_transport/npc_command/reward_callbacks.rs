@@ -230,6 +230,29 @@ pub(super) fn prepare(
                     Some(false) => !callback.key.starts_with(EROTH_AUTHORED),
                     None => true,
                 });
+            // Crystal handles the report menu before commission requests.
+            if topic.number == 1 {
+                let report_names: &[&str] = match context.2.as_str() {
+                    "oteryn:npc.gnomilly" => &["pacifiers", "release", "tracking", "killing"],
+                    "oteryn:npc.gnombold" => &["charges", "fertilisation", "nests", "killing"],
+                    "oteryn:npc.gnomargery" => &["delivery", "undercover", "temperature", "kill"],
+                    _ => &[],
+                };
+                if !report_names.is_empty()
+                    && offers.iter().any(|offer| {
+                        offer.npc == context.2
+                            && offer.cooldown.is_some()
+                            && offer.matches_keyword(&text)
+                    })
+                    && !report_names.iter().any(|name| crystal_keyword(&text, name))
+                {
+                    return Some(Choice {
+                        transition: None,
+                        next_topic: Some(Topic::from(0)),
+                        reply: vec!["That's not a valid mission name.".into()],
+                    });
+                }
+            }
             let offers = offers.iter().filter(|offer| {
                 eroth_uses_authored != Some(true)
                     || offer.npc != context.2

@@ -183,6 +183,7 @@ fn freeze_at(
     principal_present: bool,
     creature: &str,
     corpse: Option<crate::foundation::MovementLocalPosition>,
+    hunt_at: Option<i64>,
     snapshots: &[TaskSnapshot],
 ) -> FrozenGrizzlyDeath {
     let death_position = corpse.map(|position| [position.x, position.y, i32::from(position.floor)]);
@@ -204,13 +205,16 @@ fn freeze_at(
     let mut recipients = Vec::new();
     let mut native = Vec::new();
     let native_source = Arc::new(source.clone());
-    for character in members {
-        let Some(snapshot) = snapshots
-            .iter()
-            .find(|snapshot| snapshot.character == character)
-        else {
-            continue;
-        };
+    // Keep invitation order for ordinary party rewards. Hunts also capture live
+    // candidates missed by a stale party view. SQL decides their membership.
+    let cached = members
+        .iter()
+        .filter_map(|id| snapshots.iter().find(|s| s.character == *id));
+    let others = snapshots
+        .iter()
+        .filter(|s| hunt_at.is_some() && !members.contains(&s.character));
+    for (snapshot, cached_member) in cached.map(|s| (s, true)).chain(others.map(|s| (s, false))) {
+        let character = snapshot.character;
         if snapshot.observed_revision == 0 || snapshot.active_tasks.len() > quest::ACTIVE_TASK_LIMIT
         {
             continue;
@@ -218,7 +222,11 @@ fn freeze_at(
         for counter in &snapshot.native_counters {
             let spike =
                 oteryn_gameplay_quests::quest::kill_objectives::party_hunt(&counter.transition);
-            if counter.creature == creature
+            let hunt = oteryn_gameplay_quests::quest::native_kills::credits_party_at_death(
+                &counter.transition,
+            );
+            if (cached_member || (hunt && hunt_at.is_some()))
+                && counter.creature == creature
                 && counter.encounter_source.is_none()
                 && spike.map_or_else(
                     || {
@@ -237,6 +245,7 @@ fn freeze_at(
                     NativeDeathSource::PositionedParty {
                         source: Arc::clone(&native_source),
                         position: (at.x, at.y, at.floor),
+                        hunt_at,
                     }
                 } else {
                     NativeDeathSource::Party(Arc::clone(&native_source))
@@ -255,6 +264,9 @@ fn freeze_at(
                     },
                 });
             }
+        }
+        if !cached_member {
+            continue;
         }
         let mut actions: Vec<_> = snapshot
             .active_tasks
@@ -325,7 +337,7 @@ fn freeze(
     creature: &str,
     snapshots: &[TaskSnapshot],
 ) -> FrozenGrizzlyDeath {
-    freeze_at(source, principal, present, creature, None, snapshots)
+    freeze_at(source, principal, present, creature, None, None, snapshots)
 }
 
 /// Membership in the pinned Grizzly catalogue permits capture only, never a reward
@@ -433,6 +445,7 @@ pub(super) fn capture(
                 principal_present,
                 &entry.creature,
                 Some(entry.facts.corpse),
+                lethal_unix_micros,
                 &live,
             );
             frozen.source_party_at_death = frozen.source.as_ref().and_then(|party| {
@@ -485,6 +498,7 @@ pub(super) fn capture(
                 recipient.death.source = NativeDeathSource::PositionedParty {
                     source: Arc::clone(source),
                     position,
+                    hunt_at: lethal_unix_micros.filter(|_| oteryn_gameplay_quests::quest::native_kills::credits_party_at_death(&recipient.death.transition)),
                 };
                 true
             });

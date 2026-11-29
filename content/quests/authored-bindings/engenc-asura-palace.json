@@ -28,6 +28,12 @@
           "maximum": 1
         },
         {
+          "key": "oteryn:quest-progress/engenc/asura/s3/room_owner",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 2
+        },
+        {
           "key": "oteryn:quest-progress/engenc/asura/s2/count",
           "initial": 0,
           "minimum": 0,
@@ -443,6 +449,12 @@
                   "minimum": 0,
                   "maximum": 1,
                   "set": 1
+                },
+                {
+                  "track": "oteryn:quest-progress/engenc/asura/s3/room_owner",
+                  "minimum": 0,
+                  "maximum": 2,
+                  "set": 2
                 }
               ],
               "offerings": [],
@@ -641,6 +653,13 @@
                   "minimum": 1,
                   "maximum": 1,
                   "set": 1,
+                  "preserve": true
+                },
+                {
+                  "track": "oteryn:quest-progress/engenc/asura/s3/room_owner",
+                  "minimum": 0,
+                  "maximum": 1,
+                  "set": 0,
                   "preserve": true
                 },
                 {
@@ -1064,6 +1083,12 @@
                   "preserve": true
                 },
                 {
+                  "track": "oteryn:quest-progress/engenc/asura/s3/room_owner",
+                  "minimum": 0,
+                  "maximum": 2,
+                  "set": 1
+                },
+                {
                   "track": "oteryn:quest-progress/engenc/asura/orchid/attempt",
                   "minimum": 0,
                   "maximum": 1,
@@ -1196,8 +1221,8 @@
                   }
                 }
               ],
-              "gate": "oteryn:quest-progress/engenc/asura/s3/opened",
-              "gate_value": 2,
+              "gate": "oteryn:quest-progress/engenc/asura/s3/room_owner",
+              "gate_value": 1,
               "maximum": 1,
               "encounter_source": "oteryn:quest-callback/engenc/asura/orchid/entry"
             }

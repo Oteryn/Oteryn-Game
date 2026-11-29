@@ -230,10 +230,21 @@ fn callbacks() -> &'static [Callback] {
 const EROTH_AUTHORED_MIRROR: &str = "oteryn:quest-callback/to-blind-the-enemy/mirror";
 const EROTH_LEGACY_MIRROR: &str = "oteryn:quest-callback/elvenbane-mirror-crystal";
 
+const ORCHID: &str = "oteryn:quest-callback/engenc/asura/orchid/entry";
+
 fn unique_eligible<'a>(
     candidates: impl IntoIterator<Item = &'a Callback>,
     tracks: &std::collections::BTreeMap<String, i64>,
     actor_at: Option<MovementLocalPosition>,
+) -> Option<&'a Callback> {
+    unique_eligible_at(candidates, tracks, actor_at, None)
+}
+
+fn unique_eligible_at<'a>(
+    candidates: impl IntoIterator<Item = &'a Callback>,
+    tracks: &std::collections::BTreeMap<String, i64>,
+    actor_at: Option<MovementLocalPosition>,
+    database_now: Option<i64>,
 ) -> Option<&'a Callback> {
     let mut candidates = candidates.into_iter().peekable();
     let first = candidates.next()?;
@@ -284,7 +295,6 @@ fn unique_eligible<'a>(
     // The fire door and Orchid share a placement. Only the Orchid staging
     // tile can start that encounter; the chamber side still opens the door.
     const FIRE_DOOR: &str = "oteryn:quest-callback/engenc/asura/s3/door";
-    const ORCHID: &str = "oteryn:quest-callback/engenc/asura/orchid/entry";
     let (door, orchid) = match (selected.key.as_str(), alternative.key.as_str()) {
         (FIRE_DOOR, ORCHID) => (selected, alternative),
         (ORCHID, FIRE_DOOR) => (alternative, selected),
@@ -308,7 +318,7 @@ fn unique_eligible<'a>(
             .any(|member| actor_at == Some(local(member.from)))
     });
     if at_staging
-        && let Some(now) = super::unix_seconds()
+        && let Some(now) = database_now
         && orchid.operations().all(|operation| {
             use oteryn_gameplay_quests::quest::reward_callbacks::StateCondition;
             match operation.from {
@@ -1223,7 +1233,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         callback: &Callback,
         cause: QuestCause,
         object: (u64, u64),
-    ) {
+    ) -> bool {
         if oteryn_gameplay_quests::quest::shared_switches::gate(&callback.key).is_some()
             && let Ok(mut records) = self.states.quest_callbacks.records.lock()
             && records.get(&session).is_some_and(|pending| {
@@ -1236,7 +1246,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
         {
             records.remove(&session);
+            return true;
         }
+        false
     }
 
     /// Before further player input, reconcile an interrupted commit with its original cause.
@@ -1333,16 +1345,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(disposition) => disposition,
             };
-            if result == UseDisposition::Rejected {
-                self.release_unadmitted_gate(
-                    session,
-                    pending.actor,
-                    pending.expected,
-                    callback,
-                    pending.cause,
-                    (pending.key, pending.revision),
-                );
-            }
+            let released = matches!(
+                result,
+                UseDisposition::Rejected | UseDisposition::StaleState
+            ) && self.release_unadmitted_gate(
+                session,
+                pending.actor,
+                pending.expected,
+                callback,
+                pending.cause,
+                (pending.key, pending.revision),
+            );
             self.apply_spike_transform(callback, result, pending.session)
                 .await;
             if result != UseDisposition::Committed {
@@ -1352,6 +1365,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 if let Some(origin) = pending.origin {
                     let (mut runtime, mut states) = self.callback_guards().await;
                     if runtime.read_actor_position(pending.actor) != Ok(pending.expected) {
+                        if released && result == UseDisposition::StaleState {
+                            continue;
+                        }
                         return false;
                     }
                     self.refuse_quest_step(
@@ -1702,6 +1718,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if selected.is_empty() {
                 return None;
             }
+            let database_now = if selected.iter().any(|callback| callback.key == ORCHID) {
+                let Ok(now) = self.root.quest_clock_seconds().await else {
+                    return Some(UseOutcome::rejected());
+                };
+                Some(now)
+            } else {
+                None
+            };
             let Ok(actor_at) = self.runtime.lock().await.read_actor_position(actor) else {
                 return Some(UseOutcome::rejected());
             };
@@ -1721,9 +1745,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return Some(UseOutcome::rejected());
             };
-            let Some(callback) =
-                unique_eligible(selected.iter().copied(), &tracks, Some(actor_at.position()))
-            else {
+            let Some(callback) = unique_eligible_at(
+                selected.iter().copied(),
+                &tracks,
+                Some(actor_at.position()),
+                database_now,
+            ) else {
                 return Some(UseOutcome::rejected());
             };
             callback
@@ -2203,7 +2230,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 Err(disposition) => disposition,
             };
-            if result == UseDisposition::Rejected {
+            if matches!(
+                result,
+                UseDisposition::Rejected | UseDisposition::StaleState
+            ) {
                 self.release_unadmitted_gate(
                     session,
                     actor,
@@ -2559,11 +2589,19 @@ mod native_selector_tests {
             .map(|gate| (gate.track.clone(), gate.minimum))
             .collect();
         let clock = &orchid.operations().next().ok_or("Orchid cooldown")?.track;
-        let now = super::super::unix_seconds().ok_or("clock")?;
-        for (last_kill, expected) in [(now, door), (0, orchid)] {
+        let now = 1_800_000_000;
+        for (last_kill, expected) in [
+            (now, door),
+            (now - 71_999, door),
+            (now - 72_000, orchid),
+            (0, orchid),
+        ] {
             tracks.insert(clock.clone(), last_kill);
             for pair in [[door, orchid], [orchid, door]] {
-                assert_eq!(unique_eligible(pair, &tracks, staging), Some(expected));
+                assert_eq!(
+                    unique_eligible_at(pair, &tracks, staging, Some(now)),
+                    Some(expected)
+                );
             }
         }
         Ok(())
