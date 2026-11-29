@@ -38,8 +38,27 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             return Err(format!("hazard {name} reply={reply:?}").into());
         }
     }
-    if locked.status != CommandStatus::Rejected || !locked.payload.is_empty() {
-        return Err(format!("locked hazard level was not refused: {locked:?}").into());
+    let session = client.join_snapshot().game_session_id;
+    use CommandStatus::{Accepted, Rejected};
+    probe(&mut client, root, "initial", &[], Accepted, &[1, 1]).await?;
+    defeat_primal(&mut client, clients, world).await?;
+    let query = probe(&mut client, root, "query", &[], Accepted, &[2, 1]).await?;
+    let select = probe(&mut client, root, "select", &[2], Accepted, &[2, 2]).await?;
+    probe(&mut client, root, "locked", &[3], Rejected, &[]).await?;
+    probe(&mut client, root, "unchanged", &[], Accepted, &[2, 2]).await?;
+
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route(world, from, |at| is_logout_rest_tile(world, at))
+        .ok_or("no reachable logout rest tile after the Primal Menace fight")?;
+    walk(&mut client, world, &path).await?;
+    let (result, observed, _, _) = harness_support::asserted_logout(&mut client, clients.url).await?;
+    if result != Some(LogoutResult::Accepted) {
+        return Err(format!("Hazard logout refused: {observed}").into());
+    }
+    drop(client);
+    let mut client = connect_character(clients, 0x06, W10_CHARACTER).await?;
+    if client.join_snapshot().game_session_id == session {
+        return Err("Hazard readmission reused the original session".into());
     }
     capture("w10-query.bin", &query.payload);
     capture("w10-select.bin", &select.payload);

@@ -130,9 +130,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .rows
         .get(owned.unwrap_or(0))
         .map(|row| row.acl_revision);
-    let out = fresh.session_mut().logout().await?;
-    if out.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err("step=logout observed=refused".into());
+    let (result, detail, _, _) = harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=logout observed={detail}").into());
     }
     if durable != Some(revision) {
         return Err(format!("step=fresh observed=acl:{durable:?};needed={revision}").into());
