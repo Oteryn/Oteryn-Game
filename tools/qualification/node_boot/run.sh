@@ -8,6 +8,7 @@
 # waits for the operator's assignment, bootstraps Characters from real
 # Platform intents through its control socket, and reproduces every #823
 # SEAM stage against its own bound port.
+set +x
 set -Eeuo pipefail
 umask 077
 
@@ -736,12 +737,21 @@ psql_admin oteryn_node_boot <<SQL
 CREATE ROLE nb_control LOGIN PASSWORD '$CONTROL_PASSWORD' IN ROLE oteryn_game_control;
 CREATE ROLE nb_runtime LOGIN PASSWORD '$RUNTIME_PASSWORD' IN ROLE oteryn_game_runtime;
 GRANT CONNECT ON DATABASE oteryn_node_boot TO nb_control, nb_runtime;
+GRANT SET ON PARAMETER log_parameter_max_length, log_statement, log_min_duration_statement TO nb_runtime;
 SQL
 secret_to() { # owner source destination
   install_owned "$1" -m 0600 "$2" "$3"
 }
 printf '%s\n' "$CONTROL_PASSWORD" > "$WORK/control-password"
 printf '%s\n' "$RUNTIME_PASSWORD" > "$WORK/runtime-password"
+# One disposable key ring shared by the baseline and PvP launches.
+{
+  printf '1 0 '
+  openssl rand -base64 32
+} > "$WORK/chat-relay-keys"
+secret_to "$SERVICE_UID" "$WORK/chat-relay-keys" "$BASE/node/secrets/chat-relay-keys"
+rm "$WORK/chat-relay-keys"
+NODE_GAMEPLAY_ENV+=("OTERYN_CHAT_RELAY_KEYS_FILE=$BASE/node/secrets/chat-relay-keys")
 secret_to root "$WORK/control-password" "$BASE/ops/pg-password"
 secret_to root "$WP5_PKI/db-ca.crt" "$BASE/ops/db-ca.pem"
 secret_to "$SERVICE_UID" "$WORK/runtime-password" "$BASE/node/secrets/pg-password"
@@ -1534,6 +1544,51 @@ SQL
   evidence "d150_starter_history=registered historical=nb-starter-1 current=${INTERPRETATION[3]}"
 }
 
+await_relay_ready() { # database, World ID, node log
+  local database=$1 world=$2 log=$3
+  local first_lease="" ready deadline=$((SECONDS + 75))
+  while (( SECONDS < deadline )); do
+    if grep -q 'chat_relay_disabled reason=' "$log"; then
+      grep -m1 'chat_relay_disabled reason=' "$log" >&2
+      fail "chat relay disabled for $database"
+      return 1
+    fi
+    if [[ -z "$first_lease" ]]; then
+      first_lease="$(psql_admin "$database" -c "SELECT leased_until_micros
+        FROM game_chat_relay_leases WHERE world_id = '$world'")" || return 1
+    else
+      # The first lease covers the 30-second replay freshness window of a
+      # fresh World. Require a completed listener tick past that bound and
+      # a current lease. The initial lease alone precedes relay readiness.
+      ready="$(psql_admin "$database" -c "SELECT pg_notification_queue_usage() <= 0.5
+        AND EXISTS (
+          SELECT FROM pg_stat_activity
+          WHERE datname = current_database() AND usename = 'nb_runtime'
+            AND state = 'idle'
+            AND query LIKE 'SELECT floor(extract(epoch FROM clock_timestamp())%pg_notification_queue_usage()%'
+            AND extract(epoch FROM query_start) * 1000000 > $first_lease
+            AND query_start > clock_timestamp() - interval '3 seconds'
+        ) AND EXISTS (
+          SELECT FROM game_chat_relay_leases
+          WHERE world_id = '$world'
+            AND leased_until_micros >= extract(epoch FROM clock_timestamp()) * 1000000
+        )")" || return 1
+      if [[ "$ready" == t ]]; then
+        evidence "chat_relay=ready database=$database world=$world"
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  fail "chat relay readiness deadline for $database"
+  return 1
+}
+
+seam_with_relay() {
+  await_relay_ready oteryn_node_boot "$WORLD_ID" "$node_log" || return 1
+  seam_stages
+}
+
 seam_stages() { # §4.6 every #823 stage against the node's own port
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
     [[ -z "${NODE_BOOT_LIBTEST:-}" || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
@@ -1600,8 +1655,13 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
-  local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
-  staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
+  local staged_manifest="" gameplay_setting
+  for gameplay_setting in "${NODE_GAMEPLAY_ENV[@]}"; do
+    if [[ "$gameplay_setting" == OTERYN_NATIVE_GAMEPLAY_MANIFEST=* ]]; then
+      staged_manifest="${gameplay_setting#*=}"
+      break
+    fi
+  done
   local test_dir="$PWD"
   local test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
     "qualification::$qualification" -- --ignored --exact --nocapture)
@@ -1769,6 +1829,7 @@ SQL
   pvp_ops assignment assign --request assign-pvp.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --node-id "$node" --revision "$revision"
   pvp_await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
   pvp_await_log "event=readiness .*ready=true" 60
+  await_relay_ready "$PVP_DATABASE" "$PVP_WORLD_ID" "$WORK/pvp-node.log" || return 1
   local bound_address
   bound_address="$(sed -nE 's/.* event=listener_bound (trace=[^ ]+ )?detail="address=([^"]+)"$/\2/p' "$WORK/pvp-node.log" | tail -n 1)"
   if [[ ! "$bound_address" =~ ^127\.0\.0\.1:([1-9][0-9]{3,4})$ ]] || (( BASH_REMATCH[1] > 65535 )); then
@@ -1838,7 +1899,12 @@ fi
 seam_stage_name=seam_stages
 [[ "$NODE_BOOT_SPELLS" != 1 ]] || seam_stage_name=spell_scenarios
 if [[ "$NODE_BOOT_REUSE_STACK" == 1 ]]; then
-  stage "$seam_stage_name" -- seam_stages
+  reused_w19a="$(w19a_rows)"
+  if [[ -n "$reused_w19a" && "${kept_seasonal_fixture:-}" != christmas_epoch_1 ]]; then
+    result='BLOCKED reason=kept_stack_requires_christmas_epoch_1'
+    exit 2
+  fi
+  stage "$seam_stage_name" -- seam_with_relay
 else
 stage operator_setup -- operator_setup
 stage configuration_negatives operator_setup -- configuration_negatives
@@ -1851,7 +1917,7 @@ stage node_assigned_ready "$assignment_needs" -- node_assigned_ready
 stage control_socket_peer node_assigned_ready -- control_socket_peer
 if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
   stage legacy_d150_register_starter node_assigned_ready -- legacy_d150_register_starter
-  stage "$seam_stage_name" legacy_d150_register_starter -- seam_stages
+  stage "$seam_stage_name" legacy_d150_register_starter -- seam_with_relay
 else
   stage character_bootstrap node_assigned_ready -- character_bootstrap
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
@@ -1859,7 +1925,7 @@ else
     stage pvp_world_ready node_assigned_ready -- pvp_world_ready
     stage pvp_character_bootstrap pvp_world_ready -- pvp_character_bootstrap
   fi
-  stage "$seam_stage_name" character_bootstrap -- seam_stages
+  stage "$seam_stage_name" character_bootstrap -- seam_with_relay
 fi
 fi
 if [[ "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
