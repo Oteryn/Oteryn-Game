@@ -460,6 +460,7 @@ async fn prepare_spatial(
             {
                 position
             }
+            SpellTarget::None if is_divine_grenade && !intent.aim_at_target => position,
             SpellTarget::None | SpellTarget::AttackTarget if is_divine_grenade => {
                 delayed_strikes::grenade::held_origin(
                     runtime,

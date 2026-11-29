@@ -9,7 +9,9 @@ use crate::durability::character_progression::{
     ExperienceAwardRequest, ExperienceRewardOccurrence,
 };
 use crate::foundation::{ChannelContentPin, CharacterLease, WorldId};
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
+use crate::gameplay_transport::capabilities::{
+    BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
+};
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use crate::gameplay_transport::item_fence_of;
 use crate::gameplay_transport::spell_character_facts::{CastFactsLoad, load_character_cast_facts};
@@ -41,6 +43,7 @@ enum Case {
     EchoHeldTarget,
     Grenade,
     GrenadeBlocked,
+    GrenadeFacing { negotiated: bool },
     GrenadeHeld { distance: i32, position_cast: bool },
     Pz,
     StageZero,
@@ -92,6 +95,22 @@ fn delayed_strikes_postgres_grenade_stage_zero_no_cost() -> TestResult {
 #[test]
 fn delayed_strikes_postgres_grenade_rejects_solid_endpoint_without_cost_marker_or_timer() -> TestResult {
     grenade(Case::GrenadeBlocked, "delayed_grenade_solid")
+}
+
+#[test]
+fn delayed_strikes_postgres_grenade_facing_legacy() -> TestResult {
+    grenade(
+        Case::GrenadeFacing { negotiated: false },
+        "grenade_facing_legacy",
+    )
+}
+
+#[test]
+fn delayed_strikes_postgres_grenade_facing_negotiated() -> TestResult {
+    grenade(
+        Case::GrenadeFacing { negotiated: true },
+        "grenade_facing_mode",
+    )
 }
 
 #[test]
@@ -319,7 +338,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             y: -10,
             floor: -7,
         },
-        Case::GrenadeHeld { .. } => crate::content::NativeEntryStart {
+        Case::GrenadeFacing { .. } | Case::GrenadeHeld { .. } => crate::content::NativeEntryStart {
             // Thalom has clear ground six cells east.
             x: -10,
             y: -9,
@@ -427,7 +446,12 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         .map_err(debug)?;
     if matches!(
         plan.case,
-        Case::Grenade | Case::GrenadeBlocked | Case::GrenadeHeld { .. } | Case::Pz | Case::Outburst(_)
+        Case::Grenade
+            | Case::GrenadeBlocked
+            | Case::GrenadeFacing { .. }
+            | Case::GrenadeHeld { .. }
+            | Case::Pz
+            | Case::Outburst(_)
     ) {
         let purchase = super::atelier_fixtures::fixture::prepare(&h).await?;
         let fence = current_fence(&owner, session).await?;
@@ -532,6 +556,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .position();
         let offset_x = match plan.case {
             Case::EchoCorners | Case::EchoHeldTarget => -1,
+            Case::GrenadeFacing { .. } => 4,
             Case::GrenadeHeld { distance, .. } => distance,
             _ => match plan.tag {
                 "monk_flurry" => 3,
@@ -721,21 +746,37 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             .ok_or("before vitals")?
             .1
             .mana;
-        if matches!(plan.case, Case::GrenadeBlocked | Case::GrenadeHeld { .. }) {
+        let hold_target = matches!(
+            plan.case,
+            Case::GrenadeFacing { .. } | Case::GrenadeHeld { .. }
+        );
+        if plan.case == Case::GrenadeBlocked || hold_target {
             let caster = crate::foundation::MovementLocalPosition {
                 x: start.x,
                 y: start.y,
                 floor: start.floor,
             };
             let mut commands = Vec::new();
-            if matches!(plan.case, Case::GrenadeHeld { .. }) {
+            let negotiated = plan.case == (Case::GrenadeFacing { negotiated: true });
+            if hold_target {
                 commands.push((
                     attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
                     attack::encode_attack_target_intent(Some(&target_ref)).map_err(debug)?,
                 ));
-                admitted.continuity.selected_capabilities =
+                admitted.continuity.selected_capabilities = if negotiated {
+                    SelectedCapabilities::select(
+                        BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                        &[6, 7, 17, actor_spell::CAPABILITY_SPELL_AIM_MODE_V1],
+                    )
+                } else {
                     SelectedCapabilities::select(owner.offered_capabilities(), &[6, 7, 17])
-                        .ok_or("attack capabilities")?;
+                }
+                .ok_or("attack and aim capabilities")?;
+                assert_eq!(
+                    admitted.continuity.selected_capabilities
+                        .contains(actor_spell::CAPABILITY_SPELL_AIM_MODE_V1),
+                    negotiated,
+                );
             }
             let blocked = crate::foundation::MovementLocalPosition {
                 x: caster.x + 5,
@@ -750,6 +791,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             };
             let (intent_target, expected_marker) = match plan.case {
                 Case::GrenadeBlocked => (wire_position(blocked), None),
+                Case::GrenadeFacing { .. } => (actor_spell::SpellTarget::None, Some(caster)),
                 Case::GrenadeHeld { position_cast: false, distance: 4 } => {
                     (actor_spell::SpellTarget::AttackTarget, Some(position))
                 }
@@ -763,18 +805,26 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
                 }
                 _ => (actor_spell::SpellTarget::AttackTarget, Some(caster)),
             };
-            commands.push((
-                actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
-                actor_spell::encode_spell_cast_intent(&actor_spell::SpellCastIntent {
-                    spell,
-                    target: intent_target,
-                    aim_at_target: intent_target == actor_spell::SpellTarget::AttackTarget,
-                }),
-            ));
+            let intent = actor_spell::SpellCastIntent {
+                spell,
+                target: intent_target,
+                aim_at_target: intent_target == actor_spell::SpellTarget::AttackTarget,
+            };
+            let payload = if negotiated {
+                actor_spell::encode_aimed_spell_cast_intent(&actor_spell::AimedSpellCastIntent {
+                    intent,
+                    aim_mode: Some(actor_spell::SpellAimMode::Facing),
+                })
+                .map_err(debug)?
+            } else {
+                actor_spell::encode_spell_cast_intent(&intent)
+            };
+            commands.push((actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT, payload));
             let (results, _) =
                 super::parameter_spell_fixtures::exchange(&owner, &mut admitted, &commands, false, false)
                     .await?;
-            if results.len() == 2 {
+            assert_eq!(results.len(), commands.len());
+            if hold_target {
                 assert_eq!(
                     attack::decode_attack_intent_result(&results[0].1).map_err(debug)?,
                     attack::AttackIntentDisposition::Ok,
