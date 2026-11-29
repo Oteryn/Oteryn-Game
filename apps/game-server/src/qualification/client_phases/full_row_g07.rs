@@ -12,6 +12,8 @@
 //! node before the live journey walks to its authored entrance and requests the handoff.
 use super::*;
 use oteryn_dev_client::DevClientSession;
+use oteryn_dev_client::SessionEvent;
+use oteryn_protocol_oteryn::world_map::{MapDefinition, MapItem, MapOrigin, MapTile};
 use oteryn_protocol_oteryn::{house_rotation as wire, house_wrap as wrap};
 use sqlx::Connection;
 
@@ -208,6 +210,26 @@ async fn collateral_items(
     .await?)
 }
 
+async fn chair_custody(
+    clients: &SeamClients<'_>,
+    key: &[u8; 16],
+) -> TestResult<(String, String, serde_json::Value)> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    Ok(sqlx::query_as(
+        "SELECT i.definition_revision_ref, h.stack_ordinal::text, to_jsonb(p)
+         FROM game_item_instances i
+         JOIN game_item_house_interior_locations h USING (world_id,item_instance_id)
+         JOIN game_item_house_reclaim_provenance p USING (world_id,item_instance_id,house_key)
+         WHERE i.world_id=encode($1,'hex')::uuid AND i.item_instance_id=encode($2,'hex')::uuid
+           AND p.reclaim_subject_character_id=encode($3,'hex')::uuid",
+    )
+    .bind(clients.world.as_slice())
+    .bind(key.as_slice())
+    .bind(clients.characters[0].as_slice())
+    .fetch_one(&mut database)
+    .await?)
+}
+
 async fn assign_fixture_scope(clients: &SeamClients<'_>) -> TestResult {
     use crate::durability::house_scope_handoff::{
         HouseId, HouseScopeAssignmentCommand, HouseScopeAssignmentOutcome,
@@ -229,7 +251,7 @@ async fn assign_fixture_scope(clients: &SeamClients<'_>) -> TestResult {
     .await?;
     let house =
         HouseId::new(WorldId::decode(&clients.world)?, HOUSE).ok_or("G07 House identity")?;
-    sqlx::query(
+    let grant = sqlx::query(
         "INSERT INTO game_control_house_scope_grants(control_role,world_id,house_key,operation)
          VALUES(session_user,encode($1,'hex')::uuid,$2,1) ON CONFLICT DO NOTHING",
     )
@@ -237,6 +259,10 @@ async fn assign_fixture_scope(clients: &SeamClients<'_>) -> TestResult {
     .bind(HOUSE)
     .execute(&mut database)
     .await?;
+    if grant.rows_affected() != 1 {
+        return Err("G07 scope grant already existed".into());
+    }
+    evidence("FIXTURE row=G07 house_scope_grant=inserted");
     let target =
         NodeRegistrationFact::new(crate::foundation::NodeId::decode(&node)?, revision.parse()?);
     let root = crate::durability::DurabilityRoot::connect_test_runtime(clients.url)?;
@@ -251,10 +277,7 @@ async fn assign_fixture_scope(clients: &SeamClients<'_>) -> TestResult {
         .assign_house_scope(request)
         .await
         .map_err(|error| format!("G07 scope assignment: {error:?}"))?;
-    if !matches!(
-        outcome,
-        HouseScopeAssignmentOutcome::Committed(_) | HouseScopeAssignmentOutcome::Replayed
-    ) {
+    if !matches!(outcome, HouseScopeAssignmentOutcome::Committed(_)) {
         return Err(format!("G07 scope assignment refused: {outcome:?}").into());
     }
     Ok(())
@@ -372,6 +395,66 @@ async fn enter_house(
         .ok_or_else(|| "missing live transfer capture".into())
 }
 
+fn chair_tile() -> oteryn_protocol_oteryn::world_spatial::ActorPosition {
+    oteryn_protocol_oteryn::world_spatial::ActorPosition {
+        x: CHAIR_TILE[0],
+        y: CHAIR_TILE[1],
+        floor: 7,
+    }
+}
+
+fn chair_map_item(tile: &MapTile, expected: MapDefinition, appearance: u16) -> TestResult<MapItem> {
+    if tile.position != chair_tile() || tile.more {
+        return Err("G07 chair tile missing or truncated".into());
+    }
+    let mut items = tile.items.iter().filter(|item| item.definition == expected);
+    let item = items
+        .next()
+        .ok_or("G07 expected chair definition missing from house map")?;
+    if items.next().is_some()
+        || item.count != 1
+        || item.appearance_id != appearance
+        || !matches!(item.origin, MapOrigin::Handle(_))
+    {
+        return Err(format!("G07 incorrect or duplicate visible chair: {item:?}").into());
+    }
+    Ok(*item)
+}
+
+fn assert_rotated_tile(expected: &MapTile, tiles: &[MapTile]) -> TestResult {
+    if tiles != std::slice::from_ref(expected) {
+        return Err(format!(
+            "G07 first rotation map delta expected={expected:?} observed={tiles:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+async fn read_chair_map_update(
+    client: &mut DevClientSession,
+    mut inspect: impl FnMut(SessionEvent) -> TestResult,
+) -> TestResult<oteryn_session::AppliedDelta<oteryn_protocol_oteryn::world_map::WorldMapViewDelta>>
+{
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    let mut observed = None;
+    loop {
+        for event in client.take_events() {
+            match event {
+                SessionEvent::WorldMap(delta) if observed.is_none() => observed = Some(delta),
+                event => inspect(event)?,
+            }
+        }
+        if let Some(delta) = observed {
+            return Ok(delta);
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("G07 missing immediate post-command house map delta".into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    }
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     character_prep::declare_seeded(
         "G07",
@@ -405,7 +488,39 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     character_prep::grant_item(&client, CHAIR_KIT, 1).await?;
     evidence("FIXTURE row=G07 kit=2777 quantity=1");
     let admission_frames = enter_house(&mut client, clients).await?;
+    let mut setup_events = client.take_events();
     let key = prepare_chair(&mut client, clients).await?;
+    let index = provisioning::item_index()?;
+    let before_def = MapDefinition::Item(provisioning::item_reference(&index, 2360)?);
+    let after_ref = provisioning::item_reference(&index, 2361)?;
+    let after_def = MapDefinition::Item(after_ref);
+    let unwrap = read_chair_map_update(&mut client, |event| match event {
+        SessionEvent::Inventory(_)
+        | SessionEvent::InventoryCapacity(_)
+        | SessionEvent::ContainerViews(_) => {
+            setup_events.push(event);
+            Ok(())
+        }
+        _ => Err(format!("G07 unexpected unwrap publication: {event:?}").into()),
+    })
+    .await?;
+    let before_tile = unwrap
+        .value
+        .tiles
+        .iter()
+        .find(|tile| tile.position == chair_tile())
+        .ok_or("G07 unwrap did not publish chair tile")?;
+    let item = chair_map_item(before_tile, before_def, 2360)?;
+    let MapOrigin::Handle(chair_handle) = item.origin else {
+        return Err("G07 chair has no map handle".into());
+    };
+    let mut expected_tile = before_tile.clone();
+    for entry in &mut expected_tile.items {
+        if *entry == item {
+            entry.definition = after_def;
+            entry.appearance_id = 2361;
+        }
+    }
     let session = client.join_snapshot().game_session_id;
     let commands = client.session_mut().next_command_id();
     let sequence = client.session_mut().last_server_sequence();
@@ -415,9 +530,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if chair_state(clients, &key).await? != (CHAIR_BEFORE.to_owned(), before) {
         return Err("step=before-rotate observed=wrong-chair-orientation".into());
     }
+    let custody = chair_custody(clients, &key).await?;
+    if custody.0 != "definition-r1" {
+        return Err("G07 unexpected chair definition reference revision".into());
+    }
     let collateral = collateral_items(clients, &key).await?;
     // The setup inventory changes belong to the fixture, before the rotation under test.
-    let capacity = harness_support::CapacityAssertions::from_setup(client.take_events());
+    setup_events.extend(client.take_events());
+    let capacity = harness_support::CapacityAssertions::from_setup(setup_events);
     let inventory = client.inventory().cloned();
     let container_domain = oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
     let containers = client
@@ -432,11 +552,31 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if applied != wire::Reply::Applied(wire::UseDisposition::Committed) {
         return Err(format!("step=rotate observed={applied:?};needed=committed").into());
     }
+    let result_sequence = client.last_server_sequence();
+    let publication =
+        read_chair_map_update(&mut client, |event| capacity.check_collateral(vec![event])).await?;
+    if result_sequence.checked_add(1) != Some(publication.server_sequence)
+        || !publication.value.cleared.is_empty()
+    {
+        return Err("G07 rotation map delta was delayed or cleared other tiles".into());
+    }
+    assert_rotated_tile(&expected_tile, &publication.value.tiles)?;
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("G07 client house map missing")?;
+    let visible = map
+        .tiles
+        .iter()
+        .find(|tile| tile.position == chair_tile())
+        .ok_or("G07 chair tile missing from applied map")?;
+    assert_rotated_tile(&expected_tile, std::slice::from_ref(visible))?;
     // The commit reply is the barrier for durable state. A later query must not repair it.
     let expected_revision = before
         .checked_add(1)
         .ok_or("chair rotation revision overflow")?;
     if chair_state(clients, &key).await? != (CHAIR_AFTER.to_owned(), expected_revision)
+        || chair_custody(clients, &key).await? != custody
         || collateral_items(clients, &key).await? != collateral
     {
         return Err("step=rotate observed=unexpected-state-at-commit".into());
@@ -490,9 +630,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step=fresh observed=reused-session".into());
     }
     enter_house(&mut fresh, clients).await?;
+    let fresh_map = fresh
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("G07 relog house map missing")?;
+    let fresh_tile = fresh_map
+        .tiles
+        .iter()
+        .find(|tile| tile.position == chair_tile())
+        .ok_or("G07 relog chair tile missing")?;
+    chair_map_item(fresh_tile, after_def, 2361)?;
+
     let durable_catalogue = catalogue(&mut fresh).await?;
     let durable = exact_chair(&durable_catalogue, &key)?;
     if collateral_items(clients, &key).await? != collateral
+        || chair_custody(clients, &key).await? != custody
         || durable_catalogue != after_catalogue
         || durable != after
         || chair_state(clients, &key).await? != (CHAIR_AFTER.to_owned(), after)
@@ -506,6 +658,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "first_command": commands,
         "first_sequence": sequence,
         "admission_frames": admission_frames,
+        "chair_handle": chair_handle.get(),
+        "map_content": unwrap.value.header.content_generation,
+        "map_bundle": unwrap.value.header.bundle_digest,
+        "map_epoch": unwrap.value.header.reset_epoch,
+        "map_origin": [unwrap.value.header.origin.x, unwrap.value.header.origin.y, i32::from(unwrap.value.header.origin.floor)],
+        "map_first_floor": unwrap.value.header.first_visible_floor,
+        "before_map_revision": unwrap.new_revision,
+        "after_ref": after_ref.get(),
         "frames": frames,
     });
     let path = required("G07_CAPTURE")?;
@@ -546,6 +706,32 @@ fn exact_chair(catalogue: &wire::Catalogue, key: &[u8; 16]) -> TestResult<u64> {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn rejects_stale_missing_and_duplicate_house_publications() -> TestResult {
+        let mut expected = MapTile {
+            position: chair_tile(),
+            items: Vec::new(),
+            more: false,
+            ground_speed: 100,
+        };
+        expected.items.push(MapItem {
+            definition: MapDefinition::Item(2361u32.try_into()?),
+            count: 1,
+            sub_type: 0,
+            origin: MapOrigin::Handle(1u64.try_into()?),
+            appearance_id: 2361,
+        });
+        assert_rotated_tile(&expected, std::slice::from_ref(&expected))?;
+        let mut stale = expected.clone();
+        stale.items[0].appearance_id = 2360;
+        assert!(assert_rotated_tile(&expected, &[stale]).is_err());
+        assert!(assert_rotated_tile(&expected, &[]).is_err());
+        let mut duplicate = expected.clone();
+        duplicate.items.push(expected.items[0]);
+        assert!(assert_rotated_tile(&expected, &[duplicate]).is_err());
+        Ok(())
+    }
 
     #[test]
     fn identity_separates_item_and_base_targets() {

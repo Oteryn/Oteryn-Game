@@ -381,6 +381,8 @@ impl<S: SessionStream> Session<S> {
                 MessageType::SnapshotBegin => self.replace_snapshot(envelope.payload()).await?,
                 MessageType::StateDelta => {
                     let server_sequence = self.next_sequence(&envelope)?;
+                    #[cfg(feature = "test-support")]
+                    self.record_qualification_frame(&frame)?;
                     let event = self
                         .apply_pushed_delta(server_sequence, envelope.payload())
                         .await?;
