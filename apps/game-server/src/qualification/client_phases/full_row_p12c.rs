@@ -287,7 +287,7 @@ async fn prepare_pvp_player(
     if let Some(item) = gold {
         full_row_p05::wait_for_inventory(&mut player, "p12c-await-fixture-gold", |player| {
             player.inventory().is_some_and(|current| {
-                inventory_adds_fixture_stack(&original_inventory, current, item, 3)
+                inventory_adds_exact_stack(&original_inventory, current, item, 3)
             })
         })
         .await?;
@@ -329,7 +329,7 @@ async fn prepare_pvp_player(
     Ok(player)
 }
 
-fn inventory_adds_fixture_stack(
+fn inventory_adds_exact_stack(
     before: &oteryn_protocol_oteryn::item_view::CharacterInventory,
     after: &oteryn_protocol_oteryn::item_view::CharacterInventory,
     item: std::num::NonZeroU32,
@@ -390,8 +390,8 @@ async fn buy_pvp_axe(
         return Err(format!("P12c Sam trade refused: {result:?}").into());
     }
     let session = client.session_mut();
-    let details = session
-        .is_selected(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
+    let details =
+        session.is_selected(oteryn_protocol_oteryn::trade_details::CAPABILITY_TRADE_DETAILS_V1);
     let delta = tokio::time::timeout(
         Duration::from_secs(10),
         session.read_gated_delta(npc::STATE_DOMAIN_NPC_TRADE_WINDOW, 1),
@@ -416,21 +416,39 @@ async fn buy_pvp_axe(
         return Err(format!("P12c Battle Axe quote: {offer:?}").into());
     }
 
-    let carried = |client: &DevClientSession| -> TestResult<_> {
-        let mut goods = full_row_w19a::quantities(client)?;
-        let gold: u64 = coins
+    let custody = StableCustody::begin(client);
+    let before = custody
+        .inventory
+        .as_ref()
+        .ok_or("missing inventory before Sam BUY")?;
+    let is_coin = |item| coins.iter().any(|(coin, _)| *coin == item);
+    let gold_value = |inventory: &oteryn_protocol_oteryn::item_view::CharacterInventory| {
+        inventory
+            .entries
             .iter()
-            .map(|(coin, value)| goods.remove(&coin.get()).unwrap_or_default() * value)
-            .sum();
-        Ok((gold, goods))
+            .filter_map(|entry| {
+                coins
+                    .iter()
+                    .find(|(coin, _)| *coin == entry.item_definition_ref)
+                    .map(|(_, value)| value * u64::from(entry.count.get()))
+            })
+            .sum::<u64>()
     };
-    let (gold, mut expected_goods) = carried(client)?;
+    let gold = gold_value(before);
     let expected_gold = gold
         .checked_sub(u64::from(offer.unit_price))
         .ok_or("P12c has insufficient qualification gold")?;
-    if expected_goods.insert(axe.get(), 1).is_some() {
+    if before
+        .entries
+        .iter()
+        .any(|entry| entry.item_definition_ref == axe)
+    {
         return Err("P12c attacker already carries the Battle Axe".into());
     }
+    let mut before_goods = before.clone();
+    before_goods
+        .entries
+        .retain(|entry| !is_coin(entry.item_definition_ref));
     let result = npc_shop::buy(
         client.session_mut(),
         &npc::NpcTradeIntent {
@@ -446,10 +464,47 @@ async fn buy_pvp_axe(
     if result != npc::NpcIntentDisposition::Ok {
         return Err(format!("P12c Sam BUY refused: {result:?}").into());
     }
-    full_row_p05::wait_for_inventory(client, "p12c-live-battle-axe-purchase", |client| {
-        carried(client).is_ok_and(|(gold, goods)| gold == expected_gold && goods == expected_goods)
-    })
-    .await?;
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    let mut purchased = false;
+    loop {
+        for event in client.take_events() {
+            match event {
+                SessionEvent::Inventory(delta) => {
+                    let mut goods = delta.value;
+                    if purchased || gold_value(&goods) != expected_gold {
+                        return Err(
+                            "P12c Sam BUY published another inventory frame or the wrong debit"
+                                .into(),
+                        );
+                    }
+                    goods
+                        .entries
+                        .retain(|entry| !is_coin(entry.item_definition_ref));
+                    if !inventory_adds_exact_stack(&before_goods, &goods, axe, 1) {
+                        return Err(
+                            "P12c Sam BUY changed custody beyond one Battle Axe and its coins"
+                                .into(),
+                        );
+                    }
+                    purchased = true;
+                }
+                SessionEvent::OpenContainer(_) | SessionEvent::ContainerViews(_) => {
+                    return Err("P12c Sam BUY published collateral container changes".into());
+                }
+                _ => {}
+            }
+        }
+        if !client.take_duplicate_outcomes().is_empty() {
+            return Err("P12c Sam BUY published duplicate command outcomes".into());
+        }
+        if purchased {
+            break;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err("P12c Sam BUY did not publish the purchased axe".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
     evidence(&format!(
         "P12C_PURCHASE npc={sam:?} item=3266 count=1 debit={} gold={gold}->{expected_gold}",
         offer.unit_price
@@ -466,12 +521,14 @@ async fn buy_pvp_axe(
 async fn equip_pvp_axe(client: &mut DevClientSession, item: std::num::NonZeroU32) -> TestResult {
     use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
     let inventory = client.inventory().ok_or("missing attacker inventory")?;
-    if !inventory
+    let purchased_count: u64 = inventory
         .entries
         .iter()
-        .any(|entry| entry.item_definition_ref == item)
-    {
-        return Err("purchased axe missing from attacker backpack".into());
+        .filter(|entry| entry.item_definition_ref == item)
+        .map(|entry| u64::from(entry.count.get()))
+        .sum();
+    if purchased_count != 1 {
+        return Err("P12c purchase did not persist exactly one axe after relog".into());
     }
     let reply = client.session_mut().equip_item_definition(item).await?;
     if reply.status != CommandStatus::Accepted || reply.outcome != ItemMoveOutcome::Moved {
@@ -500,8 +557,9 @@ pub(super) async fn stow_combat_equipment(client: &mut DevClientSession) -> Test
     let open = client.open_container().cloned();
     let views = client.session_mut().container_views().cloned();
     for entry in equipment {
-        *expected.entry(entry.item.item_definition_ref.get()).or_default() +=
-            u64::from(entry.item.count.get());
+        *expected
+            .entry(entry.item.item_definition_ref.get())
+            .or_default() += u64::from(entry.item.count.get());
         expected_equipment.retain(|equipped| equipped.slot != entry.slot);
         let reply = client
             .session_mut()
@@ -512,12 +570,15 @@ pub(super) async fn stow_combat_equipment(client: &mut DevClientSession) -> Test
             })
             .await?;
         if reply.outcome != ItemMoveOutcome::Moved {
-            return Err(format!("P12c combat participant could not stow {:?}: {reply:?}", entry.slot).into());
+            return Err(format!(
+                "P12c combat participant could not stow {:?}: {reply:?}",
+                entry.slot
+            )
+            .into());
         }
         full_row_p05::wait_for_inventory(client, "p12c-stowed-combat-equipment", |client| {
             client.inventory().is_some_and(|inventory| {
-                inventory.main_backpack == backpack
-                    && inventory.equipment == expected_equipment
+                inventory.main_backpack == backpack && inventory.equipment == expected_equipment
             }) && full_row_w19a::quantities(client).is_ok_and(|actual| actual == expected)
         })
         .await?;
@@ -619,7 +680,10 @@ pub(super) async fn expected_home_temple(
     Ok(expected)
 }
 
-pub(super) async fn death_timestamp(clients: &SeamClients<'_>, character: [u8; 16]) -> TestResult<i64> {
+pub(super) async fn death_timestamp(
+    clients: &SeamClients<'_>,
+    character: [u8; 16],
+) -> TestResult<i64> {
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let at = sqlx::query_scalar(
         "SELECT committed_at FROM game_character_death_receipts
@@ -658,8 +722,9 @@ fn require_death(
     pvp: bool,
 ) -> TestResult {
     let unjustified = if pvp { "Yes" } else { "No" };
-    let expected =
-        format!("{at}\tDeath\t{level}\t{killer}\t{killer}\t{unjustified}\tDied at Level {level} by {killer}");
+    let expected = format!(
+        "{at}\tDeath\t{level}\t{killer}\t{killer}\t{unjustified}\tDied at Level {level} by {killer}"
+    );
     require_history_label(rows, &expected)
 }
 
@@ -1120,15 +1185,20 @@ pub(super) async fn place_encounter_creature(
         return Err("P12c placement clearing is unavailable".into());
     }
     let from = tile(client.world_spatial().actor_position)?;
-    let path = route(world, from, |at| at == clearing)
-        .ok_or("P12c placement clearing is unreachable")?;
+    let path =
+        route(world, from, |at| at == clearing).ok_or("P12c placement clearing is unreachable")?;
     full_row_p12c::walk_first_attempt(client, world, &path).await?;
 
     let scope = full_row_p12c::StableCustody::begin(client);
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    let answer = request_fixture_control_at(socket_env, session, "--spawn", ENCOUNTER_CREATURE_KEY.to_owned())
-        .await
-        .map_err(|reason| format!("P12c Cyclops placement refused: {reason}"))?;
+    let answer = request_fixture_control_at(
+        socket_env,
+        session,
+        "--spawn",
+        ENCOUNTER_CREATURE_KEY.to_owned(),
+    )
+    .await
+    .map_err(|reason| format!("P12c Cyclops placement refused: {reason}"))?;
     let creature = parse_spawned_entity(&answer)?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     verdict::Harness::global().bounded_wait(deadline, "observe-placed-cyclops");
@@ -1152,7 +1222,11 @@ pub(super) async fn place_encounter_creature(
                     .and_then(|name| name.as_str().ok())
                     != Some(ENCOUNTER_CREATURE_NAME)
                 || position.floor != clearing.floor
-                || position.x.abs_diff(clearing.x).max(position.y.abs_diff(clearing.y)) != 1
+                || position
+                    .x
+                    .abs_diff(clearing.x)
+                    .max(position.y.abs_diff(clearing.y))
+                    != 1
             {
                 return Err(format!("P12c placed creature {creature:?} at {position:?}").into());
             }
@@ -1230,7 +1304,10 @@ pub(super) async fn observe_temple_respawn(
             && lethal_sequence.is_none()
         {
             let percent = creature_health_percent(client, &target)?;
-            let current = client.actor_vitals().ok_or("missing encounter vitals")?.health;
+            let current = client
+                .actor_vitals()
+                .ok_or("missing encounter vitals")?
+                .health;
             if percent < starting_percent || current < health {
                 select_encounter_target(client, None).await?;
                 evidence(&format!(
@@ -1245,7 +1322,9 @@ pub(super) async fn observe_temple_respawn(
                 .actor_vitals()
                 .is_some_and(|vitals| vitals.health == vitals.max_health)
         {
-            evidence(&format!("P12C_RESPAWN lethal_sequence={sequence} temple={temple:?}"));
+            evidence(&format!(
+                "P12C_RESPAWN lethal_sequence={sequence} temple={temple:?}"
+            ));
             break;
         }
         if tokio::time::Instant::now() >= deadline {
@@ -1361,7 +1440,7 @@ mod tests {
         let coin = std::num::NonZeroU32::new(19_875).ok_or("coin reference")?;
         let before = CharacterInventory::default();
         let mut after = before.clone();
-        assert!(!inventory_adds_fixture_stack(&before, &after, coin, 3));
+        assert!(!inventory_adds_exact_stack(&before, &after, coin, 3));
         after.entries.push(ItemEntry {
             appearance_id: 3035,
             handle: std::num::NonZeroU64::MIN,
@@ -1369,13 +1448,13 @@ mod tests {
             count: std::num::NonZeroU32::new(3).ok_or("platinum count")?,
             sub_type: 0,
         });
-        assert!(inventory_adds_fixture_stack(&before, &after, coin, 3));
-        assert!(!inventory_adds_fixture_stack(&after, &after, coin, 3));
+        assert!(inventory_adds_exact_stack(&before, &after, coin, 3));
+        assert!(!inventory_adds_exact_stack(&after, &after, coin, 3));
         after.entries.push(after.entries[0]);
-        assert!(!inventory_adds_fixture_stack(&before, &after, coin, 3));
+        assert!(!inventory_adds_exact_stack(&before, &after, coin, 3));
         after.entries.pop();
         after.main_backpack = Some(after.entries[0]);
-        assert!(!inventory_adds_fixture_stack(&before, &after, coin, 3));
+        assert!(!inventory_adds_exact_stack(&before, &after, coin, 3));
         Ok(())
     }
 
