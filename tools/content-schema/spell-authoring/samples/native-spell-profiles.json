@@ -2579,7 +2579,7 @@
               "cooldown_ms_by_stage": [
                 26000,
                 20000,
-                16000
+                14000
               ],
               "base_damage_bonus_percent_by_stage": [
                 30,
@@ -2720,7 +2720,7 @@
             "cooldown_ms_by_stage": [
               26000,
               20000,
-              16000
+              14000
             ],
             "base_damage_bonus_percent_by_stage": [
               30,

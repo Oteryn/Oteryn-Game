@@ -8,6 +8,9 @@ use crate::spell::native_delayed::{
     StrikePlan, TargetSnapshot,
 };
 
+#[path = "delayed_strikes/grenade.rs"]
+pub(super) mod grenade;
+
 pub(super) fn held_target(
     runtime: &ChannelRuntimeV1,
     held: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
