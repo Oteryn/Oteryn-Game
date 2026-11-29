@@ -232,9 +232,13 @@ def main(log, batch, validate=False, started=None):
         matches = targets.get(row.lower(), [])
         package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
         if scenario == "P12c.client":
-            cause = "server-failed" if server_rows.get(scenario) != [("e2e_capture", "CAPTURED")] else (
-                p12c_inline_replay(captures, started_ns, log)
-            )
+            results = server_rows.get(scenario, [])
+            if len(results) != 1 or results[0] not in {
+                ("e2e_all", "PASS"), ("e2e_all", "CAPTURED"), ("e2e_capture", "CAPTURED"),
+            }:
+                cause = "server-failed"
+            else:
+                cause = p12c_inline_replay(captures, started_ns, log)
         else:
             cause = replay_cause(row, package, test, names, captures, started_ns, server_rows.get(scenario), log)
         verdict = "FAIL" if cause else "PASS"
