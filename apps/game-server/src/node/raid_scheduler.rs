@@ -240,6 +240,9 @@ pub(super) async fn run(scheduler: RaidScheduler<'_, '_, '_>, stop: &Cancellatio
                             } else {
                                 CHECK_INTERVAL_MS
                             });
+                            if let Some(slot) = outcome.next_legacy_check_at_ms {
+                                next_check = next_check.min(slot);
+                            }
                             for (_, key) in outcome.firings {
                                 eprintln!("event=raid_firing key={} state=admitted", key.as_str());
                             }

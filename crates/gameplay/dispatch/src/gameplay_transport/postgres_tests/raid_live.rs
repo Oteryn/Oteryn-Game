@@ -32,6 +32,11 @@ fn raids_global_postgres_badger_map_runtime_e2e() -> TestResult {
 }
 
 #[test]
+fn raid_query_observes_running_wave_before_same_instant_completion() -> TestResult {
+    run_case("raid_running_projection", "raid:badger", 100, false)
+}
+
+#[test]
 fn worldchg_postgres_stampede_map_runtime_e2e() -> TestResult {
     run_case("worldchg_stampede_map", "raid:porthope.stampede", 16, false)
 }
@@ -76,14 +81,7 @@ fn run_case(name: &'static str, key: &'static str, expected: usize, boss: bool) 
                     } else {
                         Harness::create_with_admission_seed(admin, name, false, false).await?
                     };
-                    let result = scenario(
-                        &harness,
-                        key,
-                        expected,
-                        boss,
-                        name == "nbhold_raid_publication",
-                    )
-                    .await;
+                    let result = scenario(&harness, key, expected, boss, name).await;
                     let cleanup = harness.cleanup().await;
                     result?;
                     cleanup
@@ -135,7 +133,7 @@ async fn scenario(
     key: &str,
     expected: usize,
     boss: bool,
-    contention: bool,
+    name: &str,
 ) -> TestResult {
     prepare_current_session(harness).await?;
     let seal = harness.recovery.seal_current().map_err(debug)?;
@@ -278,7 +276,68 @@ async fn scenario(
     }
     owner.reset_epoch = 1;
     seed(harness, &owner, &key, &selected, firing, bundle_digest).await?;
-    if contention {
+    if name == "raid_running_projection" {
+        use crate::gameplay_transport::connection::{FreshAdmissionAuthority, UseCommand};
+        use oteryn_protocol_oteryn::raid_schedule::decode_raid_schedule_state;
+        use std::time::Duration;
+
+        assert!(selected.definition.despawn_after_ms.is_none());
+        assert_eq!(selected.definition.waves.len(), 1);
+        let wave = &selected.definition.waves[0];
+        let creature_count: u32 = wave
+            .entries
+            .iter()
+            .map(|entry| u32::from(entry.count))
+            .sum();
+        // Both actions are due at the single wave's deadline. Capture the two
+        // input times while paused and resume before issuing any SQL passes.
+        tokio::time::pause();
+        let clock = tokio::time::Instant::now();
+        tokio::time::advance(Duration::from_millis(u64::from(wave.delay_ms))).await;
+        let due = i64::try_from(clock.elapsed().as_millis());
+        tokio::time::advance(Duration::from_millis(100)).await;
+        let next = i64::try_from(clock.elapsed().as_millis());
+        tokio::time::resume();
+        let fence = super::fixture::fence(1)?.item_fence();
+        let query = async |command_id| -> TestResult<_> {
+            let bytes = owner
+                .raid_schedule(UseCommand {
+                    game_session_id: deps.admitted.game_session_id,
+                    command_id,
+                    item_fence: Some(fence),
+                })
+                .await
+                .ok_or("raid query unavailable")?
+                .map_err(|_| "raid query refused")?;
+            decode_raid_schedule_state(&bytes).map_err(|error| format!("{error:?}").into())
+        };
+
+        let mut progress = crate::gameplay_transport::raid_live::RaidEffectProgress::default();
+        owner
+            .drive_raid_firing(firing, &key, &catalogue, bundle_digest, due?, &mut progress)
+            .await
+            .map_err(|_| "drive the due Badger wave")?;
+        let running = query(1).await?;
+        assert!(
+            running.running,
+            "the first pass must publish the running wave"
+        );
+        assert_eq!(running.raid_key, key.as_str());
+        assert_eq!(running.committed_steps, 1);
+        assert_eq!(running.active_creatures, creature_count);
+
+        owner
+            .drive_raid_firing(firing, &key, &catalogue, bundle_digest, next?, &mut progress)
+            .await
+            .map_err(|_| "drive the due Badger completion")?;
+        let completed = query(2).await?;
+        assert!(!completed.running);
+        assert_eq!(completed.raid_key, running.raid_key);
+        assert_eq!(completed.committed_steps, running.committed_steps + 1);
+        assert_eq!(completed.active_creatures, running.active_creatures);
+        return Ok(());
+    }
+    if name == "nbhold_raid_publication" {
         use crate::durability::DurabilityRoot;
         let foreground = harness.root.foreground_demand()?;
         let shutdown = oteryn_foundation::CancellationToken::new();
