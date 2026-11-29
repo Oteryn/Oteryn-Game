@@ -7,6 +7,73 @@ use crate::gameplay_transport::appearance_change::observation::ObservationError:
 use oteryn_protocol_oteryn::world_spatial_entities::WorldSpatialEntitiesDelta;
 
 impl SessionAppearance {
+    /// Publish a change to an existing caster binding on the command path.
+    /// The spatial entity already references this binding, so no map refresh is needed.
+    pub(in crate::gameplay_transport::connection) async fn refresh_caster<
+        S: AsyncWrite + Unpin,
+        A: FreshAdmissionAuthority,
+    >(
+        &mut self,
+        stream: &mut S,
+        authority: &A,
+        actor: ExactActorRef,
+        admitted: &mut AdmittedSession,
+        sequence: &mut u64,
+    ) -> Result<(), ObservationError> {
+        if !self.selected {
+            return Ok(());
+        }
+        let entity = WireEntityRef {
+            identity: actor.placement_identity(),
+            generation: actor.actor_local_generation(),
+        };
+        let prior = self.bindings.get(&entity).ok_or(Unavailable)?;
+        let observation = authority
+            .appearance_observation_projected_result(
+                actor,
+                admitted.game_session_id,
+                self.empty_outfit,
+                vec![entity],
+            )
+            .await?;
+        if self.catalogue.as_ref() != Some(&observation.catalogue)
+            || !observation.skipped.is_empty()
+        {
+            return Err(Unavailable);
+        }
+        let mut candidate = self.clone();
+        let upserts = candidate
+            .upserts(observation, &[entity])
+            .ok_or(Unavailable)?;
+        let [binding] = upserts.as_slice() else {
+            return Ok(());
+        };
+        if binding.appearance_ref != prior.appearance_ref {
+            return Err(Unavailable);
+        }
+        let payload = wire::Mappings {
+            context: binding.context,
+            upserts,
+            forgets: Vec::new(),
+        }
+        .encode()
+        .map_err(|_| Unavailable)?;
+        let mut next = *sequence;
+        let frame = candidate
+            .frame(
+                admitted.continuity.connection_generation,
+                &mut next,
+                wire::DELTA_TYPE_APPEARANCE_MAPPINGS,
+                payload,
+            )
+            .ok_or(Unavailable)?;
+        write_frame(stream, &frame).await.map_err(|_| Unavailable)?;
+        *self = candidate;
+        *sequence = next;
+        admitted.continuity.server_sequence = next;
+        Ok(())
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(in crate::gameplay_transport::connection) async fn refresh_result<
         S: AsyncWrite + Unpin,

@@ -370,6 +370,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     1,
                     u64::from(oteryn_protocol_oteryn::chat::MAX_CHAT_WAIT_SECONDS),
                 ) as u32;
+                #[cfg(feature = "qualification-cast-evidence")]
+                eprintln!(
+                    "SEAM_EVIDENCE spell_cooldown_reply session={} command={command_id} reply_us={now}",
+                    crate::gameplay_transport::format_connection_trace(*session.as_bytes())
+                );
                 (ChatDisposition::Exhausted, seconds)
             }
             _ => (ChatDisposition::Rejected, 0),

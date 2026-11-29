@@ -555,12 +555,13 @@ async fn cast_rat<S: SessionStream>(
         repeat.disposition,
         repeat.wait_seconds
     ));
+    let feedback = format!("Wait {} seconds before speaking", repeat.wait_seconds);
     if repeat.command_id != cast.command_id + 1
         || repeat.status != CommandStatus::Accepted
         || repeat.disposition != ChatDisposition::Exhausted
-        || repeat.wait_seconds != 2
+        || !(1..=2).contains(&repeat.wait_seconds)
         || panel.pending
-        || panel.feedback.as_deref() != Some("Wait 2 seconds before speaking")
+        || panel.feedback.as_deref() != Some(feedback.as_str())
     {
         return Err(format!(
             "C17c immediate repeat did not report the spell cooldown: {repeat:?} panel={:?}",
@@ -943,13 +944,18 @@ async fn assert_committed_cast(scope: &SeamClients<'_>, cast: &CastEvidence) -> 
     let due = cast_us
         .checked_add(COOLDOWN_US)
         .ok_or("C17c cooldown overflow")?;
+    let reply_us = server_time(&format!(
+        "SEAM_EVIDENCE spell_cooldown_reply session={session} command={} reply_us=",
+        cast.repeat_command,
+    ))?;
     if !(cast_us..due).contains(&refused_us)
-        || (due - refused_us).div_ceil(1_000_000) != u64::from(cast.wait_seconds)
+        || reply_us < refused_us
+        || due.saturating_sub(reply_us).div_ceil(1_000_000).max(1) != u64::from(cast.wait_seconds)
     {
-        return Err(format!("C17c refusal outside exact cooldown: cast_us={cast_us} refused_us={refused_us} due={due}").into());
+        return Err(format!("C17c refusal outside exact cooldown: cast_us={cast_us} refused_us={refused_us} reply_us={reply_us} due={due}").into());
     }
     evidence(&format!(
-        "C17C_COOLDOWN session={session} command={} server_sequence={} cast_us={cast_us} refused_us={refused_us} due_us={due}",
+        "C17C_COOLDOWN session={session} command={} server_sequence={} cast_us={cast_us} refused_us={refused_us} reply_us={reply_us} due_us={due}",
         cast.repeat_command, cast.repeat_sequence
     ));
     let node_log = server_lines()?;

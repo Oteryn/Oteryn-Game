@@ -495,7 +495,20 @@ where
                     // Spoken transformations reach the same scene as the mana debit.
                     #[cfg(feature = "qualification-cast-evidence")]
                     let after = session.sequence;
-                    Box::pin(refresh::visibility(stream, authority, session)).await?;
+                    Box::pin(session.appearances.refresh_caster(
+                        stream,
+                        authority,
+                        session.actor,
+                        &mut session.admitted,
+                        &mut session.sequence,
+                    ))
+                    .await
+                    .map_err(|error| {
+                        command::disconnected(
+                            "outbound.emit.cast_appearance",
+                            format_args!("{error:?}"),
+                        )
+                    })?;
                     #[cfg(feature = "qualification-cast-evidence")]
                     eprintln!(
                         "SEAM_EVIDENCE spoken_spell_visibility session={} command={} after={} through={}",
