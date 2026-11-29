@@ -1173,6 +1173,13 @@ def env_text(value, default):
 mode, raw_batch, raw_groups = sys.argv[1:]
 batch = env_text(raw_batch, "0:15")
 usize_max = (1 << (8 * struct.calcsize("P"))) - 1
+if batch == "c03":
+    if mode == "batch":
+        print(batch)
+    elif mode == "c03" and (not raw_groups.strip() or "rows" in (group.strip() for group in raw_groups.split(","))):
+        print("C03.full")
+        print("C03.client")
+    sys.exit(0)
 if batch == "all":
     start, length = 0, usize_max
 else:
