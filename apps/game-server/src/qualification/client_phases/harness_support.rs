@@ -1,6 +1,8 @@
 //! Shared assertions for indexed qualification rows.
 
 use super::TestResult;
+use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 // The merged fixture split removed this name while newer rows still import it.
 // Preserve those callers and apply the first-attempt mechanic assertion.
 pub(super) use super::logout_once as logout_retrying_busy;
@@ -14,9 +16,12 @@ use oteryn_protocol_oteryn::npc_service::{
     STATE_DOMAIN_NPC_CONVERSATION, STATE_DOMAIN_NPC_TRADE_WINDOW,
 };
 use oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG;
-use oteryn_protocol_oteryn::world_spatial_entities::{EntityKind, EntityRef, WorldSpatialEntity};
+use oteryn_protocol_oteryn::world_spatial_entities::{
+    DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields, EntityKind, EntityRef,
+    WorldSpatialEntity, decode_world_spatial_entities_delta_with_sidecar,
+};
 use oteryn_protocol_oteryn::{
-    CommandStatus, Direction, MessageType, decode_command_result, decode_state_delta,
+    CommandStatus, Direction, MessageType, StateDeltaView, decode_command_result, decode_state_delta,
     decode_wire_envelope,
 };
 use std::time::Duration;
@@ -208,3 +213,166 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 
 #[cfg(test)]
 mod tests;
+
+/// A stationary Blocked step can detour only around an identified live occupant.
+pub(super) fn route_occupant(
+    stationary: bool,
+    occupants: impl IntoIterator<Item = EntityRef>,
+) -> TestResult<EntityRef> {
+    if !stationary {
+        return Err("Blocked route step changed actor position".into());
+    }
+    occupants
+        .into_iter()
+        .next()
+        .ok_or_else(|| "Blocked route tile has no visible occupant".into())
+}
+
+/// A committed weight change with a wire sequence barrier.
+#[allow(dead_code)] // Row migrations are separate from the shared harness lane.
+pub(in crate::qualification) struct CapacityChange {
+    after_sequence: u64,
+    weight_delta: i64,
+    command_id: Option<u64>,
+}
+
+#[allow(dead_code)] // Row migrations are separate from the shared harness lane.
+impl CapacityChange {
+    pub(in crate::qualification) fn from_command(
+        frame: &[u8],
+        command_id: u64,
+        weight_delta: i64,
+    ) -> TestResult<Self> {
+        let envelope = decode_wire_envelope(frame)?;
+        envelope.validate(Direction::ServerToClient, true)?;
+        if envelope.message_type() != MessageType::CommandResult {
+            return Err("capacity effect requires a command result".into());
+        }
+        let result = decode_command_result(envelope.payload())?;
+        if result.status != CommandStatus::Accepted || result.command_id != command_id {
+            return Err(format!(
+                "capacity effect requires the accepted command {command_id}: {result:?}"
+            )
+            .into());
+        }
+        Ok(Self {
+            after_sequence: envelope.server_sequence(),
+            weight_delta,
+            command_id: Some(command_id),
+        })
+    }
+
+    pub(in crate::qualification) fn from_fixture(
+        name: &str,
+        after_sequence: u64,
+        weight_delta: i64,
+    ) -> TestResult<Self> {
+        if name.trim().is_empty() {
+            return Err("capacity fixture requires an evidence label".into());
+        }
+        super::evidence(&format!(
+            "FIXTURE capacity name={name:?} after_sequence={after_sequence} weight_delta={weight_delta}"
+        ));
+        Ok(Self {
+            after_sequence,
+            weight_delta,
+            command_id: None,
+        })
+    }
+}
+
+/// Checks capacity sidecars in wire order from admission through logout.
+#[allow(dead_code)] // Row migrations are separate from the shared harness lane.
+pub(in crate::qualification) struct CapacityAssertions {
+    fields: EntityFields,
+    committed_at_admission: InventoryCapacity,
+    last: Option<InventoryCapacity>,
+    carried: u64,
+    initial_sequence: u64,
+}
+
+#[allow(dead_code)] // Row migrations are separate from the shared harness lane.
+impl CapacityAssertions {
+    pub(in crate::qualification) fn new(
+        selected_capabilities: &[u32],
+        committed_at_admission: InventoryCapacity,
+        carried: u64,
+        initial_sequence: u64,
+    ) -> TestResult<Self> {
+        if InventoryCapacity::from_carried(u64::from(committed_at_admission.capacity), carried)
+            != Some(committed_at_admission)
+        {
+            return Err("admission capacity disagrees with committed weight".into());
+        }
+        Ok(Self {
+            fields: EntityFields::selected(selected_capabilities),
+            committed_at_admission,
+            last: None,
+            carried,
+            initial_sequence,
+        })
+    }
+
+    /// The row supplies the committed result of an asserted command as a
+    /// one-use explanation. It cannot explain the admission publication.
+    pub(in crate::qualification) fn observe_delta(
+        &mut self,
+        delta: StateDeltaView<'_>,
+        sequence: u64,
+        expected_change: &mut Option<CapacityChange>,
+    ) -> TestResult<()> {
+        if delta.domain_id != STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
+            || delta.delta_type != DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2
+        {
+            return Ok(());
+        }
+        let (_, _, sidecar) =
+            decode_world_spatial_entities_delta_with_sidecar(delta.payload, self.fields).map_err(
+                |error| format!("invalid spatial delta while checking capacity: {error:?}"),
+            )?;
+        let Some(DeltaSidecar::InventoryCapacity(current)) = sidecar else {
+            return Ok(());
+        };
+        match self.last {
+            None => {
+                if current != self.committed_at_admission || sequence != self.initial_sequence {
+                    return Err(format!(
+                        "first capacity frame {current:?} at {sequence} differs from committed admission capacity {:?} at {}",
+                        self.committed_at_admission, self.initial_sequence
+                    ).into());
+                }
+            }
+            Some(previous)
+                if current != previous
+                    || expected_change
+                        .as_ref()
+                        .is_some_and(|change| change.after_sequence < sequence) =>
+            {
+                let change = expected_change
+                    .as_ref()
+                    .filter(|change| change.after_sequence < sequence)
+                    .ok_or_else(|| {
+                        format!(
+                            "unexplained capacity change {previous:?} -> {current:?} at {sequence}"
+                        )
+                    })?;
+                let carried = self
+                    .carried
+                    .checked_add_signed(change.weight_delta)
+                    .ok_or("capacity weight delta overflow")?;
+                let expected =
+                    InventoryCapacity::from_carried(u64::from(previous.capacity), carried)
+                        .ok_or("capacity expected value out of range")?;
+                if current != expected {
+                    return Err(format!("capacity command={:?} after_sequence={} expected {expected:?}, got {current:?}", change.command_id, change.after_sequence).into());
+                }
+                self.carried = carried;
+                *expected_change = None;
+            }
+            _ => {}
+        }
+        self.last = Some(current);
+        Ok(())
+    }
+}
+
