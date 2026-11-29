@@ -211,6 +211,7 @@ impl PlayerSpellState {
     /// The session left the actor: Harmony and the forced time are kept, and commands wait for
     /// the next [`Self::make_playable`].
     pub fn detach(&mut self) {
+        self.regeneration_next_tick_us = None;
         if let Some(monk) = &mut self.monk {
             monk.detach();
         }
