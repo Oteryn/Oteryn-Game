@@ -401,7 +401,7 @@ impl QuestLogContent {
             let new = catalogue.value(after, track);
             let started = new.is_some_and(|value| value >= *start);
             let completed = after_state.is_some_and(|state| state.completed);
-            let listed = started && !(completed && quest.hide_when_completed);
+            let in_progress = started && !completed;
             (old != new && new == Some(*start))
                 || (before
                     .quest_state(&active.key)
@@ -415,7 +415,7 @@ impl QuestLogContent {
                         return false;
                     };
                     catalogue.value(before, &mission.track) != Some(value)
-                        || (listed
+                        || (in_progress
                             && match mission.journal.entry(value) {
                                 Some(JournalText::Template(pieces)) => {
                                     pieces.iter().any(|piece| match piece {

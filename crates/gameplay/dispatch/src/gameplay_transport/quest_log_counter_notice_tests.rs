@@ -1,5 +1,10 @@
 use super::*;
-use crate::foundation::{ChannelId, ExactActorRef, GameSessionId, WorldId};
+use crate::domain::{CharacterId, CharacterRevision};
+use crate::durability::{
+    character_progression::ExperienceRewardOccurrence,
+    quest_state::{CommittedQuestTransition, QuestCause, QuestStateCopy},
+};
+use crate::foundation::{ChannelId, CommandId, CommandRef, ExactActorRef, GameSessionId, WorldId};
 use crate::gameplay_transport::{
     capabilities::{OfferedCapability, SelectedCapabilities},
     connection::{
@@ -28,6 +33,8 @@ use tokio::io::AsyncWriteExt;
 
 type TestResult = Result<(), Box<dyn Error>>;
 type Tracks = BTreeMap<String, i64>;
+
+const FIXTURE_UUID: [u8; 16] = [1, 1, 1, 1, 1, 1, 0x71, 1, 0x81, 1, 1, 1, 1, 1, 1, 1];
 
 const HIVE_KILL: &str = "oteryn:quest-transition/native-kills/m31/hive_outpost/insectoid_worker";
 const HIVE_PHASE: &str = "oteryn:quest-progress/world-change-journal/hive_outpost/phase";
@@ -106,13 +113,12 @@ fn with_changes(mut tracks: Tracks, changes: Vec<QuestTrackChange>) -> Tracks {
 }
 
 fn admitted(tracked: u32) -> Result<AdmittedSession, Box<dyn Error>> {
-    let uuid = [1, 1, 1, 1, 1, 1, 0x71, 1, 0x81, 1, 1, 1, 1, 1, 1, 1];
-    let world_id = WorldId::decode(&uuid)?;
-    let channel_id = ChannelId::decode(&uuid)?;
+    let world_id = WorldId::decode(&FIXTURE_UUID)?;
+    let channel_id = ChannelId::decode(&FIXTURE_UUID)?;
     let capabilities = [CAPABILITY_QUEST_LOG_V1, CAPABILITY_ZONES_NOLOGOUT_V1];
     let offered = capabilities.map(|id| OfferedCapability { id, requires: &[] });
     Ok(AdmittedSession {
-        game_session_id: GameSessionId::decode(&uuid)?,
+        game_session_id: GameSessionId::decode(&FIXTURE_UUID)?,
         world_id,
         channel_id,
         runtime_actor: Some(ExactActorRef::transport_fixture(world_id, channel_id)),
@@ -131,11 +137,11 @@ fn admitted(tracked: u32) -> Result<AdmittedSession, Box<dyn Error>> {
     })
 }
 
-fn check_notice(
+fn check_notice<F: QuestLogFacts + Send + Sync + 'static>(
     lowered: &LoweredQuestState,
     quest: &str,
-    before: Tracks,
-    after: Tracks,
+    before: F,
+    after: F,
     notices: usize,
 ) -> TestResult {
     let content = load_embedded_quest_log(lowered)?.content;
@@ -149,7 +155,7 @@ fn check_notice(
     let content = QuestLogLines::new(content).ok_or("journal line bounds")?;
     let source = move |copy, version| QuestLogSource {
         content: content.clone(),
-        copy: Arc::new(CopyTracks(copy)),
+        copy: Arc::new(copy),
         version,
         map_marks: Vec::new(),
     };
@@ -246,12 +252,19 @@ fn quest_log_counter_notice_hive_outpost() -> TestResult {
             .any(|change| change.track == HIVE_KILLS && change.before == 0 && change.after == 1)
     );
     let after = with_changes(before.clone(), changes);
-    check_notice(&lowered, &kill.quest, before, after, 1)
+    check_notice(
+        &lowered,
+        &kill.quest,
+        CopyTracks(before),
+        CopyTracks(after),
+        1,
+    )
 }
 
-#[test]
-fn quest_log_counter_notice_grizzly_apes() -> TestResult {
+fn check_grizzly_apes_notice(claim_campaign: bool, notices: usize) -> TestResult {
     let lowered = load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+    let catalogue = lowered.catalogue();
+    let quest = grizzly_adams::QUEST;
     let apes = grizzly_adams::task_by_name("Apes").ok_or("Apes hunt")?;
     let actor = GrizzlyActor {
         level: 6,
@@ -263,20 +276,59 @@ fn quest_log_counter_notice_grizzly_apes() -> TestResult {
             .map(|transition| transition.changes)
             .map_err(|error| format!("{error:?}"))
     };
-    let empty = Tracks::new();
-    let joined = with_changes(Tracks::new(), plan(&empty, &GrizzlyAction::Join)?);
-    let before = with_changes(
-        joined.clone(),
-        plan(&joined, &GrizzlyAction::StartTask(apes.id))?,
-    );
-    let changes = plan(
-        &before,
-        &GrizzlyAction::KillCreature {
-            task_id: apes.id,
-            creature: "kongra".into(),
-            observed_revision: 1,
-        },
-    )?;
+    let campaign = "oteryn:quest-reward/chosen/hunting-campaign";
+    let character_id = CharacterId::from_bytes(FIXTURE_UUID)?;
+    let session = GameSessionId::decode(&FIXTURE_UUID)?;
+    let definition_hash = catalogue
+        .definition_hash(quest)
+        .ok_or("Grizzly quest hash")?;
+    let mut revision = 1;
+    let mut apply = |copy: &mut QuestStateCopy, key: String, completes, changes| -> TestResult {
+        let cause = if key.starts_with("oteryn:quest-transition/grizzly/kill-") {
+            QuestCause::CreatureDeath(ExperienceRewardOccurrence::from_bytes(FIXTURE_UUID)?)
+        } else {
+            QuestCause::Command(CommandRef::new(session, CommandId::new(revision)?))
+        };
+        assert!(copy.apply(&CommittedQuestTransition {
+            character_id,
+            cause,
+            transition_key: key,
+            quest_key: quest.into(),
+            original_character_revision: CharacterRevision::new(revision)?,
+            committed_character_revision: CharacterRevision::new(revision + 1)?,
+            pinned_content_revision: catalogue.content_revision().into(),
+            definition_hash,
+            completes,
+            changes,
+            experience: None,
+        }));
+        revision += 1;
+        Ok(())
+    };
+
+    let mut before = QuestStateCopy::default();
+    for action in [GrizzlyAction::Join, GrizzlyAction::StartTask(apes.id)] {
+        let changes = plan(before.tracks(), &action)?;
+        apply(&mut before, action.transition_key(), false, changes)?;
+    }
+    if claim_campaign {
+        let reward = catalogue.transition(campaign).ok_or("campaign reward")?;
+        assert!(reward.completes);
+        // Start at the reward boundary with the Apes hunt still open.
+        let mut ready = before.tracks().clone();
+        ready.insert(grizzly_adams::campaign::PHASE.into(), 10);
+        let changes = catalogue
+            .evaluate(reward, &ready, 0)
+            .map_err(|error| format!("{error:?}"))?;
+        apply(&mut before, reward.key.clone(), reward.completes, changes)?;
+    }
+
+    let kill = GrizzlyAction::KillCreature {
+        task_id: apes.id,
+        creature: "kongra".into(),
+        observed_revision: 1,
+    };
+    let changes = plan(before.tracks(), &kill)?;
     assert_eq!(
         changes
             .iter()
@@ -284,8 +336,27 @@ fn quest_log_counter_notice_grizzly_apes() -> TestResult {
             .count(),
         2
     );
-    let after = with_changes(before.clone(), changes);
-    check_notice(&lowered, grizzly_adams::QUEST, before, after, 1)
+    let mut after = before.clone();
+    apply(&mut after, kill.transition_key(), false, changes)?;
+    for copy in [&before, &after] {
+        assert_eq!(
+            copy.quest_state(quest)
+                .ok_or("Grizzly quest state")?
+                .completed,
+            claim_campaign
+        );
+    }
+    check_notice(&lowered, quest, before, after, notices)
+}
+
+#[test]
+fn quest_log_counter_notice_grizzly_apes() -> TestResult {
+    check_grizzly_apes_notice(false, 1)
+}
+
+#[test]
+fn quest_log_counter_notice_ignores_apes_after_campaign_completion() -> TestResult {
+    check_grizzly_apes_notice(true, 0)
 }
 
 #[test]
@@ -308,5 +379,11 @@ fn quest_log_counter_notice_ignores_capped_kill() -> TestResult {
         catalogue.evaluate(kill, &tracks, 0),
         Err(QuestRefusal::StageMismatch)
     );
-    check_notice(&lowered, &kill.quest, tracks.clone(), tracks, 0)
+    check_notice(
+        &lowered,
+        &kill.quest,
+        CopyTracks(tracks.clone()),
+        CopyTracks(tracks),
+        0,
+    )
 }
