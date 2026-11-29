@@ -45,7 +45,7 @@ class IndexedVerdictTests(unittest.TestCase):
         source = (PHASES / 'world.rs').read_text()
         calls = set(re.findall(r'((?:full|client)_row_\w+)::run_packet', source))
         wrapped = dict(re.findall(
-            r'verdict::indexed\(\s*"([A-Z]\d\d[a-z]?\.(?:full|client))",\s*async \{\s*((?:full|client)_row_\w+)::run_packet', source
+            r'verdict::indexed\(\s*"([A-Z]\d\d[a-z]?\.(?:full|client))",\s*async \{\s*(?:\w+\s*=\s*Some\()?((?:full|client)_row_\w+)::run_packet', source
         ))
         self.assertEqual(calls, set(wrapped.values()))
         for scenario, module in wrapped.items():

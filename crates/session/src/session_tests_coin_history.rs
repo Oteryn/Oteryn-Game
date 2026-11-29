@@ -80,67 +80,95 @@ fn store_coin_history_uses_existing_gated_route_and_refuses_without_selection()
 }
 
 #[test]
-fn store_busy_replays_the_original_command_and_empty_refusal_does_not() -> Result<(), BoxError> {
-    use oteryn_protocol_oteryn::{
-        COMMAND_BUSY_REFUSAL, command_replay::encode_duplicate_replay, store,
-    };
+fn store_busy_retries_with_fresh_commands_only_until_a_terminal_reply_or_bound()
+-> Result<(), BoxError> {
+    use oteryn_protocol_oteryn::{COMMAND_BUSY_REFUSAL, store};
 
     block_on(async {
-        let (client, mut server) = tokio::io::duplex(128 * 1024);
-        let requested = store::CAPABILITY_STORE_V1;
-        let kind = store::COMMAND_TYPE_STORE_PURCHASE;
-        let peer = tokio::spawn(async move {
-            join_peer_with(
-                &mut server,
-                CLIENT_SUPPORTED_CAPABILITIES,
-                &[requested],
-                &[],
-                (1, spatial(0)),
-                &[],
-            )
-            .await?;
-            let first = read_frame(&mut server).await?;
-            let original = decode_wire_envelope(&first)?.client_command(1)?;
-            assert_eq!(original.command_type, kind);
-            let busy = encode_command_result(
-                1,
-                34 + original.command_id,
-                original.command_id,
-                CommandStatus::Rejected,
-                COMMAND_BUSY_REFUSAL,
-            )?;
-            write_frame(&mut server, &busy).await?;
-            let frame = read_frame(&mut server).await?;
-            let replay = decode_wire_envelope(&frame)?.client_command(1)?;
-            assert_eq!(
-                (replay.command_id, replay.command_type, replay.payload),
-                (original.command_id, kind, original.payload)
-            );
-            write_frame(
-                &mut server,
-                &encode_duplicate_replay(1, 35 + original.command_id, &busy)?,
-            )
-            .await?;
-            Ok::<(), BoxError>(())
-        });
-        let mut parameters = admission()?;
-        parameters.supported_capabilities = CLIENT_SUPPORTED_CAPABILITIES;
-        let mut session = Session::admit(client, parameters).await?;
-        let payload = b"store purchase input";
-        let busy = session.gated_command(requested, kind, payload).await?;
-        let empty = GatedCommandResult {
-            payload: Vec::new(),
-            ..busy.clone()
-        };
-        assert!(matches!(
-            session.replay_busy_store_purchase(&empty, payload).await,
-            Err(SessionError::InconsistentCommandResult { .. })
-        ));
-        let (replay, _) = session.replay_busy_store_purchase(&busy, payload).await?;
-        assert_eq!(replay.status, CommandStatus::DuplicateReplay);
-        assert_eq!(replay.payload, COMMAND_BUSY_REFUSAL);
-        assert_eq!(session.next_command_id(), busy.command_id + 1);
-        peer.await??;
+        let purchase = b"store purchase input";
+        let scenarios: &[&[(CommandStatus, &[u8])]] = &[
+            &[
+                (CommandStatus::Rejected, COMMAND_BUSY_REFUSAL),
+                (CommandStatus::Accepted, b"purchased"),
+            ],
+            &[
+                (CommandStatus::Rejected, COMMAND_BUSY_REFUSAL),
+                (CommandStatus::Rejected, b""),
+            ],
+            &[(CommandStatus::Rejected, COMMAND_BUSY_REFUSAL); 4],
+        ];
+        for &replies in scenarios {
+            let (client, mut server) = tokio::io::duplex(128 * 1024);
+            let expected = replies.to_vec();
+            let peer = tokio::spawn(async move {
+                join_peer_with(
+                    &mut server,
+                    CLIENT_SUPPORTED_CAPABILITIES,
+                    &[store::CAPABILITY_STORE_V1],
+                    &[],
+                    (1, spatial(0)),
+                    &[],
+                )
+                .await?;
+                let mut previous = None;
+                for (status, payload) in expected {
+                    let frame = read_frame(&mut server).await?;
+                    let command = decode_wire_envelope(&frame)?.client_command(1)?;
+                    assert_eq!(command.command_type, store::COMMAND_TYPE_STORE_PURCHASE);
+                    assert_eq!(command.payload, purchase);
+                    if let Some(previous) = previous {
+                        assert_eq!(command.command_id, previous + 1);
+                    }
+                    previous = Some(command.command_id);
+                    let frame = encode_command_result(
+                        1,
+                        34 + command.command_id,
+                        command.command_id,
+                        status,
+                        payload,
+                    )?;
+                    write_frame(&mut server, &frame).await?;
+                }
+                assert!(
+                    tokio::time::timeout(
+                        std::time::Duration::from_millis(100),
+                        read_frame(&mut server)
+                    )
+                    .await
+                    .is_err()
+                );
+                Ok::<(), BoxError>(())
+            });
+            let mut parameters = admission()?;
+            parameters.supported_capabilities = CLIENT_SUPPORTED_CAPABILITIES;
+            let mut session = Session::admit(client, parameters).await?;
+            let first_id = session.next_command_id();
+            let mut seen = Vec::new();
+            let (reply, _) = session
+                .gated_store_purchase(purchase, |attempt, reply, frame| {
+                    assert!(!frame.is_empty());
+                    seen.push((
+                        attempt,
+                        reply.command_id,
+                        reply.status,
+                        reply.payload.clone(),
+                    ));
+                })
+                .await?;
+            assert_eq!(seen.len(), replies.len());
+            for (index, ((attempt, command_id, status, payload), expected)) in
+                seen.iter().zip(replies).enumerate()
+            {
+                assert_eq!(
+                    (*attempt, *command_id),
+                    (index + 1, first_id + index as u64)
+                );
+                assert_eq!((*status, payload.as_slice()), *expected);
+            }
+            let expected = replies.last().ok_or("missing terminal reply")?;
+            assert_eq!((reply.status, reply.payload.as_slice()), *expected);
+            peer.await??;
+        }
         Ok::<(), BoxError>(())
     })?
 }

@@ -13,10 +13,13 @@ mod g22_store_browse;
 #[path = "g22_store_disconnect.rs"]
 mod g22_store_disconnect;
 
-pub(super) async fn run_packet(clients: &SeamClients<'_>) {
+pub(super) async fn run_packet(clients: &SeamClients<'_>, capture: Option<&Path>) -> bool {
     let started = std::time::Instant::now();
-    let result =
-        verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
+    let result = verdict::indexed_timeout(
+        Duration::from_secs(90),
+        verdict::observe(journey(clients, capture)),
+    )
+    .await;
     let (status, detail) = match result {
         Ok(Ok(())) => ("PASS", "store-browse-and-popularity-validated".to_owned()),
         Ok(Err(error)) => ("FAIL", compact(&error.to_string())),
@@ -26,9 +29,15 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         "e2e_all scenario=G22.full status={status} seconds={:.3} evidence={detail}",
         started.elapsed().as_secs_f64()
     ));
+    status == "PASS"
 }
 
-fn compact(value: &str) -> String {
+pub(super) async fn capture_disconnect(clients: &SeamClients<'_>, root: &Path) -> TestResult {
+    let expected = g22_store_browse::Expected::load()?;
+    g22_store_disconnect::run(clients, &expected, Some(root)).await
+}
+
+pub(super) fn compact(value: &str) -> String {
     let joined = value.split_whitespace().collect::<Vec<_>>().join("-");
     joined.chars().take(400).collect()
 }
@@ -59,9 +68,20 @@ async fn send_reply(
     command: u32,
     payload: &[u8],
 ) -> TestResult<GatedCommandResult> {
+    Ok(send_reply_with_frame(client, capability, command, payload)
+        .await?
+        .0)
+}
+
+async fn send_reply_with_frame(
+    client: &mut DevClientSession,
+    capability: u32,
+    command: u32,
+    payload: &[u8],
+) -> TestResult<(GatedCommandResult, Vec<u8>)> {
     gate(client, capability)?;
-    let reply = if command == COMMAND_TYPE_STORE_PURCHASE {
-        purchase_reply(client, capability, payload).await?
+    let (reply, frame) = if command == COMMAND_TYPE_STORE_PURCHASE {
+        purchase_reply(client, payload).await?
     } else {
         browse_reply(client, capability, command, payload).await?
     };
@@ -73,68 +93,64 @@ async fn send_reply(
             format!("Store command {command} returned Rejected with an empty payload").into(),
         );
     }
-    Ok(reply)
+    Ok((reply, frame))
 }
 
 fn busy(reply: &GatedCommandResult) -> bool {
     reply.status == CommandStatus::Rejected && reply.payload == COMMAND_BUSY_REFUSAL
 }
 
-fn log_reply(kind: &str, command: u32, attempt: usize, reply: &GatedCommandResult, frame: &[u8]) {
+fn log_reply(
+    kind: &str,
+    command: u32,
+    attempt: usize,
+    reply: &GatedCommandResult,
+    frame: &[u8],
+    trace: &str,
+) {
     use std::fmt::Write;
     let mut hex = String::new();
     for byte in frame {
         let _ = write!(hex, "{byte:02x}");
     }
     evidence(&format!(
-        "{kind} command={command} attempt={attempt} command_id={} server_sequence={} status={:?} payload={:02x?} frame={hex}",
+        "{kind} trace={trace} command={command} attempt={attempt} command_id={} server_sequence={} status={:?} payload={:02x?} frame={hex}",
         reply.command_id, reply.server_sequence, reply.status, reply.payload
     ));
 }
 
+fn trace(client: &mut DevClientSession) -> String {
+    client.session_mut().connection_trace().map_or_else(
+        || "unobserved".to_owned(),
+        |bytes| sqlx::types::Uuid::from_bytes(bytes).to_string(),
+    )
+}
+
 async fn purchase_reply(
     client: &mut DevClientSession,
-    capability: u32,
     payload: &[u8],
-) -> TestResult<GatedCommandResult> {
-    const MAX_ATTEMPTS: usize = 4;
-    let command = COMMAND_TYPE_STORE_PURCHASE;
-    let mut attempt = 1;
-    loop {
-        let (reply, frame) = client
-            .session_mut()
-            .gated_command_with_frame(capability, command, payload)
-            .await?;
-        if reply.status == CommandStatus::Rejected {
-            log_reply(
-                if busy(&reply) {
+) -> TestResult<(GatedCommandResult, Vec<u8>)> {
+    let trace = trace(client);
+    Ok(client
+        .session_mut()
+        .gated_store_purchase(payload, |attempt, reply, frame| {
+            if reply.status == CommandStatus::Rejected {
+                let kind = if busy(reply) {
                     "G22_BUSY"
                 } else {
                     "G22_REFUSAL"
-                },
-                command,
-                attempt,
-                &reply,
-                &frame,
-            );
-        }
-        if !busy(&reply) || attempt == MAX_ATTEMPTS {
-            return Ok(reply);
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-        let (replay, frame) = client
-            .session_mut()
-            .replay_busy_store_purchase(&reply, payload)
-            .await?;
-        log_reply("G22_BUSY_REPLAY", command, attempt, &replay, &frame);
-        if replay.payload != COMMAND_BUSY_REFUSAL {
-            return Err("Store Busy replay changed its retained result".into());
-        }
-        // The replay runs deferred answer retention under the original command ID.
-        // Its wire result is the original Busy. Read the outcome under the same
-        // immutable purchase UUID with the next command ID.
-        attempt += 1;
-    }
+                };
+                log_reply(
+                    kind,
+                    COMMAND_TYPE_STORE_PURCHASE,
+                    attempt,
+                    reply,
+                    frame,
+                    &trace,
+                );
+            }
+        })
+        .await?)
 }
 
 async fn browse_reply(
@@ -142,7 +158,8 @@ async fn browse_reply(
     capability: u32,
     command: u32,
     payload: &[u8],
-) -> TestResult<GatedCommandResult> {
+) -> TestResult<(GatedCommandResult, Vec<u8>)> {
+    let trace = trace(client);
     let mut retrying = false;
     let result = retry_busy_bounded(
         4,
@@ -172,19 +189,28 @@ async fn browse_reply(
                 } else {
                     "G22_REFUSAL"
                 };
-                log_reply(kind, command, attempt, reply, frame);
+                log_reply(kind, command, attempt, reply, frame, &trace);
             }
         },
     )
     .await?;
-    Ok(result.0)
+    Ok(result)
 }
 
-async fn finish(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
+async fn finish(client: &mut DevClientSession, phase: &str) -> TestResult {
+    let trace = trace(client);
+    let (result, detail, _, _) = fixture_logout_retrying_busy_observed(
+        client,
+        Some(&mut |attempt, reply| {
+            let reply = compact(reply);
+            evidence(&format!(
+                "G22_LOGOUT phase={phase} trace={trace} attempt={attempt} {reply}"
+            ));
+        }),
+    )
+    .await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("step=logout phase={phase} trace={trace} observed={detail}").into());
     }
     Ok(())
 }
@@ -215,12 +241,12 @@ async fn browse(client: &mut DevClientSession, sort: u8, cursor: &str) -> TestRe
     Ok(page)
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
+async fn journey(clients: &SeamClients<'_>, capture: Option<&Path>) -> TestResult {
     let expected = g22_store_browse::Expected::load()?;
     let primary = purchase_journey(clients, &expected).await;
     // The disconnect buyer has its own wallet and Inbox. Exercise this leg even
     // when the primary buyer fails, while retaining both legs' failure verdicts.
-    let disconnect = g22_store_disconnect::run(clients, &expected).await;
+    let disconnect = g22_store_disconnect::run(clients, &expected, capture).await;
     primary?;
     disconnect
 }
@@ -237,7 +263,7 @@ async fn purchase_journey(
         expected,
     ))
     .await;
-    let closed = verdict::observe(finish(&mut client)).await;
+    let closed = verdict::observe(finish(&mut client, "purchase")).await;
     let (quotes, ranked, sword) = before?;
     closed?;
     drop(client);
@@ -262,7 +288,7 @@ async fn purchase_journey(
         Ok::<_, Box<dyn std::error::Error>>(())
     })
     .await;
-    let closed = verdict::observe(finish(&mut fresh)).await;
+    let closed = verdict::observe(finish(&mut fresh, "purchase-readback")).await;
     restored?;
     closed?;
     evidence("G22_CHECK fresh-store-readback PASS");

@@ -25,3 +25,6 @@ pub use gift::{GiftPanel, gift_control, gift_result};
 #[cfg(test)]
 #[path = "tests/e2e_e10.rs"]
 mod e2e_e10;
+#[cfg(test)]
+#[path = "tests/e2e_g22.rs"]
+mod e2e_g22;

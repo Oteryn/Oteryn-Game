@@ -51,42 +51,34 @@ impl<S: SessionStream> Session<S> {
         Ok((result, frame))
     }
 
-    /// Lets the server finish deferred work for the last Store purchase's typed Busy.
-    /// The retransmission keeps its original command ID and purchase bytes.
-    pub async fn replay_busy_store_purchase(
+    /// Retries only a typed Store Busy refusal, using a fresh command ID each
+    /// time and preserving the purchase request bytes for idempotent delivery.
+    pub async fn gated_store_purchase(
         &mut self,
-        busy: &GatedCommandResult,
-        original_payload: &[u8],
+        payload: &[u8],
+        mut observe: impl FnMut(usize, &GatedCommandResult, &[u8]),
     ) -> Result<(GatedCommandResult, Vec<u8>), SessionError> {
-        use oteryn_protocol_oteryn::store as wire;
-        self.ensure_usable()?;
-        if !self.is_selected(wire::CAPABILITY_STORE_V1)
-            || busy.command_id.checked_add(1) != Some(self.next_command_id)
-            || busy.status != CommandStatus::Rejected
-            || busy.payload != oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL
-        {
-            return Err(SessionError::InconsistentCommandResult {
-                command_id: busy.command_id,
-                status: busy.status,
-            });
+        use oteryn_protocol_oteryn::{COMMAND_BUSY_REFUSAL, store};
+        const MAX_ATTEMPTS: usize = 4;
+        let mut attempt = 1;
+        loop {
+            let (reply, frame) = self
+                .gated_command_with_frame(
+                    store::CAPABILITY_STORE_V1,
+                    store::COMMAND_TYPE_STORE_PURCHASE,
+                    payload,
+                )
+                .await?;
+            observe(attempt, &reply, &frame);
+            if reply.status != CommandStatus::Rejected
+                || reply.payload != COMMAND_BUSY_REFUSAL
+                || attempt == MAX_ATTEMPTS
+            {
+                return Ok((reply, frame));
+            }
+            self.service_liveness(std::time::Duration::from_millis(50))
+                .await?;
+            attempt += 1;
         }
-        let outcome = self
-            .exchange_command(
-                busy.command_id,
-                wire::COMMAND_TYPE_STORE_PURCHASE,
-                original_payload,
-                true,
-            )
-            .await;
-        let result = self.poison_on_error(outcome)?;
-        Ok((
-            GatedCommandResult {
-                command_id: result.command_id,
-                status: result.status,
-                server_sequence: result.server_sequence,
-                payload: result.payload,
-            },
-            result.frame,
-        ))
     }
 }

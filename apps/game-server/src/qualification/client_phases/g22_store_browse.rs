@@ -25,7 +25,7 @@ const PURCHASE_PLAN: &[u8] =
     include_bytes!("../../../../../tools/qualification/game_platform/g22-purchases.json");
 pub(super) const PURCHASE: &str = "store:exercise-sword";
 pub(super) const SWORD_PRICE: u64 = 25;
-const SWORD_CHARGES: u32 = 500;
+pub(super) const SWORD_CHARGES: u32 = 500;
 const TIBIA_COIN: &str = "TIBIA_COIN";
 
 pub(super) struct Expected {
@@ -442,11 +442,28 @@ pub(super) async fn check_sword_inbox(
     {
         return Err("purchased sword missing from the buyer's Store Inbox".into());
     }
+    let source = check_sword_charges(&mut connection, instance, &key, &revision, item_id).await?;
+    if !fresh {
+        evidence("G22_CHECK sandbox-purchase-and-receipt PASS offer=store:exercise-sword");
+    }
+    evidence(&format!(
+        "G22_CHECK purchased-sword-inbox PASS charges={SWORD_CHARGES} charge_source={source} fresh={fresh}"
+    ));
+    Ok(())
+}
+
+pub(super) async fn check_sword_charges(
+    connection: &mut sqlx::PgConnection,
+    instance: sqlx::types::Uuid,
+    key: &str,
+    revision: &str,
+    item_id: u16,
+) -> TestResult<&'static str> {
     if key != format!("oteryn:item.tibia.i{item_id}") {
         return Err("Store Inbox sword does not match its delivered definition".into());
     }
     let state =
-        crate::durability::item_timed_state::load_timed_state(&mut connection, instance.as_bytes())
+        crate::durability::item_timed_state::load_timed_state(connection, instance.as_bytes())
             .await
             .map_err(|error| format!("Store Inbox sword timed state: {error:?}"))?;
     // Exercise training treats an absent timed row as revision zero with the
@@ -457,7 +474,7 @@ pub(super) async fn check_sword_inbox(
             "timed-state",
         ),
         None => (
-            Some(native_full_charges(&key, &revision)?),
+            Some(native_full_charges(key, revision)?),
             "definition-default",
         ),
     };
@@ -466,13 +483,7 @@ pub(super) async fn check_sword_inbox(
             format!("Store Inbox sword has {charges:?} charges, expected {SWORD_CHARGES}").into(),
         );
     }
-    if !fresh {
-        evidence("G22_CHECK sandbox-purchase-and-receipt PASS offer=store:exercise-sword");
-    }
-    evidence(&format!(
-        "G22_CHECK purchased-sword-inbox PASS charges={SWORD_CHARGES} charge_source={source} fresh={fresh}"
-    ));
-    Ok(())
+    Ok(source)
 }
 
 fn native_full_charges(key: &str, revision: &str) -> TestResult<u32> {
@@ -502,23 +513,36 @@ fn native_full_charges(key: &str, revision: &str) -> TestResult<u32> {
 pub(super) async fn read_inbox(
     client: &mut DevClientSession,
 ) -> TestResult<Vec<store_wire::StoreInboxEntry>> {
-    let (status, payload) = super::send(
+    Ok(inbox_reply(client).await?.0)
+}
+
+pub(super) async fn inbox_reply(
+    client: &mut DevClientSession,
+) -> TestResult<(Vec<store_wire::StoreInboxEntry>, Vec<u8>)> {
+    let (reply, frame) = super::send_reply_with_frame(
         client,
         store_wire::CAPABILITY_STORE_V1,
         store_wire::COMMAND_TYPE_STORE_INBOX_CLAIM,
         store_wire::STORE_INBOX_QUERY,
     )
     .await?;
-    if status != CommandStatus::Accepted {
-        return Err(format!("Store Inbox refused: {status:?}").into());
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!("Store Inbox refused: {:?}", reply.status).into());
     }
-    Ok(store_wire::decode_inbox_entries(&payload)
-        .map_err(|error| format!("Store Inbox decode: {error:?}"))?)
+    let entries = store_wire::decode_inbox_entries(&reply.payload)
+        .map_err(|error| format!("Store Inbox decode: {error:?}"))?;
+    Ok((entries, frame))
 }
 
 pub(super) async fn coin_history(
     client: &mut DevClientSession,
 ) -> TestResult<store_wire::CoinHistoryPage> {
+    Ok(coin_history_reply(client).await?.0)
+}
+
+pub(super) async fn coin_history_reply(
+    client: &mut DevClientSession,
+) -> TestResult<(store_wire::CoinHistoryPage, Vec<u8>)> {
     let mut panel = store_ui::StorePanel {
         open: true,
         selected: true,
@@ -529,7 +553,7 @@ pub(super) async fn coin_history(
     if command.command_type != store_wire::COMMAND_TYPE_STORE_HISTORY_PAGE {
         return Err("Store History screen issued the wrong command".into());
     }
-    let reply = super::send_reply(
+    let (reply, frame) = super::send_reply_with_frame(
         client,
         command.capability,
         command.command_type,
@@ -543,10 +567,11 @@ pub(super) async fn coin_history(
     if panel.page != store_ui::StorePage::CoinHistory {
         return Err("Store History screen did not open its ledger".into());
     }
-    Ok(panel
+    let page = panel
         .coin_history
         .page
-        .ok_or("Store History screen did not load its ledger")?)
+        .ok_or("Store History screen did not load its ledger")?;
+    Ok((page, frame))
 }
 
 pub(super) fn is_sword_debit(entry: &store_wire::CoinHistoryEntry, order: [u8; 16]) -> bool {

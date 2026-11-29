@@ -21,7 +21,8 @@ class StoreBrowseTests(unittest.TestCase):
         for batch, groups, expected in [
             ("254:1", "rows", "G22.full"),
             ("+0253:2", "core, rows", "G22.full"),
-            ("all", "", "G22.full"),
+            ("306:1", "rows", "G22.client"),
+            ("all", "", "G22.full\nG22.client"),
             ("253:1", "rows", ""),
             ("254:1", "core", ""),
         ]:

@@ -274,6 +274,7 @@ include!("full_row_g19_mount.rs");
 include!("full_row_g20_mount.rs");
 include!("full_row_g21_mount.rs");
 include!("full_row_g22_mount.rs");
+include!("client_row_g22_mount.rs");
 include!("full_row_g23_mount.rs");
 include!("full_row_g24_mount.rs");
 include!("full_row_g25_mount.rs");
@@ -2982,9 +2983,21 @@ pub(super) async fn journeys(
                 })
                 .await;
             }
+            let mut g22_full = None;
+            let g22_capture = e2e_row_selected(client_row_g22::CLIENT_ROW)
+                .then(client_row_g22::capture_dir)
+                .flatten();
             if e2e_row_selected(254) {
                 verdict::indexed("G22.full", async {
-                    full_row_g22::run_packet(clients).await;
+                    g22_full =
+                        Some(full_row_g22::run_packet(clients, g22_capture.as_deref()).await);
+                    release_row_characters(clients).await
+                })
+                .await;
+            }
+            if e2e_row_selected(306) {
+                verdict::indexed("G22.client", async {
+                    client_row_g22::run_packet(clients, g22_full).await;
                     release_row_characters(clients).await
                 })
                 .await;

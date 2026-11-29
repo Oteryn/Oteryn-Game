@@ -218,7 +218,7 @@ else:
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
         rows = {"w19a": ((12, "W19a.full"), (216, "W19a.client")),
-                "g22": ((254, "G22.full"),)}
+                "g22": ((254, "G22.full"), (306, "G22.client"))}
         for index, row in rows[mode]:
             if index >= start and index - start < length:
                 print(row)
@@ -630,7 +630,8 @@ openssl genpkey -algorithm ed25519 -out "$WP5_PKI/recovery-signing.pem" >/dev/nu
 RECOVERY_PUBLIC_HEX="$(openssl pkey -in "$WP5_PKI/recovery-signing.pem" -pubout -outform DER | raw_hex)"
 RECOVERY_SEED_HEX="$(openssl pkey -in "$WP5_PKI/recovery-signing.pem" -outform DER | raw_hex)"
 [[ ${#RECOVERY_PUBLIC_HEX} == 64 && ${#RECOVERY_SEED_HEX} == 64 ]]
-evidence "pins platform=$NODE_BOOT_PLATFORM_PIN topology=$NODE_BOOT_TOPOLOGY game=$(git rev-parse HEAD)"
+NODE_BOOT_GAME_HEAD=$(git -C "$GAME_SOURCE" rev-parse HEAD)
+evidence "pins platform=$NODE_BOOT_PLATFORM_PIN topology=$NODE_BOOT_TOPOLOGY game=$NODE_BOOT_GAME_HEAD"
 
 # TLS-verified PostgreSQL 18.6 for the Game durability root. It always logs lock waits
 # (after 200 ms), deadlocks and statements of 500 ms or more without parameter values,
@@ -1224,6 +1225,9 @@ stage() { # name prerequisite... -- function
     source "$VARS"
     if [[ -n "$row_capture_dir" ]]; then
       export E2E_ALL_CAPTURE_DIR="$row_capture_dir"
+      if [[ "${NODE_BOOT_G22:-0}" == 1 ]]; then
+        export E2E_ALL_GAME_HEAD="$NODE_BOOT_GAME_HEAD"
+      fi
     fi
     "$@"
   ) 2>&1 | tee "$WORK/stage-$name.log" |

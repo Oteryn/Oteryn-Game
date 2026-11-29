@@ -219,10 +219,15 @@ async fn scenario(admin: String, contention: Contention) -> TestResult {
             replay
         );
         assert_eq!(counts(&h).await?, (1, 1));
+        // The ordinary-item receipt is linked to the purchase by the
+        // authorized operation recorded in the original journal answer.
         let matching: i64 = sqlx::query_scalar(
             "SELECT count(*) FROM store_delivery_receipts r
-             JOIN game_item_character_inbox_locations i USING(item_instance_id, character_id)
-             WHERE r.operation_id=$1 AND r.purchase_request_id=$2",
+             JOIN game_item_character_inbox_locations i USING(item_instance_id, world_id, character_id)
+             JOIN store_purchase_requests p ON p.account_id=r.account_id AND p.character_id=r.character_id
+             WHERE r.operation_id=$1 AND p.purchase_request_id=$2 AND p.state=2
+               AND convert_from(p.answer,'UTF8')::jsonb ->> 'result' = 'ACCEPTED'
+               AND (convert_from(p.answer,'UTF8')::jsonb -> 'operation_ids') ? r.operation_id::text",
         )
         .bind(sqlx::types::Uuid::from_bytes(id(101)))
         .bind(sqlx::types::Uuid::from_bytes(id(80)))
