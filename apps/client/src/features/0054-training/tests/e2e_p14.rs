@@ -3,8 +3,8 @@
 //! The consumer is `apply` in `apps/client/src/features/0054-training/protocol.rs`; the request is
 //! built by the production `command`, so the reducer sees the exact kind the app sends.
 use super::*;
-use oteryn_client_ui::training::panel_text;
 use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
+use oteryn_client_ui::training::panel_text;
 
 fn field<'a>(expected: &'a str, key: &str) -> Result<&'a str, Box<dyn std::error::Error>> {
     expected
@@ -21,21 +21,22 @@ fn hex_bytes(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
 
-fn verify_payload(bytes: &[u8], expected_hex: &str) -> Result<(), Box<dyn std::error::Error>> {
+fn verify_capture(bytes: &[u8], expected_hex: &str) -> Result<(), Box<dyn std::error::Error>> {
     if hex_bytes(bytes) != expected_hex {
-        return Err("P14 payload bytes differ from the live run marker".into());
+        return Err("P14 capture bytes differ from the live run marker".into());
     }
     Ok(())
 }
 
 #[test]
-fn capture_binding_rejects_a_substituted_positive_revision() -> Result<(), Box<dyn std::error::Error>> {
+fn capture_binding_rejects_a_substituted_positive_revision()
+-> Result<(), Box<dyn std::error::Error>> {
     let original = [8, 3, 16, 6, 24, 192, 209, 2, 32, 0];
     let mut substituted = original;
     substituted[3] = 7;
     let marker = hex_bytes(&original);
-    verify_payload(&original, &marker)?;
-    assert!(verify_payload(&substituted, &marker).is_err());
+    verify_capture(&original, &marker)?;
+    assert!(verify_capture(&substituted, &marker).is_err());
     Ok(())
 }
 
@@ -101,7 +102,11 @@ fn e2e_p14_replays_offline_training_replies() -> Result<(), Box<dyn std::error::
     // The refused reply: the server's wire says disposition 4 and nothing changes in the pool.
     assert_eq!(value(&expected, "refused_disposition")?, 4);
     let mut after_refusal = panel.clone();
-    apply(&mut after_refusal, &command, &result(CommandStatus::Accepted, &refused));
+    apply(
+        &mut after_refusal,
+        &command,
+        &result(CommandStatus::Accepted, &refused),
+    );
     assert!(!after_refusal.pending);
     assert_eq!(
         after_refusal.feedback,
@@ -117,7 +122,11 @@ fn e2e_p14_replays_offline_training_replies() -> Result<(), Box<dyn std::error::
     let charges = u32::try_from(value(&expected, "selected_charges")?)?;
     assert!(pool > 0);
     let mut after_select = panel.clone();
-    apply(&mut after_select, &command, &result(CommandStatus::Accepted, &selected));
+    apply(
+        &mut after_select,
+        &command,
+        &result(CommandStatus::Accepted, &selected),
+    );
     assert!(!after_select.pending);
     assert_eq!(
         after_select.feedback,
@@ -138,14 +147,22 @@ fn e2e_p14_replays_offline_training_replies() -> Result<(), Box<dyn std::error::
 
     // A rejected status never reads the payload as a pool grant.
     let mut rejected = panel.clone();
-    apply(&mut rejected, &command, &result(CommandStatus::Rejected, &selected));
+    apply(
+        &mut rejected,
+        &command,
+        &result(CommandStatus::Rejected, &selected),
+    );
     assert_eq!(rejected.feedback, "The server refused the training request");
     assert_eq!((rejected.charges, rejected.pool_seconds), (None, None));
 
     // A truncated payload is an invalid reply and leaves the pool and summary unchanged.
     for payload in [&selected[..selected.len() - 1], &[8][..], &[]] {
         let mut invalid = panel.clone();
-        apply(&mut invalid, &command, &result(CommandStatus::Accepted, payload));
+        apply(
+            &mut invalid,
+            &command,
+            &result(CommandStatus::Accepted, payload),
+        );
         assert_eq!(invalid.feedback, "Invalid training reply");
         assert_eq!((invalid.charges, invalid.pool_seconds), (None, None));
         assert!(invalid.summary.is_empty());
@@ -157,14 +174,22 @@ fn e2e_p14_replays_offline_training_replies() -> Result<(), Box<dyn std::error::
         ..panel.clone()
     };
     let before = other_kind.clone();
-    apply(&mut other_kind, &command, &result(CommandStatus::Accepted, &selected));
+    apply(
+        &mut other_kind,
+        &command,
+        &result(CommandStatus::Accepted, &selected),
+    );
     assert_eq!(other_kind, before);
     let mut idle = Panel {
         pending: false,
         ..panel
     };
     let before = idle.clone();
-    apply(&mut idle, &command, &result(CommandStatus::Accepted, &selected));
+    apply(
+        &mut idle,
+        &command,
+        &result(CommandStatus::Accepted, &selected),
+    );
     assert_eq!(idle, before);
     Ok(())
 }
@@ -172,22 +197,55 @@ fn e2e_p14_replays_offline_training_replies() -> Result<(), Box<dyn std::error::
 #[test]
 #[ignore = "requires fresh node-boot capture"]
 fn e2e_p14_replays_live_offline_training_replies() -> Result<(), Box<dyn std::error::Error>> {
-    let root = std::path::PathBuf::from(std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live capture directory")?);
+    let root = std::path::PathBuf::from(
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("missing live capture directory")?,
+    );
     let expected = std::fs::read_to_string(root.join("p14-expected.txt"))?;
-    assert_eq!(expected.replace('\n', ";"), std::env::var("P14_CAPTURE_EXPECTED")?);
-    let frame = |name: &str, status: CommandStatus| -> Result<GatedCommandResult, Box<dyn std::error::Error>> {
-        assert_eq!(value(&expected, &format!("{name}_status"))?, status as u64);
-        let payload = std::fs::read(root.join(format!("p14-{name}.bin")))?;
-        verify_payload(&payload, field(&expected, &format!("{name}_payload"))?)?;
-        Ok(GatedCommandResult {
-            command_id: value(&expected, &format!("{name}_command_id"))?,
-            server_sequence: value(&expected, &format!("{name}_sequence"))?,
-            status,
-            payload,
-        })
+    assert_eq!(
+        expected.replace('\n', ";"),
+        std::env::var("P14_CAPTURE_EXPECTED")?
+    );
+    use oteryn_protocol_oteryn::{
+        Direction, MessageType, decode_command_result, decode_wire_envelope,
     };
-    let refused = frame("refused", CommandStatus::Rejected)?;
-    let selected = frame("selected", CommandStatus::Accepted)?;
+    let frame = |name: &str| -> Result<_, Box<dyn std::error::Error>> {
+        let bytes = std::fs::read(root.join(format!("p14-{name}.bin")))?;
+        verify_capture(&bytes, field(&expected, &format!("{name}_envelope"))?)?;
+        let envelope = decode_wire_envelope(&bytes).map_err(|error| format!("{error:?}"))?;
+        envelope
+            .validate(Direction::ServerToClient, true)
+            .map_err(|error| format!("{error:?}"))?;
+        assert_eq!(envelope.message_type(), MessageType::CommandResult);
+        let result =
+            decode_command_result(envelope.payload()).map_err(|error| format!("{error:?}"))?;
+        let server_sequence = envelope.server_sequence();
+        assert_eq!(
+            result.command_id,
+            value(&expected, &format!("{name}_command_id"))?
+        );
+        assert_eq!(
+            server_sequence,
+            value(&expected, &format!("{name}_sequence"))?
+        );
+        assert_eq!(
+            result.status as u64,
+            value(&expected, &format!("{name}_status"))?
+        );
+        Ok((
+            envelope.connection_generation(),
+            GatedCommandResult {
+                command_id: result.command_id,
+                server_sequence,
+                status: result.status,
+                payload: result.payload.to_vec(),
+            },
+        ))
+    };
+    let (refused_generation, refused) = frame("refused")?;
+    let (selected_generation, selected) = frame("selected")?;
+    assert_eq!(refused_generation, selected_generation);
+    assert_eq!(refused.status, CommandStatus::Rejected);
+    assert_eq!(selected.status, CommandStatus::Accepted);
     assert!(refused.command_id > 0 && refused.command_id < selected.command_id);
     assert!(refused.server_sequence > 0 && refused.server_sequence < selected.server_sequence);
     assert_eq!(
@@ -198,29 +256,65 @@ fn e2e_p14_replays_live_offline_training_replies() -> Result<(), Box<dyn std::er
     assert_eq!(decoded.disposition, 3);
     assert_eq!(decoded.revision, value(&expected, "selected_revision")?);
     assert!(decoded.revision > 0 && decoded.pool_seconds > 0);
-    assert_eq!(u64::from(decoded.pool_seconds / 60), value(&expected, "relog_pool_minutes")?);
-    assert_eq!(u64::from(decoded.pool_seconds), value(&expected, "selected_pool_seconds")?);
-    assert_eq!(u64::from(decoded.charges), value(&expected, "selected_charges")?);
+    assert_eq!(
+        u64::from(decoded.pool_seconds / 60),
+        value(&expected, "relog_pool_minutes")?
+    );
+    assert_eq!(
+        u64::from(decoded.pool_seconds),
+        value(&expected, "selected_pool_seconds")?
+    );
+    assert_eq!(
+        u64::from(decoded.charges),
+        value(&expected, "selected_charges")?
+    );
 
-    let mut panel = pending();
-    panel.fields[0] = u64::MAX.to_string();
-    let refused_command = command(&panel, Intent::Offline)?;
-    assert_eq!((refused_command.capability, refused_command.kind), (54, 66));
-    assert_eq!(hex_bytes(&refused_command.payload), field(&expected, "refused_request")?);
-    apply(&mut panel, &refused_command, &refused);
+    use crate::combat_input::PlayCommand;
+    use crate::play::{mailbox::lock, play_channel};
+
+    let (link, mut requests, outbox) = play_channel();
+    lock(&link.mailbox).properties.training.selected = true;
+    link.training_open();
+    let replay = |requests: &mut tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
+                  handle: String,
+                  name: &str,
+                  reply: &GatedCommandResult|
+     -> Result<_, Box<dyn std::error::Error>> {
+        link.training_edit(0, handle);
+        link.training_request(Intent::Offline);
+        assert!(link.training_panel().pending);
+        let PlayCommand::Feature(command) = requests.try_recv()? else {
+            return Err("training handler did not submit a feature command".into());
+        };
+        assert_eq!((command.capability, command.kind), (54, 66));
+        assert_eq!(
+            hex_bytes(&command.payload),
+            field(&expected, &format!("{name}_request"))?
+        );
+        outbox.properties_result(&command, reply);
+        assert!(requests.try_recv().is_err());
+        Ok(link.training_panel())
+    };
+    let panel = replay(&mut requests, u64::MAX.to_string(), "refused", &refused)?;
     assert!(!panel.pending && !panel.offline_confirmed);
     assert_eq!(panel.feedback, "The server refused the training request");
     assert_eq!((panel.pool_seconds, panel.charges), (None, None));
 
-    let mut panel = pending();
-    panel.fields[0] = value(&expected, "selected_handle")?.to_string();
-    let selected_command = command(&panel, Intent::Offline)?;
-    assert_eq!((selected_command.capability, selected_command.kind), (54, 66));
-    assert_eq!(hex_bytes(&selected_command.payload), field(&expected, "selected_request")?);
-    apply(&mut panel, &selected_command, &selected);
+    let panel = replay(
+        &mut requests,
+        value(&expected, "selected_handle")?.to_string(),
+        "selected",
+        &selected,
+    )?;
     assert!(!panel.pending && panel.offline_confirmed);
-    assert_eq!(panel.feedback, "Offline training selected; the server is logging you out");
-    assert_eq!((panel.pool_seconds, panel.charges), (Some(decoded.pool_seconds), Some(decoded.charges)));
+    assert_eq!(
+        panel.feedback,
+        "Offline training selected; the server is logging you out"
+    );
+    assert_eq!(
+        (panel.pool_seconds, panel.charges),
+        (Some(decoded.pool_seconds), Some(decoded.charges))
+    );
     assert_eq!(
         panel_text(&panel),
         format!(

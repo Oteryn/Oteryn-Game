@@ -11,6 +11,10 @@
 //!    and the durable offline-training pool (with the first ten minutes excluded from accrual) to
 //!    remain present.
 //! 5. Find and use the donor training book (11441); require its instructional dialog.
+use super::client_row_p14::{
+    STATUE, STATUE_KEY, durable_training_state, map_statue_handle, verify_pinned_skill,
+    verify_statue_placement,
+};
 use super::*;
 use oteryn_dev_client::{DevClientError, DevClientSession};
 use oteryn_protocol_oteryn::item_view::ItemHandle;
@@ -22,15 +26,6 @@ use std::num::{NonZeroU32, NonZeroU64};
 
 const BOOK: &str = "oteryn:item.tibia.i11441";
 const BOOK_HEADING: &str = "Information on Offline Training:";
-
-const STATUES: [&str; 6] = [
-    "oteryn:item.tibia.i16198",
-    "oteryn:item.tibia.i16199",
-    "oteryn:item.tibia.i16200",
-    "oteryn:item.tibia.i16201",
-    "oteryn:item.tibia.i16202",
-    "oteryn:item.tibia.i50296",
-];
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
@@ -77,17 +72,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let index = provisioning::item_index()?;
-    let references: Vec<NonZeroU32> = STATUES
-        .iter()
-        .map(|key| {
-            index
-                .definition_ref("Item", key, "definition-r1")
-                .ok_or_else(|| {
-                    format!("step=locate-statue observed=missing-definition:{key}").into()
-                })
-        })
-        .collect::<TestResult<_>>()?;
-    let positions = placement_positions(&bytes, &references, None)?;
+    let reference = index
+        .definition_ref("Item", STATUE_KEY, "definition-r1")
+        .ok_or("pinned statue definition missing")?;
+    verify_statue_placement(&bytes, reference)?;
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_Q_P14_ACCOUNT").await?;
     let scope = dedicated.clients(clients);
     let mut client = connect_character(&scope, 0xb4, 0).await?;
@@ -98,11 +86,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 
     let before_session = client.join_snapshot().game_session_id;
     let before_pool = general_stats(&mut client).await?;
+    let character = &scope.characters[0];
+    let before_training = durable_training_state(clients.url, character).await?;
+    let before_position = client.world_spatial().actor_position;
+    begin_statue_exchange(&mut client)?;
     let refused = training(&mut client, NonZeroU64::MAX, CommandStatus::Rejected).await?;
     if !offered
         || refused != TrainingResult::REFUSED
         || client.join_snapshot().game_session_id != before_session
         || general_stats(&mut client).await? != before_pool
+        || durable_training_state(clients.url, character).await? != before_training
     {
         return Err(format!(
             "step=refusal observed=capability-offered:{offered},reply:{refused:?},pool-before:{before_pool},pool-after:{:?} need=capability-54-and-refused-result-without-state-delta",
@@ -110,20 +103,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
+    verify_no_training_collateral(&mut client, before_position)?;
     evidence("P14_CHECK step=1 status=PASS observed=capability-54");
     evidence("P14_CHECK step=2 status=PASS observed=rejected-frame,disposition-4,no-pool-delta");
 
     let from = tile(client.world_spatial().actor_position)?;
-    let path = route(world, from, |at| {
-        positions.iter().any(|statue| adjacent(at, *statue))
-    })
-    .ok_or("step=walk-to-statue observed=no-reachable-authored-statue need=statue-population-near-provisioned-character")?;
+    let path = route(world, from, |at| adjacent(at, STATUE))
+        .ok_or("step=walk-to-statue observed=no-reachable-pinned-statue")?;
     walk_first_attempt(&mut client, world, &path).await?;
-    let statue = adjacent_map_handle(&mut client, &references, &positions).ok_or(
-        "step=statue-handle observed=authored-statue-without-live-handle need=map-item-handle",
-    )?;
-    let character = &scope.characters[0];
-    if training_receipt(clients.url, character, before_session.as_bytes()).await?.is_some() {
+    let statue = map_statue_handle(&mut client, reference)?;
+    if training_receipt(clients.url, character, before_session.as_bytes())
+        .await?
+        .is_some()
+    {
         return Err("P14 statue session already had a training logout receipt".into());
     }
     let position = client.world_spatial().actor_position;
@@ -143,7 +135,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         return Err("step=offline-statue-training observed=authored-statue-refused-without-state-change need=current-Premium-and-unlocked-character; source:crates/gameplay/dispatch/src/gameplay_transport/loop_training/mod.rs:481".into());
     }
-    if selected.disposition != 3 || selected.revision == 0 || selected.pool_seconds == 0 {
+    if selected.disposition != 3
+        || selected.revision == 0
+        || selected.charges != 0
+        || selected.pool_seconds != oteryn_gameplay_progression::loop_training::POOL_SECONDS
+    {
         return Err(format!(
             "step=select-statue observed={selected:?} need=disposition-3-nonzero-revision-and-pool"
         )
@@ -158,19 +154,32 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     ));
 
     let mut fresh = connect_character(&scope, 0xb5, 0).await?;
-    let (fresh_pool, _) = verify_training_relog(
-        &mut fresh, clients.url, character, *before_session.as_bytes(), selected,
-    ).await?;
+    let (fresh_pool, skill) = verify_training_relog(
+        &mut fresh,
+        clients.url,
+        character,
+        *before_session.as_bytes(),
+        selected,
+    )
+    .await?;
+    verify_pinned_skill(skill)?;
     evidence(&format!(
         "P14_CHECK step=4 status=PASS observed=fresh-session,durable-pool-minutes-{fresh_pool}"
     ));
     let book = probe_training_book(&mut fresh, world, &bytes, &index).await;
-    if fresh.session_mut().logout().await?.result
+    verify_cleanup_logout(&mut fresh).await?;
+    book
+}
+
+pub(super) async fn verify_cleanup_logout(client: &mut DevClientSession) -> TestResult {
+    let position = client.world_spatial().actor_position;
+    begin_statue_exchange(client)?;
+    if client.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
         return Err("step=final-logout observed=refused need=accepted-ordinary-logout".into());
     }
-    book
+    verify_no_training_collateral(client, position)
 }
 
 pub(super) async fn verify_training_relog(
@@ -260,6 +269,8 @@ async fn probe_training_book(
     if book_modal(client).await? != modal::Reply::None {
         return Err("step=offline-training-book modal already open before use".into());
     }
+    let position = client.world_spatial().actor_position;
+    begin_statue_exchange(client)?;
     let observed = client.use_item(handle).await?;
     if observed.status != CommandStatus::Accepted
         || observed.disposition != UseDisposition::Committed
@@ -273,6 +284,7 @@ async fn probe_training_book(
         )
         .into());
     }
+    verify_no_training_collateral(client, position)?;
     evidence("P14_CHECK step=5 status=PASS observed=book-training-instructions");
     Ok(())
 }
@@ -383,7 +395,9 @@ pub(super) fn verify_no_training_collateral(
             return Err(format!("P14 statue exchange changed unrelated state: {event:?}").into());
         }
     }
-    if client.world_spatial().actor_position != position || !client.take_duplicate_outcomes().is_empty() {
+    if client.world_spatial().actor_position != position
+        || !client.take_duplicate_outcomes().is_empty()
+    {
         return Err("P14 statue exchange changed position or received a duplicate outcome".into());
     }
     Ok(())
@@ -661,11 +675,19 @@ mod tests {
             phase: "liveness",
             elapsed: Duration::ZERO,
             last_frame: "server_sequence=235".into(),
-            source: Box::new(DevClientError::Session(oteryn_dev_client::SessionError::Io(kind.into()))),
+            source: Box::new(DevClientError::Session(
+                oteryn_dev_client::SessionError::Io(kind.into()),
+            )),
         };
-        assert!(server_closed_transport(&error(std::io::ErrorKind::UnexpectedEof)));
-        assert!(!server_closed_transport(&error(std::io::ErrorKind::ConnectionReset)));
-        assert!(!server_closed_transport(&DevClientError::Timeout("liveness")));
+        assert!(server_closed_transport(&error(
+            std::io::ErrorKind::UnexpectedEof
+        )));
+        assert!(!server_closed_transport(&error(
+            std::io::ErrorKind::ConnectionReset
+        )));
+        assert!(!server_closed_transport(&DevClientError::Timeout(
+            "liveness"
+        )));
     }
 
     #[test]

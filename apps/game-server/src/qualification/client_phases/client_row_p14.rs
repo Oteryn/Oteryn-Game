@@ -19,8 +19,12 @@ use std::num::{NonZeroU32, NonZeroU64};
 const STATUE_BUDGET: Duration = Duration::from_secs(120);
 const RELOG_BUDGET: Duration = Duration::from_secs(40);
 
-const STATUE_KEY: &str = "oteryn:item.tibia.i16201";
-const STATUE: TilePos = TilePos { x: 32350, y: 32238, floor: -7 };
+pub(super) const STATUE_KEY: &str = "oteryn:item.tibia.i16201";
+pub(super) const STATUE: TilePos = TilePos {
+    x: 32350,
+    y: 32238,
+    floor: -7,
+};
 
 fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
     std::fs::write(root.join(name), bytes)?;
@@ -31,15 +35,19 @@ fn adjacent(a: TilePos, b: TilePos) -> bool {
     a.floor == b.floor && a.x.abs_diff(b.x).max(a.y.abs_diff(b.y)) <= 1
 }
 
-fn verify_statue_placement(bytes: &[u8], reference: NonZeroU32) -> TestResult {
+pub(super) fn verify_statue_placement(bytes: &[u8], reference: NonZeroU32) -> TestResult {
     let mut matches = 0;
     oteryn_world_bundle::bundle::visit(bytes, |manifest, sector| {
         if sector.floor == STATUE.floor {
             for tile in sector.tiles {
                 if (tile.x, tile.y) == (STATUE.x, STATUE.y) {
-                    matches += tile.items.iter().filter(|item| {
-                        manifest.palette[item.palette as usize].id + 1 == reference.get()
-                    }).count();
+                    matches += tile
+                        .items
+                        .iter()
+                        .filter(|item| {
+                            manifest.palette[item.palette as usize].id + 1 == reference.get()
+                        })
+                        .count();
                 }
             }
         }
@@ -51,21 +59,30 @@ fn verify_statue_placement(bytes: &[u8], reference: NonZeroU32) -> TestResult {
     Ok(())
 }
 
-fn map_statue_handle(client: &mut DevClientSession, reference: NonZeroU32) -> TestResult<ItemHandle> {
+pub(super) fn map_statue_handle(
+    client: &mut DevClientSession,
+    reference: NonZeroU32,
+) -> TestResult<ItemHandle> {
     let player = tile(client.world_spatial().actor_position)?;
     if !adjacent(player, STATUE) {
         return Err("player did not reach the pinned statue".into());
     }
-    let snapshot = client.session_mut().world_map_snapshot().ok_or("missing map snapshot")?;
+    let snapshot = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("missing map snapshot")?;
     pinned_statue_handle(&snapshot.tiles, reference)
 }
 
 fn pinned_statue_handle(tiles: &[MapTile], reference: NonZeroU32) -> TestResult<ItemHandle> {
-    let mut handles = tiles.iter()
+    let mut handles = tiles
+        .iter()
         .filter(|map_tile| tile(map_tile.position).is_ok_and(|at| at == STATUE))
         .flat_map(|map_tile| &map_tile.items)
         .filter_map(|item| match (item.definition, item.origin) {
-            (MapDefinition::Item(actual), MapOrigin::Handle(handle)) if actual == reference => Some(handle),
+            (MapDefinition::Item(actual), MapOrigin::Handle(handle)) if actual == reference => {
+                Some(handle)
+            }
             _ => None,
         });
     let handle = handles.next().ok_or("pinned statue has no live handle")?;
@@ -75,7 +92,10 @@ fn pinned_statue_handle(tiles: &[MapTile], reference: NonZeroU32) -> TestResult<
     Ok(handle)
 }
 
-async fn durable_training_state(database_url: &str, character: &[u8; 16]) -> TestResult<(i32, i16)> {
+pub(super) async fn durable_training_state(
+    database_url: &str,
+    character: &[u8; 16],
+) -> TestResult<(i32, i16)> {
     use sqlx::Connection;
 
     let mut database = sqlx::PgConnection::connect(database_url).await?;
@@ -90,6 +110,19 @@ async fn durable_training_state(database_url: &str, character: &[u8; 16]) -> Tes
     Ok(state)
 }
 
+pub(super) fn verify_pinned_skill(skill: i16) -> TestResult {
+    // TibiaWiki Skill Trainer (Distance) identifies item 16201.
+    // The durable offline-training family for distance is 5.
+    const DISTANCE_TRAINING_FAMILY: i16 = 5;
+    if skill != DISTANCE_TRAINING_FAMILY {
+        return Err(format!(
+            "pinned distance statue persisted skill {skill}, expected {DISTANCE_TRAINING_FAMILY}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 fn hex_bytes(bytes: &[u8]) -> String {
     bytes.iter().map(|byte| format!("{byte:02x}")).collect()
 }
@@ -98,10 +131,10 @@ async fn offline(
     client: &mut DevClientSession,
     payload: &[u8],
     expected: CommandStatus,
-) -> TestResult<(GatedCommandResult, TrainingResult)> {
-    let reply = client
+) -> TestResult<(GatedCommandResult, TrainingResult, Vec<u8>)> {
+    let (reply, envelope) = client
         .session_mut()
-        .gated_command(
+        .gated_command_with_envelope(
             CAPABILITY_TRAINING_V1,
             COMMAND_TYPE_OFFLINE_TRAINING,
             payload,
@@ -115,7 +148,7 @@ async fn offline(
         .into());
     }
     let decoded = training_reply(&reply.payload).ok_or("malformed training reply")?;
-    Ok((reply, decoded))
+    Ok((reply, decoded, envelope))
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
@@ -131,13 +164,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         ChannelId::decode(&clients.channel)?,
     )?;
     let index = provisioning::item_index()?;
-    let reference = index.definition_ref("Item", STATUE_KEY, "definition-r1")
+    let reference = index
+        .definition_ref("Item", STATUE_KEY, "definition-r1")
         .ok_or("pinned statue definition missing")?;
     verify_statue_placement(&bytes, reference)?;
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_Q_P14_ACCOUNT").await?;
     let scope = dedicated.clients(clients);
     let character = &scope.characters[0];
-    let (before_session, refused_frame, refused_request, selected_frame, selected_request, selected, statue) =
+    let (before_session, refused_frame, refused_request, refused_envelope, selected_frame, selected_request, selected_envelope, selected, statue) =
         verdict::indexed_timeout(STATUE_BUDGET.saturating_sub(started.elapsed()), async {
             let mut client = connect_character(&scope, 0x40, 0).await?;
             prepare_premium(&mut client, "P14.client").await?;
@@ -151,7 +185,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             let inventory = client.session_mut().inventory().cloned().ok_or("missing initial inventory")?;
             begin_statue_exchange(&mut client)?;
             let refused_request = offline_payload(NonZeroU64::MAX);
-            let (refused_frame, refused) =
+            let (refused_frame, refused, refused_envelope) =
                 offline(&mut client, &refused_request, CommandStatus::Rejected).await?;
             if refused != TrainingResult::REFUSED {
                 return Err(format!("unknown handle reply={refused:?}").into());
@@ -168,7 +202,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 ).into());
             }
             verify_no_training_collateral(&mut client, before_position)?;
-            capture(capture_dir, "p14-refused.bin", &refused_frame.payload)?;
+            capture(capture_dir, "p14-refused.bin", &refused_envelope)?;
 
             let from = tile(client.world_spatial().actor_position)?;
             let path = route(world, from, |at| {
@@ -183,7 +217,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             }
             begin_statue_exchange(&mut client)?;
             let selected_request = offline_payload(statue);
-            let (selected_frame, selected) = offline(&mut client, &selected_request, CommandStatus::Accepted).await?;
+            let (selected_frame, selected, selected_envelope) = offline(&mut client, &selected_request, CommandStatus::Accepted).await?;
             if selected.disposition != 3
                 || selected.revision == 0
                 || selected.charges != 0
@@ -192,35 +226,35 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
                 return Err(format!("statue reply={selected:?}").into());
             }
             verify_statue_close(&mut client, statue_position).await?;
+            capture(capture_dir, "p14-selected.bin", &selected_envelope)?;
             Ok::<_, Box<dyn std::error::Error>>((
-                before_session, refused_frame, refused_request, selected_frame,
-                selected_request, selected, statue,
+                before_session, refused_frame, refused_request, refused_envelope, selected_frame,
+                selected_request, selected_envelope, selected, statue,
             ))
         }).await.map_err(|_| "P14 statue phase timed out")??;
 
     let relog_pool = verdict::indexed_timeout(RELOG_BUDGET, async {
         let mut fresh = connect_character(&scope, 0x41, 0).await?;
         let (relog_pool, relog_skill) = verify_training_relog(
-            &mut fresh, clients.url, character, *before_session.as_bytes(), selected,
-        ).await?;
-        let rates = oteryn_gameplay_progression::loop_training::TrainingRates::from_json(
-            include_bytes!(concat!(env!("CARGO_MANIFEST_DIR"), "/../../rulesets/training/crystal-201189f-v1.json")),
-        ).map_err(|error| format!("training rules unavailable: {error:?}"))?;
-        let expected_skill = rates.statues.get(STATUE_KEY).ok_or("pinned statue has no skill")?;
-        if usize::try_from(relog_skill)? != *expected_skill {
-            return Err(format!("pinned statue persisted skill {relog_skill}, expected {expected_skill}").into());
-        }
-        if fresh.session_mut().logout().await?.result
-            != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-        {
-            return Err("P14 client relog cleanup logout refused".into());
-        }
+            &mut fresh,
+            clients.url,
+            character,
+            *before_session.as_bytes(),
+            selected,
+        )
+        .await?;
+        verify_pinned_skill(relog_skill)?;
+        super::full_row_p14::verify_cleanup_logout(&mut fresh).await?;
         Ok::<_, Box<dyn std::error::Error>>(relog_pool)
-    }).await.map_err(|_| "P14 fresh-login phase timed out")??;
-    evidence(&format!("P14_CHECK row=P14.client step=relog pool_minutes={relog_pool} receipt_revision={}", selected.revision));
-    capture(capture_dir, "p14-selected.bin", &selected_frame.payload)?;
+    })
+    .await
+    .map_err(|_| "P14 fresh-login phase timed out")??;
+    evidence(&format!(
+        "P14_CHECK row=P14.client step=relog pool_minutes={relog_pool} receipt_revision={}",
+        selected.revision
+    ));
     let expected = format!(
-        "refused_disposition={}\nselected_disposition={}\nselected_pool_seconds={}\nselected_charges={}\nsession={}\nrefused_status={}\nrefused_command_id={}\nrefused_sequence={}\nselected_status={}\nselected_command_id={}\nselected_sequence={}\nrelog_pool_minutes={}\nselected_revision={}\nselected_handle={}\nrefused_request={}\nselected_request={}\nrefused_payload={}\nselected_payload={}\n",
+        "refused_disposition={}\nselected_disposition={}\nselected_pool_seconds={}\nselected_charges={}\nsession={}\nrefused_status={}\nrefused_command_id={}\nrefused_sequence={}\nselected_status={}\nselected_command_id={}\nselected_sequence={}\nrelog_pool_minutes={}\nselected_revision={}\nselected_handle={}\nrefused_request={}\nselected_request={}\nrefused_envelope={}\nselected_envelope={}\n",
         TrainingResult::REFUSED.disposition,
         selected.disposition,
         selected.pool_seconds,
@@ -237,15 +271,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         statue.get(),
         hex_bytes(&refused_request),
         hex_bytes(&selected_request),
-        hex_bytes(&refused_frame.payload),
-        hex_bytes(&selected_frame.payload),
+        hex_bytes(&refused_envelope),
+        hex_bytes(&selected_envelope),
     );
     capture(capture_dir, "p14-expected.txt", expected.as_bytes())?;
     Ok(expected.replace('\n', ";"))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    match verdict::indexed_timeout(STATUE_BUDGET + RELOG_BUDGET, verdict::observe(journey(clients))).await {
+    match verdict::indexed_timeout(
+        STATUE_BUDGET + RELOG_BUDGET,
+        verdict::observe(journey(clients)),
+    )
+    .await
+    {
         Ok(Ok(expected)) => evidence(&format!(
             "e2e_all scenario=P14.client status=CAPTURED evidence={expected}"
         )),
@@ -268,7 +307,10 @@ mod tests {
         let handle = NonZeroU64::new(12).ok_or("test live handle")?;
         let item = MapItem {
             definition: MapDefinition::Item(reference),
-            origin: MapOrigin::BaseOrdinal { ordinal: 1, object_revision: 0 },
+            origin: MapOrigin::BaseOrdinal {
+                ordinal: 1,
+                object_revision: 0,
+            },
             count: 1,
             sub_type: 0,
             appearance_id: 0,
@@ -278,12 +320,23 @@ mod tests {
             y: i32::from(STATUE.y),
             floor: -i16::from(STATUE.floor),
         };
-        let neighbor = ActorPosition { x: pinned.x + 1, ..pinned };
+        let neighbor = ActorPosition {
+            x: pinned.x + 1,
+            ..pinned
+        };
         let mut tiles = [
-            MapTile { position: pinned, items: vec![item], more: false, ground_speed: 100 },
+            MapTile {
+                position: pinned,
+                items: vec![item],
+                more: false,
+                ground_speed: 100,
+            },
             MapTile {
                 position: neighbor,
-                items: vec![MapItem { origin: MapOrigin::Handle(handle), ..item }],
+                items: vec![MapItem {
+                    origin: MapOrigin::Handle(handle),
+                    ..item
+                }],
                 more: false,
                 ground_speed: 100,
             },

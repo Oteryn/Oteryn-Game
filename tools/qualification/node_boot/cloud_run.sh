@@ -118,7 +118,8 @@ replay_p14_capture() {
   if [[ ${#markers[@]} == 1 && ${markers[0]} == *';session='*';refused_status='* ]]; then
     if E2E_ALL_CAPTURE_DIR="$capture_dir" P14_CAPTURE_EXPECTED="${markers[0]}" \
         cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --ignored --exact >"$replay_log" 2>&1 &&
-      grep -Fqx "test $test ... ok" "$replay_log"; then
+      grep -Fqx "test $test ... ok" "$replay_log" &&
+      grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log"; then
       printf 'SEAM_EVIDENCE e2e_all scenario=P14.client status=PASS seconds=%s evidence=live-capture-replayed\n' "$((SECONDS - started))" >>"$log"
       return 0
     fi

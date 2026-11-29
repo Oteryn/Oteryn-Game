@@ -4,6 +4,7 @@ use super::*;
 /// A validated, correlated `CommandResult` with its typed payload still undecoded.
 pub(super) struct ReceivedResult {
     pub(super) command_id: u64,
+    pub(super) envelope: Vec<u8>,
     pub(super) status: CommandStatus,
     pub(super) server_sequence: u64,
     pub(super) payload: Vec<u8>,
@@ -104,8 +105,8 @@ pub async fn write_frame<S: AsyncWrite + Unpin>(
 /// Reads one length-prefixed frame body (bounded by `FrameLength`).
 pub async fn read_frame<S: AsyncRead + Unpin>(stream: &mut S) -> Result<Vec<u8>, SessionError> {
     let mut prefix = [0_u8; 4];
-    stream.read_exact(&mut prefix).await?;
-    read_frame_body(stream, prefix).await
+    stream.read_exact(&mut prefix[..1]).await?;
+    read_frame_after(stream, prefix[0]).await
 }
 
 /// `read_frame` for a frame whose first length-prefix byte was already read.
@@ -114,7 +115,10 @@ pub(super) async fn read_frame_after<S: AsyncRead + Unpin>(
     first: u8,
 ) -> Result<Vec<u8>, SessionError> {
     let mut prefix = [first, 0, 0, 0];
-    stream.read_exact(&mut prefix[1..]).await?;
+    stream
+        .read_exact(&mut prefix[1..])
+        .await
+        .map_err(partial_frame)?;
     read_frame_body(stream, prefix).await
 }
 
@@ -124,8 +128,16 @@ pub(super) async fn read_frame_body<S: AsyncRead + Unpin>(
 ) -> Result<Vec<u8>, SessionError> {
     let length = FrameLength::from_prefix(&prefix)?;
     let mut body = vec![0_u8; length.get() as usize];
-    stream.read_exact(&mut body).await?;
+    stream.read_exact(&mut body).await.map_err(partial_frame)?;
     Ok(body)
+}
+
+fn partial_frame(error: io::Error) -> SessionError {
+    if error.kind() == io::ErrorKind::UnexpectedEof {
+        SessionError::PartialFrame
+    } else {
+        SessionError::Io(error)
+    }
 }
 
 /// The server sends `ACCEPTED` for every typed disposition except `REJECTED`, which it sends
@@ -165,5 +177,40 @@ pub(super) fn check_status_pairing(
         Ok(())
     } else {
         Err(SessionError::InconsistentCommandResult { command_id, status })
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+
+    #[test]
+    fn clean_eof_is_distinct_from_a_truncated_prefix_or_body() -> Result<(), io::Error> {
+        tokio::runtime::Builder::new_current_thread()
+            .build()?
+            .block_on(async {
+                let mut closed = &[][..];
+                assert!(matches!(
+                    read_frame(&mut closed).await,
+                    Err(SessionError::Io(error)) if error.kind() == io::ErrorKind::UnexpectedEof
+                ));
+
+                let mut short_prefix = &[0, 0][..];
+                let mut short_body = &[0, 0, 0, 2, 1][..];
+                let mut after_first_byte = &[0][..];
+                assert!(matches!(
+                    read_frame(&mut short_prefix).await,
+                    Err(SessionError::PartialFrame)
+                ));
+                assert!(matches!(
+                    read_frame(&mut short_body).await,
+                    Err(SessionError::PartialFrame)
+                ));
+                assert!(matches!(
+                    read_frame_after(&mut after_first_byte, 0).await,
+                    Err(SessionError::PartialFrame)
+                ));
+            });
+        Ok(())
     }
 }
