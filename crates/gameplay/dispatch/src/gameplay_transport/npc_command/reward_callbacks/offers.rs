@@ -76,7 +76,8 @@ fn parse(sources: &[&str]) -> Option<Offers> {
 fn valid(offers: &[Offer]) -> bool {
     offers.len() <= MAX_OFFERS
         && !offers.iter().any(|offer| {
-            offer.requires.len() > 8
+            (offer.weekday.is_some() && offer.npc != "oteryn:npc.rashid")
+                || offer.requires.len() > 8
                 || offer.inventory.len() > 8
                 || offer.inventory.iter().any(|rule| {
                     !rule.item.starts_with("oteryn:item.") || rule.minimum > rule.maximum
