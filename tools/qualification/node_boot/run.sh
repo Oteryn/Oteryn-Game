@@ -1141,6 +1141,43 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
+p22a_selected() {
+  local groups=",${NODE_BOOT_E2E_ONLY:-},"
+  [[ "$NODE_BOOT_WORLD" == 1 ]] || return 1
+  groups=${groups//[[:space:]]/}
+  [[ "$groups" == ,, || "$groups" == *,rows,* ]] || return 1
+  local range=${OTERYN_E2E_ROW_BATCH:-0:15}
+  [[ "$range" != all ]] || return 0
+  [[ "$range" =~ ^([0-9]{1,7}):([0-9]{1,7})$ ]] || return 1
+  local first=$((10#${BASH_REMATCH[1]})) length=$((10#${BASH_REMATCH[2]}))
+  (( first <= 279 && 279 - first < length ))
+}
+
+replay_p22a() {
+  local capture=$1 log=$2 replay_log=$3 live_status=$4
+  local test=play::tests::feature_0197_cyclopedia_tracker::e2e_p22a_replays_live_tracker_controls
+  local started=$SECONDS
+  local manifest="$replay_log.sha256"
+  local files=("$capture"/p22a-*.bin)
+  if [[ "$live_status" == 0 && ${#files[@]} == 7 && -s "$capture/p22a-3-commands.bin" ]] &&
+    [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P22a\.client status=CAPTURED ' "$log") == 1 ]] &&
+    [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P22a\.full status=CAPTURED ' "$log") == 1 ]] &&
+    sha256sum "${files[@]}" >"$manifest" &&
+    E2E_ALL_CAPTURE_DIR="$capture" cargo +1.100.0 test --locked -p oteryn-client --lib "$test" -- --exact --ignored >"$replay_log" 2>&1 &&
+    grep -Fqx "test $test ... ok" "$replay_log" &&
+    grep -Eq '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$replay_log" &&
+    sha256sum --check --status "$manifest"; then
+    for scenario in P22a.client P22a.full; do
+      printf 'SEAM_EVIDENCE e2e_all scenario=%s status=PASS seconds=%s evidence=capture-replayed\n' "$scenario" "$((SECONDS - started))"
+    done
+    return 0
+  fi
+  for scenario in P22a.client P22a.full; do
+    printf 'SEAM_EVIDENCE e2e_all scenario=%s status=FAIL seconds=%s evidence=live-journey-or-replay-failed\n' "$scenario" "$((SECONDS - started))"
+  done
+  return 1
+}
+
 stage() { # name prerequisite... -- function
   local name=$1; shift
   local prerequisites=()
@@ -1163,9 +1200,21 @@ stage() { # name prerequisite... -- function
   if [[ "$name" == seam_stages && ${STATUS[pvp_world_ready]:-} == PASS ]]; then
     start_runtime_diagnostics "${name}_pvp" "$WORK/pvp-node.log"
   fi
+  local p22a_capture=
+  if [[ "$name" == seam_stages ]] && p22a_selected; then
+    p22a_capture=$(mktemp -d "$WORK/p22a-capture.XXXXXX")
+  fi
   set +e
-  ( set -Eeuo pipefail; source "$VARS"; "$@" ) 2>&1 | tee "$WORK/stage-$name.log"
+  ( set -Eeuo pipefail; source "$VARS"
+    if [[ -n "$p22a_capture" ]]; then export E2E_ALL_CAPTURE_DIR="$p22a_capture"; fi
+    "$@"
+  ) 2>&1 | tee "$WORK/stage-$name.log"
   local rc=${PIPESTATUS[0]}
+  if [[ -n "$p22a_capture" ]]; then
+    replay_p22a "$p22a_capture" "$WORK/stage-$name.log" "$WORK/p22a-replay.log" "$rc" |
+      tee -a "$WORK/stage-$name.log"
+    if [[ ${PIPESTATUS[0]} != 0 ]]; then rc=1; fi
+  fi
   stop_runtime_diagnostics
   pg_observability_dump "$name" "$rc"
   set -e
@@ -1592,6 +1641,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   (
     cd "$test_dir"
     env "${NODE_GAMEPLAY_ENV[@]}" "${test_env[@]}" \
+      NODE_BOOT_ASSERTED_LOGOUT_LOG="${node_log:-}" \
       NODE_BOOT_SPELL_MANIFEST="$staged_manifest" \
       NODE_BOOT_CONTROL_SOCKET="$BASE/run/control.sock" \
       NODE_BOOT_ADDRESS="127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}" \
