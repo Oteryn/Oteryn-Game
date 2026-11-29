@@ -443,7 +443,7 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 #[test]
 fn migrated_rows_keep_shared_logout_and_route_assertions() {
     for (source, expected) in [
-        (include_str!("../full_row_c01.rs"), 3),
+        (include_str!("../full_row_c01.rs"), 2),
         (include_str!("../full_row_g27.rs"), 2),
     ] {
         assert_eq!(
@@ -452,14 +452,22 @@ fn migrated_rows_keep_shared_logout_and_route_assertions() {
         );
         assert!(!source.contains(".logout().await"));
     }
-    let world = include_str!("../world.rs");
-    let walk = world
-        .split("async fn walk_with_landing_budget(")
+    let c01 = include_str!("../full_row_c01.rs");
+    let walk = c01
+        .split("async fn walk_exact(")
         .nth(1)
         .and_then(|body| body.split("async fn ").next())
         .unwrap_or_default();
-    assert!(walk.contains("harness_support::route_occupant("));
+    assert!(walk.contains("harness_support::route_step("));
     assert!(!walk.contains("step_retrying("));
+    let support = include_str!("../harness_support.rs");
+    let step = support
+        .split("async fn route_step(")
+        .nth(1)
+        .and_then(|body| body.split("pub(in crate::qualification) struct").next())
+        .unwrap_or_default();
+    assert!(step.contains("route_occupant("));
+    assert!(!step.contains("step_retrying("));
 }
 
 #[tokio::test]
