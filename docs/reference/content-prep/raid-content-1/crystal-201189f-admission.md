@@ -42,8 +42,8 @@ The 73 wiki identities below were checked against the runnable base catalogue an
 | `northern_darama_raids.undead_raid_on_drefia` | Evidence gap — The archive leaves firing eligibility open. Some wave or area facts are also partial. |
 | `northern_darama_raids.wasps_in_darashia` | Evidence gap — The archive leaves firing eligibility open. Some wave or area facts are also partial. |
 | `northern_darama_raids.zombies_in_star_room` | Evidence gap — The archive leaves firing eligibility open. Some wave or area facts are also partial. |
-| `raid.grynch_clan_goblin_invasion` | Evidence gap — The daily December window is sourced. Per-city wave bounds, quantities and an exact firing offset remain open. |
-| `raid.undead_jester_invasion` | Evidence gap — The April window and rotating cities are sourced. The firing cadence and per-city spawn geometry and quantities remain open. |
+| `raid.grynch_clan_goblin_invasion` | Active daily on December 20–27 save days. [City anchors, waves and donor analogues](daily-seasonal-raids.json). |
+| `raid.undead_jester_invasion` | Active daily on April 1–14 save days. [City anchors, waves and donor analogues](daily-seasonal-raids.json) · [Creature binding](daily-seasonal-creatures.md). |
 | `rookgaard_raids.rat_plague_in_rookgaard` | ALREADY_ON_MAIN — `raid:rookgaard.rats`. |
 | `rookgaard_raids.rottie_in_poison_spider_cave` | Evidence gap — The second donor record’s fixed point has no verified Poison Spider Cave identity. |
 | `rookgaard_raids.rottie_in_the_katana_quest_room` | ALREADY_ON_MAIN — `raid:rookgaard.rottietherotworm1`. |

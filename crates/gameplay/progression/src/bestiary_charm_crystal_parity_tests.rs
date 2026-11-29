@@ -95,14 +95,14 @@ fn every_canonical_row_follows_the_global_bestiary_table() {
         ("medium", 278),
         ("hard", 215),
         ("challenging", 67),
-        ("trivial very rare", 3),
+        ("trivial very rare", 4),
         ("easy very rare", 8),
         ("medium very rare", 23),
     ]
     .into_iter()
     .collect();
     assert_eq!(counts, expected);
-    assert_eq!(rows.len(), 824);
+    assert_eq!(rows.len(), 825);
 }
 
 /// Creatures whose Crystal monster file disagrees with the Global table. Each Global value was

@@ -583,4 +583,154 @@ mod tests {
         assert_eq!(previous.0, 2);
         Ok(())
     }
+
+    #[test]
+    fn seasonal_raids_fire_at_the_berlin_save() -> Result<(), Box<dyn std::error::Error>> {
+        use crate::bestiary_postgres_harness::{Harness, configured_admin, runtime};
+        let Some(admin) = configured_admin() else {
+            return Ok(());
+        };
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || -> Result<(), String> {
+                runtime()
+                    .map_err(|error| error.to_string())?
+                    .block_on(async {
+                        let h = Harness::create(admin, "seasonal_raid_save", false).await?;
+                        let result = exercise_seasonal_raid_save(&h).await;
+                        let cleanup = h.cleanup().await;
+                        result?;
+                        cleanup
+                    })
+                    .map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "seasonal raid case thread")?
+            .map_err(Box::<dyn std::error::Error>::from)?;
+        eprintln!("POSTGRES_CASE_COMPLETED seasonal raids at the Berlin save");
+        Ok(())
+    }
+
+    async fn exercise_seasonal_raid_save(
+        h: &crate::bestiary_postgres_harness::Harness,
+    ) -> crate::bestiary_postgres_harness::TestResult {
+        use crate::bestiary_postgres_harness::{CHANNEL, WORLD, debug, id};
+        use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
+
+        let seal = h.recovery.seal_current().map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
+        let world = WorldId::decode(&id(WORLD)).map_err(debug)?;
+        let channel = ChannelId::decode(&id(CHANNEL)).map_err(debug)?;
+        let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
+        let runtime = Mutex::new(
+            ChannelRuntimeV1::from_committed_assignment(
+                world,
+                channel,
+                h.node.fact().node_id(),
+                1,
+                1,
+                1,
+                "runtime-scope-assignment:1",
+                8,
+                ChannelContentPin::test(world),
+            )
+            .map_err(debug)?,
+        );
+        let room = crate::content::qualify_native_entry_room(world)?;
+        let bundle = [7; 32];
+        let scheduler = RaidScheduler {
+            root: &h.root,
+            character: &authority,
+            node: &h.node,
+            runtime: &runtime,
+            map: None,
+            movement_cells: room.movement_cells(),
+            world,
+            channel,
+            generation: 1,
+            reset_epoch: 1,
+            bundle_digest: Some(bundle),
+            active_layers_epoch: None,
+            active_layers: Vec::new(),
+        };
+        sqlx::query(
+            "INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
+             VALUES(encode($1,'hex')::uuid,1,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(bundle.as_slice())
+        .execute(&h.pool)
+        .await?;
+        sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,1)")
+            .bind(world.as_bytes().as_slice())
+            .execute(&h.pool)
+            .await?;
+        let catalogue = RaidCatalogue::embedded().map_err(debug)?;
+
+        const DAY_MS: i64 = 86_400_000;
+        for (key, save_utc, days) in [
+            (
+                "oteryn:raid.raid.undead_jester_invasion",
+                "2026-04-01 04:00:00+00",
+                14,
+            ),
+            (
+                "oteryn:raid.raid.grynch_clan_goblin_invasion",
+                "2026-12-20 05:00:00+00",
+                8,
+            ),
+        ] {
+            let save_ms: i64 = sqlx::query_scalar(
+                "SELECT (extract(epoch FROM $1::text::timestamptz)*1000)::bigint",
+            )
+            .bind(save_utc)
+            .fetch_one(&h.pool)
+            .await?;
+            for (offset, fires) in [
+                (-2 * CHECK_INTERVAL_MS, false),
+                (-CHECK_INTERVAL_MS, false),
+                (0, true),
+                (CHECK_INTERVAL_MS, false),
+                (DAY_MS - CHECK_INTERVAL_MS, false),
+                (DAY_MS, true),
+                ((days - 1) * DAY_MS, true),
+                (days * DAY_MS, false),
+            ] {
+                let now_ms = save_ms + offset;
+                let mut proposals =
+                    candidates(&catalogue, &scheduler, now_ms, bundle).map_err(debug)?;
+                proposals.retain(|candidate| candidate.key.as_str() == key);
+                let request = RaidSchedulerCheck {
+                    world,
+                    channel,
+                    generation,
+                    reset_epoch: scheduler.reset_epoch,
+                    now_ms,
+                    bundle_digest: bundle,
+                    candidates: proposals,
+                };
+                let outcome = h
+                    .root
+                    .check_raid_schedules(&authority, &h.node, request)
+                    .await?;
+                let fired = outcome
+                    .firings
+                    .iter()
+                    .map(|(_, raid)| raid.as_str())
+                    .collect::<Vec<_>>();
+                let expected = fires.then_some(key).into_iter().collect::<Vec<_>>();
+                if fired != expected {
+                    return Err(format!(
+                        "{key} at {save_utc} plus {offset}ms: expected {expected:?}, got {fired:?}"
+                    )
+                    .into());
+                }
+            }
+        }
+        Ok(())
+    }
 }

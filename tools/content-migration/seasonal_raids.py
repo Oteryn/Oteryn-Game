@@ -1,5 +1,5 @@
 #!/usr/bin/env python3
-"""W05d capture and project the pinned Crystal Cake raid through the normal catalogue."""
+"""Project Cake and the daily seasonal raids through the normal catalogue."""
 from __future__ import annotations
 import argparse
 import copy
@@ -17,6 +17,11 @@ CONFIG = "data-global/scripts/lib/a_piece_of_cake_config.lua"
 SLOTS = "data-global/scripts/quests/a_piece_of_cake/globalevents_cake_raids.lua"
 BLOBS = {CONFIG: "b8291626b473b91916cdac2fe5727323c1367c6d", SLOTS: "e927d84e1eea91574a2198745da3c1474daf8353"}
 SCHEMA = "OTERYN_CRYSTAL_SEASONAL_RAID_SOURCE_CAPTURE/v1"
+DAILY = "docs/reference/content-prep/raid-content-1/daily-seasonal-raids.json"
+DAILY_KEYS = {
+    "oteryn:raid.raid.grynch_clan_goblin_invasion": ("data-global/raids/edron/goblins.xml", 6),
+    "oteryn:raid.raid.undead_jester_invasion": ("data-global/raids/thais/rats.xml", 4),
+}
 
 
 def verify(document):
@@ -44,6 +49,69 @@ def capture(root):
     target = root / CAPTURE
     target.parent.mkdir(parents=True, exist_ok=True)
     target.write_bytes(encoded(document))
+
+
+def daily_record(root, record, facts, donors, citation):
+    key = record["key"]
+    event = key.rsplit(".", 1)[1]
+    evidence = json.loads((root / DAILY).read_bytes())[event]
+    source = verify(json.loads((root / CAPTURE).read_bytes()))[CONFIG]
+    count = int(re.search(r"\bGOLEMS_PER_RAID\s*=\s*(\d+)", source["text"])[1])
+    radius = int(re.search(r"base\.x \+ math\.random\(-(\d+), \1\)", source["text"])[1])
+    name, = facts["creatures"]["value"]
+    timeline = facts["broadcast_timeline"]["value"]
+
+    def tile(anchor):
+        region, cell = map(int, anchor.split("."))
+        if not 0 <= cell < 256:
+            raise ValueError(f"Invalid seasonal raid Mapper Coords anchor: {anchor}")
+        return region * 256 + cell
+
+    donor_path, donor_line = DAILY_KEYS[key]
+    record["sources"] = [
+        citation(donors[donor_path], donor_line),
+        citation(source, 107),
+        citation(source, 397),
+    ]
+    record["seasonal_wave_evidence"] = DAILY
+    record["schedule"].update(interval_ms=86_400_000, repeat=False)
+    record["end"] = {"kind": "until_reset", "despawn_after_ms": None}
+    record["inactive_reasons"].clear()
+    for city in evidence["cities"]:
+        city_name = city["name"]
+        city_key = re.sub(r"[^a-z]+", "_", city_name.lower()).strip("_")
+        x, y, floor = tile(city["x"]), tile(city["y"]), city["floor"]
+        entry = {
+            "creature": "oteryn:creature." + name.lower().replace(" ", "_"),
+            "source_name": name,
+            "amount": {"min": count, "max": count},
+            "area_anchor": f"oteryn:raid-area.{event}.{city_key}",
+            "area": {
+                "from": {"x": x - radius, "y": y - radius, "floor": floor},
+                "to": {"x": x + radius, "y": y + radius, "floor": floor},
+            },
+            "boss": False,
+            "spawn_mode": "area",
+            "source": citation(source, 397),
+        }
+        record["variants"].append({
+            "key": f"oteryn:{event}.{city_key}",
+            "announcements": [
+                {
+                    "delay_ms": delay,
+                    "text": row["message"].replace("invading city", f"invading {city_name}")
+                    .replace("City beware", f"{city_name} beware"),
+                    "kind": "advance",
+                }
+                for row, delay in zip(timeline[:len(evidence["announcement_delays_ms"])],
+                                      evidence["announcement_delays_ms"], strict=True)
+            ],
+            "waves": [
+                {"delay_ms": delay, "entries": [copy.deepcopy(entry)]}
+                for delay in evidence["wave_delays_ms"]
+            ],
+            "unresolved": [],
+        })
 
 
 def records(root, qualify, bind_area, citation, creatures, placements):

@@ -31,8 +31,8 @@ class ComposeTests(unittest.TestCase):
         baseline = compose.indexed(json.loads(self.base[compose.CREATURES]))
         combined = compose.indexed(json.loads(result[compose.CREATURES]))
         added_names = ("cake_golem", "common_beetle", "cublarc_the_plunderer", "gorga",
-                       "grove_guardian", "herd_weevil", "rootthing_cocoon")
-        self.assertEqual(len(combined), 1877)
+                       "grove_guardian", "herd_weevil", "rootthing_cocoon", "undead_jester")
+        self.assertEqual(len(combined), 1878)
         self.assertEqual(set(combined) - set(adopted), {
             importer.canonical_bytes({
                 "family": "Creature", "key": f"oteryn:creature.{name}", "revision": "definition-r1"})

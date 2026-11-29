@@ -18,17 +18,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "b62e1e256c1e463e7a3165e1807465de45bcc92cff3f363558aa02d28d9c6087",
+        "7fb39b34e2d40c8132695985c808d2d776fdf09c81b2097a3a30a1b6b313f2ce",
     ),
     (
         "definitions/declarations.json",
-        28_201_730,
-        "abf6506abf99bfb75db81e1555a425f5700ba03c8f40a956d7448b9cb1152146",
+        28_208_208,
+        "4591d418db8c642ee3493aa808632f5251d4b1b54edbe5860bb897cac9806911",
     ),
     (
         "definitions/reference.json",
-        27_554_843,
-        "b84790389837ee2c016b3ebf994f9624809083c9d2ab920150d2e8d1c557a272",
+        27_559_119,
+        "1f8484b053449187dbd71c51c5a568069324546a94301a83f77ba21f70b679e5",
     ),
     (
         "editor/author.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "98a560c55942d43c23d06eb1ca30e982de706ad653837e9506f1c33e0f7567bf",
+        "1cfd97088a0714bfd3d23ed01bfc7af639602146f29d2ae349b170556540d580",
     ),
     (
         "presentations/bindings.json",
@@ -48,17 +48,17 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "926800637dad8af459fbd6aefa079ff86b3b4383061f2d42e1c91f31cace902c",
+        "838a4184dcef19251a8d622830904364a9d5fa867750af77f606264af865007a",
     ),
     (
         "provenance/imports.json",
-        6_777_146,
-        "b11635f58ff74ce3da1e7b9712dd835ad1d06e5c8916037b1dae014852a0c758",
+        6_777_790,
+        "887e1b7dcd4e03c011750c051cd2d76f0a524422805a5fa0b738d9b47b454904",
     ),
     (
         "provenance/sources.json",
-        1_685_650,
-        "b58230e5e3a52a3714a1c46a1627f7827628f307302c29ddc613dcff7e76313d",
+        1_686_298,
+        "1ba83c4c031a4dd545c1281d1c71471ef0e77c1df455288b8601dce8842764c1",
     ),
     (
         "worlds/world.json",
@@ -144,7 +144,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "714b6059116037edb8fa8bbbd18166b486bd018c5f151bfb5a9be70c4b9abf95";
+const TREE_SHA256: &str = "d772d0ebfd3f03ae3d83f90a0cf978b81215084d01ea644b991bfdc520139d96";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.
@@ -154,11 +154,11 @@ const FULL_FAMILY_MAX_DECODED_FIELDS: usize = 2_400_000;
 const FULL_FAMILY_MAX_STRING_BYTES: usize = 43_000_000;
 /// Canary creature admission pilot (OTERYN_WORLD_PROJECT_V2_CREATURE_ADMISSION_V1 §7 slice 3).
 /// Full generated population, including qualified source proxies and Wiki metadata.
-const CREATURES: usize = 1_893;
+const CREATURES: usize = 1_894;
 // Shared Creature definitions retain every distinct source receipt.
 const CREATURE_SOURCE_BINDINGS: usize = CREATURES + 16;
-const CREATURE_RECORDS: usize = 26_810;
-const CREATURE_PROFILES: usize = 25_657;
+const CREATURE_RECORDS: usize = 26_819;
+const CREATURE_PROFILES: usize = 25_665;
 /// NPC admission wave A (OTERYN_WORLD_PROJECT_V2_NPC_ADMISSION_V1 §7 slice 4).
 const NPCS: usize = 1282;
 const NPC_RECORDS: usize = 2_564;
@@ -192,7 +192,7 @@ fn limits() -> ProjectEvidenceLimits {
         max_locator_bytes: 160,
         max_locator_segments: 8,
         max_reference_records: CW2_B1_FULL_ITEM_FAMILY_COUNT + CREATURE_RECORDS + NPC_RECORDS,
-        max_import_records: 35,
+        max_import_records: 36,
         max_reimport_states: 404,
     }
 }
@@ -410,7 +410,7 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
         "cyclopedia-creatures-crystal-201189f-r1"
     );
     // Both Crystal admissions preserve the historical cohort.
-    assert_eq!(project.imports().len(), 41);
+    assert_eq!(project.imports().len(), 42);
     let legacy_imports: Vec<_> = project
         .imports()
         .iter()
@@ -1323,7 +1323,7 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
     assert!(v2.placements.is_empty());
     assert!(v2.appearance_bindings.is_empty());
     assert!(v2.assets.is_empty());
-    assert_eq!(v2.sources.len(), 35);
+    assert_eq!(v2.sources.len(), 36);
     let source_for = |batch: &str| {
         v2.sources
             .iter()

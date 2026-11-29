@@ -8,11 +8,11 @@
   "families": {
     "Ability": {
       "index": "content/abilities/definitions/index.json",
-      "records": 7575
+      "records": 7578
     },
     "Behavior": {
       "index": "content/behaviors/index.json",
-      "records": 3175
+      "records": 3176
     },
     "Charm": {
       "index": "content/charms/index.json",
@@ -20,7 +20,7 @@
     },
     "Creature": {
       "index": "content/creatures/definitions/index.json",
-      "records": 1893
+      "records": 1894
     },
     "Dialogue": {
       "index": "content/dialogues/definitions/index.json",
@@ -32,7 +32,7 @@
     },
     "Effect": {
       "index": "content/abilities/effects/index.json",
-      "records": 5959
+      "records": 5960
     },
     "Encounter": {
       "index": "content/encounters/definitions/index.json",
@@ -44,7 +44,7 @@
     },
     "Formula": {
       "index": "content/abilities/formulas/index.json",
-      "records": 6295
+      "records": 6296
     },
     "Item": {
       "index": "content/items/index.json",
@@ -52,7 +52,7 @@
     },
     "Loot": {
       "index": "content/loot/index.json",
-      "records": 1303
+      "records": 1304
     },
     "Mount": {
       "index": "content/cosmetics/mounts/index.json",
@@ -64,7 +64,7 @@
     },
     "Presentation": {
       "index": "content/presentations/definitions/index.json",
-      "records": 3175
+      "records": 3176
     },
     "Proficiency": {
       "index": "content/proficiencies/index.json",
@@ -154,7 +154,7 @@
       "path": "content/abilities/definitions/abilities-07000-07499.json"
     },
     {
-      "path": "content/abilities/definitions/abilities-07500-07574.json"
+      "path": "content/abilities/definitions/abilities-07500-07577.json"
     },
     {
       "path": "content/abilities/definitions/index.json"
@@ -205,7 +205,7 @@
       "path": "content/abilities/effects/effects-05000-05499.json"
     },
     {
-      "path": "content/abilities/effects/effects-05500-05958.json"
+      "path": "content/abilities/effects/effects-05500-05959.json"
     },
     {
       "path": "content/abilities/effects/index.json"
@@ -250,7 +250,7 @@
       "path": "content/abilities/formulas/formulas-05500-05999.json"
     },
     {
-      "path": "content/abilities/formulas/formulas-06000-06294.json"
+      "path": "content/abilities/formulas/formulas-06000-06295.json"
     },
     {
       "path": "content/abilities/formulas/index.json"
@@ -277,7 +277,7 @@
       "path": "content/behaviors/behaviors-02500-02999.json"
     },
     {
-      "path": "content/behaviors/behaviors-03000-03174.json"
+      "path": "content/behaviors/behaviors-03000-03175.json"
     },
     {
       "path": "content/behaviors/index.json"
@@ -325,7 +325,7 @@
       "path": "content/creatures/definitions/creatures-01000-01499.json"
     },
     {
-      "path": "content/creatures/definitions/creatures-01500-01892.json"
+      "path": "content/creatures/definitions/creatures-01500-01893.json"
     },
     {
       "path": "content/creatures/definitions/index.json"
@@ -649,7 +649,7 @@
       "path": "content/loot/loot-00500-00999.json"
     },
     {
-      "path": "content/loot/loot-01000-01302.json"
+      "path": "content/loot/loot-01000-01303.json"
     },
     {
       "path": "content/npcs/definitions/index.json"
@@ -700,7 +700,7 @@
       "path": "content/presentations/definitions/presentations-02500-02999.json"
     },
     {
-      "path": "content/presentations/definitions/presentations-03000-03174.json"
+      "path": "content/presentations/definitions/presentations-03000-03175.json"
     },
     {
       "path": "content/presentations/definitions/spell-native-profiles.json"
@@ -734,12 +734,6 @@
     },
     {
       "path": "content/quests/definitions/quests-00300-00351.json"
-    },
-    {
-      "path": "content/quests/native-reward-callbacks/engclaim.json"
-    },
-    {
-      "path": "content/quests/native-reward-callbacks/nrwicked.json"
     },
     {
       "path": "content/services/bank/bank-00000-00001.json"
@@ -988,7 +982,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/creatures/definitions/spell-native-profiles.json",
-          "record_count": 1903,
+          "record_count": 1904,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_CREATURE_PROFILES/v1",
@@ -996,7 +990,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "81718a13220ff5e3765bda8c5c0df5e471da30bdf614239b5f626b07c4d4241e"
+          "sha256": "158697db3ba8b91f8e721a393c953a54b84ebc8eb3bb95fac193be9196b7a415"
         },
         {
           "creates_canonical_identities": false,
@@ -1095,7 +1089,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/presentations/definitions/spell-native-profiles.json",
-          "record_count": 1901,
+          "record_count": 1902,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_PRESENTATION_PROFILES/v1",
@@ -1103,7 +1097,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#PresentationProfilesDocument"
           },
-          "sha256": "23366d66f9b5fb2c15d6db90c1193cfd2117763b34ead632cb553889ec3fdf72"
+          "sha256": "7a74f3a8978fa19bc142538a0182472226451ef0ca63f4bec68adff2004f1718"
         },
         {
           "creates_canonical_identities": false,

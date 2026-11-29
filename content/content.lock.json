@@ -1,35 +1,35 @@
 {
   "admission_main": "ec0e12a7927dcd4d98f7d1151f6b8ee100c1b65c",
   "authoring_profile_counts": {
-    "Ability": 7575,
-    "Behavior": 3175,
-    "Creature": 1893,
-    "Effect": 5959,
+    "Ability": 7578,
+    "Behavior": 3176,
+    "Creature": 1894,
+    "Effect": 5960,
     "Encounter": 108,
-    "Formula": 6295,
+    "Formula": 6296,
     "Loot": 41,
-    "Presentation": 3175
+    "Presentation": 3176
   },
   "editor_entry_counts": {
     "Item": 165,
     "Mount": 252
   },
   "family_counts": {
-    "Ability": 7575,
-    "Behavior": 3175,
+    "Ability": 7578,
+    "Behavior": 3176,
     "Charm": 25,
-    "Creature": 1893,
+    "Creature": 1894,
     "Dialogue": 852,
     "Document": 1609,
-    "Effect": 5959,
+    "Effect": 5960,
     "Encounter": 108,
     "Encounter.Raid": 240,
-    "Formula": 6295,
+    "Formula": 6296,
     "Item": 34130,
-    "Loot": 1303,
+    "Loot": 1304,
     "Mount": 252,
     "NPC": 1282,
-    "Presentation": 3175,
+    "Presentation": 3176,
     "Proficiency": 443,
     "Quest": 352,
     "RewardClaim": 346,
@@ -47,11 +47,11 @@
     "taxonomy": 12251
   },
   "legacy_blobs": {
-    "declarations": "ed622184c7a41120b386b671bfc625c65d3a1f43",
+    "declarations": "e73e55fbfa124abe150dd6ee18f692e2d425899a",
     "editor": "ec0ee6cb9195cb6db3f12b1f226fbbf0cac536e7",
-    "imports": "01edb33a30faf9b29e40ba0a177933b1163e2e7c",
-    "reference": "f88b010ee4e9aad16bbf88bb5c25234193b33d73",
-    "sources": "1a4ab311c07d398b1351beebf52dde3966bd2e5b"
+    "imports": "9bc20cb6665ede436db746ef04757ffc4ee09c8e",
+    "reference": "cd375cc12a86fee47ce0e40b8861afb0c219b28b",
+    "sources": "030ae03cdeddcf7432a1c67dcd24a43bd88ca82b"
   },
   "project_revision": "tree-npc-reviewed-definitions-r1",
   "ruleset_counts": {
@@ -89,7 +89,7 @@
   },
   "schema": "OTERYN_GAME_CONTENT_TREE_LOCK/v1",
   "source_binding_counts": {
-    "Creature": 1909,
+    "Creature": 1910,
     "Encounter": 108,
     "Item": 476,
     "Mount": 252,
@@ -155,7 +155,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/creatures/definitions/spell-native-profiles.json",
-          "record_count": 1903,
+          "record_count": 1904,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_CREATURE_PROFILES/v1",
@@ -163,7 +163,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#CreatureProfilesDocument"
           },
-          "sha256": "81718a13220ff5e3765bda8c5c0df5e471da30bdf614239b5f626b07c4d4241e"
+          "sha256": "158697db3ba8b91f8e721a393c953a54b84ebc8eb3bb95fac193be9196b7a415"
         },
         {
           "creates_canonical_identities": false,
@@ -262,7 +262,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/presentations/definitions/spell-native-profiles.json",
-          "record_count": 1901,
+          "record_count": 1902,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_PRESENTATION_PROFILES/v1",
@@ -270,7 +270,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#PresentationProfilesDocument"
           },
-          "sha256": "23366d66f9b5fb2c15d6db90c1193cfd2117763b34ead632cb553889ec3fdf72"
+          "sha256": "7a74f3a8978fa19bc142538a0182472226451ef0ca63f4bec68adff2004f1718"
         },
         {
           "creates_canonical_identities": false,

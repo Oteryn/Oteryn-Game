@@ -328,7 +328,7 @@ mod tests {
         let catalogue = RaidCatalogue::embedded()?;
         let key = ProductionKey::new("oteryn:raid.raid.grynch_clan_goblin_invasion")?;
         let raid = catalogue.get(&key).ok_or("Grynch raid")?;
-        assert!(!raid.active && raid.variants.is_empty());
+        assert!(raid.active && !raid.variants.is_empty());
         let CatalogueSchedule::Calendar {
             window: Some(window),
             ..
