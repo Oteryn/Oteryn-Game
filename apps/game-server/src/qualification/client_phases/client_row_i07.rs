@@ -2083,7 +2083,8 @@ async fn run_journey(
         })
         .collect();
     let mut expected = Vec::new();
-    for entry in &expected_backpack {
+    // Database custody is checked oldest first. Domain 9 displays newest first.
+    for entry in expected_backpack.iter().rev() {
         let tibia_id: u32 = entry
             .key
             .strip_prefix("oteryn:item.tibia.i")
