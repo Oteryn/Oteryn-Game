@@ -34,6 +34,40 @@ pub(super) async fn logout_retrying_busy(
     mechanic_logout_once(async || Ok(client.session_mut().logout().await?)).await
 }
 
+/// Assert the first logout, read the release once, and finish the TLS exchange.
+pub(super) async fn asserted_logout(
+    client: &mut DevClientSession,
+    url: &str,
+) -> TestResult<MechanicLogoutReport> {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(url).await?;
+    let session = client.join_snapshot().game_session_id;
+    mechanic_logout_once(async || {
+        let outcome = client.session_mut().logout().await?;
+        let duplicates = client.session_mut().take_duplicate_outcomes();
+        if !duplicates.is_empty() {
+            return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
+        }
+        if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+            return Err(format!("asserted logout refused: {outcome:?}").into());
+        }
+        let released: bool = sqlx::query_scalar(
+            "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+             WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+               AND current_transport_ref IS NULL)",
+        )
+        .bind(session.as_bytes().as_slice())
+        .fetch_one(&mut database)
+        .await?;
+        if !released {
+            return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
+        }
+        client.session_mut().drain_through_logout(outcome).await?;
+        super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
+        Ok(outcome)
+    }).await
+}
+
 async fn mechanic_logout_once(
     send: impl AsyncFnOnce() -> TestResult<LogoutOutcome>,
 ) -> TestResult<MechanicLogoutReport> {
@@ -115,6 +149,20 @@ async fn retry_busy_observed(
             .checked_add(1)
             .ok_or("busy retry command ID exhausted")?;
     }
+}
+
+/// A stationary Blocked step can detour only around an identified live occupant.
+pub(super) fn route_occupant(
+    stationary: bool,
+    occupants: impl IntoIterator<Item = EntityRef>,
+) -> TestResult<EntityRef> {
+    if !stationary {
+        return Err("Blocked route step changed actor position".into());
+    }
+    occupants
+        .into_iter()
+        .next()
+        .ok_or_else(|| "Blocked route tile has no visible occupant".into())
 }
 
 /// A publication the row explicitly permits once in the logout tail.
