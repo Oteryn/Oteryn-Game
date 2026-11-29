@@ -358,3 +358,50 @@ fn committed_step_receipt_survives_the_session_exchange() -> Result<(), BoxError
         Ok(())
     })?
 }
+
+#[test]
+fn gap_0605_unselected_status_queries_leave_legacy_step_bytes_unchanged() -> Result<(), BoxError> {
+    use crate::live_status::*;
+    const OFFERED: &[u32] = &[6, 13, CAPABILITY_PLAYER_STATUS_V1, CAPABILITY_ACTOR_LIVE_STATE_V1];
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            block_on(async {
+                let (client, mut server) = tokio::io::duplex(64 * 1024);
+                let peer = tokio::spawn(async move {
+                    join_peer(&mut server, OFFERED, &[13], &[]).await?;
+                    let command = read_frame(&mut server).await?;
+                    let envelope = decode_wire_envelope(&command)?;
+                    let command = envelope.client_command(1)?;
+                    assert_eq!(
+                        (command.command_id, command.command_type, command.payload),
+                        (7, world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, &[0x08, 0x02][..])
+                    );
+                    write_frame(
+                        &mut server,
+                        &encode_command_result(
+                            1, 41, 7, CommandStatus::Accepted,
+                            &encode_step_result(StepDisposition::Blocked),
+                        )?,
+                    ).await?;
+                    Ok::<(), BoxError>(())
+                });
+                let mut session = Session::admit(client, admission_with(OFFERED)?).await?;
+                for (capability, kind, payload) in [
+                    (CAPABILITY_PLAYER_STATUS_V1, COMMAND_TYPE_PLAYER_STATUS_QUERY, &[1; 24][..]),
+                    (CAPABILITY_ACTOR_LIVE_STATE_V1, COMMAND_TYPE_FOLLOW_STATE, &[][..]),
+                    (CAPABILITY_ACTOR_LIVE_STATE_V1, COMMAND_TYPE_MANA_SHIELD_REMAINING, &[][..]),
+                ] {
+                    assert!(matches!(
+                        session.gated_command(capability, kind, payload).await,
+                        Err(SessionError::CapabilityNotSelected { capability: actual }) if actual == capability
+                    ));
+                }
+                assert_eq!(session.step(StepDirection::East).await?.disposition, StepDisposition::Blocked);
+                peer.await??;
+                Ok(())
+            })?
+        })?
+        .join()
+        .map_err(|_| "legacy step regression thread failed")?
+}

@@ -1,5 +1,7 @@
 use super::*;
 
+// The retained row is composed under the current battle region and admitted generation.
+#[allow(clippy::too_many_arguments)]
 pub(super) fn spawn(
     commands: &mut Commands,
     skins: &Skins,
@@ -7,6 +9,7 @@ pub(super) fn spawn(
     row: &WorldSpatialEntity,
     disabled: bool,
     panel: &oteryn_client_ui::battle::BattlePanel,
+    live_status: (bool, bool),
     parent: Entity,
 ) {
     let entry = commands
@@ -56,6 +59,7 @@ pub(super) fn spawn(
             Pickable::IGNORE,
         ))
         .id();
+    let player_status = live_status.0 && row.kind == oteryn_session::EntityKind::Player;
     let caption = commands
         .spawn((
             RowCaption(row.entity),
@@ -63,7 +67,7 @@ pub(super) fn spawn(
             Node {
                 position_type: PositionType::Absolute,
                 left: px(22.),
-                right: px(0.),
+                right: px(if player_status { 39. } else { 0. }),
                 top: px(0.),
                 ..default()
             },
@@ -76,7 +80,7 @@ pub(super) fn spawn(
                 left: px(22.),
                 right: px(0.),
                 height: px(5.),
-                bottom: px(2.),
+                top: px(15.),
                 border: UiRect::all(px(1.)),
                 ..default()
             },
@@ -102,5 +106,8 @@ pub(super) fn spawn(
         .id();
     commands.entity(track).add_child(fill);
     commands.entity(entry).add_children(&[icon, caption, track]);
+    if player_status || live_status.1 {
+        super::live_status::spawn(commands, skins, entry, generation, row, player_status);
+    }
     commands.entity(parent).add_child(entry);
 }

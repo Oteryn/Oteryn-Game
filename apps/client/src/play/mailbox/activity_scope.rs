@@ -20,6 +20,7 @@ impl Mailbox {
         self.bar_actions.item_cooldown_rejected.clear();
         self.battle.pending = false;
         self.battle.pending_command = None;
+        self.reset_live_status();
         self.spellbook_details.pending = None;
         self.server_info.pending.clear();
         self.quest_info_revision = None;
@@ -98,6 +99,7 @@ impl Mailbox {
         self.player_trade.items.pending = false;
         self.vip.pending = Default::default();
         self.party.pending = Default::default();
+        self.party_notice_refresh.cancel_query();
         self.hireling.pending = Default::default();
         self.hireling_management.pending = Default::default();
         self.market.pending = Default::default();
