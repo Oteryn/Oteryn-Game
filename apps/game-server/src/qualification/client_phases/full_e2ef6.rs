@@ -33,7 +33,7 @@ async fn travel_to_bundle_spawn(
     creature: &str,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
-    let path = bundle_spawn_route(world, spawns, creature, from)?;
+    let path = bundle_spawn_route(world, spawns, creature, from, |_| true)?;
     walk(client, world, &path).await?;
     // At the spawn approach, the shared helper's static route is empty. Reuse its
     // live creature visibility and STEP checks for the final approach.
@@ -45,6 +45,7 @@ fn bundle_spawn_route(
     spawns: &oteryn_world_bundle::spawn::Table,
     creature: &str,
     from: TilePos,
+    available: impl Fn(TilePos) -> bool,
 ) -> TestResult<Vec<StepDirection>> {
     let points: Vec<_> = spawns
         .sources
@@ -57,7 +58,7 @@ fn bundle_spawn_route(
                 .is_some_and(|entry| entry.key == creature)
         })
         .collect();
-    bundle_route(world, from, |at| {
+    find_route(from, |at| {
         world
             .base()
             .tile(at.x, at.y, at.floor)
@@ -65,10 +66,12 @@ fn bundle_spawn_route(
             && points.iter().any(|(floor, point)| {
                 at.floor == *floor && at.x.abs_diff(point.x) <= 1 && at.y.abs_diff(point.y) <= 1
             })
+    }, |at, direction| {
+        destination(world, at, direction).filter(|tile| available(*tile))
     })
-    .ok_or_else(|| {
+    .map_err(|explored| {
         format!(
-            "no reachable {creature} spawn on the compiled bundle from {from:?} ({} authored spawn points)",
+            "no reachable {creature} spawn on the compiled bundle from {from:?} ({} authored spawn points, {explored} explored tiles)",
             points.len()
         )
     }).map_err(Into::into)
@@ -2082,7 +2085,20 @@ async fn travel_item_loss_spawn(
     creature: &str,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
-    let path = bundle_spawn_route(world, spawns, creature, from)?;
+    let occupied_spawn_cells: BTreeSet<_> = spawns
+        .sources
+        .iter()
+        .flat_map(|source| {
+            source.points.iter().map(|point| TilePos {
+                x: point.x,
+                y: point.y,
+                floor: source.floor,
+            })
+        })
+        .collect();
+    let path = bundle_spawn_route(world, spawns, creature, from, |tile| {
+        !occupied_spawn_cells.contains(&tile)
+    })?;
     walk_item_loss(client, world, &path).await?;
     super::travel_to_spawn(client, world, spawns, creature).await
 }
