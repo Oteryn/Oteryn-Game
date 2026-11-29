@@ -48,7 +48,7 @@
     },
     "Item": {
       "index": "content/items/index.json",
-      "records": 34137
+      "records": 34139
     },
     "Loot": {
       "index": "content/loot/index.json",
@@ -616,7 +616,7 @@
       "path": "content/items/definitions/items-33500-33999.json"
     },
     {
-      "path": "content/items/definitions/items-34000-34136.json"
+      "path": "content/items/definitions/items-34000-34138.json"
     },
     {
       "path": "content/items/definitions/spell-native-profiles.json"
@@ -1073,7 +1073,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 10715,
+          "record_count": 10739,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -1081,7 +1081,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "b64f56385dd905ade1c912ad0f37ed66ff599ae21b1e3b92f7f5628a8f1be8dd"
+          "sha256": "8082290950b4a907e519c58b457c1f6106ae28bf14f196395cf36d91af12ff10"
         },
         {
           "creates_canonical_identities": false,
@@ -1114,7 +1114,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/presentations/bindings/spell-appearances.json",
-          "record_count": 336,
+          "record_count": 337,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_SPELL_APPEARANCES/v1",
@@ -1122,7 +1122,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_spell_appearances.rs#SpellAppearancesDocument"
           },
-          "sha256": "bf34f281dd2c7a26acc5b262d3123a22a4fcdb5716ad37da696d67d9dc239b52"
+          "sha256": "95f1cf5b7fb64661f729b9d8d15d47a14d96f2f580ae9ec08da6decb99c7bae5"
         },
         {
           "creates_canonical_identities": false,

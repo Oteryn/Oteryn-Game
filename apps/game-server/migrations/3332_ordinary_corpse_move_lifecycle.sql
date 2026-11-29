@@ -9,6 +9,8 @@ RETURNS BIGINT LANGUAGE sql VOLATILE AS $$
       AND g.instance_id IS NOT DISTINCT FROM p_instance
       AND m.loot_purpose_key='CORPSE_MATERIALIZATION' AND m.draw_ordinal=0
       AND i.definition_production_key<>'oteryn:item.tibia.i4378'
+      AND NOT (m.loot_table_production_key='oteryn:item.tibia.i7535'
+               AND i.definition_production_key='oteryn:item.tibia.i7540')
       AND i.lifecycle=1 AND m.transaction_id=i.minted_transaction_id
 $$;
 

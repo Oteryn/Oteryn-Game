@@ -1,3 +1,4 @@
+#!/usr/bin/env python3
 """Exercise the shared Item writer without native, Prey, or World generation."""
 
 import importlib.util
@@ -15,6 +16,7 @@ from unittest.mock import patch
 
 import boss_conditional_item_reference as conditional
 import fourth_quarter_corpses as fourth_quarter
+import galthen_door_reference as galthen
 import item_tree_index
 import ordinary_corpse_cohort as third_quarter
 import ordinary_corpse_profiles as first_quarter
@@ -279,7 +281,9 @@ class ItemBootstrapTests(unittest.TestCase):
                 ranged_call.assert_called_once_with(root)
             index = json.loads((root / "content/items/index.json").read_bytes())
             expected_identities = [row["identity"] for row in reference["records"]] + [
-                identity(number) for number in (35136, 35686, 48109, 49120, 8748, 48340, 48401, 48396)
+                *(identity(number) for number in (35136, 35686, 48109, 49120)),
+                *(identity(appearance) for appearance in galthen.APPEARANCES),
+                *(identity(number) for number in (8748, 48340, 48401, 48396)),
             ]
             count = len(expected_identities)
             expected_shards = [
@@ -316,7 +320,12 @@ class ItemBootstrapTests(unittest.TestCase):
                 for row in rows[3:]
                 if row["definition"]["materializable"]
             ]
-            self.assertEqual(materializable, expected_identities[3:-8] + [identity(8748)])
+            self.assertEqual(materializable, expected_identities[3:-10] + [identity(8748)])
+            for row, appearance in zip(rows[-6:-4], galthen.APPEARANCES, strict=True):
+                self.assertEqual(
+                    row,
+                    {"definition": conditional.definition(identity(appearance)["key"])},
+                )
             self.assertEqual(rows[0]["editor"], editor["entries"][0])
             self.assertEqual(
                 rows[0]["source_bindings"],

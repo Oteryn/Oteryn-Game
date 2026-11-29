@@ -5,12 +5,32 @@ use super::{
     ComposedFreshAdmission,
     connection::{AdmittedSession, UseCommand, UseOutcome},
 };
-use crate::durability::consume_transform::{ConsumeTransformRequest, HouseActionContext};
-use crate::foundation::{CommandId, CommandRef, ExactActorRef};
+use crate::durability::consume_transform::{
+    ConsumeTransformRequest, ConsumeTransformResult, HouseActionContext,
+};
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::foundation::{CommandId, CommandRef, ExactActorRef, MovementLocalPosition};
+use oteryn_gameplay_items::novelty_items::{self, GHOSTSILVER_LANTERN_UNLIT, NoveltyEffects};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget};
 
 #[path = "house_item_use/presentation.rs"]
 mod presentation;
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static LANTERN_COMMITTED: std::sync::Arc<tokio::sync::Notify>;
+}
+
+#[derive(Debug)]
+pub(super) struct PendingHouseClue {
+    pub(super) actor: ExactActorRef,
+    pub(super) command: CommandRef,
+    fence: CurrentCharacterItemFence,
+    intent: Vec<u8>,
+    position: MovementLocalPosition,
+    clue: &'static str,
+    recovered: Option<NoveltyEffects>,
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn use_house_event_item(
@@ -26,8 +46,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ..UseOutcome::rejected()
             })
         };
-        if !matches!(intent.target, UseTarget::Item(_))
-            || intent.use_with.is_some()
+        if !matches!(
+            intent.target,
+            UseTarget::Item(_) | UseTarget::ItemByDefinition(_)
+        ) || intent.use_with.is_some()
             || matches!(
                 intent.use_with_map_item.as_ref(),
                 Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Item(_))
@@ -36,12 +58,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(None);
         }
-        if intent.use_with_map_item.is_none()
+        if matches!(intent.target, UseTarget::Item(_))
+            && intent.use_with_map_item.is_none()
             && let Some(source) = source
             && let Some(outcome) = self.use_rotten_essence_item(actor, command, source).await
         {
             return Ok(Some(outcome));
         }
+        let definition = if let UseTarget::ItemByDefinition(reference) = intent.target {
+            let runtime = self.runtime.lock().await;
+            let Some((key, revision)) =
+                super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                    .and_then(|index| index.definition_at(reference))
+            else {
+                return Ok(None);
+            };
+            let applicable = if intent.use_with_map_item.is_some() {
+                HouseActionContext::is_bed_kit(key).map_err(|_| ())?
+            } else {
+                novelty_items::is_ghostsilver_lantern(key) || super::novelty_item_use::is_watch(key)
+            };
+            if !applicable {
+                return Ok(None);
+            }
+            Some(crate::durability::item_mint::TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: key.into(),
+                revision_ref: revision.into(),
+            })
+        } else {
+            None
+        };
         let Some(fence) = command.item_fence else {
             return Ok(refuse(UseDisposition::Rejected));
         };
@@ -67,7 +114,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Err(_) => return Ok(refuse(UseDisposition::StaleState)),
             }
         };
-        let request = ConsumeTransformRequest {
+        let mut request = ConsumeTransformRequest {
             command: CommandRef::new(
                 command.game_session_id,
                 CommandId::new(command.command_id).map_err(|_| ())?,
@@ -81,23 +128,111 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent: oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
                 .map_err(|_| ())?,
         };
-        // A stale handle cannot start a decoration action, but it can still
-        // replay its receipt. A committed bed kit also changed both bed parts.
-        if (source.is_none() || intent.use_with_map_item.is_some())
-            && let Some(replay) = self
-                .root
-                .replay_house_item_action(self.holder, &context, &request)
-                .await
-                .map_err(|_| ())?
+        let bed_target = match intent.use_with_map_item.as_ref() {
+            Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(target)) => {
+                Some(target)
+            }
+            _ => None,
+        };
+        // Probe the original intent before resolving the current hotkey source or bed.
+        if let Some(replay) = self
+            .root
+            .replay_house_item_action(self.holder, fence, context.house(), &request)
+            .await
+            .map_err(|_| ())?
         {
+            if replay.disposition == UseDisposition::Committed {
+                self.finish_house_clue(actor, &request, &replay).await?;
+            }
             return Ok(refuse(replay.disposition));
         }
-        if source.is_none() && intent.use_with_map_item.is_none() {
+        if source.is_none() && definition.is_none() && bed_target.is_none() {
             return Ok(refuse(UseDisposition::StaleState));
         }
-        if let Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(target)) =
-            intent.use_with_map_item.as_ref()
+        let inventory = self
+            .root
+            .read_house_carried_inventory(
+                self.character,
+                self.holder,
+                fence,
+                *self.channel_id.as_bytes(),
+            )
+            .await
+            .map_err(|_| ())?;
+        if let Some(definition) = definition {
+            let states = self.states.spell_states.lock().await;
+            let reserved = states
+                .item_uses
+                .reserved_sources(actor, command.game_session_id);
+            request.source = match inventory.first_novelty_source(&definition, reserved) {
+                Ok(id) => id,
+                Err(oteryn_gameplay_items::hotkey_search::HotkeyRefusal::BoundExceeded) => {
+                    return Ok(refuse(UseDisposition::Rejected));
+                }
+                Err(_) => return Ok(refuse(UseDisposition::NothingToUse)),
+            };
+        }
+        let carried = inventory
+            .equipment
+            .iter()
+            .chain(
+                inventory
+                    .backpack
+                    .iter()
+                    .flat_map(|bag| bag.entries.iter().map(|entry| &entry.item)),
+            )
+            .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
+            .find(|item| item.item_instance_id == request.source);
+        let placed_clock = if bed_target.is_none()
+            && carried.is_none()
+            && matches!(source, Some(ItemKey::Instance(_)))
         {
+            self.root
+                .read_house_action_items(self.holder, context.clone())
+                .await
+                .map_err(|_| ())?
+                .ok_or(())?
+                .items
+                .into_iter()
+                .find(|item| {
+                    item.item_instance_id == request.source
+                        && super::novelty_item_use::is_watch(&item.definition.production_key)
+                })
+                .map(|item| {
+                    HouseActionContext::decode_spatial_position(&item.spatial_position).ok_or(())
+                })
+                .transpose()?
+        } else {
+            None
+        };
+        if bed_target.is_none()
+            && (placed_clock.is_some()
+                || carried.is_some_and(|item| {
+                    super::novelty_item_use::is_watch(&item.definition.production_key)
+                }))
+        {
+            let runtime = self.runtime.lock().await;
+            let Ok(current) = HouseActionContext::from_native_owner(
+                &runtime,
+                actor,
+                command.game_session_id,
+                fence,
+            ) else {
+                return Ok(refuse(UseDisposition::StaleState));
+            };
+            if current.house() != context.house() {
+                return Ok(refuse(UseDisposition::StaleState));
+            }
+            if let Some([x, y, z]) = placed_clock {
+                let [ax, ay, az] = current.position();
+                if az != z || ax.abs_diff(x) > 1 || ay.abs_diff(y) > 1 {
+                    return Ok(refuse(UseDisposition::TooFar));
+                }
+            }
+            self.publish_watch_time(command)?;
+            return Ok(refuse(UseDisposition::Committed));
+        }
+        if let Some(target) = bed_target {
             if !self
                 .root
                 .house_source_is_bed_kit(self.holder, &context, request.source)
@@ -171,11 +306,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             context = context.with_decoration_base_items(base_items);
         }
         let publication_house = context.house().clone();
+        // A map handle may name a lantern outside the carried inventory. Retain
+        // the actor's original observation until the receipt classifies the USE.
+        if bed_target.is_none() {
+            let [x, y, floor] = context.position();
+            let position = MovementLocalPosition {
+                x,
+                y,
+                floor: i16::try_from(floor).map_err(|_| ())?,
+            };
+            let mut states = self.states.spell_states.lock().await;
+            if !states.pending_house_clues.iter().any(|memo| {
+                memo.actor == actor
+                    && memo.command == request.command
+                    && memo.intent == request.intent
+            }) {
+                states.pending_house_clues.push(PendingHouseClue {
+                    actor,
+                    command: request.command,
+                    fence,
+                    intent: request.intent.clone(),
+                    position,
+                    recovered: None,
+                    clue: super::novelty_item_use::lantern_feedback(
+                        position,
+                        super::novelty_item_use::carries_lantern_key(&inventory),
+                    ),
+                });
+            }
+        }
+        self.mark_use_receipt(command, Some(super::session_ingress::UseReceipt::House));
         let result = self
             .root
-            .consume_transform_in_house(self.holder, context, request, native)
+            .consume_transform_in_house(self.holder, context, request.clone(), native)
             .await
             .map_err(|_| ())?;
+        #[cfg(test)]
+        if result.effects["source_item_id"] == GHOSTSILVER_LANTERN_UNLIT
+            && LANTERN_COMMITTED
+                .try_with(|signal| signal.notify_one())
+                .is_ok()
+        {
+            std::future::pending::<()>().await;
+        }
         if result.fresh
             && result
                 .effects
@@ -196,12 +369,85 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await;
         }
+        if bed_target.is_none() {
+            self.finish_house_clue(actor, &request, &result).await?;
+        }
         // A current House source that disappeared or changed custody has a
         // definite refusal. Do not fall through to Channel-only item handlers.
         if result.recipe.is_none() && result.disposition == UseDisposition::NothingToUse {
+            self.mark_use_receipt(command, None);
             return Ok(None);
         }
         Ok(refuse(result.disposition))
+    }
+
+    pub(super) async fn finish_house_clue(
+        &self,
+        actor: ExactActorRef,
+        request: &ConsumeTransformRequest,
+        result: &ConsumeTransformResult,
+    ) -> Result<(), ()> {
+        let (runtime, mut states) =
+            super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
+        let Some(index) = states.pending_house_clues.iter().position(|memo| {
+            memo.actor == actor && memo.command == request.command && memo.intent == request.intent
+        }) else {
+            return Ok(());
+        };
+        let memo = &states.pending_house_clues[index];
+        if result.disposition == UseDisposition::Committed
+            && result.effects["source_item_id"] == GHOSTSILVER_LANTERN_UNLIT
+        {
+            let session = request.command.game_session_id();
+            let effects: NoveltyEffects =
+                serde_json::from_value(result.effects.clone()).map_err(|_| ())?;
+            if runtime
+                .house_player_control_facts(actor, session)
+                .map_err(|_| ())?
+                .control_loss
+                .is_some()
+            {
+                states.pending_house_clues[index].recovered = Some(effects);
+                return Ok(());
+            }
+            HouseActionContext::from_native_owner(&runtime, actor, session, memo.fence)
+                .map_err(|_| ())?;
+            let (position, clue) = (memo.position, memo.clue);
+            states.publish_novelty_visuals(&runtime, actor, position, &effects);
+            self.states.chat.push_quest_feedback(session, clue);
+        }
+        states.pending_house_clues.swap_remove(index);
+        Ok(())
+    }
+
+    pub(super) async fn publish_resumed_house_clues(&self, admitted: &AdmittedSession) {
+        let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
+            return;
+        };
+        let (runtime, mut states) =
+            super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await;
+        if HouseActionContext::from_native_owner(&runtime, actor, admitted.game_session_id, fence)
+            .is_err()
+        {
+            return;
+        }
+        while let Some(index) = states.pending_house_clues.iter().position(|memo| {
+            memo.actor == actor
+                && memo.command.game_session_id() == admitted.game_session_id
+                && memo.fence.runtime_scope == fence.runtime_scope
+                && memo.fence.character_id == fence.character_id
+                && memo.fence.character_lease_generation == fence.character_lease_generation
+                && memo.fence.scope_ownership_generation == fence.scope_ownership_generation
+                && memo.recovered.is_some()
+        }) {
+            let memo = states.pending_house_clues.swap_remove(index);
+            if let Some(effects) = memo.recovered {
+                states.publish_novelty_visuals(&runtime, actor, memo.position, &effects);
+                self.states
+                    .chat
+                    .push_quest_feedback(admitted.game_session_id, memo.clue);
+            }
+        }
     }
 
     /// The existing domain-17 planner reads actual HouseInterior custody; Channel

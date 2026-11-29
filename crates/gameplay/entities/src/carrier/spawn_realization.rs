@@ -875,22 +875,15 @@ impl ChannelRuntimeV1 {
         let definition = &self.spawn_realization(point)?.definition;
         let ordinal = usize::from(point.ordinal);
         let mut timing = definition.timing(ordinal)?;
+        use oteryn_gameplay_foundation::scheduled_events;
+        let mut rate = scheduled_events::current_rates().spawn;
         if self.daily_boost.as_ref().is_some_and(|choice| {
             choice.creature == definition.points[ordinal].creature_target_identity
         }) {
-            // Canary spawn_monster.cpp:26,381-389 @47dfd51f: boost rate 2,
-            // with the same one-second minimum after applying rates.
-            timing.respawn_delay_micros =
-                oteryn_gameplay_foundation::scheduled_events::scale_respawn_delay_micros(
-                    timing.respawn_delay_micros,
-                    200,
-                );
+            rate = rate.saturating_add(100);
         }
         timing.respawn_delay_micros =
-            oteryn_gameplay_foundation::scheduled_events::scale_respawn_delay_micros(
-                timing.respawn_delay_micros,
-                oteryn_gameplay_foundation::scheduled_events::current_rates().spawn,
-            );
+            scheduled_events::scale_respawn_delay_micros(timing.respawn_delay_micros, rate);
         Ok(timing)
     }
     pub(super) fn spawn_cell(

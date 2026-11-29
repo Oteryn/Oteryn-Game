@@ -172,7 +172,10 @@ pub enum LoopMoveRefusal {
 
 /// The movable Ground stages of the Rat materialization chain.
 pub fn rat_drag_stage(key: &str) -> bool {
-    matches!(key, "oteryn:item.tibia.i3994" | "oteryn:item.tibia.i3995" | "oteryn:item.tibia.i3996")
+    matches!(
+        key,
+        "oteryn:item.tibia.i3994" | "oteryn:item.tibia.i3995" | "oteryn:item.tibia.i3996"
+    )
 }
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
@@ -1314,7 +1317,9 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             return refuse(LoopMoveRefusal::NotSupported);
         }
         if !matches!(request.destination, LoopDestination::Ground(_))
-            && (native_corpse || row.try_get::<bool, _>("corpse_has_loot")? || (rat_stage && row.try_get::<bool, _>("materialized_corpse")?))
+            && (native_corpse
+                || row.try_get::<bool, _>("corpse_has_loot")?
+                || (rat_stage && row.try_get::<bool, _>("materialized_corpse")?))
         {
             return refuse(if rat_stage {
                 LoopMoveRefusal::NotPickupable
@@ -1325,15 +1330,18 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         let source_corpse_drag = matches!(request.destination, LoopDestination::Ground(_))
             && row.try_get::<bool, _>("source_corpse_drag")?;
         if !row.try_get::<bool, _>("loop_pickup")?
-            && !native_corpse && !source_corpse_drag
-            && !row.try_get::<bool, _>("altar_corpse_source")? {
+            && !native_corpse
+            && !source_corpse_drag
+            && !row.try_get::<bool, _>("altar_corpse_source")?
+        {
             return refuse(LoopMoveRefusal::NotSupported);
         }
         let source_plain_corpse: bool = row.try_get("source_plain_corpse")?;
         // Current authority is already fenced above. A plain corpse keeps its
         // original Ground generation as part of the lethal MINT proof.
         if (source_plain_corpse || source_corpse_drag)
-            && row.try_get::<String, _>("ground_generation")?
+            && row
+                .try_get::<String, _>("ground_generation")?
                 .parse::<u64>()
                 .map_err(|_| DurabilityError::InvalidStoredState)?
                 > fence.scope_ownership_generation.get()
@@ -1346,7 +1354,8 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         if let LoopDestination::Ground(to) = &request.destination {
             let source_map: String = row.try_get("ground_map")?;
             let loop_drop: bool = row.try_get("loop_drop")?;
-            if rat_corpse && loop_drop
+            if rat_corpse
+                && loop_drop
                 && row.try_get::<String, _>("ground_generation")?
                     != fence.scope_ownership_generation.get().to_string()
                 && !row.try_get::<bool, _>("historical_rat_custody")?
@@ -1357,10 +1366,17 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             // Its first loop drop binds the underlying bundle revision instead.
             let native_revision = || {
                 let digest = sha2::Sha256::digest(to.map_revision.as_bytes());
-                format!("sha256:{}", digest.iter().map(|byte| format!("{byte:02x}")).collect::<String>())
+                format!(
+                    "sha256:{}",
+                    digest
+                        .iter()
+                        .map(|byte| format!("{byte:02x}"))
+                        .collect::<String>()
+                )
             };
             let native_map = (native_corpse && !loop_drop && !rat_corpse)
-                || ((rat_corpse || (!loop_drop && (source_plain_corpse || source_corpse_drag))) && source_map == native_revision());
+                || ((rat_corpse || (!loop_drop && (source_plain_corpse || source_corpse_drag)))
+                    && source_map == native_revision());
             let source_content: String = row.try_get("ground_content")?;
             let source_context: Vec<u8> = row.try_get("ground_context")?;
             // Same-map ordinary Ground items stay in the overlay across a content-only repin.
@@ -1375,7 +1391,10 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             if ((rat_corpse || source_map != to.map_revision) && !native_map)
                 || (!retained_drop
                     && (source_content != to.content_revision
-                        || ((loop_drop || native_corpse || source_plain_corpse || source_corpse_drag)
+                        || ((loop_drop
+                            || native_corpse
+                            || source_plain_corpse
+                            || source_corpse_drag)
                             && source_context != to.placement_context)))
             {
                 return refuse(LoopMoveRefusal::Stale);
@@ -2558,7 +2577,7 @@ impl DurabilityRoot {
                     // an exact subsequent drop supplies its Ground custody.
                     // The combined cap covers ordinary drops, fields, and all live corpses.
                     // Migration 3332 also reserves up to 20,000 permanent butterfly remains.
-                    let bound = 20_000 + ITEM_LOOP_CHANNEL_DROPS_MAX + super::field_removal::CHANNEL_FIELDS_MAX + super::item_mint::COMBAT01_CORPSES_PER_SCOPE_MAX;
+                    let bound = 20_000 + ITEM_LOOP_CHANNEL_DROPS_MAX + super::field_removal::CHANNEL_FIELDS_MAX + super::item_mint::COMBAT01_CORPSES_PER_SCOPE_MAX + super::item_mint::KOSHEI_REMAINS_HEADROOM;
                     let rows = sqlx::query(
                             "SELECT i.item_instance_id::text, i.world_id::text, g.channel_id::text, g.scope_kind, g.instance_id::text, \
                                     i.definition_family, i.definition_production_key, \

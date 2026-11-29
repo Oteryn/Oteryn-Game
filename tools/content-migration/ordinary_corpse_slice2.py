@@ -4,6 +4,7 @@ import hashlib
 import json
 
 from boss_corpse_profiles import PIN, SOURCE_HASHES
+from quest_shared_boss_corpses import BODIES
 
 CAPTURE = 'tools/content-schema/native-gameplay/ordinary-corpse-slice2.json'
 
@@ -61,6 +62,8 @@ def bind_creatures(root, creatures):
             'revision': 'definition-r1',
         }
     for creature, item in source['admissions'].items():
+        if (creature, item) == ('oteryn:creature.koshei_the_deathless', 7538):
+            item = BODIES['koshei_the_deathless']
         if profiles[creature]['details']['corpse_item'] != {
             'family': 'Item', 'key': f'oteryn:item.tibia.i{item}', 'revision': 'definition-r1',
         }:

@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "input_sha256": "d1132c3aae3abf2e9a06546b5c3e4f4ffc4d2804d3049b0b3d7a245a5d6334f9",
+  "input_sha256": "5053e38e0dda4c19d8cc871d44e3c7ff1aa9a756411183c29a623ad5ecf4821c",
   "seed": 20261101,
   "prey_seconds": 7200,
   "presets": [
@@ -212,7 +212,7 @@
         },
         {
           "creature": "oteryn:creature.the_collector",
-          "source_path": "content/world/spawns/spawns-54000-54689.json",
+          "source_path": "content/world/spawns/spawns-54000-54690.json",
           "source_group": "oteryn:spawn.x32028_y31816_z8.boss.oteryn_creature_the_collector",
           "source_point": 0,
           "cell": {
@@ -318,7 +318,7 @@
         },
         {
           "creature": "oteryn:creature.doctor_perhaps",
-          "source_path": "content/world/spawns/spawns-54000-54689.json",
+          "source_path": "content/world/spawns/spawns-54000-54690.json",
           "source_group": "oteryn:spawn.x32751_y31450_z6.fixed_boss",
           "source_point": 0,
           "cell": {
@@ -422,7 +422,7 @@
         },
         {
           "creature": "oteryn:creature.black_knight",
-          "source_path": "content/world/spawns/spawns-54000-54689.json",
+          "source_path": "content/world/spawns/spawns-54000-54690.json",
           "source_group": "oteryn:spawn.x32874_y31948_z11.fixed_boss",
           "source_point": 0,
           "cell": {
@@ -526,7 +526,7 @@
         },
         {
           "creature": "oteryn:creature.ashmunrah",
-          "source_path": "content/world/spawns/spawns-54000-54689.json",
+          "source_path": "content/world/spawns/spawns-54000-54690.json",
           "source_group": "oteryn:spawn.x33179_y32887_z11.fixed_boss",
           "source_point": 0,
           "cell": {
@@ -630,7 +630,7 @@
         },
         {
           "creature": "oteryn:creature.xogixath",
-          "source_path": "content/world/spawns/spawns-54000-54689.json",
+          "source_path": "content/world/spawns/spawns-54000-54690.json",
           "source_group": "oteryn:spawn.x33794_y31478_z8.boss.oteryn_creature_xogixath",
           "source_point": 0,
           "cell": {

@@ -1,6 +1,6 @@
 //! The shared frozen one-item retirement workflow for both admitted causes.
-use crate::durability::db::commit_semantic_read;
 use super::*;
+use crate::durability::db::commit_semantic_read;
 #[cfg(any(test, feature = "test-support"))]
 use crate::durability::world_reset::test_support::{RetirementPhase, RetirementProbe};
 
@@ -507,6 +507,9 @@ impl DurabilityRoot {
                     )
                     .fetch_one(&mut *tx)
                     .await?;
+                    let bound = COMBAT01_CORPSES_PER_SCOPE
+                        + usize::try_from(super::super::item_mint::KOSHEI_REMAINS_HEADROOM)
+                            .map_err(|_| DurabilityError::InvalidStoredState)?;
                     let mut rows = sqlx::query(
                             "SELECT g.item_instance_id::text, r.materialized_at, game_corpse_retirement_deadline(g.item_instance_id) AS deadline, i.definition_family, i.definition_production_key, i.definition_revision_ref, \
                                     game_item_loop_native_corpse_source(g.item_instance_id) AS native_corpse_custody, \
@@ -526,14 +529,14 @@ impl DurabilityRoot {
                         .bind(scope.world_id().as_bytes().as_slice())
                         .bind(scope.channel_id().map(|id| id.as_bytes().to_vec()))
                         .bind(CORPSE_MATERIALIZATION_PURPOSE_KEY)
-                        .bind(super::super::item_mint::COMBAT01_CORPSES_PER_SCOPE_MAX + 1)
+                        .bind(i64::try_from(bound + 1).map_err(|_| DurabilityError::InvalidStoredState)?)
                         .bind(scope_kind(scope))
                         .bind(scope.instance_id().map(|id| id.to_vec()))
                         .bind(item.map(|id| id.to_vec()))
                         .fetch_all(&mut *tx)
                         .await?;
-                    let complete = rows.len() <= COMBAT01_CORPSES_PER_SCOPE;
-                    rows.truncate(COMBAT01_CORPSES_PER_SCOPE);
+                    let complete = rows.len() <= bound;
+                    rows.truncate(bound);
                     let mut corpses = Vec::with_capacity(rows.len());
                     for row in &rows {
                         corpses.push(CorpseDecayDeadline {
@@ -592,7 +595,10 @@ impl DurabilityRoot {
                          ORDER BY visit_ordinal",
                     )
                     .bind(corpse_item_instance_id.as_slice())
-                    .bind(i32::try_from(bound + 1).map_err(|_| DurabilityError::InvalidStoredState)?)
+                    .bind(
+                        i32::try_from(bound + 1)
+                            .map_err(|_| DurabilityError::InvalidStoredState)?,
+                    )
                     .fetch_all(&mut *tx)
                     .await?;
                     if rows.len() > bound {

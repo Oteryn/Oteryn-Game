@@ -28,7 +28,6 @@
 //! the pass's work, so the budget is shared by every holder of the cause and
 //! survives restarts; the fourth unit is rejected before the pass's work.
 
-use crate::durability::db::commit_semantic_read;
 use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, assert_recovery_fence,
 };
@@ -49,6 +48,7 @@ use super::runtime_scope_assignment::{
 use super::spell_owner_commit::SpellLanePermit;
 use super::{DurabilityError, DurabilityRoot};
 use crate::character_recovery_fence::CharacterRecoveryFenceV1;
+use crate::durability::db::commit_semantic_read;
 use crate::foundation::{
     ChannelId, CreatureDeathOccurrenceKey, RuntimeScopeRefV1, ScopeOwnershipGeneration, WorldId,
 };
@@ -78,6 +78,11 @@ pub const CORPSE_MATERIALIZATION_PURPOSE_KEY: &str = "CORPSE_MATERIALIZATION";
 /// Ground corpse projections per scope (`COMBAT01-CORPSES-PER-SCOPE`). MINT
 /// and carried drops enforce it under the per-scope `oteryn:corpse-cap:` lock.
 pub(super) const COMBAT01_CORPSES_PER_SCOPE_MAX: i64 = 64;
+// Terminal Koshei remains stop taking corpse slots at the committed transform.
+// Reserve space for every Koshei corpse the former combined cap allowed. Count
+// its whole chain at mint so a later permanent transform needs no new slot.
+pub(super) const KOSHEI_REMAINS_HEADROOM: i64 = 128;
+const KOSHEI_CORPSE_KEY: &str = "oteryn:item.tibia.i7535";
 
 /// Equality on the full tagged cause tuple, parameters `$1..$10`; never a hash.
 macro_rules! cause_key {
@@ -1126,7 +1131,10 @@ impl DurabilityRoot {
         boss: Option<(String, u64, oteryn_gameplay_content::content::BossPolicy)>,
         tutorial_corruptor: Option<super::tutorial_corruptor::TutorialCorruptorClaim>,
         bank_robbery: Option<[u8; 16]>,
-        achievement: Option<(crate::foundation::CreatureDeathOccurrenceKey, super::account_achievement::BossDeathAchievementWork)>,
+        achievement: Option<(
+            crate::foundation::CreatureDeathOccurrenceKey,
+            super::account_achievement::BossDeathAchievementWork,
+        )>,
     ) -> Result<Vec<ItemMintOutcome>> {
         self.commit_kill_loot_mints_inner(
             permit,
@@ -1214,7 +1222,10 @@ impl DurabilityRoot {
         boss: Option<(String, u64, oteryn_gameplay_content::content::BossPolicy)>,
         tutorial_corruptor: Option<super::tutorial_corruptor::TutorialCorruptorClaim>,
         bank_robbery: Option<[u8; 16]>,
-        achievement: Option<(crate::foundation::CreatureDeathOccurrenceKey, super::account_achievement::BossDeathAchievementWork)>,
+        achievement: Option<(
+            crate::foundation::CreatureDeathOccurrenceKey,
+            super::account_achievement::BossDeathAchievementWork,
+        )>,
         source: Option<source_death::SourceCorpseMintProof<'_>>,
     ) -> Result<Vec<ItemMintOutcome>> {
         if candidate.request.cause.purpose_key != CORPSE_MATERIALIZATION_PURPOSE_KEY {
@@ -1433,9 +1444,10 @@ impl DurabilityRoot {
 
                     let robbery_epoch = if let Some(firing) = bank_robbery {
                         let scope = frozen.request.cause.death.runtime_scope;
-                        let Some(epoch) = super::world_event::bank_robbery::claim_death(
-                            &mut tx, scope, firing,
-                        ).await? else {
+                        let Some(epoch) =
+                            super::world_event::bank_robbery::claim_death(&mut tx, scope, firing)
+                                .await?
+                        else {
                             return Ok(Err(ItemMintError::AuthorityRejected));
                         };
                         Some(epoch)
@@ -1549,7 +1561,9 @@ impl DurabilityRoot {
                     if let Some(epoch) = robbery_epoch {
                         let mut bags = Vec::new();
                         for (child, placement) in &frozen_children {
-                            if child.request.item.production_key == super::world_event::bank_robbery::BAG {
+                            if child.request.item.production_key
+                                == super::world_event::bank_robbery::BAG
+                            {
                                 if child.request.quantity != 1
                                     || placement.corpse_item_instance_id != frozen.item_instance_id
                                 {
@@ -1562,8 +1576,12 @@ impl DurabilityRoot {
                             return Ok(Err(ItemMintError::InvalidInput));
                         }
                         super::world_event::bank_robbery::bind_bags(
-                            &mut tx, frozen.request.cause.death.world_id, &epoch, &bags,
-                        ).await?;
+                            &mut tx,
+                            frozen.request.cause.death.world_id,
+                            &epoch,
+                            &bags,
+                        )
+                        .await?;
                     }
                     if let Some(claim) = &tutorial_corruptor {
                         super::tutorial_corruptor::consume_in_transaction(&mut tx, &node, claim)
@@ -2271,13 +2289,23 @@ async fn corpse_ground_admits(
     let death = &request.cause.death;
     lock_corpse_cap(tx, death.runtime_scope).await?;
     Ok(sqlx::query_scalar(
-        "SELECT game_corpse_ground_admits(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,$5)",
+        "SELECT game_corpse_ground_admits(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$5,$6)
+         AND ($5<>$4 OR (
+           SELECT count(*) FROM game_item_ground_locations g
+           JOIN game_item_mint_receipts r ON r.item_instance_id=g.item_instance_id
+           JOIN game_item_instances i ON i.item_instance_id=g.item_instance_id AND i.minted_transaction_id=r.transaction_id
+           WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id IS NOT DISTINCT FROM encode($2,'hex')::uuid
+             AND g.instance_id IS NOT DISTINCT FROM encode($3,'hex')::uuid AND i.lifecycle=1
+             AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
+             AND r.loot_table_production_key=$4) < $7)",
     )
     .bind(death.world_id.as_bytes().as_slice())
     .bind(death.channel_bytes())
     .bind(death.instance_bytes())
+    .bind(KOSHEI_CORPSE_KEY)
     .bind(&request.cause.loot_table.production_key)
     .bind(&request.item.production_key)
+    .bind(KOSHEI_REMAINS_HEADROOM)
     .fetch_one(&mut **tx)
     .await?)
 }

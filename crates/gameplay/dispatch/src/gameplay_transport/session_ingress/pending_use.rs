@@ -11,6 +11,7 @@ pub(in crate::gameplay_transport) enum UseReceipt {
     CrystalOutcome(oteryn_protocol_oteryn::world_object::UseDisposition),
     Craft,
     Harvest,
+    House,
     Terrain,
     Coin,
     PromotionScroll(PromotionScrollReceiptKey),

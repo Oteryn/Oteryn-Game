@@ -12,7 +12,11 @@ impl Offer {
         {
             return false;
         }
-        if self.msg_contains {
+        if self.crystal_keyword {
+            self.keywords
+                .iter()
+                .any(|word| super::crystal_keyword(text, word))
+        } else if self.msg_contains {
             self.keywords
                 .iter()
                 .any(|word| oteryn_gameplay_quests::quest::npc_rules::msg_contains(text, word))
