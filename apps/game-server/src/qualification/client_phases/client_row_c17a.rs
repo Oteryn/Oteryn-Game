@@ -82,14 +82,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("C17a Strong Haste absent")?
         .spell;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let inventory = client.inventory().cloned();
-    let mut capacity = capacity_baseline(
+    let (mut capacity, initial_custody) = capacity_baseline(
         &mut database,
         &client,
         &clients.characters[0],
         initial_capacity_sequence,
     )
     .await?;
+    assert_inventory_frames(&mut client, &mut capacity)?;
     let world = full_e2ef7::qualification_world(clients)?;
     let start = TilePos {
         x: 32369,
@@ -242,8 +242,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .last_server_sequence()
         .checked_add(1)
         .ok_or("capacity sequence overflow")?;
-    let mut capacity =
+    let (mut capacity, relog_custody) =
         capacity_baseline(&mut database, &client, &clients.characters[0], sequence).await?;
+    if relog_custody != initial_custody {
+        return Err("C17a committed item custody changed across logout".into());
+    }
     // PREM-1b drops the last session's volatile view at logout. The local
     // qualification grant remains in PostgreSQL, without a new Platform proof.
     let persisted =
@@ -286,7 +289,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .map(|vitals| (vitals.health, vitals.mana))
             != Some((245, 230))
         || client.world_spatial().actor_position != strong_position
-        || client.inventory() != inventory.as_ref()
     {
         return Err("C17a fresh admission did not retain Strong Haste and its mana debit".into());
     }
@@ -338,40 +340,112 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
+// Instance, parent, equipment slot, production definition and stack quantity.
+type CarriedItem = (String, Option<String>, Option<i16>, String, i64);
+
 async fn capacity_baseline(
     database: &mut sqlx::PgConnection,
     client: &oteryn_dev_client::DevClientSession,
     character: &[u8; 16],
     sequence: u64,
-) -> TestResult<harness_support::CapacityAssertions> {
-    let committed: (i64, String, bool) = sqlx::query_as(
-        "SELECT p.level,b.vocation,
-                NOT EXISTS(SELECT 1 FROM game_item_container_slots s WHERE s.character_id=p.character_id)
-                AND NOT EXISTS(SELECT 1 FROM game_character_equipment_slots s WHERE s.character_id=p.character_id)
+) -> TestResult<(harness_support::CapacityAssertions, Vec<CarriedItem>)> {
+    let committed: (i64, String) = sqlx::query_as(
+        "SELECT p.level,b.vocation
          FROM game_character_progression_state p JOIN game_character_build_state b USING (character_id)
          WHERE p.character_id=encode($1,'hex')::uuid",
     )
     .bind(character.as_slice())
-    .fetch_one(database)
+    .fetch_one(&mut *database)
     .await?;
-    if committed != (20, "sorcerer".into(), true) {
+    if committed != (20, "sorcerer".into()) {
         return Err(format!("C17a unexpected committed capacity inputs {committed:?}").into());
     }
-    // Tibia Formulae: a level 20 Sorcerer's capacity is 10 × (20 + 39) oz.
-    let inventory = client.inventory().ok_or("C17a inventory snapshot absent")?;
-    if inventory.main_backpack.is_some()
-        || !inventory.entries.is_empty()
-        || !inventory.equipment.is_empty()
-    {
-        return Err(
-            format!("C17a client inventory disagrees with PostgreSQL: {inventory:?}").into(),
-        );
+    let custody: Vec<CarriedItem> = sqlx::query_as(
+        "WITH RECURSIVE subject AS (SELECT encode($1,'hex')::uuid AS character_id),
+         edges AS (
+           SELECT item_instance_id,parent_item_instance_id FROM game_item_container_entries
+              JOIN subject USING(character_id)
+           UNION ALL
+           SELECT item_instance_id,parent_item_instance_id FROM game_item_nested_entries
+         ), carried(item_instance_id,parent,slot) AS (
+           (SELECT item_instance_id,NULL::uuid,NULL::smallint FROM game_item_container_slots
+              JOIN subject USING(character_id)
+           UNION
+           SELECT item_instance_id,NULL::uuid,slot FROM game_character_equipment_slots
+              JOIN subject USING(character_id))
+           UNION
+           SELECT e.item_instance_id,e.parent_item_instance_id,NULL::smallint
+              FROM edges e JOIN carried c ON c.item_instance_id=e.parent_item_instance_id
+         )
+         SELECT c.item_instance_id::text,c.parent::text,c.slot,i.definition_production_key,i.quantity::bigint
+         FROM carried c JOIN game_item_instances i USING(item_instance_id)
+         WHERE i.lifecycle=1 ORDER BY c.item_instance_id",
+    )
+    .bind(character.as_slice())
+    .fetch_all(database)
+    .await?;
+
+    // Counts identify the Sorcerer admission kit. Weights are in centi-ounces from the
+    // Global native client and wiki cross-check (item-cyclopedia-capture-1/items.jsonl).
+    let reference = [
+        (266, 2, 270),
+        (268, 10, 270),
+        (2854, 1, 1800),
+        (3003, 1, 1800),
+        (3031, 50, 1),
+        (3355, 1, 2200),
+        (3457, 1, 3500),
+        (3552, 1, 900),
+        (3559, 1, 1800),
+        (3561, 1, 2400),
+        (3578, 1, 520),
+        (21348, 1, 1500),
+        (21351, 1, 210),
+        (21400, 1, 1400),
+        (34017, 1, 500),
+    ];
+    let mut observed = custody
+        .iter()
+        .map(|item| {
+            let id = item
+                .3
+                .strip_prefix("oteryn:item.tibia.i")
+                .ok_or("unexpected item key")?;
+            Ok((id.parse::<u32>()?, item.4))
+        })
+        .collect::<TestResult<Vec<_>>>()?;
+    observed.sort_unstable();
+    if observed != reference.map(|(id, count, _)| (id, count)) {
+        return Err(format!("C17a unexpected committed starter custody {custody:?}").into());
     }
-    let expected = InventoryCapacity {
-        capacity: 59_000,
-        free: 59_000,
-    };
-    harness_support::CapacityAssertions::new(client.selected_capabilities(), expected, 0, sequence)
+    let carried: u64 = reference
+        .iter()
+        .map(|&(_, count, weight)| (count as u64) * weight)
+        .sum();
+    let item_index = provisioning::item_index()?;
+    let loadout = starter_inventory::newhaven_loadout("sorcerer", |id| {
+        provisioning::item_reference(&item_index, id)
+    })?;
+    starter_inventory::check_starter(
+        client.inventory().ok_or("C17a inventory snapshot absent")?,
+        &loadout,
+    )?;
+    // Global Formulae: 10 × (20 + 39) oz, plus 200 oz from Newhaven update 15.12.c7d92c.
+    let expected =
+        InventoryCapacity::from_carried(79_000, carried).ok_or("invalid Global capacity")?;
+    evidence(&format!(
+        "C17A_COMMITTED_CAPACITY session={} sequence={sequence} expected={expected:?} carried_centi_oz={carried} gold_coins=50",
+        uuid_text(client.join_snapshot().game_session_id.as_bytes())
+    ));
+    Ok((
+        harness_support::CapacityAssertions::new(
+            client.selected_capabilities(),
+            expected,
+            carried,
+            sequence,
+        )?,
+        custody,
+    ))
 }
 
 fn assert_inventory_frames(
@@ -388,8 +462,10 @@ fn assert_inventory_frames(
             }
             SessionEvent::InventoryCapacity(delta) => {
                 evidence(&format!(
-                    "C17A_CAPACITY server_sequence={} value={:?}",
-                    delta.server_sequence, delta.value
+                    "C17A_CAPACITY session={} server_sequence={} value={:?}",
+                    uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+                    delta.server_sequence,
+                    delta.value
                 ));
                 capacity.observe_capacity(delta.value, delta.server_sequence, &mut None)?;
             }
