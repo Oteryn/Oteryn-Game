@@ -811,6 +811,7 @@ async fn prepare_build(
             native,
             deadline,
             &[(3456, 1), (10310, 1)],
+            true,
         )
         .await;
     }
@@ -839,6 +840,7 @@ async fn prepare_build(
             native,
             deadline,
             &[(3031, 19)],
+            false,
         )
         .await;
     }
@@ -913,7 +915,10 @@ async fn prepare_build(
     } else {
         &[(3276, 1), (3003, 1), (3457, 1)]
     };
-    prepare_items(root, authority, proof, &current, native, deadline, gear).await
+    prepare_items(
+        root, authority, proof, &current, native, deadline, gear, true,
+    )
+    .await
 }
 
 pub(crate) fn fixture_build_spec<'a>(
@@ -965,6 +970,7 @@ async fn prepare_items(
     native: &NativeGameplayState,
     deadline: tokio::time::Instant,
     item_ids: &[(u32, u32)],
+    skip_existing: bool,
 ) -> Result<(), Box<dyn std::error::Error>> {
     use crate::durability::item_mint::TypedDefinitionRef;
     use crate::durability::item_transfer::CurrentCharacterItemFence;
@@ -1047,11 +1053,14 @@ async fn prepare_items(
                 .ok_or("qualification Item absent")?
                 .into(),
         };
-        if inventory
-            .equipment
-            .iter()
-            .chain(bag.entries.iter().map(|entry| &entry.item))
-            .any(|existing| existing.definition == definition && existing.quantity >= quantity)
+        // Build gear is an ensure-present precondition. G09 requests an exact,
+        // receipt-keyed top-up even if the starter kit already granted coins.
+        if skip_existing
+            && inventory
+                .equipment
+                .iter()
+                .chain(bag.entries.iter().map(|entry| &entry.item))
+                .any(|existing| existing.definition == definition && existing.quantity >= quantity)
         {
             continue;
         }

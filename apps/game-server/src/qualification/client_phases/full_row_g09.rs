@@ -1171,9 +1171,17 @@ async fn journey(clients: &SeamClients<'_>, capture: bool) -> TestResult<Option<
 
     let purchase_wire = oteryn_dev_client::WireCapture::new();
     let mut client = connect_character_with_capture(clients, 0xce, 0, Some(purchase_wire.clone())).await?;
-    if !carried(&client, definition).is_empty() || gold_balance(&client, gold) != funded_gold {
-        return Err("step=fixture observed=expected-only-purchase-gold".into());
+    let funded_watch = carried(&client, definition);
+    let observed_gold = gold_balance(&client, gold);
+    if !funded_watch.is_empty() || observed_gold != funded_gold {
+        return Err(format!(
+            "step=fixture gold_before={starter_gold} gold_expected={funded_gold} gold_after={observed_gold} watches={}",
+            funded_watch.len()
+        ).into());
     }
+    evidence(&format!(
+        "G09_FIXTURE_READBACK gold_before={starter_gold} gold_after={observed_gold} watches=0"
+    ));
     assert_clock_snapshot(&mut client)?;
     let durable_before = durable_items(clients).await?;
     let (capacity, carried_weight) = committed_capacity(clients, &durable_before).await?;
