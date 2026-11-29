@@ -1,5 +1,7 @@
 //! Ordered phases of the Channel owner's auto-attack pass.
 
+mod melee_damage;
+
 use super::player_block::PlayerBiteVitals;
 use super::shared_experience::aggressive_monster;
 use super::skill_training::{TrainingDue, swing_block, swing_family, train_hit};
@@ -761,16 +763,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     );
                     continue;
                 }
-                if extension && !has_area {
-                    damage =
-                        i64::try_from(i128::from(damage) * i128::from(offence.cleave) / 10_000)
-                            .unwrap_or(i64::MAX);
-                }
                 let Some((physical, secondary, element)) =
                     (if let Some(ranged) = &selected.weapon.ranged {
                         ranged.split(damage)
                     } else {
-                        selected.weapon.weapon.split_damage(damage)
+                        melee_damage::split(
+                            selected.weapon.weapon,
+                            damage,
+                            extension.then_some(offence.cleave),
+                        )
                     })
                 else {
                     continue;

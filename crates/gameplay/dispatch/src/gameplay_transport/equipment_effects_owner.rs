@@ -572,6 +572,19 @@ fn equipped_offence_inner(
             let tier = usize::from(installed.tier.checked_sub(1)?);
             use crate::content::ProjectV2RangedElement as E;
             if (20..=24).contains(&installed.category) && matches!(item.slot, 5 | 6) {
+                // A retained row can outlive its item's allowance in the pinned content.
+                let allowed = super::super::imbuement::allowance(&semantics.imbuement).is_some_and(
+                    |allowance| {
+                        installed.slot < allowance.slot_count
+                            && allowance.offers.iter().any(|offer| {
+                                offer.family == installed.category + 1
+                                    && offer.tier == installed.tier
+                            })
+                    },
+                );
+                if !allowed {
+                    continue;
+                }
                 let element = match installed.category {
                     20 => E::Fire,
                     21 => E::Earth,
