@@ -126,7 +126,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         {
             return self.boss_activity_result(retained);
         }
-        let origin_pin = {
+        let (origin_pin, source_activation_sequence) = {
             let runtime = self.runtime.lock().await;
             if runtime.binding().runtime_scope() != fence.runtime_scope
                 || runtime.binding().scope_generation() != fence.scope_ownership_generation
@@ -137,11 +137,14 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             {
                 return malformed();
             }
-            ActivityContentPin {
-                coordinate_frame_digest: runtime.content_pin().frame_binding_digest(),
-                map_revision_digest: runtime.map_revision_digest(),
-                server_artifact_digest: runtime.content_pin().server_artifact_digest(),
-            }
+            (
+                ActivityContentPin {
+                    coordinate_frame_digest: runtime.content_pin().frame_binding_digest(),
+                    map_revision_digest: runtime.map_revision_digest(),
+                    server_artifact_digest: runtime.content_pin().server_artifact_digest(),
+                },
+                runtime.content_pin().activation_sequence(),
+            )
         };
         if kind == wire::COMMAND_TYPE_BOSS_LEVER
             && outburst
@@ -492,6 +495,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             initiating_character_id: CharacterId::decode(fence.character_id.as_bytes())
                 .ok()
                 .or_else(|| activity_unavailable("initiating_character_id"))?,
+            source_activation_sequence: Some(source_activation_sequence),
             activity_key: definition.boss_key,
             template_revision: definition.template_revision,
             content_revision: definition.content_revision,
