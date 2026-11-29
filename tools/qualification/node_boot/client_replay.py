@@ -2,6 +2,7 @@
 """Gate node boot's selected client rows on their fresh Rust replays."""
 
 import argparse
+import hashlib
 import os
 from pathlib import Path
 import re
@@ -151,6 +152,19 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
         return "capture-missing"
     if not package or not server:
         return "replay-not-run"
+
+    if row == "C18a":
+        seal_pattern = re.compile(
+            rf"^SEAM_EVIDENCE c18a_capture_digest directory={re.escape(captures.name)} "
+            r"file=(c18a-[A-Za-z0-9_.-]+) sha256=([0-9a-f]{64})$",
+            re.MULTILINE,
+        )
+        seals = seal_pattern.findall(log.read_text(errors="replace"))
+        if len(seals) != len(files) or {name for name, _ in seals} != files:
+            return "capture-stale"
+        for name, digest in seals:
+            if hashlib.sha256((captures / name).read_bytes()).hexdigest() != digest:
+                return "capture-stale"
 
     test_args = ["--nocapture"]
     if row == "C18a":

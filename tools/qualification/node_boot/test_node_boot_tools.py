@@ -723,6 +723,30 @@ class CloudRunSummaryTests(unittest.TestCase):
                 self.assertIn('scenario=C18a.full', out.getvalue())
                 self.assertIn('cause=capture-missing', out.getvalue())
 
+    def test_c18a_replay_rejects_modified_capture_before_cargo(self):
+        import hashlib
+
+        replay = load('client_replay')
+        with tempfile.TemporaryDirectory() as tmp:
+            captures = Path(tmp, 'captures')
+            captures.mkdir()
+            capture = captures / 'c18a-proof.json'
+            capture.write_bytes(b'edited')
+            log = Path(tmp, 'rows.log')
+            digest = hashlib.sha256(b'original').hexdigest()
+            log.write_text(
+                f'SEAM_EVIDENCE c18a_capture_digest directory=captures '
+                f'file={capture.name} sha256={digest}\n'
+            )
+            with patch.object(replay.subprocess, 'run') as cargo:
+                result = replay.replay_cause(
+                    'C18a', 'oteryn-dev-client', 'e2e_c18a', {capture.name},
+                    captures, capture.stat().st_mtime_ns - 1,
+                    [('e2e_capture', 'CAPTURED')], log,
+                )
+            self.assertEqual(result, 'capture-stale')
+            cargo.assert_not_called()
+
     def test_legacy_greet_ten_selector_requires_one_verdict(self):
         replay = load('client_replay')
         with tempfile.TemporaryDirectory() as tmp, patch.object(replay, 'PHASES', Path(tmp)):

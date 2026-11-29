@@ -3,6 +3,7 @@
 //! `crates/client-runtime/src/features/local-spell-action-bar/protocol.rs::run_cast`.
 
 use super::*;
+use super::harness_support::{DamageKey, DamageValue, ServerDamageEvidence, asserted_logout, route_occupant, server_damage_oracle};
 use oteryn_dev_client::client_runtime::combat::{CombatCommand, CombatReport, run_combat};
 use oteryn_dev_client::client_runtime::spell::SpellFeedback;
 use oteryn_dev_client::{EntityDetail, SessionEvent};
@@ -175,11 +176,7 @@ async fn capture(
     let funding_session = client.join_snapshot().game_session_id;
     character_prep::grant_item(&client, 3031, 15).await?;
     evidence("FIXTURE C18a carried_gold=15 purpose=npc-purchases");
-    let (result, detail, _, _) = logout_once(&mut client).await?;
-    if result != Some(LogoutResult::Accepted) {
-        return Err(format!("C18a funding logout refused: {detail}").into());
-    }
-    tokio::time::timeout(Duration::from_secs(10), client.session_mut().await_logout_close()).await??;
+    asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut client = connect_character(clients, 0xcc, 0).await?;
     if client.join_snapshot().game_session_id == funding_session
@@ -396,6 +393,11 @@ async fn capture(
         result?;
     };
     let target = place_exact_rat(&mut client, clock_before.as_mut()).await?;
+    let cast_session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let (damage_before, corpse_before) = authoritative_damage(&cast_session, target).await?;
+    if damage_before != 0 {
+        return Err(format!("C18a placed Rat already has {damage_before} damage from this session").into());
+    }
     let view = client.world_entities().ok_or("C18a placement visibility absent")?;
     let other_creatures: Vec<_> = view.iter().filter(|entity|
         entity.kind == oteryn_dev_client::EntityKind::Creature && entity.entity != target
@@ -413,7 +415,6 @@ async fn capture(
     if selection.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
         return Err(format!("C18a selection refused: {selection:?}").into());
     }
-    let cast_session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let aim_deadline = tokio::time::Instant::now() + Duration::from_secs(2);
     let mut precast_frame = None;
     let (precast_rat_position, health_before, combat_before) = loop {
@@ -596,6 +597,14 @@ async fn capture(
                 "C18a Scorch impact mismatch: command={command_id} reply={result_server_sequence} damage_frame={damage_sequence} health_frame={sequence} pre_cast_rat={precast_rat_position:?} hit_rat={rat_position:?}: {error}"
             ))?
             .ok_or("C18a Scorch decision has no matching caster and origin")?;
+            let key = DamageKey { target, command_id, server_sequence: *damage_sequence };
+            let (server_damage, corpse_after) = authoritative_damage(&cast_session, target).await?;
+            if corpse_after != corpse_before {
+                return Err("C18a authoritative damage receipt changed Rat identity".into());
+            }
+            server_damage_oracle(key, DamageValue::Hit(value), &[ServerDamageEvidence {
+                key, value: DamageValue::Hit(server_damage),
+            }])?;
             let loss = u64::from(health_before).checked_sub(u64::from(remaining));
             if remaining == 0 || loss != value.checked_mul(100).map(|percent| percent / RAT_MAX_HP) {
                 evidence(&format!(
@@ -713,7 +722,7 @@ async fn capture(
     ));
 
     // Stay outside a protection zone so only expiry can clear the battle sign.
-    let mut rest = REST_TILE;
+    let rest = REST_TILE;
     let retreat = route_avoiding(
         world,
         CAST_TILE,
@@ -734,7 +743,6 @@ async fn capture(
         None,
     )
     .await?;
-    let mut evasions = 0;
     let mut escape_wait = None;
     let mut expiry_started_out_of_sight = false;
     let require_lost_rat = scenario == "C18a.client";
@@ -749,34 +757,6 @@ async fn capture(
             if !aggressors.is_empty() {
                 expiry_started_out_of_sight = false;
             }
-        }
-        if let Some((goal, path)) = outdoor_escape(
-            &client, world, &spawn_cells, &aggressors, require_lost_rat,
-        )?
-        {
-            evasions += 1;
-            if evasions > 2 || fed_since.elapsed() >= MEAT_SATIETY {
-                return Err(format!(
-                    "C18a outdoor retreat could not lose attackers: {aggressors:?}"
-                )
-                .into());
-            }
-            evidence(&format!(
-                "c18a_lock_escape attempt={evasions} from={rest:?} to={goal:?} aggressors={aggressors:?} path={path:?}"
-            ));
-            rest = goal;
-            escape_wait = None;
-            aggressors = walk_path(
-                &mut client,
-                world,
-                &spawn_cells,
-                &path,
-                rest,
-                Some(&mut observation),
-                None,
-            )
-            .await?;
-            continue;
         }
         let deadline_ms = lock_trace.deadline_ms()?;
         if require_lost_rat && !aggressors.is_empty() {
@@ -915,26 +895,8 @@ async fn capture(
     }
     let logout_command = client.next_command_id();
     let (result, logout_wire) =
-        oteryn_dev_client::capture_qualification_exchange(client.session_mut().logout()).await;
+        oteryn_dev_client::capture_qualification_exchange(asserted_logout(&mut client, clients.url)).await;
     let result = result?;
-    require_mechanic_acceptance(result.status, "C18a first outdoor logout")?;
-    if result.result != Some(LogoutResult::Accepted) {
-        return Err(format!("C18a first logout returned {:?}", result.result).into());
-    }
-    let released = tokio::time::timeout(Duration::from_secs(10), async {
-        use sqlx::Connection;
-        let mut connection = sqlx::PgConnection::connect(clients.url).await?;
-        sqlx::query_scalar::<_, bool>(
-            "SELECT session_state = 3 AND current_transport_ref IS NULL \
-             FROM game_durability_reconnect_sessions WHERE game_session_id = encode($1, 'hex')::uuid",
-        )
-        .bind(session.as_bytes().as_slice())
-        .fetch_one(&mut connection)
-        .await
-    }).await??;
-    if !released {
-        return Err("C18a accepted logout before the durable release was visible".into());
-    }
     let mut inbound = logout_wire.inbound.as_slice();
     // The expected rune change was asserted before sending logout. Any further
     // inventory or container publication in this exchange must fail.
@@ -946,7 +908,6 @@ async fn capture(
         .actor_vitals()
         .ok_or("C18a missing final logout vitals")?;
     let logout_sequence = client.last_server_sequence();
-    tokio::time::timeout(Duration::from_secs(10), client.session_mut().await_logout_close()).await??;
     let times = server_frame_timestamps(session)?;
     let logout_elapsed_ms = server_elapsed(&times, result.result_server_sequence, cast_ms)?;
     collect_events(&mut client, Some(&mut observation), None)?;
@@ -984,9 +945,15 @@ async fn capture(
     if (fresh_vitals.mana, fresh_vitals.soul) != (logout_vitals.mana, logout_vitals.soul) {
         return Err(format!("C18a relog vitals differ after Scorch: expected mana={} soul={}, observed mana={} soul={}", logout_vitals.mana, logout_vitals.soul, fresh_vitals.mana, fresh_vitals.soul).into());
     }
-    if nested_inventory(&mut fresh, blank, missile).await? != nested_before {
+    let fresh_inventory = fresh_inventory.clone();
+    let fresh_nested = nested_inventory(&mut fresh, blank, missile).await?;
+    if fresh_nested != nested_before {
         return Err("C18a nested container contents changed across relog".into());
     }
+    verify_durable_readback(
+        clients, session, conjure_command, saved_tile, &fresh_vitals, conjure_debit.value.soul,
+        &item_index, (&fresh_inventory, &fresh_nested),
+    ).await?;
     if logout_vitals.mana >= logout_vitals.max_mana || logout_vitals.soul >= 100 {
         return Err(format!(
             "C18a logout mana {} equals capacity {}; a full-mana reset would pass",
@@ -1115,6 +1082,133 @@ async fn capture(
     Ok((root, session, command_id))
 }
 
+async fn verify_durable_readback(
+    clients: &SeamClients<'_>,
+    cast_session: oteryn_protocol_oteryn::GameSessionId,
+    conjure_command: u64,
+    saved_tile: TilePos,
+    vitals: &actor_spell::ActorVitals,
+    conjure_soul: u32,
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+    carried: (&items::CharacterInventory, &[(Vec<usize>, Vec<items::ItemEntry>)]),
+) -> TestResult {
+    use sqlx::Connection;
+    let (inventory, nested) = carried;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let character = clients.characters[0].as_slice();
+    let saved: (i32, i32, i16, Option<i32>, Option<i32>) = sqlx::query_as(
+        "SELECT tile_x, tile_y, tile_floor, health, mana FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(character)
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if saved != (
+        i32::from(saved_tile.x), i32::from(saved_tile.y), i16::from(-saved_tile.floor),
+        Some(i32::try_from(vitals.health)?), Some(i32::try_from(vitals.mana)?),
+    ) {
+        return Err(format!("C18a durable position or vitals disagree with relog: {saved:?}").into());
+    }
+    let soul: i64 = sqlx::query_scalar(
+        "SELECT (convert_from(cost, 'UTF8')::jsonb->>'soul_after')::bigint
+         FROM game_spell_item_receipts
+         WHERE character_id=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid
+           AND command_id=$3::text::numeric",
+    )
+    .bind(character)
+    .bind(cast_session.as_bytes().as_slice())
+    .bind(conjure_command.to_string())
+    .fetch_one(&mut database)
+    .await?;
+    if soul != i64::from(conjure_soul) || soul != i64::from(vitals.soul) {
+        return Err(format!("C18a durable conjure soul {soul} disagrees with relog {}", vitals.soul).into());
+    }
+    let stored: Vec<(i16, String, String, String, i64)> = sqlx::query_as(
+        "SELECT location, definition_family, definition_production_key, definition_revision_ref, quantity
+         FROM (
+           SELECT 0::smallint AS location, 0::numeric AS ordinal, item_instance_id
+           FROM game_item_container_slots
+           WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+           UNION ALL
+           SELECT 1, placement_ordinal, item_instance_id
+           FROM game_item_container_entries
+           WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+           UNION ALL
+           SELECT (slot+1)::smallint, 0, item_instance_id FROM game_character_equipment_slots
+           WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid
+         ) AS custody JOIN game_item_instances USING (item_instance_id)
+         ORDER BY location, ordinal DESC",
+    )
+    .bind(character)
+    .bind(clients.world.as_slice())
+    .fetch_all(&mut database)
+    .await?;
+    let mut persisted = stored.into_iter().map(|(location, family, key, revision, quantity)| {
+        let location = if location >= 2 {
+            let slot = items::wire_slot(u8::try_from(location - 1)?)
+                .ok_or("C18a durable equipment slot has no wire identity")?;
+            slot as i16 + 1
+        } else {
+            location
+        };
+        let reference = index.definition_ref(&family, &key, &revision)
+            .ok_or("C18a durable carried definition has no wire identity")?;
+        Ok((location, reference, quantity))
+    }).collect::<TestResult<Vec<_>>>()?;
+    persisted.sort_by_key(|(location, _, _)| *location);
+    let visible = inventory.main_backpack.iter().map(|entry| (0, entry))
+        .chain(inventory.entries.iter().map(|entry| (1, entry)))
+        .chain(inventory.equipment.iter().map(|entry| (entry.slot as i16 + 1, &entry.item)))
+        .map(|(location, entry)| (location, entry.item_definition_ref, i64::from(entry.count.get())))
+        .collect::<Vec<_>>();
+    if persisted != visible {
+        return Err(format!("C18a durable carried stacks differ from relog: {persisted:?} != {visible:?}").into());
+    }
+    let stored_nested: Vec<(Vec<i64>, String, String, String, i64)> = sqlx::query_as(
+        "WITH RECURSIVE bag_tree AS (
+           SELECT e.item_instance_id,
+                  ARRAY[row_number() OVER (ORDER BY e.placement_ordinal DESC) - 1] AS path
+           FROM game_item_container_entries e JOIN game_item_instances i USING (item_instance_id)
+           WHERE e.character_id=encode($1,'hex')::uuid AND e.world_id=encode($2,'hex')::uuid
+             AND i.definition_production_key NOT IN ('oteryn:item.tibia.i3147','oteryn:item.tibia.i3174')
+           UNION ALL
+           SELECT child.item_instance_id, parent.path || child.position
+           FROM bag_tree parent
+           CROSS JOIN LATERAL (
+             SELECT n.item_instance_id, row_number() OVER (ORDER BY n.placement_ordinal DESC) - 1 AS position
+             FROM game_item_nested_entries n WHERE n.parent_item_instance_id=parent.item_instance_id
+           ) child
+           WHERE cardinality(parent.path) < 9
+         )
+         SELECT path, definition_family, definition_production_key, definition_revision_ref, quantity
+         FROM bag_tree JOIN game_item_instances USING (item_instance_id)
+         WHERE cardinality(path) > 1 ORDER BY path",
+    )
+    .bind(character)
+    .bind(clients.world.as_slice())
+    .fetch_all(&mut database)
+    .await?;
+    let persisted_nested = stored_nested.into_iter().map(|(path, family, key, revision, count)| {
+        let reference = index.definition_ref(&family, &key, &revision)
+            .ok_or("C18a durable nested definition has no wire identity")?;
+        let path = path.into_iter().map(usize::try_from).collect::<Result<Vec<_>, _>>()?;
+        Ok((path, reference, count))
+    }).collect::<TestResult<Vec<_>>>()?;
+    let mut visible_nested = nested.iter().flat_map(|(path, entries)| {
+        entries.iter().enumerate().map(move |(position, entry)| {
+            let mut path = path.clone();
+            path.push(position);
+            (path, entry.item_definition_ref, i64::from(entry.count.get()))
+        })
+    }).collect::<Vec<_>>();
+    visible_nested.sort_by(|left, right| left.0.cmp(&right.0));
+    if persisted_nested != visible_nested {
+        return Err(format!("C18a durable nested stacks differ from relog: {persisted_nested:?} != {visible_nested:?}").into());
+    }
+    Ok(())
+}
+
 async fn write_live_admission(
     root: &std::path::Path,
     session: String,
@@ -1157,11 +1251,29 @@ async fn write_live_admission(
         if command.command_id == cast_command {
             std::fs::write(root.join("c18a-admission.bin"), &capture.inbound[start..read_offset])?;
             std::fs::write(root.join("c18a-admission-commands.json"), serde_json::to_vec(&prior_commands)?)?;
+            seal_capture(root)?;
             return Ok(());
         }
         prior_commands.push((read_offset - start, frame));
     }
     Err("C18a journey ended before the original Scorch command".into())
+}
+
+fn seal_capture(root: &std::path::Path) -> TestResult {
+    use sha2::{Digest, Sha256};
+    let directory = root.file_name().and_then(std::ffi::OsStr::to_str)
+        .ok_or("C18a capture directory lacks a run name")?;
+    for entry in std::fs::read_dir(root)? {
+        let entry = entry?;
+        let name = entry.file_name();
+        let Some(name) = name.to_str().filter(|name| name.starts_with("c18a-")) else {
+            continue;
+        };
+        let digest = Sha256::digest(std::fs::read(entry.path())?)
+            .iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+        evidence(&format!("c18a_capture_digest directory={directory} file={name} sha256={digest}"));
+    }
+    Ok(())
 }
 
 async fn trace_turn_frames(
@@ -1337,70 +1449,6 @@ fn fixed_cast_route(
     .ok_or_else(|| format!("C18a fixed route unavailable: {start:?} -> {goal:?}").into())
 }
 
-fn outdoor_escape(
-    client: &oteryn_dev_client::DevClientSession,
-    world: &BundleWorld,
-    spawn_cells: &std::collections::BTreeSet<TilePos>,
-    aggressors: &Aggressors,
-    require_lost_rat: bool,
-) -> TestResult<Option<(TilePos, Vec<StepDirection>)>> {
-    if aggressors.is_empty() {
-        return Ok(None);
-    }
-    let view = client
-        .world_entities()
-        .ok_or("C18a retreat entity view absent")?;
-    let from = tile(client.world_spatial().actor_position)?;
-    let attackers: Vec<_> = aggressors
-        .iter()
-        .filter_map(|actor| view.get(actor).map(|entity| (*actor, entity.position)))
-        .map(|(actor, position)| tile(position).map(|position| (actor, position)))
-        .collect::<Result<_, _>>()?;
-    evidence(&format!(
-        "c18a_lock_escape_positions from={from:?} aggressors={aggressors:?} visible={attackers:?}"
-    ));
-    if attackers.is_empty() {
-        return Ok(None);
-    }
-    let distance = |a: TilePos, b: TilePos| a.x.abs_diff(b.x).max(a.y.abs_diff(b.y));
-    let clearance = if require_lost_rat { 12 } else { 8 };
-    let path = route_avoiding(
-        world,
-        from,
-        |at| {
-            distance(at, from) >= 4
-                && attackers
-                    .iter()
-                    .all(|(_, attacker)| attacker.floor != at.floor || distance(at, *attacker) >= clearance)
-        },
-        |at| {
-            at.floor == from.floor
-                && distance(at, from) <= 12
-                && !spawn_cells.contains(&at)
-                && attackers
-                    .iter()
-                    .all(|(_, attacker)| attacker.floor != at.floor || distance(at, *attacker) > 1)
-                && world
-                    .base()
-                    .tile(at.x, at.y, at.floor)
-                    .is_some_and(|tile| !tile.protection_zone())
-        },
-    )
-    .filter(|path| path.len() <= 16);
-    let Some(path) = path else {
-        return if require_lost_rat {
-            Ok(None)
-        } else {
-            Err("C18a bounded outdoor escape unavailable".into())
-        };
-    };
-    let goal = path
-        .iter()
-        .try_fold(from, |at, direction| destination(world, at, *direction))
-        .ok_or("C18a escape route lost its landing")?;
-    Ok(Some((goal, path)))
-}
-
 async fn walk_once(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
@@ -1435,32 +1483,12 @@ async fn walk_path(
 ) -> TestResult<Aggressors> {
     let mut aggressors = Aggressors::new();
     let started = tokio::time::Instant::now();
-    let mut path = VecDeque::from(path.to_vec());
-    let mut detours = 0;
-    let mut index = 0;
-    while let Some(direction) = path.pop_front() {
+    for (index, &direction) in path.iter().enumerate() {
         let from = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, from, direction).ok_or("C18a route lost its planned landing")?;
-        let entities = client.world_entities().ok_or("C18a walk tile occupancy unavailable")?;
-        let occupied: BTreeMap<_, _> = entities.iter()
-            .filter(|entity| &entity.entity.identity != entities.own_identity()
-                && actor_state(entity.detail).is_some())
-            .filter_map(|entity| tile(entity.position).ok().map(|at| (at, entity.entity)))
-            .collect();
-        if detours < 8
-            && let Some(blocker) = occupied.get(&expected)
-            && let Some(detour) = route_avoiding(world, from, |at| at == goal, |at| {
-                !occupied.contains_key(&at)
-                    && !spawn_cells.contains(&at)
-                    && (vitals.is_none() || world.base().tile(at.x, at.y, at.floor)
-                        .is_some_and(|tile| !tile.protection_zone()))
-            })
-        {
-            detours += 1;
-            evidence(&format!("c18a_walk_detour attempt={detours} from={from:?} blocked={expected:?} blocker={blocker:?} goal={goal:?} route={detour:?}"));
-            path = detour.into();
-            continue;
+        if spawn_cells.contains(&expected) {
+            return Err(format!("C18a planned route crosses a spawn cell: {expected:?}").into());
         }
         wait_for_walk_tile(client, expected, vitals.as_deref_mut(), clock.as_deref_mut()).await?;
         let command = client.next_command_id();
@@ -1498,9 +1526,9 @@ async fn walk_path(
                 client.last_server_sequence()
             ));
         }
-        require_mechanic_acceptance(outcome.status, "C18a first step attempt")?;
         let actual = tile(client.world_spatial().actor_position)?;
-        if outcome.disposition != StepDisposition::Moved
+        if outcome.status != CommandStatus::Accepted
+            || outcome.disposition != StepDisposition::Moved
             || outcome.world_spatial_delta.is_none()
             || actual != expected
         {
@@ -1511,9 +1539,13 @@ async fn walk_path(
                 .filter(|entity| tile(entity.position).ok() == Some(expected))
                 .map(|entity| (entity.entity, entity.kind, entity.display_name))
                 .collect();
+            evidence(&format!("C18a first step failed: command={command} sequence={} outcome={outcome:?}", outcome.result_server_sequence));
+            if outcome.disposition == StepDisposition::Blocked {
+                let blocker = route_occupant(actual == from, occupants.iter().map(|entry| entry.0))?;
+                evidence(&format!("C18a blocked planned step command={command} blocker={blocker:?}"));
+            }
             return Err(format!("C18a first step failed: from={from:?} direction={direction:?} expected={expected:?} actual={actual:?} outcome={outcome:?} observed_destination_occupants={occupants:?}").into());
         }
-        index += 1;
         verdict::Harness::global().progress("walk");
         aggressors.extend(collect_events(client, vitals.as_deref_mut(), clock.as_deref_mut())?.aggressors);
         if outcome.step_wait_ms != 0
@@ -1651,23 +1683,33 @@ async fn log_damage_diagnostic(
         ));
     }
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
-    let identity: String = target
-        .identity
-        .iter()
-        .map(|byte| format!("{byte:02x}"))
-        .collect();
-    let authority = tokio::time::timeout(
-        Duration::from_secs(2),
-        request_fixture_control(
-            session,
-            "--inspect-damage",
-            format!("{identity} {}", target.generation),
-        ),
-    )
-    .await;
+    let authority = authoritative_damage(&session, target).await;
     evidence(&format!(
         "SEAM_EVIDENCE c18a_damage_diagnostic presentation={damage:?} server={authority:?}"
     ));
+}
+
+async fn authoritative_damage(
+    session: &str,
+    target: oteryn_dev_client::EntityRef,
+) -> TestResult<(u64, String)> {
+    let identity = target.identity.iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+    let reply = tokio::time::timeout(
+        Duration::from_secs(2),
+        request_fixture_control(
+            session.to_owned(),
+            "--inspect-damage",
+            format!("{identity} {}", target.generation),
+        ),
+    ).await??;
+    let fields = reply.split_whitespace().collect::<Vec<_>>();
+    let ["damage", total, corpse] = fields.as_slice() else {
+        return Err(format!("C18a invalid authoritative damage reply: {reply:?}").into());
+    };
+    if corpse.len() != 32 || !corpse.bytes().all(|byte| byte.is_ascii_hexdigit()) {
+        return Err("C18a invalid authoritative damage target receipt".into());
+    }
+    Ok((total.parse()?, (*corpse).to_owned()))
 }
 
 async fn received_state_payload(mut inbound: &[u8], sequence: u64, domain: u32, kind: u32) -> TestResult<Vec<u8>> {
@@ -1828,7 +1870,10 @@ impl CombatLockTrace {
                 {
                     let now = now.strip_prefix("now_us=").ok_or("C18a invalid unlock sample")?.parse()?;
                     let expiry = expiry.strip_prefix("expires_at_us=").ok_or("C18a invalid unlock deadline")?.parse()?;
-                    self.unlock_sample.get_or_insert((now, expiry));
+                    if self.unlock_sample.is_none() {
+                        evidence(&format!("C18a first server unlock sample: {line}"));
+                        self.unlock_sample = Some((now, expiry));
+                    }
                 }
                 continue;
             }

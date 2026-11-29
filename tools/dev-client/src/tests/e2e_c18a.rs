@@ -1212,6 +1212,13 @@ fn replay_live_cast(
                 assert_eq!(feedback.text(), Some("Spell cast"));
                 assert_eq!(session.combat_state(), Some(&expected_after));
                 assert_eq!(session.actor_vitals(), Some(&charged));
+                let render_vitals = oteryn_client_ui::spell_action_bar::vitals_text;
+                let rendered = render_vitals(session.actor_vitals());
+                let mut expected_vitals = observed_before;
+                expected_vitals.mana = expected_vitals.mana.checked_sub(8)
+                    .ok_or("C18a replay cannot pay the independent Scorch cost")?;
+                assert_eq!(rendered, render_vitals(Some(&expected_vitals)));
+                assert_ne!(rendered, render_vitals(Some(&observed_before)));
                 assert_eq!(session.world_entities().and_then(|entities| entities.get(&rat))
                     .and_then(|actor| health_percent(&actor.detail)), Some(expected_health));
                 drained_tx.send(()).map_err(|_| "C18a original wire peer stopped")?;

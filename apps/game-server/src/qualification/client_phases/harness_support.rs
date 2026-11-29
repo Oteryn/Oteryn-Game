@@ -1,6 +1,7 @@
 //! Shared assertions for indexed qualification rows.
 
 use super::TestResult;
+use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::native_session::{SessionError, read_frame};
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
 use oteryn_protocol_oteryn::item_view::{
@@ -203,3 +204,148 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 
 #[cfg(test)]
 mod tests;
+
+/// Assert the first logout, read the release once, and finish the TLS exchange.
+pub(super) async fn asserted_logout(
+    client: &mut DevClientSession,
+    url: &str,
+) -> TestResult<oteryn_dev_client::native_session::LogoutOutcome> {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(url).await?;
+    let session = client.join_snapshot().game_session_id;
+    let outcome = client.session_mut().logout().await?;
+    let duplicates = client.session_mut().take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("duplicate outcomes through logout: {duplicates:?}").into());
+    }
+    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
+        return Err(format!("asserted logout refused: {outcome:?}").into());
+    }
+    let released: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions
+             WHERE game_session_id=encode($1,'hex')::uuid AND session_state=3
+               AND current_transport_ref IS NULL)",
+    )
+    .bind(session.as_bytes().as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    if !released {
+        return Err(
+            format!("release absent at Accepted logout: session={session:?} {outcome:?}").into(),
+        );
+    }
+    tokio::time::timeout(
+        Duration::from_secs(10),
+        client.session_mut().await_logout_close(),
+    )
+    .await??;
+    super::evidence(&format!(
+        "ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed",
+        outcome.command_id, outcome.result_server_sequence
+    ));
+    if let Some(path) = std::env::var_os("NODE_BOOT_ASSERTED_LOGOUT_LOG")
+        .filter(|path| !path.is_empty())
+        .or_else(|| std::env::var_os("NODE_BOOT_CAST_EVIDENCE_LOG").filter(|path| !path.is_empty()))
+    {
+        use tokio::io::AsyncBufReadExt;
+        let mut lines = tokio::io::BufReader::new(tokio::fs::File::open(path).await?).lines();
+        let session = super::uuid_text(session.as_bytes());
+        while let Some(line) = lines.next_line().await? {
+            if let Some(trace) = logout_recovery_trace(&line, &session) {
+                super::evidence(&format!(
+                    "ASSERTED_LOGOUT_RECOVERY event=logout_fence_recovered session={session} trace={trace}"
+                ));
+                break;
+            }
+        }
+    }
+    Ok(outcome)
+}
+
+fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
+    let fields = || line.split(|ch: char| ch.is_ascii_whitespace() || ch == '"');
+    if !fields().any(|word| word == "event=logout_fence_recovered")
+        || !fields().any(|word| {
+            word.strip_prefix("session=")
+                .or_else(|| word.strip_prefix("game_session_id="))
+                == Some(session)
+        })
+    {
+        return None;
+    }
+    fields().find_map(|word| {
+        word.strip_prefix("trace=").filter(|trace| {
+            !trace.is_empty()
+                && trace
+                    .bytes()
+                    .all(|byte| byte.is_ascii_hexdigit() || byte == b'-')
+        })
+    })
+}
+
+/// A stationary Blocked step requires an identified live occupant.
+pub(super) fn route_occupant(
+    stationary: bool,
+    occupants: impl IntoIterator<Item = EntityRef>,
+) -> TestResult<EntityRef> {
+    if !stationary {
+        return Err("Blocked route step changed actor position".into());
+    }
+    occupants
+        .into_iter()
+        .next()
+        .ok_or_else(|| "Blocked route tile has no visible occupant".into())
+}
+
+/// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::qualification) struct DamageKey {
+    pub target: EntityRef,
+    pub command_id: u64,
+    pub server_sequence: u64,
+}
+
+/// Exact integer HP values as reported by the authoritative source.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(in crate::qualification) enum DamageValue {
+    Hit(u64),
+    Hp { before: u64, after: u64 },
+}
+
+/// One record decoded from the server hit/HP log or committed readback by the caller.
+#[allow(dead_code)]
+#[derive(Clone, Copy, Debug)]
+pub(in crate::qualification) struct ServerDamageEvidence {
+    pub key: DamageKey,
+    pub value: DamageValue,
+}
+
+/// Require exactly one matching authoritative record. Pass the assertion's correlation
+/// separately from evidence decoded from the server source.
+#[allow(dead_code)]
+pub(in crate::qualification) fn server_damage_oracle(
+    key: DamageKey,
+    asserted: DamageValue,
+    evidence: &[ServerDamageEvidence],
+) -> TestResult<()> {
+    if key.command_id == 0 || key.server_sequence == 0 {
+        return Err("damage evidence requires a nonzero command ID and sequence".into());
+    }
+    let mut matching = evidence.iter().filter(|record| record.key == key);
+    let record = matching
+        .next()
+        .ok_or_else(|| format!("missing authoritative damage evidence for {key:?}"))?;
+    if matching.next().is_some() {
+        return Err(format!("ambiguous authoritative damage evidence for {key:?}").into());
+    }
+    if record.value != asserted {
+        return Err(format!(
+            "damage evidence mismatch for {key:?}: asserted {asserted:?}, server {:?}",
+            record.value
+        )
+        .into());
+    }
+    Ok(())
+}
