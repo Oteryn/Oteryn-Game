@@ -1,13 +1,13 @@
 //! Ordinary USE -> the shared consume/transform receipt -> existing condition and chat owners.
-use super::ComposedFreshAdmission;
 use super::connection::{UseCommand, UseOutcome};
 use super::item_ref_admission::NativeItemWeights;
 use super::item_view::ItemKey;
+use super::{ComposedFreshAdmission, bundle_map_position, depot};
 use crate::durability::consume_transform::{ConsumeTransformRequest, ConsumeTransformResult};
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use crate::gameplay_transport::actor_spell::NoveltyEffectRequest;
-use oteryn_gameplay_items::novelty_items::{self, NoveltyEffects};
+use oteryn_gameplay_items::novelty_items::{self, NoveltyEffects, NoveltyKind};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 #[path = "novelty_ground_use.rs"]
 mod ground;
@@ -195,8 +195,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome(UseDisposition::Committed)));
         }
         // Reward containers retain the existing craft receipt owner and its route.
-        if !novelty_items::is_novelty(&item.definition.production_key) {
+        let Some(rule) = novelty_items::rule_for_key(&item.definition.production_key) else {
             return Ok(None);
+        };
+        if rule.kind == NoveltyKind::Dice {
+            let mut runtime = self.runtime.lock().await;
+            if bundle_map_position(&mut runtime, self.movement_cells(), actor)
+                .is_some_and(|at| depot::locker_within(at.map, at.at, 1).is_some())
+            {
+                return Ok(Some(outcome(UseDisposition::NotPossible)));
+            }
         }
         let plan = novelty_items::plan(
             native,

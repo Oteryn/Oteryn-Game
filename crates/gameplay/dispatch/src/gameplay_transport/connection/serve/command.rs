@@ -528,10 +528,17 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
 ) -> Result<bool, ServeEnd> {
+    use crate::gameplay_transport::charm_progression::observe_guard;
+
     let house_input = match admitted.continuity.house_input_pending {
         Some(false) => Ok(()),
         pending => {
-            let result = authority.house_transfer_input(*admitted).await;
+            let result = observe_guard(
+                command.command_type,
+                "house_transfer_input",
+                authority.house_transfer_input(*admitted),
+            )
+            .await;
             if pending == Some(true) && result.is_ok() {
                 admitted.continuity.house_input_pending = Some(false);
             }
@@ -540,11 +547,14 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     };
     let failure = match house_input {
         Err(error) => Some(("house_transfer_input", error)),
-        Ok(()) => authority
-            .activity_transfer_input(*admitted)
-            .await
-            .err()
-            .map(|error| ("activity_transfer_input", error)),
+        Ok(()) => observe_guard(
+            command.command_type,
+            "activity_transfer_input",
+            authority.activity_transfer_input(*admitted),
+        )
+        .await
+        .err()
+        .map(|error| ("activity_transfer_input", error)),
     };
     let Some((guard, error)) = failure else {
         return Ok(true);
