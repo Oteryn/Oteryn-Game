@@ -45,9 +45,9 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     Some(())
 }
 
-/// Publish a committed background inventory change, including a Newhaven kit or combat expiry.
+/// Publish a marked inventory change after a command or on a background refresh.
 /// A failed read retains the existing pending-refresh retry; no lane/Runtime lock is held.
-pub(in crate::gameplay_transport) async fn refresh_newhaven_inventory<
+pub(in crate::gameplay_transport) async fn refresh_changed_inventory<
     S: AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 >(
@@ -59,7 +59,7 @@ pub(in crate::gameplay_transport) async fn refresh_newhaven_inventory<
     views: Option<&mut ContainerViewState>,
     sequence: &mut u64,
 ) -> Option<()> {
-    if authority.take_newhaven_inventory_changed(admitted.game_session_id)
+    if authority.take_inventory_changed(admitted.game_session_id)
         && let Some(view) = view
     {
         refresh(stream, authority, actor, admitted, view, views, sequence).await?;

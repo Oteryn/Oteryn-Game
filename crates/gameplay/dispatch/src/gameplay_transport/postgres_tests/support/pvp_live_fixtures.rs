@@ -961,8 +961,8 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 let revision: String = sqlx::query_scalar("SELECT revision::text FROM game_character_equipment_state WHERE character_id=encode($1,'hex')::uuid")
                     .bind(id(101).as_slice()).fetch_one(&h.pool).await?;
                 assert_eq!(revision, "3", "both expiries update the equipment projection");
-                assert!(owner.take_newhaven_inventory_changed(target_session));
-                assert!(!owner.take_newhaven_inventory_changed(target_session));
+                assert!(owner.take_inventory_changed(target_session));
+                assert!(!owner.take_inventory_changed(target_session));
                 assert!(
                     owner.observe_character_equipment(target, target_session).await
                         .ok_or("fenced equipment after combat expiry")?.is_empty()

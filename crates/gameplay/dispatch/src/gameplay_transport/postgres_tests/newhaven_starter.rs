@@ -331,7 +331,7 @@ fn scenario(case: KitCase) -> TestResult {
                 let mut admitted = deps.admitted;
                 admitted.item_fence = Some(fence);
                 let mut sequence = 1;
-                crate::gameplay_transport::connection::refresh_newhaven_inventory(
+                crate::gameplay_transport::connection::refresh_changed_inventory(
                     &mut writer,
                     &owner,
                     deps.actor,
@@ -370,7 +370,7 @@ fn scenario(case: KitCase) -> TestResult {
                 // Paladin supplies plus the first-login rope and shovel.
                 assert_eq!(published.entries.len(), 6);
                 assert!(view.continuity().inventory_revision > before);
-                assert!(!owner.take_newhaven_inventory_changed(deps.admitted.game_session_id));
+                assert!(!owner.take_inventory_changed(deps.admitted.game_session_id));
             } else {
                 admit(&owner, &deps, &request).await?;
             }

@@ -611,8 +611,8 @@ pub trait FreshAdmissionAuthority {
         0
     }
 
-    /// Consume the bounded display notification for a background inventory change.
-    fn take_newhaven_inventory_changed(&self, _session: GameSessionId) -> bool {
+    /// Consume the bounded display notification for a committed inventory change.
+    fn take_inventory_changed(&self, _session: GameSessionId) -> bool {
         false
     }
 

@@ -14,19 +14,39 @@ use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent,
 use std::num::NonZeroU32;
 
 const BLANK: &str = "oteryn:item.tibia.i3147";
+const LIGHT_MISSILE: &str = "oteryn:item.tibia.i3174";
 const MISSILE: &str = "oteryn:item.tibia.i3198";
 
 #[test]
 fn magic2_conjure_postgres_full_bag_rolls_back_then_merges_mints_and_replays() -> TestResult {
-    large_stack(|| scenarios(&[(true, false)]))
+    large_stack(|| scenarios(&[Scenario::FullBag]))
 }
 
 #[test]
 fn magic2_conjure_postgres_missing_bag_rolls_back_and_missing_reagent_is_terminal() -> TestResult {
-    large_stack(|| scenarios(&[(false, true), (false, false)]))
+    large_stack(|| scenarios(&[Scenario::MissingReagent, Scenario::MissingBag]))
 }
 
-fn scenarios(cases: &[(bool, bool)]) -> TestResult {
+#[test]
+fn rune_conjure_publishes_inventory_update() -> TestResult {
+    large_stack(|| scenarios(&[Scenario::RunePublish]))
+}
+
+#[test]
+fn rune_conjure_commits_durably() -> TestResult {
+    large_stack(|| scenarios(&[Scenario::RuneDurable]))
+}
+
+#[derive(Clone, Copy)]
+enum Scenario {
+    FullBag,
+    MissingReagent,
+    MissingBag,
+    RunePublish,
+    RuneDurable,
+}
+
+fn scenarios(cases: &[Scenario]) -> TestResult {
     run(async |admin| {
         // Compile content before opening the admission holder; cold Native setup can exceed
         // the holder's idle lifetime on a contended CI worker.
@@ -38,16 +58,8 @@ fn scenarios(cases: &[(bool, bool)]) -> TestResult {
                 "../../../../../../tools/content-schema/native-gameplay/canary-thalom-world.json"
             )),
         )?;
-        for &(full, missing_reagent) in cases {
-            scenario(
-                admin.clone(),
-                world,
-                &controller,
-                &pin,
-                full,
-                missing_reagent,
-            )
-            .await?;
+        for &case in cases {
+            scenario(admin.clone(), world, &controller, &pin, case).await?;
         }
         Ok(())
     })
@@ -60,9 +72,12 @@ async fn scenario(
     world: crate::foundation::WorldId,
     controller: &crate::content::ContentActivationController,
     pin: &crate::content::NativeEntryContentPin,
-    full: bool,
-    missing_reagent: bool,
+    case: Scenario,
 ) -> TestResult {
+    let full = matches!(case, Scenario::FullBag);
+    let missing_reagent = matches!(case, Scenario::MissingReagent);
+    let light_rune = matches!(case, Scenario::RunePublish | Scenario::RuneDurable);
+    let druid = !matches!(case, Scenario::MissingBag);
     let h = Harness::create_with_admission_seed(admin, "magic2_conjure", true, false).await?;
     eprintln!("POSTGRES_STARTED MAGIC-2 conjure full={full}");
     prepare_current_session(&h).await?;
@@ -111,11 +126,7 @@ async fn scenario(
     let build = convert_vocation(
         formula,
         &DurableBuildState::default(),
-        if full || missing_reagent {
-            "druid"
-        } else {
-            "paladin"
-        },
+        if druid { "druid" } else { "paladin" },
     )
     .map_err(debug)?;
     h.root
@@ -143,7 +154,7 @@ async fn scenario(
                 actor,
                 session,
                 CharacterCastFacts {
-                    vocation: if full || missing_reagent {
+                    vocation: if druid {
                         crate::spell::Vocation::Druid
                     } else {
                         crate::spell::Vocation::Paladin
@@ -173,6 +184,9 @@ async fn scenario(
     if missing_reagent {
         seed_main_backpack(&h, &[]).await?;
     }
+    if light_rune {
+        seed_main_backpack(&h, &[(BLANK, 2)]).await?;
+    }
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
             .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&h.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
@@ -194,7 +208,11 @@ async fn scenario(
         })
     };
     // Without a bag, use a reagent-free spell so the failure reaches the destination writer.
-    let intent = find(if full || missing_reagent { 3198 } else { 3447 })?;
+    let intent = find(match case {
+        Scenario::RunePublish | Scenario::RuneDurable => 3174,
+        Scenario::FullBag | Scenario::MissingReagent => 3198,
+        Scenario::MissingBag => 3447,
+    })?;
     assert!(
         AdmissionRetryBudget::for_root(&session, &h.root)
             .retry_until(async || owner.ensure_source_map_initialized().await)
@@ -215,10 +233,42 @@ async fn scenario(
             .ok()
     };
     let before = owner.observe_vitals(actor, session).await.ok_or("vitals")?;
+    if light_rune {
+        assert_eq!(quantity(&h, BLANK).await?, 2);
+        assert_eq!(quantity(&h, LIGHT_MISSILE).await?, 0);
+        match case {
+            Scenario::RunePublish => {
+                let mut admitted = deps.admitted;
+                admitted.first_entry = super::FirstEntryOutcome::Positioned;
+                let (current, _) = super::FreshAdmissionStore::from_root(h.root.clone())
+                    .current_session_at(session)
+                    .await?;
+                admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
+                assert!(admitted.item_fence.is_some());
+                check_inventory_publication(&owner, admitted, intent).await?;
+            }
+            _ => {
+                let outcome = cast(1).await.ok_or("rune cast result")?;
+                assert_eq!(outcome.disposition, SpellCastDisposition::Cast);
+                let paid = outcome.vitals.ok_or("rune cast vitals")?;
+                assert_eq!(paid.1.mana, before.1.mana - 120);
+            }
+        }
+        assert_eq!(quantity(&h, BLANK).await?, 1);
+        assert_eq!(quantity(&h, LIGHT_MISSILE).await?, 10);
+        assert_eq!(receipt_count(&h).await?, 1);
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
+    }
     if full {
         let holder = h.root.try_acquire_ready().map_err(debug)?;
         assert!(
-            owner.cast_spell_completion(actor, session, 1, intent).await.is_none(),
+            owner
+                .cast_spell_completion(actor, session, 1, intent)
+                .await
+                .is_none(),
             "a busy holder leaves the full-bag cast pending"
         );
         drop(holder);
@@ -312,4 +362,116 @@ async fn receipt_count(h: &Harness) -> TestResult<i64> {
 async fn quantity(h: &Harness, key: &str) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT COALESCE(sum(i.quantity),0)::bigint FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE i.definition_production_key=$1 AND i.lifecycle=1 AND e.character_id=encode($2,'hex')::uuid")
         .bind(key).bind(id(41).as_slice()).fetch_one(&h.pool).await?)
+}
+
+async fn check_inventory_publication(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: super::AdmittedSession,
+    intent: SpellCastIntent,
+) -> TestResult {
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, CommandStatus, MessageType,
+        actor_spell::{self, COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT},
+        decode_command_result, decode_snapshot_chunk, decode_state_delta, decode_wire_envelope,
+        encode_client_command_for_session,
+        item_view::{STATE_DOMAIN_CHARACTER_INVENTORY, decode_character_inventory},
+    };
+
+    admitted.continuity.selected_capabilities =
+        SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6])
+            .ok_or("item and spell capabilities")?;
+    let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let serving = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS);
+    let driving = async move {
+        let mut initial = None;
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            match envelope.message_type() {
+                MessageType::SnapshotChunk => {
+                    let (_, domains) = decode_snapshot_chunk(envelope.payload()).map_err(debug)?;
+                    for domain in domains {
+                        if domain.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY {
+                            initial =
+                                Some(decode_character_inventory(domain.payload).map_err(debug)?);
+                        }
+                    }
+                }
+                MessageType::SnapshotCommit => break,
+                _ => {}
+            }
+        }
+        let initial = initial.ok_or("initial inventory")?;
+        let [blank] = initial.entries.as_slice() else {
+            return Err("initial inventory must contain only the blank rune stack".into());
+        };
+        assert_eq!(blank.count.get(), 2);
+        let payload = actor_spell::encode_spell_cast_intent(&intent);
+        let command = encode_client_command_for_session(
+            admitted.continuity.connection_generation,
+            &ClientCommandValue {
+                command_id: admitted.continuity.next_command_id,
+                command_type: COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
+                payload: &payload,
+            },
+            admitted.game_session_id.as_bytes(),
+        )
+        .map_err(debug)?;
+        write_frame(&mut client, &command).await?;
+        let mut cast_seen = false;
+        let mut published = None;
+        loop {
+            let frame = read_frame(&mut client).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            match envelope.message_type() {
+                MessageType::CommandResult => {
+                    let result = decode_command_result(envelope.payload()).map_err(debug)?;
+                    assert_eq!(result.command_id, admitted.continuity.next_command_id);
+                    if cast_seen {
+                        assert_eq!(result.status, CommandStatus::DuplicateReplay);
+                        break;
+                    }
+                    assert_eq!(result.status, CommandStatus::Accepted);
+                    assert_eq!(
+                        actor_spell::decode_spell_cast_result(result.payload).map_err(debug)?,
+                        SpellCastDisposition::Cast
+                    );
+                    cast_seen = true;
+                    // The replay result bounds the original command's same-turn effects.
+                    write_frame(&mut client, &command).await?;
+                }
+                MessageType::StateDelta => {
+                    let delta = decode_state_delta(envelope.payload()).map_err(debug)?;
+                    if delta.domain_id == STATE_DOMAIN_CHARACTER_INVENTORY {
+                        assert!(cast_seen, "the spell result precedes its inventory update");
+                        assert!(published.is_none());
+                        published = Some(decode_character_inventory(delta.payload).map_err(debug)?);
+                    }
+                }
+                _ => {}
+            }
+        }
+        let updated = published.ok_or("successful conjure did not publish an inventory delta")?;
+        let blanks = updated
+            .entries
+            .iter()
+            .find(|entry| entry.item_definition_ref == blank.item_definition_ref);
+        let runes = updated
+            .entries
+            .iter()
+            .find(|entry| entry.item_definition_ref != blank.item_definition_ref);
+        assert_eq!(updated.entries.len(), 2);
+        assert_eq!(blanks.map(|entry| entry.count.get()), Some(1));
+        assert_eq!(runes.map(|entry| entry.count.get()), Some(10));
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    let (_, result) = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        super::fixture::join_two(serving, driving),
+    )
+    .await?;
+    result
 }
