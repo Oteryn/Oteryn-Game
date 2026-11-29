@@ -79,16 +79,18 @@ impl CombatLock {
         running(self.kill_until, now)
     }
 
+    /// The last PvP deadline that can keep logout blocked.
+    pub fn logout_block_until(&self) -> Option<SemanticTimeMicros> {
+        self.logout_until.max(self.pz_until).max(self.kill_until)
+    }
+
     /// Logout: any PvP block, the PZ block, the kill block or the PvE in-fight deadline.
     pub fn blocks_logout(
         &self,
         now: SemanticTimeMicros,
         pve_in_fight_until: Option<SemanticTimeMicros>,
     ) -> bool {
-        running(self.logout_until, now)
-            || self.pz_block_running(now)
-            || self.kill_block_running(now)
-            || running(pve_in_fight_until, now)
+        running(self.logout_block_until().max(pve_in_fight_until), now)
     }
 
     /// Stepping onto a protection-zone tile: the PZ block or the kill block bars it.

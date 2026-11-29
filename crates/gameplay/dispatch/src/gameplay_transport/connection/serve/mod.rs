@@ -95,6 +95,7 @@ struct ServeState {
     pacer: StepPacer,
     visibility_refresh: Option<tokio::time::Interval>,
     combat_refresh: Option<tokio::time::Interval>,
+    combat_unlock_due: Option<tokio::time::Instant>,
     npc_shown: Option<WireEntityRef>,
     npc_refresh: Option<tokio::time::Interval>,
     chat_refresh: Option<tokio::time::Interval>,

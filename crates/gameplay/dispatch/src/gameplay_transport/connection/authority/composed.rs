@@ -1951,6 +1951,21 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn combat_unlock_deadline(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<tokio::time::Instant> {
+        let states = self.states.spell_states.lock().await;
+        let attack = self.states.attack.lock().await;
+        let now = self.owner_now();
+        let deadline = attack
+            .in_fight_until(actor, session, now)
+            .max(pvp_live::logout_block_until(&states, actor, session));
+        let remaining = deadline.map_or(0, |until| until.get().saturating_sub(now.get()));
+        tokio::time::Instant::now().checked_add(Duration::from_micros(remaining))
+    }
+
     /// ATTACK-1b: every 250 ms while a session has domain 10, so a 2000 ms swing is late by at
     /// most one refresh; the Serene cadence drains as well.
     async fn tick_combat(

@@ -553,6 +553,7 @@ async fn live<A: FreshAdmissionAuthority>(
         npc_refresh,
         npc_shown,
         combat_refresh,
+        combat_unlock_due: None,
         visibility_refresh,
         pacer,
         step_holder,

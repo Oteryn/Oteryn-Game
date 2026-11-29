@@ -30,17 +30,29 @@ pub(in crate::gameplay_transport) fn tracked(
         .iter()
         .any(|(a, s, _)| *a == actor && *s == session)
 }
+pub(in crate::gameplay_transport) fn logout_block_until(
+    states: &ChannelSpellStates,
+    actor: ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> Option<oteryn_simulation_determinism::SemanticTimeMicros> {
+    if states.is_dead(actor) {
+        return None;
+    }
+    states
+        .pvp_locks
+        .iter()
+        .filter(|(a, s, _)| *a == actor && *s == session)
+        .filter_map(|(_, _, lock)| lock.logout_block_until())
+        .max()
+}
+
 pub(in crate::gameplay_transport) fn logout_blocked(
     states: &ChannelSpellStates,
     actor: ExactActorRef,
     session: crate::foundation::GameSessionId,
     now: oteryn_simulation_determinism::SemanticTimeMicros,
 ) -> bool {
-    !states.is_dead(actor)
-        && states
-            .pvp_locks
-            .iter()
-            .any(|(a, s, l)| *a == actor && *s == session && l.blocks_logout(now, None))
+    logout_block_until(states, actor, session).is_some_and(|until| until > now)
 }
 pub(in crate::gameplay_transport) fn pz_blocked(
     states: &ChannelSpellStates,
