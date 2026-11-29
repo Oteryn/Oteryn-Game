@@ -96,6 +96,22 @@ fn replay_projection(
                 .map_err(|error| format!("{error:?}"))?,
         );
         let (client, peer) = entity_peer(
+            snapshot.clone(),
+            &[6],
+            vec![entities_push(41, 5, 6, &introduced)?],
+        );
+        let mut session = Session::admit(client, entity_admission()?).await?;
+        session.service_liveness(Duration::from_millis(300)).await?;
+        assert_eq!(
+            session
+                .world_entities()
+                .and_then(|entities| entities.get(&corpse.entity)),
+            Some(&corpse),
+        );
+        drop(session);
+        peer.await??;
+
+        let (client, peer) = entity_peer(
             snapshot,
             &[6],
             vec![

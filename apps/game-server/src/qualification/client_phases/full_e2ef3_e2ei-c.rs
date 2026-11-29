@@ -30,6 +30,7 @@ pub(super) struct Hunt<'a> {
 
 pub(super) struct Corpse {
     entity: WorldSpatialEntity,
+    target: oteryn_dev_client::EntityRef,
     handle: ItemHandle,
     pub(super) entries: Vec<ItemEntry>,
 }
@@ -156,7 +157,7 @@ impl Hunt<'_> {
         client: &mut DevClientSession,
         deadline: Instant,
         sources: &BTreeSet<&str>,
-    ) -> TestResult<(WorldSpatialEntity, ItemHandle)> {
+    ) -> TestResult<(WorldSpatialEntity, ItemHandle, oteryn_dev_client::EntityRef)> {
         let names: Vec<_> = sources
             .iter()
             .filter_map(|key| key.strip_prefix("oteryn:creature."))
@@ -345,7 +346,7 @@ impl Hunt<'_> {
                     return Err(format!("restore fight mode after kill: {restored:?}").into());
                 }
                 verdict::Harness::global().progress("kill");
-                return Ok((corpse, handle));
+                return Ok((corpse, handle, target.entity));
             }
             if Instant::now() >= deadline {
                 let stop = client.session_mut().attack_target(None).await?;
@@ -393,7 +394,7 @@ impl Hunt<'_> {
 
     async fn open(
         client: &mut DevClientSession,
-        (entity, handle): (WorldSpatialEntity, ItemHandle),
+        (entity, handle, target): (WorldSpatialEntity, ItemHandle, oteryn_dev_client::EntityRef),
     ) -> TestResult<Corpse> {
         let used = client.use_item(handle).await?;
         if used.status != CommandStatus::Accepted || used.disposition != UseDisposition::Committed {
@@ -412,6 +413,7 @@ impl Hunt<'_> {
             .clone();
         Ok(Corpse {
             entity,
+            target,
             handle,
             entries,
         })
@@ -458,38 +460,31 @@ fn loot_deadline() -> Instant {
     deadline
 }
 
-fn verify_corpse_retirement_timing(
-    step: &mut &'static str,
-    leave_sequence: u64,
-    stale_use: UseDisposition,
-) -> TestResult {
-    *step = "verify-server-corpse-retirement-timing";
-    Err(format!("SERVER-GAP missing server timestamps for rat corpse materialization and retirement; leave-sequence={leave_sequence}; stale-use={stale_use:?}; 60s fallback at 1357_instance_corpse_mint.sql:164; enter/leave projection at world_spatial_entities.rs:188").into())
-}
-
 async fn decay(
     client: &mut Option<DevClientSession>,
     clients: &SeamClients<'_>,
     hunt: &Hunt<'_>,
     step: &mut &'static str,
-    town: TilePos,
 ) -> TestResult {
     let live = client.as_mut().ok_or("connection closed")?;
     let corpse = hunt
         .lootable(live, step, "kill", "leave-loot", loot_deadline())
         .await?;
+    let receipt =
+        super::super::client_row_i06::CorpseReceipt::load(clients, &corpse.entity, corpse.target)
+            .await?;
     let before = quantities(live)?;
     let at = tile(corpse.entity.position)?;
     let stationary = live.world_spatial().actor_position;
     *step = "observe-decay";
-    let deadline = Instant::now() + Duration::from_secs(75);
+    let deadline = Instant::now() + super::super::client_row_i06::RETIREMENT_OBSERVATION_BUDGET;
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    let leave_sequence = loop {
+    loop {
         let position = live.world_spatial().actor_position;
         if position != stationary {
             return Err(format!("actor left the decay observation cell;expected={stationary:?};observed={position:?}").into());
         }
-        if let Some(sequence) = live
+        if let Some(_sequence) = live
             .take_events()
             .into_iter()
             .find_map(|event| match event {
@@ -501,7 +496,7 @@ async fn decay(
                 _ => None,
             })
         {
-            break sequence;
+            break;
         }
         if Instant::now() >= deadline {
             return Err(format!(
@@ -511,7 +506,8 @@ async fn decay(
             .into());
         }
         live.service_liveness(Duration::from_millis(100)).await?;
-    };
+    }
+    receipt.assert_retired(clients).await?;
     *step = "retired-loot-unavailable";
     let stale_use = live.use_item(corpse.handle).await?;
     if stale_use.status != CommandStatus::Accepted
@@ -538,7 +534,6 @@ async fn decay(
         .into());
     }
     *step = "relogin-retirement";
-    travel(live, hunt.world, |cell| cell == town).await?;
     let session_id = live.join_snapshot().game_session_id;
     let mut db = <sqlx::PgConnection as sqlx::Connection>::connect(clients.url).await?;
     let unlock_deadline = Instant::now() + Duration::from_secs(65);
@@ -608,7 +603,7 @@ async fn decay(
         )
         .into());
     }
-    verify_corpse_retirement_timing(step, leave_sequence, stale_use.disposition)
+    receipt.assert_retired(clients).await
 }
 
 fn request(action: Action) -> loot::QuickLootRequest {
@@ -1340,6 +1335,38 @@ fn setup_failure(started: Instant, error: &(dyn std::error::Error + 'static)) {
     }
 }
 
+pub(super) async fn run_i06(clients: &SeamClients<'_>) -> TestResult {
+    let started = Instant::now();
+    let mut step = "setup";
+    let outcome = async {
+        let world = full_e2ef7::qualification_world(clients)?;
+        let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
+        let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
+        let hunt = Hunt {
+            world,
+            spawns: &metadata.spawns,
+        };
+        let mut client = Some(connect_world(clients, 0xc5).await?);
+        decay(&mut client, clients, &hunt, &mut step).await
+    }
+    .await;
+    match &outcome {
+        Ok(()) => result(
+            I06,
+            started,
+            "rat-kill-untouched-loot-decay-stale-use-move-fresh-absence",
+            None,
+        ),
+        Err(error) => result(
+            I06,
+            started,
+            "",
+            Some((step, &error.to_string(), &verdict::classify(error.as_ref()))),
+        ),
+    }
+    outcome
+}
+
 pub(super) async fn run(
     starter: TestResult<DevClientSession>,
     clients: &SeamClients<'_>,
@@ -1381,21 +1408,23 @@ pub(super) async fn run(
         spawns: &metadata.spawns,
     };
     let mut client = Some(live);
-    let mut step = "kill";
-    match decay(&mut client, clients, &hunt, &mut step, town).await {
-        Ok(()) => result(
-            I06,
-            started,
-            "rat-kill-untouched-loot-decay-stale-use-move-fresh-absence",
-            None,
-        ),
-        Err(error) => {
-            result(
+    if !super::i06_selected_in_rows() {
+        let mut step = "kill";
+        match decay(&mut client, clients, &hunt, &mut step).await {
+            Ok(()) => result(
                 I06,
                 started,
-                "",
-                Some((step, &error.to_string(), &verdict::classify(error.as_ref()))),
-            );
+                "rat-kill-untouched-loot-decay-stale-use-move-fresh-absence",
+                None,
+            ),
+            Err(error) => {
+                result(
+                    I06,
+                    started,
+                    "",
+                    Some((step, &error.to_string(), &verdict::classify(error.as_ref()))),
+                );
+            }
         }
     }
 
@@ -1476,20 +1505,6 @@ pub(super) async fn run(
         return Err("I07 return did not reach town".into());
     }
     Ok(client)
-}
-
-#[test]
-fn rat_retirement_requires_server_timestamps() {
-    let mut step = "relogin-retirement";
-    let result = verify_corpse_retirement_timing(&mut step, 17, UseDisposition::StaleState);
-    assert_eq!(step, "verify-server-corpse-retirement-timing");
-    assert!(result.is_err_and(|error| {
-        let error = error.to_string();
-        error.contains("missing server timestamps")
-            && error.contains("leave-sequence=17")
-            && error.contains("stale-use=StaleState")
-            && error.contains("60s fallback")
-    }));
 }
 
 #[test]

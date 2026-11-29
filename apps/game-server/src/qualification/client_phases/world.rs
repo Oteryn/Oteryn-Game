@@ -1977,11 +1977,8 @@ pub(super) async fn journeys(
                 .await;
             }
             if e2e_row_selected(117) {
-                verdict::indexed("I06.client", async {
-                    client_row_i06::run_packet(clients).await;
-                    release_row_characters(clients).await
-                })
-                .await;
+                verdict::indexed("I06.full", full_e2ef3::run_i06(clients)).await;
+                verdict::indexed("I06.client", client_row_i06::run_packet(clients)).await;
             }
             if e2e_row_selected(118) {
                 verdict::indexed("I07.client", async {

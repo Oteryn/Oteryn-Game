@@ -317,6 +317,14 @@ async fn open_backpack(client: &mut oteryn_dev_client::DevClientSession) -> Test
     Ok(())
 }
 
+pub(super) async fn run_i06(clients: &SeamClients<'_>) -> TestResult {
+    e2ei_c::run_i06(clients).await
+}
+
+fn i06_selected_in_rows() -> bool {
+    verdict::Groups::from_env().is_ok_and(|groups| groups.runs("rows")) && e2e_row_selected(117)
+}
+
 pub(super) async fn run(
     client: oteryn_dev_client::DevClientSession,
     clients: &SeamClients<'_>,
