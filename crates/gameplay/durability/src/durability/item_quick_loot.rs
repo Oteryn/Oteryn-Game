@@ -487,6 +487,11 @@ const LOOT_ALL_NEARBY: &str = "
             WHERE g.world_id=encode($1,'hex')::uuid AND g.channel_id=encode($2,'hex')::uuid
               AND g.spatial_position=cell.position AND g.runtime_scope_ownership_generation=$4::text::numeric
               AND i.lifecycle=1 AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
+              AND EXISTS (
+                  SELECT 1 FROM game_item_corpse_container_entries e
+                  JOIN game_item_instances loot USING (item_instance_id)
+                  WHERE e.parent_item_instance_id=i.item_instance_id AND loot.lifecycle=1
+              )
             ORDER BY i.item_instance_id
             LIMIT $5
         ) AS corpse

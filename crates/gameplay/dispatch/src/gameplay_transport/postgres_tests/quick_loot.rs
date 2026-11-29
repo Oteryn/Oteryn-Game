@@ -359,7 +359,7 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
         let entries: Vec<(u8, u16, i8)> = match case {
             // The actor at x=7 can loot from x=6 and x=8 in the same batch.
             Case::ActorLootAll => vec![(99, 8, 7), (100, 6, 7), (101, 9, 7)],
-            Case::ActorLootAllCap => (99..130)
+            Case::ActorLootAllCap => (98..130)
                 .map(|kill| (kill, 8, 7))
                 .chain([(130, 6, 7), (131, 9, 7)])
                 .collect(),
@@ -408,7 +408,13 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
                 other => return Err(debug(other)),
             };
             let mut items = Vec::new();
-            let entry_count = if pouch { 3 } else { 2 };
+            let entry_count = if case == Case::ActorLootAllCap && kill == 98 {
+                0
+            } else if pouch {
+                3
+            } else {
+                2
+            };
             for ordinal in 1..=entry_count {
                 let mut entry = harness
                     .root
@@ -604,8 +610,8 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
                 Case::ActorLootAllCap => {
                     let (outside, reachable) = corpses.split_last().ok_or("outside corpse")?;
                     let (west, east) = reachable.split_last().ok_or("west corpse")?;
-                    let first = (corpse_id, items);
-                    let mut east: Vec<_> = east.iter().chain([&first]).collect();
+                    assert!(items.is_empty());
+                    let mut east: Vec<_> = east.iter().collect();
                     assert_eq!(east.len(), 31);
                     east.sort_unstable_by_key(|(id, _)| *id);
                     let mut expected: Vec<_> = east[..30]
@@ -630,7 +636,10 @@ fn scenario(case: Case) -> impl AsyncFnOnce(String) -> TestResult {
                     for (corpse, items) in [east[30], outside] {
                         assert_eq!(corpse_items(&harness.pool, *corpse).await?, *items);
                     }
-                    println!("QUICK_LOOT_NEARBY_FIELD_CAP east=30 west=1 excluded=2 items=62");
+                    assert!(corpse_items(&harness.pool, corpse_id).await?.is_empty());
+                    println!(
+                        "QUICK_LOOT_NEARBY_FIELD_CAP east=30 west=1 excluded=2 empty_ignored=1 items=62"
+                    );
                 }
                 Case::TileLootAll
                 | Case::TileLootAllCap
