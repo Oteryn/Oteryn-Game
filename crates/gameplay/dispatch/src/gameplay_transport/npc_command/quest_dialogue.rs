@@ -121,6 +121,7 @@ pub(super) struct Step {
     context: Context,
     topic: Topic,
     next_topic: Option<Topic>,
+    clear_topic_before_transition: bool,
     transition: Option<String>,
     reply: Vec<String>,
     failure_reply: Vec<String>,
@@ -128,6 +129,14 @@ pub(super) struct Step {
 }
 
 impl Step {
+    pub(super) fn discard_offer_if_preserved(mut self, offer: &str) -> Self {
+        if self.next_topic.is_none() && self.topic.value.as_deref() == Some(offer) {
+            self.next_topic = Some(Topic::default());
+            self.clear_topic_before_transition = true;
+        }
+        self
+    }
+
     pub(super) fn with_failure_reply(mut self, lines: Vec<String>) -> Self {
         self.failure_reply = lines;
         self
@@ -185,6 +194,7 @@ pub(super) fn prepare(
         context,
         topic,
         next_topic: choice.next_topic,
+        clear_topic_before_transition: false,
         transition: choice.transition,
         reply: choice.reply,
         failure_reply: Vec::new(),
@@ -419,6 +429,10 @@ pub(super) async fn apply(
         }
         if state.topic(&step.context) != step.topic {
             return rejected();
+        }
+        // Switching away from an offer retires it even if the writer refuses.
+        if step.clear_topic_before_transition {
+            state.apply_topic(step.context.clone(), Some(Topic::default()));
         }
         state.pending = Some(Pending {
             actor,

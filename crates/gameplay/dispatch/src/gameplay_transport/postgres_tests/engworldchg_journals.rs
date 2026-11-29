@@ -813,40 +813,81 @@ async fn hive_journey(
         .bind(shared_world_progress::HIVE_QUEST)
         .bind(shared_world_progress::BINDINGS[4].key).fetch_one(&h.pool).await?;
     assert_eq!(current_cycle, 25);
-    owner.refresh_quest_session(admitted.game_session_id, false).await;
-    owner.clock_origin = owner
-        .clock_origin
-        .checked_sub(std::time::Duration::from_secs(2))
-        .ok_or("NPC clock")?;
-    let commands = ["hi", "reward", "yes"]
-        .into_iter()
-        .zip(admitted.continuity.next_command_id..)
-        .map(|(text, command)| {
-            let payload = encode_npc_talk_intent(&NpcTalkIntent {
-                npc_actor: orockle,
-                text: text.into(),
-            })
-            .map_err(debug)?;
-            Ok((command, 7, payload))
-        })
-        .collect::<TestResult<_>>()?;
-    let results =
-        super::questl2_fixture::wire_sequence_observed(owner, admitted, commands, async |index, _| {
-            if index == 1 {
-                assert_eq!(value(h, hive_access::FAVOUR).await?, 50);
-                assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
-            }
-            Ok(())
-        })
-        .await?;
-    assert_eq!(results.len(), 3);
-    for result in results {
+    for (name, serial) in ["kollos", "monolith"].into_iter().zip(serial..) {
         assert_eq!(
-            decode_npc_intent_result(&result).map_err(debug)?,
+            talk(owner, admitted, orockle, serial, name).await?,
             NpcIntentDisposition::Ok
         );
     }
-    assert_eq!(value(h, hive_access::FAVOUR).await?, 0);
+    // Seed completed objectives while keeping mission acceptance and turn-in on their live paths.
+    // Both are reportable in the same conversation.
+    let objectives = [4, 5].map(|task| {
+        let binding = &shared_world_progress::BINDINGS[task];
+        (binding.track.into(), binding.required)
+    });
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h, owner, admitted, &objectives, 91,
+    )
+    .await?;
+    for task in [4, 5] {
+        assert_eq!(
+            value(h, shared_world_progress::ACTIVE_TRACKS[task]).await?,
+            1
+        );
+    }
+    assert_eq!(value(h, hive_access::FAVOUR).await?, 50);
+    assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
+    owner.refresh_quest_session(admitted.game_session_id, false).await;
+    // Each sequence stays on one wire connection and within the NPC talk rate limit.
+    let earned = hive_access::favour_reward(4) + hive_access::favour_reward(5);
+    for words in [
+        &["hi", "reward", "report", "yes"][..],
+        &["hi", "reward", "report", "yes"], // No completed mission remains.
+        &["hi", "reward", "antenna", "yes"], // Refused at stage two.
+        &["hi", "reward", "kollos", "yes"],
+        &["hi", "reward", "yes"], // An uncontested offer can still be bought.
+    ] {
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("NPC clock")?;
+        let commands = words
+            .iter()
+            .zip(admitted.continuity.next_command_id..)
+            .map(|(&text, command)| {
+                let payload = encode_npc_talk_intent(&NpcTalkIntent {
+                    npc_actor: orockle,
+                    text: text.into(),
+                })
+                .map_err(debug)?;
+                Ok((command, 7, payload))
+            })
+            .collect::<TestResult<_>>()?;
+        let results = super::questl2_fixture::wire_sequence_observed(
+            owner, admitted, commands, async |index, _| {
+                if index == 1 {
+                    assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
+                }
+                Ok(())
+            },
+        )
+        .await?;
+        assert_eq!(results.len(), words.len());
+        for (&word, result) in words.iter().zip(results) {
+            let expected = if word == "antenna" {
+                NpcIntentDisposition::Rejected
+            } else {
+                NpcIntentDisposition::Ok
+            };
+            assert_eq!(decode_npc_intent_result(&result).map_err(debug)?, expected);
+        }
+        if words.len() == 4 {
+            assert_eq!(value(h, hive_access::PURCHASED).await?, 0, "{words:?}");
+            assert_eq!(value(h, hive_access::FAVOUR).await?, 50 + earned);
+            assert_eq!(value(h, shared_world_progress::ACTIVE_TRACKS[5]).await?, 0);
+        }
+    }
+    assert_eq!(value(h, hive_access::FAVOUR).await?, earned);
     assert!(value(h, hive_access::PURCHASED).await? > 0);
 
     let gates = hive_access::callbacks();
@@ -874,7 +915,7 @@ async fn hive_journey(
         use_marker(owner, admitted, west, command + 3).await?,
         UseDisposition::Rejected
     );
-    // Retain the earned twenty-five stage-two completions; the remaining
+    // Retain the earned stage-two completions; the remaining
     // actions are credited by other characters before the next server save.
     assert_eq!(
         h.root
@@ -882,7 +923,7 @@ async fn hive_journey(
             .await?
             .ok_or("stage two")?
             .counter_progress[kind.index()][1],
-        25
+        27
     );
     sqlx::query("UPDATE game_world_change_counters SET state=jsonb_set(state,'{counts,1}','200') WHERE change_key='hive_born'")
         .execute(&h.pool).await?;

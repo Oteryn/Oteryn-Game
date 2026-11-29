@@ -51,4 +51,5 @@ pub(super) fn prepare(
             Some(Choice{transition:completed.map(|binding|binding.key.into()),next_topic:None,reply:vec![if completed.is_some(){"Your completed mission has weakened the Hive."}else{"Complete one mission before reporting: blind eight antennae, disrupt seven blobs, collect eight dissolved chitin, stuff seven pores, kill nine Kollos, or destroy five monoliths."}.into()]})
         },
     )
+    .map(|step| step.discard_offer_if_preserved(oteryn_gameplay_quests::quest::hive_access::BUY))
 }
