@@ -1278,6 +1278,116 @@ async fn logout(client: &mut DevClientSession, database: &mut sqlx::PgConnection
     Ok(())
 }
 
+fn without_defence(
+    before: &CharacterInventory,
+    worn: &oteryn_protocol_oteryn::item_view::EquippedItem,
+) -> CharacterInventory {
+    let mut next = before.clone();
+    next.equipment.retain(|entry| entry.slot != worn.slot);
+    next.entries.push(worn.item);
+    next.entries.sort_by_key(|entry| entry.handle);
+    next
+}
+
+async fn stow_defence(client: &mut DevClientSession) -> TestResult {
+    use oteryn_dev_client::{ItemMoveDestination, ItemMoveIntent};
+    use oteryn_protocol_oteryn::item_view::{EquipmentSlot, ItemMoveOutcome};
+    let initial = client
+        .inventory()
+        .ok_or("N07c initial equipment missing")?
+        .clone();
+    for worn in initial.equipment.iter().filter(|entry| {
+        matches!(
+            entry.slot,
+            EquipmentSlot::Head | EquipmentSlot::Armor | EquipmentSlot::Legs | EquipmentSlot::Feet
+        ) || entry.item.appearance_id == 3412
+    }) {
+        let before = client.inventory().ok_or("N07c current equipment missing")?;
+        let expected = without_defence(before, worn);
+        let result = client
+            .move_item(&ItemMoveIntent {
+                source: worn.item.handle,
+                destination: ItemMoveDestination::MainBackpack,
+            })
+            .await?;
+        if result.status != CommandStatus::Accepted || result.outcome != ItemMoveOutcome::Moved {
+            return Err(format!("N07c defensive gear stow refused: {result:?}").into());
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            let mut observed = None;
+            for event in client.take_events() {
+                match event {
+                    SessionEvent::Inventory(delta) => {
+                        let mut inventory = delta.value;
+                        inventory.entries.sort_by_key(|entry| entry.handle);
+                        if observed.is_some()
+                            || delta.server_sequence <= result.result_server_sequence
+                            || inventory != expected
+                        {
+                            return Err("N07c defensive gear stow changed unrelated custody".into());
+                        }
+                        observed = Some(delta.server_sequence);
+                    }
+                    SessionEvent::ContainerViews(delta) if !delta.value.views.is_empty() => {
+                        return Err("N07c defensive gear stow changed nested custody".into());
+                    }
+                    SessionEvent::OpenContainer(_)
+                    | SessionEvent::AnalyserFacts(_)
+                    | SessionEvent::AnalyserAttributedFacts(_) => {
+                        return Err("N07c unexpected event through defensive gear stow".into());
+                    }
+                    _ => {}
+                }
+            }
+            if let Some(sequence) = observed {
+                evidence(&format!(
+                    "N07C_STOW_DEFENCE command_id={} result_sequence={} inventory_sequence={sequence} slot={:?} handle={}",
+                    result.command_id, result.result_server_sequence, worn.slot, worn.item.handle
+                ));
+                break;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err("N07c defensive gear stow lacks its inventory delta".into());
+            }
+            client.service_liveness(Duration::from_millis(50)).await?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn defence_stow_preserves_item_identity_and_unrelated_custody() {
+    use oteryn_protocol_oteryn::item_view::{EquipmentSlot, EquippedItem, ItemEntry};
+    let item = ItemEntry {
+        appearance_id: 3357,
+        handle: 3.try_into().unwrap(),
+        item_definition_ref: 4.try_into().unwrap(),
+        count: 1.try_into().unwrap(),
+        sub_type: 0,
+    };
+    let armour = EquippedItem {
+        slot: EquipmentSlot::Armor,
+        item,
+    };
+    let sword = EquippedItem {
+        slot: EquipmentSlot::LeftHand,
+        item: ItemEntry {
+            handle: 5.try_into().unwrap(),
+            appearance_id: 3272,
+            ..item
+        },
+    };
+    let before = CharacterInventory {
+        equipment: vec![armour.clone(), sword.clone()],
+        ..Default::default()
+    };
+    let after = without_defence(&before, &armour);
+    assert_eq!(after.equipment, [sword]);
+    assert_eq!(after.entries, [item]);
+    assert_eq!(before.equipment.len(), 2);
+}
+
 async fn enable_chase(client: &mut DevClientSession) -> TestResult {
     use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode};
 
@@ -1287,6 +1397,7 @@ async fn enable_chase(client: &mut DevClientSession) -> TestResult {
         .ok_or("Rat fight modes missing")?
         .modes;
     modes.chase = ChaseMode::Chase;
+    modes.fight_mode = oteryn_protocol_oteryn::attack::FightMode::Offensive;
     let reply = client.session_mut().set_fight_modes(&modes).await?;
     if reply.disposition != AttackIntentDisposition::Ok {
         return Err(format!("Rat chase mode refused: {reply:?}").into());
@@ -1335,6 +1446,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("Rat corpse proof requires the native container tree capability".into());
     }
+    stow_defence(&mut client).await?;
     enable_chase(&mut client).await?;
     let mut aggressors = Vec::new();
     let approach_start = client.last_server_sequence();

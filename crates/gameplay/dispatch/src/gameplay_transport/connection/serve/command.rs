@@ -8,13 +8,13 @@ use std::fmt::Display;
 use tokio::time::Instant;
 
 tokio::task_local! {
-    static DISCONNECT_COMMAND: Cell<Option<(u64, Instant)>>;
+    static DISCONNECT_COMMAND: Cell<Option<(u64, u32, Instant)>>;
 }
 
 pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEnd {
     // Shared refresh and write paths also run between commands. Only label failures
     // belonging to the command future, even if Tokio moves it to another thread.
-    if let Ok(Some((command_id, started))) = DISCONNECT_COMMAND.try_with(Cell::get) {
+    if let Ok(Some((command_id, command_type, started))) = DISCONNECT_COMMAND.try_with(Cell::get) {
         let error = error.to_string();
         // Keep only the kind of a typed error, without its arguments or message.
         let kind = error
@@ -22,7 +22,7 @@ pub(super) fn disconnected(source: &'static str, error: impl Display) -> ServeEn
             .next()
             .filter(|kind| !kind.is_empty());
         operator_event(&format!(
-            "event=serve_disconnect source={source} command_id={command_id} elapsed_ms={} error={}",
+            "event=serve_disconnect source={source} command_id={command_id} command_type={command_type} elapsed_ms={} error={}",
             started.elapsed().as_millis(),
             kind.unwrap_or("error"),
         ));
@@ -110,7 +110,8 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         },
     };
-    DISCONNECT_COMMAND.with(|context| context.set(Some((command.command_id, started))));
+    DISCONNECT_COMMAND
+        .with(|context| context.set(Some((command.command_id, command.command_type, started))));
     // Charge network commands, including replays, but never the server's delayed step.
     // A full window backpressures reads for at most one second. The bounded held-frame
     // queue and frame reader remain the only buffering; no work reaches the owner yet.
