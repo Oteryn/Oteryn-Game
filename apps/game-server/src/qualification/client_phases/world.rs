@@ -4070,6 +4070,7 @@ async fn audit_c08_frames(frames: &[u8]) -> TestResult {
     let mut cursor = std::io::Cursor::new(frames);
     let mut last_command = 0;
     let mut admissions = Vec::new();
+    let mut previous_frame = None;
     while cursor.position() < frames.len() as u64 {
         let body = read_frame(&mut cursor).await?;
         let frame = decode_wire_envelope(&body)?;
@@ -4106,7 +4107,11 @@ async fn audit_c08_frames(frames: &[u8]) -> TestResult {
                         )
                         .map_err(|error| format!("C08 spatial sidecar decode: {error:?}"))?
                 {
-                    capacities.push(capacity);
+                    capacities.push((
+                        capacity,
+                        previous_frame == Some(MessageType::SnapshotCommit),
+                        frame.server_sequence(),
+                    ));
                 }
                 if matches!(
                     delta.domain_id,
@@ -4124,6 +4129,7 @@ async fn audit_c08_frames(frames: &[u8]) -> TestResult {
             }
             _ => {}
         }
+        previous_frame = Some(frame.message_type());
     }
     let [.., first, relog] = admissions.as_slice() else {
         return Err("C08 capture is missing active and relog admissions".into());
@@ -4135,12 +4141,18 @@ async fn audit_c08_frames(frames: &[u8]) -> TestResult {
     .lines()
     .collect::<Result<Vec<_>, _>>()?;
     for (admission, capacities) in [first, relog] {
-        let [actual] = capacities.as_slice() else {
+        let [(actual, immediately_after_snapshot, sequence)] = capacities.as_slice() else {
             return Err(format!(
                 "C08 expected one capacity publication per admission, got {capacities:?}"
             )
             .into());
         };
+        if !immediately_after_snapshot {
+            return Err(format!(
+                "C08 capacity at server sequence {sequence} did not immediately follow the admission snapshot"
+            )
+            .into());
+        }
         let session = format!(
             "session={}",
             uuid_text(admission.game_session_id.as_bytes())
@@ -4167,7 +4179,9 @@ async fn audit_c08_frames(frames: &[u8]) -> TestResult {
             )
             .into());
         }
-        evidence(&format!("C08_CAPACITY {committed}"));
+        evidence(&format!(
+            "C08_CAPACITY first_after_snapshot_sequence={sequence} {committed}"
+        ));
     }
     Ok(())
 }
