@@ -24,10 +24,28 @@ mod promotion_greeting_tests {
     fn requires_one_exact_king_greeting() {
         let greeting = "Greetings, Concoction Tester.";
         assert!(is_king_greeting(&[greeting.to_owned()]));
-        assert!(!is_king_greeting(&["Greetings, I am another NPC.".to_owned()]));
-        assert!(!is_king_greeting(&[greeting.to_owned(), greeting.to_owned()]));
+        assert!(!is_king_greeting(&[
+            "Greetings, I am another NPC.".to_owned()
+        ]));
+        assert!(!is_king_greeting(&[
+            greeting.to_owned(),
+            greeting.to_owned()
+        ]));
         assert!(!is_king_greeting(&[]));
     }
+}
+
+fn aid_reuse_seconds_matches(seconds: u64, server_remaining_ms: u64) -> bool {
+    server_remaining_ms > 0 && seconds == server_remaining_ms.div_ceil(1000)
+}
+
+#[test]
+fn aid_reuse_requires_exact_server_rounding() {
+    assert!(aid_reuse_seconds_matches(86_399, 86_398_001));
+    assert!(!aid_reuse_seconds_matches(86_398, 86_398_001));
+    assert!(!aid_reuse_seconds_matches(86_400, 86_398_001));
+    assert!(aid_reuse_seconds_matches(1, 1));
+    assert!(!aid_reuse_seconds_matches(0, 0));
 }
 
 async fn platform_premium_evidence(
@@ -799,7 +817,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("W09 King Tibianus greeting mismatch: {greeting:?}").into());
     }
     if full_row_p20::talk(&mut client, king, "promotion").await?
-            != ["Do you want to be promoted for 20000 gold coins?"]
+        != ["Do you want to be promoted for 20000 gold coins?"]
         || full_row_p20::talk(&mut client, king, "yes").await? != ["You are now promoted."]
     {
         return Err("W09 Master Sorcerer promotion was refused".into());
@@ -930,9 +948,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let aid_command = client.next_command_id();
     let before_aid = client.last_server_sequence();
     let (reset, capture) = oteryn_dev_client::capture_qualification_exchange(async {
-        let used_at = tokio::time::Instant::now();
         let aid_result_sequence = use_item(&mut client, aid, committed).await?;
-        let committed_at = tokio::time::Instant::now();
         let trace = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
         let mut receipts = trace.lines().filter(|line| {
             log_field(line, "event") == Some("kooldown_aid_receipt")
@@ -1016,7 +1032,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
                 }
             }
             if let Some((sequence, publication)) = clearance && saw_reset {
-                return Ok::<_, Box<dyn std::error::Error>>((used_at, committed_at, commit, support_deadline, sequence, publication));
+                return Ok::<_, Box<dyn std::error::Error>>((commit, support_deadline, sequence, publication));
             }
             if tokio::time::Instant::now() >= reset_until {
                 return Err("W09 missing Aid clearance or notice".into());
@@ -1024,7 +1040,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             client.service_liveness(Duration::from_millis(50)).await?;
         }
     }).await;
-    let (used_at, committed_at, commit, support_deadline, sequence, publication) = reset?;
+    let (commit, support_deadline, sequence, publication) = reset?;
     let receipt = format!(
         "{commit} {support_deadline} {publication} {aid_generation} {aid_command} {sequence}"
     );
@@ -1147,9 +1163,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("W09 missing Cube refusal changed inventory".into());
     }
     fresh.take_events();
-    let minimum_age = committed_at.elapsed().as_secs();
-    let upper = 86_400_u64.saturating_sub(minimum_age);
-    use_item(
+    let reuse_session = uuid_text(fresh.join_snapshot().game_session_id.as_bytes());
+    let reuse_command = fresh.next_command_id();
+    let reuse_result_sequence = use_item(
         &mut fresh,
         aid,
         (CommandStatus::Accepted, wire::UseDisposition::Exhausted),
@@ -1168,20 +1184,37 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             let TutorialNotice::StatusText(text) = &delta.value else {
                 return None;
             };
-            text.strip_prefix("Kooldown Aid can be used again in ")?
-                .strip_suffix(" seconds.")?
-                .parse::<u64>()
-                .ok()
+            if delta.server_sequence <= reuse_result_sequence {
+                return None;
+            }
+            let (seconds, unit) = text
+                .strip_prefix("Kooldown Aid can be used again in ")?
+                .split_once(' ')?;
+            let seconds = seconds.parse::<u64>().ok()?;
+            (unit == if seconds == 1 { "second." } else { "seconds." }).then_some(seconds)
         });
         if let Some(seconds) = remaining {
-            let lower = 86_400_u64.saturating_sub(used_at.elapsed().as_secs().saturating_add(1));
-            if upper == 86_400 || !(lower..=upper).contains(&seconds) {
-                return Err(
-                    format!("W09 Aid remaining seconds {seconds} outside elapsed-time bounds {lower}..={upper}").into(),
-                );
+            let trace = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
+            let mut refusals = trace.lines().filter(|line| {
+                log_field(line, "event") == Some("kooldown_aid_exhausted")
+                    && log_field(line, "session") == Some(&reuse_session)
+                    && log_number(line, "command").ok() == Some(reuse_command)
+            });
+            let refusal = refusals
+                .next()
+                .ok_or("W09 Aid reuse refusal trace missing")?;
+            if refusals.next().is_some() {
+                return Err("W09 duplicate Aid reuse refusal trace".into());
+            }
+            let remaining_ms = log_number(refusal, "remaining_ms")?;
+            if remaining_ms > 86_400_000 || !aid_reuse_seconds_matches(seconds, remaining_ms) {
+                return Err(format!(
+                    "W09 Aid reported {seconds}s for server remainder {remaining_ms}ms"
+                )
+                .into());
             }
             evidence(&format!(
-                "W09_CHECK cooldown-aid-reuse remaining_seconds={seconds}"
+                "W09_CHECK cooldown-aid-reuse remaining_seconds={seconds} {refusal}"
             ));
             break;
         }

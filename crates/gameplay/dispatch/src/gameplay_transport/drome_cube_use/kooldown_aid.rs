@@ -284,6 +284,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.finish_kooldown_aid(actor, command, binding, disposition)
             .await?;
         if let Some(ms) = remaining_ms {
+            operator_event(&format!(
+                "event=kooldown_aid_exhausted session={} command={} remaining_ms={ms}",
+                crate::gameplay_transport::format_connection_trace(
+                    *command.game_session_id.as_bytes()
+                ),
+                command.command_id,
+            ));
             let seconds = ms.div_ceil(1000);
             let unit = if seconds == 1 { "second" } else { "seconds" };
             self.states.tutorial_sessions.notice(
