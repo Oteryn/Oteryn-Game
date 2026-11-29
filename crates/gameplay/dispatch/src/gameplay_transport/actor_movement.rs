@@ -4,7 +4,7 @@
     dead_code,
     reason = "spell import candidate; awaits its production owner caller"
 )]
-use super::ChannelSpellStates;
+use super::{ChannelSpellStates, qualified_protection_zone};
 use crate::content::{LogicalCell, NativeEntryMovementCells};
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
@@ -17,6 +17,9 @@ use crate::movement::{
 use crate::spell::actor_conditions;
 use oteryn_simulation_determinism::SemanticTimeMicros;
 use std::time::Duration;
+
+#[path = "actor_movement/pz_exit.rs"]
+mod pz_exit;
 
 /// A committed step and its SPEED-1 duration (CONDITIONS-0 §4.2), or why nothing moved.
 pub type StepInChannel = Result<(MovementPositionSnapshot, Duration), MovementError>;
@@ -430,6 +433,8 @@ pub fn step_in_channel_with_source_step(
     } else {
         None
     };
+    let from_protection_zone =
+        !starts_stairhop && qualified_protection_zone(runtime, cells, actor) == Some(true);
     let result = step_in_channel_inner(
         runtime,
         states,
@@ -456,6 +461,9 @@ pub fn step_in_channel_with_source_step(
         && !crate::map::floor::is_teleport(cells, cell(to))
     {
         runtime.record_walk(actor, result.0, result.1);
+        if from_protection_zone && qualified_protection_zone(runtime, cells, actor) == Some(false) {
+            pz_exit::pacify(runtime, actor, session, result.0, now_us);
+        }
     }
     Ok(result)
 }

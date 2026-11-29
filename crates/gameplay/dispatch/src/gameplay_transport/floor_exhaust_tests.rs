@@ -181,6 +181,65 @@ fn floor_exhaust_same_floor_teleport_starts_window_but_failed_and_plain_steps_do
 }
 
 #[test]
+fn floor_exhaust_pz_exit_pacifies_until_the_deadline() {
+    use oteryn_gameplay_domain::domain::condition::ConditionGate;
+
+    let (mut runtime, mut states, cells, actor, session) =
+        bundle_owner_of(crate::map::boot::tests::teleport_bundle);
+    initialize(&runtime, &mut states, actor, session);
+    let gate = |runtime: &ChannelRuntimeV1, now| {
+        runtime
+            .actor_conditions(actor, Some(session))
+            .unwrap()
+            .attack_target_gate(now)
+    };
+
+    step(
+        &mut runtime,
+        &mut states,
+        &cells,
+        actor,
+        session,
+        0,
+        CardinalStep::South,
+    )
+    .unwrap();
+    assert_eq!(at(&mut runtime, actor), (5, 1, 8));
+    assert_eq!(gate(&runtime, 0), Ok(()));
+
+    let exit_at = STAIRHOP_MICROS;
+    assert!(
+        step(
+            &mut runtime,
+            &mut states,
+            &cells,
+            actor,
+            session,
+            exit_at,
+            CardinalStep::South
+        )
+        .is_err()
+    );
+    assert_eq!(gate(&runtime, exit_at), Ok(()));
+    step(
+        &mut runtime,
+        &mut states,
+        &cells,
+        actor,
+        session,
+        exit_at,
+        CardinalStep::North,
+    )
+    .unwrap();
+    assert_eq!(at(&mut runtime, actor), (5, 0, 8));
+    let deadline = exit_at + STAIRHOP_MICROS;
+    assert_eq!(gate(&runtime, exit_at), Err(ConditionGate::Pacified));
+    assert_eq!(gate(&runtime, deadline - 1), Err(ConditionGate::Pacified));
+    assert_eq!(gate(&runtime, deadline), Ok(()));
+    assert_eq!(until(&runtime, &states, actor, session), Some(exit_at));
+}
+
+#[test]
 fn floor_exhaust_overflow_refuses_without_moving_or_changing_cooldowns() {
     let (mut runtime, mut states, cells, actor, session) = bundle_owner();
     initialize(&runtime, &mut states, actor, session);
