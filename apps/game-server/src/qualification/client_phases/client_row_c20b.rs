@@ -259,12 +259,20 @@ mod journey {
             }
             client.service_liveness(Duration::from_millis(50)).await?;
         };
-        let equip = client.move_item(&items::ItemMoveIntent {
-            source,
-            destination: items::ItemMoveDestination::Equipment(items::EquipmentSlot::Necklace),
-        }).await?;
-        if equip.status != oteryn_protocol_oteryn::CommandStatus::Accepted
-            || equip.outcome != items::ItemMoveOutcome::Moved {
+        use oteryn_dev_client::client_runtime::inventory as inventory_action;
+        let equip = inventory_action::send(
+            client.session_mut(),
+            inventory_action::MoveRequest {
+                source,
+                destination: items::ItemMoveDestination::Equipment(items::EquipmentSlot::Necklace),
+                count: None,
+            },
+        )
+        .await?;
+        if equip != Some(inventory_action::MoveResponse {
+            outcome: items::ItemMoveOutcome::Moved,
+            detail: None,
+        }) {
             return Err(format!("C20b Amulet of Loss equip refused: {equip:?}").into());
         }
         let equipped_once = |inventory: &oteryn_dev_client::CharacterInventory| {
@@ -279,7 +287,7 @@ mod journey {
             "C20b necklace slot did not receive the purchased Amulet of Loss",
         ).await?;
         let equipped_custody = death_custody::custody(&expected);
-        client = relocate_setup(client, clients, hunt_start, 0xd9, "spider-approach").await?;
+        client = relocate_setup(client, clients, hunt_start, 0xd9, "encounter-approach").await?;
         if client.inventory().is_none_or(|inventory| death_custody::custody(inventory) != equipped_custody) {
             return Err("C20b equipped custody changed on encounter admission".into());
         }
