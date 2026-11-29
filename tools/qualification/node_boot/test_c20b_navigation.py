@@ -14,7 +14,8 @@ class C20bNavigationTests(unittest.TestCase):
         source = ROW.read_text()
         self.assertNotIn("travel_to_spawn(", source)
         self.assertNotIn("step_retrying(", source)
-        self.assertEqual(source.count("client.step(direction).await?"), 1)
+        self.assertEqual(source.count("harness_support::route_step("), 1)
+        self.assertNotIn("client.step(", source)
         self.assertIn("let site = approach_encounter(", source)
         self.assertIn("let attacker = parse_spawned_entity(", source)
 

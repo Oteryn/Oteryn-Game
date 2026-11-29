@@ -30,7 +30,9 @@ mod journey {
             "levitate".to_owned(),
         )
         .await?;
+        evidence("FIXTURE row=C20b profile=levitate purpose=sorcerer-level-12");
         character_prep::grant_item(&client, 3043, 5).await?;
+        evidence("FIXTURE row=C20b item=3043 quantity=5 purpose=50,000-gold-purchase");
         let (result, detail, _, _) = logout_once(&mut client).await?;
         if result != Some(LogoutResult::Accepted) {
             return Err(format!("C20b setup logout refused: {detail}").into());
@@ -145,7 +147,7 @@ mod journey {
             .clone();
         let pending = open_backpack(&mut client, &[]).await?;
         let previous = client.join_snapshot().game_session_id;
-        drain_through_logout(&mut client, &settled, pending).await?;
+        drain_through_logout(&mut client, clients.url, &settled, pending).await?;
         drop(client);
         let mut admission_frames = Vec::new();
         let mut client = super::super::connect_character_recording(
@@ -345,7 +347,7 @@ mod journey {
         let settled = client.inventory().ok_or("C20b protected respawn inventory missing")?.clone();
         let pending = open_backpack(&mut client, &settled.entries).await?;
         let previous = client.join_snapshot().game_session_id;
-        drain_through_logout(&mut client, &settled, pending).await?;
+        drain_through_logout(&mut client, clients.url, &settled, pending).await?;
         drop(client);
         let mut fresh = connect_character(clients, 0xcd, 0).await?;
         if fresh.join_snapshot().game_session_id == previous
@@ -454,6 +456,7 @@ mod journey {
                     "oteryn:creature.cyclops".to_owned(),
                 ).await?,
             )?;
+            evidence(&format!("FIXTURE_PLACEMENT row=C20b creature=oteryn:creature.cyclops actor={attacker:?} adjacent_to={site:?}"));
             let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
             let occupied = loop {
                 if let Some(entities) = client.world_entities()
@@ -485,6 +488,10 @@ mod journey {
         let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
         verdict::Harness::global().bounded_wait(deadline, "C20b lethal encounter");
         let mut last_health = health;
+        let entities = client.world_entities().ok_or("C20b own entity projection missing")?;
+        let target = entities.iter()
+            .find(|entry| &entry.entity.identity == entities.own_identity())
+            .ok_or("C20b own entity missing")?.entity;
         let mut health_losses = Vec::new();
         let mut hits = Vec::new();
         let mut replacement_seen = false;
@@ -525,7 +532,7 @@ mod journey {
                                     delta.server_sequence).into());
                             }
                             if current < last_health {
-                                health_losses.push(last_health - current);
+                                health_losses.push((delta.server_sequence, last_health - current));
                             }
                             last_health = current;
                         }
@@ -542,7 +549,7 @@ mod journey {
                                     if fact.attacker == Some(attacker)
                                         && matches!(source, AnalyserDamageSource::Creature(_)) =>
                                 {
-                                    hits.push(value.get());
+                                    hits.push((delta.server_sequence, value.get()));
                                     evidence(&format!(
                                         "C20b damage sequence={} attacker={attacker:?} value={value} element=Physical",
                                         delta.server_sequence
@@ -599,7 +606,22 @@ mod journey {
                     .is_some_and(|v| v.health > 0 && v.health == v.max_health)
                 && client.inventory().is_some_and(&effects)
             {
-                require_exact_hits(&hits, &health_losses)?;
+                if hits.is_empty() {
+                    return Err("C20b has no attributed damage".into());
+                }
+                let records = health_losses.iter().map(|&(server_sequence, loss)| {
+                    harness_support::ServerDamageEvidence {
+                        key: harness_support::DamageKey { target, command_id: None, server_sequence },
+                        value: harness_support::DamageValue::Hit(u64::from(loss)),
+                    }
+                }).collect::<Vec<_>>();
+                for ((_, amount), (server_sequence, _)) in hits.into_iter().zip(health_losses) {
+                    harness_support::server_damage_oracle(
+                        harness_support::DamageKey { target, command_id: None, server_sequence },
+                        harness_support::DamageValue::Hit(u64::from(amount)),
+                        &records,
+                    )?;
+                }
                 break;
             }
             if tokio::time::Instant::now() >= deadline {
@@ -620,19 +642,6 @@ mod journey {
         }
 
         Ok((encounter, lethal_tile))
-    }
-
-    fn require_exact_hits(hits: &[u32], health_losses: &[u32]) -> TestResult {
-        if hits.is_empty() || hits != health_losses {
-            return Err(format!("C20b hit damage {hits:?} differs from published loss {health_losses:?}").into());
-        }
-        Ok(())
-    }
-
-    #[test]
-    fn c20b_rejects_off_by_one_damage() {
-        assert!(require_exact_hits(&[30], &[29]).is_err());
-        assert!(require_exact_hits(&[30], &[30]).is_ok());
     }
 
     async fn return_to_attacker(
@@ -728,22 +737,7 @@ mod journey {
     ) -> TestResult {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("C20b invalid route step")?;
-        let outcome = client.step(direction).await?;
-        if outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || tile(client.world_spatial().actor_position)? != expected
-        {
-            return Err(format!(
-                "C20b first route step failed from={from:?} to={expected:?} direction={direction:?}: {outcome:?}"
-            ).into());
-        }
-        verdict::Harness::global().progress("C20b route step");
-        if outcome.step_wait_ms != 0 {
-            client
-                .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
-                .await?;
-        }
-        Ok(())
+        harness_support::route_step(client, direction, expected).await
     }
 
     fn fresh_publication(command_boundary: u64, publication: u64) -> bool {
@@ -814,11 +808,11 @@ mod journey {
 
     async fn drain_through_logout(
         client: &mut oteryn_dev_client::DevClientSession,
+        url: &str,
         settled: &oteryn_dev_client::CharacterInventory,
         mut pending: Vec<oteryn_dev_client::SessionEvent>,
     ) -> TestResult {
         use oteryn_dev_client::SessionEvent;
-        use oteryn_protocol_oteryn::decode_wire_envelope;
 
         let mut check_frames = |client: &mut oteryn_dev_client::DevClientSession| -> TestResult {
             pending.extend(client.take_events());
@@ -860,21 +854,8 @@ mod journey {
             }
             client.service_liveness(Duration::from_millis(100)).await?;
         }
-        let preceding_sequence = client.last_server_sequence();
-        let (stream, command_id) = client.session_mut().logout_for_wire_drain().await?;
-        let frames = harness_support::drain_through_logout(stream, command_id, &[]).await?;
-        let mut sequences = frames
-            .iter()
-            .map(|frame| decode_wire_envelope(frame).map(|envelope| envelope.server_sequence()))
-            .collect::<Result<Vec<_>, _>>()?
-            .into_iter()
-            .filter(|&sequence| sequence != 0);
-        let first = sequences.next().ok_or("C20b logout reply did not carry a sequence")?;
-        if preceding_sequence.checked_add(1) != Some(first) {
-            return Err(format!("C20b logout drain sequence gap: {preceding_sequence} -> {first}").into());
-        }
-        let final_sequence = sequences.last().unwrap_or(first);
-        evidence(&format!("C20b drained through logout sequence={final_sequence}"));
+        harness_support::asserted_logout(client, url).await?;
+        check_frames(client)?;
         Ok(())
     }
 
