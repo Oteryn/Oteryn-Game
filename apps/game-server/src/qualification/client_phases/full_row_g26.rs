@@ -157,6 +157,24 @@ fn only_house(page: &sale::HouseSaleReply) -> TestResult<&sale::HouseSaleRow> {
     }
 }
 
+async fn session_owns_house(
+    database: &mut sqlx::PgConnection,
+    client: &DevClientSession,
+) -> TestResult<bool> {
+    Ok(sqlx::query_scalar(
+        "SELECT EXISTS (
+            SELECT 1 FROM game_durability_reconnect_sessions s
+            JOIN game_house_properties p ON p.world_id=s.world_id AND p.owner_character_id=s.character_id
+            WHERE s.game_session_id=encode($1,'hex')::uuid AND p.house_key=$2
+              AND p.owner_account_id=s.account_id
+        )",
+    )
+    .bind(client.join_snapshot().game_session_id.as_bytes().as_slice())
+    .bind(HOUSE)
+    .fetch_one(database)
+    .await?)
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     use super::full_row_e06::bank_balance;
 
@@ -177,19 +195,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     let mut seller = connect_world(clients, 0xd6).await?;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    let is_owner: bool = sqlx::query_scalar(
-        "SELECT EXISTS (
-            SELECT 1 FROM game_durability_reconnect_sessions s
-            JOIN game_house_properties p ON p.world_id=s.world_id AND p.owner_character_id=s.character_id
-            WHERE s.game_session_id=encode($1,'hex')::uuid AND p.house_key=$2
-              AND p.owner_account_id=s.account_id
-        )",
-    )
-    .bind(seller.join_snapshot().game_session_id.as_bytes().as_slice())
-    .bind(HOUSE)
-    .fetch_one(&mut database)
-    .await?;
-    if !is_owner {
+    if !session_owns_house(&mut database, &seller).await? {
         return Err("step=initial-ownership observed=admitted-seller-is-not-owner".into());
     }
     evidence("row=G26.full fixture=authored-house owner=admitted-seller");
@@ -357,6 +363,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let row = only_house(&durable)?;
     if buyer.join_snapshot().game_session_id == buyer_session
         || seller.join_snapshot().game_session_id == seller_session
+        || !session_owns_house(&mut database, &buyer).await?
+        || session_owns_house(&mut database, &seller).await?
         || row != &settled
         || row.owner != buyer_name
         || row.transfer_state != 0
