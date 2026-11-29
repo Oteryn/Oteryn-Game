@@ -16,13 +16,34 @@ pub async fn soul_war_experience_in_transaction(
     creature: &str,
     raw_experience: i64,
 ) -> Result<i64> {
+    let [experience] = soul_war_experience_for_shares_in_transaction(
+        tx,
+        character,
+        creature,
+        [raw_experience],
+    )
+    .await?;
+    Ok(experience)
+}
+
+/// Apply the same captured taint count to the event and event-neutral shares.
+pub async fn soul_war_experience_for_shares_in_transaction<const N: usize>(
+    tx: &mut Transaction<'_, Postgres>,
+    character: CharacterId,
+    creature: &str,
+    mut shares: [i64; N],
+) -> Result<[i64; N]> {
     if !qualifies_for_taint_experience(creature) {
-        return Ok(raw_experience);
+        return Ok(shares);
     }
     let state = storage::load(tx, character).await?;
     let now = storage::database_time(tx).await?;
-    taint_experience(raw_experience, state.taint_count(now))
-        .map_err(|_| CharacterProgressionError::InvalidInput)
+    let taints = state.taint_count(now);
+    for share in &mut shares {
+        *share = taint_experience(*share, taints)
+            .map_err(|_| CharacterProgressionError::InvalidInput)?;
+    }
+    Ok(shares)
 }
 
 /// Native party-death receipt consumer. `dealt_damage` comes exclusively from

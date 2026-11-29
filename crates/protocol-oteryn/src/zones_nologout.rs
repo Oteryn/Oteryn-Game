@@ -126,6 +126,18 @@ mod tests;
 pub const CAPABILITY_PLAYER_STATUS_V1: u32 = 600;
 pub const COMMAND_TYPE_PLAYER_STATUS_QUERY: u32 = 6363;
 
+pub fn encode_player_status_query(
+    target: crate::world_spatial_entities::EntityRef,
+) -> Option<[u8; 24]> {
+    if target.identity == [0; 16] || target.generation == 0 {
+        return None;
+    }
+    let mut bytes = [0; 24];
+    bytes[..16].copy_from_slice(&target.identity);
+    bytes[16..].copy_from_slice(&target.generation.to_be_bytes());
+    Some(bytes)
+}
+
 pub fn decode_player_status_query(
     bytes: &[u8],
 ) -> Option<crate::world_spatial_entities::EntityRef> {

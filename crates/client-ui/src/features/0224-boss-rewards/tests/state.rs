@@ -34,6 +34,9 @@ fn requests_encode_every_server_command_with_the_contract_layout() -> Result<(),
                 boss_rewards::encode_collect_all_request(&value)
                     .map_err(|error| format!("encode: {error:?}"))?,
             ),
+            BossRewardsCommand::CollectAllAndRefresh(_) => {
+                return Err("collect all from an unbrowsed panel requested a refresh".into());
+            }
         };
         assert_eq!(actual_kind, kind);
         assert_eq!(bytes[0], 1);

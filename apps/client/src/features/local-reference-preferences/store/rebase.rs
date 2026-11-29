@@ -52,7 +52,7 @@ fn overlay(
             for (key, value) in after {
                 let fixed_array = matches!(
                     key.as_str(),
-                    "effect_opacity" | "hud_names" | "hud_bounds" | "origin" | "size" | "visible" | "rows" | "bindings"
+                    "effect_opacity" | "hud_names" | "hud_bounds" | "origin" | "size" | "visible" | "rows" | "bindings" | "three_row_overrides_cleared"
                 );
                 match (target.get_mut(&key), before.get(&key)) {
                     (Some(target), Some(before)) => overlay(fixed_array, target, before, value),
