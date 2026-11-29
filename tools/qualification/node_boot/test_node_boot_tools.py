@@ -1091,6 +1091,8 @@ class CloudRunSummaryTests(unittest.TestCase):
                 'SEAM_EVIDENCE e2e_all scenario=S18.client status=FAIL seconds=0.000 evidence=replay:e2e_s18 cause=replay-not-run root=S18.client/replay\n'
                 'SEAM_EVIDENCE e2e_capture scenario=N07d.client status=CAPTURED\n'
                 'SEAM_EVIDENCE e2e_all scenario=N07d.client status=PASS seconds=0.000 evidence=replay:e2e_n07d\n'
+                'SEAM_EVIDENCE e2e_server scenario=C20c.client status=FAIL cause=transport\n'
+                'SEAM_EVIDENCE e2e_all scenario=C20c.client status=PASS seconds=0.000 evidence=replay:replays_real_death_protection_receipt\n'
                 'NODE_BOOT_RESULT=NODE_BOOT_PASS\n'
             )
             result = subprocess.run(
@@ -1099,7 +1101,8 @@ class CloudRunSummaryTests(unittest.TestCase):
             )
             self.assertEqual(result.stdout.splitlines(), [
                 'CLOUD_RUN group=rows result=NODE_BOOT_FAIL seconds=0',
-                'ROWS-BEGIN', 'S18.client|FAIL|replay-not-run', 'N07d.client|PASS|', 'ROWS-END',
+                'ROWS-BEGIN', 'S18.client|FAIL|replay-not-run', 'N07d.client|PASS|',
+                'C20c.client|FAIL|server-failed', 'ROWS-END',
             ])
 
     def test_summary_uses_full_row_verdicts_and_limits_filtered_diagnostics(self):

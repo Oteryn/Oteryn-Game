@@ -63,6 +63,7 @@ summarize() {
         seen[row] = 1
         order[++total] = row
       }
+      if ($2 == "e2e_server" && $4 == "status=FAIL") server_failed[row] = 1
       if ($2 == "e2e_all" && $4 ~ /^status=(PASS|FAIL)$/ && $5 ~ /^seconds=/ &&
           $6 ~ /^evidence=replay:[[:alnum:]_]+$/) {
         count[row]++
@@ -73,7 +74,8 @@ summarize() {
     END {
       for (i = 1; i <= total; i++) {
         row = order[i]
-        if (count[row] == 1) printf "%s|%s|%s\n", row, status[row], client_reason[row]
+        if (server_failed[row]) printf "%s|FAIL|server-failed\n", row
+        else if (count[row] == 1) printf "%s|%s|%s\n", row, status[row], client_reason[row]
         else printf "%s|FAIL|replay-not-run\n", row
       }
     }' < "$log") || return 1
