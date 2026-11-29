@@ -26,6 +26,7 @@ struct Receipt {
     session: String,
     wire: Vec<(bool, Vec<u8>)>,
     equipment: Vec<(u32, u32, u32)>,
+    full_quiver: Option<Vec<(u32, u32)>>,
     command_id: u64,
     server_sequence: u64,
     status: u32,
@@ -221,6 +222,10 @@ async fn load_session(
 struct HotkeySession(Session<Transcript>);
 
 impl Stepper for HotkeySession {
+    fn hotkey_equip_items(&self) -> Vec<u32> {
+        Stepper::hotkey_equip_items(&self.0)
+    }
+
     fn inventory(&self) -> Option<item_view::CharacterInventory> {
         Stepper::inventory(&self.0)
     }
@@ -284,6 +289,7 @@ impl Stepper for HotkeySession {
 fn require_full_quiver(
     inventory: &item_view::CharacterInventory,
     views: &container_tree::ContainerViews,
+    expected: &[(u32, u32)],
 ) -> Result<(), &'static str> {
     let worn = inventory
         .equipment
@@ -300,6 +306,17 @@ fn require_full_quiver(
         || view.browse.is_some()
     {
         return Err("I17c full quiver replay requires six occupied slots on the worn root quiver");
+    }
+    let mut observed: Vec<_> = view
+        .entries
+        .iter()
+        .map(|item| (item.item_definition_ref.get(), item.count.get()))
+        .collect();
+    observed.sort_unstable();
+    let mut expected = expected.to_vec();
+    expected.sort_unstable();
+    if observed != expected {
+        return Err("I17c full quiver replay contents differ from the fixture oracle");
     }
     Ok(())
 }
@@ -363,14 +380,28 @@ fn replays_i17c_native_hotkeys_from_live_capture() -> Result<(), Box<dyn std::er
             let views = native
                 .container_views()
                 .ok_or("I17c Session container views missing")?;
-            require_full_quiver(&inventory, views)?;
+            let expected = receipt
+                .full_quiver
+                .as_deref()
+                .ok_or("missing full quiver oracle")?;
+            require_full_quiver(&inventory, views, expected)?;
+            let mut mergeable = views.clone();
+            let blocked =
+                std::num::NonZeroU32::new(definition).ok_or("invalid blocked ammo reference")?;
+            mergeable.views[0].entries[0].item_definition_ref = blocked;
+            mergeable.views[0].entries[0].count = std::num::NonZeroU32::MIN;
+            assert!(require_full_quiver(&inventory, &mergeable, expected).is_err());
             assert!(
-                require_full_quiver(&inventory, &container_tree::ContainerViews::default())
-                    .is_err()
+                require_full_quiver(
+                    &inventory,
+                    &container_tree::ContainerViews::default(),
+                    expected
+                )
+                .is_err()
             );
             let mut stale = views.clone();
             stale.views[0].entries.pop();
-            assert!(require_full_quiver(&inventory, &stale).is_err());
+            assert!(require_full_quiver(&inventory, &stale, expected).is_err());
         }
         let (link, commands, outbox) = play_channel();
         runtime.spawn(run_session(HotkeySession(native), commands, outbox))?;

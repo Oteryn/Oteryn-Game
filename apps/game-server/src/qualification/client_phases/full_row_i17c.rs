@@ -204,6 +204,7 @@ pub(super) struct HotkeyReceipt {
     session: String,
     wire: Vec<(bool, Vec<u8>)>,
     equipment: Vec<(u32, u32, u32)>,
+    full_quiver: Option<Vec<(u32, u32)>>,
     command_id: u64,
     server_sequence: u64,
     status: u32,
@@ -269,6 +270,7 @@ async fn hotkey(
         wire: oteryn_dev_client::native_session::QUALIFICATION_WIRE
             .try_with(|trace| trace.borrow().clone())?,
         equipment,
+        full_quiver: None,
         command_id: response.command_id,
         server_sequence: response.server_sequence,
         status: response.status as u32,
@@ -1108,6 +1110,16 @@ async fn verify_full_quiver_refusal(
         capture,
     )
     .await?;
+    capture
+        .last_mut()
+        .ok_or("missing quiver refusal receipt")?
+        .full_quiver = Some(
+        fillers
+            .iter()
+            .map(|item| (item.get(), 1))
+            .chain([(arrow.get(), ARROWS)])
+            .collect(),
+    );
     client.service_liveness(Duration::from_millis(50)).await?;
     check_step_frames(client, &before, &[], Some(QuiverFrames::Unchanged(&views)))?;
 
@@ -1172,7 +1184,11 @@ async fn move_quiver_filler(
         client,
         definition,
         Custody {
-            carried: u64::from(!into_quiver),
+            carried: if into_quiver {
+                0
+            } else {
+                u64::from(entry.count.get())
+            },
             worn: None,
         },
     )
@@ -1523,6 +1539,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
             format!("I17c reloaded quiver observed={reloaded}; expected={credited}").into(),
         );
     }
+    move_quiver_filler(&mut fresh, quiver_handle, arrow, false).await?;
+    if quiver_arrows(clients).await? != 0 {
+        return Err("I17c arrow handle did not remove the durable stack".into());
+    }
+    move_quiver_filler(&mut fresh, quiver_handle, arrow, true).await?;
+    await_quiver_view(&mut fresh, quiver_handle, arrow, ARROWS).await?;
+    if quiver_arrows(clients).await? != credited {
+        return Err("I17c arrow handle round trip changed durable quantity".into());
+    }
+    let fresh_inventory = inventory(&fresh)?;
     logout_committed(&mut fresh, clients).await?;
     check_step_frames(
         &mut fresh,
