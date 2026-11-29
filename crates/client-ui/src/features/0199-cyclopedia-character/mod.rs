@@ -78,3 +78,7 @@ mod gap_character_tabs;
 mod profile_tests;
 
 pub use items::filter as holdings_filter;
+
+#[cfg(test)]
+#[path = "tests/e2e_g27.rs"]
+mod e2e_g27;

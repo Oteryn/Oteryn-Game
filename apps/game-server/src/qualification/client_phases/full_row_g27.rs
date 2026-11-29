@@ -29,10 +29,32 @@ fn token(value: &str) -> String {
 }
 
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
+    if client
+        .session_mut()
+        .logout_and_wait_for_close()
+        .await?
+        .result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
         return Err("step=logout observed=refused".into());
+    }
+    let session = client.session_mut();
+    let duplicates = session.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("step=logout observed=duplicate-outcomes:{duplicates:?}").into());
+    }
+    for event in session.take_events() {
+        use oteryn_dev_client::SessionEvent;
+        if matches!(
+            event,
+            SessionEvent::Inventory(_)
+                | SessionEvent::InventoryCapacity(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_)
+                | SessionEvent::AchievementEarned(_)
+        ) {
+            return Err(format!("step=logout observed=collateral:{event:?}").into());
+        }
     }
     Ok(())
 }
@@ -51,27 +73,58 @@ async fn character_name(clients: &SeamClients<'_>, index: usize) -> TestResult<S
 
 use oteryn_dev_client::client_runtime::raw_feature;
 use oteryn_dev_client::client_ui::cyclopedia_character as cyc;
-use oteryn_protocol_oteryn::vip;
+use oteryn_dev_client::client_ui::vip as vip_panel;
+use oteryn_protocol_oteryn::{character_info, vip};
+
+fn capture(step: &str, request: &[u8], reply: &raw_feature::GatedCommandResult) -> TestResult {
+    if let Some(root) = std::env::var_os("E2E_ALL_CAPTURE_DIR") {
+        let path = std::path::Path::new(&root).join(format!("g27-{step}.json"));
+        let file = std::fs::OpenOptions::new()
+            .write(true)
+            .create_new(true)
+            .open(path)?;
+        serde_json::to_writer(
+            file,
+            &(
+                request,
+                reply.command_id,
+                reply.status as u32,
+                reply.server_sequence,
+                &reply.payload,
+            ),
+        )?;
+    }
+    Ok(())
+}
 
 async fn friends(
     client: &mut DevClientSession,
     operation: vip::Operation,
     number: u64,
     text: &str,
+    evidence_step: Option<&str>,
 ) -> TestResult<(u8, serde_json::Value)> {
-    let (kind, bytes) = vip::encode_request(&vip::Request {
-        operation,
-        number,
-        text: text.into(),
-        icon: 0,
-        notify: false,
-        groups: vec![],
-    })
-    .map_err(|error| format!("step=vip-encode observed={error:?}"))?;
+    let mut panel = vip_panel::VipPanel {
+        selected: true,
+        ..Default::default()
+    };
+    let intent = match operation {
+        vip::Operation::MainCharacter => vip_panel::Intent::MainCharacter,
+        vip::Operation::FriendInvite => vip_panel::Intent::FriendInvite(text.into()),
+        vip::Operation::FriendAccept => vip_panel::Intent::FriendAccept(number),
+        vip::Operation::FriendRevoke => vip_panel::Intent::FriendRevoke(number),
+        vip::Operation::FriendsQuery => vip_panel::Intent::FriendsQuery(number),
+        vip::Operation::Query => vip_panel::Intent::Query(number),
+        _ => return Err(format!("unexpected G27 VIP operation {operation:?}").into()),
+    };
+    let command = vip_panel::request(&mut panel, intent).ok_or("G27 VIP panel refused intent")?;
     let response = client
         .session_mut()
-        .gated_command(vip::CAPABILITY_VIP_V1, kind, &bytes)
+        .gated_command(vip::CAPABILITY_VIP_V1, command.kind, &command.payload)
         .await?;
+    if let Some(step) = evidence_step {
+        capture(step, &command.payload, &response)?;
+    }
     if response.status != CommandStatus::Accepted {
         return Err(format!(
             "step=vip-{operation:?} observed=status:{:?}",
@@ -86,13 +139,22 @@ async fn friends(
     } else {
         serde_json::from_str(&result.view)?
     };
-    Ok((result.code, view))
+    let code = result.code;
+    vip_panel::apply_result(
+        &mut panel,
+        &vip_panel::VipResponse {
+            status: response.status,
+            result,
+        },
+    );
+    Ok((code, view))
 }
 
 async fn panel_call(
     client: &mut DevClientSession,
     panel: &mut cyc::CyclopediaCharacterPanel,
     intent: cyc::Intent,
+    evidence_step: Option<&str>,
 ) -> TestResult<bool> {
     let command = cyc::request(panel, intent).ok_or_else(|| {
         format!(
@@ -104,6 +166,9 @@ async fn panel_call(
         .session_mut()
         .gated_command(command.capability, command.kind, &command.payload)
         .await?;
+    if let Some(step) = evidence_step {
+        capture(step, &command.payload, &reply)?;
+    }
     if let cyc::Intent::SetBadgeVisibility { badge, public } = intent
         && !badge_set_acknowledged(&reply, badge, public)
     {
@@ -179,7 +244,19 @@ async fn expect_friends(
     main: Option<&str>,
     peer: Option<(&str, &str, Option<&str>)>,
 ) -> TestResult<Option<u64>> {
-    let (code, view) = friends(client, vip::Operation::FriendsQuery, 0, "").await?;
+    let (code, view) = friends(
+        client,
+        vip::Operation::FriendsQuery,
+        0,
+        "",
+        match step {
+            "accepted-view-invitee" | "revoked-after-relog-invitee" | "incoming-after-relog" => {
+                Some(step)
+            }
+            _ => None,
+        },
+    )
+    .await?;
     let handle = view["account_friends"][0]["handle"].as_u64();
     let expected = match peer {
         Some((name, state, peer_main)) => {
@@ -203,6 +280,42 @@ async fn expect_friends(
     Ok(handle)
 }
 
+// Item handles are scoped to a GameSession. Compare the durable item identities and
+// placements instead, including children of every carried container.
+async fn carried_items(clients: &SeamClients<'_>, index: usize) -> TestResult<serde_json::Value> {
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let items = sqlx::query_scalar(
+        "WITH RECURSIVE
+         roots AS (
+             SELECT item_instance_id, to_jsonb(s) AS placement
+             FROM game_item_container_slots s WHERE character_id = encode($1, 'hex')::uuid
+             UNION ALL
+             SELECT item_instance_id, to_jsonb(s)
+             FROM game_character_equipment_slots s WHERE character_id = encode($1, 'hex')::uuid
+         ), edges AS (
+             SELECT item_instance_id, parent_item_instance_id, to_jsonb(e) AS placement
+             FROM game_item_container_entries e
+             UNION ALL
+             SELECT item_instance_id, parent_item_instance_id, to_jsonb(e)
+             FROM game_item_nested_entries e
+         ), carried AS (
+             SELECT item_instance_id, placement, ARRAY[item_instance_id] AS path FROM roots
+             UNION ALL
+             SELECT e.item_instance_id, e.placement, c.path || e.item_instance_id
+             FROM carried c JOIN edges e ON e.parent_item_instance_id = c.item_instance_id
+             WHERE NOT e.item_instance_id = ANY(c.path)
+         )
+         SELECT coalesce(jsonb_agg(jsonb_build_array(c.placement, to_jsonb(i))
+                                   ORDER BY c.path), '[]'::jsonb)
+         FROM carried c JOIN game_item_instances i USING (item_instance_id)",
+    )
+    .bind(clients.characters[index].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    database.close().await?;
+    Ok(items)
+}
+
 async fn relog(
     clients: &SeamClients<'_>,
     mut client: DevClientSession,
@@ -210,9 +323,16 @@ async fn relog(
     index: usize,
 ) -> TestResult<DevClientSession> {
     let session = client.join_snapshot().game_session_id;
+    let items = carried_items(clients, index).await?;
     logout(&mut client).await?;
     drop(client);
-    let fresh = connect_character(clients, tag, index).await?;
+    let fresh = super::client_row_p12c::connect_p12c(clients, tag, index).await?;
+    if carried_items(clients, index).await? != items {
+        return Err(format!(
+            "step=relog account-index={index} observed=collateral-inventory-or-containers"
+        )
+        .into());
+    }
     if fresh.join_snapshot().game_session_id == session {
         return Err(format!("step=relog account-index={index} observed=reused-session").into());
     }
@@ -229,7 +349,16 @@ async fn expect_badges(
         ..Default::default()
     };
     let badge = oteryn_protocol_oteryn::cyclopedia_character::Badge::FledgelingHero as u8;
-    if !panel_call(client, &mut panel, cyc::Intent::Badges).await?
+    if !panel_call(
+        client,
+        &mut panel,
+        cyc::Intent::Badges,
+        match step {
+            "badge-initial" | "badge-hide-after-relog" | "badge-restore-after-relog" => Some(step),
+            _ => None,
+        },
+    )
+    .await?
         || !panel.badge_visibility_known
         || !panel
             .badges
@@ -255,22 +384,29 @@ async fn peer_profile(
     target: [u8; 16],
     step: &str,
 ) -> TestResult<raw_feature::GatedCommandResult> {
-    use oteryn_protocol_oteryn::cyclopedia_character::{
-        CAPABILITY_CYCLOPEDIA_CHARACTER_V1, COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, profile,
+    let mut panel = cyc::CyclopediaCharacterPanel {
+        selected: true,
+        target: Some(target),
+        ..Default::default()
     };
-    Ok(peer
+    let command = cyc::request(&mut panel, cyc::Intent::ProfileBadges)
+        .ok_or("G27 profile panel refused intent")?;
+    let reply = peer
         .session_mut()
-        .gated_command(
-            CAPABILITY_CYCLOPEDIA_CHARACTER_V1,
-            COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
-            &profile::request(Some(target)),
-        )
+        .gated_command(command.capability, command.kind, &command.payload)
         .await
-        .map_err(|error| format!("step={step} {error}"))?)
+        .map_err(|error| format!("step={step} {error}"))?;
+    capture(step, &command.payload, &reply)?;
+    let applied = cyc::apply_result(&mut panel, &reply);
+    if applied != (reply.status == CommandStatus::Accepted) {
+        return Err(format!("step={step} observed=profile-panel-disagrees-with-reply").into());
+    }
+    Ok(reply)
 }
 
-fn profile_refused_without_disclosure(reply: &raw_feature::GatedCommandResult) -> bool {
-    reply.status == CommandStatus::Rejected && reply.payload.is_empty()
+fn profile_authorization_denied(reply: &raw_feature::GatedCommandResult) -> bool {
+    reply.status == CommandStatus::Rejected
+        && reply.payload == [character_info::CharacterInfoRefusal::AuthorizationDenied as u8]
 }
 
 async fn expect_peer_profile_refused(
@@ -279,11 +415,10 @@ async fn expect_peer_profile_refused(
     step: &str,
 ) -> TestResult {
     let reply = peer_profile(peer, target, step).await?;
-    if !profile_refused_without_disclosure(&reply) {
+    if !profile_authorization_denied(&reply) {
         return Err(format!(
-            "step={step} observed=status:{:?},payload-bytes:{};needed=rejected-empty",
-            reply.status,
-            reply.payload.len()
+            "step={step} observed=status:{:?},payload:{:?};needed=authorization-denied",
+            reply.status, reply.payload
         )
         .into());
     }
@@ -299,12 +434,16 @@ fn profile_refusal_rejects_accepted_or_disclosing_reply() {
         server_sequence: 1,
         payload: vec![],
     };
-    assert!(!profile_refused_without_disclosure(&reply));
+    assert!(!profile_authorization_denied(&reply));
     reply.status = CommandStatus::Rejected;
     reply.payload.push(132);
-    assert!(!profile_refused_without_disclosure(&reply));
+    assert!(!profile_authorization_denied(&reply));
     reply.payload.clear();
-    assert!(profile_refused_without_disclosure(&reply));
+    assert!(!profile_authorization_denied(&reply));
+    reply
+        .payload
+        .push(character_info::CharacterInfoRefusal::AuthorizationDenied as u8);
+    assert!(profile_authorization_denied(&reply));
 }
 
 async fn expect_peer_profile_badge(
@@ -313,9 +452,10 @@ async fn expect_peer_profile_badge(
     name: &str,
     badge: u8,
     public: bool,
+    step: &str,
 ) -> TestResult {
     use oteryn_protocol_oteryn::cyclopedia_character::profile;
-    let reply = peer_profile(peer, target, "peer-badge-profile").await?;
+    let reply = peer_profile(peer, target, step).await?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step=peer-badge-profile observed=status:{:?}", reply.status).into());
     }
@@ -386,8 +526,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         character_name(clients, 0).await?,
         character_name(clients, 1).await?,
     );
-    let mut a = connect_character(clients, 0xd7, 0).await?;
-    let mut b = connect_world(clients, 0xd8).await?;
+    let mut a = super::client_row_p12c::connect_p12c(clients, 0xd7, 0).await?;
+    let mut b = super::client_row_p12c::connect_p12c(clients, 0xd8, 1).await?;
+    let baseline = [
+        carried_items(clients, 0).await?,
+        carried_items(clients, 1).await?,
+    ];
     for client in [&a, &b] {
         for capability in [vip::CAPABILITY_VIP_V1, 199] {
             if !client.selected_capabilities().contains(&capability) {
@@ -399,13 +543,20 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     for (client, name) in [(&mut a, name_a.as_str()), (&mut b, name_b.as_str())] {
         expect_friends(client, "social-pre-state", None, None).await?;
-        let (code, _) = friends(client, vip::Operation::MainCharacter, 0, "").await?;
+        let (code, _) = friends(client, vip::Operation::MainCharacter, 0, "", None).await?;
         if code != 1 {
             return Err(format!("step=main-character observed=code:{code};needed=1").into());
         }
         expect_friends(client, "main-character", Some(name), None).await?;
     }
-    let (code, _) = friends(&mut a, vip::Operation::FriendInvite, 0, &name_b).await?;
+    let (code, _) = friends(
+        &mut a,
+        vip::Operation::FriendInvite,
+        0,
+        &name_b,
+        Some("invite"),
+    )
+    .await?;
     if code != 1 {
         return Err(format!("step=invite observed=code:{code};needed=1").into());
     }
@@ -429,8 +580,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "pending-peer-profile-after-relog",
     )
     .await?;
-    let (self_accept, _) =
-        friends(&mut a, vip::Operation::FriendAccept, outgoing_handle, "").await?;
+    let (self_accept, _) = friends(
+        &mut a,
+        vip::Operation::FriendAccept,
+        outgoing_handle,
+        "",
+        Some("self-accept"),
+    )
+    .await?;
     if self_accept != 10 {
         return Err(format!("step=self-accept observed=code:{self_accept};needed=10").into());
     }
@@ -441,7 +598,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if a_after != Some(outgoing_handle) || b_after != Some(incoming_handle) {
         return Err("step=self-accept observed=handles-changed".into());
     }
-    let (code, _) = friends(&mut b, vip::Operation::FriendAccept, incoming_handle, "").await?;
+    let (code, _) = friends(
+        &mut b,
+        vip::Operation::FriendAccept,
+        incoming_handle,
+        "",
+        Some("accept"),
+    )
+    .await?;
     if code != 1 {
         return Err(format!("step=accept observed=code:{code};needed=1").into());
     }
@@ -452,7 +616,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
 
     // Account friendship must be sufficient for the Social profile route.
     // Verify the peer cannot fall through to character VIP authorization.
-    let (query, view) = friends(&mut b, vip::Operation::Query, 0, "").await?;
+    let (query, view) =
+        friends(&mut b, vip::Operation::Query, 0, "", Some("vip-exclusion")).await?;
     if query != 1 || !complete_vip_view_excludes(&view, &name_a) {
         return Err(format!(
             "step=friend-profile-without-vip observed=code:{query},next-entry:{},entries:{}",
@@ -462,7 +627,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
 
     let badge = oteryn_protocol_oteryn::cyclopedia_character::Badge::FledgelingHero as u8;
-    expect_peer_profile_badge(&mut b, clients.characters[0], &name_a, badge, true).await?;
+    expect_peer_profile_badge(
+        &mut b,
+        clients.characters[0],
+        &name_a,
+        badge,
+        true,
+        "peer-public",
+    )
+    .await?;
+    expect_badges(&mut a, "badge-initial", &[]).await?;
     for (public, before, after, step) in [
         (false, &[][..], &[badge][..], "badge-hide"),
         (true, &[badge][..], &[][..], "badge-restore"),
@@ -472,6 +646,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             &mut a,
             &mut panel,
             cyc::Intent::SetBadgeVisibility { badge, public },
+            Some(if public {
+                "badge-set-public"
+            } else {
+                "badge-set-private"
+            }),
         )
         .await?
         {
@@ -481,7 +660,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         a = relog(clients, a, 0xd7, 0).await?;
         expect_badges(&mut a, &format!("{step}-after-relog"), after).await?;
         expect_badge_preference(clients, badge, public).await?;
-        expect_peer_profile_badge(&mut b, clients.characters[0], &name_a, badge, public).await?;
+        expect_peer_profile_badge(
+            &mut b,
+            clients.characters[0],
+            &name_a,
+            badge,
+            public,
+            if public {
+                "peer-restored"
+            } else {
+                "peer-hidden"
+            },
+        )
+        .await?;
     }
     b = relog(clients, b, 0xd8, 1).await?;
     let accepted_handle = expect_friends(&mut a, "accepted-after-relog-inviter", a_main, a_friend)
@@ -489,7 +680,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .ok_or("step=accepted-after-relog-inviter observed=no-handle")?;
     expect_friends(&mut b, "accepted-after-relog-invitee", b_main, b_friend).await?;
 
-    let (code, _) = friends(&mut a, vip::Operation::FriendRevoke, accepted_handle, "").await?;
+    let (code, _) = friends(
+        &mut a,
+        vip::Operation::FriendRevoke,
+        accepted_handle,
+        "",
+        Some("revoke"),
+    )
+    .await?;
     if code != 1 {
         return Err(format!("step=revoke observed=code:{code};needed=1").into());
     }
@@ -508,6 +706,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await?;
     logout(&mut a).await?;
     logout(&mut b).await?;
+    for (index, items) in baseline.iter().enumerate() {
+        if &carried_items(clients, index).await? != items {
+            return Err(format!(
+                "step=journey account-index={index} observed=collateral-inventory-or-containers"
+            )
+            .into());
+        }
+    }
     Ok(format!(
         "friends-and-badge-{badge}-hidden-and-restored-after-relog"
     ))

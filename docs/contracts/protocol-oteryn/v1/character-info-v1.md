@@ -153,3 +153,7 @@ payload formats remain unchanged; the existing `u8` title field admits these val
 All appended titles except 89 are permanent. Source qualification, exact donor/retained-wiki
 citations, interface copy differences and cross-task producer boundaries are recorded in
 [SRV6 title sources](../../../reference/mechanics/SRV6-title-sources.md).
+
+For a peer Cyclopedia profile request (capability 199), authorization denial has
+the same one-byte encoding when 670 is selected. Other failures and sessions
+without 670 retain the empty rejection.
