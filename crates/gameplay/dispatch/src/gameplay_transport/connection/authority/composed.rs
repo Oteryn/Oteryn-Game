@@ -1605,7 +1605,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     /// every other placement takes the unchanged door path.
     async fn quest_callback_unresolved(&self, session: GameSessionId) -> bool {
         self.source_boss_use_unresolved(session)
-            || self.has_unresolved_quest_use(session)
+            || self.has_pending_quest_callback(session)
             || self.states.dawnport_departures.held(session)
     }
 

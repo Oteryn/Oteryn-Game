@@ -30,12 +30,23 @@ impl<P: crate::foundation::SourceStepCommitProof> Plan<P> {
 impl<P> Plan<P> {
     pub(super) fn context(
         &self,
+        owner: &ComposedFreshAdmission<'_, '_, '_>,
+        initiator: GameSessionId,
+        callback: &Callback,
         runtime: &ChannelRuntimeV1,
         fences: Vec<CurrentCharacterGameplayFence>,
     ) -> Option<Vec<QuestWorldPartyMember>> {
         let mut result = Vec::new();
         for (member, fence) in self.members.iter().zip(fences) {
-            if runtime.read_actor_position(member.actor) != Ok(member.expected) {
+            if runtime.read_actor_position(member.actor) != Ok(member.expected)
+                || !runtime
+                    .player_control_facts(member.actor, member.session)
+                    .is_ok_and(|facts| facts.control_loss.is_none())
+                || !owner.paid_callback_can_start(member.session, initiator, |pending| {
+                    pending.callback == callback.key
+                        && pending.participants.contains(&member.session)
+                })
+            {
                 return None;
             }
             let lease = runtime
