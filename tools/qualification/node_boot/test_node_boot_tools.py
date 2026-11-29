@@ -418,6 +418,84 @@ class ReuseTests(unittest.TestCase):
 
 
 class SeamPassThroughTests(unittest.TestCase):
+    def test_row_capture_directory_rejects_previous_run_evidence(self):
+        script = """
+set -Eeuo pipefail
+fail() { echo "$*"; return 1; }
+mkdir captures
+""" + function('row_capture_directory') + """
+row_capture_directory captures
+touch captures/.previous-run
+row_capture_directory captures
+"""
+        with tempfile.TemporaryDirectory() as root:
+            result = bash(script, cwd=root)
+        self.assertEqual(result.stdout, "captures\n")
+        self.assertEqual(result.returncode, 1)
+        self.assertIn("already used", result.stderr)
+
+    def test_committed_assignment_replacement_reports_once_on_unavailable(self):
+        script = """
+set -Eeuo pipefail
+WORLD_ID=w
+CHANNEL_ID=c
+report_args=(--report-config config)
+ops() {
+  printf 'called %s\n' "$*"
+  case "$2" in
+    replace)
+      if [[ "$committed" == 1 ]]; then echo 'assignment=committed ownership_generation=2'; fi
+      echo "report=ReportScopeAssignmentV1 world_id=w channel_id=c result=$outcome attempts=8" >&2
+      return "$replace_status"
+      ;;
+    report) return "$report_status" ;;
+  esac
+}
+""" + function('replace_and_report_assignment') + """
+replace_and_report_assignment --request replace-c.json "${report_args[@]}"
+"""
+        for status, committed, outcome, report_status, expected_status, reports in [
+            ('7', '1', 'unavailable', '0', 0, 1),
+            ('7', '1', 'unavailable', '7', 7, 1),
+            ('7', '0', 'unavailable', '0', 7, 0),
+            ('7', '1', 'refused', '0', 7, 0),
+            ('6', '1', 'unavailable', '0', 6, 0),
+            ('0', '1', 'accepted', '0', 0, 0),
+        ]:
+            with self.subTest(status=status, committed=committed, outcome=outcome):
+                result = bash(script, env={
+                    'replace_status': status, 'committed': committed, 'outcome': outcome,
+                    'report_status': report_status,
+                })
+                self.assertEqual(result.returncode, expected_status, result.stderr)
+                self.assertEqual(result.stdout.count('called assignment replace '), 1)
+                self.assertEqual(
+                    result.stdout.count('called assignment report --world w --channel c --report-config config'),
+                    reports,
+                )
+
+    def test_seam_requires_relay_readiness(self):
+        script = """
+set -Eeuo pipefail
+WORLD_ID=test-world
+node_log=node.log
+await_relay_ready() {
+  printf 'relay %s %s %s\n' "$@"
+  return "$relay_status"
+}
+seam_stages() { echo seam; }
+""" + function('seam_with_relay') + "\nseam_with_relay\n"
+        relay = 'relay oteryn_node_boot test-world node.log\n'
+        for world, status, exit_code, output in [
+            ('1', '0', 0, relay + 'seam\n'),
+            ('1', '1', 1, relay),
+            ('0', '1', 0, 'seam\n'),
+        ]:
+            with self.subTest(world=world, status=status):
+                result = bash(script, env={'NODE_BOOT_WORLD': world, 'relay_status': status})
+                self.assertEqual(result.returncode, exit_code, result.stderr)
+                self.assertEqual(result.stdout, output)
+
     def test_seam_runs_spawn_fence_regression_with_database_url(self):
         seam = function('seam_stages')
         self.assertIn('OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL"', seam)
@@ -901,7 +979,7 @@ class CloudRunSummaryTests(unittest.TestCase):
                 stop_runtime_diagnostics() { :; }
                 pg_observability_dump() { :; }
                 ''')
-            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'stage'))
+            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'node_boot_row_selection', 'w19a_rows', 'row_capture_directory', 'stage'))
             stage_test += '\nstage seam_stages -- true\nprintf "STAGE_STATUS=%s\\n" "${STATUS[seam_stages]}"\n'
             for batch, cause in (
                 ('0:0', 'empty-batch'),
