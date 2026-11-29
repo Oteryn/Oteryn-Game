@@ -427,7 +427,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let from = tile(client.world_spatial().actor_position)?;
         let door = fixed_door(&doors, target, appearance)
             .ok_or_else(|| format!("M05 authored {family} door missing at {target:?}"))?;
-        let path = route(world, from, |at| at == approach)
+        // Gorn's authored placement occupies the north approach from the shop.
+        // Exclude it before sending any step so the row can keep a fixed route.
+        let gorn = TilePos {
+            x: 32377,
+            y: 32200,
+            floor: -7,
+        };
+        let path = route_avoiding(world, from, |at| at == approach, |at| at != gorn)
             .ok_or_else(|| format!("M05 no route to fixed {family} approach {approach:?}"))?;
         for direction in path {
             let before = tile(client.world_spatial().actor_position)?;
