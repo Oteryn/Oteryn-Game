@@ -341,6 +341,15 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   done
 fi
 NODE_BOOT_LIBTEST=""
+GAME_CARGO=(cargo +1.100.0)
+if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
+  # Cargo writes top-level binary names across feature sets. Keep operator and
+  # server artifacts isolated from ordinary workspace builds during installation.
+  GAME_TARGET_DIR="${CARGO_TARGET_DIR:-$GAME_SOURCE/target}/node-boot-unprivileged-clock-${OTERYN_NODE_BOOT_REAL_CLOCK:-0}"
+  GAME_CARGO=(env "CARGO_TARGET_DIR=$GAME_TARGET_DIR" "${GAME_CARGO[@]}")
+else
+  GAME_TARGET_DIR="${CARGO_TARGET_DIR:-$GAME_SOURCE/target}"
+fi
 WORLD_COMPILER=(cargo +1.100.0 run --locked --release -p oteryn-world-bundle-compiler --)
 if [[ "$NODE_BOOT_REUSE_STACK" == 0 ]]; then
   # The qualification clock is available only in disposable World runs.
@@ -359,7 +368,7 @@ if [[ "$NODE_BOOT_REUSE_STACK" == 0 ]]; then
     NODE_CLOCK_FEATURES=(--features qualification-clock)
     variant=qualification-clock
   fi
-  TARGET="${CARGO_TARGET_DIR:-$GAME_SOURCE/target}/debug"
+  TARGET="$GAME_TARGET_DIR/debug"
   if [[ -n "${NODE_BOOT_PREBUILT_DIR:-}" ]]; then
     prebuilt="$GAME_SOURCE/tools/qualification/node_boot/prebuilt.py"
     if ! python3 "$prebuilt" verify "$variant" "$NODE_BOOT_PREBUILT_DIR"; then
@@ -737,8 +746,8 @@ fi
 
 # Shipped binaries and the SEAM client harness.
 if [[ -z "$NODE_BOOT_LIBTEST" ]]; then
-  cargo +1.100.0 build --locked -p oteryn-game-server --bins "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
-  cargo +1.100.0 test --locked -p oteryn-game-server --lib --no-run "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
+  "${GAME_CARGO[@]}" build --locked -p oteryn-game-server --bins "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
+  "${GAME_CARGO[@]}" test --locked -p oteryn-game-server --lib --no-run "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
 fi
 
 # Deployment administration: service user, directories, roles, migration.
@@ -1648,7 +1657,7 @@ e02_replay() {
   if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
     command=("$NODE_BOOT_LIBTEST" "$replay_test" --ignored --exact --nocapture)
   else
-    command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}" "$replay_test" -- --ignored --exact --nocapture)
+    command=("${GAME_CARGO[@]}" test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}" "$replay_test" -- --ignored --exact --nocapture)
   fi
   if ! replay_output="$(E02_LIVE_VARIANT="$variant" E02_LIVE_CAPTURE_BINDING="$binding" E02_LIVE_CAPTURE_SEAL="$seal" "${command[@]}")"; then
     printf '%s\n' "$replay_output"
@@ -1672,7 +1681,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
       spawn_command=("$NODE_BOOT_LIBTEST" "$spawn_test" --exact)
     else
-      spawn_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib
+      spawn_command=("${GAME_CARGO[@]}" test --locked -p oteryn-game-server --lib
         "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}" "$spawn_test" -- --exact)
     fi
     spawn_proof="$(OTERYN_TEST_POSTGRES_ADMIN_URL="$ADMIN_URL" "${spawn_command[@]}")" || {
@@ -1727,7 +1736,7 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
   local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
   staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
   local test_dir="$PWD"
-  local test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
+  local test_command=("${GAME_CARGO[@]}" test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
     "$qualification" -- "${test_filter[@]}")
   if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
     # Cargo runs each test with its package directory as the working directory.
