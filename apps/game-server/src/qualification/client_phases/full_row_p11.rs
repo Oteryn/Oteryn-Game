@@ -1476,10 +1476,13 @@ pub(super) async fn probe_relog_claim(clients: &SeamClients<'_>, proof: &GrantPr
         Ok(target)
     };
     let outer = client.session_mut().use_object(&target(33214)?, 0).await?;
-    if (outer.status, outer.disposition) != (CommandStatus::Accepted, UseDisposition::Committed) {
+    let doorway = TilePos { x: 33214, ..start };
+    if (outer.status, outer.disposition) != (CommandStatus::Accepted, UseDisposition::Committed)
+        || tile(client.world_spatial().actor_position)? != doorway
+    {
         return Err(format!("P11 re-entry outer gate USE failed: {outer:?}").into());
     }
-    corridor_step(&mut client, StepDirection::East, 33214, start.y).await?;
+    // The committed gate USE puts the actor on the doorway.
     corridor_step(&mut client, StepDirection::East, 33215, start.y).await?;
     let refuge = tile(client.world_spatial().actor_position)?;
     let refusal = client.session_mut().use_object(&target(33216)?, 0).await?;
