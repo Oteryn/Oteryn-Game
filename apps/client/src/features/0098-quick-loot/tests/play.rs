@@ -490,6 +490,23 @@ impl crate::play::Outbox {
 }
 
 #[cfg(bevy_shell)]
+fn i07_last_loot_notice(text: &str) -> Option<&str> {
+    text.lines().last()?.strip_prefix("[Loot] ")
+}
+
+#[test]
+fn i07_replay_rejects_a_contradictory_loot_notice() {
+    let expected = "Looted 2 of 3 items from 1 corpse";
+    assert_eq!(
+        i07_last_loot_notice("[Loot] Looted 2 of 3 items from 1 corpse"),
+        Some(expected)
+    );
+    assert_ne!(
+        i07_last_loot_notice("[Loot] No items moved. Looted 2 of 3 items from 1 corpse"),
+        Some(expected)
+    );
+}
+
 #[test]
 #[ignore = "requires this run's I07 node-boot capture"]
 fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::error::Error>> {
@@ -886,7 +903,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         false,
     );
     assert_eq!(expected.nearby_extra_coins.len(), 6);
-    assert_eq!(expected.cap_coins.len(), 62);
+    assert_eq!(expected.cap_coins.len(), 64);
     let nearby_items: Vec<_> = expected
         .nearby_extra_coins
         .iter()
@@ -907,7 +924,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     let cap_items: Vec<_> = expected
         .cap_coins
         .iter()
-        .take(60)
+        .take(62)
         .copied()
         .map(|item| (item, true))
         .collect();
@@ -931,7 +948,11 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         (unassigned_pouch.clone(), &[], None),
         (gold, &[], None),
         (main.clone(), &[], None),
-        (Action::LootAll, &nearby_items, Some("Looted 8 of 15 items from 8 corpses")),
+        (
+            Action::LootAll,
+            &nearby_items,
+            Some("Looted 8 of 15 items from 8 corpses"),
+        ),
         (gold_main.clone(), &[], None),
         (armor(false), &[], None),
         (
@@ -977,7 +998,11 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             &[],
             None,
         ),
-        (Action::LootAll, &east_refused, Some("Looted 0 of 4 items from 0 corpses")),
+        (
+            Action::LootAll,
+            &east_refused,
+            Some("Looted 0 of 4 items from 0 corpses"),
+        ),
         (
             if full {
                 route(
@@ -992,7 +1017,11 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             &[],
             None,
         ),
-        (Action::LootAll, &east_moved, Some("Looted 3 of 4 items from 2 corpses")),
+        (
+            Action::LootAll,
+            &east_moved,
+            Some("Looted 3 of 4 items from 2 corpses"),
+        ),
         (
             route(
                 None,
@@ -1147,31 +1176,35 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
     ));
     probes.push((27, (Action::LootAll, &[], None)));
     probes.push((30, (Action::Select(accept), &[], None)));
-    assert_eq!(expected.nearby_followup_items.len(), 61);
+    assert_eq!(expected.nearby_followup_items.len(), 91);
     assert_eq!(
         expected
             .nearby_followup_items
             .iter()
             .filter(|(_, accepted)| *accepted)
             .count(),
-        1
+        31
     );
     probes.push((
         29,
         (
             Action::LootAll,
             &expected.nearby_followup_items,
-            Some("Looted 1 of 61 items from 1 corpse"),
+            Some("Looted 31 of 91 items from 31 corpses"),
         ),
     ));
     probes.push((31, (Action::Select(skip), &[], None)));
     {
         probes.push((
             26,
-            (Action::LootAll, &cap_items, Some("Looted 60 of 60 items from 30 corpses")),
+            (
+                Action::LootAll,
+                &cap_items,
+                Some("Looted 62 of 62 items from 30 corpses"),
+            ),
         ));
     }
-    let remainder: Vec<_> = expected.cap_coins[60..]
+    let remainder: Vec<_> = expected.cap_coins[62..]
         .iter()
         .copied()
         .map(|item| (item, true))
@@ -1179,7 +1212,11 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
         .collect();
     probes.push((
         28,
-        (Action::LootAll, &remainder, Some("Looted 2 of 3 items from 1 corpse")),
+        (
+            Action::LootAll,
+            &remainder,
+            Some("Looted 2 of 3 items from 1 corpse"),
+        ),
     ));
     for (key, (action, expected_items, notice)) in probes {
         let session_index = usize::from(key >= 12);
@@ -1313,7 +1350,7 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             ];
             {
                 for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (-1, 1), (0, 1)] {
-                    let count = 1 + usize::from(matches!(key, 26 | 28) && (dx, dy) == (-1, 0));
+                    let count = 1 + 2 * usize::from(matches!(key, 26 | 28) && (dx, dy) == (-1, 0));
                     expected_tiles.push(((actor.x + dx, actor.y + dy), count));
                 }
             }
@@ -1477,11 +1514,10 @@ fn e2e_i07_real_replies_replay_through_play_outbox() -> Result<(), Box<dyn std::
             before.matches("[Loot]").count() + usize::from(notice.is_some())
         );
         if let Some(notice) = notice {
-            assert!(
-                after
-                    .lines()
-                    .last()
-                    .is_some_and(|line| line.ends_with(notice))
+            assert_eq!(
+                i07_last_loot_notice(&after),
+                Some(notice),
+                "I07 probe {key} complete loot notice"
             );
         }
         if key == 11 {

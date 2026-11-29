@@ -592,7 +592,7 @@ impl CapacityAudit {
 fn first_capacity_frame(
     client: &mut oteryn_dev_client::DevClientSession,
     audit: &CapacityAudit,
-) -> TestResult<Option<u64>> {
+) -> TestResult<Option<(u64, u64, u32)>> {
     use oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1;
     use oteryn_protocol_oteryn::world_spatial_entities::{
         DeltaSidecar, EntityFields, decode_world_spatial_entities_delta_with_sidecar,
@@ -608,6 +608,7 @@ fn first_capacity_frame(
         .ok_or("I07 capacity audit has an incomplete entity delta chain")?;
     let mut first = None;
     let mut previous_free = None;
+    let mut last_sequence = 0;
     let expected = audit.maximum;
     for delta in deltas {
         let (_, _, sidecar) =
@@ -630,9 +631,12 @@ fn first_capacity_frame(
                 .into());
             }
             first.get_or_insert(delta.server_sequence);
+            last_sequence = delta.server_sequence;
         }
     }
-    Ok(first)
+    Ok(first
+        .zip(previous_free)
+        .map(|(first, free)| (first, last_sequence, free)))
 }
 
 async fn await_maximum_capacity(
@@ -642,7 +646,7 @@ async fn await_maximum_capacity(
     let expected = audit.maximum;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
     loop {
-        if let Some(first) = first_capacity_frame(client, audit)? {
+        if let Some((first, _, _)) = first_capacity_frame(client, audit)? {
             evidence(&format!(
                 "I07_MAXIMUM_CAPACITY_BASELINE session={} first_sequence={first} centi_ounces={expected}",
                 uuid_text(client.join_snapshot().game_session_id.as_bytes())
@@ -655,6 +659,38 @@ async fn await_maximum_capacity(
         }
         client
             .service_liveness(remaining.min(Duration::from_millis(250)))
+            .await?;
+    }
+}
+
+fn final_capacity_matches(audit: &CapacityAudit, sequence: u64, free: u32) -> bool {
+    audit
+        .changes
+        .last()
+        .is_some_and(|change| sequence > change.0)
+        && audit.verify_free(sequence, free, false).is_ok()
+}
+
+async fn await_final_capacity(
+    client: &mut oteryn_dev_client::DevClientSession,
+    audit: &CapacityAudit,
+) -> TestResult {
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(6);
+    loop {
+        if let Some((_, sequence, free)) = first_capacity_frame(client, audit)?
+            && final_capacity_matches(audit, sequence, free)
+        {
+            evidence(&format!(
+                "I07_FINAL_CAPACITY sequence={sequence} free={free}"
+            ));
+            return Ok(());
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("I07 missing current free capacity after the final loot commit".into());
+        }
+        client
+            .service_liveness(remaining.min(Duration::from_millis(100)))
             .await?;
     }
 }
@@ -793,7 +829,7 @@ impl Capture<'_> {
             .checked_add(if key == 27 { 2 } else { i32::from(east_stack) })
             .ok_or("I07 corpse tile overflow")?;
         let expected_corpse_count = match key {
-            26 | 28 => 42,
+            26 | 28 => 43,
             27 => 11,
             _ => 10,
         };
@@ -845,7 +881,7 @@ impl Capture<'_> {
         ];
         {
             for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (-1, 1), (0, 1)] {
-                let count = 1 + usize::from(matches!(key, 26 | 28) && (dx, dy) == (-1, 0));
+                let count = 1 + 2 * usize::from(matches!(key, 26 | 28) && (dx, dy) == (-1, 0));
                 expected_tiles.push(((actor.x + dx, actor.y + dy), count));
             }
         }
@@ -971,17 +1007,13 @@ impl Capture<'_> {
                 let count = match key {
                     6 => 8,
                     10 | 16 | 22 => 0,
-                    12 | 28 | 29 => 1,
+                    12 | 28 => 1,
+                    29 => 31,
                     18 => 2,
                     26 => 30,
                     _ => return Err(format!("I07 unknown Loot All probe {key}").into()),
                 };
-                if result.committed_corpse_count != Some(count) {
-                    return Err(format!(
-                        "I07 probe {key} expected committed corpse count {count}, got {reply:?}"
-                    )
-                    .into());
-                }
+                require_committed_corpses(key, result.committed_corpse_count, count)?;
             }
             let mut actual: Vec<_> = result
                 .items
@@ -1332,6 +1364,8 @@ async fn run_journey(
     timing.enter("inbox_baseline");
     let gold_before = inbox(&depot_search(&mut client, 3031).await?);
     let platinum_before = inbox(&depot_search(&mut client, 3035).await?);
+    require_inbox_total(3031, gold_before, 0)?;
+    require_inbox_total(3035, platinum_before, 0)?;
     evidence(&format!(
         "FIXTURE_PLACEMENT I07 loot_anchor={admitted_position:?} near_depot=true"
     ));
@@ -1465,7 +1499,11 @@ async fn run_journey(
     };
     let mut boundary = Vec::new();
     {
-        for (dx, dy) in [(-1, -1), (0, -1), (1, -1), (-1, 0), (-1, 1), (0, 1), (2, 0)] {
+        let ring = (-2_i32..=2)
+            .flat_map(|dx| (-2_i32..=2).map(move |dy| (dx, dy)))
+            .filter(|(dx, dy)| dx.abs().max(dy.abs()) == 2);
+        let neighbors = [(-1, -1), (0, -1), (1, -1), (-1, 0), (-1, 1), (0, 1)];
+        for (dx, dy) in neighbors.into_iter().chain(ring) {
             let position = cell(admitted_position.x + dx, admitted_position.y + dy);
             let ids: Vec<Vec<u8>> = sqlx::query_scalar(
                 "SELECT uuid_send(r.item_instance_id) FROM game_item_mint_receipts r
@@ -1490,13 +1528,13 @@ async fn run_journey(
             if item.key != "oteryn:item.tibia.i3031" || item.quantity != 1 || item.slot != 1 {
                 return Err("I07 boundary coin fixture differs".into());
             }
-            boundary.push((id.clone(), item.clone(), dx != 2));
+            boundary.push((id.clone(), item.clone(), dx.abs().max(dy.abs()) < 2));
         }
     }
     evidence(if full {
-        "I07_FULL_INPUT corpses=11 east_stack=2 diagonal=1 source=qualification_fixture"
+        "I07_FULL_INPUT corpses=26 east_stack=2 diagonal=1 source=qualification_fixture"
     } else {
-        "FIXTURE I07.client corpses=11 east_stack=2 diagonal=1 source=qualification_fixture"
+        "FIXTURE I07.client corpses=26 east_stack=2 diagonal=1 source=qualification_fixture"
     });
     if !before
         .iter()
@@ -2062,7 +2100,6 @@ async fn run_journey(
             skip_reference,
             provisioning::item_reference(&index, 3585)?.get(),
         ],
-        capture.previous.1,
     )
     .await?;
     capture.visible_top = Some(visible_top);
@@ -2177,6 +2214,11 @@ async fn run_journey(
         unassigned
     };
     capture.probe(&mut fresh, 17, late_main, &[]).await?;
+    let previous_inventory = fresh
+        .inventory()
+        .ok_or("I07 pre-transfer inventory missing")?
+        .clone();
+    let before_food_transfer = fresh.session_mut().last_server_sequence();
     capture
         .loot_all(&mut fresh, 18, true, &east_outcomes(true))
         .await?;
@@ -2225,14 +2267,37 @@ async fn run_journey(
         &expected_pouch,
     )
     .await?;
+    quick_loot_reply_barrier(&mut fresh).await?;
+    let ordered_contents = expected_inventory_contents(&index, &expected_backpack)?;
+    let events = fresh.take_events();
+    let mut seen = false;
+    for event in events {
+        if let oteryn_dev_client::SessionEvent::Inventory(delta) = event
+            && delta.server_sequence > before_food_transfer
+        {
+            if seen || delta.server_sequence <= capture.previous.1 {
+                return Err(
+                    format!("I07 probe 18 unexpected inventory publication: {delta:?}").into(),
+                );
+            }
+            require_ordered_inventory(&delta.value, &ordered_contents)?;
+            if delta.value.main_backpack != previous_inventory.main_backpack
+                || delta.value.equipment != previous_inventory.equipment
+            {
+                return Err("I07 probe 18 changed the backpack identity or equipment".into());
+            }
+            seen = true;
+        }
+    }
+    if !seen {
+        return Err("I07 probe 18 omitted the live ordered backpack publication".into());
+    }
     evidence("I07_STACK_CUSTODY top_food_slot_precedes_bottom_food=true");
     evidence(if full {
         "I07_LOOT_CUSTODY food=pouch_refused_then_main_moved"
     } else {
         "I07_LOOT_CUSTODY unassigned=pouch_refused_then_main_moved"
     });
-    quick_loot_reply_barrier(&mut fresh).await?;
-    let _ = fresh.take_events();
     let before_invalid_pouch = fresh.session_mut().last_server_sequence();
     capture
         .probe(
@@ -2283,13 +2348,7 @@ async fn run_journey(
         )
         .await?;
     require_routes(&mut database, character, &pouch, false, false, full, true).await?;
-    let foreign_view = open_foreign_corpse(
-        &mut fresh,
-        visible_top,
-        &[skip_reference],
-        capture.previous.1,
-    )
-    .await?;
+    let foreign_view = open_foreign_corpse(&mut fresh, visible_top, &[skip_reference]).await?;
     let foreign_capture = captured_container(&mut fresh, &foreign_view)?;
     let foreign = foreign_view.value.entries[0].handle;
     if foreign == selected || foreign == sibling {
@@ -2369,18 +2428,22 @@ async fn run_journey(
          JOIN game_item_mint_receipts r USING (item_instance_id)
          WHERE substring(g.corpse_ref from 1 for 16)=$1 AND g.spatial_position=$2
            AND r.loot_purpose_key='CORPSE_MATERIALIZATION' AND r.draw_ordinal=0
-         LIMIT 2",
+         LIMIT 3",
     )
     .bind(nearby_context.as_slice())
     .bind(&west)
     .fetch_all(&mut database)
     .await?;
-    let [nearby_corpse] = nearby_ids.as_slice() else {
-        return Err("I07 Nearby follow-up requires one new west corpse".into());
-    };
+    if nearby_ids.len() != 2 {
+        return Err("I07 Nearby follow-up requires two new west corpses".into());
+    }
     let mut cap_items = Vec::new();
+    let mut east_gold = Vec::new();
     for id in ids {
-        let contents = placements(&mut database, Storage::Corpse, character, &id).await?;
+        let mut contents = placements(&mut database, Storage::Corpse, character, &id).await?;
+        let gold = contents.pop().ok_or("I07 cap corpse missing gold")?;
+        require_cap_gold(&gold, 3)?;
+        east_gold.push((id.clone(), gold));
         if !contents
             .iter()
             .map(|item| (item.key.as_str(), item.quantity, item.slot))
@@ -2395,18 +2458,18 @@ async fn run_journey(
         }
         cap_items.push((id, contents));
     }
-    let west_items = placements(&mut database, Storage::Corpse, character, nearby_corpse).await?;
-    let [west_coin] = west_items.as_slice() else {
-        return Err("I07 Nearby fixture requires exactly one west coin".into());
-    };
-    if (west_coin.key.as_str(), west_coin.quantity, west_coin.slot)
-        != ("oteryn:item.tibia.i3031", 1, 1)
-    {
-        return Err("I07 Nearby west coin definition or placement differs".into());
+    let mut west_gold = Vec::new();
+    for id in &nearby_ids {
+        let items = placements(&mut database, Storage::Corpse, character, id).await?;
+        let [gold] = items.as_slice() else {
+            return Err("I07 west corpse requires exactly one gold entry".into());
+        };
+        require_cap_gold(gold, 1)?;
+        west_gold.push(gold.clone());
     }
 
-    // The same 31 nonempty east corpses exercise both caps. Accept Only preserves
-    // their platinum during Nearby while allowing the gold on the west field.
+    // Accept Only credits 29 east and two west corpses, preserving the platinum
+    // for the independent clicked-stack cap and remainder checks.
     let filter_select = |mode| QuickLootRequest {
         filter_mode: Some(mode),
         ..request(QuickLootAction::FilterSelect)
@@ -2428,10 +2491,20 @@ async fn run_journey(
     if !east[..30].iter().any(|(id, _)| *id == listed_corpse) {
         return Err("I07 expected older filtered corpse among the 30 east selections".into());
     }
+    let (selected_gold, excluded_gold): (Vec<_>, Vec<_>) = east_gold
+        .iter()
+        .partition(|(gold_id, _)| east[..30].iter().any(|(id, _)| *id == gold_id));
+    if (selected_gold.len(), excluded_gold.len()) != (29, 2) {
+        return Err(
+            "I07 Nearby requires 29 eligible east corpses and two excluded gold donors".into(),
+        );
+    }
     let nearby_outcomes: Vec<_> = east[..30]
         .iter()
         .flat_map(|(_, items)| items.iter().map(|item| (item, false)))
-        .chain([(spare, false), (west_coin, true)])
+        .chain([(spare, false)])
+        .chain(selected_gold.iter().map(|(_, item)| (item, true)))
+        .chain(west_gold.iter().map(|item| (item, true)))
         .collect();
     quick_loot_reply_barrier(&mut fresh).await?;
     let _ = fresh.take_events();
@@ -2446,7 +2519,11 @@ async fn run_journey(
         .await?;
     quick_loot_reply_barrier(&mut fresh).await?;
     require_no_loot_custody_events(fresh.take_events(), before_nearby, capture.previous)?;
-    expected_pouch[0].quantity += 1;
+    let captured_nearby_outcomes: Vec<_> = nearby_outcomes
+        .iter()
+        .map(|(item, accepted)| (item.item.clone(), *accepted))
+        .collect();
+    expected_pouch[0].quantity += 31;
     require_placements(
         &mut database,
         Storage::InboxPouch,
@@ -2455,15 +2532,13 @@ async fn run_journey(
         &expected_pouch,
     )
     .await?;
-    require_placements(
-        &mut database,
-        Storage::Corpse,
-        character,
-        nearby_corpse,
-        &[],
-    )
-    .await?;
-    for (id, items) in &cap_items {
+    for id in &nearby_ids {
+        require_placements(&mut database, Storage::Corpse, character, id, &[]).await?;
+    }
+    for (id, items) in &mut cap_items {
+        if let Some((_, gold)) = excluded_gold.iter().find(|(gold_id, _)| gold_id == id) {
+            items.push(gold.clone());
+        }
         require_placements(&mut database, Storage::Corpse, character, id, items).await?;
     }
     for (id, item, inside) in &boundary {
@@ -2478,7 +2553,7 @@ async fn run_journey(
             .await?;
         }
     }
-    evidence("I07_NEARBY_CAP east_corpses=30 west_credit=1 skipped_fields=2");
+    evidence("I07_NEARBY_CAP east_credit=29 west_credit=2 total_credit=31");
 
     capture
         .probe(
@@ -2488,11 +2563,24 @@ async fn run_journey(
             &[],
         )
         .await?;
+    if cap_items[30].1.len() != 2
+        || cap_items[..30]
+            .iter()
+            .map(|(_, items)| items.len())
+            .sum::<usize>()
+            != 62
+    {
+        return Err(
+            "I07 clicked cap requires 62 eligible entries and an untouched two-entry remainder"
+                .into(),
+        );
+    }
     let outcomes: Vec<_> = cap_items[..30]
         .iter()
         .flat_map(|(_, items)| items.iter().map(|item| (item, true)))
         .collect();
     capture.loot_all(&mut fresh, 26, true, &outcomes).await?;
+    expected_pouch[0].quantity += 2;
     let mut platinum_stack = cap_items[0].1[0].clone();
     platinum_stack.quantity = 60;
     platinum_stack.slot = expected_pouch[0].slot + 1;
@@ -2507,7 +2595,7 @@ async fn run_journey(
     .await?;
     let (remainder, items) = &cap_items[30];
     require_placements(&mut database, Storage::Corpse, character, remainder, items).await?;
-    evidence("I07_STACK_CAP accepted=30 credited_items=60 thirty_first=excluded");
+    evidence("I07_STACK_CAP accepted=30 credited_items=62 thirty_first=excluded");
 
     let remainder_outcomes: Vec<_> = items
         .iter()
@@ -2621,53 +2709,37 @@ async fn run_journey(
     for (id, _) in &cap_items {
         require_placements(&mut database, Storage::Corpse, character, id, &[]).await?;
     }
-    for donor in cap_items.iter().flat_map(|(_, items)| items).skip(1) {
-        require_retired_donor(&mut database, &donor.item).await?;
+    for id in &nearby_ids {
+        require_placements(&mut database, Storage::Corpse, character, id, &[]).await?;
     }
-    require_placements(
-        &mut database,
-        Storage::Corpse,
-        character,
-        nearby_corpse,
-        &[],
+    let retired: Vec<_> = cap_items
+        .iter()
+        .flat_map(|(_, items)| items)
+        .filter(|item| item.key == "oteryn:item.tibia.i3035")
+        .skip(1)
+        .chain(east_gold.iter().map(|(_, item)| item))
+        .chain(&west_gold)
+        .map(|item| sqlx::types::Uuid::from_slice(&item.item))
+        .collect::<Result<_, _>>()?;
+    let retired_count: i64 = sqlx::query_scalar(
+        "SELECT count(*) FROM game_item_instances WHERE item_instance_id=ANY($1)
+         AND lifecycle=2 AND quantity=0",
     )
+    .bind(&retired)
+    .fetch_one(&mut database)
     .await?;
-    require_retired_donor(&mut database, &west_coin.item).await?;
+    if retired_count != i64::try_from(retired.len())? {
+        return Err("I07 cap merge donors were not all retired and empty".into());
+    }
     evidence("I07_MERGE_DONOR lifecycle=retired quantity=0 after_relog=true donors=food,gold");
     capture_restore(&mut readback, capture_dir, "restore").await?;
     let inventory = readback
         .inventory()
         .ok_or("I07 fresh client inventory snapshot absent")?;
-    require_main_backpack(inventory, provisioning::item_reference(&index, 2854)?)?;
-    let actual: Vec<_> = inventory
-        .entries
-        .iter()
-        .map(|entry| {
-            (
-                entry.item_definition_ref.get(),
-                i64::from(entry.count.get()),
-            )
-        })
-        .collect();
-    let mut expected = Vec::new();
-    // Database custody is checked oldest first. Domain 9 displays newest first.
-    for entry in expected_backpack.iter().rev() {
-        let tibia_id: u32 = entry
-            .key
-            .strip_prefix("oteryn:item.tibia.i")
-            .ok_or("I07 expected authored Tibia item")?
-            .parse()?;
-        expected.push((
-            provisioning::item_reference(&index, tibia_id)?.get(),
-            entry.quantity,
-        ));
-    }
-    if actual != expected {
-        return Err(format!(
-            "I07 relog inventory hydration differs: expected={expected:?} actual={actual:?}"
-        )
-        .into());
-    }
+    let backpack_entry =
+        require_main_backpack(inventory, provisioning::item_reference(&index, 2854)?)?;
+    let ordered_contents = expected_inventory_contents(&index, &expected_backpack)?;
+    require_ordered_inventory(inventory, &ordered_contents)?;
     evidence("I07_CLIENT_INVENTORY final_relog=exact_ordered_definitions_and_quantities");
     if let Some((quiver, ammunition)) = quiver {
         require_quiver(&mut database, character, &quiver, &ammunition).await?;
@@ -2690,16 +2762,12 @@ async fn run_journey(
         (3035, platinum_before, expected_pouch[1].quantity),
     ] {
         let after = inbox(&depot_search(&mut readback, item).await?);
-        if before.checked_add(u32::try_from(committed)?) != Some(after) {
-            return Err(format!(
-                "I07 relog Inbox item={item} before={before} after={after} committed={committed}"
-            )
-            .into());
-        }
+        require_inbox_total(item, after, u32::try_from(committed)?)?;
         evidence(&format!(
             "I07_RELOG_INBOX item={item} before={before} after={after} committed={committed}"
         ));
     }
+    require_open_backpack(&mut readback, backpack_entry).await?;
     timing.enter("final_logout");
     require_logout(&mut readback, &mut database, &readback_capacity).await?;
     timing.record("complete");
@@ -2717,7 +2785,7 @@ async fn run_journey(
                 "corpse_wire": primary_entity_wire,
                 "primary_use_sequence": primary_use_sequence,
                 "nearby_extra_coins": boundary.iter().filter(|(_, _, inside)| *inside).map(|(_, item, _)| &item.item).collect::<Vec<_>>(),
-                "nearby_followup_items": nearby_outcomes.iter().map(|(item, accepted)| (&item.item, accepted)).collect::<Vec<_>>(),
+                "nearby_followup_items": captured_nearby_outcomes,
                 "cap_coins": cap_items.iter().flat_map(|(_, items)| items.iter().map(|item| &item.item)).collect::<Vec<_>>(),
                 "opened": opened_capture, "after_click": clicked_capture,
                 "coin": coin.item, "diagonal_coin": diagonal_coin.item, "top_food": top_food.item, "bottom_food": bottom_food.item, "armor": armor.item, "filtered": filtered.item, "spare": spare.item, "other": other.item,
@@ -2774,6 +2842,13 @@ async fn logout_events(
     database: &mut sqlx::PgConnection,
     audit: &CapacityAudit,
 ) -> TestResult<Vec<oteryn_dev_client::SessionEvent>> {
+    if audit
+        .changes
+        .iter()
+        .any(|(_, cause, _)| matches!(cause, CapacityCause::Command(_)))
+    {
+        await_final_capacity(client, audit).await?;
+    }
     // The session exchange applies and queues every delta preceding the correlated reply.
     let logout = client.session_mut().logout().await?;
     let duplicates = client.session_mut().take_duplicate_outcomes();
@@ -2808,7 +2883,7 @@ async fn logout_events(
         logout.result_server_sequence
     ));
     let maximum_capacity = audit.maximum;
-    let first = first_capacity_frame(client, audit)?
+    let (first, _, _) = first_capacity_frame(client, audit)?
         .ok_or("I07 no capacity frame through Accepted logout")?;
     evidence(&format!(
         "I07_MAXIMUM_CAPACITY session={} first_sequence={first} centi_ounces={maximum_capacity}",
@@ -3053,38 +3128,18 @@ fn matching_corpse_events(
 fn observe_foreign_open(
     events: Vec<oteryn_dev_client::SessionEvent>,
     corpse: oteryn_dev_client::ItemHandle,
-    (prior_reply, use_reply): (u64, u64),
-    prior: &mut Option<CorpseDelta>,
+    use_reply: u64,
 ) -> TestResult<Option<CorpseDelta>> {
-    use oteryn_dev_client::SessionEvent;
-    let mut fresh = None;
-    for event in events {
-        let SessionEvent::OpenContainer(delta) = event else {
-            continue;
-        };
-        if delta.value.container_handle != Some(corpse) {
-            return Err(
-                format!("I07 foreign USE received a wrong-container delta: {delta:?}").into(),
-            );
-        }
-        if delta.server_sequence <= prior_reply {
-            if prior.replace(delta).is_some() {
-                return Err("I07 foreign USE received multiple prior container deltas".into());
-            }
-        } else if delta.server_sequence <= use_reply || fresh.replace(delta).is_some() {
-            return Err("I07 foreign USE received an unexpected container delta".into());
-        }
+    let delta = matching_corpse_events(events, corpse)?;
+    if let Some(delta) = &delta
+        && delta.server_sequence <= use_reply
+    {
+        return Err(format!(
+            "I07 foreign corpse opened before its explicit USE result: view={} use_reply={use_reply}",
+            delta.server_sequence
+        ).into());
     }
-    if let (Some(previous), Some(opened)) = (prior.as_ref(), fresh.as_ref()) {
-        if previous.value != opened.value || previous.new_revision != opened.base_revision {
-            return Err(format!("I07 prior container projection differs from the fresh USE: prior={previous:?} fresh={opened:?}").into());
-        }
-        evidence(&format!(
-            "I07_FOREIGN_OPEN_PRIOR prior_sequence={} prior_reply={prior_reply} use_reply={use_reply} fresh_sequence={} handle={corpse}",
-            previous.server_sequence, opened.server_sequence,
-        ));
-    }
-    Ok(fresh)
+    Ok(delta)
 }
 
 #[test]
@@ -3102,30 +3157,13 @@ fn i07_foreign_open_requires_its_own_delta() -> TestResult {
             },
         })
     };
-    let mut prior = None;
-    assert!(observe_foreign_open(vec![event(33, 4)], corpse, (34, 35), &mut prior)?.is_none());
-    let fresh = observe_foreign_open(vec![event(36, 5)], corpse, (34, 35), &mut prior)?
-        .ok_or("missing fresh USE delta")?;
+    assert!(observe_foreign_open(vec![event(33, 4)], corpse, 35).is_err());
+    assert!(observe_foreign_open(vec![event(35, 4)], corpse, 35).is_err());
+    assert!(observe_foreign_open(vec![event(33, 4), event(36, 5)], corpse, 35).is_err());
+    assert!(observe_foreign_open(vec![event(36, 5), event(37, 6)], corpse, 35).is_err());
+    let fresh =
+        observe_foreign_open(vec![event(36, 5)], corpse, 35)?.ok_or("missing fresh USE delta")?;
     assert_eq!(fresh.server_sequence, 36);
-    assert!(observe_foreign_open(vec![event(35, 5)], corpse, (34, 35), &mut None).is_err());
-    assert!(
-        observe_foreign_open(
-            vec![event(36, 5), event(37, 6)],
-            corpse,
-            (34, 35),
-            &mut None
-        )
-        .is_err()
-    );
-    assert!(
-        observe_foreign_open(
-            vec![event(33, 3), event(36, 5)],
-            corpse,
-            (34, 35),
-            &mut None
-        )
-        .is_err()
-    );
     Ok(())
 }
 
@@ -3133,7 +3171,6 @@ async fn open_foreign_corpse(
     client: &mut oteryn_dev_client::DevClientSession,
     identity: [u8; 16],
     item_definitions: &[u32],
-    prior_reply: u64,
 ) -> TestResult<CorpseDelta> {
     use oteryn_protocol_oteryn::world_spatial_entities::{EntityDetail, EntityKind};
     let corpse = client
@@ -3154,14 +3191,10 @@ async fn open_foreign_corpse(
         return Err(format!("I07 foreign corpse open refused: {reply:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
-    let mut prior = None;
     loop {
-        if let Some(delta) = observe_foreign_open(
-            client.take_events(),
-            corpse,
-            (prior_reply, reply.result_server_sequence),
-            &mut prior,
-        )? {
+        if let Some(delta) =
+            observe_foreign_open(client.take_events(), corpse, reply.result_server_sequence)?
+        {
             if !delta
                 .value
                 .entries
@@ -3317,22 +3350,201 @@ async fn require_corpse_view(
     }
 }
 
-fn require_main_backpack(
+fn expected_inventory_contents(
+    index: &crate::content::item_ref::ItemDefinitionIndex,
+    expected_backpack: &[Placement],
+) -> TestResult<Vec<(u32, i64)>> {
+    let mut ordered_contents = Vec::new();
+    // Database custody is checked oldest first. Domain 9 displays newest first.
+    for entry in expected_backpack.iter().rev() {
+        let tibia_id: u32 = entry
+            .key
+            .strip_prefix("oteryn:item.tibia.i")
+            .ok_or("I07 expected authored Tibia item")?
+            .parse()?;
+        ordered_contents.push((
+            provisioning::item_reference(index, tibia_id)?.get(),
+            entry.quantity,
+        ));
+    }
+    Ok(ordered_contents)
+}
+
+fn require_ordered_inventory(
     inventory: &oteryn_protocol_oteryn::item_view::CharacterInventory,
-    expected_definition: std::num::NonZeroU32,
+    expected: &[(u32, i64)],
 ) -> TestResult {
-    if !inventory.main_backpack.is_some_and(|entry| {
-        entry.item_definition_ref == expected_definition
-            && entry.appearance_id == 2854
-            && entry.count.get() == 1
-            && entry.sub_type == 0
-    }) {
+    let actual: Vec<_> = inventory
+        .entries
+        .iter()
+        .map(|entry| {
+            (
+                entry.item_definition_ref.get(),
+                i64::from(entry.count.get()),
+            )
+        })
+        .collect();
+    if actual != expected {
         return Err(format!(
-            "I07 wrong main backpack on relog: {:?}",
-            inventory.main_backpack
+            "I07 ordered inventory differs: expected={expected:?} actual={actual:?}"
         )
         .into());
     }
+    Ok(())
+}
+
+fn require_main_backpack(
+    inventory: &oteryn_protocol_oteryn::item_view::CharacterInventory,
+    expected_definition: std::num::NonZeroU32,
+) -> TestResult<oteryn_protocol_oteryn::item_view::ItemEntry> {
+    inventory
+        .main_backpack
+        .filter(|entry| {
+            entry.item_definition_ref == expected_definition
+                && entry.appearance_id == 2854
+                && entry.count.get() == 1
+                && entry.sub_type == 0
+        })
+        .ok_or_else(|| {
+            format!(
+                "I07 wrong main backpack on relog: {:?}",
+                inventory.main_backpack
+            )
+            .into()
+        })
+}
+
+async fn require_open_backpack(
+    client: &mut oteryn_dev_client::DevClientSession,
+    backpack: oteryn_protocol_oteryn::item_view::ItemEntry,
+) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    use oteryn_protocol_oteryn::container_tree::{ContainerViewIntent, ContainerViewOutcome};
+    let mut expected = client
+        .inventory()
+        .ok_or("I07 relog inventory absent")?
+        .entries
+        .clone();
+    expected.sort_unstable_by_key(|item| item.handle);
+    let _ = client.take_events();
+    let session = client.session_mut();
+    let command_id = session.next_command_id();
+    let outcome = session
+        .container_view(ContainerViewIntent::Open {
+            handle: backpack.handle,
+            replace_view: None,
+        })
+        .await?;
+    let reply_sequence = session.last_server_sequence();
+    if outcome != Some(ContainerViewOutcome::Opened) {
+        return Err(format!("I07 relog backpack open command={command_id} sequence={reply_sequence} outcome={outcome:?}").into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(2);
+    loop {
+        let mut opened_sequence = None;
+        for event in client.take_events() {
+            if let SessionEvent::ContainerViews(delta) = event {
+                let [view] = delta.value.views.as_slice() else {
+                    return Err("I07 relog backpack open must publish exactly one view".into());
+                };
+                let mut entries = view.entries.clone();
+                entries.sort_unstable_by_key(|item| item.handle);
+                if delta.server_sequence <= reply_sequence
+                    || opened_sequence.replace(delta.server_sequence).is_some()
+                    || view.container_handle != backpack.handle
+                    || view.parent_handle.is_some()
+                    || view.browse.is_some()
+                    || entries != expected
+                {
+                    return Err(format!("I07 relog backpack view mismatch: {delta:?}").into());
+                }
+            } else if logout_custody_event(&event) {
+                return Err(
+                    format!("I07 relog backpack open changed other custody: {event:?}").into(),
+                );
+            }
+        }
+        if let Some(sequence) = opened_sequence {
+            evidence(&format!(
+                "I07_RELOG_BACKPACK_OPEN command={command_id} reply_sequence={reply_sequence} view_sequence={sequence}"
+            ));
+            return Ok(());
+        }
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("I07 relog backpack open omitted the view".into());
+        }
+        client
+            .service_liveness(remaining.min(Duration::from_millis(50)))
+            .await?;
+    }
+}
+
+fn require_cap_gold(item: &Placement, slot: i64) -> TestResult {
+    if (item.key.as_str(), item.quantity, item.slot) != ("oteryn:item.tibia.i3031", 1, slot) {
+        return Err(format!("I07 Nearby gold fixture mismatch: {item:?}").into());
+    }
+    Ok(())
+}
+
+fn require_committed_corpses(probe: usize, actual: Option<u32>, expected: u32) -> TestResult {
+    if actual != Some(expected) {
+        return Err(format!(
+            "I07 probe {probe} expected {expected} committed corpses, got {actual:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
+fn require_inbox_total(item: u32, actual: u32, expected: u32) -> TestResult {
+    if actual != expected {
+        return Err(format!("I07 Inbox item={item} expected={expected} actual={actual}").into());
+    }
+    Ok(())
+}
+
+#[test]
+fn i07_audit_rejects_stale_capacity_global_cap_and_offset_inbox() -> TestResult {
+    let mut audit = CapacityAudit {
+        maximum: 60_000,
+        initial_weight: 38_410,
+        changes: Vec::new(),
+    };
+    audit.record(44, CapacityCause::Command(26), 600)?;
+    audit.record(45, CapacityCause::Command(28), 20)?;
+    assert!(!final_capacity_matches(&audit, 43, 21_590));
+    assert!(!final_capacity_matches(&audit, 45, 20_970));
+    assert!(!final_capacity_matches(&audit, 46, 21_590));
+    assert!(final_capacity_matches(&audit, 46, 20_970));
+    assert!(require_committed_corpses(29, Some(30), 31).is_err());
+    require_committed_corpses(29, Some(31), 31)?;
+    assert!(require_inbox_total(3031, 1, 0).is_err());
+    assert!(require_inbox_total(3031, 18, 17).is_err());
+    require_inbox_total(3031, 0, 0)?;
+    require_inbox_total(3031, 17, 17)?;
+    Ok(())
+}
+
+#[test]
+fn i07_live_inventory_rejects_swapped_loot_order() -> TestResult {
+    use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemEntry};
+    use std::num::{NonZeroU32, NonZeroU64};
+    let entry = |id| ItemEntry {
+        appearance_id: id,
+        handle: NonZeroU64::new(u64::from(id)).unwrap(),
+        item_definition_ref: NonZeroU32::new(u32::from(id)).unwrap(),
+        count: NonZeroU32::MIN,
+        sub_type: 0,
+    };
+    let mut inventory = CharacterInventory {
+        entries: vec![entry(3582), entry(3585)],
+        ..CharacterInventory::default()
+    };
+    let expected = [(3582, 1), (3585, 1)];
+    require_ordered_inventory(&inventory, &expected)?;
+    inventory.entries.swap(0, 1);
+    assert!(require_ordered_inventory(&inventory, &expected).is_err());
     Ok(())
 }
 

@@ -184,10 +184,10 @@ pub(super) async fn seed(
     let coin = &[(1, 3031, 1)][..];
     let mut corpses: Vec<(u32, i32, i32, &[(u32, u32, u32)])> = Vec::new();
     if matches!(layout, Layout::Nearby) {
-        corpses.push((u32::MAX - 170, -1, 0, coin));
+        corpses.extend([(u32::MAX - 170, -1, 0, coin), (u32::MAX - 171, -1, 0, coin)]);
     } else if matches!(layout, Layout::Cap) {
-        let two_platinum = &[(1, 3035, 1), (2, 3035, 1)][..];
-        corpses.extend((0..31).map(|index| (u32::MAX - 100 + index, 1, 0, two_platinum)));
+        let entries = &[(1, 3035, 1), (2, 3035, 1), (3, 3031, 1)][..];
+        corpses.extend((0..31).map(|index| (u32::MAX - 100 + index, 1, 0, entries)));
     } else {
         corpses.extend([
             (
@@ -208,8 +208,14 @@ pub(super) async fn seed(
                 (u32::MAX - 23, -1, 0, coin),
                 (u32::MAX - 24, -1, 1, coin),
                 (u32::MAX - 25, 0, 1, coin),
-                (u32::MAX - 26, 2, 0, coin),
             ]);
+            let ring = (-2_i32..=2)
+                .flat_map(|dx| (-2_i32..=2).map(move |dy| (dx, dy)))
+                .filter(|(dx, dy)| dx.abs().max(dy.abs()) == 2);
+            corpses.extend(
+                ring.zip((0..16).rev())
+                    .map(|((dx, dy), slot)| (u32::MAX - 41 + slot, dx, dy, coin)),
+            );
         }
     }
     for (death_slot, east, south, items) in corpses {
