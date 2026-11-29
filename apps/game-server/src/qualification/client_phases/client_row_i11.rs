@@ -4,11 +4,13 @@
 //! 3. Send native USE-with using an unsupported carried item -> the same oven; expect a rejected
 //!    NothingToUse reply and no inventory delta (the refusal path).
 //! 4. Logout, freshly admit the same character, and re-check the durable dough/bread quantities.
-use super::full_row_i11::{decode_use_reply, log_use_start};
+use super::full_row_i11::{
+    assert_durable_inventory, assert_no_inventory_publication, decode_use_reply,
+    first_inventory_change, log_use_start, logout,
+};
 use super::*;
 use oteryn_protocol_oteryn::world_object::{
-    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget,
-    encode_item_use_intent,
+    MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
 use std::io::Write;
 
@@ -33,6 +35,8 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let capture_root = std::path::PathBuf::from(required("E2E_ALL_CAPTURE_DIR")?).join("i11");
+    std::fs::create_dir(&capture_root)?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -93,7 +97,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         use_with_position: None,
     })
     .map_err(|error| format!("step-2_observed=encode-{error:?}"))?;
-    client.take_events();
     log_use_start(&mut client, "bake");
     let reply = client
         .session_mut()
@@ -119,23 +122,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .into());
     }
-    let delta = wait_quantities(
+    let delta = first_inventory_change(
         &mut client,
-        dough,
-        before_dough - 1,
-        bread,
-        before_bread + 1,
+        &before,
+        reply.server_sequence,
+        &[(dough, 0, -1), (bread, 0, 1)],
     )
-    .await
-    .map_err(|error| {
-        verdict::context(
-            format!("step=bake phase=inventory-update observed={error}"),
-            error,
-        )
-    })?;
-    if delta.server_sequence <= reply.server_sequence {
-        return Err("I11 bake update did not follow its USE result".into());
-    }
+    .await?;
     let captured = client.session_mut().inventory_capture().clone();
     let delta_payload = captured
         .delta(delta.server_sequence)
@@ -173,7 +166,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .session_mut()
         .world_context_use(&refusal_payload)
         .await
-        .map_err(|error| verdict::context(format!("step=oven-refusal phase=USE-result observed={error}"), error))?;
+        .map_err(|error| {
+            verdict::context(
+                format!("step=oven-refusal phase=USE-result observed={error}"),
+                error,
+            )
+        })?;
     let refusal_disposition = decode_use_reply(
         "oven-refusal",
         refusal.command_id,
@@ -191,10 +189,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .into());
     }
     client.service_liveness(Duration::from_millis(100)).await?;
+    assert_no_inventory_publication(&mut client)?;
     if client.inventory() != after_bake.as_ref() {
         return Err("step-3_observed=unsupported-use-mutated-inventory".into());
     }
-    logout(&mut client).await?;
+    logout(&mut client, clients.url).await?;
+    assert_no_inventory_publication(&mut client)?;
     drop(client);
     let mut reloaded = connect_character(&clients, 0xb9, 0).await?;
     if quantity(&reloaded, dough)? != before_dough - 1
@@ -202,16 +202,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step-4_observed=baked-quantities-not-durable".into());
     }
-    logout(&mut reloaded).await?;
-    capture("i11-result.bin", &reply.payload)?;
-    let snapshot_path = capture("i11-snapshot.bin", &captured.snapshot)?;
-    let delta_path = capture("i11-inventory.bin", delta_payload)?;
+    assert_durable_inventory(
+        &clients,
+        &[(DOUGH, 0, before_dough - 1), (BREAD, 0, before_bread + 1)],
+    )
+    .await?;
+    logout(&mut reloaded, clients.url).await?;
+    capture(&capture_root, "i11-result.bin", &reply.payload)?;
+    let snapshot_path = capture(&capture_root, "i11-snapshot.bin", &captured.snapshot)?;
+    let delta_path = capture(&capture_root, "i11-inventory.bin", delta_payload)?;
     capture(
+        &capture_root,
         "i11-revisions.txt",
         format!(
-            "{session_id:02x?} {} {} {} {} {} {} {selected:?}",
+            "{session_id:02x?} {} {} {} {} {} {} {} {selected:?}",
             captured.snapshot_sequence,
             captured.snapshot_revision,
+            reply.command_id,
             reply.server_sequence,
             delta.base_revision,
             delta.new_revision,
@@ -245,33 +252,8 @@ fn quantity(
         .sum())
 }
 
-async fn wait_quantities(
-    client: &mut oteryn_dev_client::DevClientSession,
-    first: std::num::NonZeroU32,
-    first_expected: u64,
-    second: std::num::NonZeroU32,
-    second_expected: u64,
-) -> TestResult<oteryn_dev_client::AppliedDelta<oteryn_dev_client::CharacterInventory>> {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    loop {
-        for event in client.take_events() {
-            if let oteryn_dev_client::SessionEvent::Inventory(delta) = event
-                && client.inventory() == Some(&delta.value)
-                && quantity(client, first)? == first_expected
-                && quantity(client, second)? == second_expected
-            {
-                return Ok(delta);
-            }
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Err("step-2_observed=missing-inventory-delta".into());
-        }
-        client.service_liveness(Duration::from_millis(50)).await?;
-    }
-}
-
-fn capture(name: &str, bytes: &[u8]) -> TestResult<std::path::PathBuf> {
-    let path = std::path::Path::new(&required("E2E_ALL_CAPTURE_DIR")?).join(name);
+fn capture(root: &std::path::Path, name: &str, bytes: &[u8]) -> TestResult<std::path::PathBuf> {
+    let path = root.join(name);
     std::fs::OpenOptions::new()
         .write(true)
         .create_new(true)
@@ -279,13 +261,4 @@ fn capture(name: &str, bytes: &[u8]) -> TestResult<std::path::PathBuf> {
         .and_then(|mut file| file.write_all(bytes))
         .map_err(|error| format!("I11_CAPTURE_WRITE_ERROR file={name} error={error}"))?;
     Ok(path)
-}
-
-async fn logout(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step-4_observed=logout-refused".into());
-    }
-    Ok(())
 }
