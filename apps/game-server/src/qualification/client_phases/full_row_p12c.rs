@@ -1135,6 +1135,65 @@ async fn approach_poison_spider(
     Ok(())
 }
 
+pub(super) async fn die_to_isolated_spider(
+    client: &mut DevClientSession,
+    world: &BundleWorld,
+    temple: TilePos,
+) -> TestResult {
+    // Approach from west of the authored x32464_y32227_z7 nest. This tile is
+    // within the spiders' sight and outside the neighboring Snake and Wolf
+    // spawn points' eleven-tile native perception radius.
+    let lure = TilePos {
+        x: 32459,
+        y: 32227,
+        floor: -7,
+    };
+    if world
+        .base()
+        .tile(lure.x, lure.y, lure.floor)
+        .is_none_or(|cell| cell.protection_zone())
+    {
+        return Err("P12c isolated spider approach tile is unavailable".into());
+    }
+    let from = tile(client.world_spatial().actor_position)?;
+    let path = route(world, from, |at| at == lure)
+        .ok_or("P12c isolated spider approach tile is unreachable")?;
+    walk_first_attempt(client, world, &path).await?;
+
+    let creatures = client.world_entities().ok_or("P12c creature view missing")?;
+    let mut nearest = None;
+    for entry in creatures
+        .iter()
+        .filter(|entry| entry.kind == oteryn_dev_client::EntityKind::Creature)
+    {
+        let at = tile(entry.position)?;
+        if at.floor != lure.floor {
+            continue;
+        }
+        let distance = at.x.abs_diff(lure.x).max(at.y.abs_diff(lure.y));
+        let is_spider = entry
+            .display_name
+            .as_ref()
+            .and_then(|name| name.as_str().ok())
+            .is_some_and(|name| name.eq_ignore_ascii_case("Poison Spider"));
+        if !is_spider {
+            return Err(format!(
+                "P12c isolated approach found another creature {:?} at {at:?}",
+                entry.entity
+            )
+            .into());
+        }
+        if nearest.is_none_or(|(best, _)| distance < best) {
+            nearest = Some((distance, entry.entity));
+        }
+    }
+    let (distance, spider) = nearest.ok_or("P12c isolated approach found no Poison Spider")?;
+    evidence(&format!(
+        "P12C_ENCOUNTER creature=Poison_Spider entity={spider:?} lure={lure:?} distance={distance}"
+    ));
+    observe_temple_respawn(client, temple).await
+}
+
 pub(super) async fn die_to_spider(
     client: &mut DevClientSession,
     world: &BundleWorld,

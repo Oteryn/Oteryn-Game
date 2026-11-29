@@ -221,11 +221,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     )?;
 
     let world = full_e2ef7::qualification_world(clients)?;
-    let world_bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
-    let metadata = oteryn_world_bundle::bundle::visit(&world_bytes, |_, _| Ok(()))?;
     let temple = full_row_p12c::expected_home_temple(clients, world, clients.characters[0]).await?;
     full_row_p12c::stow_combat_equipment(&mut client).await?;
-    full_row_p12c::die_to_spider(&mut client, world, &metadata.spawns, temple).await?;
+    full_row_p12c::die_to_isolated_spider(&mut client, world, temple).await?;
     let death_at = full_row_p12c::death_timestamp(clients, clients.characters[0]).await?;
     full_row_p12c::verify_spider_death(&mut client, death_at, 1).await?;
 
