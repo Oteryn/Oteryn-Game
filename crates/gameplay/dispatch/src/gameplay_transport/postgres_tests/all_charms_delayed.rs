@@ -704,6 +704,7 @@ async fn scenario_with_harness(
                 .map_err(debug)?;
         }
         let before_due = owner.observe_vitals(actor, session).await.ok_or("vitals")?;
+        let before_fight = owner.combat_lock_fact(actor, session).await.pve_in_fight_until;
         owner.clock_origin = owner
             .clock_origin
             .checked_sub(std::time::Duration::from_millis(1100))
@@ -727,6 +728,10 @@ async fn scenario_with_harness(
             );
         }
         if charm == "cripple" {
+            assert!(
+                owner.combat_lock_fact(actor, session).await.pve_in_fight_until > before_fight,
+                "the applied timer hit extends combat beyond the initial cast"
+            );
             let runtime = deps.runtime.lock().await;
             assert!(
                 runtime

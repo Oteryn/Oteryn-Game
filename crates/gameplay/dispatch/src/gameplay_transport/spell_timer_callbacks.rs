@@ -184,15 +184,15 @@ fn validate_numeric_predecessor(
         )
         .map_err(|_| Error::StaleOwner)
 }
-fn apply_due_under_current_owners(
+async fn apply_due_under_current_owners(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     runtime: &mut crate::foundation::ChannelRuntimeV1,
     states: &mut super::ChannelSpellStates,
-    book: &SpellBook,
     casters: &[QualifiedCaster],
     now: oteryn_simulation_determinism::SemanticTimeMicros,
     content: &crate::content::native_gameplay::NativeGameplayState,
-    catalogue: &crate::content::charm_source::CanonicalCharmCatalogue,
 ) -> Result<FireReport, Error> {
+    let mut attack = owner.states.attack.lock().await;
     // Both physical/state locks stayed held across every fenced SQL owner read.
     // Each due callback independently compares the exact active source again.
     let proofs = states
@@ -241,8 +241,9 @@ fn apply_due_under_current_owners(
     }
     let mut context = super::owner_commit::DueCharmCommit {
         states,
+        attack: &mut attack,
         content,
-        catalogue,
+        catalogue: owner.imported_charms,
     };
     let report = timer.fire_one_due_current_with_context(
         runtime,
@@ -256,7 +257,7 @@ fn apply_due_under_current_owners(
                 .iter()
                 .find(|c| c.source.matches_payload(payload))
                 .ok_or(Error::StaleOwner)?;
-            if !current.source.active(book, runtime)
+            if !current.source.active(owner.spells, runtime)
                 || runtime
                     .player_control_facts(binding.caster, binding.command.game_session_id())
                     .is_err()
@@ -1016,14 +1017,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // the SQL authority locks. No awaited gap can rebase the source proof.
                     **accepted = Some(
                         apply_due_under_current_owners(
-                            runtime,
-                            states,
-                            owner.spells,
-                            casters,
-                            owner.owner_now(),
-                            content,
-                            owner.imported_charms,
+                            owner, runtime, states, casters, owner.owner_now(), content,
                         )
+                        .await
                         .map_err(|_| DurabilityError::Unavailable)?,
                     );
                     tx.rollback()
@@ -1045,16 +1041,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         let report = apply_due_under_current_owners(
+            self,
             &mut runtime,
             &mut states,
-            self.spells,
             &casters,
             self.owner_now(),
             self.active_generation
                 .and_then(|active| active.native_gameplay())
                 .ok_or(Error::StaleOwner)?,
-            self.imported_charms,
-        )?;
+        )
+        .await?;
         self.record_spell_kills(
             &mut runtime,
             &states,

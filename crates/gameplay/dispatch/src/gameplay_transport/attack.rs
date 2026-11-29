@@ -903,6 +903,81 @@ impl ChannelAttackStates {
         self.record_pve_hit(runtime, actor, session, now);
     }
 
+    /// A newly installed hostile spell hit starts combat even when resistance absorbs it.
+    pub(super) fn record_committed_pve_spell_hit(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        batch: &crate::spell::combat_batch::OwnerCombatBatch,
+        receipt: &crate::spell::combat_batch::CombatBatchReceipt,
+        resisted_pve_hit: bool,
+    ) {
+        use crate::spell::combat_batch::OwnerCombatChange;
+
+        if let Some(at) = batch.now_us
+            && receipt.applied
+            && (resisted_pve_hit
+                || batch.effects.iter().any(|effect| {
+                    matches!(
+                        effect.change,
+                        OwnerCombatChange::Damage { .. }
+                            | OwnerCombatChange::DamageWithHealing { .. }
+                    ) && receipt.effects.iter().any(|result| {
+                        result.target == effect.target
+                            && result.sub_ordinal == effect.sub_ordinal
+                            && result.health.is_some()
+                    }) && runtime
+                        .companion_snapshot_including_dead(effect.target)
+                        .is_ok_and(|target| {
+                            target.state.master.is_none() && !target.state.policy.is_familiar
+                        })
+                }))
+        {
+            self.record_pve_hit(runtime, batch.caster, batch.command.game_session_id(), at);
+        }
+    }
+
+    /// Credit the live source of each applied creature condition hit.
+    pub(super) fn record_committed_creature_periodic_hits(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        states: &super::actor_spell::ChannelSpellStates,
+        receipt: &crate::foundation::CreaturePeriodicReceipt,
+        at: SemanticTimeMicros,
+    ) {
+        if !receipt.impacts.is_empty()
+            && runtime
+                .companion_snapshot_including_dead(receipt.actor)
+                .is_ok_and(|target| {
+                    target.state.master.is_none() && !target.state.policy.is_familiar
+                })
+        {
+            for impact in &receipt.impacts {
+                if impact.damage > 0
+                    && let Some(source) = impact.source
+                    && let Some((_, session, state)) =
+                        states.actors.iter().find(|(actor, _, _)| *actor == source)
+                    && state.vitals().health > 0
+                    && !states.is_dead(source)
+                    && runtime
+                        .player_control_facts(source, *session)
+                        .is_ok_and(|facts| facts.control_loss.is_none())
+                    && let Some(tick) = receipt.ticks.get(impact.tick_index)
+                    && runtime
+                        .bound_attacker_lease(source, *session)
+                        .is_ok_and(|lease| {
+                            tick.provenance.lineage.as_ref().is_none_or(|lineage| {
+                                lineage.source_session == *session.as_bytes()
+                                    && lineage.source_lease_generation == lease.generation()
+                                    && lineage.source_character == *lease.character_id().as_bytes()
+                            })
+                        })
+                {
+                    self.record_pve_hit(runtime, source, *session, at);
+                }
+            }
+        }
+    }
+
     /// A confirmed PvE hit dealt or taken extends the exact session's in-fight deadline.
     pub(super) fn record_pve_hit(
         &mut self,

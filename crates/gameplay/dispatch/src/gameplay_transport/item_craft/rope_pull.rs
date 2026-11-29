@@ -65,6 +65,7 @@ fn position(tile: TilePos) -> MovementLocalPosition {
 pub(super) fn pull(
     runtime: &mut ChannelRuntimeV1,
     states: &mut ChannelSpellStates,
+    attack: &mut crate::gameplay_transport::attack::ChannelAttackStates,
     cells: &NativeEntryMovementCells,
     map: &BundleMap,
     ground: &LoopGroundOverlay,
@@ -177,6 +178,7 @@ pub(super) fn pull(
                 crate::gameplay_transport::paced_movement::monster_trap::apply_monster_trap_steps(
                     runtime,
                     states,
+                    attack,
                     map,
                     now.get(),
                 );

@@ -717,6 +717,7 @@ fn lower(
         )
         .map_err(|_| SpellCastDisposition::Rejected)?;
         if let Some(owner) = magnitude.as_mut() {
+            owner.discard_deferred_resisted_pve_hits(&source_delays);
             owner
                 .append_wheel_healing_echo(&mut lowered)
                 .map_err(|_| SpellCastDisposition::Rejected)?;

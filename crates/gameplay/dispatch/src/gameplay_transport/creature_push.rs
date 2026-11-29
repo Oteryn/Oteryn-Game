@@ -157,6 +157,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     legacy = self.door.lock().await.blocking_cells().clone();
                     &legacy
                 };
+                let mut attack = self.states.attack.lock().await;
                 // Canary game.cpp:1862: the cell must admit the creature (walkable, no block).
                 match crate::movement::relocate::relocate_creature(
                     &mut runtime,
@@ -184,6 +185,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             super::paced_movement::monster_trap::apply_monster_trap_steps(
                                 &mut runtime,
                                 &states,
+                                &mut attack,
                                 map,
                                 self.owner_now().get(),
                             );

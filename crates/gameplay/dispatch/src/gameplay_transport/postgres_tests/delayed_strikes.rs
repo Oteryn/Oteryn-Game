@@ -973,6 +973,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
         }
         if plan.case == Case::Grenade {
             assert_eq!(hit, u64::try_from(RAT_HEALTH)?, "marker does no damage");
+            assert_eq!(owner.combat_lock_fact(actor, session).await.pve_in_fight_until, None);
             {
                 let runtime = deps.runtime.lock().await;
                 let mut states = owner.states.spell_states.lock().await;
@@ -1365,6 +1366,10 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             assert_monk_bond_cue(&owner, &deps, position, "green_energyshock").await?;
         }
         if plan.case == Case::Grenade {
+            let deadline = owner.combat_lock_fact(actor, session).await.pve_in_fight_until;
+            assert!(deadline.is_some(), "the applied grenade strike starts combat");
+            assert!(owner.drain_native_ai_timers().await.map_err(debug)?.receipts.is_empty());
+            assert_eq!(owner.combat_lock_fact(actor, session).await.pve_in_fight_until, deadline);
             assert!(
                 hit - echo >= 4000,
                 "fresh 1000 magic levels contribute 8000 minimum raw damage before mitigation, got {} HP loss",

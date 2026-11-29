@@ -17,6 +17,11 @@ use crate::gameplay_transport::spell_premium_coordinator::{
 use oteryn_protocol_oteryn::actor_spell;
 
 #[test]
+fn fully_resisted_native_fire_wave_starts_combat() -> TestResult {
+    scenario(true, "fire_resisted", 3)
+}
+
+#[test]
 fn all_charms_outgoing_ordinary_cripple_real_cast() -> TestResult {
     scenario(false, "cripple", 3)
 }
@@ -179,12 +184,13 @@ async fn scenario_with_harness(
     let race = match charm {
         "immune" | "cripple_immune" => "oteryn:creature.dragon",
         "fatal_hold" => "oteryn:creature.orc_spearman",
+        "fire_resisted" => "oteryn:creature.fire_elemental",
         _ => "oteryn:creature.cyclops",
     };
     let charm_key = match charm {
         "wrong_species" | "leech" | "physical_refusal" => "wound",
         "immune" => "enflame",
-        "cripple_immune" | "cripple_refusal" | "cripple_primary_kill" => "cripple",
+        "cripple_immune" | "cripple_refusal" | "cripple_primary_kill" | "fire_resisted" => "cripple",
         other => other,
     };
     prepare_current_session(h).await?;
@@ -251,7 +257,7 @@ async fn scenario_with_harness(
     let sorcerer = convert_vocation(
         formula,
         &DurableBuildState::default(),
-        if native_path { "druid" } else { "sorcerer" },
+        if native_path && charm != "fire_resisted" { "druid" } else { "sorcerer" },
     )
     .map_err(debug)?;
     h.root
@@ -519,7 +525,9 @@ async fn scenario_with_harness(
         .find(|i| {
             deps.spells.indexed(*i).is_some_and(|s| {
                 s.name
-                    == if native_path {
+                    == if charm == "fire_resisted" {
+                        "Fire Wave"
+                    } else if native_path {
                         "Strong Ice Wave"
                     } else {
                         "Energy Strike"
@@ -600,7 +608,7 @@ async fn scenario_with_harness(
         );
         return Ok(());
     }
-    let check_in_fight = native_path && charm == "cripple";
+    let check_in_fight = native_path && matches!(charm, "cripple" | "fire_resisted");
     if check_in_fight {
         assert_eq!(
             owner
@@ -620,7 +628,9 @@ async fn scenario_with_harness(
     let target_facts = runtime
         .companion_snapshot_including_dead(target)
         .map_err(debug)?;
-    if matches!(charm, "carnage" | "cripple_primary_kill") {
+    if charm == "fire_resisted" {
+        assert_eq!(target_facts.health, target_facts.maximum_health, "fire is fully resisted");
+    } else if matches!(charm, "carnage" | "cripple_primary_kill") {
         assert_eq!(target_facts.health, 0, "primary kill");
     } else {
         assert!(
@@ -652,6 +662,17 @@ async fn scenario_with_harness(
     } else {
         None
     };
+    if charm == "fire_resisted" {
+        drop(runtime);
+        assert_eq!(owner.combat_lock_fact(actor, session).await.pve_in_fight_until, spell_hit_deadline);
+        assert_eq!(
+            owner.cast_spell_dispatch(actor, session, command, intent).await
+                .ok_or("resisted hit replay pending")?.disposition,
+            actor_spell::SpellCastDisposition::Cast,
+        );
+        assert_eq!(owner.combat_lock_fact(actor, session).await.pve_in_fight_until, spell_hit_deadline);
+        return Ok(());
+    }
     let condition_before_replay = condition_snapshot_including_dead(&mut runtime, target)?;
     if charm == "cripple_primary_kill" {
         assert!(

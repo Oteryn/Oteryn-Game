@@ -351,6 +351,7 @@ enum Scenario {
     GiftOfLife(bool),
     RevokedCaster,
     DepartedCaster,
+    PeriodicContended(&'static str),
     PeriodicRollback,
     PeriodicCommit,
     PeriodicPermissionChange,
@@ -631,6 +632,27 @@ fn field_runes_postgres_player_death_and_source_loss() -> TestResult {
             }
             Ok(())
         })
+    })
+}
+
+#[test]
+fn field_runes_postgres_periodic_admission_contention_leaves_peer_position_available() -> TestResult {
+    large_stack(|| periodic_contention("LOCK TABLE game_durability_admission_account_guards IN SHARE MODE"))
+}
+
+#[test]
+fn field_runes_postgres_periodic_tile_contention_leaves_peer_position_available() -> TestResult {
+    large_stack(|| periodic_contention("LOCK TABLE game_item_ground_locations IN ACCESS EXCLUSIVE MODE"))
+}
+
+#[test]
+fn field_runes_postgres_periodic_settlement_contention_leaves_peer_position_available() -> TestResult {
+    large_stack(|| periodic_contention("LOCK TABLE game_player_field_cycles IN ACCESS EXCLUSIVE MODE"))
+}
+
+fn periodic_contention(lock: &'static str) -> TestResult {
+    run(async |admin| {
+        field_scenario(admin, 3188, 1, 2118, true, false, false, Scenario::PeriodicContended(lock)).await
     })
 }
 
@@ -1317,7 +1339,7 @@ async fn field_scenario_inner(
                 "appearance reaches the persistent real map consumer"
             );
             if matches!(scenario, Scenario::Creature | Scenario::ElementCreature) {
-                creature = Some(qualify_creature_entry(&owner, start, output).await?);
+                creature = Some(qualify_creature_entry(&owner, (actor, session), start, output).await?);
             }
             if matches!(output, 2128 | 2130 | 10181 | 10182) {
                 qualify_barrier_consumers(&owner, start, output).await?;
@@ -1925,7 +1947,7 @@ async fn field_scenario_inner(
             );
         }
         if let Some(creature) = creature {
-            qualify_creature_residual(&owner, creature, output).await?;
+            qualify_creature_residual(&owner, (actor, session), creature, output).await?;
         }
         if player_field
             && scenario != Scenario::Death
@@ -1962,6 +1984,12 @@ async fn field_scenario_inner(
                     .checked_add(11_000_000)
                     .map_err(debug)?
             };
+            if let Scenario::PeriodicContended(lock) = scenario {
+                qualify_periodic_contention(
+                    &owner, &harness.pool, lock, actor, (target, target_session), periodic_now,
+                ).await?;
+                assert_eq!(player_health(&owner, target, target_session).await?, before);
+            }
             let mut interrupted = if matches!(
                 scenario,
                 Scenario::PeriodicRollback
@@ -2380,8 +2408,61 @@ fn field_world_inner(
     .map_err(debug)
 }
 
+async fn qualify_periodic_contention(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    pool: &sqlx::PgPool,
+    lock: &'static str,
+    actor: crate::foundation::ExactActorRef,
+    (target, target_session): (crate::foundation::ExactActorRef, crate::foundation::GameSessionId),
+    periodic_now: oteryn_simulation_determinism::SemanticTimeMicros,
+) -> TestResult {
+    let mut blocker = pool.begin().await?;
+    sqlx::query(sqlx::AssertSqlSafe(lock)).execute(&mut *blocker).await?;
+    let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+        .fetch_one(&mut *blocker).await?;
+    let mut tick = std::pin::pin!(owner.tick_spell_periodic_at(target, target_session, periodic_now));
+    let finished = tokio::select! {
+        result = &mut tick => {
+            assert!(result.is_none(), "a blocked cycle cannot publish");
+            true
+        }
+        result = async {
+            loop {
+                let waiting: bool = sqlx::query_scalar(
+                    "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)))",
+                ).bind(blocker_pid).fetch_one(pool).await?;
+                if waiting { break Ok::<_, sqlx::Error>(()); }
+                tokio::task::yield_now().await;
+            }
+        } => { result?; false }
+    };
+    let (position, finished) = if finished {
+        (owner.observe_actor_position(actor).await, true)
+    } else {
+        let observe = tokio::time::timeout(
+            std::time::Duration::from_millis(250),
+            owner.observe_actor_position(actor),
+        );
+        tokio::select! {
+            result = observe => (result.ok().flatten(), false),
+            result = &mut tick => {
+                assert!(result.is_none(), "a blocked cycle cannot publish");
+                (owner.observe_actor_position(actor).await, true)
+            }
+        }
+    };
+    assert!(position.is_some(), "peer position waits on periodic SQL: {lock}");
+    // Let the blocked pass return its holder before retrying the same due tick.
+    if !finished {
+        assert!(tick.await.is_none(), "a blocked cycle cannot publish");
+    }
+    blocker.rollback().await?;
+    Ok(())
+}
+
 async fn qualify_creature_entry(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    (caster, session): (crate::foundation::ExactActorRef, crate::foundation::GameSessionId),
     start: MovementLocalPosition,
     output: u32,
 ) -> TestResult<crate::foundation::ExactActorRef> {
@@ -2431,6 +2512,7 @@ async fn qualify_creature_entry(
         .lock()
         .await
         .next_monster_ai_pass_us = 0;
+    assert_eq!(owner.combat_lock_fact(caster, session).await.pve_in_fight_until, None);
     owner.drain_monster_melee().await;
     let snapshot = owner
         .runtime
@@ -2447,6 +2529,8 @@ async fn qualify_creature_entry(
         !snapshot.state.conditions.instances().is_empty(),
         "Global fire, energy and poison retain residual segments after entry"
     );
+    assert!(owner.combat_lock_fact(caster, session).await.pve_in_fight_until.is_some(),
+        "the applied field entry hit starts combat");
     step_creature_on_field(owner, creature, crate::movement::CardinalStep::South).await?;
     Ok(creature)
 }
@@ -2545,6 +2629,7 @@ async fn step_creature_on_field(
 
 async fn qualify_creature_residual(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    (caster, session): (crate::foundation::ExactActorRef, crate::foundation::GameSessionId),
     creature: crate::foundation::ExactActorRef,
     output: u32,
 ) -> TestResult {
@@ -2581,6 +2666,7 @@ async fn qualify_creature_residual(
         .lock()
         .await
         .next_monster_ai_pass_us = 0;
+    let before_fight = owner.combat_lock_fact(caster, session).await.pve_in_fight_until;
     owner.drain_monster_melee_at(periodic_now).await;
     let after = owner
         .runtime
@@ -2594,6 +2680,8 @@ async fn qualify_creature_residual(
         before - field_creature_hit(output, 1) * i64::from(field_residual_ticks(output)),
         "the real periodic creature owner consumes residual damage after the durable field decays"
     );
+    assert!(owner.combat_lock_fact(caster, session).await.pve_in_fight_until > before_fight,
+        "residual damage extends the caster's original combat deadline");
     Ok(())
 }
 

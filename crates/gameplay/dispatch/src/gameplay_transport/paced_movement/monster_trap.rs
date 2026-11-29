@@ -5,6 +5,7 @@ use crate::content::ReferenceResistanceKind;
 use crate::foundation::ChannelRuntimeV1;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
+use crate::gameplay_transport::attack::ChannelAttackStates;
 use crate::map::boot::BundleMap;
 use crate::map::view::MapFacts;
 use oteryn_gameplay_domain::domain::condition::{ConditionValues, DotElement};
@@ -18,6 +19,7 @@ use sha2::{Digest, Sha256};
 pub(in crate::gameplay_transport) fn apply_monster_trap_steps(
     runtime: &mut ChannelRuntimeV1,
     states: &ChannelSpellStates,
+    attack: &mut ChannelAttackStates,
     map: &BundleMap,
     now: u64,
 ) {
@@ -89,7 +91,7 @@ pub(in crate::gameplay_transport) fn apply_monster_trap_steps(
                 continue;
             };
             if transform(map, *key, rule.closed) {
-                spike_trap_hit(runtime, states, step.actor, *key, rule, now);
+                spike_trap_hit(runtime, states, attack, step.actor, *key, rule, now);
             }
         }
     }
@@ -166,6 +168,7 @@ fn silvered_trap_hit(
 fn spike_trap_hit(
     runtime: &mut ChannelRuntimeV1,
     states: &ChannelSpellStates,
+    attack: &mut ChannelAttackStates,
     actor: crate::foundation::ExactActorRef,
     key: u64,
     rule: Trap,
@@ -228,7 +231,7 @@ fn spike_trap_hit(
     {
         return;
     }
-    let _ = states.tick_source_creature_conditions(
+    if let Ok(receipt) = states.tick_source_creature_conditions(
         runtime,
         actor,
         crate::foundation::TickFacts {
@@ -236,7 +239,14 @@ fn spike_trap_hit(
             standing_on_field: None,
         },
         SemanticTimeMicros::from_micros(now),
-    );
+    ) {
+        attack.record_committed_creature_periodic_hits(
+            runtime,
+            states,
+            &receipt,
+            oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
+        );
+    }
 }
 
 #[cfg(test)]
@@ -473,6 +483,7 @@ mod tests {
             .map_err(|error| format!("{error:?}"))?;
         runtime.install_creature_policy(rat, creature)?;
         let states = ChannelSpellStates::default();
+        let mut attack = ChannelAttackStates::default();
         let health_before =
             i64::try_from(runtime.live_creature_health(rat).ok_or("rat before hit")?)?;
         assert!(map.facts.record_monster_step(MonsterStep {
@@ -487,7 +498,7 @@ mod tests {
                 .commit_quest_platform_displacement(at, away, |_, _, _| true, || true)
                 .map_err(|error| format!("{error:?}"))?;
         }
-        apply_monster_trap_steps(&mut runtime, &states, map, 1_000_000);
+        apply_monster_trap_steps(&mut runtime, &states, &mut attack, map, 1_000_000);
         let after_step_in = appearance()?;
         let health_after = if trap == 12187 && !runtime.contains_live_creature(rat) {
             0
@@ -500,7 +511,7 @@ mod tests {
                 from: away,
                 to: at
             }));
-            apply_monster_trap_steps(&mut runtime, &states, map, 1_000_001);
+            apply_monster_trap_steps(&mut runtime, &states, &mut attack, map, 1_000_001);
             assert_eq!(
                 i64::try_from(runtime.live_creature_health(rat).ok_or("replayed trap")?)?,
                 health_after,
@@ -512,7 +523,7 @@ mod tests {
             from: at,
             to: away,
         }));
-        apply_monster_trap_steps(&mut runtime, &states, map, 1_000_001);
+        apply_monster_trap_steps(&mut runtime, &states, &mut attack, map, 1_000_001);
         let after_step_out = appearance()?;
         if volatile {
             let current = map.facts.movement_items(pos);

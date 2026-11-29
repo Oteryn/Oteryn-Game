@@ -1213,6 +1213,7 @@ mod tests;
 /// Current source/catalogue borrows belong to this owner turn, never to a saved timer.
 pub(in crate::gameplay_transport) struct DueCharmCommit<'a> {
     pub states: &'a mut ChannelSpellStates,
+    pub attack: &'a mut crate::gameplay_transport::attack::ChannelAttackStates,
     pub content: &'a crate::content::native_gameplay::NativeGameplayState,
     pub catalogue: &'a crate::content::charm_source::CanonicalCharmCatalogue,
 }
@@ -1225,20 +1226,14 @@ impl crate::spell::delayed_execution::DueCombatCommit for DueCharmCommit<'_> {
         batch: &OwnerCombatBatch,
     ) -> Result<CombatBatchReceipt, crate::spell::delayed_execution::Error> {
         use crate::spell::delayed_execution::{Error, TimerPayload};
-        let inputs = match payload {
+        let (inputs, magnitude) = match payload {
             TimerPayload::Strike(saved) => {
-                &saved
-                    .resolved
-                    .as_ref()
-                    .ok_or(Error::InvalidPayload)?
-                    .augments
+                let resolved = saved.resolved.as_ref().ok_or(Error::InvalidPayload)?;
+                (&resolved.augments, &resolved.magnitude)
             }
             TimerPayload::OrdinaryCombat(saved) => {
-                &saved
-                    .resolved
-                    .as_ref()
-                    .ok_or(Error::InvalidPayload)?
-                    .augments
+                let resolved = saved.resolved.as_ref().ok_or(Error::InvalidPayload)?;
+                (&resolved.augments, &resolved.magnitude)
             }
             _ => return commit_due_batch(runtime, self.states, payload, batch, None),
         };
@@ -1265,7 +1260,15 @@ impl crate::spell::delayed_execution::DueCombatCommit for DueCharmCommit<'_> {
                 .set(prepared)
                 .map_err(|_| Error::InvalidPayload)?;
         }
-        commit_due_batch(runtime, self.states, payload, batch, inputs.children.get())
+        let receipt =
+            commit_due_batch(runtime, self.states, payload, batch, inputs.children.get())?;
+        self.attack.record_committed_pve_spell_hit(
+            runtime,
+            batch,
+            &receipt,
+            magnitude.has_resisted_pve_hit(),
+        );
+        Ok(receipt)
     }
 }
 

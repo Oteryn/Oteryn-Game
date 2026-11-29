@@ -292,6 +292,7 @@ pub struct PreparedMagnitudeOwner {
     // is minted only after finish_inner applied the real target's source block stage.
     player_block_shielding: Vec<(ExactActorRef, u32)>,
     finished_player_damage: Vec<(ExactActorRef, i64)>,
+    resisted_pve_hits: Vec<u64>,
     damage_components: Vec<DamageComponents>,
 }
 
@@ -1106,6 +1107,7 @@ impl PreparedMagnitudeOwner {
             wheel_masterless,
             player_block_shielding,
             finished_player_damage: Vec::new(),
+            resisted_pve_hits: Vec::new(),
             damage_components: Vec::new(),
         })
     }
@@ -1390,6 +1392,21 @@ impl PreparedMagnitudeOwner {
 
     /// Retains source healingMap separately from the residual damage; the
     /// actual combat batch owns atomic capped healing followed by damage.
+    /// A hostile wild-creature contact with no surviving HP damage.
+    pub fn has_resisted_pve_hit(&self) -> bool {
+        !self.resisted_pve_hits.is_empty()
+    }
+
+    /// Ordinary lowering routes delayed targets after the numerical pass.
+    pub fn discard_deferred_resisted_pve_hits(&mut self, source_delays: &[(u64, u64)]) {
+        self.resisted_pve_hits.retain(|target| {
+            source_delays
+                .iter()
+                .find(|(source, _)| source == target)
+                .is_none_or(|(_, delay)| *delay == 0)
+        });
+    }
+
     pub fn finish_with_damage_healing(
         &mut self,
         plan: &NativeCombatPlan,
@@ -1404,6 +1421,27 @@ impl PreparedMagnitudeOwner {
         let magnitude = primary
             .checked_add(secondary)
             .ok_or(Error::InvalidMagnitude)?;
+        // Lowering drops a zero HP effect. Retain contact separately so a committed
+        // hit can start combat without awarding damage-based credit or changing ordinals.
+        if magnitude == 0
+            && hit.magnitude > 0
+            && matches!(plan, NativeCombatPlan::Combat(combat) if combat.element != Element::Healing)
+            && self.targets.iter().any(|target| {
+                target.actor == binding.actor
+                    && matches!(&target.owner, TargetOwner::Creature(creature)
+                    if creature.state.master.is_none()
+                        && !creature.state.policy.is_familiar
+                        && creature.state.policy.flags.attackable)
+            })
+        {
+            if self.resisted_pve_hits.len() >= MAX_EFFECTS {
+                return invalid();
+            }
+            self.resisted_pve_hits
+                .try_reserve(1)
+                .map_err(|_| Error::InvalidBatch)?;
+            self.resisted_pve_hits.push(binding.source_id);
+        }
         if (magnitude > 0 || healing > 0)
             && matches!(plan, NativeCombatPlan::Combat(combat) if combat.element != Element::Healing)
         {
@@ -2327,6 +2365,7 @@ mod tests {
                     wheel_masterless: vec![],
                     player_block_shielding: vec![(actor, 0)],
                     finished_player_damage: vec![],
+                    resisted_pve_hits: vec![],
                     damage_components: vec![],
                 };
                 assert_eq!(

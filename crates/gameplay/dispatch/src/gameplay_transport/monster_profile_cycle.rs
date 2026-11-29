@@ -751,7 +751,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 if !pending.fields_known() {
                 owner
-                    .tick_creature_fields(&mut map, runtime, states, native, now, native_health_names)
+                    .tick_creature_fields(&mut map, runtime, states, attack, native, now, native_health_names)
                     .await?;
                 pending.finish_fields();
                 }

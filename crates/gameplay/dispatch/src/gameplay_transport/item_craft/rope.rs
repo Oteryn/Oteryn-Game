@@ -139,18 +139,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_| RopeUseError::OutcomeUnknown);
             }
             RopeTurn::Hole(spot) => {
-                match pull::pull(
-                    &mut runtime,
-                    &mut states,
-                    self.movement_cells(),
-                    map,
-                    &ground,
-                    &self.states,
-                    self.reset_epoch,
-                    spot,
-                    now,
-                    optional_pvp,
-                ) {
+                let pulled = {
+                    let mut attack = self.states.attack.lock().await;
+                    pull::pull(
+                        &mut runtime,
+                        &mut states,
+                        &mut attack,
+                        self.movement_cells(),
+                        map,
+                        &ground,
+                        &self.states,
+                        self.reset_epoch,
+                        spot,
+                        now,
+                        optional_pvp,
+                    )
+                };
+                match pulled {
                     Err(disposition) => disposition,
                     Ok(pull::Pull::Creature) => UseDisposition::Committed,
                     Ok(pull::Pull::Player {
