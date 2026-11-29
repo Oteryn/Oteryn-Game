@@ -374,9 +374,12 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 None
             };
             let guard_deferred = deferral.is_some();
+            let busy_payload =
+                super::command::busy_refusal(deferral, selected, command.command_type);
             if guard_deferred {
                 drop(permit.take());
-                if command.command_type == COMMAND_PROJECTION
+                if busy_payload.is_none()
+                    && command.command_type == COMMAND_PROJECTION
                     && selected.command_selected(command.command_type)
                 {
                     let _ = commands.cancel_undispatched(
@@ -404,7 +407,9 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
             let mut effects = None;
             let mut second_logout = false;
             let mut lost_while_logging_out = false;
-            let (next, payload, status) = if permit.is_some()
+            let (next, payload, status) = if let Some(payload) = busy_payload {
+                (None, payload, CommandStatus::Rejected)
+            } else if permit.is_some()
                 && command.command_type == COMMAND_TYPE_HOUSE_TRANSFER
                 && admitted
                     .continuity
@@ -514,14 +519,6 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
                 let (status, payload) =
                     house_hireling::result(selected, &Dispatch::Step(StepOutcome::rejected(), 0))?;
                 (None, payload, status)
-            } else if super::command::busy_exiva(deferral, command.command_type)
-                && selected.command_selected(command.command_type)
-            {
-                (
-                    None,
-                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
-                    CommandStatus::Rejected,
-                )
             } else {
                 (None, Vec::new(), CommandStatus::Rejected)
             };

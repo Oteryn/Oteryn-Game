@@ -11,6 +11,7 @@ struct GuardAuthority {
     movement: StepAuthority,
     failure: Cell<Option<fn() -> DurabilityError>>,
     activity: bool,
+    training_calls: Cell<usize>,
     commands: crate::gameplay_transport::session_ingress::SessionCommands,
 }
 
@@ -48,6 +49,44 @@ impl FreshAdmissionAuthority for GuardAuthority {
 
     async fn activity_transfer_input(&self, _: AdmittedSession) -> Result<(), DurabilityError> {
         if self.activity { self.guard() } else { Ok(()) }
+    }
+
+    async fn observe_character_inventory(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<crate::gameplay_transport::item_view::InventoryItems> {
+        Some(Default::default())
+    }
+
+    async fn cyclopedia_tracker_snapshot(&self, _: AdmittedSession) -> Option<Vec<u8>> {
+        use oteryn_protocol_oteryn::cyclopedia_tracker::{TrackerSnapshot, encode_domain_snapshot};
+        encode_domain_snapshot(
+            &TrackerSnapshot {
+                boss: false,
+                entries: Vec::new(),
+            },
+            &TrackerSnapshot {
+                boss: true,
+                entries: Vec::new(),
+            },
+        )
+    }
+
+    async fn player_trade_open(&self, _: AdmittedSession) -> Option<()> {
+        Some(())
+    }
+
+    async fn player_trade_observation(
+        &self,
+        _: GameSessionId,
+    ) -> Option<(u64, oteryn_protocol_oteryn::player_trade::State, bool)> {
+        Some((1, Default::default(), false))
+    }
+
+    async fn training_activity(&self, _: AdmittedSession, _: u32) -> bool {
+        self.training_calls.set(self.training_calls.get() + 1);
+        true
     }
 
     async fn paced_step(
@@ -175,24 +214,7 @@ fn guard_case(
                     assert!(admitted.continuity.selected_capabilities.command_selected(command_type));
                 }
                 if house {
-                    use crate::foundation::{
-                        ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration,
-                    };
-                    admitted.item_fence = Some(CurrentCharacterItemFence {
-                        character_id: crate::domain::CharacterId::from_bytes(CHARACTER)
-                            .map_err(|error| format!("{error:?}"))?,
-                        game_session_id: admitted.game_session_id,
-                        connection_generation: ConnectionGeneration::new(1)
-                            .map_err(|error| format!("{error:?}"))?,
-                        character_lease_generation: 1,
-                        runtime_scope: RuntimeScopeRefV1::instance(
-                            admitted.world_id,
-                            uuid_v7(0x66),
-                        )
-                        .map_err(|error| format!("{error:?}"))?,
-                        scope_ownership_generation: ScopeOwnershipGeneration::new(1)
-                            .map_err(|error| format!("{error:?}"))?,
-                    });
+                    place_in_house(&mut admitted)?;
                 }
                 let step = u64::from(COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT);
                 for activity in [false, true] {
@@ -203,6 +225,7 @@ fn guard_case(
                         },
                         failure: Cell::new(Some(failure)),
                         activity,
+                        training_calls: Cell::new(0),
                         commands: Default::default(),
                     };
                     let (end, frames) = drive_session(
@@ -238,6 +261,17 @@ fn guard_case(
                         assert_eq!(results[0].command_id, 1);
                         assert_eq!(results[0].status, CommandStatus::Rejected);
                         match command_type {
+                            kind if matches!(failure(), DurabilityError::RootUnavailable)
+                                && admitted.continuity.selected_capabilities.command_selected(kind)
+                                && matches!(
+                                    kind,
+                                    COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+                                        | COMMAND_TYPE_CHAT_INTENT
+                                        | oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT
+                                ) =>
+                            {
+                                assert_eq!(results[0].payload, oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL);
+                            }
                             COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
                                 assert_eq!(
                                     decode_step_result(results[0].payload),
@@ -338,6 +372,13 @@ fn selected_chat_guard_deferral_returns_typed_rejection() -> Result<(), Box<dyn 
         COMMAND_TYPE_CHAT_INTENT,
         &[CAPABILITY_CHAT_V1],
         false,
+    )?;
+    guard_case(
+        || DurabilityError::RootPassDeadlineExceeded,
+        true,
+        COMMAND_TYPE_CHAT_INTENT,
+        &[CAPABILITY_CHAT_V1],
+        false,
     )
 }
 
@@ -410,6 +451,7 @@ fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Erro
                     },
                     failure: Cell::new(Some(|| DurabilityError::RootUnavailable)),
                     activity: false,
+                    training_calls: Cell::new(0),
                     commands: Default::default(),
                 };
                 let commands = [
@@ -487,5 +529,111 @@ fn selected_expert_mode_guard_deferral_returns_retryable_refusal() -> Result<(),
             CAPABILITY_PVP_EXPERT_V1,
         ],
         false,
+    )?;
+    guard_case(
+        || DurabilityError::RootPassDeadlineExceeded,
+        true,
+        COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+        &[
+            CAPABILITY_WORLD_SPATIAL_ENTITIES,
+            CAPABILITY_ATTACK_V1,
+            CAPABILITY_PVP_EXPERT_V1,
+        ],
+        false,
     )
+}
+
+fn place_in_house(admitted: &mut AdmittedSession) -> Result<(), Box<dyn Error>> {
+    use crate::foundation::{ConnectionGeneration, RuntimeScopeRefV1, ScopeOwnershipGeneration};
+    admitted.item_fence = Some(CurrentCharacterItemFence {
+        character_id: crate::domain::CharacterId::from_bytes(CHARACTER)
+            .map_err(|error| format!("{error:?}"))?,
+        game_session_id: admitted.game_session_id,
+        connection_generation: ConnectionGeneration::new(1)
+            .map_err(|error| format!("{error:?}"))?,
+        character_lease_generation: 1,
+        runtime_scope: RuntimeScopeRefV1::instance(admitted.world_id, uuid_v7(0x66))
+            .map_err(|error| format!("{error:?}"))?,
+        scope_ownership_generation: ScopeOwnershipGeneration::new(1)
+            .map_err(|error| format!("{error:?}"))?,
+    });
+    Ok(())
+}
+
+#[test]
+fn every_registered_command_gets_busy_refusal_from_both_guards() -> Result<(), Box<dyn Error>> {
+    use crate::gameplay_transport::capabilities::OfferedCapability;
+    use oteryn_protocol_oteryn::{
+        COMMAND_BUSY_REFUSAL, ClientCommandValue, capability_tables::GATED, encode_client_command,
+        house_transfer::COMMAND_TYPE_HOUSE_TRANSFER, world_spatial::encode_step_intent,
+    };
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                let command_types = [COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT, COMMAND_TYPE_HOUSE_TRANSFER]
+                    .into_iter()
+                    .chain(super::super::serve::REGISTERED_ROUTES.iter().map(|&(kind, _)| kind));
+                for command_type in command_types {
+                    // Select the owners of this command without enabling unrelated snapshot domains.
+                    let supported: Vec<_> = GATED.iter()
+                        .filter(|(_, commands, _)| commands.contains(&command_type))
+                        .map(|&(id, _, _)| id)
+                        .collect();
+                    let offered: Vec<_> = supported.iter()
+                        .map(|&id| OfferedCapability { id, requires: &[] })
+                        .collect();
+                    let mut admitted = positioned()?;
+                    admitted.continuity.selected_capabilities =
+                        SelectedCapabilities::select(&offered, &supported).ok_or("capability selection")?;
+                    assert!(admitted.continuity.selected_capabilities.command_selected(command_type));
+                    let step = encode_step_intent(StepDirection::East);
+                    let bytes = encode_client_command(1, &ClientCommandValue {
+                        command_id: 1,
+                        command_type,
+                        payload: if command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT { &step } else { &[] },
+                    })?;
+                    for house in [false, true] {
+                        if house {
+                            place_in_house(&mut admitted)?;
+                        }
+                        for activity in [false, true] {
+                            let authority = GuardAuthority {
+                                movement: StepAuthority {
+                                    steps: RefCell::new(Vec::new()),
+                                    tutorial_notices: Default::default(),
+                                },
+                                failure: Cell::new(Some(|| DurabilityError::RootUnavailable)),
+                                activity,
+                                training_calls: Cell::new(0),
+                                commands: Default::default(),
+                            };
+                            let (_, frames) = drive_session(&authority, admitted, std::slice::from_ref(&bytes)).await?;
+                            let mut results = Vec::new();
+                            for frame in &frames {
+                                let envelope = decode_wire_envelope(frame)?;
+                                if envelope.message_type() == MessageType::CommandResult {
+                                    let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
+                                    results.push((result.command_id, result.status, result.payload));
+                                }
+                            }
+                            assert!(authority.failure.get().is_none(), "guard not reached for {command_type}, House={house}, activity guard={activity}");
+                            assert_eq!(authority.training_calls.get(), 0);
+                            assert!(authority.movement.steps.borrow().is_empty());
+                            assert_eq!(
+                                results,
+                                [(1, CommandStatus::Rejected, COMMAND_BUSY_REFUSAL)],
+                                "command {command_type}, House={house}, activity guard={activity}",
+                            );
+                        }
+                    }
+                }
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "guard table test thread panicked")?
+        .map_err(Into::into)
 }

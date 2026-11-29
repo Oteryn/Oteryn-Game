@@ -6,7 +6,7 @@ use crate::gameplay_transport::connection::{
 use crate::gameplay_transport::world_spatial::StepDirection;
 use crate::gameplay_transport::{StepOutcome, WorldSpatialObservation};
 use oteryn_protocol_oteryn::{
-    CommandStatus, MessageType, decode_command_result, decode_wire_envelope,
+    COMMAND_BUSY_REFUSAL, CommandStatus, MessageType, decode_command_result, decode_wire_envelope,
     world_spatial::{StepDisposition, decode_step_result},
 };
 use tokio::io::{AsyncReadExt, AsyncWriteExt};
@@ -155,8 +155,7 @@ fn house_transfer_guard_busy_budget_preserves_connection_postgres() -> TestResul
                     }
                     let refusal = result(&mut client).await?;
                     assert_eq!(refusal.0, CommandStatus::Rejected);
-                    assert_eq!(decode_step_result(&refusal.1), Ok(StepDisposition::Rejected));
-                    assert_eq!(refusal.1, [0x08, 0x03]);
+                    assert_eq!(refusal.1, COMMAND_BUSY_REFUSAL);
                     assert_eq!(
                         result(&mut client).await?,
                         (CommandStatus::DuplicateReplay, refusal.1)

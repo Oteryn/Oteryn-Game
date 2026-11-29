@@ -215,7 +215,9 @@ fn write_outputs(
     let mut routes = String::from(
         "pub(super) async fn execute<S, A>(stream: &mut S, authority: &A, session: &mut ServeState, command: oteryn_protocol_oteryn::ClientCommandView<'_>, outcome: &mut CommandOutcome) -> Result<Dispatch, ServeEnd>\nwhere S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority {\nroute_registered(stream, authority, session, command, outcome).await\n}\n\nasync fn route_registered<S, A>(stream: &mut S, authority: &A, session: &mut ServeState, command: oteryn_protocol_oteryn::ClientCommandView<'_>, outcome: &mut CommandOutcome) -> Result<Dispatch, ServeEnd>\nwhere S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissionAuthority {\nmatch command.command_type {\n",
     );
-    let mut table = String::from("#[cfg(test)]\nconst REGISTERED_ROUTES: &[(u32, &str)] = &[\n");
+    let mut table = String::from(
+        "pub(in crate::gameplay_transport::connection) const REGISTERED_ROUTES: &[(u32, &str)] = &[\n",
+    );
     for mechanic in mechanics {
         let pattern = mechanic
             .commands

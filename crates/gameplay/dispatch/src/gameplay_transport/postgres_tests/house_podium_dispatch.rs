@@ -26,7 +26,7 @@ use oteryn_protocol_oteryn::world_spatial::{
     encode_step_intent,
 };
 use oteryn_protocol_oteryn::{
-    ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
+    COMMAND_BUSY_REFUSAL, ClientCommandValue, CommandStatus, decode_command_result, encode_client_command,
     house_podium as wire,
 };
 use std::time::Duration;
@@ -102,7 +102,7 @@ fn house_podium_dispatch_unavailable_target_sends_no_result() -> TestResult {
 }
 
 #[test]
-fn house_podium_dispatch_busy_guard_sends_no_result() -> TestResult {
+fn house_podium_dispatch_busy_guard_refuses_query() -> TestResult {
     postgres_case(
         "house_podium_guard_busy",
         Case::GuardBusy(wire::COMMAND_QUERY),
@@ -110,7 +110,7 @@ fn house_podium_dispatch_busy_guard_sends_no_result() -> TestResult {
 }
 
 #[test]
-fn house_podium_dispatch_busy_guard_sends_no_projection_result() -> TestResult {
+fn house_podium_dispatch_busy_guard_refuses_projection() -> TestResult {
     postgres_case(
         "house_podium_projection_guard_busy",
         Case::GuardBusy(wire::COMMAND_PROJECTION),
@@ -432,13 +432,26 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
             assert!(result.replies.is_empty());
             return Ok(());
         }
-        Case::Unavailable | Case::GuardBusy(_) | Case::GuardBusyResume => {
+        Case::Unavailable => {
             assert!(matches!(
                 result.end,
                 ConnectionEnd::AdmittedThenDisconnected(_)
             ));
             assert!(!result.protocol_error);
             assert!(result.replies.is_empty());
+            return Ok(());
+        }
+        Case::GuardBusy(_) | Case::GuardBusyResume => {
+            assert!(matches!(
+                result.end,
+                ConnectionEnd::AdmittedThenDisconnected(_)
+            ));
+            assert!(!result.protocol_error);
+            assert_eq!(
+                result.replies,
+                [(command, CommandStatus::Rejected, COMMAND_BUSY_REFUSAL.to_vec())]
+            );
+            assert_eq!(result.steps, 0);
             if matches!(case, Case::GuardBusyResume) {
                 let session = admitted.game_session_id;
                 let generation = admitted.continuity.connection_generation;
