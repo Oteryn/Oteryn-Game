@@ -338,6 +338,11 @@ class KnobTests(unittest.TestCase):
 
 
 class WorldFixtureTests(unittest.TestCase):
+    def test_world_setup_stages_npc_catalogue_once(self):
+        staging = section('  WORLD_DIGEST=', 'install_owned "$SERVICE_UID" -d -m 0700')
+        self.assertEqual(staging.count('  node_boot_stage_npc_data\n'), 1)
+        self.assertNotIn('stage_npc_data.py', staging)
+
     def test_all_groups_disable_the_unprovisioned_world_event_exporter(self):
         with tempfile.TemporaryDirectory() as work:
             pin = Path(work, 'pin.json')
