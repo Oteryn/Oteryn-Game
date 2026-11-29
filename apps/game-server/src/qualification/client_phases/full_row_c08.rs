@@ -184,56 +184,70 @@ async fn buy_bread(
     {
         return Err("C08 Frodo has an unexpected compiled placement".into());
     }
+    const FRODO_WANDER: u32 = 2;
+    let from = tile(client.world_spatial().actor_position)?;
     let occupied = c08_visible_occupants(client);
-    // Frodo can walk up to two tiles from his authored placement.
-    let path = route_avoiding(
-        world,
-        tile(client.world_spatial().actor_position)?,
-        |at| {
-            at.floor == FRODO.floor
-                && u32::from(at.x.abs_diff(FRODO.x).max(at.y.abs_diff(FRODO.y)))
-                    <= wire::TALK_RANGE_TILES - 2
-        },
-        |at| at != FRODO && !occupied.contains(&at),
-    )
-    .ok_or("C08 route to Frodo is absent")?;
+    let path = ((wire::TALK_RANGE_TILES - FRODO_WANDER)
+        ..=(wire::TALK_RANGE_TILES + FRODO_WANDER))
+        .find_map(|radius| {
+            route_avoiding(
+                world,
+                from,
+                |at| {
+                    at.floor == FRODO.floor
+                        && u32::from(at.x.abs_diff(FRODO.x).max(at.y.abs_diff(FRODO.y))) <= radius
+                },
+                |at| at != FRODO && !occupied.contains(&at),
+            )
+        })
+        .ok_or("C08 route to Frodo's observation site is absent")?;
     walk_c08(client, world, &path).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    let actor = loop {
-        let here = client.world_spatial().actor_position;
-        let matches = {
-            let mut candidates = client
-                .world_entities()
-                .into_iter()
-                .flat_map(|view| view.iter())
-                .filter(|entry| {
-                    entry.kind == oteryn_dev_client::EntityKind::Npc
-                        && entry
-                            .display_name
-                            .is_some_and(|name| name.as_str() == Ok("Frodo"))
-                        && entry.position.floor == here.floor
-                        && entry
-                            .position
-                            .x
-                            .abs_diff(here.x)
-                            .max(entry.position.y.abs_diff(here.y))
-                            <= wire::TALK_RANGE_TILES
-                });
-            (
-                candidates.next().map(|entry| entry.entity),
-                candidates.next().is_some(),
-            )
-        };
-        match matches {
-            (Some(actor), false) => break actor,
-            (_, true) => return Err("C08 found more than one NPC named Frodo".into()),
-            (None, false) => {}
+    let (actor, target) = loop {
+        let mut candidates = client
+            .world_entities()
+            .into_iter()
+            .flat_map(|view| view.iter())
+            .filter(|entry| {
+                entry.kind == oteryn_dev_client::EntityKind::Npc
+                    && entry.display_name.is_some_and(|name| name.as_str() == Ok("Frodo"))
+                    && tile(entry.position).is_ok_and(|position| {
+                        position.floor == FRODO.floor
+                            && u32::from(position.x.abs_diff(FRODO.x).max(position.y.abs_diff(FRODO.y))) <= FRODO_WANDER
+                    })
+            });
+        match (candidates.next(), candidates.next()) {
+            (Some(npc), None) => break (npc.entity, tile(npc.position)?),
+            (_, Some(_)) => return Err("C08 found more than one live Frodo".into()),
+            (None, None) => {}
         }
+        drop(candidates);
         if tokio::time::Instant::now() >= deadline {
-            return Err("C08 Frodo's live entity was absent within talk range".into());
+            return Err("C08 Frodo's live entity was absent at the observation site".into());
         }
         client.service_liveness(Duration::from_millis(50)).await?;
     };
+    let from = tile(client.world_spatial().actor_position)?;
+    let occupied = c08_visible_occupants(client);
+    let in_range = |at: TilePos, npc: TilePos| {
+        at.floor == npc.floor
+            && u32::from(at.x.abs_diff(npc.x).max(at.y.abs_diff(npc.y))) <= wire::TALK_RANGE_TILES
+    };
+    let path = route_avoiding(
+        world,
+        from,
+        |at| in_range(at, target),
+        |at| !occupied.contains(&at),
+    )
+    .ok_or("C08 exact route into the observed Frodo's talk range is absent")?;
+    evidence(&format!("C08_FRODO_APPROACH npc={actor:?} target={target:?} from={from:?} steps={path:?}"));
+    walk_c08(client, world, &path).await?;
+    let position = tile(client.world_spatial().actor_position)?;
+    let frodo = client.world_entities().and_then(|view| view.get(&actor))
+        .ok_or("C08 bound Frodo left visibility")?;
+    if !in_range(position, tile(frodo.position)?) {
+        return Err("C08 bound Frodo left talk range before the asserted command".into());
+    }
     for text in ["hi", "trade"] {
         let reply = client
             .session_mut()
