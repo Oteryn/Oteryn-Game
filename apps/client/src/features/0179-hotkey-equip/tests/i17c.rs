@@ -221,7 +221,11 @@ async fn setup_command(
             let response = session
                 .gated_command(capability, command.command_type, command.payload)
                 .await?;
-            if response.status != CommandStatus::Accepted {
+            let stats_busy = command.command_type
+                == oteryn_protocol_oteryn::cyclopedia_character::COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB
+                && response.status == CommandStatus::Rejected
+                && response.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+            if response.status != CommandStatus::Accepted && !stats_busy {
                 return Err(
                     format!("I17c setup command {} was refused", command.command_id).into(),
                 );

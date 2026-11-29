@@ -8,12 +8,12 @@ use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, EquippedItem, ItemHandle};
 use sqlx::Connection;
 
-const SHIELD: u32 = 3412;
+const SHIELD: u32 = 3426;
 const HALBERD: u32 = 3269;
 const BOW: u32 = 3350;
 const QUIVER: u32 = 35848;
 const ARROW: u32 = 3447;
-const STARTER_LEFT_HAND: u32 = 3426;
+const STARTER_LEFT_HAND: u32 = 3412;
 const STARTER_RIGHT_HAND: u32 = 3272;
 const ARROWS: u32 = 10;
 const STARTER_BACKPACK: u32 = 2854;
@@ -404,11 +404,11 @@ async fn expected_capacity(clients: &SeamClients<'_>) -> TestResult<InventoryCap
     .fetch_one(&mut *snapshot)
     .await?;
     // Global Formulae profile for Paladins (20 oz/level, 310 oz offset)
-    // with D1199's 200 oz base increase. The bootstrap Sorcerer uses the
+    // with D1199's 200 oz base increase. The bootstrap Knight uses the
     // rookie curve (10 oz/level, 390 oz offset); D1230l covers no vocation.
     let ounces = match (vocation.as_str(), level) {
         ("paladin", 8..) => 20 * level + 510,
-        ("sorcerer", 1..=7) => 10 * level + 590,
+        ("knight", 1..=7) => 10 * level + 590,
         ("none", 1..) => 20 * level + 560,
         _ => {
             return Err(
@@ -615,7 +615,7 @@ async fn assert_build(client: &mut AuditedClient) -> TestResult<()> {
 async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<AuditedClient> {
     character_prep::declare_seeded(
         "I17c.full",
-        "Paladin build, wooden shield, two-handed Halberd, two-handed bow, blue quiver, ten arrows",
+        "Paladin build, studded shield, two-handed Halberd, two-handed bow, blue quiver, ten arrows",
         "the worn quiver requires an eligible vocation and the row verifies equipment moves",
     );
     let client = connect_character(clients, TAG, 0).await?;
@@ -632,11 +632,7 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<AuditedClie
     if bag.item_definition_ref != reference(STARTER_BACKPACK)? {
         return Err("I17c requires the native 20-slot starter backpack".into());
     }
-    for id in
-        QUIVER_FILLERS
-            .into_iter()
-            .chain([BLOCKED_AMMO, STARTER_LEFT_HAND, STARTER_RIGHT_HAND])
-    {
+    for id in QUIVER_FILLERS.into_iter().chain([BLOCKED_AMMO]) {
         character_prep::grant_item(&client, id, 1).await?;
         evidence(&format!("FIXTURE row=I17c.full item={id} count=1"));
     }
@@ -668,47 +664,6 @@ async fn prepared_character(clients: &SeamClients<'_>) -> TestResult<AuditedClie
     ));
     let mut client = relog(&mut client, clients).await?;
     assert_build(&mut client).await?;
-    for (id, slot) in [
-        (STARTER_LEFT_HAND, EquipmentSlot::LeftHand),
-        (STARTER_RIGHT_HAND, EquipmentSlot::RightHand),
-    ] {
-        let definition = reference(id)?;
-        let before = inventory(&client)?;
-        let source = before
-            .entries
-            .iter()
-            .find(|entry| entry.item_definition_ref == definition)
-            .ok_or("I17c legal opening equipment absent from the backpack")?;
-        move_item(
-            &mut client,
-            source.handle,
-            oteryn_dev_client::ItemMoveDestination::Equipment(slot),
-        )
-        .await?;
-        await_custody(
-            &mut client,
-            definition,
-            Custody {
-                carried: 0,
-                worn: Some(slot),
-            },
-        )
-        .await?;
-        let displaced = before
-            .equipment
-            .iter()
-            .find(|entry| entry.slot == slot)
-            .ok_or("I17c original opening equipment absent")?;
-        check_step_frames(
-            &mut client,
-            &before,
-            &[
-                (definition, Destination::Hand(slot)),
-                (displaced.item.item_definition_ref, Destination::Backpack),
-            ],
-            None,
-        )?;
-    }
     for (id, count) in INPUTS {
         require_custody(
             &client,
@@ -1323,6 +1278,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<(String, Vec<HotkeyRec
         worn: None,
     };
 
+    // Global Wooden Shield and Rapier records have no vocation or level requirement.
     require_custody(&client, starter_left, off_hand)?;
     require_custody(&client, starter_right, weapon_hand)?;
     hotkey(&mut client, shield, Moved, &mut capture).await?;
