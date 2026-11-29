@@ -1628,11 +1628,31 @@ impl<'r> AdmissionRetryBudget<'r> {
             return false;
         }
         on_retry();
+        self.retries_busy_checkout().await
+    }
+
+    /// A refused checkout has done no work. Keep its place until the command deadline
+    /// even when less than one backoff remains, then refuse without starting SQL.
+    async fn retries_busy_checkout(&self) -> bool {
+        let now = tokio::time::Instant::now();
+        if now < self.deadline {
+            self.wait_before_retry(now, (now + self.backoff).min(self.deadline))
+                .await;
+            if tokio::time::Instant::now() < self.deadline {
+                return true;
+            }
+        }
+        if let Some(Some(waiter)) = self.waiter.get() {
+            waiter.stop_waiting();
+        }
+        false
+    }
+
+    async fn wait_before_retry(&self, now: tokio::time::Instant, latest: tokio::time::Instant) {
         match self.root {
             Some(root) => {
                 let _ = self.waiter.get_or_init(|| root.holder_waiter());
-                let earliest = now + HOLDER_RETRY_FLOOR;
-                let latest = (now + self.backoff).min(self.deadline);
+                let earliest = (now + HOLDER_RETRY_FLOOR).min(latest);
                 if !root.wait_holder_turn(earliest, latest).await {
                     // A retired holder cannot emit a return notification. Service
                     // real readiness within this same retry window, then retry on
@@ -1646,15 +1666,8 @@ impl<'r> AdmissionRetryBudget<'r> {
                     tokio::time::sleep_until(retry_at).await;
                 }
             }
-            None => tokio::time::sleep(self.backoff).await,
+            None => tokio::time::sleep_until(latest).await,
         }
-        if tokio::time::Instant::now() < self.deadline {
-            return true;
-        }
-        if let Some(Some(waiter)) = self.waiter.get() {
-            waiter.stop_waiting();
-        }
-        false
     }
 
     /// Runs one durable `step` of the attempt, retrying an unavailable outcome (such as a

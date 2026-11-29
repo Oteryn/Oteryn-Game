@@ -179,10 +179,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             super::operator_event(&format!(
                 "event=party_command_holder_busy command_id={command_id} attempt={attempt}"
             ));
-            if !retry
-                .retries_unavailable(super::AdmissionRefusal::Unavailable)
-                .await
-            {
+            if !retry.retries_busy_checkout().await {
                 return unavailable("holder_busy_deadline");
             }
         }

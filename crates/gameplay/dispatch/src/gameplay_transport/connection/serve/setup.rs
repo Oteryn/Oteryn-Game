@@ -415,16 +415,6 @@ async fn live<A: FreshAdmissionAuthority>(
         refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         refresh
     });
-    let party_notice_refresh = selected_capabilities
-        .contains(oteryn_protocol_oteryn::party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1)
-        .then(|| {
-            let mut refresh = tokio::time::interval_at(
-                tokio::time::Instant::now() + party_membership::REFRESH,
-                party_membership::REFRESH,
-            );
-            refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
-            refresh
-        });
     // NPC-CMD-1a: a session with domain 7 follows its conversation (chat greeting, walking away).
     let npc_refresh = npc_active.then(|| {
         let mut refresh =
@@ -504,6 +494,9 @@ async fn live<A: FreshAdmissionAuthority>(
         .map(|effect| effect.0)
         .unwrap_or(0);
     record_join_progress("live_ready", admitted.first_entry);
+    let party_notice_refresh = selected_capabilities
+        .contains(oteryn_protocol_oteryn::party::CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1)
+        .then(party_membership::interval);
     Ok(ServeState {
         cooldowns,
         input_after_refresh: false,

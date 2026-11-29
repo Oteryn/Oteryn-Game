@@ -29,39 +29,50 @@ use std::time::Duration;
 use tokio::{io::AsyncWriteExt, sync::Mutex};
 
 pub(super) fn run(partyskull: bool) -> TestResult {
-    run_case(partyskull, false, false, false, None, None)
+    run_case(partyskull, false, false, None, None, None)
 }
 
 pub(super) fn run_reference_level() -> TestResult {
-    run_case(false, true, false, false, None, None)
+    run_case(false, true, false, None, None, None)
 }
 
 pub(super) fn run_chat() -> TestResult {
-    run_case(false, false, true, false, None, None)
+    run_case(false, false, true, None, None, None)
 }
 
 pub(super) fn run_busy_holder() -> TestResult {
-    run_case(false, false, false, true, None, None)
+    run_party_retry(BusyCase::Existing)
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(super) enum BusyCase {
+    Existing,
+    Invite,
+    JoinNotice,
+}
+
+pub(super) fn run_party_retry(case: BusyCase) -> TestResult {
+    run_case(false, false, false, Some(case), None, None)
 }
 
 pub(super) fn run_notices(admin: String) -> TestResult {
-    run_with_admin(admin, false, false, false, false, Some(NoticeCase::JoinLeave), None)
+    run_with_admin(admin, false, false, false, None, Some(NoticeCase::JoinLeave), None)
 }
 
 pub(super) fn run_invite_disband_notices(admin: String) -> TestResult {
-    run_with_admin(admin, false, false, false, false, Some(NoticeCase::InviteDisband), None)
+    run_with_admin(admin, false, false, false, None, Some(NoticeCase::InviteDisband), None)
 }
 
 pub(super) fn run_fanout_notices(admin: String) -> TestResult {
-    run_with_admin(admin, false, false, false, false, Some(NoticeCase::Fanout), None)
+    run_with_admin(admin, false, false, false, None, Some(NoticeCase::Fanout), None)
 }
 
 pub(super) fn run_leader_joined_notice(admin: String) -> TestResult {
-    run_with_admin(admin, false, false, false, false, Some(NoticeCase::LeaderJoined), None)
+    run_with_admin(admin, false, false, false, None, Some(NoticeCase::LeaderJoined), None)
 }
 
 pub(super) fn run_joined_eligibility(admin: String) -> TestResult {
-    run_with_admin(admin, false, false, false, false, Some(NoticeCase::JoinedEligibility), None)
+    run_with_admin(admin, false, false, false, None, Some(NoticeCase::JoinedEligibility), None)
 }
 
 #[derive(Clone, Copy)]
@@ -81,14 +92,14 @@ pub(super) enum HuntCase {
 }
 
 pub(super) fn run_hunt(admin: String, case: HuntCase) -> TestResult {
-    run_with_admin(admin, false, false, false, false, None, Some(case))
+    run_with_admin(admin, false, false, false, None, None, Some(case))
 }
 
 fn run_case(
     partyskull: bool,
     reference_level: bool,
     chat: bool,
-    busy: bool,
+    busy: Option<BusyCase>,
     notices: Option<NoticeCase>,
     hunt: Option<HuntCase>,
 ) -> TestResult {
@@ -103,7 +114,7 @@ fn run_with_admin(
     partyskull: bool,
     reference_level: bool,
     chat: bool,
-    busy: bool,
+    busy: Option<BusyCase>,
     notices: Option<NoticeCase>,
     hunt: Option<HuntCase>,
 ) -> TestResult {
@@ -113,7 +124,7 @@ fn run_with_admin(
             fixture::runtime().map_err(debug)?.block_on(async move {
                 let h = Harness::create(
                     admin,
-                    if busy {
+                    if busy.is_some() {
                         "party_busy_holder"
                     } else {
                         "party_membership_wire"
@@ -174,14 +185,23 @@ pub(super) async fn roundtrip(
     admitted: &mut AdmittedSession,
     steps: &[Step],
 ) -> TestResult<Vec<PartyResult>> {
-    let session = *admitted;
-    let (mut server, mut client) = tokio::io::duplex(16_384);
-    // Each peer owns its stream so an early return closes it and wakes the other peer.
-    let policy = if session.continuity.selected_capabilities.contains(CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1) {
+    let policy = if admitted.continuity.selected_capabilities.contains(CAPABILITY_PARTY_MEMBERSHIP_NOTICES_V1) {
         notice_policy()
     } else {
         IDLE_LIVENESS
     };
+    roundtrip_with_policy(owner, admitted, steps, policy).await
+}
+
+pub(super) async fn roundtrip_with_policy(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    steps: &[Step],
+    policy: crate::gameplay_transport::connection::LivenessPolicy,
+) -> TestResult<Vec<PartyResult>> {
+    let session = *admitted;
+    let (mut server, mut client) = tokio::io::duplex(16_384);
+    // Each peer owns its stream so an early return closes it and wakes the other peer.
     let serving = async move { serve_admitted(&mut server, session, owner, policy).await };
     let driving = async move {
         loop {
@@ -195,7 +215,8 @@ pub(super) async fn roundtrip(
         }
         let mut results: Vec<PartyResult> = Vec::new();
         let mut notices = std::collections::VecDeque::new();
-        for (offset, step) in steps.iter().enumerate() {
+        let mut command_id = session.continuity.next_command_id;
+        for step in steps {
             if let Step::Notice(change) = step {
                 let notice = if let Some(notice) = notices.pop_front() { notice } else {
                     read_notice(&mut client, session.continuity.connection_generation).await?
@@ -204,7 +225,6 @@ pub(super) async fn roundtrip(
                 assert_ne!(notice.member_handle, 0);
                 continue;
             }
-            let command_id = session.continuity.next_command_id + offset as u64;
             let intent = match step {
                 Step::Revoke(target) => Some(PartyIntent::Revoke(*target)),
                 Step::Invite(target) => Some(PartyIntent::Invite(*target)),
@@ -287,6 +307,7 @@ pub(super) async fn roundtrip(
                 }
                 break;
             }
+            command_id += 1;
         }
         client.shutdown().await?;
         Ok(results)
@@ -411,7 +432,7 @@ async fn scenario(
     partyskull: bool,
     reference_level: bool,
     chat: bool,
-    busy: bool,
+    busy: Option<BusyCase>,
     notices: Option<NoticeCase>,
     hunt: Option<HuntCase>,
 ) -> TestResult {
@@ -588,8 +609,14 @@ async fn scenario(
     if matches!(notices, Some(NoticeCase::InviteDisband)) {
         return invite_disband::check(&owner, &mut admitted, targets[1], characters[0]).await;
     }
-    if busy {
-        return super::party_busy_holder_fixtures::check(&owner, &mut admitted, &targets, h).await;
+    if let Some(case) = busy {
+        use super::party_busy_holder_fixtures::{check, check_retry};
+        return match case {
+            BusyCase::Existing => check(&owner, &mut admitted, &targets, h).await,
+            BusyCase::Invite | BusyCase::JoinNotice => {
+                check_retry(&owner, &mut admitted, targets[1], h, case).await
+            }
+        };
     }
     if partyskull {
         super::party_skull_fixtures::check(

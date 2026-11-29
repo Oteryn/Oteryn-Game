@@ -1,8 +1,13 @@
 use super::*;
-
 use std::time::Duration;
 
-pub(super) const REFRESH: Duration = Duration::from_secs(1);
+pub(super) fn interval() -> tokio::time::Interval {
+    const PERIOD: Duration = Duration::from_secs(1);
+    let mut timer = tokio::time::interval_at(tokio::time::Instant::now() + PERIOD, PERIOD);
+    timer.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
+    timer
+}
+
 // A refused drain can coincide with a peer's successful drain on the shared
 // holder. Offset this connection's next turn so the same two polls can separate.
 const RETRY: Duration = Duration::from_millis(100);
@@ -16,10 +21,9 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         DELTA_TYPE_PARTY_MEMBERSHIP_NOTICE_V1, PartyMembershipNotice,
         encode_party_membership_notice,
     };
-    let Some(notices) = crate::durability::DurabilityRoot::with_background_holder(
-        authority.take_party_membership_notices(session.admitted),
-    )
-    .await
+    let Some(notices) = authority
+        .take_party_membership_notices(session.admitted)
+        .await
     else {
         if let Some(refresh) = session.party_notice_refresh.as_mut() {
             refresh.reset_after(RETRY);
