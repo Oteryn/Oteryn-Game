@@ -39,7 +39,7 @@ const EARNED_TRAINING_WAIT: Duration = Duration::from_secs(661);
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result = verdict::indexed_timeout(
-        EARNED_TRAINING_WAIT + Duration::from_secs(180),
+        EARNED_TRAINING_WAIT + Duration::from_secs(240),
         verdict::observe(journey(clients)),
     )
     .await;
@@ -218,7 +218,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     evidence(
         "P14_CHECK step=5 status=PASS observed=book-training-instructions,durable-build-unchanged",
     );
-    verify_cleanup_logout(&mut fresh, &mut relog_collateral).await?;
+    let cleanup_session = fresh.join_snapshot().game_session_id;
+    cleanup_logout(
+        &mut fresh,
+        &mut relog_collateral,
+        Some((book_reference, book_handle)),
+    )
+    .await?;
+    let receipt = training_receipt(clients.url, character, cleanup_session.as_bytes()).await?;
+    require_unarmed_cleanup_receipt(receipt.as_ref())?;
     require_retained_book(book_handle, pinned_book_handle(&mut fresh, book_reference))
 }
 
@@ -304,7 +312,24 @@ async fn verify_earned_settlement(
     .await?
     .ok_or("P14 missing fresh earned settlement linked to the Distance logout")?;
     check_logout_and_unrelated_skills(&pool, &unrelated)?;
-    let displayed = general_stats(fresh).await?;
+    let stats = general_stats_payload(fresh).await?;
+    let live = unrelated
+        .get(48..60)
+        .ok_or("P14 missing live skill levels")?;
+    verify_displayed_skills(
+        &stats,
+        [
+            live[0],
+            live[2],
+            live[4],
+            live[6],
+            live[8],
+            distance[4],
+            shielding[4],
+            live[10],
+        ],
+    )?;
+    let displayed = u16::from_le_bytes(stats[31..33].try_into()?);
     check_earned_training(elapsed, &pool[..2], &distance, &shielding, displayed)?;
     Ok((displayed, settled_build))
 }
@@ -359,14 +384,35 @@ pub(super) async fn verify_cleanup_logout(
     client: &mut DevClientSession,
     collateral: &mut TrainingCollateral,
 ) -> TestResult {
+    cleanup_logout(client, collateral, None).await
+}
+
+fn require_unarmed_cleanup_receipt(receipt: Option<&TrainingReceipt>) -> TestResult {
+    match receipt {
+        Some((_, _, -1, -1, -1)) => Ok(()),
+        _ => Err(
+            format!("P14 book cleanup must commit an unarmed logout, observed {receipt:?}").into(),
+        ),
+    }
+}
+
+async fn cleanup_logout(
+    client: &mut DevClientSession,
+    collateral: &mut TrainingCollateral,
+    book: Option<(NonZeroU32, ItemHandle)>,
+) -> TestResult {
     let position = client.world_spatial().actor_position;
-    collateral.begin(client)?;
+    if book.is_some() {
+        verify_training_collateral(client, position, book)?;
+    } else {
+        collateral.begin(client)?;
+    }
     if client.session_mut().logout().await?.result
         != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
     {
         return Err("step=final-logout observed=refused need=accepted-ordinary-logout".into());
     }
-    verify_no_training_collateral(client, position)
+    verify_training_collateral(client, position, book)
 }
 
 pub(super) async fn verify_training_relog(
@@ -532,7 +578,7 @@ async fn probe_training_book(
         )
         .into());
     }
-    verify_no_training_collateral(client, position)?;
+    verify_training_collateral(client, position, Some((reference, handle)))?;
     require_retained_book(handle, pinned_book_handle(client, reference))?;
     Ok((reference, handle))
 }
@@ -680,8 +726,48 @@ pub(super) fn verify_no_training_collateral(
     client: &mut DevClientSession,
     position: ActorPosition,
 ) -> TestResult {
+    verify_training_collateral(client, position, None)
+}
+
+fn verify_book_map_update(
+    tiles: &[oteryn_protocol_oteryn::world_map::MapTile],
+    cleared: &[ActorPosition],
+    complete: bool,
+    reference: NonZeroU32,
+    handle: ItemHandle,
+) -> TestResult {
+    let is_book = |position| tile(position).is_ok_and(|at| at == BOOK_POSITION);
+    if cleared.iter().copied().any(is_book) {
+        return require_retained_book(handle, None);
+    }
+    if complete || tiles.iter().any(|entry| is_book(entry.position)) {
+        require_retained_book(handle, book_handle_at(tiles, reference))?;
+    }
+    Ok(())
+}
+
+fn verify_training_collateral(
+    client: &mut DevClientSession,
+    position: ActorPosition,
+    book: Option<(NonZeroU32, ItemHandle)>,
+) -> TestResult {
     use oteryn_dev_client::native_session::SessionEvent;
     for event in client.take_events() {
+        if let Some((reference, handle)) = book {
+            match &event {
+                SessionEvent::WorldMap(delta) => verify_book_map_update(
+                    &delta.value.tiles,
+                    &delta.value.cleared,
+                    false,
+                    reference,
+                    handle,
+                )?,
+                SessionEvent::WorldMapSnapshot(snapshot) => {
+                    verify_book_map_update(&snapshot.value.tiles, &[], true, reference, handle)?
+                }
+                _ => {}
+            }
+        }
         let changed = match &event {
             SessionEvent::WorldSpatial(delta) => delta.value.actor_position != position,
             SessionEvent::WorldSpatialEntities(delta) => delta.value.actor_position != position,
@@ -858,6 +944,27 @@ pub(super) async fn prepare_premium(client: &mut DevClientSession, row: &str) ->
 }
 
 pub(super) async fn general_stats(client: &mut DevClientSession) -> TestResult<u16> {
+    let payload = general_stats_payload(client).await?;
+    Ok(u16::from_le_bytes(payload[31..33].try_into()?))
+}
+
+fn verify_displayed_skills(payload: &[u8], expected: [i64; 8]) -> TestResult {
+    let pairs = payload
+        .get(13..29)
+        .ok_or("P14 General Stats missing skills")?;
+    for (index, (bytes, level)) in pairs.chunks_exact(2).zip(expected).enumerate() {
+        let displayed = u16::from_le_bytes(bytes.try_into()?);
+        if i64::from(displayed) != level {
+            return Err(format!(
+                "P14 General Stats skill {index} expected {level}, displayed {displayed}"
+            )
+            .into());
+        }
+    }
+    Ok(())
+}
+
+async fn general_stats_payload(client: &mut DevClientSession) -> TestResult<Vec<u8>> {
     use oteryn_protocol_oteryn::cyclopedia_character::{self as wire, CharacterTab};
     let reply = client
         .session_mut()
@@ -878,7 +985,7 @@ pub(super) async fn general_stats(client: &mut DevClientSession) -> TestResult<u
         )
         .into());
     }
-    Ok(u16::from_le_bytes(reply.payload[31..33].try_into()?))
+    Ok(reply.payload)
 }
 
 async fn book_modal(
@@ -930,6 +1037,24 @@ fn instructional_dialog(reply: &oteryn_protocol_oteryn::server_modal::Reply) -> 
 #[cfg(test)]
 mod tests {
     #[test]
+    fn rejects_wrong_displayed_distance_and_armed_cleanup() -> TestResult {
+        use oteryn_protocol_oteryn::cyclopedia_character::{GeneralStats, TabView};
+        let stats = GeneralStats {
+            skills: [10, 10, 10, 10, 11, 10, 10],
+            offline_training_minutes: 718,
+            ..Default::default()
+        };
+        let payload = TabView::GeneralStats(stats)
+            .encode()
+            .map_err(|_| "stats encode")?;
+        general_stats::validate(&payload, false)?;
+        assert!(verify_displayed_skills(&payload, [0, 10, 10, 10, 10, 10, 10, 10]).is_err());
+        assert!(require_unarmed_cleanup_receipt(Some(&("7".into(), 43_139, -1, 5, 5))).is_err());
+        assert!(require_unarmed_cleanup_receipt(None).is_err());
+        require_unarmed_cleanup_receipt(Some(&("7".into(), 43_139, -1, -1, -1)))
+    }
+
+    #[test]
     fn initial_pool_rejects_an_incorrect_display_even_with_full_durable_pool() -> TestResult {
         verify_initial_pool(43_200, 720)?;
         assert!(verify_initial_pool(43_200, 719).is_err());
@@ -968,6 +1093,7 @@ mod tests {
         let mut progress = [0; 60];
         check_logout_and_unrelated_skills(&[43_139, 43_139, -1, 5], &progress)?;
         assert!(check_logout_and_unrelated_skills(&[43_139, 43_139, 5, 5], &progress).is_err());
+        assert!(check_logout_and_unrelated_skills(&[43_139, 43_139, -1, -1], &progress).is_err());
         // Grant one Sword try in both the settlement receipt and live build.
         progress[3 * 12 + 7] = 1;
         progress[4 * 12 + 7] = 1;
@@ -1052,7 +1178,10 @@ mod tests {
             handle,
             book_handle_at(std::slice::from_ref(&entry), reference),
         )?;
+        verify_book_map_update(&[entry.clone()], &[], false, reference, handle)?;
+        assert!(verify_book_map_update(&[], &[entry.position], false, reference, handle).is_err());
         entry.items.clear();
+        assert!(verify_book_map_update(&[entry.clone()], &[], false, reference, handle).is_err());
         assert!(require_retained_book(handle, book_handle_at(&[entry], reference)).is_err());
         assert!(require_retained_book(handle, Some(NonZeroU64::MAX)).is_err());
         Ok(())
