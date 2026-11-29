@@ -637,6 +637,11 @@ fn e2e_p02_replays_native_selected_slot() -> Result<(), Box<dyn std::error::Erro
     let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P02 live captures missing")?;
     let directory = std::path::Path::new(&directory);
     let opened = read_exchange(directory, "p02-open.bin")?;
+    let expected_session = std::env::var("OTERYN_P02_CAPTURE_SESSION")?;
+    assert_eq!(
+        Some(opened.session),
+        oteryn_platform_client::native_login::parse_uuid_v7(&expected_session)
+    );
     let mut owner = HostOwner::new(None)?;
     let (link, mut commands, outbox) = crate::play::play_channel();
     link.use_shared_frontend();
@@ -716,7 +721,25 @@ fn e2e_p02_replays_native_selected_slot() -> Result<(), Box<dyn std::error::Erro
         (slot.status, slot.unlocked, slot.points, slot.remove_fee),
         (0, 1, 10, 0)
     );
-    assert!(window_text(&mut app).contains("> Slot 1: Rotworm Queen | +26% equipment loot"));
+    let rendered = window_text(&mut app);
+    assert_eq!(
+        rendered
+            .lines()
+            .filter(|line| {
+                line.contains("Slot 1:")
+                    || line.starts_with("Confirmed bonus:")
+                    || line.starts_with("Slot cooldown:")
+            })
+            .collect::<Vec<_>>(),
+        [
+            "> Slot 1: Rotworm Queen | +26% equipment loot",
+            &format!(
+                "Confirmed bonus: 26% | Points: 10 | Removal fee: 0 gold | Ready at: {}",
+                slot.ready_at_ms
+            ),
+            "Slot cooldown: 490 ms at snapshot time; refresh to confirm readiness",
+        ]
+    );
     println!(
         "SEAM_EVIDENCE P02_NATIVE_REPLAY selected_equip=matched label=rendered cooldown_ms=490"
     );

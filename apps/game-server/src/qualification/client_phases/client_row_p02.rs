@@ -22,6 +22,15 @@ async fn exchange(
     if reply.status != CommandStatus::Accepted {
         return Err(format!("P02 command {} refusal={reply:?}", request.kind).into());
     }
+    if request.kind == COMMAND_TYPE_BOSSTIARY_SLOTS
+        && let Some(slot) = BossSlotReply::decode(&reply.payload)
+        && slot.status != 0
+    {
+        evidence(&format!(
+            "P02_CLIENT_SLOT_REFUSAL command_id={} server_sequence={} status={}",
+            reply.command_id, reply.server_sequence, slot.status
+        ));
+    }
     if let Some(name) = capture {
         let directory = required("OTERYN_P02_CAPTURE_DIR")?;
         let mut bytes = Vec::new();
@@ -158,7 +167,7 @@ async fn refuse_assignment(
     Ok(())
 }
 
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
+async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let (mut client, capacity) = prepare_combat(clients, "P02.client", 0x22).await?;
     let before = progress(&mut client, None).await?;
     let locked = slots(&mut client, BossSlotRequest::Query, Some("p02-locked.bin")).await?;
@@ -172,12 +181,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
 
     credited_death(&mut client, clients, ORDINARY_BOSS, 1).await?;
-    let credit = progress(&mut client, Some("p02-cooldowns.bin")).await?;
-    if !earned(&credit) || credit.taints != before.taints {
-        return Err(
-            format!("P02 expected one Rotworm Queen kill and 10 points: {credit:?}").into(),
-        );
-    }
     let empty = slots(
         &mut client,
         BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)),
@@ -193,41 +196,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(format!("P02 expected eligible, empty and ready slot one: {empty:?}").into());
     }
 
-    refuse_assignment(
-        &mut client,
-        "oteryn:creature.rat",
-        &empty,
-        "p02-refused.bin",
-    )
-    .await?;
-    let ineligible = catalogue_entry(
-        &mut client,
-        "Ferumbras",
-        BELOW_PROWESS,
-        "p02-ineligible-catalogue",
-    )
-    .await?;
-    if ineligible.category != 3 || ineligible.kills != 0 || ineligible.thresholds[0] != 1 {
-        return Err(format!("P02 expected an unearned Nemesis: {ineligible:?}").into());
-    }
-    refuse_assignment(&mut client, BELOW_PROWESS, &empty, "p02-ineligible.bin").await?;
-    let catalogue_open = FeatureCommand {
-        capability: boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
-        kind: boss_encounter::COMMAND_TYPE_BOSS_COOLDOWNS,
-        payload: boss_encounter::catalogue::Query::default()
-            .encode()
-            .ok_or("P02 catalogue open encoder")?,
-    };
-    let first_page = exchange(&mut client, catalogue_open, Some("p02-open.bin")).await?;
-    if boss_encounter::catalogue::Page::decode(&first_page)
-        .is_none_or(|page| page.entries.is_empty() || page.points != 10)
-    {
-        return Err("P02 catalogue open did not return the populated first page".into());
-    }
-    let eligible =
-        catalogue_entry(&mut client, "Rotworm Queen", ORDINARY_BOSS, "p02-catalogue").await?;
-    if eligible.category != 3 || eligible.kills != 1 || eligible.thresholds[0] != 1 {
-        return Err(format!("P02 expected earned Nemesis Prowess: {eligible:?}").into());
+    let credit = progress(&mut client, Some("p02-cooldowns.bin")).await?;
+    if !earned(&credit) || credit.taints != before.taints {
+        return Err(
+            format!("P02 expected one Rotworm Queen kill and 10 points: {credit:?}").into(),
+        );
     }
 
     check_slot_events(&mut client)?;
@@ -247,6 +220,50 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             format!("P02 free assignment needs the funded gold precondition: {balance:?}").into(),
         );
     }
+    refuse_assignment(
+        &mut client,
+        "oteryn:creature.rat",
+        &empty,
+        "p02-refused.bin",
+    )
+    .await?;
+    let ineligible = catalogue_entry(
+        &mut client,
+        "Ferumbras",
+        BELOW_PROWESS,
+        "p02-ineligible-catalogue",
+    )
+    .await?;
+    if ineligible.category != 3 || ineligible.kills != 0 || ineligible.thresholds[0] != 1 {
+        return Err(format!("P02 expected an unearned Nemesis: {ineligible:?}").into());
+    }
+    refuse_assignment(&mut client, BELOW_PROWESS, &empty, "p02-ineligible.bin").await?;
+    check_slot_events(&mut client)?;
+    if client.inventory() != Some(&inventory)
+        || gold(&mut client).await? != balance
+        || item_custody(&mut db, character).await? != custody
+    {
+        return Err("P02 client refusals changed item custody or gold".into());
+    }
+    let catalogue_open = FeatureCommand {
+        capability: boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
+        kind: boss_encounter::COMMAND_TYPE_BOSS_COOLDOWNS,
+        payload: boss_encounter::catalogue::Query::default()
+            .encode()
+            .ok_or("P02 catalogue open encoder")?,
+    };
+    let first_page = exchange(&mut client, catalogue_open, Some("p02-open.bin")).await?;
+    if boss_encounter::catalogue::Page::decode(&first_page)
+        .is_none_or(|page| page.entries.is_empty() || page.points != 10)
+    {
+        return Err("P02 catalogue open did not return the populated first page".into());
+    }
+    let eligible =
+        catalogue_entry(&mut client, "Rotworm Queen", ORDINARY_BOSS, "p02-catalogue").await?;
+    if eligible.category != 3 || eligible.kills != 1 || eligible.thresholds[0] != 1 {
+        return Err(format!("P02 expected earned Nemesis Prowess: {eligible:?}").into());
+    }
+
     let ready = slots(
         &mut client,
         BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query)),
@@ -342,16 +359,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     evidence(&format!(
         "P02_CLIENT_CHECK kills=1 points=10 slot1=rotworm_queen unlocked=1 bonus=26 rat_refusal=1 below_prowess_refusal=1 cooldown_ms={ASSIGN_COOLDOWN_MS} gold_before_after={balance:?} durable=confirmed"
     ));
-    Ok(())
+    Ok(uuid_text(session.as_bytes()))
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     match verdict::indexed_timeout(Duration::from_secs(180), verdict::observe(journey(clients)))
         .await
     {
-        Ok(Ok(())) => evidence(
-            "e2e_all scenario=P02.client status=CAPTURED evidence=confirmed-progress-refusal-assignment-relog",
-        ),
+        Ok(Ok(session)) => evidence(&format!(
+            "e2e_all scenario=P02.client status=CAPTURED session={session}"
+        )),
         Ok(Err(error)) => evidence(&format!(
             "e2e_all scenario=P02.client status=FAIL evidence={error}"
         )),

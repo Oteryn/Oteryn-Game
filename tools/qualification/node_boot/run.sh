@@ -1731,9 +1731,11 @@ PY_P02_SELECTED
     local replay=bevy_shell::game_ui::bosstiary::tests::e2e_p02_replays_native_selected_slot
     local replay_log="$p02_captures/replay.log" replay_started=$SECONDS
     local capture_manifest="$p02_captures/captures.sha256"
-    if [[ $(grep -c '^SEAM_EVIDENCE e2e_capture scenario=P02\.client status=CAPTURED ' "$p02_log") == 1 ]] &&
+    local capture_session
+    capture_session="$(sed -nE 's/^SEAM_EVIDENCE e2e_capture scenario=P02\.client status=CAPTURED session=([0-9a-f-]{36})$/\1/p' "$p02_log")"
+    if [[ "$capture_session" =~ ^[0-9a-f-]{36}$ ]] &&
       (cd "$p02_captures" && sha256sum -- p02-*.bin >"$capture_manifest") &&
-      E2E_ALL_CAPTURE_DIR="$p02_captures" cargo +1.100.0 test --locked -p oteryn-client \
+      E2E_ALL_CAPTURE_DIR="$p02_captures" OTERYN_P02_CAPTURE_SESSION="$capture_session" cargo +1.100.0 test --locked -p oteryn-client \
         --features bevy-shell --lib "$replay" -- --ignored --exact --nocapture 2>&1 | tee "$replay_log" &&
       grep -Eq "^test $replay \\.\.\. ok$" "$replay_log" &&
       grep -Fxq 'SEAM_EVIDENCE P02_NATIVE_REPLAY selected_equip=matched label=rendered cooldown_ms=490' "$replay_log" &&

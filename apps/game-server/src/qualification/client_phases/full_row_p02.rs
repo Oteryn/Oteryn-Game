@@ -412,14 +412,16 @@ pub(super) async fn credited_death(
                 let receipts: Vec<(Vec<u8>, i32)> = sqlx::query_as(
                     "SELECT uuid_send(occurrence_id), kill_credit::integer
                      FROM game_character_bosstiary_kill_receipts
-                     WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2 LIMIT 3",
+                     WHERE character_id=encode($1,'hex')::uuid AND boss_key=$2 LIMIT 2",
                 )
                 .bind(principal.as_slice())
                 .bind(key)
                 .fetch_all(&mut database)
                 .await?;
-                if receipts.len() > 2 {
-                    return Err(format!("P02 too many credit receipts for {key}").into());
+                if receipts.len() > 1 {
+                    return Err(
+                        format!("P02 duplicate credit receipts for first {key} kill").into(),
+                    );
                 }
                 for (occurrence, received) in receipts {
                     let occurrence: [u8; 16] = occurrence.as_slice().try_into()?;
@@ -849,11 +851,11 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     }
 
     credited_death(&mut c, clients, ORDINARY_BOSS, 1).await?;
-    let credited = snapshot(&mut c).await?;
-    exact_progress(&credited, &[(ORDINARY_BOSS, 1)], 10)?;
     let query = BossSlotRequest::Detailed(Box::new(BossSlotRequest::Query));
     let earned = slot(&mut c, query.clone()).await?;
     earned_empty_slot(&earned)?;
+    let credited = snapshot(&mut c).await?;
+    exact_progress(&credited, &[(ORDINARY_BOSS, 1)], 10)?;
     row.pass(
         "boss-kill-progress",
         (&credited.progress, credited.points, &earned),
@@ -908,13 +910,19 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
             format!("step=below-prowess-refusal refusal or custody mismatch reply={br:?}").into(),
         );
     }
-    let after_refusal = slot(&mut c, query.clone()).await?;
-    earned_empty_slot(&after_refusal)?;
+    let after_refusal = slot(&mut c, query).await?;
+    let before_assign = earned_empty_slot(&after_refusal)?;
+    check_slot_events(&mut c)?;
+    if c.inventory() != Some(&inventory)
+        || gold(&mut c).await? != balance
+        || item_custody(&mut database, character).await? != initial_custody
+    {
+        return Err("P02 below-Prowess refusal changed item custody or gold".into());
+    }
     row.pass(
         "boosted-slot-refusal",
         (&progress.progress, progress.points, &br),
     );
-    let before_assign = earned_empty_slot(&slot(&mut c, query).await?)?;
     let boss = ORDINARY_BOSS.to_owned();
     let mut equipped = slot(
         &mut c,
