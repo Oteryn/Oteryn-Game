@@ -1898,6 +1898,21 @@ restart_without_supersession() { # fails at S2 custody, never ready
   evidence "restart_without_supersession=refused_at_custody exit=13"
 }
 
+replace_and_report_assignment() {
+  local output status=0
+  output="$(ops assignment replace "$@" 2>&1)" || status=$?
+  printf '%s\n' "$output"
+  if (( status == 0 )); then
+    return 0
+  fi
+  if (( status != 7 )) ||
+    ! grep -q '^assignment=committed ' <<< "$output" ||
+    ! grep -q '^report=ReportScopeAssignmentV1 .* result=unavailable ' <<< "$output"; then
+    return "$status"
+  fi
+  ops assignment report --world "$WORLD_ID" --channel "$CHANNEL_ID" "${report_args[@]}"
+}
+
 superseding_replacement() { # claims custody, ready by CAS after replace
   ops authorization issue --file launch-c.json --binding node-boot-c --supersedes "$node_a"
   write_node_config launch-c.json
@@ -1909,7 +1924,7 @@ superseding_replacement() { # claims custody, ready by CAS after replace
   remember node_c "$node"
   local -a report_args=()
   assignment_report_args
-  ops assignment replace --request replace-c.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
+  replace_and_report_assignment --request replace-c.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
   # A new incarnation starts with no active Content and reactivates only the current issuance.
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
   await_log "event=readiness .*ready=true" 60
