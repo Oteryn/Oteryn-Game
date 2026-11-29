@@ -10,7 +10,8 @@ use sqlx::Connection;
 use std::collections::BTreeSet;
 
 fn capture(root: &Path, name: &str, bytes: &[u8]) -> TestResult {
-    std::fs::write(root.join(name), bytes)?;
+    use std::io::Write;
+    std::fs::File::create_new(root.join(name))?.write_all(bytes)?;
     Ok(())
 }
 
@@ -278,6 +279,7 @@ async fn stage_named_character(
         )
         .await
         .map_err(|reason| format!("W12 crystal-coin fixture refused: {reason}"))?;
+        evidence("FIXTURE row=W12 profile=w12-donation crystal_stacks=10 stack_size=100");
         initial
             .expect_committed_capacity(&scope, "fixture-gold")
             .await?;
@@ -290,7 +292,6 @@ async fn stage_named_character(
         harness_support::asserted_logout(&mut initial, scope.url).await?;
         check_closed_session_events(&mut initial)?;
         check_funding_custody(&committed_before, &funding_custody(&scope).await?)?;
-        evidence("FIXTURE row=W12 profile=w12-donation crystal_stacks=10 stack_size=100");
     } else {
         log_command_send(
             &mut initial,
@@ -330,9 +331,9 @@ async fn stage_named_character(
     Ok(dedicated)
 }
 
-type FundingItem = (String, String, i64, String);
+pub(super) type FundingItem = (String, String, i64, String);
 
-async fn funding_custody(clients: &SeamClients<'_>) -> TestResult<Vec<FundingItem>> {
+pub(super) async fn funding_custody(clients: &SeamClients<'_>) -> TestResult<Vec<FundingItem>> {
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let rows = sqlx::query_as(sqlx::AssertSqlSafe(format!(
         "{CARRIED_ITEMS}
@@ -359,6 +360,33 @@ fn check_funding_custody(before: &[FundingItem], after: &[FundingItem]) -> TestR
             .any(|(_, key, quantity, _)| key != "oteryn:item.tibia.i3043" || *quantity != 100)
     {
         return Err("W12 fixture changed custody beyond the ten crystal stacks".into());
+    }
+    Ok(())
+}
+
+pub(super) async fn assert_saved_position(
+    clients: &SeamClients<'_>,
+    expected: TilePos,
+) -> TestResult {
+    let mut db = sqlx::PgConnection::connect(clients.url).await?;
+    let (x, y, floor): (i32, i32, i16) = sqlx::query_as(
+        "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
+         WHERE character_id=encode($1,'hex')::uuid AND world_id=encode($2,'hex')::uuid",
+    )
+    .bind(clients.characters[0].as_slice())
+    .bind(clients.world.as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    if (x, y, floor)
+        != (
+            expected.x.into(),
+            expected.y.into(),
+            -i16::from(expected.floor),
+        )
+    {
+        return Err(
+            format!("W12 saved position ({x}, {y}, {floor}) differs from {expected:?}").into(),
+        );
     }
     Ok(())
 }
@@ -529,6 +557,13 @@ fn capture_reply(
     {
         return Err("W12 command frame does not match the asserted reply".into());
     }
+    evidence(&format!(
+        "W12_CAPTURE file={file} session={} connection_generation={} command_id={} server_sequence={}",
+        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+        envelope.connection_generation(),
+        reply.command_id,
+        reply.server_sequence,
+    ));
     capture(root, file, &frame)
 }
 
@@ -713,16 +748,17 @@ pub(super) async fn explore(
             format!("W12 STEP command={command} previous_sequence={sequence} from={from:?} direction={direction:?} planned={expected:?} found={}: {error}", observed.found)
         })?;
         if stepped.disposition == StepDisposition::Blocked {
-            let occupant = occupant(client, expected);
-            let classification = if occupant.is_none() {
-                "BLOCKER-SERVER"
-            } else {
-                "W12"
-            };
-            return Err(format!("{classification} movement blocked {from:?} -> {expected:?} occupant={occupant:?} frame={stepped:?}").into());
+            let stationary = tile(client.world_spatial().actor_position)? == from;
+            let binding = harness_support::route_occupant(
+                stationary,
+                occupant(client, expected).map(|entity| entity.entity),
+            );
+            return Err(format!("W12 movement blocked {from:?} -> {expected:?} occupant={binding:?} frame={stepped:?}").into());
         }
         let landed = tile(client.world_spatial().actor_position)?;
-        if stepped.disposition != StepDisposition::Moved
+        if stepped.status != CommandStatus::Accepted
+            || stepped.disposition != StepDisposition::Moved
+            || stepped.step_wait_ms == 0
             || stepped.world_spatial_delta.is_none()
             || landed != expected
         {
@@ -902,11 +938,36 @@ async fn activate_without_query(
     Ok((direction, landing, wait))
 }
 
+async fn capture_atlas(client: &mut CheckedClient, root: &Path, file: &str) -> TestResult {
+    let geometry = wire::geometry::encode_request(wire::geometry::Request {
+        area: 0,
+        floor: wire::geometry::AREA_LIST,
+        after: 0,
+    })
+    .map_err(|error| format!("W12 atlas open request: {error:?}"))?;
+    log_command_send(client, wire::COMMAND_TYPE_CYCLOPEDIA_QUERY);
+    let atlas = client
+        .session_mut()
+        .gated_command(
+            wire::CAPABILITY_CYCLOPEDIA_MAP_V1,
+            wire::COMMAND_TYPE_CYCLOPEDIA_QUERY,
+            &geometry,
+        )
+        .await?;
+    if atlas.status != CommandStatus::Accepted
+        || !matches!(wire::geometry::decode_reply(&atlas.payload), Ok(wire::geometry::Reply::Areas(page)) if !page.areas.is_empty())
+    {
+        return Err(format!("W12 atlas open did not publish its area list: {atlas:?}").into());
+    }
+    capture_reply(client, root, file, &atlas)?;
+    check_events(client)
+}
+
 async fn earned_speed_capture(
     clients: &SeamClients<'_>,
     world: &BundleWorld,
     root: &Path,
-) -> TestResult<(String, u64)> {
+) -> TestResult<((String, u64), (String, u64))> {
     let dedicated = stage_named_character(
         clients,
         world,
@@ -950,6 +1011,7 @@ async fn earned_speed_capture(
         )
         .into());
     }
+    capture_atlas(&mut client, root, "w12-earned-atlas.bin").await?;
     let (completed, reply) = exchange(&mut client, 0).await?;
     if completed.code != 0
         || !completed.discovered
@@ -1003,13 +1065,58 @@ async fn earned_speed_capture(
         return Err("W12 speed-fixture authored exit mismatch".into());
     }
     observed_step(&mut client, StepDirection::West, exit).await?;
+    let ground = world
+        .base()
+        .ground_speed(landing.x, landing.y, landing.floor);
+    super::full_row_w12::assert_outside_pace(&mut client, world, exit, ground, baseline).await?;
     log_command_send(
         &mut client,
         oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT,
     );
     harness_support::asserted_logout(&mut client, scope.url).await?;
     check_closed_session_events(&mut client)?;
-    Ok((session, speed.server_sequence))
+    drop(client);
+
+    let mut fresh = CheckedClient::admit(&scope, 0xff).await?;
+    assert_saved_position(&scope, exit).await?;
+    let fresh_session = uuid_text(fresh.join_snapshot().game_session_id.as_bytes());
+    if fresh_session == session || tile(fresh.world_spatial().actor_position)? != exit {
+        return Err(
+            "W12 earned speed relog did not restore the exact exit tile on a new session".into(),
+        );
+    }
+    super::full_row_w12::assert_outside_pace(&mut fresh, world, exit, ground, baseline).await?;
+    fresh.session_mut().enable_command_capture();
+    log_command_send(&mut fresh, kind);
+    let restored = fresh
+        .session_mut()
+        .gated_command(wire::CAPABILITY_CYCLOPEDIA_MAP_V1, kind, &[])
+        .await?;
+    if restored.status != CommandStatus::Accepted || restored.payload != 100u16.to_le_bytes() {
+        return Err(format!("W12 earned speed lost after relog: {restored:?}").into());
+    }
+    let mut db = sqlx::PgConnection::connect(scope.url).await?;
+    let saved = private_exploration(&mut db, &scope, 306).await?;
+    if saved.as_ref().is_none_or(|saved| {
+        saved["discovered"] != true
+            || !saved
+                .get("exploration")
+                .is_some_and(serde_json::Value::is_null)
+    }) {
+        return Err(format!("W12 earned discovery missing after relog: {saved:?}").into());
+    }
+    capture_reply(&mut fresh, root, "w12-earned-relog-speed.bin", &restored)?;
+    super::full_row_w12::assert_outside_pace(&mut fresh, world, exit, ground, baseline).await?;
+    log_command_send(
+        &mut fresh,
+        oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT,
+    );
+    harness_support::asserted_logout(&mut fresh, scope.url).await?;
+    check_closed_session_events(&mut fresh)?;
+    Ok((
+        (session, speed.server_sequence),
+        (fresh_session, restored.server_sequence),
+    ))
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
@@ -1056,28 +1163,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("W12 expected a new exploration: {query:?}").into());
     }
     capture_reply(&mut client, &root, "w12-query.bin", &initial_reply)?;
-    let geometry = wire::geometry::encode_request(wire::geometry::Request {
-        area: 0,
-        floor: wire::geometry::AREA_LIST,
-        after: 0,
-    })
-    .map_err(|error| format!("W12 atlas open request: {error:?}"))?;
-    log_command_send(&mut client, wire::COMMAND_TYPE_CYCLOPEDIA_QUERY);
-    let atlas = client
-        .session_mut()
-        .gated_command(
-            wire::CAPABILITY_CYCLOPEDIA_MAP_V1,
-            wire::COMMAND_TYPE_CYCLOPEDIA_QUERY,
-            &geometry,
-        )
-        .await?;
-    if atlas.status != CommandStatus::Accepted
-        || !matches!(wire::geometry::decode_reply(&atlas.payload), Ok(wire::geometry::Reply::Areas(page)) if !page.areas.is_empty())
-    {
-        return Err(format!("W12 atlas open did not publish its area list: {atlas:?}").into());
-    }
-    capture_reply(&mut client, &root, "w12-atlas-open.bin", &atlas)?;
-    check_events(&mut client)?;
+    capture_atlas(&mut client, &root, "w12-atlas-open.bin").await?;
     let complete = explore(
         &mut client,
         world,
@@ -1153,6 +1239,8 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
             format!("W12 re-admission did not restore the test subarea: {landed:?}").into(),
         );
     }
+    assert_saved_position(clients, saved_position).await?;
+    capture_atlas(&mut fresh, &root, "w12-relog-atlas.bin").await?;
     let (after, after_reply) = exchange(&mut fresh, 0).await?;
     let mut expected_after = complete.clone();
     expected_after.revision = after.revision;
@@ -1194,8 +1282,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     );
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
     check_closed_session_events(&mut fresh)?;
-    let (earned_session, earned_speed_sequence) =
-        earned_speed_capture(parent_clients, world, &root).await?;
+    let (
+        (earned_session, earned_speed_sequence),
+        (earned_relog_session, earned_relog_speed_sequence),
+    ) = earned_speed_capture(parent_clients, world, &root).await?;
     let expected = format!(
         "{}{}{}{}{}{}",
         describe("query", &query),
@@ -1212,10 +1302,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         "w12-atlas-open.bin",
         "w12-progress.bin",
         "w12-complete.bin",
+        "w12-relog-atlas.bin",
         "w12-relog.bin",
         "w12-relog-speed.bin",
+        "w12-earned-atlas.bin",
         "w12-earned-map.bin",
         "w12-earned-speed.bin",
+        "w12-earned-relog-speed.bin",
         "w12-find.bin",
         "w12-start.bin",
         "w12-refused.bin",
@@ -1231,8 +1324,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         .iter()
         .map(|byte| format!("{byte:02x}"))
         .collect();
+    let session = uuid_text(session.as_bytes());
+    let fresh_session = uuid_text(fresh_session.as_bytes());
     let binding = format!(
-        "session={session:?} sequence={} relog_session={fresh_session:?} relog_sequence={} relog_speed_sequence={} earned_session={earned_session} earned_speed_sequence={earned_speed_sequence} sha256={proof}",
+        "session={session} sequence={} relog_session={fresh_session} relog_sequence={} relog_speed_sequence={} earned_session={earned_session} earned_speed_sequence={earned_speed_sequence} earned_relog_session={earned_relog_session} earned_relog_speed_sequence={earned_relog_speed_sequence} sha256={proof}",
         refused.server_sequence, after_reply.server_sequence, speed.server_sequence
     );
     capture(

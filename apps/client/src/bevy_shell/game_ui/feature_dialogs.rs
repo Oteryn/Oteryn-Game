@@ -412,6 +412,14 @@ pub(super) fn install_notice_input_for_test(app: &mut App) {
         );
 }
 
+#[cfg(test)]
+pub(super) fn has_exact_w12_banner(app: &mut App, expected: &str) -> bool {
+    app.world_mut()
+        .query_filtered::<&Text, With<notices::Banner>>()
+        .single(app.world())
+        .is_ok_and(|text| text.0 == expected)
+}
+
 fn choice_double_click(
     event: On<bevy::picking::events::PointerClick>,
     guard: ModalGuard,

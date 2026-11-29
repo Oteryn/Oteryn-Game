@@ -191,6 +191,20 @@ async fn retry_busy_observed(
     }
 }
 
+/// A stationary Blocked step can detour only around an identified live occupant.
+pub(super) fn route_occupant(
+    stationary: bool,
+    occupants: impl IntoIterator<Item = EntityRef>,
+) -> TestResult<EntityRef> {
+    if !stationary {
+        return Err("Blocked route step changed actor position".into());
+    }
+    occupants
+        .into_iter()
+        .next()
+        .ok_or_else(|| "Blocked route tile has no visible occupant".into())
+}
+
 /// A publication the row explicitly permits once in the logout tail.
 // Row migrations are separate from the shared harness lane.
 #[allow(dead_code)]

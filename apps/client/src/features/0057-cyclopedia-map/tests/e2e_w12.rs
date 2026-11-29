@@ -13,10 +13,13 @@ struct Replies {
     find: GatedCommandResult,
     start: GatedCommandResult,
     refused: GatedCommandResult,
+    relog_atlas: GatedCommandResult,
     relog: GatedCommandResult,
     relog_speed: GatedCommandResult,
+    earned_atlas: GatedCommandResult,
     earned_map: GatedCommandResult,
     earned_speed: GatedCommandResult,
+    earned_relog_speed: GatedCommandResult,
     notice: Vec<u8>,
     expected: String,
 }
@@ -53,10 +56,13 @@ fn replies() -> Result<Replies, Error> {
             atlas_open: read("w12-atlas-open.bin")?,
             progress: read("w12-progress.bin")?,
             complete: read("w12-complete.bin")?,
+            relog_atlas: read("w12-relog-atlas.bin")?,
             relog: read("w12-relog.bin")?,
             relog_speed: read("w12-relog-speed.bin")?,
+            earned_atlas: read("w12-earned-atlas.bin")?,
             earned_map: read("w12-earned-map.bin")?,
             earned_speed: read("w12-earned-speed.bin")?,
+            earned_relog_speed: read("w12-earned-relog-speed.bin")?,
             find: read("w12-find.bin")?,
             start: read("w12-start.bin")?,
             refused: read("w12-refused.bin")?,
@@ -80,6 +86,23 @@ fn replies() -> Result<Replies, Error> {
             binding.split_whitespace().any(|token| token == proof),
             "W12 capture digest mismatch"
         );
+        let sessions = [
+            "session",
+            "relog_session",
+            "earned_session",
+            "earned_relog_session",
+        ]
+        .into_iter()
+        .map(|field| {
+            binding
+                .split_whitespace()
+                .find_map(|token| token.split_once('=').filter(|(name, _)| *name == field))
+                .map(|(_, id)| id)
+                .filter(|id| id.len() == 36)
+                .ok_or("W12 capture binding missing a session ID")
+        })
+        .collect::<Result<std::collections::BTreeSet<_>, _>>()?;
+        assert_eq!(sessions.len(), 4);
         for (field, sequence) in [
             ("sequence", replies.refused.server_sequence),
             ("relog_sequence", replies.relog.server_sequence),
@@ -87,6 +110,10 @@ fn replies() -> Result<Replies, Error> {
             (
                 "earned_speed_sequence",
                 replies.earned_speed.server_sequence,
+            ),
+            (
+                "earned_relog_speed_sequence",
+                replies.earned_relog_speed.server_sequence,
             ),
         ] {
             assert!(
@@ -105,6 +132,14 @@ fn replies() -> Result<Replies, Error> {
         ] {
             assert!(after.command_id > before.command_id);
             assert!(after.server_sequence > before.server_sequence);
+        }
+        for (atlas, map) in [
+            (&replies.relog_atlas, &replies.relog),
+            (&replies.earned_atlas, &replies.earned_map),
+        ] {
+            assert_eq!(atlas.status, CommandStatus::Accepted);
+            assert_eq!(map.command_id, atlas.command_id + 1);
+            assert!(map.server_sequence > atlas.server_sequence);
         }
         assert_eq!(replies.relog_speed.command_id, replies.relog.command_id + 1);
         assert!(replies.relog_speed.server_sequence > replies.relog.server_sequence);
@@ -125,6 +160,9 @@ fn replies() -> Result<Replies, Error> {
         );
         assert_eq!(replies.earned_speed.status, CommandStatus::Accepted);
         assert_eq!(replies.earned_speed.payload, 100u16.to_le_bytes());
+        let restored = &replies.earned_relog_speed;
+        assert_eq!(restored.status, CommandStatus::Accepted);
+        assert_eq!(restored.payload, 100u16.to_le_bytes());
         return Ok(replies);
     }
     Err("W12 live capture directory is required".into())
@@ -158,10 +196,13 @@ fn control_replies() -> Result<Replies, Error> {
         find: encode("find", 0, 11, 7, true, 25)?,
         start: encode("start", 3, 11, 7, true, 25)?,
         refused: result(CommandStatus::Rejected, &[]),
+        relog_atlas: result(CommandStatus::Rejected, &[]),
         relog: encode("relog", 0, 12, 7, true, 25)?,
         relog_speed: result(CommandStatus::Accepted, &[0, 0]),
+        earned_atlas: result(CommandStatus::Rejected, &[]),
         earned_map: encode("earned", 0, 11, 7, true, 100)?,
         earned_speed: result(CommandStatus::Accepted, &100u16.to_le_bytes()),
+        earned_relog_speed: result(CommandStatus::Accepted, &100u16.to_le_bytes()),
         notice: Vec::new(),
         expected,
     })
@@ -215,17 +256,6 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
     if !cfg!(bevy_shell) {
         return Err("W12 replay requires the native Bevy shell".into());
     }
-    #[cfg(bevy_shell)]
-    crate::bevy_shell::assert_w12_native_render(
-        &replies.atlas_open,
-        &replies.progress,
-        &replies.complete,
-        &replies.relog,
-        &replies.relog_speed,
-        &replies.earned_map,
-        &replies.earned_speed,
-    )?;
-    use crate::play::{PlayView, play_channel};
     let expected = replies.expected.as_str();
     use oteryn_protocol_oteryn::{Direction, MessageType, tutorial_notices};
     let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&replies.notice)?;
@@ -247,23 +277,66 @@ fn e2e_w12_replays_map_query_find_and_start() -> Result<(), Error> {
         notice,
         tutorial_notices::TutorialNotice::StatusText(DISCOVERY_NOTICE.into())
     );
-    let (link, _, outbox) = play_channel();
-    outbox.push(vec![oteryn_session::SessionEvent::TutorialNotice(
+    #[cfg(bevy_shell)]
+    crate::bevy_shell::assert_w12_native_render(
+        &[
+            (
+                Intent::Query,
+                &replies.atlas_open,
+                &replies.progress,
+                "Found 6/7",
+                "Cyclopedia map updated",
+                None,
+            ),
+            (
+                Intent::Query,
+                &replies.atlas_open,
+                &replies.complete,
+                "Found 7/7 | Area 3%",
+                "Cyclopedia map updated",
+                None,
+            ),
+            (
+                Intent::Find,
+                &replies.atlas_open,
+                &replies.find,
+                "Found 7/7 | Area 3%",
+                "Cyclopedia map updated",
+                None,
+            ),
+            (
+                Intent::Start,
+                &replies.atlas_open,
+                &replies.start,
+                "",
+                "Area already discovered",
+                None,
+            ),
+            (
+                Intent::Query,
+                &replies.relog_atlas,
+                &replies.relog,
+                "Found 7/7 | Area 3%",
+                "Cyclopedia map updated",
+                Some((&replies.relog_speed, "+0")),
+            ),
+            (
+                Intent::Query,
+                &replies.earned_atlas,
+                &replies.earned_map,
+                "Found 7/7 | Area 100%",
+                "Cyclopedia map updated",
+                Some((&replies.earned_speed, "+100")),
+            ),
+        ],
         oteryn_session::AppliedDelta {
             server_sequence: sequence,
             base_revision: delta.base_revision,
             new_revision: delta.new_revision,
             value: notice,
         },
-    )]);
-    let mut view = PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?;
-    assert!(view.notification_text(false).is_empty());
-    view.tick(&link)
-        .map_err(|error| format!("W12 banner tick: {error:?}"))?;
-    assert_eq!(
-        view.notification_text(false),
-        format!("{DISCOVERY_NOTICE}\r\n")
-    );
+        "Subarea discovered! All seven points of interest found.\r\n",
+    )?;
 
     let (query, speed_request) = queued_requests(Intent::Query)?;
     assert_eq!((query.capability, query.kind), (57, 72));

@@ -4,6 +4,12 @@ use crate::{
     play::{PlayView, play_channel},
 };
 fn fixture(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::Error>> {
+    let mut app = fixture_before_startup(link)?;
+    app.update();
+    Ok(app)
+}
+
+fn fixture_before_startup(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::Error>> {
     let mut owner = HostOwner::new(None)?;
     owner.phase = Phase::Playing;
     owner.play = Some(ActivePlay {
@@ -19,7 +25,6 @@ fn fixture(link: crate::play::PlayLink) -> Result<App, Box<dyn std::error::Error
         .insert_non_send(owner)
         .add_systems(Startup, crate::bevy_shell::ui::setup);
     install(&mut app);
-    app.update();
     Ok(app)
 }
 fn has_text(app: &mut App, text: &str) -> bool {
@@ -28,6 +33,13 @@ fn has_text(app: &mut App, text: &str) -> bool {
         .iter(app.world())
         .any(|t| t.0.contains(text))
 }
+fn has_text_line(app: &mut App, expected: &str) -> bool {
+    app.world_mut()
+        .query::<&Text>()
+        .iter(app.world())
+        .any(|text| text.0.lines().any(|line| line == expected))
+}
+
 fn has_window_title(app: &mut App) -> bool {
     app.world_mut()
         .query::<(&Text, &ChildOf)>()
@@ -571,12 +583,15 @@ fn area_view_and_separator_change_the_rendered_map_pixels() -> Result<(), Box<dy
 struct W12CapturePeer {
     atlas_open: oteryn_session::GatedCommandResult,
     map: oteryn_session::GatedCommandResult,
+    intent: Intent,
     speed: Option<oteryn_session::GatedCommandResult>,
+    notice: Option<oteryn_session::SessionEvent>,
+    events: Vec<oteryn_session::SessionEvent>,
 }
 
 impl crate::play::Stepper for W12CapturePeer {
     fn drain(&mut self) -> Vec<oteryn_session::SessionEvent> {
-        Vec::new()
+        std::mem::take(&mut self.events)
     }
 
     async fn step(
@@ -629,9 +644,18 @@ impl crate::play::Stepper for W12CapturePeer {
             );
             return Ok(self.atlas_open.clone());
         }
+        let expected = match self.intent {
+            Intent::Find => (73, &[3, 1, 0, 0, 0, 0, 0, 0, 0][..]),
+            Intent::Start => (73, &[1, 1, 0, 0, 0, 0, 0, 0, 0][..]),
+            _ => (72, &[][..]),
+        };
+        if command.kind == expected.0 {
+            assert_eq!(command.payload, expected.1);
+            self.events.extend(self.notice.take());
+            return Ok(self.map.clone());
+        }
         assert!(command.payload.is_empty());
         match command.kind {
-            72 => Ok(self.map.clone()),
             oteryn_client_runtime::cyclopedia_map::COMMAND_TYPE_CYCLOPEDIA_SPEED_QUERY => {
                 // Only the final two observations captured a speed reply.
                 if let Some(speed) = self.speed.take() {
@@ -646,41 +670,41 @@ impl crate::play::Stepper for W12CapturePeer {
 }
 
 pub(crate) fn assert_w12_native_render(
-    atlas_open: &oteryn_client_runtime::raw_feature::GatedCommandResult,
-    progress: &oteryn_client_runtime::raw_feature::GatedCommandResult,
-    completion: &oteryn_client_runtime::raw_feature::GatedCommandResult,
-    relog: &oteryn_client_runtime::raw_feature::GatedCommandResult,
-    relog_speed: &oteryn_client_runtime::raw_feature::GatedCommandResult,
-    earned: &oteryn_client_runtime::raw_feature::GatedCommandResult,
-    earned_speed: &oteryn_client_runtime::raw_feature::GatedCommandResult,
+    cases: &[(
+        Intent,
+        &oteryn_session::GatedCommandResult,
+        &oteryn_session::GatedCommandResult,
+        &str,
+        &str,
+        Option<(&oteryn_session::GatedCommandResult, &str)>,
+    )],
+    notice: oteryn_session::AppliedDelta<oteryn_client_runtime::tutorial_notices::TutorialNotice>,
+    banner_text: &str,
 ) -> Result<(), Box<dyn std::error::Error>> {
     let runtime = tokio::runtime::Builder::new_current_thread()
         .enable_time()
         .build()?;
-    for (reply, progress_text, discovery_text, speed) in [
-        (progress, "Found 6/7", "Discovered: false", None),
-        (completion, "Found 7/7 | Area 3%", "Discovered: true", None),
-        (
-            relog,
-            "Found 7/7 | Area 3%",
-            "Discovered: true",
-            Some((relog_speed, "+0")),
-        ),
-        (
-            earned,
-            "Found 7/7 | Area 100%",
-            "Discovered: true",
-            Some((earned_speed, "+100")),
-        ),
-    ] {
+    for &(intent, atlas_open, reply, progress_text, feedback, speed) in cases {
         let (link, rx, outbox) = play_channel();
         link.use_shared_frontend();
-        let mut app = fixture(link)?;
-        assert!(!has_text(&mut app, progress_text));
+        let shows_banner =
+            intent == Intent::Query && progress_text == "Found 7/7 | Area 3%" && speed.is_none();
+        let mut app = fixture_before_startup(link)?;
+        if shows_banner {
+            app.add_message::<bevy::input::keyboard::KeyboardInput>();
+            super::super::feature_dialogs::install_notice_input_for_test(&mut app);
+        }
+        app.update();
+        assert!(!has_text(&mut app, feedback));
+        assert!(!has_text(&mut app, banner_text));
         let peer = W12CapturePeer {
             atlas_open: atlas_open.clone(),
             map: reply.clone(),
+            intent,
             speed: speed.map(|(reply, _)| reply.clone()),
+            notice: shows_banner
+                .then(|| oteryn_session::SessionEvent::TutorialNotice(notice.clone())),
+            events: Vec::new(),
         };
         let task = runtime.spawn(crate::play::run_session(peer, rx, outbox));
         let outcome = runtime.block_on(async {
@@ -705,18 +729,39 @@ pub(crate) fn assert_w12_native_render(
                 tokio::task::yield_now().await;
             }
             app.update();
-            press(&mut app, Kind::Explore(Intent::Query))
-                .map_err(|_| "W12 native Query control absent")?;
+            press(&mut app, Kind::Explore(intent))
+                .map_err(|_| "W12 native exploration control absent")?;
             let expected_speed =
                 speed.map(|(_, caption)| format!("Current discovery speed bonus: {caption}"));
             loop {
+                if shows_banner {
+                    let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+                    let play = owner.play.as_mut().ok_or("W12 banner missing play state")?;
+                    play.view
+                        .tick(&play.link)
+                        .map_err(|_| "W12 play view tick failed")?;
+                }
                 app.update();
                 if has_window_title(&mut app)
-                    && has_text(&mut app, progress_text)
-                    && has_text(&mut app, discovery_text)
-                    && has_text(&mut app, "Cyclopedia map updated")
+                    && (progress_text.is_empty()
+                        || (has_text(&mut app, progress_text)
+                            && has_text(
+                                &mut app,
+                                if progress_text == "Found 6/7" {
+                                    "Discovered: false"
+                                } else {
+                                    "Discovered: true"
+                                },
+                            )))
+                    && !w12_panel(&app).pending
+                    && has_text_line(&mut app, feedback)
+                    && (!shows_banner
+                        || super::super::feature_dialogs::has_exact_w12_banner(
+                            &mut app,
+                            banner_text,
+                        ))
                     && expected_speed.as_ref().is_none_or(|text| {
-                        !w12_panel(&app).speed_pending && has_text(&mut app, text)
+                        !w12_panel(&app).speed_pending && has_text_line(&mut app, text)
                     })
                 {
                     return Ok(());
