@@ -569,8 +569,15 @@ def resolve_conflicts() -> list[str]:
             continue  # hashed below, once the files it names are resolved
         if path == PIN_PATH:
             merge_pin_test(write=True)
+        elif path in (
+            "content/items/definitions/spell-native-profiles.json",
+            "content/items/definitions/srx1-item-updates.json",
+        ) and show(":2:", path) is not None:
+            # Early reward authoring consumes the branch's native Item baseline
+            # before register_spell_families composes both sides' source inputs.
+            run(["git", "checkout", "--ours", "--", path])
         elif show(":3:", path) is not None:
-            # Fully derived: either side parses, and the steps below overwrite it exactly.
+            # Use a parseable seed until the owning generator rewrites it.
             run(["git", "checkout", "--theirs", "--", path])
         elif show(":2:", path) is not None:
             run(["git", "checkout", "--ours", "--", path])
