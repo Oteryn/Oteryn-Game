@@ -241,73 +241,24 @@ fn collect(
     Ok(())
 }
 
-// Honor step pacing and detour only around a confirmed actor.
+// Honor server step pacing and fail the first refused step.
 async fn walk_rat_route(
     client: &mut DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
-    spawn_exclusions: &std::collections::BTreeSet<TilePos>,
     mut observe: impl FnMut(&mut DevClientSession) -> TestResult<bool>,
 ) -> TestResult<Option<TilePos>> {
-    let center = tile(client.world_spatial().actor_position)?;
-    let mut path = VecDeque::from(path.to_vec());
-    let mut detours = 0;
-    while let Some(direction) = path.pop_front() {
+    for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("Rat route landing missing")?;
         let step = client.step(direction).await?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if step.disposition == StepDisposition::Blocked && actual == from {
-            let occupant = client
-                .world_entities()
-                .and_then(|view| {
-                    view.iter().find(|entry| {
-                        matches!(
-                            entry.kind,
-                            EntityKind::Creature | EntityKind::Npc | EntityKind::Player
-                        ) && tile(entry.position).ok() == Some(expected)
-                    })
-                })
-                .map(|entry| (entry.entity, entry.kind));
-            let Some((occupant, kind)) = occupant else {
-                return Err(format!("BLOCKER-SERVER Rat route blocked without an occupant from={from:?} expected={expected:?} step={step:?}").into());
-            };
-            if detours == 8 {
-                return Err("Rat route exhausted its actor detour budget".into());
-            }
-            detours += 1;
-            client.service_liveness(Duration::from_millis(100)).await?;
-            if tile(client.world_spatial().actor_position)? != from {
-                return Err("Rat route actor moved while observing a blocked step".into());
-            }
-            if observe(client)? {
-                return Ok(None);
-            }
-            let view = client
-                .world_entities()
-                .ok_or("Rat route entity view missing")?;
-            let position = view.get(&occupant).map(|entry| entry.position);
+        if step.disposition != StepDisposition::Moved {
             evidence(&format!(
-                "N07C_ROUTE_DETOUR detour={detours} kind={kind:?} entity={occupant:?} blocked={expected:?} current={position:?} step={step:?}"
+                "N07C_STEP_REFUSAL direction={direction:?} frame={step:?}"
             ));
-            let blocked: std::collections::BTreeSet<_> = view
-                .iter()
-                .filter(|entry| &entry.entity.identity != view.own_identity())
-                .filter_map(|entry| tile(entry.position).ok())
-                .collect();
-            if let Some(detour) = route_around_occupant(
-                from,
-                center,
-                expected,
-                &path,
-                |at| !blocked.contains(&at) && !spawn_exclusions.contains(&at),
-                |at, direction| destination(world, at, direction),
-            ) {
-                path = detour.into();
-                continue;
-            }
-            return Ok(Some(expected));
+            return Err(format!("Rat approach refused its first step attempt: {step:?}").into());
         }
+        let actual = tile(client.world_spatial().actor_position)?;
         if step.disposition != StepDisposition::Moved
             || step.world_spatial_delta.is_none()
             || actual != expected
@@ -391,7 +342,7 @@ async fn move_to_encounter_tile(
     )
     .ok_or("no isolated open ground for the Rat placement")?;
     evidence(&format!("N07C_RAT_ROUTE steps={}", path.len()));
-    let blocked = walk_rat_route(client, world, &path, &spawn_exclusions, |client| {
+    let blocked = walk_rat_route(client, world, &path, |client| {
         drain_aggressors(client, aggressors)?;
         Ok(false)
     })
@@ -592,6 +543,12 @@ async fn fight(
             aggressors,
         )?;
     }
+    check_committed_swings(
+        client.join_snapshot().game_session_id.as_bytes(),
+        attack.command_id,
+        target.entity,
+        &facts,
+    )?;
     let received: u64 = facts
         .iter()
         .filter_map(|fact| match fact {
@@ -668,6 +625,64 @@ async fn fight(
         target.entity
     ));
     Ok((facts, events, corpse))
+}
+
+fn check_committed_swings(
+    session: &[u8],
+    command_id: u64,
+    target: EntityRef,
+    facts: &[AnalyserFact],
+) -> TestResult {
+    let hex = |bytes: &[u8]| -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() };
+    let prefix = format!(
+        "session={} command_id={command_id} creature={} generation={} ordinal=",
+        hex(session),
+        hex(&target.identity),
+        target.generation
+    );
+    let log = std::fs::read_to_string(required("NODE_BOOT_GAMEPLAY_LOG")?)?;
+    let mut hp = 20u32;
+    let mut expected = Vec::new();
+    let mut last_ordinal = None;
+    for line in log
+        .lines()
+        .filter(|line| line.contains("event=committed_creature_swing "))
+        .filter_map(|line| line.split_once(&prefix).map(|(_, tail)| tail))
+    {
+        let mut fields = line.split_ascii_whitespace();
+        let ordinal: u64 = fields.next().ok_or("N07c missing swing ordinal")?.parse()?;
+        let value = |text: Option<&str>, key: &str| -> TestResult<u32> {
+            Ok(text
+                .and_then(|text| text.strip_prefix(key))
+                .ok_or("N07c missing swing HP")?
+                .parse()?)
+        };
+        let before = value(fields.next(), "hp_before=")?;
+        let after = value(fields.next(), "hp_after=")?;
+        if before != hp || after > before || last_ordinal.is_some_and(|last| ordinal <= last) {
+            return Err(format!("N07c discontinuous committed creature swing: {line}").into());
+        }
+        last_ordinal = Some(ordinal);
+        hp = after;
+        if before > after {
+            expected.push(before - after);
+        }
+        evidence(&format!("N07C_SWING_ORACLE {prefix}{line}"));
+    }
+    let actual: Vec<_> = facts
+        .iter()
+        .filter_map(|fact| match fact {
+            AnalyserFact::Impact(AnalyserImpact::Damage { value, .. }) => Some(value.get()),
+            _ => None,
+        })
+        .collect();
+    if hp != 0 || expected != actual {
+        return Err(format!(
+            "N07c committed swing oracle mismatch hp={hp} expected={expected:?} actual={actual:?}"
+        )
+        .into());
+    }
+    Ok(())
 }
 
 async fn collect_corpse_gold(
@@ -1090,7 +1105,23 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     }
     enable_chase(&mut client).await?;
     let mut aggressors = Vec::new();
+    let approach_start = client.last_server_sequence();
     move_to_encounter_tile(&mut client, world, &metadata.spawns, &mut aggressors).await?;
+    let approach = client.world_spatial().actor_position;
+    let approach_frame = client
+        .session_mut()
+        .raw_world_entity_deltas()
+        .iter()
+        .rev()
+        .find(|frame| frame.server_sequence > approach_start)
+        .cloned()
+        .ok_or("N07c approach has no live entity frame")?;
+    let approach_capabilities = client
+        .selected_capabilities()
+        .iter()
+        .map(u32::to_string)
+        .collect::<Vec<_>>()
+        .join(",");
     verdict::Harness::global().progress("rat-attack");
     let attribution_selected = client
         .selected_capabilities()
@@ -1229,6 +1260,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     drop(client);
 
     let mut fresh = connect_world(clients, 0x36).await?;
+    let recovery_session = uuid_text(fresh.join_snapshot().game_session_id.as_bytes());
+    let recovery = fresh
+        .session_mut()
+        .admission_snapshot(oteryn_protocol_oteryn::actor_spell::STATE_DOMAIN_ACTOR_VITALS)
+        .ok_or("N07c recovered admission lacks a live vitals snapshot")?
+        .clone();
+    let recovered_health = fresh
+        .session_mut()
+        .actor_vitals()
+        .ok_or("N07c recovered vitals are missing")?
+        .health;
     let relog_capacity = RatCapacity::read(&mut database, &clients.characters[1]).await?;
     await_capacity(&mut fresh).await?;
     relog_capacity.check(&mut fresh, None)?;
@@ -1273,6 +1315,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         events.len(),
         lines.join("|")
     );
+    let hex = |bytes: &[u8]| -> String { bytes.iter().map(|byte| format!("{byte:02x}")).collect() };
+    expected.push_str(&format!(
+        "approach_sequence={}\napproach_position={},{},{}\napproach_capabilities={approach_capabilities}\napproach_payload={}\nrecovery_session={recovery_session}\nrecovery_health={recovered_health}\nrecovery_payload={}\n",
+        approach_frame.server_sequence, approach.x, approach.y, approach.floor,
+        hex(&approach_frame.payload), hex(&recovery.payload),
+    ));
     for (index, event) in events.iter().enumerate() {
         expected.push_str(&format!("event_{index}={event}\n"));
     }

@@ -1322,6 +1322,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     );
                 }
                 if result.applied {
+                    let hex = |bytes: &[u8]| -> String {
+                        bytes.iter().map(|byte| format!("{byte:02x}")).collect()
+                    };
+                    super::super::operator_event(&format!(
+                        "event=committed_creature_swing session={} command_id={} creature={} generation={} ordinal={ordinal} hp_before={} hp_after={}",
+                        hex(entry.session.as_bytes()),
+                        swing.lineage.command_id().get(),
+                        hex(&target.placement_identity()),
+                        target.actor_local_generation(),
+                        result.health_before,
+                        result.health_after,
+                    ));
                     let value = u32::try_from(
                         result
                             .health_before

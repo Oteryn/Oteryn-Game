@@ -101,10 +101,54 @@ fn captured_events(e: &str) -> Result<Vec<SessionEvent>, Error> {
         .collect()
 }
 
+fn check_live_phases(capture: &str) -> Result<(), Error> {
+    use oteryn_protocol_oteryn::{actor_spell, world_spatial_entities as entities};
+    let payload = |key| -> Result<Vec<u8>, Error> {
+        let hex = value(capture, key)?;
+        if hex.is_empty() || hex.len() % 2 != 0 || !hex.is_ascii() {
+            return Err(format!("N07c invalid {key}").into());
+        }
+        (0..hex.len())
+            .step_by(2)
+            .map(|at| u8::from_str_radix(&hex[at..at + 2], 16).map_err(Into::into))
+            .collect()
+    };
+    let approach_sequence: u64 = value(capture, "approach_sequence")?.parse()?;
+    let combat_start: u64 = value(capture, "sequence_before")?.parse()?;
+    assert!(approach_sequence > 0 && approach_sequence < combat_start);
+    let selected = value(capture, "approach_capabilities")?
+        .split(',')
+        .map(str::parse::<u32>)
+        .collect::<Result<Vec<_>, _>>()?;
+    let (approach, _, _) = entities::decode_world_spatial_entities_delta_with_sidecar(
+        &payload("approach_payload")?,
+        entities::EntityFields::selected(&selected),
+    )
+    .map_err(|error| format!("N07c approach decode: {error:?}"))?;
+    let pos = approach.actor_position;
+    assert_eq!(
+        format!("{},{},{}", pos.x, pos.y, pos.floor),
+        value(capture, "approach_position")?
+    );
+    let original = value(capture, "session")?;
+    let recovered = value(capture, "recovery_session")?.replace('-', "");
+    assert!(recovered.len() == 32 && recovered.bytes().all(|byte| byte.is_ascii_hexdigit()));
+    assert_ne!(original, recovered);
+    let vitals = actor_spell::decode_actor_vitals(&payload("recovery_payload")?)
+        .map_err(|error| format!("N07c recovery decode: {error:?}"))?;
+    assert!(vitals.health > 0 && vitals.health <= vitals.max_health);
+    assert_eq!(
+        vitals.health.to_string(),
+        value(capture, "recovery_health")?
+    );
+    Ok(())
+}
+
 #[test]
 #[ignore = "requires this run’s live N07c capture"]
 fn e2e_n07c_replays_kill_facts_into_the_analyser_selector() -> Result<(), Error> {
     let e = captured()?;
+    check_live_phases(&e)?;
     let lines: Vec<&str> = value(&e, "facts")?
         .split('|')
         .filter(|l| !l.is_empty())
