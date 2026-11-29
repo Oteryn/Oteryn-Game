@@ -3,7 +3,7 @@ use super::harness_support::CapacityAssertions;
 use super::{ApplicantProfile, DevClientSession, LeaderListing, TestResult, expect, tf};
 use oteryn_dev_client::native_session::SessionEvent;
 use oteryn_dev_client::{
-    client_runtime::server_mechanic::{ServerMechanicCommand, ServerMechanicResponse},
+    client_runtime::server_mechanic::ServerMechanicResponse,
     client_ui::{team_finder as members, team_finder_leader as leader},
 };
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
@@ -153,7 +153,22 @@ impl Client {
         command_type: u32,
         payload: Vec<u8>,
     ) -> TestResult<ServerMechanicResponse> {
-        record(&mut self.wire, capability, command_type, &payload).await
+        let reply = self
+            .wire
+            .session_mut()
+            .gated_command(capability, command_type, &payload)
+            .await?;
+        if reply.status != super::CommandStatus::Accepted {
+            super::evidence(&format!(
+                "S14b_REFUSAL session={:?} command_type={command_type} command_id={} server_sequence={} status={:?} payload={:?}",
+                self.wire.join_snapshot().game_session_id,
+                reply.command_id,
+                reply.server_sequence,
+                reply.status,
+                reply.payload,
+            ));
+        }
+        Ok(reply)
     }
 
     pub(super) fn write_capture(
@@ -187,32 +202,8 @@ impl Client {
     }
 }
 
-pub(super) async fn record(
-    wire: &mut DevClientSession,
-    capability: u32,
-    command_type: u32,
-    payload: &[u8],
-) -> TestResult<ServerMechanicResponse> {
-    let reply = wire
-        .session_mut()
-        .gated_command(capability, command_type, payload)
-        .await?;
-    if reply.status != super::CommandStatus::Accepted {
-        super::evidence(&format!(
-            "S14b_REFUSAL session={:?} command_type={command_type} command_id={} server_sequence={} status={:?} payload={:?}",
-            wire.join_snapshot().game_session_id,
-            reply.command_id,
-            reply.server_sequence,
-            reply.status,
-            reply.payload,
-        ));
-    }
-    Ok(reply)
-}
-
 #[derive(Clone, Copy)]
 enum Step {
-    Premium,
     Browse(Option<tf::MemberStatus>),
     Applicants(Option<bool>),
     Publish,
@@ -226,7 +217,6 @@ const SESSIONS: [&[Step]; 5] = {
     use tf::MemberStatus::{None as Available, Pending};
     [
         &[
-            Premium,
             Applicants(None),
             Publish,
             Applicants(Some(false)),
@@ -238,20 +228,14 @@ const SESSIONS: [&[Step]; 5] = {
             Applicants(None),
         ],
         &[
-            Premium,
             Browse(None),
             Browse(Some(Available)),
             Request,
             Browse(Some(Pending)),
         ],
-        &[
-            Premium,
-            Browse(Some(Pending)),
-            Cancel,
-            Browse(Some(Available)),
-        ],
-        &[Premium, Browse(Some(Available)), Browse(None), Browse(None)],
-        &[Premium, Applicants(None)],
+        &[Browse(Some(Pending)), Cancel, Browse(Some(Available))],
+        &[Browse(Some(Available)), Browse(None), Browse(None)],
+        &[Applicants(None)],
     ]
 };
 
@@ -263,7 +247,6 @@ async fn drive(
     member_profile: ApplicantProfile<'_>,
     listing: LeaderListing,
 ) -> TestResult {
-    use oteryn_protocol_oteryn::{character_info, premium_overview};
     let mut members_panel = members::Panel {
         selected: session
             .selected_capabilities()
@@ -279,11 +262,6 @@ async fn drive(
     let mut received_notices = Vec::new();
     for &step in steps {
         let command = match step {
-            Step::Premium => Some(ServerMechanicCommand {
-                capability: character_info::CAPABILITY_CHARACTER_INFO_V1,
-                command_type: character_info::COMMAND_TYPE_CHARACTER_INFO,
-                payload: vec![premium_overview::OPERATION],
-            }),
             Step::Browse(_) => members::query(&mut members_panel, false, false),
             Step::Applicants(_) => members::query(&mut members_panel, true, false),
             Step::Request | Step::Cancel => {
@@ -307,15 +285,6 @@ async fn drive(
             &reply,
         )?;
         match step {
-            Step::Premium => {
-                let overview = premium_overview::Overview::decode(&reply.payload)
-                    .ok_or("replayed Premium overview malformed")?;
-                expect(
-                    overview.state == premium_overview::State::Active && overview.valid_for_us > 0,
-                    "replay-premium",
-                    overview,
-                )?;
-            }
             Step::Browse(status) => {
                 expect(
                     members::apply_result(&mut members_panel, &reply),

@@ -849,12 +849,7 @@ async fn prepare_build(
             .map_err(qualification_build::debug)?;
             let account = uuid_text(record.account_id.as_bytes());
             match (profile, account.as_str()) {
-                (
-                    "premium",
-                    "01934f10-7c00-7000-8000-000000000004"
-                    | S14B_LEADER_ACCOUNT
-                    | S14B_MEMBER_ACCOUNT,
-                ) => {
+                ("premium", "01934f10-7c00-7000-8000-000000000004") => {
                     return grant_premium(root, premium, *record.account_id.as_bytes(), deadline)
                         .await;
                 }

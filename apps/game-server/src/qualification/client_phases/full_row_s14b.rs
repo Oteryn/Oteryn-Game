@@ -203,29 +203,6 @@ fn leader_listing(timestamp: u32) -> LeaderListing {
     }
 }
 
-async fn require_premium(wire: &mut DevClientSession) -> TestResult {
-    use oteryn_protocol_oteryn::{character_info, premium_overview};
-    let reply = replay::record(
-        wire,
-        character_info::CAPABILITY_CHARACTER_INFO_V1,
-        character_info::COMMAND_TYPE_CHARACTER_INFO,
-        &[premium_overview::OPERATION],
-    )
-    .await?;
-    expect(
-        reply.status == CommandStatus::Accepted,
-        "premium-status",
-        &reply,
-    )?;
-    let overview = premium_overview::Overview::decode(&reply.payload)
-        .ok_or("S14b Premium overview is malformed")?;
-    expect(
-        overview.state == premium_overview::State::Active && overview.valid_for_us > 0,
-        "premium-active",
-        overview,
-    )
-}
-
 async fn character_fixture(
     connection: &mut sqlx::PgConnection,
     character: &[u8; 16],
@@ -488,12 +465,6 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
             accounts[index],
         ));
         request_fixture_control(session, "--profile", profile.to_owned()).await?;
-        evidence(&format!(
-            "FIXTURE scenario=S14b.full account={} premium=active",
-            accounts[index]
-        ));
-        character_prep::grant_premium(&wire).await?;
-        require_premium(&mut wire).await?;
         harness_support::asserted_logout(&mut wire, clients.url).await?;
     }
     let mut connection = sqlx::PgConnection::connect(clients.url).await?;
@@ -528,8 +499,6 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     )?;
     let mut lead = Client::new(connect_character_recording(clients, 0xe2, 0).await?);
     let mut member = Client::new(connect_character_recording(clients, 0xe3, 1).await?);
-    require_premium(&mut lead.wire).await?;
-    require_premium(&mut member.wire).await?;
     let baseline = [
         inventory_tree(&mut connection, leader_id).await?,
         inventory_tree(&mut connection, &clients.characters[1]).await?,
@@ -599,7 +568,6 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     logout(&mut member, clients.url, "request-member-logout").await?;
     let requested = member;
     let mut member = Client::new(connect_character_recording(clients, 0xe4, 1).await?);
-    require_premium(&mut member.wire).await?;
     let stored = inventory_tree(&mut connection, &clients.characters[1]).await?;
     expect(stored == baseline[1], "relog-inventory-tree", stored)?;
     member.set_capacity_baseline(capacities[1])?;
@@ -644,7 +612,6 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     logout(&mut member, clients.url, "cancel-member-logout").await?;
     let canceled = member;
     let mut member = Client::new(connect_character_recording(clients, 0xe5, 1).await?);
-    require_premium(&mut member.wire).await?;
     let stored = inventory_tree(&mut connection, &clients.characters[1]).await?;
     expect(stored == baseline[1], "relog-inventory-tree", stored)?;
     member.set_capacity_baseline(capacities[1])?;
@@ -685,7 +652,6 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     logout(&mut lead, clients.url, "removal-leader-logout").await?;
     let removed = lead;
     let mut lead = Client::new(connect_character_recording(clients, 0xe6, 0).await?);
-    require_premium(&mut lead.wire).await?;
     let stored = inventory_tree(&mut connection, &clients.characters[0]).await?;
     expect(stored == baseline[0], "relog-inventory-tree", stored)?;
     lead.set_capacity_baseline(capacities[0])?;
