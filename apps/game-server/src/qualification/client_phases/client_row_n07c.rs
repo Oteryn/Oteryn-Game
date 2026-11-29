@@ -753,6 +753,33 @@ async fn logout(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
+async fn enable_chase(client: &mut DevClientSession) -> TestResult {
+    use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode};
+
+    let mut modes = client
+        .session_mut()
+        .combat_state()
+        .ok_or("Rat fight modes missing")?
+        .modes;
+    modes.chase = ChaseMode::Chase;
+    let reply = client.session_mut().set_fight_modes(&modes).await?;
+    if reply.disposition != AttackIntentDisposition::Ok {
+        return Err(format!("Rat chase mode refused: {reply:?}").into());
+    }
+    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+    while client
+        .session_mut()
+        .combat_state()
+        .is_none_or(|state| state.modes != modes)
+    {
+        if tokio::time::Instant::now() >= deadline {
+            return Err("Rat chase confirmation missing".into());
+        }
+        client.service_liveness(Duration::from_millis(50)).await?;
+    }
+    Ok(())
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -779,6 +806,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("Rat corpse proof requires the native container tree capability".into());
     }
+    enable_chase(&mut client).await?;
     let mut aggressors = Vec::new();
     let spawn_exclusions =
         travel_to_rat(&mut client, world, &metadata.spawns, &mut aggressors).await?;
