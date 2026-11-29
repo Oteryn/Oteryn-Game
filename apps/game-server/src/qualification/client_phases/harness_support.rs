@@ -81,6 +81,21 @@ pub(in crate::qualification) async fn asserted_logout(
     }).await
 }
 
+/// Replay the captured terminal exchange. Durable release is checked on the live transport.
+pub(super) async fn assert_replayed_logout(
+    client: &mut oteryn_dev_client::native_session::Session<
+        impl oteryn_dev_client::native_session::SessionStream,
+    >,
+) -> TestResult {
+    let outcome = client.logout().await?;
+    let duplicates = client.take_duplicate_outcomes();
+    if !duplicates.is_empty() {
+        return Err(format!("duplicate outcomes through replay logout: {duplicates:?}").into());
+    }
+    client.drain_through_logout(outcome).await?;
+    Ok(())
+}
+
 fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
     let fields = || line.split(|ch: char| ch.is_ascii_whitespace() || ch == '"');
     if !fields().any(|word| word == "event=logout_fence_recovered")

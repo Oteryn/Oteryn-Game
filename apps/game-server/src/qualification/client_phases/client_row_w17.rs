@@ -133,8 +133,7 @@ async fn replay_session(
                 );
             }
         }
-        let logout = session.logout().await?;
-        session.drain_through_logout(logout).await?;
+        harness_support::assert_replayed_logout(session).await?;
         assert_no_custody_publications(session.take_events())?;
         Ok(panel)
     })
@@ -348,8 +347,16 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("step=status observed={initial:?}").into());
     }
     let (arena_before, initial_drome, fees_before) = durable_state(&mut conn, character).await?;
-    if arena_before.is_some() || fees_before != 0 {
-        return Err("W17 client started with an existing Arena match or entry fee".into());
+    let empty_id = [0_u8; 16];
+    let idle_row = serde_json::json!({
+        "completed": 0, "entry_revision": 0, "rank": 0, "pit": 0, "phase": 0,
+        "deadline_ms": 0, "session": empty_id, "scope_generation": 0, "run": empty_id,
+    });
+    if arena_before.as_ref() != Some(&idle_row) || fees_before != 0 {
+        return Err(format!(
+            "W17 PostgreSQL idle state mismatch: {arena_before:?}, fees={fees_before}"
+        )
+        .into());
     }
     let advance = action(&mut client, &mut panel, ArenaAction::Advance, "advance").await?;
     let refused = wire::decode_match_result(&advance)
@@ -357,7 +364,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     if refused.disposition != ArenaDisposition::WrongState || refused.state != initial.state {
         return Err(format!("step=advance observed={refused:?} before={initial:?}").into());
     }
-    if durable_state(&mut conn, character).await? != (None, initial_drome, 0)
+    if durable_state(&mut conn, character).await? != (arena_before.clone(), initial_drome, 0)
         || durable_custody(&mut conn, character).await? != custody_before
     {
         return Err("W17 Advance refusal changed durable state".into());
@@ -422,7 +429,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err(format!("step=drome-enter before={before:?} observed={entered:?}").into());
     }
-    if durable_state(&mut conn, character).await? != (None, drome_before.clone(), 0)
+    if durable_state(&mut conn, character).await? != (arena_before.clone(), drome_before.clone(), 0)
         || durable_custody(&mut conn, character).await? != custody_before
     {
         return Err("W17 Drome eligibility refusal changed durable state".into());
