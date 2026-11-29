@@ -70,8 +70,8 @@ fn compact(value: &str) -> String {
 }
 
 const COMBAT_STATE_OBSERVATION: Duration = Duration::from_secs(2);
-// Canary's one-second think (monster-ai/src/ai_think.rs:50) plus the two-second
-// Rat melee interval (content/test-packs/spells/r25/creature_profiles.json:1).
+// Canary 99902524 src/creatures/creature.hpp:47 (think) and
+// data-otservbr-global/monster/mammals/rat.lua:86 (melee).
 const EXPIRY_OBSERVATION: Duration = Duration::from_millis(1_000 + 2_000);
 fn reconnect_quiet_window() -> Duration {
     Duration::from_secs(4)
@@ -140,20 +140,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     )
     .await?;
 
-    let deadline = resume_joined + reconnect_quiet_window() + EXPIRY_OBSERVATION;
-    let (actor, target) = tokio::time::timeout_at(
-        deadline,
-        approach_exact_rat(&mut collateral, &mut client, world, monster),
-    )
-    .await??;
-    evidence(&format!(
-        "S15B_TARGET step=4 reentry-expiry actor={actor:?} rat={target:?} distance=1"
-    ));
     require_owner_protection_evidence(
         &mut collateral,
         &mut client,
         monster,
-        deadline,
+        world,
+        resume_joined + reconnect_quiet_window(),
         "reentry_protection",
         4_000_000,
         false,
@@ -225,17 +217,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "step=5 fresh-login protection",
     )
     .await?;
-    let deadline = admitted_at + fresh_quiet_budget(Duration::ZERO) + EXPIRY_OBSERVATION;
-    tokio::time::timeout_at(
-        deadline,
-        approach_exact_rat(&mut collateral, &mut fresh, world, monster),
-    )
-    .await??;
     require_owner_protection_evidence(
         &mut collateral,
         &mut fresh,
         monster,
-        deadline,
+        world,
+        admitted_at + fresh_quiet_budget(Duration::ZERO),
         "fresh_login_protection",
         oteryn_gameplay_entities::carrier::runtime_actor_reentry::FRESH_LOGIN_PROTECTION_MICROS,
         true,
@@ -249,7 +236,8 @@ async fn require_owner_protection_evidence(
     collateral: &mut Collateral,
     client: &mut DevClientSession,
     rat: EntityRef,
-    deadline: tokio::time::Instant,
+    world: &BundleWorld,
+    latest_expiry: tokio::time::Instant,
     protection_event: &str,
     duration_us: u64,
     expiry_inclusive: bool,
@@ -284,59 +272,176 @@ async fn require_owner_protection_evidence(
         {
             return Err(format!("invalid {protection_event} interval: {window}").into());
         }
-        let mut first = None;
-        let mut attempts = Vec::new();
-        for swing in lines().filter(|line| {
-            field(line, "event") == Some("monster_melee_swing")
-                && field(line, "attacker") == Some(attacker.as_str())
+        let pinned = |line: &&str| {
+            field(line, "attacker") == Some(attacker.as_str())
                 && field(line, "generation") == Some(generation.as_str())
-        }) {
-            let owner_us = number(swing, "owner_us")?;
-            if owner_us < start {
-                continue;
-            }
-            attempts.push(swing);
-            if owner_us < expiry || (expiry_inclusive && owner_us == expiry) {
-                return Err(format!(
-                    "{protection_event} Rat swung at the protected player: {swing}"
-                )
-                .into());
-            }
-            if first.is_none_or(|(previous, _)| owner_us < previous) {
-                first = Some((owner_us, swing));
+        };
+        let mut frames = Vec::new();
+        let mut attempts = Vec::new();
+        for line in lines().filter(pinned) {
+            match field(line, "event") {
+                Some("rat_owner_frame") => {
+                    let owner_us = number(line, "owner_us")?;
+                    if owner_us >= start {
+                        frames.push((owner_us, line));
+                    }
+                }
+                Some("monster_melee_swing") => {
+                    let owner_us = number(line, "owner_us")?;
+                    if owner_us >= start {
+                        attempts.push((owner_us, line));
+                    }
+                }
+                _ => {}
             }
         }
+        let emit = || {
+            evidence(&format!("S15B_OWNER_PROTECTION {window}"));
+            let mut previous_target = None;
+            for &(_, frame) in &frames {
+                let target = field(frame, "target");
+                if target != previous_target {
+                    evidence(&format!("S15B_RAT_TARGET {frame}"));
+                    previous_target = target;
+                }
+                evidence(&format!("S15B_RAT_FRAME {frame}"));
+            }
+            for &(_, attempt) in &attempts {
+                evidence(&format!("S15B_SWING {attempt}"));
+            }
+        };
+        let first = attempts.first().copied();
         if let Some((owner_us, swing)) = first
-            && u128::from(owner_us - expiry) <= EXPIRY_OBSERVATION.as_micros()
+            && (owner_us < expiry || (expiry_inclusive && owner_us == expiry))
         {
-            if !matches!(
-                field(swing, "outcome"),
-                Some("zero_roll" | "blocked_or_miss" | "hit")
-            ) {
-                return Err(format!("first Rat swing failed to resolve: {swing}").into());
-            }
-            evidence(&format!("S15B_OWNER_PROTECTION {window}"));
-            for attempt in attempts {
-                evidence(&format!("S15B_SWING {attempt}"));
-            }
-            return Ok(());
+            emit();
+            return Err(
+                format!("{protection_event} Rat swung at the protected player: {swing}").into(),
+            );
         }
-        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
-        if first.is_some() || remaining.is_zero() {
-            evidence(&format!("S15B_OWNER_PROTECTION {window}"));
-            for attempt in attempts {
-                evidence(&format!("S15B_SWING {attempt}"));
+        let mut bound_us = EXPIRY_OBSERVATION.as_micros() as u64;
+        let mut distance_at_expiry = None;
+        let mut steps = 0;
+        let mut advanced = false;
+        if let Some(index) = frames.iter().rposition(|(at, _)| *at <= expiry) {
+            let (_, baseline) = frames[index];
+            let player =
+                evidence_tile(field(baseline, "player").ok_or("player position missing")?)?;
+            let mut rat = evidence_tile(field(baseline, "rat").ok_or("Rat position missing")?)?;
+            let distance = rat_distance(player, rat)?;
+            distance_at_expiry = Some(distance);
+            let mut arrived = distance <= 1;
+            let mut translation = number(baseline, "translation")?;
+            for &(at, frame) in &frames[index + 1..] {
+                if first.is_some_and(|(swing_at, _)| at > swing_at) {
+                    break;
+                }
+                if at - expiry > bound_us {
+                    advanced = true;
+                    break;
+                }
+                let current_player =
+                    evidence_tile(field(frame, "player").ok_or("player position missing")?)?;
+                if current_player != player {
+                    emit();
+                    return Err(format!("player moved after protection expiry: {frame}").into());
+                }
+                let next = evidence_tile(field(frame, "rat").ok_or("Rat position missing")?)?;
+                let revision = number(frame, "translation")?;
+                if revision != translation {
+                    if !cardinal_neighbor(rat, next.x, next.y, next.floor) {
+                        emit();
+                        return Err(format!(
+                            "pinned Rat movement evidence is not one cardinal step: {frame}"
+                        )
+                        .into());
+                    }
+                    if !arrived {
+                        bound_us +=
+                            rat_step_us(world.base().ground_speed(next.x, next.y, next.floor))
+                                .ok_or("Rat step lacks ground speed")?;
+                        steps += 1;
+                        arrived = rat_distance(player, next)? <= 1;
+                    }
+                } else if next != rat {
+                    emit();
+                    return Err(format!(
+                        "Rat position changed without a movement revision: {frame}"
+                    )
+                    .into());
+                }
+                rat = next;
+                translation = revision;
             }
+            if let Some((owner_us, swing)) = first
+                && owner_us - expiry <= bound_us
+                && arrived
+                && matches!(
+                    field(swing, "outcome"),
+                    Some("zero_roll" | "blocked_or_miss" | "hit")
+                )
+            {
+                emit();
+                evidence(&format!(
+                    "S15B_RAT_EXPIRY session={session} attacker={attacker} generation={generation} expiry_us={expiry} distance={distance} steps={steps} bound_us={bound_us} frame={baseline}"
+                ));
+                return Ok(());
+            }
+        }
+        // One extra sampling interval lets the owner furnish a frame beyond the
+        // bound. It grants no additional time to a swing or a movement step.
+        let deadline = latest_expiry + Duration::from_micros(bound_us) + Duration::from_secs(1);
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if (advanced && first.is_some()) || remaining.is_zero() {
+            emit();
+            let classification = if distance_at_expiry == Some(1) && (advanced || first.is_some()) {
+                "BLOCKER-SERVER"
+            } else {
+                "FAIL"
+            };
             return Err(format!(
-                "BLOCKER-SERVER no exact Rat swing within {}ms of expiry: {window}",
-                EXPIRY_OBSERVATION.as_millis()
-            )
-            .into());
+                "{classification} no qualifying pinned Rat swing expiry_us={expiry} distance={distance_at_expiry:?} steps={steps} bound_us={bound_us}: {window}"
+            ).into());
         }
         client
             .service_liveness(remaining.min(Duration::from_millis(25)))
             .await?;
     }
+}
+
+fn evidence_tile(value: &str) -> TestResult<TilePos> {
+    let mut fields = value.split(',');
+    let x = fields.next().ok_or("missing x")?.parse()?;
+    let y = fields.next().ok_or("missing y")?.parse()?;
+    let z: i8 = fields.next().ok_or("missing floor")?.parse()?;
+    if !(0..=15).contains(&z) {
+        return Err("Rat owner frame floor outside the bundle coordinate range".into());
+    }
+    let floor = -z;
+    if fields.next().is_some() {
+        return Err("extra coordinate in Rat owner frame".into());
+    }
+    Ok(TilePos { x, y, floor })
+}
+
+fn rat_distance(player: TilePos, rat: TilePos) -> TestResult<u16> {
+    if player.floor != rat.floor {
+        return Err("pinned Rat is on a different floor".into());
+    }
+    Ok(player.x.abs_diff(rat.x).max(player.y.abs_diff(rat.y)))
+}
+
+fn rat_step_us(ground_speed: u16) -> Option<u64> {
+    // Canary 99902524 rat.lua:37 gives 67. The donor speed formula
+    // (content/movement/step_speed_v1.json:3-4) gives a step speed of 172.
+    // Canary creature.cpp:1618-1620 divides by step speed and rounds to
+    // SERVER_BEAT (50 ms). Only pre-adjacency cardinal steps earn time.
+    const DONOR_RAT_STEP_SPEED: u64 = 172;
+    const SERVER_BEAT_MS: u64 = 50;
+    (ground_speed > 0).then(|| {
+        let raw_ms = 1000 * u64::from(ground_speed) / DONOR_RAT_STEP_SPEED;
+        raw_ms.div_ceil(SERVER_BEAT_MS) * SERVER_BEAT_MS * 1000
+    })
 }
 
 async fn stow_equipment(client: &mut DevClientSession) -> TestResult {
@@ -762,4 +867,25 @@ fn reconnect_observation_covers_the_last_second() {
 #[test]
 fn expiry_observation_is_bounded_to_one_think_plus_one_rat_melee_interval() {
     assert_eq!(EXPIRY_OBSERVATION, Duration::from_secs(3));
+}
+
+#[test]
+fn pinned_rat_step_budget_uses_donor_speed_and_destination_ground() {
+    assert_eq!(rat_step_us(0), None);
+    assert_eq!(rat_step_us(100), Some(600_000));
+    assert_eq!(rat_step_us(150), Some(900_000));
+}
+
+#[test]
+fn pinned_rat_adjacency_is_chebyshev_on_the_same_floor() {
+    let player = evidence_tile("100,100,7").unwrap();
+    assert_eq!(
+        rat_distance(player, evidence_tile("101,101,7").unwrap()).unwrap(),
+        1
+    );
+    assert_eq!(
+        rat_distance(player, evidence_tile("102,101,7").unwrap()).unwrap(),
+        2
+    );
+    assert!(rat_distance(player, evidence_tile("101,101,6").unwrap()).is_err());
 }

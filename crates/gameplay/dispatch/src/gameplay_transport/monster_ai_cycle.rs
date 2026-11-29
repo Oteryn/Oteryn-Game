@@ -591,6 +591,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .creature_ai
                     .wake_for_players(&runtime, &players, now.get());
         }
+        #[cfg(feature = "qualification-cast-evidence")]
+        trace_rat_owner_frame(&runtime, &states, &player_roster, now.get());
         // Crystal monster.cpp searchTarget reads current player health. The admitted content
         // describes the strategy; the held player-state owner supplies its live input.
         let candidates = think_candidates(&runtime, &states, &targets);
@@ -639,6 +641,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             (None, Vec::new(), true)
         };
+        #[cfg(feature = "qualification-cast-evidence")]
+        trace_rat_owner_frame(&runtime, &states, &player_roster, now.get());
         // A split source callback retains this pass's reservation, but its
         // periodic admission is already consumed. Advance the cadence before
         // continuing it so completion cannot start endless empty fresh passes.
@@ -1154,6 +1158,62 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.save_trained_levels(trained).await;
         #[cfg(test)]
         trace.set("ai_complete");
+    }
+}
+
+/// Qualification-only owner frames taken on either side of the think/movement pass.
+#[cfg(feature = "qualification-cast-evidence")]
+fn trace_rat_owner_frame(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    players: &[(ExactActorRef, GameSessionId)],
+    owner_us: u64,
+) {
+    let Ok(census) = runtime.positioned_melee_census() else {
+        return;
+    };
+    for (rat, rat_position, _) in census
+        .into_iter()
+        .filter(|(_, _, session)| session.is_none())
+    {
+        if !runtime
+            .companion_snapshot(rat)
+            .is_ok_and(|snapshot| snapshot.state.policy.definition_key == "oteryn:creature.rat")
+        {
+            continue;
+        }
+        let attacker = super::format_connection_trace(rat.placement_identity());
+        let generation = rat.actor_local_generation();
+        let at = rat_position.position();
+        let translated = rat_position.last_translation_revision();
+        let target = states
+            .monster_melee
+            .creature_ai
+            .state(rat)
+            .and_then(|state| state.target());
+        for &(player, session) in players {
+            let Ok(position) = runtime.read_actor_position(player) else {
+                continue;
+            };
+            let position = position.position();
+            let session = super::format_connection_trace(*session.as_bytes());
+            let target = match target {
+                Some(target) if target == player => "player",
+                Some(_) => "other",
+                None => "none",
+            };
+            super::operator_event(&format!(
+                "event=rat_owner_frame session={session} attacker={attacker} generation={generation} owner_us={owner_us} player={},{},{} rat={},{},{} translation={translated} target={target} source={}:{}",
+                position.x,
+                position.y,
+                position.floor,
+                at.x,
+                at.y,
+                at.floor,
+                file!(),
+                line!(),
+            ));
+        }
     }
 }
 
