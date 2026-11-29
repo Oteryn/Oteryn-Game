@@ -1951,6 +1951,14 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// (NODEBOOT-1). Any other retry after a return starts no earlier than
     /// [`HOLDER_RETRY_FLOOR`].
     async fn retries_unavailable(&self, refusal: AdmissionRefusal) -> bool {
+        self.retries_unavailable_with(refusal, || {}).await
+    }
+
+    async fn retries_unavailable_with(
+        &self,
+        refusal: AdmissionRefusal,
+        on_retry: impl FnOnce(),
+    ) -> bool {
         if refusal == AdmissionRefusal::Unavailable {
             if holder_wait_guarded() {
                 return false;
@@ -1972,6 +1980,7 @@ impl<'r> AdmissionRetryBudget<'r> {
             }
             return false;
         }
+        on_retry();
         match self.root {
             Some(root) => {
                 let waiter = self.waiter.get_or_init(|| {
@@ -2042,13 +2051,25 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// busy holder) under [`Self::retries_unavailable`]; any other refusal is final (DEFLAKE-3).
     async fn retry_unavailable<T>(
         &self,
+        step: impl AsyncFnMut() -> Result<T, AdmissionRefusal>,
+    ) -> Result<T, AdmissionRefusal> {
+        self.retry_unavailable_at(None, step).await
+    }
+
+    async fn retry_unavailable_at<T>(
+        &self,
+        stage: Option<&'static str>,
         mut step: impl AsyncFnMut() -> Result<T, AdmissionRefusal>,
     ) -> Result<T, AdmissionRefusal> {
+        let mut wait = stage.and_then(|stage| logout::LogoutFenceWait::for_budget(stage, self));
         loop {
-            match step().await {
-                Ok(value) => return Ok(value),
+            match logout::LogoutFenceWait::attempt(&mut wait, step()).await {
+                Ok(value) => {
+                    logout::LogoutFenceWait::recovered(wait);
+                    return Ok(value);
+                }
                 Err(refusal) => {
-                    if !self.retries_unavailable(refusal).await {
+                    if !logout::LogoutFenceWait::retry(&mut wait, self, refusal, false).await {
                         return Err(refusal);
                     }
                 }
@@ -2062,11 +2083,12 @@ impl<'r> AdmissionRetryBudget<'r> {
         &self,
         mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
     ) -> Result<T, crate::durability::DurabilityError> {
+        let mut wait = logout::LogoutFenceWait::for_budget("command_guard", self);
         let mut first_error = None;
         let mut attempts = 0;
         loop {
             attempts += 1;
-            match step().await {
+            match logout::LogoutFenceWait::attempt(&mut wait, step()).await {
                 Err(error)
                     if error.is_holder_unavailable()
                         || matches!(
@@ -2075,8 +2097,13 @@ impl<'r> AdmissionRetryBudget<'r> {
                         ) =>
                 {
                     let retry = if error.is_holder_unavailable() {
-                        self.retries_unavailable(AdmissionRefusal::Unavailable)
-                            .await
+                        logout::LogoutFenceWait::retry(
+                            &mut wait,
+                            self,
+                            AdmissionRefusal::Unavailable,
+                            false,
+                        )
+                        .await
                     } else {
                         self.retries_changed_snapshot().await
                     };
@@ -2086,10 +2113,11 @@ impl<'r> AdmissionRetryBudget<'r> {
                     first_error.get_or_insert(error);
                 }
                 result => {
-                    if result.is_ok()
-                        && let Some(error) = first_error
-                    {
-                        charm_progression::guard_recovered(&error, attempts);
+                    if result.is_ok() {
+                        logout::LogoutFenceWait::recovered(wait);
+                        if let Some(error) = first_error {
+                            charm_progression::guard_recovered(&error, attempts);
+                        }
                     }
                     return result;
                 }

@@ -600,7 +600,8 @@ where
                         {
                             connection::with_selected_connection_trace(trace, serving).await
                         }
-                        Some(_) | None => serving.await,
+                        Some(trace) => connection::with_connection_trace(trace, serving).await,
+                        None => serving.await,
                     }
                 },
                 async {
