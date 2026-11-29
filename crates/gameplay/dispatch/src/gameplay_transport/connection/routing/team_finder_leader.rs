@@ -18,6 +18,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     let Ok(listing) = listing else {
         return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
     };
+    if !authority
+        .team_finder_is_premium(admitted.game_session_id)
+        .await
+    {
+        return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
+    }
     let accepted = authority
         .team_finder_leader(*admitted, command.command_id, listing)
         .await?;
@@ -30,3 +36,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         Vec::new(),
     ))
 }
+
+#[cfg(test)]
+#[path = "team_finder_leader/premium_tests.rs"]
+mod premium_tests;

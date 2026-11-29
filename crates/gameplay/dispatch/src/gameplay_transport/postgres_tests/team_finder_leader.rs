@@ -125,7 +125,17 @@ fn scenario() -> TestResult {
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
+        let account = fixture::id(40);
+        let premium = super::team_finder_premium_fixtures::coordinator(&h.root, account, &[]);
         let mut owner = deps.owner(&h, &authority);
+        owner.premium_coordinator = Some(&premium);
+        owner.admit_premium(account, deps.admitted.game_session_id);
+        assert!(
+            owner
+                .session_premium_gate(deps.admitted.game_session_id)
+                .await
+                .premium_current()
+        );
         owner.active_generation = Some(active);
         deps.initialize(&owner).await;
         owner
@@ -262,6 +272,8 @@ fn scenario() -> TestResult {
         // Actual logout below tests Q3B: only the template survives a relog.
         drop(owner);
         let mut reopened = deps.owner(&h, &authority);
+        reopened.premium_coordinator = Some(&premium);
+        reopened.admit_premium(account, admitted.game_session_id);
         reopened.active_generation = Some(active);
         deps.initialize(&reopened).await;
         assert_eq!(listing(&h).await?, edited);

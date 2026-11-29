@@ -10,6 +10,12 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     command: ClientCommandView<'_>,
     view: &mut transport::team_finder_members::SessionTeamFinderView,
 ) -> Option<Dispatch> {
+    if !authority
+        .team_finder_is_premium(admitted.game_session_id)
+        .await
+    {
+        return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
+    }
     let (accepted, payload) = authority
         .team_finder_members_command(
             *admitted,

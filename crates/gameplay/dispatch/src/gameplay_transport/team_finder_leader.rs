@@ -9,6 +9,13 @@ use oteryn_protocol_oteryn::team_finder::{CAPABILITY_TEAM_FINDER_LEADER_V1, Lead
 
 macro_rules! authority_methods {
     () => {
+        fn team_finder_is_premium(
+            &self,
+            _session: $crate::foundation::GameSessionId,
+        ) -> impl std::future::Future<Output = bool> {
+            async { false }
+        }
+
         fn team_finder_leader(
             &self,
             _admitted: $crate::gameplay_transport::connection::AdmittedSession,
@@ -22,6 +29,10 @@ macro_rules! authority_methods {
 pub(super) use authority_methods;
 macro_rules! composed_methods {
     () => {
+        async fn team_finder_is_premium(&self, session: $crate::foundation::GameSessionId) -> bool {
+            self.session_premium_gate(session).await.premium_current()
+        }
+
         async fn team_finder_leader(
             &self,
             admitted: $crate::gameplay_transport::connection::AdmittedSession,

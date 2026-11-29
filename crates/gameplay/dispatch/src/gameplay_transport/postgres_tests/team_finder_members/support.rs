@@ -283,6 +283,12 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
     let (controller, _pin) =
         super::super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
     let active = controller.active().ok_or("active native content")?;
+    let [leader, applicant, other] = identities.map(|(_, account, _)| id(account));
+    let premium = super::super::team_finder_premium_fixtures::coordinator(
+        &h.root,
+        leader,
+        &[applicant, other],
+    );
     let mut owner = crate::gameplay_transport::composed_test_owner::ComposedTestOwner {
         root: &h.root, character: &recovery, holder: &h.node, evidence: &evidence,
         world_id: world, channel_id: channel,
@@ -294,11 +300,19 @@ pub(super) async fn scenario(h: &Harness, case: Case) -> TestResult {
         imported_charms: &charms, room: &room,
     }.build();
     owner.active_generation = Some(active);
+    owner.premium_coordinator = Some(&premium);
     let mut supported = vec![6, 7, 21, 42, 200, 232];
     if case == Case::Notices {
         supported.extend([92, CAPABILITY_SERVER_MESSAGE_CATEGORY_V1]);
     }
-    for session in &mut admitted {
+    for (session, (_, account, _)) in admitted.iter_mut().zip(identities) {
+        owner.admit_premium(id(account), session.game_session_id);
+        assert!(
+            owner
+                .session_premium_gate(session.game_session_id)
+                .await
+                .premium_current()
+        );
         session.continuity.selected_capabilities = SelectedCapabilities::select(
             // As in the existing S14a fixture, the synthetic entry room has no
             // bundled map. Inject the actual bundle offer into admitted sessions.
