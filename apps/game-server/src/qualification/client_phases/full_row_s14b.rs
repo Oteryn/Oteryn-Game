@@ -134,7 +134,7 @@ fn exact_applicants(
     }
 }
 
-async fn member_action(client: &mut Client, action: tf::MemberAction) -> TestResult<CommandStatus> {
+async fn member_action(client: &mut Client, action: tf::MemberAction) -> TestResult {
     let payload = tf::encode_member_action(action)
         .map_err(|error| format!("step=encode-member;observed={error:?}"))?;
     let reply = client
@@ -144,10 +144,10 @@ async fn member_action(client: &mut Client, action: tf::MemberAction) -> TestRes
             payload,
         )
         .await?;
-    Ok(reply.status)
+    expect_action("member-action", reply)
 }
 
-async fn upsert(client: &mut Client, listing: LeaderListing) -> TestResult<CommandStatus> {
+async fn upsert(client: &mut Client, listing: LeaderListing) -> TestResult {
     let payload = leader::encode_upsert(listing)
         .map_err(|error| format!("step=encode;observed={error:?}"))?;
     let reply = client
@@ -157,10 +157,10 @@ async fn upsert(client: &mut Client, listing: LeaderListing) -> TestResult<Comma
             payload,
         )
         .await?;
-    Ok(reply.status)
+    expect_action("leader-upsert", reply)
 }
 
-async fn remove(client: &mut Client) -> TestResult<CommandStatus> {
+async fn remove(client: &mut Client) -> TestResult {
     let reply = client
         .record(
             leader::CAPABILITY_TEAM_FINDER_LEADER_V1,
@@ -168,7 +168,18 @@ async fn remove(client: &mut Client) -> TestResult<CommandStatus> {
             Vec::new(),
         )
         .await?;
-    Ok(reply.status)
+    expect_action("leader-remove", reply)
+}
+
+fn expect_action(
+    step: &str,
+    reply: oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse,
+) -> TestResult {
+    expect(
+        reply.status == CommandStatus::Accepted && reply.payload.is_empty(),
+        step,
+        reply,
+    )
 }
 
 fn capable(client: &Client, capability: u32) -> TestResult {
@@ -334,7 +345,7 @@ async fn inventory_tree(
 // Global Fandom Formulae and the named item pages in this table provide the
 // independent weight/level inputs. Apply the Newhaven response's documented
 // 200 oz base difference (ITEM-LOOP-1 D1199) before converting to hundredths.
-fn capacity_baseline(
+fn fixture_capacity_inputs(
     profile: ApplicantProfile<'_>,
     inventory: &serde_json::Value,
 ) -> TestResult<(u64, u64)> {
@@ -480,8 +491,8 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
         inventory_tree(&mut connection, &clients.characters[1]).await?,
     ];
     let capacities = [
-        capacity_baseline(lead_profile, &baseline[0])?,
-        capacity_baseline(member_profile, &baseline[1])?,
+        fixture_capacity_inputs(lead_profile, &baseline[0])?,
+        fixture_capacity_inputs(member_profile, &baseline[1])?,
     ];
     lead.set_capacity_baseline(capacities[0])?;
     member.set_capacity_baseline(capacities[1])?;
@@ -505,8 +516,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
             .await?;
     // Set an upcoming start time so the advertisement is live throughout this journey.
     let want = leader_listing(u32::try_from(server_now + 600)?);
-    let status = upsert(&mut lead, want).await?;
-    expect(status == CommandStatus::Accepted, "leader-upsert", status)?;
+    upsert(&mut lead, want).await?;
     lead.expect_notice(UPDATED).await?;
     let leader_session = lead.wire.join_snapshot().game_session_id;
     durable_listing(
@@ -525,8 +535,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     )
     .await?;
 
-    let status = member_action(&mut member, tf::MemberAction::Request { leader: handle }).await?;
-    expect(status == CommandStatus::Accepted, "request", status)?;
+    member_action(&mut member, tf::MemberAction::Request { leader: handle }).await?;
     lead.expect_notice(REQUEST_LEADER).await?;
     member.expect_notice(REQUEST_MEMBER).await?;
     listing_status(
@@ -573,8 +582,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     )
     .await?;
 
-    let status = member_action(&mut member, tf::MemberAction::Cancel { leader: handle }).await?;
-    expect(status == CommandStatus::Accepted, "cancel", status)?;
+    member_action(&mut member, tf::MemberAction::Cancel { leader: handle }).await?;
     lead.expect_notice(CANCEL_LEADER).await?;
     member.expect_notice(CANCEL_MEMBER).await?;
     listing_status(
@@ -620,8 +628,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     )
     .await?;
 
-    let status = remove(&mut lead).await?;
-    expect(status == CommandStatus::Accepted, "leader-remove", status)?;
+    remove(&mut lead).await?;
     lead.expect_notice(REMOVED).await?;
     expect(
         browse(&mut member, &leader_name).await?.is_none(),
@@ -653,6 +660,13 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     durable_listing(&mut connection, clients, None).await?;
     logout(&mut member, clients.url, "member-logout").await?;
     logout(&mut lead, clients.url, "leader-logout").await?;
+    no_party_side_effect(&mut connection, clients).await?;
+    pending(&mut connection, clients, None, "final-member").await?;
+    durable_listing(&mut connection, clients, None).await?;
+    for (index, character) in clients.characters.iter().enumerate() {
+        let stored = inventory_tree(&mut connection, character).await?;
+        expect(stored == baseline[index], "final-inventory-tree", stored)?;
+    }
     let capture = required("S14B_CAPTURE_DIR")?;
     let directory = std::path::Path::new(&capture);
     expect(
@@ -660,11 +674,12 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
         "capture",
         "directory-not-empty",
     )?;
+    let mut captures = Vec::new();
     for (index, mut client) in [removed, requested, canceled, member, lead]
         .into_iter()
         .enumerate()
     {
-        client.write_capture(directory, index)?;
+        captures.push(client.write_capture(directory, index)?);
     }
     std::fs::write(
         directory.join("profiles.json"),
@@ -678,6 +693,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
                 member_profile.vocation,
             ),
             want.timestamp,
+            captures,
         ))?,
     )?;
     evidence(&format!("S14b_CAPTURE directory={capture} sessions=5"));

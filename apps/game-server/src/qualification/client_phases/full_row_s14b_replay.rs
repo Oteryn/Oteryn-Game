@@ -8,7 +8,15 @@ use oteryn_dev_client::{
 };
 use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+use sha2::{Digest, Sha256};
 use std::time::Duration;
+
+#[derive(serde::Deserialize, serde::Serialize)]
+pub(super) struct CaptureBinding {
+    session_id: [u8; 16],
+    server_sha256: [u8; 32],
+    commands_sha256: [u8; 32],
+}
 
 /// Owned by one live connection. A relog always constructs an empty capture.
 pub(super) struct Client {
@@ -156,7 +164,7 @@ impl Client {
         &mut self,
         directory: &std::path::Path,
         index: usize,
-    ) -> TestResult {
+    ) -> TestResult<CaptureBinding> {
         let capture = self
             .wire
             .take_wire_capture()
@@ -166,6 +174,11 @@ impl Client {
             "capture",
             index,
         )?;
+        let binding = CaptureBinding {
+            session_id: *self.wire.join_snapshot().game_session_id.as_bytes(),
+            server_sha256: Sha256::digest(&capture.server).into(),
+            commands_sha256: Sha256::digest(&capture.commands).into(),
+        };
         std::fs::write(
             directory.join(format!("{index}.server.bin")),
             capture.server,
@@ -174,7 +187,7 @@ impl Client {
             directory.join(format!("{index}.commands.bin")),
             capture.commands,
         )?;
-        Ok(())
+        Ok(binding)
     }
 }
 
@@ -233,11 +246,15 @@ async fn drive(
 ) -> TestResult {
     use oteryn_protocol_oteryn::{character_info, premium_overview};
     let mut members_panel = members::Panel {
-        selected: true,
+        selected: session
+            .selected_capabilities()
+            .contains(&tf::CAPABILITY_TEAM_FINDER_MEMBERS_V1),
         ..Default::default()
     };
     let mut leader_panel = leader::Panel {
-        selected: true,
+        selected: session
+            .selected_capabilities()
+            .contains(&oteryn_protocol_oteryn::team_finder::CAPABILITY_TEAM_FINDER_LEADER_V1),
         ..Default::default()
     };
     let mut received_notices = Vec::new();
@@ -256,7 +273,6 @@ async fn drive(
                     "replay-select",
                     &members_panel,
                 )?;
-                members_panel.selected_row = 0;
                 members::member(&mut members_panel, matches!(step, Step::Cancel))
             }
             Step::Publish => leader::protocol::request(&mut leader_panel, Some(listing)),
@@ -287,20 +303,27 @@ async fn drive(
                     "replay-browse",
                     &members_panel,
                 )?;
-                let labels: Vec<_> = status
-                    .into_iter()
-                    .map(|value| {
-                        format!(
-                            "{} — 3–4321; 5 free; Boss(1); {value:?}",
-                            leader_profile.name
-                        )
-                    })
-                    .collect();
+                let result = members_panel
+                    .result
+                    .clone()
+                    .ok_or("missing rendered browse page")?;
+                let row = super::unique_listing(result, leader_profile.name)?;
                 expect(
-                    members_panel.visible_names() == labels,
-                    "replay-browse-labels",
-                    &members_panel,
+                    row.as_ref()
+                        .map(|row| (row.listing, row.occupied_slots, row.status))
+                        == status.map(|status| (listing, 2, status)),
+                    "replay-browse-exact",
+                    &row,
                 )?;
+                let rendered = members::panel_text(&members_panel);
+                let expected = match status {
+                    Some(status) => format!(
+                        "Social — Join team\r\nPage received\r\n1 of 1 teams on this page\r\n{}: level 3–4321, 5 free, {status:?}",
+                        leader_profile.name,
+                    ),
+                    None => "Social — Join team\r\nPage received\r\n0 of 0 teams on this page\r\nNo teams match. Adjust filters or browse the next page.".to_owned(),
+                };
+                expect(rendered == expected, "replay-browse-render", &rendered)?;
             }
             Step::Applicants(pending) => {
                 expect(
@@ -308,27 +331,45 @@ async fn drive(
                     "replay-applicants",
                     &members_panel,
                 )?;
-                let mut labels = Vec::new();
-                if let Some(pending) = pending {
-                    labels.push(format!(
-                        "{} — level {}; Accepted",
-                        leader_profile.name, leader_profile.level
-                    ));
-                    if pending {
-                        labels.push(format!(
-                            "{} — level {}; Pending",
-                            member_profile.name, member_profile.level
-                        ));
-                    }
-                }
+                let want = pending.map(|_| listing);
+                let applicant = pending.filter(|pending| *pending).map(|_| member_profile);
                 expect(
-                    members_panel.visible_names() == labels,
-                    "replay-applicant-labels",
+                    members_panel.result.as_ref().is_some_and(|result| {
+                        super::exact_applicants(result, leader_profile, want, applicant)
+                    }),
+                    "replay-applicants-exact",
                     &members_panel,
                 )?;
+                let mut expected = "Social — Assemble team\r\nPage received".to_owned();
+                if let Some(pending) = pending {
+                    use std::fmt::Write;
+                    write!(
+                        expected,
+                        "\r\nAdvertisement: level 3–4321, vocations 63, 7 slots, target Boss(1), start {}\r\nOccupied: 2\r\n{}: level 625, vocation 1, Accepted",
+                        listing.timestamp, leader_profile.name,
+                    )?;
+                    if pending {
+                        write!(
+                            expected,
+                            "\r\n{}: level 20, vocation 3, Pending",
+                            member_profile.name
+                        )?;
+                    }
+                } else {
+                    expected.push_str("\r\nNo active advertisement. Publish one to assemble a team.\r\nOccupied: 0");
+                }
+                let rendered = members::panel_text(&members_panel);
+                expect(rendered == expected, "replay-applicants-render", &rendered)?;
             }
             Step::Request | Step::Cancel => {
                 let page = members::apply_result(&mut members_panel, &reply);
+                let rendered = members::panel_text(&members_panel);
+                expect(
+                    rendered
+                        == "Social — Join team\r\nDecision confirmed; refresh to see current membership",
+                    "replay-member-render",
+                    &rendered,
+                )?;
                 expect(
                     !page
                         && reply.payload.is_empty()
@@ -341,6 +382,23 @@ async fn drive(
             Step::Publish | Step::Remove => {
                 leader::protocol::apply_result(&mut leader_panel, &reply);
                 let confirmed = matches!(step, Step::Publish).then_some(listing);
+                let detail = if confirmed.is_some() {
+                    format!(
+                        "Level 3–4321; vocations 63; 7 slots, 5 initially free\r\nTarget: Boss(1); start: {}; include party members: no",
+                        listing.timestamp,
+                    )
+                } else {
+                    "No advertisement confirmed in this session.".to_owned()
+                };
+                let rendered = leader::view::panel_text(&leader_panel);
+                expect(
+                    rendered
+                        == format!(
+                            "Assemble team — Your advertisement\r\nAdvertisement confirmed\r\n{detail}"
+                        ),
+                    "replay-leader-render",
+                    &rendered,
+                )?;
                 expect(
                     !leader_panel.pending
                         && reply.payload.is_empty()
@@ -388,11 +446,18 @@ async fn drive(
 fn replay_s14b_team_finder() -> TestResult {
     use oteryn_dev_client::native_session::Admission;
     type Profile = (String, u16, u8);
-    type Metadata = ([u8; 16], [u8; 16], Profile, Profile, u32);
+    type Metadata = (
+        [u8; 16],
+        [u8; 16],
+        Profile,
+        Profile,
+        u32,
+        [CaptureBinding; 5],
+    );
     let directory = std::path::PathBuf::from(
         std::env::var_os("S14B_CAPTURE_DIR").ok_or("missing S14B_CAPTURE_DIR")?,
     );
-    let (leader_id, member_id, leader, member, timestamp): Metadata =
+    let (leader_id, member_id, leader, member, timestamp, bindings): Metadata =
         serde_json::from_slice(&std::fs::read(directory.join("profiles.json"))?)?;
     let leader = ApplicantProfile {
         name: &leader.0,
@@ -419,9 +484,17 @@ fn replay_s14b_team_finder() -> TestResult {
                 &[],
                 &[],
             ];
-            for (index, steps) in SESSIONS.into_iter().enumerate() {
+            let mut sessions = std::collections::HashSet::new();
+            for (index, (steps, binding)) in SESSIONS.into_iter().zip(bindings).enumerate() {
                 let server = std::fs::read(directory.join(format!("{index}.server.bin")))?;
                 let commands = std::fs::read(directory.join(format!("{index}.commands.bin")))?;
+                expect(
+                    <[u8; 32]>::from(Sha256::digest(&server)) == binding.server_sha256
+                        && <[u8; 32]>::from(Sha256::digest(&commands)) == binding.commands_sha256
+                        && sessions.insert(binding.session_id),
+                    "replay-capture-binding",
+                    index,
+                )?;
                 let id = if matches!(index, 0 | 4) {
                     leader_id
                 } else {
@@ -440,6 +513,12 @@ fn replay_s14b_team_finder() -> TestResult {
                         deadline: Duration::from_secs(5),
                     },
                     async |session| {
+                        expect(
+                            session.join_snapshot().game_session_id.as_bytes()
+                                == &binding.session_id,
+                            "replay-session-binding",
+                            index,
+                        )?;
                         drive(session, steps, notices[index], leader, member, listing).await
                     },
                 )
