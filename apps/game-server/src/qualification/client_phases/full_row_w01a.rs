@@ -109,11 +109,16 @@ fn visible_adjacent_rat(
     client: &DevClientSession,
 ) -> TestResult<oteryn_dev_client::WorldSpatialEntity> {
     let here = client.world_spatial().actor_position;
-    client
-        .world_entities()
-        .and_then(|entities| entities.iter().find(|entry| adjacent_rat(entry, here)))
-        .copied()
-        .ok_or_else(|| "step=authored-rat observed=no-adjacent-rat need=authored-rat-spawn".into())
+    let entities = client.world_entities().ok_or("W01a missing live entity view")?;
+    let mut rats = entities.iter().filter(|entry| adjacent_rat(entry, here));
+    let rat = rats.next().ok_or("W01a missing adjacent Rat")?;
+    if let Some(other) = rats.next() {
+        return Err(format!(
+            "W01a ambiguous Rat identity: {:?} and {:?}",
+            rat.entity, other.entity
+        ).into());
+    }
+    Ok(*rat)
 }
 
 // The paired grate and ladder are authored in the Thais sewer map. STEP alone
@@ -149,59 +154,25 @@ pub(super) async fn planned_step(
     let from = tile(client.world_spatial().actor_position)?;
     let expected =
         destination(world, from, direction).ok_or("W01a step has no authored landing")?;
-    let mut result = client.step(direction).await?;
-    if result.disposition == StepDisposition::Blocked {
-        if tile(client.world_spatial().actor_position)? != from
-            || result.world_spatial_delta.is_some()
-        {
-            return Err(format!("W01a blocked STEP changed position: {result:?}").into());
-        }
+    let result = client.step(direction).await?;
+    if result.disposition != StepDisposition::Moved {
         let occupant = client.world_entities().and_then(|entities| {
-            entities.iter().find(|entity| {
-                entity.kind == EntityKind::Creature && tile(entity.position).ok() == Some(expected)
-            }).map(|entity| entity.entity)
-        }).ok_or_else(|| format!("BLOCKER-SERVER W01a STEP {direction:?} from={from:?} landing={expected:?} reported Blocked without a visible creature: {result:?}"))?;
-        evidence(&format!(
-            "W01A_OCCUPIED first={result:?} occupant={occupant:?} landing={expected:?}"
-        ));
-        let deadline = tokio::time::Instant::now() + Duration::from_secs(3);
-        loop {
-            client.service_liveness(Duration::from_millis(50)).await?;
-            let entities = client
-                .world_entities()
-                .ok_or("W01a live entity view missing")?;
-            let position = entities
-                .get(&occupant)
-                .map(|entity| tile(entity.position))
-                .transpose()?;
-            if position.is_some_and(|position| position != expected)
-                && !entities.iter().any(|entity| {
-                    matches!(
-                        entity.kind,
-                        EntityKind::Creature | EntityKind::Player | EntityKind::Npc
-                    ) && tile(entity.position).ok() == Some(expected)
-                })
-            {
-                evidence(&format!(
-                    "W01A_OCCUPANT_MOVED occupant={occupant:?} position={position:?}"
-                ));
-                break;
-            }
-            if tokio::time::Instant::now() >= deadline {
-                return Err(format!(
-                    "W01a occupant {occupant:?} did not visibly leave {expected:?}: {position:?}"
-                )
-                .into());
-            }
-        }
-        if tile(client.world_spatial().actor_position)? != from {
-            return Err("W01a player moved while waiting for the tracked occupant".into());
-        }
-        result = client.step(direction).await?;
+            entities.iter().find(|entry| {
+                matches!(entry.kind, EntityKind::Creature | EntityKind::Player | EntityKind::Npc)
+                    && tile(entry.position).ok() == Some(expected)
+            }).map(|entry| entry.entity)
+        });
+        let actual = tile(client.world_spatial().actor_position)?;
+        let refusal = format!(
+            "W01A_STEP_REFUSED from={from:?} direction={direction:?} landing={expected:?} actual={actual:?} occupant={occupant:?} reply={result:?}"
+        );
+        evidence(&refusal);
+        return Err(refusal.into());
     }
     let actual = tile(client.world_spatial().actor_position)?;
-    if result.disposition != StepDisposition::Moved
-        || result.world_spatial_delta.is_none()
+    if result.status != CommandStatus::Accepted
+        || result.world_spatial_delta.as_ref().map(|delta| delta.value.actor_position)
+            != Some(client.world_spatial().actor_position)
         || actual != expected
     {
         return Err(format!("W01a STEP {direction:?} from={from:?} expected={expected:?} actual={actual:?} reply={result:?}").into());
@@ -262,23 +233,30 @@ async fn use_sewer_object(
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
 
-    let before = client.world_spatial().actor_position;
     let result = client.use_object(&placement, 0).await?;
     if result.status != CommandStatus::Accepted || result.disposition != UseDisposition::Committed {
         return Err(format!("W01a USE {appearance} at {at:?} refused: {result:?}").into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while client.world_spatial().actor_position == before && tokio::time::Instant::now() < deadline
-    {
+    let first_landing = loop {
+        if let Some(delta) = client.take_events().into_iter().find_map(|event| match event {
+            SessionEvent::WorldSpatial(delta)
+                if delta.server_sequence > result.result_server_sequence => Some(delta),
+            _ => None,
+        }) {
+            break tile(delta.value.actor_position)?;
+        }
+        if tokio::time::Instant::now() >= deadline {
+            return Err(format!("W01a USE {appearance} missing spatial publication: {result:?}").into());
+        }
         client.service_liveness(Duration::from_millis(50)).await?;
-    }
+    };
     let actual = tile(client.world_spatial().actor_position)?;
-    if actual != expected {
-        return Err(
-            format!("W01a USE {appearance} expected={expected:?} actual={actual:?}").into(),
-        );
+    if first_landing != expected || actual != expected {
+        return Err(format!(
+            "W01a USE {appearance} expected={expected:?} first={first_landing:?} actual={actual:?}"
+        ).into());
     }
-    client.take_events();
     evidence(&format!(
         "W01A_ROUTE USE appearance={appearance} landing={actual:?}"
     ));

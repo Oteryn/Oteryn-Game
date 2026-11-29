@@ -125,9 +125,20 @@ game_platform_start() {
   export PORTAL_E2E_NATIVE_SCOPES="[\"$WORLD_ID/$CHANNEL_ID\"]"
   # The pinned portal refuses Store delivery and restore notices together.
   # Keep Store delivery available for node-boot journeys.
+  # The Platform starter installs dependencies into its checkout. Prepare them
+  # under a checkout-local directory lock before starting parallel stacks.
+  if ! (
+    cd "$PLATFORM_SOURCE/portal-rs/e2e" || exit
+    flock -x 9 || exit
+    if [[ ! -d node_modules/pg ]]; then
+      PLAYWRIGHT_SKIP_BROWSER_DOWNLOAD=1 npm ci --ignore-scripts --no-audit --no-fund
+    fi
+  ) 9< "$PLATFORM_SOURCE/portal-rs/e2e" > "$WORK/portal-harness.log" 2>&1; then
+    game_platform_fail platform harness_not_ready
+  fi
   PORTAL_GAME_RESTORE_NOTICE_ENABLED=false \
     setsid bash "$PLATFORM_SOURCE/portal-rs/e2e/start.sh" --seed-plan "$WORK/seed-plan.json" \
-    > "$WORK/portal-report.json" 2> "$WORK/portal-harness.log" &
+    > "$WORK/portal-report.json" 2>> "$WORK/portal-harness.log" &
   GP_HARNESS_PID=$!
   deadline=$((SECONDS + 180))
   while kill -0 "$GP_HARNESS_PID" 2>/dev/null; do

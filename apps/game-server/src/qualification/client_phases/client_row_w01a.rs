@@ -267,10 +267,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     };
 
     let mut expected = format!(
-        "character={}\nsession={}\nlast_sequence={}\n",
+        "character={}\nsession={}\nlast_sequence={}\nnext_command_id={}\n",
         hex(&clients.characters[1]),
         hex(client.join_snapshot().game_session_id.as_bytes()),
         client.last_server_sequence(),
+        client.session_mut().next_command_id(),
     );
     chase.write_expectations(&mut expected);
     fight.write_expectations(&mut expected);

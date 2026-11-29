@@ -223,6 +223,7 @@ fn e2e_w01a_rat_chase_damage_and_flight_replay() -> Result<(), BoxError> {
     let expected = std::fs::read_to_string(directory.join("w01a-expected.txt"))?;
     let wire = std::fs::read(directory.join("w01a-inbound.bin"))?;
     let last_sequence: u64 = value(&expected, "last_sequence")?.parse()?;
+    let final_command_id: u64 = value(&expected, "next_command_id")?.parse()?;
     let character = CharacterId::decode(&parse_id(value(&expected, "character")?)?)?;
     let session_id = parse_id(value(&expected, "session")?)?;
     let mut checks = std::collections::BTreeMap::<u64, Vec<(EntityRef, &str)>>::new();
@@ -285,6 +286,7 @@ fn e2e_w01a_rat_chase_damage_and_flight_replay() -> Result<(), BoxError> {
             session.join_snapshot().game_session_id.as_bytes(),
             &session_id
         );
+        let mut next_command_id = session.next_command_id();
         loop {
             if let Some(at_sequence) = checks.remove(&session.last_server_sequence()) {
                 let entities = session
@@ -314,7 +316,12 @@ fn e2e_w01a_rat_chase_damage_and_flight_replay() -> Result<(), BoxError> {
                 }
                 MessageType::CommandResult => {
                     session.next_sequence(&envelope)?;
-                    decode_command_result(envelope.payload())?;
+                    let result = decode_command_result(envelope.payload())?;
+                    assert_eq!(result.command_id, next_command_id);
+                    assert_eq!(result.status, CommandStatus::Accepted);
+                    next_command_id = next_command_id
+                        .checked_add(1)
+                        .ok_or("command id overflow")?;
                 }
                 MessageType::StateDelta => {
                     let sequence = session.next_sequence(&envelope)?;
@@ -324,6 +331,7 @@ fn e2e_w01a_rat_chase_damage_and_flight_replay() -> Result<(), BoxError> {
             }
         }
         assert_eq!(session.last_server_sequence(), last_sequence);
+        assert_eq!(next_command_id, final_command_id);
         assert!(
             checks.is_empty(),
             "some captured checkpoints were never reached"
