@@ -30,6 +30,25 @@ def function(name):
     return found.group(0) if found else ""
 
 
+class PlatformLogRetentionTests(unittest.TestCase):
+    def test_early_platform_failure_can_retain_logs_before_cleanup(self):
+        game = SOURCE.parents[3]
+        with tempfile.TemporaryDirectory() as scratch:
+            work = Path(scratch)
+            destination = work / "failure"
+            leaf = "portal-harness.log"
+            (work / leaf).write_text("portal did not start\n")
+            subprocess.run(
+                ["bash", "-ec", 'source "$1"; game_platform_retain_test_logs',
+                 "bash", str(game / "tools/qualification/game_platform/lifecycle.sh")],
+                env={**os.environ, "GAME_SOURCE": str(game), "WORK": str(work),
+                     "NODE_BOOT_FAILURE_LOG_DIR": str(destination)},
+                check=True,
+            )
+            self.assertEqual((destination / leaf).read_text(), "portal did not start\n")
+            self.assertEqual(destination.stat().st_mode & 0o777, 0o700)
+
+
 class RuntimeEvidenceTests(unittest.TestCase):
     def test_served_content_revision_is_the_characters_interpretation(self):
         # NBSEAM: the quest and Task Board owners refuse a Character whose stored progression

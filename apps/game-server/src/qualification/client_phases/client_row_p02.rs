@@ -121,7 +121,11 @@ async fn catalogue_entry(
         let page =
             boss_encounter::catalogue::Page::decode(&exchange(client, command, Some(&name)).await?)
                 .ok_or("P02 malformed catalogue page")?;
-        if let Some(entry) = page.entries.into_iter().find(|entry| entry.key == key) {
+        let mut matches = page.entries.into_iter().filter(|entry| entry.key == key);
+        if let Some(entry) = matches.next() {
+            if matches.next().is_some() {
+                return Err(format!("P02 catalogue duplicated {key}").into());
+            }
             return Ok(entry);
         }
         let Some(next) = page.next.filter(|next| *next > query.after) else {

@@ -204,13 +204,18 @@ async fn observe_combat(
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     verdict::Harness::global().bounded_wait(deadline, "p02-combat-state");
     loop {
+        let mut observed = false;
         for event in client.take_events() {
+            check_slot_event(&event)?;
             if let oteryn_dev_client::SessionEvent::ActorCombatState(delta) = event
                 && delta.server_sequence > after_sequence
                 && matches(&delta.value)
             {
-                return Ok(());
+                observed = true;
             }
+        }
+        if observed {
+            return Ok(());
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
@@ -251,7 +256,7 @@ async fn fight(
             .into());
         }
         c.service_liveness(Duration::from_millis(50)).await?;
-        c.take_events();
+        check_slot_events(c)?;
     }
     let r = c.session_mut().attack_target(Some(&target)).await?;
     if r.disposition != AttackIntentDisposition::Ok {
@@ -278,7 +283,7 @@ async fn fight(
     let mut last_seen = None;
     loop {
         c.service_liveness(Duration::from_millis(50)).await?;
-        c.take_events();
+        check_slot_events(c)?;
         if let Some(entities) = c.world_entities() {
             if let Some(entity) = entities.get(&target) {
                 last_seen = Some(*entity);
@@ -326,6 +331,7 @@ async fn fight(
             return Err(format!("P02 Flame Strike on exact boss was refused: {cast:?}").into());
         }
         for event in c.take_events() {
+            check_slot_event(&event)?;
             if let oteryn_dev_client::SessionEvent::ActorVitals(delta) = event
                 && delta.server_sequence < cast.result_server_sequence
             {
@@ -431,7 +437,7 @@ pub(super) async fn credited_death(
                 }
             }
             c.service_liveness(Duration::from_millis(100)).await?;
-            c.take_events();
+            check_slot_events(c)?;
         }
     })
     .await
@@ -727,16 +733,21 @@ pub(super) fn same_inventory_after_relog(
 
 pub(super) fn check_slot_events(client: &mut DevClientSession) -> TestResult {
     for event in client.take_events() {
-        if matches!(
-            event,
-            oteryn_dev_client::SessionEvent::Inventory(_)
-                | oteryn_dev_client::SessionEvent::ContainerViews(_)
-                | oteryn_dev_client::SessionEvent::OpenContainer(_)
-                | oteryn_dev_client::SessionEvent::InventoryCapacity(_)
-                | oteryn_dev_client::SessionEvent::AchievementEarned(_)
-        ) {
-            return Err(format!("P02 unexpected slot-journey event: {event:?}").into());
-        }
+        check_slot_event(&event)?;
+    }
+    Ok(())
+}
+
+fn check_slot_event(event: &oteryn_dev_client::SessionEvent) -> TestResult {
+    if matches!(
+        event,
+        oteryn_dev_client::SessionEvent::Inventory(_)
+            | oteryn_dev_client::SessionEvent::ContainerViews(_)
+            | oteryn_dev_client::SessionEvent::OpenContainer(_)
+            | oteryn_dev_client::SessionEvent::InventoryCapacity(_)
+            | oteryn_dev_client::SessionEvent::AchievementEarned(_)
+    ) {
+        return Err(format!("P02 unexpected custody or grant event: {event:?}").into());
     }
     Ok(())
 }

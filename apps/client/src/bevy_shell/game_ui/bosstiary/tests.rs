@@ -689,19 +689,27 @@ fn e2e_p02_replays_native_selected_slot() -> Result<(), Box<dyn std::error::Erro
         .editor_mut()
         .set_text("Rotworm Queen");
     click(&mut app, Kind::Search)?;
+    let mut found = false;
     for index in 0..16 {
         let exchange = read_exchange(directory, &format!("p02-catalogue-{index}.bin"))?;
         let page = Page::decode(&exchange.reply.payload).ok_or("P02 live catalogue malformed")?;
         deliver(&exchange)?;
-        if page
+        let mut matches = page
             .entries
             .iter()
-            .any(|entry| entry.key == "oteryn:creature.rotworm_queen")
-        {
+            .filter(|entry| entry.key == "oteryn:creature.rotworm_queen");
+        if let Some(entry) = matches.next() {
+            assert!(matches.next().is_none());
+            assert_eq!(
+                (entry.category, entry.kills, entry.thresholds[0]),
+                (3, 1, 1)
+            );
+            found = true;
             break;
         }
         click(&mut app, Kind::Request(Intent::CatalogueNext))?;
     }
+    assert!(found, "P02 live catalogue did not publish Rotworm Queen");
 
     click(&mut app, Kind::Request(Intent::SlotsDetailed))?;
     deliver(&read_exchange(directory, "p02-ready.bin")?)?;
