@@ -205,6 +205,19 @@
       "note": "PR3106: listener control-loss result reported only when it changes; kind is recorded, resumed_history, terminal, unknown, not_applicable or refused. No player identifiers, payloads or raw errors."
     },
     {
+      "event": "frame_error",
+      "level": "warn",
+      "span": false,
+      "fields": [
+        "kind",
+        "closed_by",
+        "bytes_read",
+        "frame_type"
+      ],
+      "codes": [],
+      "note": "b36-fe: the frame reader or envelope decoder ended the serve. kind is eof, reset, tls_alert, length_limit, decode, unknown_frame_type or unknown; closed_by is peer_eof, peer_reset, peer_tls_alert, local_refusal or unknown; bytes_read counts the frame including its 4-byte prefix; frame_type is the envelope message_type when readable. No payload bytes or secrets."
+    },
+    {
       "event": "fresh_admission_pending",
       "level": "warn",
       "span": false,
