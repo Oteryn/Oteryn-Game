@@ -1,7 +1,10 @@
 //! T114: one-use authorization, authoritative catalogue, and atomic solo entry.
 use super::{ComposedFreshAdmission, TaskBoardReply};
+use crate::content::ProjectV2AuthoringProfileData;
+use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::foundation::{CommandId, CommandRef};
+use crate::durability::task_board::SoulsealFight;
+use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef};
 use crate::gameplay_transport::{
     SecureIdentifiers,
     connection::{AdmittedSession, ConnectionIdentifiers, UseCommand},
@@ -41,6 +44,43 @@ fn encode(reply: wire::Reply) -> TaskBoardReply {
         .encode()
         .map_or(TaskBoardReply::Rejected, TaskBoardReply::Payload)
 }
+fn retain_qualified_fights(
+    fights: &mut Vec<SoulsealFight>,
+    runtime: &ChannelRuntimeV1,
+    native: &NativeGameplayState,
+) {
+    fights.retain(|fight| {
+        native
+            .creature_profiles()
+            .records
+            .iter()
+            .find(|r| r.profile.target.key == fight.species)
+            .is_some_and(|r| {
+                let ProjectV2AuthoringProfileData::Creature(profile) = &r.profile.data else {
+                    return false;
+                };
+                profile
+                    .bestiary
+                    .as_ref()
+                    .and_then(|bestiary| bestiary.occurrence.as_deref())
+                    == Some("common")
+                    && crate::ai_think::CreatureAiTable::qualify_soulpit_creature(
+                        runtime,
+                        native,
+                        &r.profile.target,
+                    )
+                    .is_ok()
+            })
+    });
+}
+
+fn select_fight(fights: Vec<SoulsealFight>, race: u16) -> Result<SoulsealFight, TaskBoardReply> {
+    fights
+        .into_iter()
+        .find(|f| f.race == race)
+        .ok_or_else(|| refused("Fight is not available"))
+}
+
 impl Quotes {
     fn revoke(&self, key: [u8; 16]) -> Result<(), ()> {
         self.0.lock().map_err(|_| ())?.remove(&key);
@@ -160,21 +200,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return TaskBoardReply::Rejected;
             }
-            fights.retain(|fight| {
-                native
-                    .creature_profiles()
-                    .records
-                    .iter()
-                    .find(|r| r.profile.target.key == fight.species)
-                    .is_some_and(|r| {
-                        crate::ai_think::CreatureAiTable::qualify_soulpit_creature(
-                            &runtime,
-                            native,
-                            &r.profile.target,
-                        )
-                        .is_ok()
-                    })
-            });
+            retain_qualified_fights(&mut fights, &runtime, native);
             let states = self.states.spell_states.lock().await;
             !states.is_dead(actor)
                 && states.spell_idle(&runtime, actor, admitted.game_session_id)
@@ -291,8 +317,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         "Entrance authorization expired or was already used; refresh the catalogue",
                     );
                 }
-                let Some(fight) = fights.into_iter().find(|f| f.race == race) else {
-                    return refused("Fight is not available");
+                let fight = match select_fight(fights, race) {
+                    Ok(fight) => fight,
+                    Err(reply) => return reply,
                 };
                 if !ready {
                     return refused("Entry requires the Soulpit entrance slot, alive and idle");
@@ -347,3 +374,71 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 #[cfg(test)]
 #[path = "soulseal_quotes_tests.rs"]
 mod tests;
+
+#[cfg(test)]
+#[test]
+fn soulseal_fights_require_common_occurrence() -> Result<(), String> {
+    use crate::foundation::{ChannelId, NodeId, WorldId};
+
+    fn id(tag: u8) -> [u8; 16] {
+        let mut bytes = [tag; 16];
+        bytes[6] = 0x70;
+        bytes[8] = 0x80;
+        bytes
+    }
+
+    fn debug(error: impl std::fmt::Debug) -> String {
+        format!("{error:?}")
+    }
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            let world = WorldId::decode(&id(1)).map_err(debug)?;
+            let (controller, pin) =
+                crate::content::native_gameplay::test_support::activated_with_loot_tables(
+                    world, None,
+                );
+            let native = controller
+                .active()
+                .and_then(crate::content::ActiveGeneration::native_gameplay)
+                .ok_or("native gameplay")?;
+            let runtime = ChannelRuntimeV1::from_committed_assignment(
+                world,
+                ChannelId::decode(&id(2)).map_err(debug)?,
+                NodeId::decode(&id(3)).map_err(debug)?,
+                1,
+                1,
+                1,
+                "runtime-scope-assignment:1",
+                1,
+                pin.into_channel_pin(),
+            )
+            .map_err(debug)?;
+            let mut fights = crate::durability::task_board::soulseal_fights(native);
+            let sheep = fights
+                .iter()
+                .find(|fight| fight.species == "oteryn:creature.black_sheep")
+                .ok_or("native Black Sheep fight")?
+                .race;
+
+            retain_qualified_fights(&mut fights, &runtime, native);
+            assert!(fights.iter().any(|fight| fight.species == "oteryn:creature.rat"));
+            let offered = fights.iter().any(|fight| fight.race == sheep);
+            let refused = match select_fight(fights, sheep) {
+                Err(TaskBoardReply::Payload(bytes)) => {
+                    wire::Reply::decode(&bytes).map_err(debug)?.status == wire::Status::Refused
+                }
+                _ => false,
+            };
+            assert_eq!(
+                (offered, refused),
+                (false, true),
+                "the uncommon Black Sheep must be absent from the catalogue and refused at entry"
+            );
+            Ok(())
+        })
+        .map_err(debug)?
+        .join()
+        .map_err(|_| "Soulseal eligibility scenario panicked".to_owned())?
+}
