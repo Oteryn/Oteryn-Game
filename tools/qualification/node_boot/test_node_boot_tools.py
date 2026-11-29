@@ -349,6 +349,40 @@ WORK=.
 
 
 class N02ReplayTests(unittest.TestCase):
+    def test_bootstrap_reconciles_only_typed_ambiguity_with_the_same_operation(self):
+        bootstrap = function("character_bootstrap")
+        setup = r'''set -Eeuo pipefail
+NODE_BOOT_PROFILE=knight
+BOOTSTRAP_ACCOUNTS=(dedicated)
+N02_ACCOUNT=dedicated
+LIGHT_ACCOUNT_ID=light
+C16C_ACCOUNT_ID=rat
+W10_ACCOUNT_ID=primal
+W11_ACCOUNT_ID=boss
+INTERPRETATION=(profile rules content starter)
+WORK=fixture GAME_SOURCE=fixture BASE=fixture WORLD_ID=world
+n02_rows=N02.client
+python3() { :; }
+evidence() { echo "$*"; }
+fail() { return 1; }
+attempts=0
+ops() {
+    printf 'operation=%s\n' "${!#}"
+    attempts=$((attempts + 1))
+    (( attempts != 1 )) || return "$FIRST_STATUS"
+}
+'''
+        for first, expected_status, seen, reconciled in (
+            (0, 0, 2, False), (7, 0, 2, True), (6, 1, 1, False)
+        ):
+            with self.subTest(first=first):
+                result = bash(setup + bootstrap + "\ncharacter_bootstrap", {"FIRST_STATUS": str(first)})
+                self.assertEqual(result.returncode, expected_status, result.stdout + result.stderr)
+                self.assertEqual(result.stdout.splitlines().count(
+                    "operation=01934f10-7c04-7023-805b-3b1122334423"
+                ), seen)
+                self.assertEqual("FIXTURE_RECONCILE" in result.stdout, reconciled)
+
     def test_requires_one_capture_and_one_successful_bound_replay(self):
         replay = section("n02_client_replay() {", "seam_stages() {")
         setup = """set -Eeuo pipefail

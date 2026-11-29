@@ -1537,12 +1537,20 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
       failed=1
       continue
     fi
-    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+    if ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation"; then
+      # An exact repeat of the same operation ID proves fixture idempotence.
+      ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+    elif [[ $? == 7 && -n "$n02_rows" ]]; then
+      # E6006 instructs the operator to reconcile this same bootstrap occurrence.
+      evidence "FIXTURE_RECONCILE row=N02.client operation=$operation code=E6006 attempt=2"
+      ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+    else
+      failed=1
+      continue
+    fi
     if [[ "$account" == "$N02_ACCOUNT" ]]; then
       evidence "FIXTURE row=N02.client account=$account vocation=$requested_vocation source=platform_intent"
     fi
-    # An exact retry of the same operation id is idempotent.
-    ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
   done
   [[ $failed == 0 ]] || fail "Character bootstrap"
   evidence "characters=${#BOOTSTRAP_ACCOUNTS[@]} source=platform_intents path=control_socket retry=idempotent"
