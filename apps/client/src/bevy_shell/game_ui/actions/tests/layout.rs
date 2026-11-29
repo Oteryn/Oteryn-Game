@@ -95,6 +95,27 @@ fn action_bar_hide_in_three_rows_updates_the_hud_and_survives_reload() -> TestRe
         owner
             .settings
             .sync_bar_actions(&owner.play.as_ref().ok_or("play")?.link);
+    }
+    for enabled in [false, true] {
+        {
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            let owner = &mut *owner;
+            owner.settings.apply_three_rows_checkbox_for_test(enabled)?;
+            assert_eq!(owner.settings.preferences.action_bar.three_rows, enabled);
+            let link = &owner.play.as_ref().ok_or("play")?.link;
+            owner.settings.sync_bar_actions(link);
+            owner.settings.sync_local_preferences(link);
+        }
+        app.update();
+        assert_eq!(
+            display(&mut app)?,
+            Display::None,
+            "Hide must survive toggling"
+        );
+    }
+    {
+        let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+        let owner = &mut *owner;
         let (link, _, _) = play_channel();
         let mut reloaded = crate::play::SettingsState::new(Some(path));
         assert!(reloaded.preferences.action_bar.three_rows);

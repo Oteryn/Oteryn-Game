@@ -258,7 +258,7 @@ impl SettingsState {
                     if panel.selected
                         && !panel.pending
                         && runtime.last_pvp_query.is_none_or(|last| {
-                            now.saturating_duration_since(last) >= pvp::PAIRING_WINDOW
+                            now.saturating_duration_since(last) >= pvp::POLL_INTERVAL
                         })
                     {
                         crate::play::feature_0134_party_skull::input::submit(

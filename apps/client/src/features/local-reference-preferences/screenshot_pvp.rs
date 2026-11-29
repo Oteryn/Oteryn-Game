@@ -2,14 +2,13 @@ use oteryn_client_ui::party_skull::Panel;
 use oteryn_session::EntityRef;
 use std::time::{Duration, Instant};
 
-// Status polls and analyser delivery can straddle a rendered frame or a readback.
-pub(super) const PAIRING_WINDOW: Duration = Duration::from_secs(2);
+pub(super) const POLL_INTERVAL: Duration = Duration::from_secs(2);
+const DELIVERY_GRACE: Duration = Duration::from_secs(2);
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum Signal {
-    Hit(Option<EntityRef>),
-    Situation(u64),
-    Timer { rank: usize, remaining_ms: u64 },
+    Hit(Option<[u8; 16]>),
+    Status(Option<[u8; 16]>),
 }
 
 #[derive(Default)]
@@ -31,7 +30,20 @@ impl Engagements {
         enabled: bool,
     ) -> usize {
         let mut started = 0;
-        let one_hit = hits.len() == 1;
+        let batch = hits.len() > 1;
+        if enabled {
+            for (attacker, at) in hits {
+                let attacker = attacker.map(|entity| entity.identity);
+                started += usize::from(self.start(
+                    Signal::Hit(attacker),
+                    at,
+                    None,
+                    attacker.is_some() || !batch,
+                ));
+            }
+        } else {
+            self.unpaired.clear();
+        }
         if let Some(at) = panel.status_received_at
             && Some(at) != self.observed_at
             && let Some(current) = panel
@@ -39,85 +51,85 @@ impl Engagements {
                 .as_ref()
                 .or(panel.incoming_situations.as_ref())
         {
-            self.observed_at = Some(at);
+            let previous_at = self.observed_at.replace(at);
             if let Some(previous) = self.status.replace(current.clone())
                 && enabled
             {
                 let (new, replaced) = if panel.incoming_ids.is_some() {
-                    let new: Vec<_> = current
+                    let new = current
                         .iter()
-                        .copied()
                         .filter(|id| !previous.contains(id))
-                        .map(Signal::Situation)
-                        .collect();
-                    let replaced = previous.iter().any(|id| !current.contains(id));
-                    (new, replaced)
+                        .map(|id| {
+                            panel
+                                .incoming_attackers
+                                .iter()
+                                .find_map(|(situation, attacker)| (id == situation).then_some(*attacker))
+                        })
+                        .collect::<Vec<_>>();
+                    (new, previous.iter().any(|id| !current.contains(id)))
                 } else {
-                    let new: Vec<_> = current
+                    // Both lists are ordered youngest first. A younger timer cannot be a
+                    // continuation, so it does not consume the next previous timer.
+                    let mut old = previous.iter().copied().peekable();
+                    let added = current
                         .iter()
-                        .copied()
-                        .enumerate()
-                        .filter(|&(rank, ms)| previous.get(rank).is_none_or(|old| ms > *old))
-                        .map(|(rank, remaining_ms)| Signal::Timer { rank, remaining_ms })
-                        .collect();
-                    let replaced = current.len() < previous.len();
-                    (new, replaced)
+                        .filter(|&&ms| old.next_if(|&previous_ms| ms <= previous_ms).is_none())
+                        .count();
+                    (vec![None; added], current.len() < previous.len())
                 };
-                // Status has no attacker. A replacement or a batch of new situations cannot
-                // safely consume an unrelated defender's first hit.
-                let recent_hits = self
-                    .unpaired
-                    .iter()
-                    .filter(|&&(signal, hit_at)| {
-                        matches!(signal, Signal::Hit(_)) && within_pairing_window(hit_at, at)
-                    })
-                    .count();
-                let pairable = new.len() == 1 && !replaced && hits.len() + recent_hits <= 1;
-                for signal in new {
-                    started += usize::from(self.start(signal, at, pairable));
+                // Old peers can only pair an unambiguous anonymous hit and status.
+                let pair_anonymous = new.len() == 1 && !replaced && !batch;
+                for attacker in new {
+                    started += usize::from(self.start(
+                        Signal::Status(attacker),
+                        at,
+                        previous_at,
+                        attacker.is_some() || pair_anonymous,
+                    ));
                 }
             }
         }
-        if enabled {
-            for (attacker, at) in hits {
-                started += usize::from(self.start(Signal::Hit(attacker), at, one_hit));
-            }
-        } else {
-            self.unpaired.clear();
-        }
         let now = Instant::now();
-        self.unpaired
-            .retain(|&(_, at)| now.saturating_duration_since(at) <= PAIRING_WINDOW);
+        self.unpaired.retain(|&(signal, at)| {
+            let cutoff = match signal {
+                // Keep a hit through the next status observation even if the poll was delayed.
+                Signal::Hit(_) => self.observed_at.unwrap_or(now),
+                Signal::Status(_) => now,
+            };
+            cutoff.saturating_duration_since(at) <= DELIVERY_GRACE
+        });
         started
     }
 
-    /// An engagement requests its capture only on the first signal. A recent, unambiguous
-    /// opposite signal closes the pair even if the capture has already been written.
-    fn start(&mut self, signal: Signal, at: Instant, pairable: bool) -> bool {
+    /// Only the first signal requests a capture. The matching receipt can close the pair
+    /// after the screenshot has already been written.
+    fn start(
+        &mut self,
+        signal: Signal,
+        at: Instant,
+        previous_status_at: Option<Instant>,
+        pairable: bool,
+    ) -> bool {
         if !pairable {
             return true;
         }
-        let hit = matches!(signal, Signal::Hit(_));
-        let mut candidates = self
-            .unpaired
-            .iter()
-            .enumerate()
-            .filter(|(_, (other, time))| {
-                hit != matches!(other, Signal::Hit(_)) && within_pairing_window(at, *time)
-            });
-        if let Some((index, _)) = candidates.next() {
-            if candidates.next().is_none() {
-                self.unpaired.remove(index);
-                return false;
-            }
-        } else {
-            self.unpaired.retain(|&(other, _)| signal != other);
-            self.unpaired.push((signal, at));
+        let counterpart = match signal {
+            Signal::Hit(attacker) => Signal::Status(attacker),
+            Signal::Status(attacker) => Signal::Hit(attacker),
+        };
+        if let Some(index) = self.unpaired.iter().position(|&(other, received_at)| {
+            other == counterpart
+                && (at.max(received_at).duration_since(at.min(received_at)) <= DELIVERY_GRACE
+                    || (received_at <= at
+                        && previous_status_at.is_some_and(|previous| {
+                            previous.saturating_duration_since(received_at) <= DELIVERY_GRACE
+                        })))
+        }) {
+            self.unpaired.remove(index);
+            return false;
         }
+        self.unpaired.retain(|&(other, _)| signal != other);
+        self.unpaired.push((signal, at));
         true
     }
-}
-
-fn within_pairing_window(a: Instant, b: Instant) -> bool {
-    a.max(b).duration_since(a.min(b)) <= PAIRING_WINDOW
 }

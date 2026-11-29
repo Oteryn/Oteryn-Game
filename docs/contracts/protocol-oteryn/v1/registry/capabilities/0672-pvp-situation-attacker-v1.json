@@ -1,0 +1,14 @@
+{
+  "id": 672,
+  "name": "PVP_SITUATION_ATTACKER_V1",
+  "owner_decision": "PR #3554 PvP screenshot pairing repair",
+  "owner": "World party and PvP owners",
+  "requires": [
+    486,
+    616
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "offered": false,
+  "offer_gate": "Bundle World only. Adds the attacker placement to incoming situations in the own PvP status reply on command 155."
+}

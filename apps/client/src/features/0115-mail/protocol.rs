@@ -62,6 +62,9 @@ impl Outbox {
         shared.properties.party_skull = oteryn_client_ui::party_skull::Panel {
             selected: session.feature_selected(134),
             situation_identity: session.feature_selected(616),
+            situation_attacker: session.feature_selected(
+                oteryn_client_runtime::party_skull::CAPABILITY_PVP_SITUATION_ATTACKER_V1,
+            ),
             ..Default::default()
         };
         shared.properties.cyclopedia_map = oteryn_client_ui::cyclopedia_map::Panel {

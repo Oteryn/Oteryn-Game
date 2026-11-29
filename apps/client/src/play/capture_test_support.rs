@@ -4,6 +4,21 @@ use serde_json::Value;
 pub(crate) type Error = Box<dyn std::error::Error + Send + Sync>;
 type FrameBatch = Vec<Vec<u8>>;
 
+#[cfg(bevy_shell)]
+impl super::PlayLink {
+    pub(crate) fn set_pvp_hit_receipt_for_test(&self, at: std::time::Instant) -> Option<()> {
+        let mut mailbox = super::mailbox::lock(&self.mailbox);
+        mailbox.capture_player_hits.pending.back_mut()?.1 = at;
+        Some(())
+    }
+
+    pub(crate) fn set_pvp_status_receipt_for_test(&self, at: std::time::Instant) -> Option<()> {
+        let mut mailbox = super::mailbox::lock(&self.mailbox);
+        *mailbox.properties.party_skull.status_received_at.as_mut()? = at;
+        Some(())
+    }
+}
+
 pub(crate) struct Capture {
     pub(crate) value: Value,
     pub(crate) character: [u8; 16],

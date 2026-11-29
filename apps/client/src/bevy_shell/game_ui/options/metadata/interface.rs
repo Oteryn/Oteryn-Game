@@ -335,12 +335,7 @@ pub(super) const ACTION_BARS: [Row; 27] = [
         label: "Show Three Action Bar Rows",
         editor: Editor::Check {
             read: |p| p.action_bar.three_rows,
-            write: |p, enabled| {
-                if p.action_bar.three_rows != enabled {
-                    p.action_bar.three_rows = enabled;
-                    p.action_bar.three_row_overrides_cleared = [false; 3];
-                }
-            },
+            write: |p, enabled| p.action_bar.three_rows = enabled,
         },
     },
     check!(

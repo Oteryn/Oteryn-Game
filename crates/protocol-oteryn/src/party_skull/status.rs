@@ -1,12 +1,14 @@
 //! Own PvP observation on command 155's explicit view=1 query. Empty queries retain icons.
 use super::*;
 pub const CAPABILITY_PVP_SITUATION_ID_V1: u32 = 616;
+pub const CAPABILITY_PVP_SITUATION_ATTACKER_V1: u32 = 672;
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct PvpSituation {
     pub incoming: bool,
     pub remaining_ms: u64,
     pub situation_id: Option<u64>,
+    pub attacker_placement: Option<[u8; 16]>,
 }
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct PvpStatus {
@@ -54,6 +56,12 @@ impl PvpStatus {
                     return Err(PartyWireError::Malformed);
                 }
                 push_varint_field(&mut entry, 3, id);
+            }
+            if let Some(attacker) = situation.attacker_placement {
+                if !situation.incoming || situation.situation_id.is_none() {
+                    return Err(PartyWireError::Malformed);
+                }
+                push_message_field(&mut entry, 4, &attacker);
             }
             push_message_field(&mut body, 12, &entry);
         }
@@ -103,6 +111,18 @@ impl PvpStatus {
                     }
                     Some(read_varint(entry, &mut pos)?)
                 };
+                let attacker_placement = if pos == entry.len() {
+                    None
+                } else {
+                    if read_varint(entry, &mut pos)? != 34 {
+                        return Err(PartyWireError::Malformed);
+                    }
+                    Some(
+                        read_bytes(entry, &mut pos)?
+                            .try_into()
+                            .map_err(|_| PartyWireError::Malformed)?,
+                    )
+                };
                 if pos != entry.len() {
                     return Err(PartyWireError::Malformed);
                 }
@@ -110,6 +130,7 @@ impl PvpStatus {
                     incoming: incoming == 1,
                     remaining_ms,
                     situation_id,
+                    attacker_placement,
                 });
             } else if tag & 7 == 0 && (1..=11).contains(&(tag >> 3)) {
                 let slot = &mut values[((tag >> 3) - 1) as usize];
@@ -151,6 +172,7 @@ mod tests {
                 incoming: false,
                 remaining_ms: 2000,
                 situation_id: Some(42),
+                attacker_placement: None,
             }],
         };
         let bytes = status.encode()?;
@@ -167,6 +189,7 @@ mod tests {
                 incoming: true,
                 remaining_ms: 1,
                 situation_id: None,
+                attacker_placement: None,
             };
             65
         ];

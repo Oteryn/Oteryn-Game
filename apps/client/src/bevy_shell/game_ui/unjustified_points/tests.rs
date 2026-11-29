@@ -28,6 +28,7 @@ fn toolbar_pvp_reply_projects_risk_timer_and_controls() -> Result {
         situations: vec![oteryn_client_runtime::party_skull::PvpSituation {
             incoming: true,
             situation_id: None,
+            attacker_placement: None,
             remaining_ms: 9000,
         }],
     };
@@ -228,6 +229,7 @@ fn incoming_capture(identified: bool) -> Result {
                 oteryn_client_runtime::party_skull::PvpSituation {
                     incoming,
                     situation_id: identified.then_some(10 + index.min(2) as u64),
+                    attacker_placement: None,
                     remaining_ms: if (index == 2 && !identified) || (index == 3 && identified) {
                         15000
                     } else {

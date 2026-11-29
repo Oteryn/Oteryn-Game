@@ -205,6 +205,7 @@ pub(super) mod pvp_test {
         DefensiveHit,
         TwoAttackers,
         Legacy,
+        LegacyNewTimer,
     }
 
     pub(in crate::bevy_shell::screenshots) fn run()
@@ -251,6 +252,12 @@ pub(super) mod pvp_test {
     }
 
     #[test]
+    fn pvp_screenshot_legacy_status_counts_only_the_new_timer()
+    -> Result<(), crate::play::capture_test_support::Error> {
+        run_delivery(Delivery::LegacyNewTimer)
+    }
+
+    #[test]
     fn pvp_screenshot_saves_each_attacker_from_one_frame()
     -> Result<(), crate::play::capture_test_support::Error> {
         run_delivery(Delivery::TwoAttackers)
@@ -267,14 +274,14 @@ pub(super) mod pvp_test {
             id[8] = 0x80;
             id
         };
-        let identified = !matches!(delivery, Delivery::Legacy);
+        let identified = !matches!(delivery, Delivery::Legacy | Delivery::LegacyNewTimer);
         let mut caps = vec![CAPABILITY_ANALYSER_V1, CAPABILITY_PARTY_SKULL_V1];
-        let attributed = matches!(delivery, Delivery::DefensiveHit | Delivery::TwoAttackers);
-        if attributed {
-            caps.push(CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1);
-        }
         if identified {
-            caps.push(CAPABILITY_PVP_SITUATION_ID_V1);
+            caps.extend([
+                CAPABILITY_ANALYSER_HIT_ATTRIBUTION_V1,
+                CAPABILITY_PVP_SITUATION_ID_V1,
+                CAPABILITY_PVP_SITUATION_ATTACKER_V1,
+            ]);
         }
         let (client, mut peer) = tokio::io::duplex(64 * 1024);
         // Buffer the handshake so the main test can drive each later exchange in order.
@@ -381,14 +388,21 @@ pub(super) mod pvp_test {
         let steps: &[(u64, &[u64], usize)] = match delivery {
             Delivery::HitFirst => &[(0, &[], 0), (3, &[9], 0), (6, &[9, 10], 1)],
             Delivery::StatusFirst => &[(0, &[], 0), (3, &[9], 1)],
-            Delivery::DefensiveHit => &[(0, &[8], 0), (3, &[9], 1)],
+            Delivery::DefensiveHit => &[(0, &[], 0), (3, &[9], 1)],
             Delivery::Legacy => &[(0, &[], 0), (3, &[9], 0)],
-            Delivery::TwoAttackers => &[(0, &[], 0), (3, &[], 0)],
+            Delivery::LegacyNewTimer => &[(0, &[60000], 0), (2, &[69000, 58000], 1)],
+            Delivery::TwoAttackers => &[(0, &[], 0), (3, &[9, 10], 0)],
         };
         for &(seconds, ids, captures) in steps {
             if seconds == 3 && !matches!(delivery, Delivery::StatusFirst) {
                 sequence += 1;
-                deliver_hit(&app, &mut peer, sequence, attributed.then_some(17)).await?;
+                deliver_hit(&app, &mut peer, sequence, identified.then_some(17)).await?;
+                if matches!(delivery, Delivery::HitFirst) {
+                    // The frame clock drives polling. Pairing uses the mailbox receipt times.
+                    active_link(&app)?
+                        .set_pvp_hit_receipt_for_test(start)
+                        .ok_or("incoming hit receipt")?;
+                }
                 let captures = if matches!(delivery, Delivery::TwoAttackers) {
                     sequence += 1;
                     deliver_hit(&app, &mut peer, sequence, Some(18)).await?;
@@ -419,7 +433,22 @@ pub(super) mod pvp_test {
                     .map(|id| PvpSituation {
                         incoming: true,
                         situation_id: identified.then_some(*id),
-                        remaining_ms: 9000,
+                        attacker_placement: identified.then(|| {
+                            // B's defensive hit has a receipt. C's hostile paralysis only
+                            // appears as a new incoming situation in the status reply.
+                            let marker = if matches!(delivery, Delivery::DefensiveHit) || *id == 10
+                            {
+                                18
+                            } else {
+                                17
+                            };
+                            [marker; 16]
+                        }),
+                        remaining_ms: if matches!(delivery, Delivery::LegacyNewTimer) {
+                            *id
+                        } else {
+                            9000
+                        },
                     })
                     .collect(),
             };
@@ -437,6 +466,11 @@ pub(super) mod pvp_test {
             .await?;
             while active_link(&app)?.party_skull_panel().pending {
                 tokio::task::yield_now().await;
+            }
+            if matches!(delivery, Delivery::HitFirst | Delivery::LegacyNewTimer) {
+                active_link(&app)?
+                    .set_pvp_status_receipt_for_test(start + Duration::from_secs(seconds))
+                    .ok_or("PvP status receipt")?;
             }
             assert_eq!(
                 active_link(&app)?
@@ -461,7 +495,7 @@ pub(super) mod pvp_test {
         }
         if matches!(delivery, Delivery::StatusFirst) {
             sequence += 1;
-            deliver_hit(&app, &mut peer, sequence, None).await?;
+            deliver_hit(&app, &mut peer, sequence, Some(17)).await?;
             app.update();
             let requested = app
                 .world_mut()
@@ -472,8 +506,17 @@ pub(super) mod pvp_test {
         }
         let saved = match delivery {
             Delivery::HitFirst | Delivery::DefensiveHit | Delivery::TwoAttackers => 2,
-            Delivery::StatusFirst | Delivery::Legacy => 1,
+            Delivery::StatusFirst | Delivery::Legacy | Delivery::LegacyNewTimer => 1,
         };
+        app.update();
+        assert_eq!(
+            app.world_mut()
+                .query::<&Screenshot>()
+                .iter(app.world())
+                .count(),
+            0,
+            "no further PvP screenshot is queued"
+        );
         assert_eq!(std::fs::read_dir(fixture.path())?.count(), saved);
         drop(app);
         runner.await?;

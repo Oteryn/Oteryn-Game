@@ -117,4 +117,6 @@ mod tests {
 
 #[path = "party_skull/status.rs"]
 mod status;
-pub use status::{CAPABILITY_PVP_SITUATION_ID_V1, PvpSituation, PvpStatus};
+pub use status::{
+    CAPABILITY_PVP_SITUATION_ATTACKER_V1, CAPABILITY_PVP_SITUATION_ID_V1, PvpSituation, PvpStatus,
+};
