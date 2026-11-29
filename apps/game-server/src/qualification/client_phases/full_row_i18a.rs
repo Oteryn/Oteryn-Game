@@ -31,6 +31,7 @@ type Capacity = oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 struct SpatialFrames {
     armed: bool,
     capacity: Option<Capacity>,
+    frame_times: std::collections::BTreeMap<u64, std::time::Instant>,
     logout_wire: Option<Vec<u8>>,
     replay_frames: Option<Vec<Vec<u8>>>,
     replay_sent: Vec<u8>,
@@ -47,6 +48,9 @@ impl SpatialFrames {
         let Ok(frame) = decode_wire_envelope(bytes) else {
             return;
         };
+        if self.armed && frame.server_sequence() != 0 {
+            self.frame_times.insert(frame.server_sequence(), std::time::Instant::now());
+        }
         if frame.message_type() != MessageType::StateDelta {
             return;
         }
@@ -343,7 +347,35 @@ async fn logout(
         .lock()
         .map_err(|_| "browse observer lock poisoned")?
         .logout_wire = Some(Vec::new());
-    let outcome = client.logout().await?;
+    // Hold the current durable row across the initial wire observation. A post-ACK
+    // SELECT alone can miss an ACK sent immediately before the terminal write.
+    let mut release_gate = sqlx::Connection::begin(&mut database).await?;
+    let held = sqlx::query_scalar::<_, String>(
+        "SELECT game_session_id::text FROM game_durability_reconnect_sessions
+         WHERE world_id=encode($1,'hex')::uuid AND session_state=2
+         AND character_id=encode($2,'hex')::uuid FOR UPDATE",
+    )
+    .bind(clients.world.as_slice())
+    .bind(clients.characters[1].as_slice())
+    .fetch_all(&mut *release_gate)
+    .await?;
+    if held.len() != 1 {
+        return Err(format!("step=logout phase={phase} observed=missing-unique-release-holder").into());
+    }
+    let outcome = {
+        let mut request = std::pin::pin!(client.logout());
+        match tokio::time::timeout(Duration::from_millis(60), request.as_mut()).await {
+            Ok(Ok(outcome)) => {
+                require_logout(phase, outcome)?;
+                return Err(format!("step=logout phase={phase} observed=accepted-with-release-locked").into());
+            }
+            Ok(Err(error)) => return Err(error.into()),
+            Err(_) => {
+                release_gate.rollback().await?;
+                request.await?
+            }
+        }
+    };
     let command_id = outcome.command_id;
     require_logout(phase, outcome)?;
     let active: bool = sqlx::query_scalar(
@@ -512,6 +544,19 @@ fn verify_walk(
     Ok(current)
 }
 
+fn require_walk_delay(elapsed: Duration) -> TestResult {
+    if elapsed < Duration::from_millis(400) {
+        return Err(format!("step=browse-open observed=early-open delay={elapsed:?}").into());
+    }
+    Ok(())
+}
+
+#[test]
+fn browse_audit_rejects_early_open() -> TestResult {
+    assert!(require_walk_delay(Duration::from_millis(399)).is_err());
+    require_walk_delay(Duration::from_millis(400))
+}
+
 fn ordinary_landing(floor_change: bool, teleport: bool) -> bool {
     !floor_change && !teleport
 }
@@ -552,6 +597,7 @@ fn arm_spatial_observer(observed: &Mutex<SpatialFrames>, client: &BrowseSession)
         return Err("step=browse observed=observer-already-armed".into());
     }
     frames.fields = Some(EntityFields::selected(client.selected_capabilities()));
+    frames.frame_times.clear();
     frames.armed = true;
     Ok(())
 }
@@ -589,6 +635,7 @@ async fn browse_open(
     client.take_events();
     let start = tile(client.world_spatial().actor_position)?;
     arm_spatial_observer(observed, client)?;
+    let capacity_before = observed.lock().map_err(|_| "browse observer lock poisoned")?.capacity;
     let (outcome, reply_sequence) =
         browse_command(client, browse::BrowseFieldIntent::Open { position: at }).await?;
     if outcome != tree::ContainerViewOutcome::Opened {
@@ -615,6 +662,9 @@ async fn browse_open(
                     sequence,
                     landings.last().map_or(start, |&(_, at)| at),
                 )?;
+                if matches!(event, SessionEvent::InventoryCapacity(delta) if Some(delta.value) != capacity_before) {
+                    return Err("step=browse-open observed=capacity-change-before-reply".into());
+                }
             }
             event if invalid_open_event(&event) => {
                 return Err("step=browse-open observed=replacement-or-premature-view".into());
@@ -626,6 +676,11 @@ async fn browse_open(
         return Err("step=browse observed=unpaired-wire-sidecar".into());
     }
     let expected = if expect_walk {
+        let (landing, _) = landings.last().ok_or("step=browse-open missing-landing")?;
+        let frames = observed.lock().map_err(|_| "browse observer lock poisoned")?;
+        let last = frames.frame_times.get(landing).ok_or("missing landing timestamp")?;
+        let reply = frames.frame_times.get(&reply_sequence).ok_or("missing Opened timestamp")?;
+        require_walk_delay(reply.saturating_duration_since(*last))?;
         verify_walk(start, target, &landings, reply_sequence, |pos| {
             world.enterable(pos)
                 && ordinary_landing(
@@ -659,6 +714,7 @@ async fn browse_open(
         client.take_events(),
         take_spatial_positions(observed)?,
         expected,
+        capacity_before,
     )?;
     if delta.server_sequence <= reply_sequence || position != expected {
         return Err("step=browse-open observed=invalid-view-delta-order-or-position".into());
@@ -1008,6 +1064,7 @@ async fn close_browse(
     view_id: u8,
 ) -> TestResult {
     let position = tile(client.world_spatial().actor_position)?;
+    let capacity_before = observed.lock().map_err(|_| "browse observer lock poisoned")?.capacity;
     arm_spatial_observer(observed, client)?;
     let payload = tree::encode_container_view_intent(&tree::ContainerViewIntent::Close { view_id })
         .map_err(|error| format!("step=browse-close {error:?}"))?;
@@ -1042,6 +1099,7 @@ async fn close_browse(
         client.take_events(),
         take_spatial_positions(observed)?,
         position,
+        capacity_before,
     )
 }
 
@@ -1049,10 +1107,14 @@ fn verify_browse_tail_events(
     events: Vec<SessionEvent>,
     mut positions: std::collections::BTreeMap<u64, ActorPosition>,
     position: TilePos,
+    capacity_before: Option<Capacity>,
 ) -> TestResult {
     for event in events {
         if let Some(sequence) = sidecar_sequence(&event) {
             check_sidecar_position(&mut positions, sequence, position)?;
+            if matches!(event, SessionEvent::InventoryCapacity(delta) if Some(delta.value) != capacity_before) {
+                return Err("step=browse observed=capacity-change-in-view-tail".into());
+            }
         } else if invalid_open_event(&event)
             || refusal_changed_state(&event, position)
                 && matches!(
@@ -1586,7 +1648,10 @@ fn browse_audit_distinguishes_paired_advisory_frames_from_movement() -> TestResu
             free: 99
         })
     )?);
-    verify_browse_tail_events(vec![event], [(12, position)].into(), distant)?;
+    assert!(verify_browse_tail_events(vec![event.clone()], [(12, position)].into(), distant,
+        Some(InventoryCapacity {capacity: 100, free: 99})).is_err());
+    verify_browse_tail_events(vec![event], [(12, position)].into(), distant,
+        Some(InventoryCapacity {capacity: 100, free: 100}))?;
     assert!(
         verify_browse_tail_events(
             vec![SessionEvent::ContainerViews(AppliedDelta {
@@ -1596,7 +1661,8 @@ fn browse_audit_distinguishes_paired_advisory_frames_from_movement() -> TestResu
                 value: tree::ContainerViews { views: Vec::new() },
             })],
             Default::default(),
-            distant
+            distant,
+            None,
         )
         .is_err()
     );

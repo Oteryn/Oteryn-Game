@@ -42,7 +42,10 @@ pub(super) async fn observe(
         }
         pinned_index(&runtime, admission.active_generation)?
     };
-    if !current(admission, fence).await? { return Some(ContainerObservation::Gone); }
+    // Keep foreground preference across the two fence reads and Ground projection.
+    // The observation still attempts each fence read only once.
+    let _foreground = admission.root.foreground_demand().ok()?;
+    if !current(admission, fence, "before-ground").await? { return Some(ContainerObservation::Gone); }
     if map.overlay.base().tile(pos.x, pos.y, pos.floor).is_none() {
         return Some(ContainerObservation::Gone);
     }
@@ -52,7 +55,7 @@ pub(super) async fn observe(
     let entries = browse_projection::project(ground.overlay(), &ground.facts(&facts), native, index, pos, admission.reset_epoch)?;
     if entries.len() > usize::from(u16::MAX) { return Some(ContainerObservation::Gone); }
     // Durable custody reads may wait while reconnect advances the generation.
-    if !current(admission, fence).await?
+    if !current(admission, fence, "after-ground").await?
         || admission.runtime.lock().await.player_control_facts(actor, fence.game_session_id).is_err()
     { return Some(ContainerObservation::Gone); }
     let (entries, lease) = admission.states.browse_fields.observe(
@@ -61,8 +64,14 @@ pub(super) async fn observe(
     Some(ContainerObservation::BrowseField { position, entries, lease: Some(lease) })
 }
 
-async fn current(admission: &ComposedFreshAdmission<'_, '_, '_>, fence: CurrentCharacterItemFence) -> Option<bool> {
+async fn current(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    fence: CurrentCharacterItemFence,
+    phase: &'static str,
+) -> Option<bool> {
     let store = super::FreshAdmissionStore::from_root(admission.root.clone());
-    let (session, _) = store.current_session_at(fence.game_session_id).await.ok()?;
+    let (session, _) = store.current_session_at(fence.game_session_id).await.map_err(|error| {
+        eprintln!("Browse Field session fence read failed phase={phase} error={error:?}");
+    }).ok()?;
     Some(session.session_state() == super::GameSessionState::Active && super::item_fence_of(session) == Some(fence))
 }
