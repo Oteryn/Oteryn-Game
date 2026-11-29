@@ -666,7 +666,7 @@ fn owner_rat_aggression(
     Ok(Some(owner_number(line, "owner_us")?))
 }
 
-fn require_active_pz_decision(session: &str, previous_expiry: u64) -> TestResult {
+pub(super) fn require_active_pz_decision(session: &str, previous_expiry: u64) -> TestResult {
     let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
     let mut decisions = log.lines().filter(|line| {
         owner_field(line, "event") == Some("logout_pz_decision")

@@ -746,8 +746,16 @@ async fn retreat_and_logout(
     world: &BundleWorld,
 ) -> TestResult {
     retreat(collateral, client, world).await?;
-    wait_combat_clear(client).await?;
-    logout_checked(collateral, client).await
+    if !client
+        .session_mut()
+        .combat_state()
+        .is_some_and(|state| state.in_fight)
+    {
+        return Err("step=5 expected active lock at protection-zone cleanup".into());
+    }
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    logout_checked(collateral, client).await?;
+    client_row_s15b::require_active_pz_decision(&session, 0)
 }
 
 fn require_attribution(client: &DevClientSession) -> TestResult {
@@ -890,10 +898,6 @@ async fn require_quiet(
     }
 }
 
-pub(super) fn exact_health_loss(before: u32, after: u32, attributed_damage: u64) -> bool {
-    attributed_damage > 0 && before.checked_sub(after).map(u64::from) == Some(attributed_damage)
-}
-
 async fn require_damage(
     collateral: &mut Collateral,
     client: &mut DevClientSession,
@@ -912,24 +916,37 @@ async fn require_damage(
         "S15B_DAMAGE_BASELINE step={step} queued-rat-damage={prior_damage}"
     ));
     let before = health(client)?;
+    let mut observed_hp = before;
+    let mut observed_loss = 0;
     let deadline = tokio::time::Instant::now() + duration;
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
     let mut attributed_damage = 0;
     while tokio::time::Instant::now() < deadline {
         client.service_liveness(Duration::from_millis(25)).await?;
-        attributed_damage += collateral
-            .take_checked_events(client)?
-            .iter()
-            .map(|event| incoming_damage(event, Some(monster)))
-            .sum::<u64>();
-        if exact_health_loss(before, health(client)?, attributed_damage) {
+        for event in collateral.take_checked_events(client)? {
+            attributed_damage += incoming_damage(&event, Some(monster));
+            if let SessionEvent::ActorVitals(delta) = event {
+                observed_loss += hp_loss_edge(&mut observed_hp, delta.value.health);
+            }
+        }
+        if attributed_damage > 0
+            && observed_loss == attributed_damage
+            && observed_hp == health(client)?
+        {
+            evidence(&format!(
+                "S15B_CLIENT_DAMAGE step={step} rat={monster:?} attributed={attributed_damage} observed_loss={observed_loss} hp_before={before} hp_after={observed_hp}"
+            ));
             return Ok(());
         }
     }
     Err(format!(
-        "{step} observed=rat-damage:{attributed_damage},hp-before:{before},hp-after:{} need=Rat-attributed damage matching HP loss",
+        "{step} observed=rat-damage:{attributed_damage},hp-loss-edges:{observed_loss},hp-before:{before},hp-after:{} need=Rat-attributed damage matching observed HP loss",
         health(client)?
     ).into())
+}
+
+fn hp_loss_edge(previous: &mut u32, next: u32) -> u64 {
+    u64::from(std::mem::replace(previous, next).saturating_sub(next))
 }
 
 async fn wait_combat_clear(client: &mut DevClientSession) -> TestResult {
@@ -954,7 +971,7 @@ async fn logout_checked(collateral: &mut Collateral, client: &mut DevClientSessi
     let reply = client.session_mut().logout().await?;
     if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(
-            format!("step=logout observed={reply:?} need=Accepted after combat expiry").into(),
+            format!("step=logout observed={reply:?} need=Accepted for ordinary logout").into(),
         );
     }
     collateral.take_checked_events(client)?;
@@ -968,6 +985,17 @@ async fn logout_checked(collateral: &mut Collateral, client: &mut DevClientSessi
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn damage_edges_exclude_visible_healing_but_require_exact_attribution() {
+        let mut hp = 138;
+        assert_eq!(hp_loss_edge(&mut hp, 133), 5);
+        assert_eq!(hp_loss_edge(&mut hp, 134), 0);
+        assert_eq!(hp_loss_edge(&mut hp, 131), 3);
+        assert_eq!(hp, 131);
+        // A coalesced update only proves the loss actually exposed on the wire.
+        assert_eq!(hp_loss_edge(&mut 138, 131), 7);
+    }
 
     #[test]
     fn post_expiry_lock_requires_new_damage_and_rejects_a_carried_deadline() {
@@ -999,15 +1027,6 @@ mod tests {
             Duration::from_secs(2)
         );
         assert_eq!(fresh_quiet_budget(Duration::from_secs(10)), Duration::ZERO);
-    }
-
-    #[test]
-    fn rat_damage_must_account_for_the_exact_health_loss() {
-        assert!(exact_health_loss(100, 96, 4));
-        assert!(!exact_health_loss(100, 93, 4));
-        assert!(!exact_health_loss(100, 98, 4));
-        assert!(!exact_health_loss(100, 100, 0));
-        assert!(!exact_health_loss(100, 101, 4));
     }
 
     #[test]
