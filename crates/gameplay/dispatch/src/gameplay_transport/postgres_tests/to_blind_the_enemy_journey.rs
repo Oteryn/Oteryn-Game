@@ -818,7 +818,7 @@ async fn quest_line(
     *member = next;
     let output = output?;
     let mut reader = output.as_slice();
-    let mut line = None;
+    let mut lines = Vec::new();
     while !reader.is_empty() {
         let frame = crate::gameplay_transport::tcp_tls::read_frame(&mut reader).await?;
         let envelope = decode_wire_envelope(&frame).map_err(debug)?;
@@ -830,11 +830,16 @@ async fn quest_line(
                     .view
             {
                 assert_eq!(found.quest_index, quest_index);
-                assert!(line.replace(found).is_none(), "one quest line per query");
+                lines.push(found);
             }
         }
     }
-    line.ok_or_else(|| "quest line missing from protocol LOG".into())
+    assert_eq!(
+        lines.len(),
+        1,
+        "exactly one quest line arrived through protocol LOG"
+    );
+    Ok(lines.remove(0))
 }
 
 async fn walk(
