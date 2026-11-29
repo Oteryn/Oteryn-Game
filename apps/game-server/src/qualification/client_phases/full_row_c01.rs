@@ -55,6 +55,7 @@ impl Row {
     }
     fn pass(&mut self, case: &'static str, detail: impl std::fmt::Display) {
         if CASES.contains(&case) && self.passed.insert(case) {
+            verdict::Harness::global().progress(case);
             evidence(&format!("COMBAT_CHECK C01 {case} PASS {detail}"));
         }
     }
@@ -134,6 +135,7 @@ async fn walk_exact(
     for &direction in path {
         at = destination(world, at, direction).ok_or("C01 route crosses an invalid landing")?;
         harness_support::route_step(client, direction, at).await?;
+        verdict::Harness::global().progress("walk");
     }
     Ok(())
 }
@@ -456,6 +458,7 @@ async fn buy_melee_kit(
         if entries != [(reference.get(), 1)] || before_gold.checked_sub(after_gold) != Some(u64::from(price)) {
             return Err(format!("C01 Sam item={id} delivery={entries:?} gold={before_gold}->{after_gold} expected_debit={price}").into());
         }
+        verdict::Harness::global().progress("sam-purchase");
         evidence(&format!("C01_PURCHASE actor={actor:?} item={id} quantity=1 debit={price}"));
     }
     Ok(())
@@ -502,6 +505,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("C01 gold fixture did not publish exactly 205 additional gold on fresh admission".into());
     }
+    verdict::Harness::global().progress("gold-fixture-readback");
     let sam = metadata
         .npcs
         .npcs
