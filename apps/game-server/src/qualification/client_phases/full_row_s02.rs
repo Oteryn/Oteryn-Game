@@ -503,9 +503,15 @@ async fn set_open_attack(client: &mut DevClientSession) -> TestResult {
     Ok(())
 }
 
-pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
+pub(super) async fn logout(client: &mut DevClientSession, database_url: &str) -> TestResult {
     check_pending_events(client)?;
-    let reply = client.session_mut().logout().await?;
+    let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
+    let mut db = sqlx::PgConnection::connect(database_url).await?;
+    let reply = client
+        .session_mut()
+        .drain_through_logout(Duration::from_secs(5))
+        .await
+        .map_err(|error| format!("step logout session={session} close check failed: {error}"))?;
     check_pending_events(client)?;
     if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!(
@@ -514,6 +520,21 @@ pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
         )
         .into());
     }
+    let terminal: bool = sqlx::query_scalar(
+        "SELECT EXISTS (SELECT 1 FROM game_durability_reconnect_sessions WHERE game_session_id = $1::uuid AND session_state = 3)",
+    )
+    .bind(&session)
+    .fetch_one(&mut db)
+    .await?;
+    if !terminal {
+        return Err(
+            format!("step logout session={session} accepted without terminal release").into(),
+        );
+    }
+    evidence(&format!(
+        "S02_LOGOUT session={session} close_notify=verified trailing_bytes=0 terminal=true command_id={} server_sequence={}",
+        reply.command_id, reply.result_server_sequence
+    ));
     Ok(())
 }
 
@@ -720,7 +741,7 @@ async fn prepare_fighter(
     if inventory_contents(&initial)? != inventory_before {
         return Err("S02 level fixture changed inventory contents".into());
     }
-    logout(&mut initial).await?;
+    logout(&mut initial, clients.url).await?;
     drop(initial);
     let mut fighter = connect_character(clients, tag, index).await?;
     if fighter.join_snapshot().game_session_id == session {
@@ -999,8 +1020,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         a.join_snapshot().game_session_id,
         b.join_snapshot().game_session_id,
     );
-    logout(&mut a).await?;
-    logout(&mut b).await?;
+    logout(&mut a, clients.url).await?;
+    logout(&mut b, clients.url).await?;
     drop((a, b));
     let mut a = connect_character(clients, 0xb2, 0).await?;
     require_capacity(
@@ -1040,8 +1061,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         return Err("S02 inventory changed across the party scenario and relog".into());
     }
     row.pass("fresh-admission-durable", (durable_a, durable_b, ai, bi));
-    logout(&mut a).await?;
-    logout(&mut b).await?;
+    logout(&mut a, clients.url).await?;
+    logout(&mut b, clients.url).await?;
     Ok(())
 }
 

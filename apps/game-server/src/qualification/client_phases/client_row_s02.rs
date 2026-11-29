@@ -376,8 +376,8 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
         leader.join_snapshot().game_session_id,
         peer.join_snapshot().game_session_id,
     ];
-    logout(&mut leader).await?;
-    logout(&mut peer).await?;
+    logout(&mut leader, clients.url).await?;
+    logout(&mut peer, clients.url).await?;
     drop((leader, peer));
     let mut leader = connect_character(clients, 0x4b, 0).await?;
     require_capacity(
@@ -424,8 +424,8 @@ async fn journey(clients: &SeamClients<'_>, captures: &Path) -> TestResult {
     {
         return Err("S02 client inventory changed across the party scenario and relog".into());
     }
-    logout(&mut leader).await?;
-    logout(&mut peer).await?;
+    logout(&mut leader, clients.url).await?;
+    logout(&mut peer, clients.url).await?;
     Ok(())
 }
 

@@ -1817,7 +1817,7 @@ import sys
 work = Path(sys.argv[1])
 binary = json.loads((work / "identity.json").read_text())["portal_binary"]
 env = json.loads((work / "portal/secrets/env.json").read_text())
-for account in sys.argv[2:]:
+for player, account in enumerate(sys.argv[2:]):
     payload = {"accountId": account, "email": f"nb-{account}@example.invalid",
                "password": secrets.token_urlsafe(48)}
     try:
@@ -1825,6 +1825,7 @@ for account in sys.argv[2:]:
                        capture_output=True, timeout=20, check=True)
     except (OSError, subprocess.SubprocessError):
         raise SystemExit("S02 dedicated Platform account seed failed") from None
+    print(f"NODE_BOOT_EVIDENCE FIXTURE row=S02 player={player} write=platform_account", flush=True)
 PY_S02_SEED
   local index
   local accounts=("$S02_KNIGHT_ACCOUNT" "$S02_SORCERER_ACCOUNT")
@@ -1835,7 +1836,9 @@ PY_S02_SEED
     python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "${accounts[$index]}" "$PVP_WORLD_ID" "${operations[$index]}" "${INTERPRETATION[@]}" \
       "${names[$index]}" "${vocations[$index]}"
+    evidence "FIXTURE row=S02 player=$index write=platform_bootstrap_intent"
     pvp_ops character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "${operations[$index]}"
+    evidence "FIXTURE row=S02 player=$index write=character_bootstrap"
   done
 }
 

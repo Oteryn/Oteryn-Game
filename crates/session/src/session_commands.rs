@@ -298,6 +298,33 @@ impl<S: SessionStream> Session<S> {
         self.poison_on_error(outcome)
     }
 
+    /// Sends one logout and, if accepted, requires a clean end of the byte stream.
+    /// A TLS adapter reports missing close_notify as a read error. Any trailing
+    /// byte after the accepted reply fails the check, even a partial frame.
+    pub async fn drain_through_logout(
+        &mut self,
+        close_deadline: Duration,
+    ) -> Result<LogoutOutcome, SessionError> {
+        let outcome = self.logout().await?;
+        if outcome.result == Some(LogoutResult::Accepted) {
+            let mut trailing = [0_u8; 1];
+            let received = bounded(
+                close_deadline,
+                "logout stream close",
+                self.stream.read(&mut trailing),
+            )
+            .await?;
+            if received != 0 {
+                return Err(io::Error::new(
+                    io::ErrorKind::InvalidData,
+                    "trailing data after accepted logout",
+                )
+                .into());
+            }
+        }
+        Ok(outcome)
+    }
+
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {
         let result = self
             .send_and_read_result(
