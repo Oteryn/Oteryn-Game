@@ -26,9 +26,9 @@ fn capture(
     Ok(())
 }
 
-async fn capacity_baseline(
-    clients: &SeamClients<'_>,
+fn capacity_baseline(
     client: &DevClientSession,
+    committed: &[super::full_row_i03::DurableItem],
 ) -> TestResult<harness_support::CapacityAssertions> {
     use oteryn_protocol_oteryn::inventory_capacity::{
         CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
@@ -43,8 +43,6 @@ async fn capacity_baseline(
     let records = profiles["records"]
         .as_array()
         .ok_or("missing reference weights")?;
-    let committed =
-        super::full_row_i03::durable_items_for(clients.url, &clients.characters[1]).await?;
     if committed.is_empty() {
         return Err("missing committed starter inventory".into());
     }
@@ -52,7 +50,7 @@ async fn capacity_baseline(
     for (_, key, quantity, ..) in committed {
         let mut weights = records
             .iter()
-            .filter(|record| record["production_definition"]["production_key"] == key);
+            .filter(|record| record["production_definition"]["production_key"] == key.as_str());
         let item = weights
             .next()
             .ok_or_else(|| format!("missing reference weight for {key}"))?;
@@ -65,7 +63,7 @@ async fn capacity_baseline(
         carried = carried
             .checked_add(
                 weight
-                    .checked_mul(u64::try_from(quantity)?)
+                    .checked_mul(u64::try_from(*quantity)?)
                     .ok_or("carried weight overflow")?,
             )
             .ok_or("carried weight overflow")?;
@@ -84,16 +82,15 @@ async fn capacity_baseline(
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let directory = std::fs::canonicalize(required("E2E_ALL_CAPTURE_DIR")?)?;
-    if directory
-        .read_dir()?
-        .collect::<Result<Vec<_>, _>>()?
-        .iter()
-        .any(|entry| entry.file_name().to_string_lossy().starts_with("i03"))
-    {
-        return Err("I03 replay requires an empty capture directory at journey start".into());
+    for entry in directory.read_dir()? {
+        if entry?.file_name().to_string_lossy().starts_with("i03") {
+            return Err("I03 capture directory already contains I03 evidence".into());
+        }
     }
+    let committed =
+        super::full_row_i03::durable_items_for(clients.url, &clients.characters[1]).await?;
     let mut client = connect_world(clients, 0x03).await?;
-    let mut capacity = capacity_baseline(clients, &client).await?;
+    let mut capacity = capacity_baseline(&client, &committed)?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let entities = client
         .world_entities()
@@ -297,7 +294,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if uuid_text(fresh.join_snapshot().game_session_id.as_bytes()) == session {
         return Err("I03.client relog reused the LOOK session".into());
     }
-    let mut capacity = capacity_baseline(clients, &fresh).await?;
+    if super::full_row_i03::durable_items_for(clients.url, &clients.characters[1]).await?
+        != committed
+    {
+        return Err("I03.client LOOK changed committed inventory through relog".into());
+    }
+    let mut capacity = capacity_baseline(&fresh, &committed)?;
     assert_unchanged(&mut fresh, &mut capacity, "post-relog LOOK state")?;
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
     assert_unchanged(
@@ -306,6 +308,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "through post-relog asserted logout",
     )?;
     capacity.require_initial()?;
+    if super::full_row_i03::durable_items_for(clients.url, &clients.characters[1]).await?
+        != committed
+    {
+        return Err("I03.client committed inventory changed after the final logout".into());
+    }
     capture(&directory, "i03-self.json", &session, &own_reply)?;
     capture(&directory, "i03-item.json", &session, &item_reply)?;
     capture(&directory, "i03-refusal.json", &session, &refusal_reply)?;

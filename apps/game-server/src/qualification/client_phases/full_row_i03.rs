@@ -25,6 +25,11 @@ async fn look(
     client: &mut DevClientSession,
     target: wire::ItemLookTarget,
 ) -> TestResult<(CommandStatus, wire::ItemLookResult)> {
+    let position = client.world_spatial().actor_position;
+    let inventory = client
+        .inventory()
+        .ok_or("I03 inventory missing before LOOK")?
+        .clone();
     let selection = wire::ItemLookSelection { extended: true };
     let payload = wire::encode_item_look_intent_for(wire::ItemLookIntent { target }, selection)
         .map_err(|error| format!("I03 LOOK encode: {error:?}"))?;
@@ -44,6 +49,13 @@ async fn look(
             "I03_LOOK_REFUSAL command_id={} server_sequence={} status={:?} result={result:?}",
             reply.command_id, reply.server_sequence, reply.status
         ));
+    }
+    if client.inventory() != Some(&inventory) || client.world_spatial().actor_position != position {
+        return Err(format!(
+            "I03 LOOK command_id={} changed inventory or position",
+            reply.command_id
+        )
+        .into());
     }
     Ok((reply.status, result))
 }
@@ -119,9 +131,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let absent = NonZeroU64::new(u64::MAX).ok_or("step-3: invalid test handle")?;
     let inventory_before = client
         .inventory()
-        .ok_or("missing inventory before refusal")?
-        .clone();
-    let position_before = client.world_spatial().actor_position;
+        .ok_or("missing inventory before refusal")?;
     if inventory_before
         .main_backpack
         .iter()
@@ -144,12 +154,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err(
             format!("step-3 unavailable-item refusal mismatch; observed={refusal:?}").into(),
         );
-    }
-
-    if client.inventory() != Some(&inventory_before)
-        || client.world_spatial().actor_position != position_before
-    {
-        return Err("step-3: unavailable LOOK changed inventory or position".into());
     }
 
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -240,6 +244,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )),
     )
     .await?;
+    require_gold(&client, gold, 20)?;
     verdict::Harness::global().progress("spellbook-purchase");
     let handle = carried_handle(&client, spellbook)?;
     require_known_spells(clients).await?;
@@ -273,6 +278,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )),
     )
     .await?;
+    require_gold(&client, gold, 12)?;
     verdict::Harness::global().progress("parchment-purchase");
     let document = write_and_look(&mut client, parchment).await?;
     verdict::Harness::global().progress("written-document");
@@ -287,8 +293,15 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     verify_purchases(&before, &committed, &uuid_text(&clients.characters[0]))?;
     drop(client);
     let mut fresh = connect_character(clients, 0xb4, 0).await?;
-    if fresh.join_snapshot().game_session_id == session || look(&mut fresh, target).await? != near {
-        return Err("step=relog-map-reading observed=session-reused-or-reading-changed".into());
+    if fresh.join_snapshot().game_session_id == session {
+        return Err("step=relog-map-reading observed=session-reused".into());
+    }
+    let relog_position = tile(fresh.world_spatial().actor_position)?;
+    if relog_position != NEAR || look(&mut fresh, target).await? != near {
+        return Err(format!(
+            "step=relog-map-reading position={relog_position:?} expected={NEAR:?}"
+        )
+        .into());
     }
     if durable_items(clients).await? != committed {
         return Err("I03 committed inventory changed at fresh admission".into());
@@ -308,6 +321,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     }
     evidence("I03_CHECK carried-document blank-write-look-relog PASS");
     harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    if durable_items(clients).await? != committed {
+        return Err("I03 relog LOOK changed committed inventory through logout".into());
+    }
     Ok(())
 }
 
@@ -319,6 +335,7 @@ pub(super) type DurableItem = (
     String,
     String,
     i64,
+    Option<String>,
     Option<String>,
     Option<String>,
     Option<String>,
@@ -342,18 +359,18 @@ pub(super) async fn durable_items_for(
              UNION ALL
              SELECT item_instance_id, slot FROM game_character_equipment_slots
                  WHERE character_id = encode($1, 'hex')::uuid
-         ), carried(id, parent, slot) AS (
-             SELECT id, NULL::uuid, slot FROM roots
+         ), carried(id, parent, slot, ordinal) AS (
+             SELECT id, NULL::uuid, slot, NULL::numeric FROM roots
              UNION ALL
-             SELECT e.item_instance_id, e.parent_item_instance_id, NULL::smallint FROM carried c
-                 JOIN (
-                     SELECT item_instance_id, parent_item_instance_id FROM game_item_container_entries
-                     UNION ALL
-                     SELECT item_instance_id, parent_item_instance_id FROM game_item_nested_entries
-                 ) e ON e.parent_item_instance_id = c.id
+             SELECT e.item_instance_id, e.parent_item_instance_id, NULL::smallint, e.placement_ordinal::numeric
+             FROM carried c JOIN (
+                 SELECT item_instance_id, parent_item_instance_id, placement_ordinal FROM game_item_container_entries
+                 UNION ALL
+                 SELECT item_instance_id, parent_item_instance_id, placement_ordinal FROM game_item_nested_entries
+             ) e ON e.parent_item_instance_id = c.id
          )
          SELECT c.id::text, i.definition_production_key, i.quantity, COALESCE(c.parent::text, c.slot::text),
-                t.text, t.writer_character_id::text, t.text_revision::text
+                t.text, t.writer_character_id::text, t.text_revision::text, c.ordinal::text
          FROM carried c JOIN game_item_instances i ON i.item_instance_id = c.id
          LEFT JOIN game_item_texts t ON t.item_instance_id = c.id
          WHERE i.lifecycle = 1 ORDER BY c.id",
@@ -384,7 +401,16 @@ fn verify_purchases(before: &[DurableItem], after: &[DurableItem], writer: &str)
         .iter()
         .filter(|item| !matches!(item.1.as_str(), GOLD_KEY | SPELLBOOK_KEY | PARCHMENT_KEY))
         .collect();
+    let backpack = before
+        .iter()
+        .find(|item| item.3.is_none())
+        .ok_or("I03 durable main backpack missing")?;
     if let ([book], [paper]) = (spellbooks.as_slice(), parchments.as_slice())
+        && book.3.as_deref() == Some(backpack.0.as_str())
+        && paper.3 == book.3
+        && book.7.is_some()
+        && paper.7.is_some()
+        && book.7 != paper.7
         && book.2 == 1
         && book.4.is_none()
         && paper.2 == 1
@@ -486,16 +512,19 @@ fn carried_handle(
     client: &DevClientSession,
     definition: std::num::NonZeroU32,
 ) -> TestResult<NonZeroU64> {
-    client
+    let mut matches = client
         .inventory()
-        .and_then(|inventory| {
-            inventory
-                .entries
-                .iter()
-                .find(|entry| entry.item_definition_ref == definition)
-        })
-        .map(|entry| entry.handle)
-        .ok_or_else(|| "step=spellbook-look observed=missing-carried-handle".into())
+        .ok_or("I03 inventory missing")?
+        .entries
+        .iter()
+        .filter(|entry| entry.item_definition_ref == definition);
+    let item = matches.next().ok_or("I03 carried LOOK target missing")?;
+    if item.count.get() != 1 || matches.next().is_some() {
+        return Err(
+            format!("I03 expected exactly one carried item of definition {definition}").into(),
+        );
+    }
+    Ok(item.handle)
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
