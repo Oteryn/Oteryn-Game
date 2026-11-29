@@ -200,9 +200,10 @@ impl ChannelSpellStates {
                 {
                     let source = tick.provenance.source.as_deref().unwrap_or("none");
                     crate::gameplay_transport::operator_event(&format!(
-                        "event=qualification_poison_tick session={} source={source} due_us={} amount={amount}",
+                        "event=qualification_poison_tick session={} source={source} due_us={} processed_us={} amount={amount}",
                         crate::gameplay_transport::format_connection_trace(*session.as_bytes()),
-                        tick.due
+                        tick.due,
+                        now.get(),
                     ));
                 }
             }

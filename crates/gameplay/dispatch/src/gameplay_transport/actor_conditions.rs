@@ -515,6 +515,16 @@ impl ChannelSpellStates {
             self.source_damage.try_reserve(1).ok()?;
         }
         let before = self.get(runtime, target, session)?;
+        #[cfg(feature = "qualification-cast-evidence")]
+        let (poison_key, previous_poison) = {
+            use oteryn_gameplay_domain::domain::condition::{ConflictKey, DotElement};
+            let key = ConflictKey::Element(DotElement::Poison);
+            let previous = before
+                .owned_conditions()
+                .get(key)
+                .map(|value| value.started_at());
+            (key, previous)
+        };
         let mut next = before.clone();
         let mut primary = None;
         if let Some(amount) = magnitude {
@@ -573,8 +583,21 @@ impl ChannelSpellStates {
                 )
             }),
         });
+        #[cfg(feature = "qualification-cast-evidence")]
+        let applied_poison = next.owned_conditions().get(poison_key).and_then(|value| {
+            (previous_poison != Some(value.started_at()))
+                .then(|| (value.started_at(), value.provenance().source.clone()))
+        });
         if changed && !self.commit(runtime, target, session, next) {
             return None;
+        }
+        #[cfg(feature = "qualification-cast-evidence")]
+        if let Some((applied_us, Some(provenance))) = applied_poison {
+            crate::gameplay_transport::operator_event(&format!(
+                "event=qualification_poison_applied session={} source={provenance} generation={} applied_us={applied_us}",
+                crate::gameplay_transport::format_connection_trace(*session.as_bytes()),
+                source.actor_local_generation(),
+            ));
         }
         if let Some(death) = death {
             self.deaths.push((target, session, death));

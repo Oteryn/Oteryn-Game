@@ -1,14 +1,19 @@
 //! Qualify poison and its cure using a live journey and the original inbound Server frames.
 use super::full_row_c08::{
-    c08_spider_at, cast_c08_cure, poison_observation, poison_status, poison_tick_fact, damage_after, report_condition_receipt, require_isolated_poison_site, travel_to_poison_spider, wait_for_c08_logout, walk_c08, walk_to_c08_isolated_site, C08_PRIMARY_SPAWN,
+    C08_PRIMARY_SPAWN, c08_spider_at, cast_c08_cure, damage_after, poison_observation,
+    poison_status, poison_tick_fact, report_condition_receipt, require_isolated_poison_site,
+    travel_to_poison_spider, wait_for_c08_logout, walk_c08, walk_to_c08_isolated_site,
 };
 use super::*;
+use oteryn_dev_client::native_session::test_support::{capture_inbound, capture_outbound};
 use oteryn_dev_client::{DevClientSession, SessionEvent};
-use oteryn_dev_client::native_session::{test_support::{capture_inbound, capture_outbound}};
 use oteryn_protocol_oteryn::GameSessionId;
 use oteryn_protocol_oteryn::actor_spell::ActorVitals;
 use oteryn_protocol_oteryn::actor_spell_catalog as catalogue;
-use oteryn_protocol_oteryn::{analyser::{AnalyserDamageSource, AnalyserFact, AttributedFact}, damage_element::DamageElement};
+use oteryn_protocol_oteryn::{
+    analyser::{AnalyserDamageSource, AnalyserFact, AttributedFact},
+    damage_element::DamageElement,
+};
 
 const CURE_MANA: u32 = 30;
 const POISON_INTERVAL_US: u64 = 4_000_000;
@@ -19,6 +24,7 @@ struct Replay {
     checkpoints: [(u64, ActorVitals); 5],
     observed: String,
     cast_after_sequence: u64,
+    cast_result_sequence: u64,
     cast_wire: Vec<u8>,
 }
 
@@ -28,7 +34,7 @@ async fn next_damage(
     pending: &mut std::collections::VecDeque<SessionEvent>,
     above: u32,
     seconds: u64,
-    spiders: [oteryn_dev_client::EntityRef; 3],
+    spider: oteryn_dev_client::EntityRef,
     periodic: bool,
 ) -> TestResult<(u64, ActorVitals, Vec<u32>)> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(seconds);
@@ -36,13 +42,19 @@ async fn next_damage(
     let mut attributed_damage = 0u32;
     let mut poison_amounts = Vec::new();
     loop {
-        if client.world_entities().and_then(|entities| entities.get(&spiders[0])).is_none() {
+        if client
+            .world_entities()
+            .and_then(|entities| entities.get(&spider))
+            .is_none()
+        {
             return Err("C08 authored spider generation left the damage observation".into());
         }
         pending.extend(client.take_events());
         while let Some(event) = pending.pop_front() {
             match event {
-                SessionEvent::ActorVitals(delta) if observed.is_some() || delta.value.health < above => {
+                SessionEvent::ActorVitals(delta)
+                    if observed.is_some() || delta.value.health < above =>
+                {
                     if observed.is_some_and(|(_, vitals)| vitals.health < delta.value.health) {
                         return Err("C08 health recovered during the damage observation".into());
                     }
@@ -51,7 +63,7 @@ async fn next_damage(
                 SessionEvent::AnalyserAttributedFacts(delta) => {
                     for fact in &delta.value {
                         if let AnalyserFact::DamageInput { value, .. } = fact.fact {
-                            if damage_kind(fact, &spiders, periodic)? {
+                            if damage_kind(fact, spider, periodic)? {
                                 poison_amounts.push(value.get());
                             }
                             attributed_damage = attributed_damage
@@ -65,7 +77,11 @@ async fn next_damage(
             // The analyser and vitals can arrive in either order. Preserve the
             // later frames for the next checkpoint when the amounts first agree.
             if let Some((sequence, vitals)) = observed
-                && (if periodic { poison_amounts.len() >= 2 } else { attributed_damage > 0 })
+                && (if periodic {
+                    poison_amounts.len() >= 2
+                } else {
+                    attributed_damage > 0
+                })
                 && above - vitals.health == attributed_damage
             {
                 return Ok((sequence, vitals, poison_amounts));
@@ -80,12 +96,24 @@ async fn next_damage(
     }
 }
 
-fn damage_kind(fact: &AttributedFact, spiders: &[oteryn_dev_client::EntityRef], periodic: bool) -> TestResult<bool> {
-    let AnalyserFact::DamageInput { value, element, source } = fact.fact else {
+fn damage_kind(
+    fact: &AttributedFact,
+    spider: oteryn_dev_client::EntityRef,
+    periodic: bool,
+) -> TestResult<bool> {
+    let AnalyserFact::DamageInput {
+        value,
+        element,
+        source,
+    } = fact.fact
+    else {
         return Err("C08 expected a damage fact".into());
     };
-    if fact.attacker.is_some_and(|attacker| spiders.contains(&attacker)) && element == DamageElement::Physical
-        && matches!(source, AnalyserDamageSource::Creature(_)) && value.get() <= 20 {
+    if fact.attacker == Some(spider)
+        && element == DamageElement::Physical
+        && matches!(source, AnalyserDamageSource::Creature(_))
+        && value.get() <= 20
+    {
         return Ok(false);
     }
     if periodic && poison_tick_fact(fact) && (1..=2).contains(&value.get()) {
@@ -94,43 +122,61 @@ fn damage_kind(fact: &AttributedFact, spiders: &[oteryn_dev_client::EntityRef], 
     Err(format!("C08 unexpected damage attribution or magnitude: {fact:?}").into())
 }
 
-fn verify_tick_receipts(client: &DevClientSession, spiders: [oteryn_dev_client::EntityRef; 3], amounts: &[u32]) -> TestResult {
-    use std::io::BufRead;
-    let session = format!("session={}", uuid_text(client.join_snapshot().game_session_id.as_bytes()));
-    let sources = spiders.map(|spider| format!("source=creature:{}", spider.identity.iter().map(|byte| format!("{byte:02x}")).collect::<String>()));
-    let log = std::fs::File::open(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
-    let mut source = None;
+fn verify_tick_receipts(
+    client: &DevClientSession,
+    spider: oteryn_dev_client::EntityRef,
+    amounts: &[u32],
+) -> TestResult {
+    use super::full_row_c08::{c08_timing_receipts, timing_field};
+    let session = client.join_snapshot().game_session_id;
+    let session_field = format!("session={}", uuid_text(session.as_bytes()));
+    let identity = spider
+        .identity
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    let source = format!("source=creature:{identity}");
+    let applications = c08_timing_receipts(client, "qualification_poison_applied")?;
+    let [application] = applications.as_slice() else {
+        return Err(
+            format!("C08 requires one authoritative poison application: {applications:?}").into(),
+        );
+    };
+    if !application.split_whitespace().any(|field| field == source)
+        || timing_field(application, "generation")? != spider.generation
+    {
+        return Err(format!(
+            "C08 melee and poison application have different owners: {application}"
+        )
+        .into());
+    }
+    evidence(&format!("C08_CLIENT_APPLICATION {application}"));
+    let applied_us = timing_field(application, "applied_us")?;
     let mut ticks = Vec::new();
-    for line in std::io::BufReader::new(log).lines() {
-        let line = line?;
-        let tokens = line.split_ascii_whitespace();
-        if !tokens.clone().any(|token| token == "event=qualification_poison_tick")
-            || !tokens.clone().any(|token| token == session)
-        {
-            continue;
-        }
-        let publisher = tokens.clone().find(|token| token.starts_with("source="))
-            .ok_or("C08 poison tick did not identify its source")?;
-        let exact = sources.iter().find(|candidate| candidate.as_str() == publisher)
-            .ok_or_else(|| format!("C08 poison came from outside the authored encounter: {line}"))?;
-        if let Some(tick) = read_tick_receipt(&line, &session, source.get_or_insert(exact).as_str())? {
+    for line in c08_timing_receipts(client, "qualification_poison_tick")? {
+        if let Some(receipt) = read_tick_receipt(&line, &session_field, &source)? {
             evidence(&format!("C08_CLIENT_TICK_RECEIPT {line}"));
-            ticks.push(tick);
+            ticks.push(receipt);
         }
     }
-    verify_tick_series(&ticks, amounts)?;
-    let session = client.join_snapshot().game_session_id;
-    let first_due = ticks[0].0;
+    verify_tick_series(applied_us, &ticks, amounts)?;
     use harness_support::{DamageKey, DamageValue, ServerDamageEvidence};
-    let records: Vec<_> = ticks.into_iter().map(|(due_us, amount)| ServerDamageEvidence {
-        key: DamageKey::ConditionTick { session, due_us },
-        value: DamageValue::Hit(u64::from(amount)),
-    }).collect();
+    let records: Vec<_> = ticks
+        .into_iter()
+        .map(|tick| ServerDamageEvidence {
+            key: DamageKey::ConditionTick {
+                session,
+                due_us: tick.due_us,
+            },
+            value: DamageValue::Hit(u64::from(tick.amount)),
+        })
+        .collect();
     for (index, amount) in amounts.iter().enumerate() {
-        let due_us = (index as u64).checked_mul(POISON_INTERVAL_US)
-            .and_then(|offset| first_due.checked_add(offset)).ok_or("C08 poison deadline overflow")?;
         harness_support::server_damage_oracle(
-            DamageKey::ConditionTick { session, due_us },
+            DamageKey::ConditionTick {
+                session,
+                due_us: tick_deadline(applied_us, index)?,
+            },
             DamageValue::Hit(u64::from(*amount)),
             &records,
         )?;
@@ -138,9 +184,19 @@ fn verify_tick_receipts(client: &DevClientSession, spiders: [oteryn_dev_client::
     Ok(())
 }
 
-fn read_tick_receipt(line: &str, session: &str, source: &str) -> TestResult<Option<(u64, u32)>> {
-    let mut tokens = line.split_ascii_whitespace();
-    if !tokens.clone().any(|token| token == "event=qualification_poison_tick")
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct TickReceipt {
+    due_us: u64,
+    processed_us: u64,
+    amount: u32,
+}
+
+fn read_tick_receipt(line: &str, session: &str, source: &str) -> TestResult<Option<TickReceipt>> {
+    use super::full_row_c08::timing_field;
+    let tokens = line.split_ascii_whitespace();
+    if !tokens
+        .clone()
+        .any(|token| token == "event=qualification_poison_tick")
         || !tokens.clone().any(|token| token == session)
     {
         return Ok(None);
@@ -148,19 +204,38 @@ fn read_tick_receipt(line: &str, session: &str, source: &str) -> TestResult<Opti
     if !tokens.clone().any(|token| token == source) {
         return Err(format!("C08 poison came from a different source: {line}").into());
     }
-    let due = tokens.clone().find_map(|token| token.strip_prefix("due_us="))
-        .ok_or("C08 tick deadline absent")?.parse()?;
-    let amount = tokens.find_map(|token| token.strip_prefix("amount="))
-        .ok_or("C08 tick amount absent")?.parse()?;
-    Ok(Some((due, amount)))
+    Ok(Some(TickReceipt {
+        due_us: timing_field(line, "due_us")?,
+        processed_us: timing_field(line, "processed_us")?,
+        amount: timing_field(line, "amount")?.try_into()?,
+    }))
 }
 
-fn verify_tick_series(ticks: &[(u64, u32)], amounts: &[u32]) -> TestResult {
-    if ticks.len() < 2 || !ticks.iter().map(|&(_, amount)| amount).eq(amounts.iter().copied())
-        || !ticks.windows(2).all(|pair| pair[1].0.checked_sub(pair[0].0) == Some(POISON_INTERVAL_US)
-            && pair[1].1 <= pair[0].1)
-    {
-        return Err(format!("C08 poison tick timing or amounts disagreed: owner={ticks:?} wire={amounts:?}").into());
+// Global Poisoned: first delayed tick at four seconds, then every four seconds.
+fn tick_deadline(applied_us: u64, index: usize) -> TestResult<u64> {
+    u64::try_from(index)?
+        .checked_add(1)
+        .and_then(|tick| tick.checked_mul(POISON_INTERVAL_US))
+        .and_then(|offset| applied_us.checked_add(offset))
+        .ok_or_else(|| "C08 poison deadline overflow".into())
+}
+
+fn verify_tick_series(applied_us: u64, ticks: &[TickReceipt], amounts: &[u32]) -> TestResult {
+    if ticks.len() < 2 || ticks.len() != amounts.len() {
+        return Err(
+            format!("C08 incomplete poison ticks: owner={ticks:?} wire={amounts:?}").into(),
+        );
+    }
+    for (index, (receipt, amount)) in ticks.iter().zip(amounts).enumerate() {
+        let expected = tick_deadline(applied_us, index)?;
+        if receipt.due_us != expected
+            || receipt.processed_us != expected
+            || receipt.amount != *amount
+            || !(1..=2).contains(amount)
+            || (index > 0 && receipt.amount > ticks[index - 1].amount)
+        {
+            return Err(format!("C08 poison tick did not match its application-relative deadline or wire damage: applied_us={applied_us} expected_us={expected} owner={receipt:?} wire={amount}").into());
+        }
     }
     Ok(())
 }
@@ -186,9 +261,13 @@ pub(super) fn precast_vitals(
                         || !poison_tick_fact(fact)
                         || !(1..=2).contains(&value.get())
                     {
-                        return Err(format!("C08 unexpected damage in cast receipt: {fact:?}").into());
+                        return Err(
+                            format!("C08 unexpected damage in cast receipt: {fact:?}").into()
+                        );
                     }
-                    damage = damage.checked_add(value.get()).ok_or("C08 pre-cast damage overflow")?;
+                    damage = damage
+                        .checked_add(value.get())
+                        .ok_or("C08 pre-cast damage overflow")?;
                 }
             }
             _ => {}
@@ -202,17 +281,29 @@ pub(super) fn precast_vitals(
     Ok(observed)
 }
 
-pub(super) fn verify_cure_vitals(before: ActorVitals, after: ActorVitals, advertised_mana: u32) -> TestResult {
-    if advertised_mana != CURE_MANA || after.mana.checked_add(CURE_MANA) != Some(before.mana)
-        || before.health != after.health {
+pub(super) fn verify_cure_vitals(
+    before: ActorVitals,
+    after: ActorVitals,
+    advertised_mana: u32,
+) -> TestResult {
+    if advertised_mana != CURE_MANA
+        || after.mana.checked_add(CURE_MANA) != Some(before.mana)
+        || before.health != after.health
+    {
         return Err(format!("C08 cure vitals or Global cost disagreed: before={before:?} after={after:?} advertised={advertised_mana}").into());
     }
     Ok(())
 }
 
-fn verify_cure_window(remaining: Option<i64>, sampled: u64, cleared: u64, post: Option<i64>) -> TestResult {
+fn verify_cure_window(
+    remaining: Option<i64>,
+    sampled: u64,
+    cleared: u64,
+    post: Option<i64>,
+) -> TestResult {
     if post.is_some()
-        || !remaining.and_then(|remaining| u64::try_from(remaining).ok())
+        || !remaining
+            .and_then(|remaining| u64::try_from(remaining).ok())
             .zip(cleared.checked_sub(sampled))
             .is_some_and(|(remaining, elapsed)| remaining > elapsed)
     {
@@ -240,19 +331,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     if poison_status(&mut client).await? {
         return Err("C08 initial character already poisoned".into());
     }
-    // Resolve all authored spiders while the player is still in the safe
-    // starting area. Once the encounter begins, the client stays on the wire.
     let spider = c08_spider_at(&mut client, &metadata.spawns, C08_PRIMARY_SPAWN).await?;
-    let south = c08_spider_at(
-        &mut client,
-        &metadata.spawns,
-        TilePos { x: 32463, y: 32229, floor: -7 },
-    ).await?;
-    let northeast = c08_spider_at(
-        &mut client,
-        &metadata.spawns,
-        TilePos { x: 32468, y: 32223, floor: -7 },
-    ).await?;
     if poison_status(&mut client).await? {
         return Err("C08 character was poisoned before approaching the encounter".into());
     }
@@ -260,17 +339,19 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     let before_sequence = client.last_server_sequence();
     client.take_events();
     let mut approach = std::collections::VecDeque::new();
-    travel_to_poison_spider(&mut client, world, &metadata.spawns, Some((spider, &mut approach))).await?;
-    if south == spider || northeast == spider || south == northeast {
-        return Err("C08 authored pack members share a runtime identity".into());
-    }
-    let spiders = [spider, south, northeast];
-    evidence(&format!("C08_CLIENT_PACK spiders={spiders:?}"));
+    travel_to_poison_spider(
+        &mut client,
+        world,
+        &metadata.spawns,
+        Some((spider, &mut approach)),
+    )
+    .await?;
+    evidence(&format!("C08_CLIENT_PRIMARY spider={spider:?}"));
     let (direct_sequence, direct, _) =
-        next_damage(&mut client, &mut approach, before.health, 30, spiders, false).await?;
+        next_damage(&mut client, &mut approach, before.health, 30, spider, false).await?;
     let (delayed_sequence, delayed, poison_amounts) =
-        next_damage(&mut client, &mut approach, direct.health, 15, spiders, true).await?;
-    verify_tick_receipts(&client, spiders, &poison_amounts)?;
+        next_damage(&mut client, &mut approach, direct.health, 15, spider, true).await?;
+    verify_tick_receipts(&client, spider, &poison_amounts)?;
     if !poison_status(&mut client).await? {
         return Err("C08 Poison Spider damage did not leave an active poison condition".into());
     }
@@ -288,7 +369,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     let (active_sequence, remaining) = poison_observation(&mut client).await?;
     let active_ts = report_condition_receipt(&client, active_sequence)?;
     if !remaining.is_some_and(|remaining| remaining > 0) || entry.mana != CURE_MANA {
-        return Err("C08 cure precondition failed: finite poison and Global 30 mana required".into());
+        return Err(
+            "C08 cure precondition failed: finite poison and Global 30 mana required".into(),
+        );
     }
     let pre_cast = *client.actor_vitals().ok_or("C08 pre-cast vitals absent")?;
     let pre_cast_sequence = client.last_server_sequence();
@@ -297,9 +380,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     let (cast, cast_wire) = capture_outbound(cast_c08_cure(
         &mut client,
         std::num::NonZeroU32::new(entry.cast_index).ok_or("C08 zero cast index")?,
-    )).await;
+    ))
+    .await;
     let cast = cast?;
-    let dispel = cast.actor_vitals_delta.ok_or("C08 cure vitals delta absent")?;
+    let dispel = cast
+        .actor_vitals_delta
+        .ok_or("C08 cure vitals delta absent")?;
     let dispel_sequence = dispel.server_sequence;
     let dispelled = dispel.value;
     let cast_events = client.take_events();
@@ -362,7 +448,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     {
         return Err("C08 relog did not preserve the cured state and exact retreat position".into());
     }
-    if c08_item_observation(&mut fresh)? != original_items || c08_durable_items(&dedicated).await? != durable_items {
+    if c08_item_observation(&mut fresh)? != original_items
+        || c08_durable_items(&dedicated).await? != durable_items
+    {
         return Err("C08 fresh admission changed durable inventory".into());
     }
     wait_for_c08_logout(&mut fresh, None).await?;
@@ -371,6 +459,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
         account,
         session,
         cast_after_sequence,
+        cast_result_sequence: cast.result_server_sequence,
         cast_wire,
         checkpoints: [
             (before_sequence, before),
@@ -386,19 +475,113 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<Replay> {
     })
 }
 
+fn check_cured_health(health: &mut u32, next: u32, sequence: u64) -> TestResult {
+    if next < *health {
+        return Err(format!(
+            "C08 lost HP after cure: server_sequence={sequence} health={health}->{next}"
+        )
+        .into());
+    }
+    *health = next;
+    Ok(())
+}
+
+fn check_cured_damage(facts: &[AttributedFact], sequence: u64) -> TestResult {
+    if let Some(hit) = facts
+        .iter()
+        .find(|fact| matches!(fact.fact, AnalyserFact::DamageInput { .. }))
+    {
+        return Err(
+            format!("C08 damage after cure: server_sequence={sequence} fact={hit:?}").into(),
+        );
+    }
+    Ok(())
+}
+
+async fn audit_cured_retreat(
+    frames: &[u8],
+    session: GameSessionId,
+    cast_result_sequence: u64,
+    mut health: u32,
+) -> TestResult {
+    use oteryn_dev_client::native_session::read_frame;
+    use oteryn_protocol_oteryn::{
+        MessageType, actor_spell as vitals, analyser as damage, decode_server_accepted,
+        decode_state_delta, decode_wire_envelope,
+    };
+    let mut cursor = std::io::Cursor::new(frames);
+    let mut current = None;
+    let mut saw_cast_vitals = false;
+    while cursor.position() < frames.len() as u64 {
+        let body = read_frame(&mut cursor).await?;
+        let frame = decode_wire_envelope(&body)?;
+        if frame.message_type() == MessageType::ServerAccepted {
+            current = Some(decode_server_accepted(frame.payload())?.game_session_id);
+        }
+        let sequence = frame.server_sequence();
+        if current != Some(session)
+            || sequence <= cast_result_sequence
+            || frame.message_type() != MessageType::StateDelta
+        {
+            continue;
+        }
+        let delta = decode_state_delta(frame.payload())?;
+        match delta.domain_id {
+            vitals::STATE_DOMAIN_ACTOR_VITALS => {
+                let observed = vitals::decode_actor_vitals(delta.payload).map_err(|error| {
+                    format!("C08 cured retreat invalid vitals at {sequence}: {error:?}")
+                })?;
+                check_cured_health(&mut health, observed.health, sequence)?;
+                saw_cast_vitals = true;
+            }
+            damage::STATE_DOMAIN_ACTOR_ANALYSER => {
+                let facts =
+                    damage::decode_attributed_analyser_facts(delta.payload).map_err(|error| {
+                        format!("C08 cured retreat invalid damage at {sequence}: {error:?}")
+                    })?;
+                check_cured_damage(&facts, sequence)?;
+            }
+            _ => {}
+        }
+    }
+    if !saw_cast_vitals {
+        return Err("C08 cured retreat audit did not find the cast vitals frame".into());
+    }
+    Ok(())
+}
+
 async fn qualify(clients: &SeamClients<'_>) -> TestResult<String> {
-    let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C08 capture directory absent")?;
+    let directory =
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C08 capture directory absent")?;
     let (result, frames) = capture_inbound(journey(clients)).await;
     let path = Path::new(&directory).join("c08-inbound.bin");
-    let mut file = std::fs::OpenOptions::new().write(true).create_new(true).open(&path)?;
+    let mut file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
+        .open(&path)?;
     std::io::Write::write_all(&mut file, &frames)?;
     drop(file);
     let replay = result?;
     audit_c08_frames(&frames).await?;
+    audit_cured_retreat(
+        &frames,
+        replay.session,
+        replay.cast_result_sequence,
+        replay.checkpoints[3].1.health,
+    )
+    .await?;
     let dedicated = replay.account.clients(clients);
-    let checkpoints = replay.checkpoints.iter().map(|(sequence, vitals)| {
-        Ok((*sequence, oteryn_protocol_oteryn::actor_spell::encode_actor_vitals(vitals).map_err(|error| format!("encode C08 vitals: {error:?}"))?))
-    }).collect::<TestResult<Vec<_>>>()?;
+    let checkpoints = replay
+        .checkpoints
+        .iter()
+        .map(|(sequence, vitals)| {
+            Ok((
+                *sequence,
+                oteryn_protocol_oteryn::actor_spell::encode_actor_vitals(vitals)
+                    .map_err(|error| format!("encode C08 vitals: {error:?}"))?,
+            ))
+        })
+        .collect::<TestResult<Vec<_>>>()?;
     let metadata = (
         dedicated.characters[0],
         replay.session.as_bytes(),
@@ -406,17 +589,23 @@ async fn qualify(clients: &SeamClients<'_>) -> TestResult<String> {
         replay.cast_after_sequence,
         replay.cast_wire,
     );
-    let mut metadata_file = std::fs::OpenOptions::new().write(true).create_new(true)
+    let mut metadata_file = std::fs::OpenOptions::new()
+        .write(true)
+        .create_new(true)
         .open(Path::new(&directory).join("c08-checkpoints.json"))?;
     let metadata = serde_json::to_vec(&metadata)?;
     std::io::Write::write_all(&mut metadata_file, &metadata)?;
     use sha2::{Digest, Sha256};
     let digest = |bytes: &[u8]| -> String {
-        Sha256::digest(bytes).iter().map(|byte| format!("{byte:02x}")).collect()
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
     };
     evidence(&format!(
         "C08_CAPTURE_SHA256 inbound={} checkpoints={}",
-        digest(&frames), digest(&metadata),
+        digest(&frames),
+        digest(&metadata),
     ));
     Ok(format!("{} relog=verified", replay.observed))
 }
@@ -424,7 +613,9 @@ async fn qualify(clients: &SeamClients<'_>) -> TestResult<String> {
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     character_prep::declare_seeded("C08.client", "level-10-sorcerer", "Cure Poison eligibility");
     let started = std::time::Instant::now();
-    match verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(qualify(clients))).await {
+    match verdict::indexed_timeout(Duration::from_secs(420), verdict::observe(qualify(clients)))
+        .await
+    {
         Ok(Ok(observed)) => evidence(&format!(
             "e2e_all scenario=C08.client status=CAPTURED seconds={:.3} evidence={observed}",
             started.elapsed().as_secs_f64()
@@ -466,31 +657,100 @@ mod tests {
     #[test]
     fn c08_rejects_wrong_spider_damage_and_out_of_range_hits() -> TestResult {
         let exact = spider(1);
-        let pack = [exact, spider(2)];
-        assert!(!damage_kind(&hit(DamageElement::Physical, 17, Some(pack[1]))?, &pack, true)?);
-        assert!(!damage_kind(&hit(DamageElement::Physical, 20, Some(exact))?, &[exact], false)?);
-        assert!(damage_kind(&hit(DamageElement::Physical, 21, Some(exact))?, &[exact], false).is_err());
-        assert!(damage_kind(&hit(DamageElement::Physical, 1, Some(spider(2)))?, &[exact], true).is_err());
-        assert!(damage_kind(&hit(DamageElement::Earth, 2, None)?, &[exact], true)?);
-        assert!(damage_kind(&hit(DamageElement::Earth, 3, None)?, &[exact], true).is_err());
+        assert!(!damage_kind(
+            &hit(DamageElement::Physical, 20, Some(exact))?,
+            exact,
+            false
+        )?);
+        assert!(
+            damage_kind(
+                &hit(DamageElement::Physical, 21, Some(exact))?,
+                exact,
+                false
+            )
+            .is_err()
+        );
+        assert!(
+            damage_kind(
+                &hit(DamageElement::Physical, 1, Some(spider(2)))?,
+                exact,
+                false
+            )
+            .is_err()
+        );
+        assert!(
+            damage_kind(
+                &hit(DamageElement::Physical, 1, Some(spider(2)))?,
+                exact,
+                true
+            )
+            .is_err()
+        );
+        assert!(damage_kind(
+            &hit(DamageElement::Earth, 2, None)?,
+            exact,
+            true
+        )?);
+        assert!(damage_kind(&hit(DamageElement::Earth, 3, None)?, exact, true).is_err());
         Ok(())
     }
 
     #[test]
     fn c08_rejects_an_attackerless_tick_with_foreign_owner_provenance() -> TestResult {
-        let line = "event=qualification_poison_tick session=one source=creature:b due_us=7 amount=2";
-        assert_eq!(read_tick_receipt(line, "session=one", "source=creature:b")?, Some((7, 2)));
-        assert_eq!(read_tick_receipt(line, "session=two", "source=creature:b")?, None);
+        let line = "event=qualification_poison_tick session=one source=creature:b due_us=7 processed_us=7 amount=2";
+        assert_eq!(
+            read_tick_receipt(line, "session=one", "source=creature:b")?,
+            Some(TickReceipt {
+                due_us: 7,
+                processed_us: 7,
+                amount: 2
+            })
+        );
+        assert_eq!(
+            read_tick_receipt(line, "session=two", "source=creature:b")?,
+            None
+        );
         assert!(read_tick_receipt(line, "session=one", "source=creature:a").is_err());
         Ok(())
     }
 
     #[test]
-    fn c08_requires_consecutive_global_ticks_and_matching_wire_amounts() -> TestResult {
-        verify_tick_series(&[(1, 2), (4_000_001, 1)], &[2, 1])?;
-        assert!(verify_tick_series(&[(1, 2), (8_000_001, 1)], &[2, 1]).is_err());
-        assert!(verify_tick_series(&[(1, 1), (4_000_001, 2)], &[1, 2]).is_err());
-        assert!(verify_tick_series(&[(1, 2), (4_000_001, 1)], &[1, 2]).is_err());
+    fn c08_requires_application_relative_cadence_and_matching_wire_amounts() -> TestResult {
+        let tick = |due_us, amount| TickReceipt {
+            due_us,
+            processed_us: due_us,
+            amount,
+        };
+        let exact = [tick(4_000_001, 2), tick(8_000_001, 1)];
+        verify_tick_series(1, &exact, &[2, 1])?;
+        assert!(verify_tick_series(1, &[tick(2_000_001, 2), tick(6_000_001, 1)], &[2, 1]).is_err());
+        assert!(
+            verify_tick_series(
+                1,
+                &[
+                    exact[0],
+                    TickReceipt {
+                        processed_us: 10_273_001,
+                        ..exact[1]
+                    }
+                ],
+                &[2, 1]
+            )
+            .is_err()
+        );
+        assert!(verify_tick_series(1, &[exact[0], tick(12_000_001, 1)], &[2, 1]).is_err());
+        assert!(verify_tick_series(1, &[tick(4_000_001, 1), tick(8_000_001, 2)], &[1, 2]).is_err());
+        assert!(verify_tick_series(1, &exact, &[1, 2]).is_err());
+        Ok(())
+    }
+
+    #[test]
+    fn c08_rejects_a_residual_tick_during_retreat_even_if_health_recovers() -> TestResult {
+        let mut health = 150;
+        check_cured_health(&mut health, 151, 80)?;
+        assert!(check_cured_health(&mut health, 150, 81).is_err());
+        check_cured_damage(&[], 81)?;
+        assert!(check_cured_damage(&[hit(DamageElement::Earth, 1, None)?], 82).is_err());
         Ok(())
     }
 
@@ -505,10 +765,33 @@ mod tests {
             harmony: 0,
             serene: false,
         };
-        let correct = ActorVitals { mana: 120, ..before };
+        let correct = ActorVitals {
+            mana: 120,
+            ..before
+        };
         verify_cure_vitals(before, correct, 30)?;
-        assert!(verify_cure_vitals(before, ActorVitals { mana: 121, ..before }, 29).is_err());
-        assert!(verify_cure_vitals(before, ActorVitals { health: 151, ..correct }, 30).is_err());
+        assert!(
+            verify_cure_vitals(
+                before,
+                ActorVitals {
+                    mana: 121,
+                    ..before
+                },
+                29
+            )
+            .is_err()
+        );
+        assert!(
+            verify_cure_vitals(
+                before,
+                ActorVitals {
+                    health: 151,
+                    ..correct
+                },
+                30
+            )
+            .is_err()
+        );
         verify_cure_window(Some(5_000), 100, 200, None)?;
         assert!(verify_cure_window(Some(100), 100, 200, None).is_err());
         assert!(verify_cure_window(Some(5_000), 100, 200, Some(1)).is_err());

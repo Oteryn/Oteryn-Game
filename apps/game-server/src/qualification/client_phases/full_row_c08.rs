@@ -134,7 +134,7 @@ async fn fund_bread(clients: &SeamClients<'_>) -> TestResult {
              planned_platinum_item_instance_id, planned_gold_item_instance_id, backpack_item_instance_id
            )
            SELECT uuidv7(), uuidv7(), uuidv7(), 1, sha256('C08 food funds'),
-             r.character_id, r.account_id, $2::uuid, $3::uuid, 1,
+             r.character_id, r.account_id, encode($2,'hex')::uuid, encode($3,'hex')::uuid, 1,
              $4, 0, 1, sha256('C08 food funds'), 1, uuidv7(), uuidv7(), s.item_instance_id
            FROM game_character_roots r JOIN game_item_container_slots s USING (character_id)
            WHERE r.character_id = encode($1,'hex')::uuid
@@ -188,7 +188,7 @@ async fn check_bread_funds(
         money::decode_reply(&reply.payload).map_err(|e| format!("C08 food balance: {e:?}"))?;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
     let durable: i64 = sqlx::query_scalar(
-        "SELECT balance FROM game_account_bank_balances WHERE account_id = $1::uuid AND world_id = $2::uuid",
+        "SELECT balance FROM game_account_bank_balances WHERE account_id = $1::uuid AND world_id = encode($2,'hex')::uuid",
     ).bind(&clients.accounts[0]).bind(clients.world).fetch_one(&mut db).await?;
     if view.carried_gold != 0
         || view.bank_gold != u64::from(expected)
@@ -803,7 +803,7 @@ fn antidote(client: &mut DevClientSession) -> TestResult<(NonZeroU32, u32)> {
     ))
 }
 
-fn c08_timing_receipts(client: &DevClientSession, event: &str) -> TestResult<Vec<String>> {
+pub(super) fn c08_timing_receipts(client: &DevClientSession, event: &str) -> TestResult<Vec<String>> {
     use std::io::BufRead;
 
     let session = format!("session={}", uuid_text(client.join_snapshot().game_session_id.as_bytes()));
@@ -1211,14 +1211,16 @@ pub(super) async fn travel_to_poison_spider(
     spawns: &oteryn_world_bundle::spawn::Table,
     observed_spider: Option<(oteryn_dev_client::EntityRef, &mut std::collections::VecDeque<SessionEvent>)>,
 ) -> TestResult<oteryn_dev_client::EntityRef> {
-    const APPROACH: TilePos = TilePos {
-        x: 32464,
-        y: 32225,
-        floor: -7,
+    let approach = if observed_spider.is_some() {
+        // This approach stops northwest of the primary spawn, before crossing
+        // between the south and northeast members of the pack.
+        TilePos { x: 32461, y: 32224, floor: -7 }
+    } else {
+        TilePos { x: 32464, y: 32225, floor: -7 }
     };
     if !world
         .base()
-        .tile(APPROACH.x, APPROACH.y, APPROACH.floor)
+        .tile(approach.x, approach.y, approach.floor)
         .is_some_and(|tile| !tile.protection_zone())
     {
         return Err("C08 authored encounter approach missing or protected".into());
@@ -1228,7 +1230,7 @@ pub(super) async fn travel_to_poison_spider(
     let path = route_avoiding(
         world,
         from,
-        |at| at == APPROACH,
+        |at| at == approach,
         |at| !occupied.contains(&at),
     )
     .ok_or("C08 authored Poison Spider approach is unreachable within town route budget")?;
