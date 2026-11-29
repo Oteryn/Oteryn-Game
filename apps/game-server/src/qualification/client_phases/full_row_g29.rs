@@ -161,16 +161,43 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         cyc::Intent::SelectTab(CharacterTab::Defence),
     )
     .await?;
-    let rows = cyc::combat_rows(&panel).len();
-    if rows
-        != oteryn_protocol_oteryn::cyclopedia_character::combat::CombatStat::for_tab(
-            CharacterTab::Defence,
-        )
-        .len()
-        || rows == 0
-    {
-        return Err(format!("step=defence observed=rows-{rows}").into());
+    use oteryn_protocol_oteryn::cyclopedia_character::combat::CombatStat;
+    // TibiaWiki's Cyclopedia overview gives no field inventory. Use the pinned
+    // Crystal 201189f8 ProtocolGame::sendCyclopediaCharacterDefenceStats fallback.
+    // The unnamed zero placeholders in Dodge and Mitigation have no semantic row.
+    let expected_defence = [
+        CombatStat::Dodge,
+        CombatStat::DodgeEquipment,
+        CombatStat::DodgeAmplification,
+        CombatStat::DodgeWheel,
+        CombatStat::MagicShieldCapacity,
+        CombatStat::MagicShieldCapacityFlat,
+        CombatStat::MagicShieldCapacityBonus,
+        CombatStat::PhysicalReflection,
+        CombatStat::Armor,
+        CombatStat::Mantra,
+        CombatStat::DefenceTotal,
+        CombatStat::DefenceEquipment,
+        CombatStat::DefenceSkillId,
+        CombatStat::ShieldingSkill,
+        CombatStat::DefenceWheel,
+        CombatStat::Mitigation,
+        CombatStat::MitigationEquipment,
+        CombatStat::MitigationSkill,
+        CombatStat::MitigationWheel,
+        CombatStat::AbsorbPhysical,
+        CombatStat::AbsorbFire,
+        CombatStat::AbsorbEarth,
+        CombatStat::AbsorbEnergy,
+        CombatStat::AbsorbIce,
+        CombatStat::AbsorbHoly,
+        CombatStat::AbsorbDeath,
+    ];
+    let defence = cyc::combat_rows(&panel);
+    if defence.iter().map(|row| row.key).ne(expected_defence) {
+        return Err(format!("step=defence observed={defence:?}").into());
     }
+    let rows = defence.len();
     let command =
         cyc::request_blessings(&mut panel).ok_or("step=blessings observed=local-refusal")?;
     let reply = raw_feature::send(client.session_mut(), &command).await?;
@@ -587,15 +614,15 @@ async fn start_inquisition(clients: &SeamClients<'_>, client: &mut DevClientSess
     let actor = henricus.entity;
     drop(named);
     // https://www.tibiawiki.com.br/wiki/The_Inquisition_Quest, Henricus transcript.
-    for (text, expected) in [
-        ("hi", &["Greetings, fellow believer Quest Tracker!"][..]),
-        ("inquisitor", &["The churches of the gods entrusted me with the enormous and responsible task to lead the inquisition. I leave the field work to inquisitors who I recruit from fitting people that cross my way."][..]),
-        ("join", &["Do you want to join the inquisition?"][..]),
-        ("yes", &["So be it. Now you are a member of the inquisition. You might ask me for a mission to raise in my esteem."][..]),
+    for (text, expected, keywords) in [
+        ("hi", &["Greetings, fellow believer Quest Tracker!"][..], &["believer"][..]),
+        ("inquisitor", &["The churches of the gods entrusted me with the enormous and responsible task to lead the inquisition. I leave the field work to inquisitors who I recruit from fitting people that cross my way."][..], &[][..]),
+        ("join", &["Do you want to join the inquisition?"][..], &[][..]),
+        ("yes", &["So be it. Now you are a member of the inquisition. You might ask me for a mission to raise in my esteem."][..], &["mission"][..]),
         ("mission", &[
             "Let's see if you are worthy. Take an inquisitor's field guide from the box in the back room. ...",
             "Follow the instructions in the guide to talk to the Thaian guards that protect the walls and gates of the city and test their loyalty. Then report to me about your mission.",
-        ][..]),
+        ][..], &["mission"][..]),
     ] {
         let payload = npc::encode_npc_talk_intent(&npc::NpcTalkIntent {
             npc_actor: actor,
@@ -622,16 +649,53 @@ async fn start_inquisition(clients: &SeamClients<'_>, client: &mut DevClientSess
             .await?;
         let conversation = npc::decode_npc_conversation(&delta.payload)
             .map_err(|error| format!("step=inquisition text={text} decode={error:?}"))?;
+        let (plain_lines, marked_keywords) = dialogue_keywords(&conversation.lines)
+            .ok_or_else(|| format!("step=inquisition malformed markup: {conversation:?}"))?;
         if delta.server_sequence <= reply.server_sequence
-            || conversation.open.map(|(open, _)| open) != Some(actor)
-            || conversation.lines.iter()
-                .map(|line| line.replace("{mission}", "mission"))
-                .ne(expected.iter().copied())
+            || conversation.open != Some((actor, npc::NpcConversationState::Open))
+            || plain_lines != expected
+            || marked_keywords != keywords
         {
             return Err(format!("step=inquisition text={text} observed={conversation:?}").into());
         }
+        let mut panel = oteryn_dev_client::client_ui::npc_dialogue::DialoguePanel::default();
+        panel.apply(conversation);
+        if panel.keywords() != keywords {
+            return Err(format!("step=inquisition text={text} observed=panel-keywords:{:?}", panel.keywords()).into());
+        }
     }
     Ok(())
+}
+
+fn dialogue_keywords(lines: &[String]) -> Option<(Vec<String>, Vec<&str>)> {
+    let mut plain_lines = Vec::with_capacity(lines.len());
+    let mut keywords = Vec::new();
+    for line in lines {
+        let mut rest = line.as_str();
+        let mut plain = String::with_capacity(line.len());
+        while let Some((prefix, marked)) = rest.split_once('{') {
+            let (keyword, suffix) = marked.split_once('}')?;
+            if prefix.contains('}')
+                || keyword.contains('{')
+                || keyword.is_empty()
+                || keyword != keyword.trim()
+                || keyword.len() > npc::MAX_TALK_TEXT_BYTES
+                || keyword.chars().any(char::is_control)
+            {
+                return None;
+            }
+            plain.push_str(prefix);
+            plain.push_str(keyword);
+            keywords.push(keyword);
+            rest = suffix;
+        }
+        if rest.contains('}') {
+            return None;
+        }
+        plain.push_str(rest);
+        plain_lines.push(plain);
+    }
+    Some((plain_lines, keywords))
 }
 
 async fn walk_to_henricus(
@@ -700,4 +764,26 @@ fn check_item_events(client: &mut DevClientSession) -> TestResult {
         }
     }
     Ok(())
+}
+
+
+#[test]
+fn dialogue_markup_preserves_text_and_keyword_order() {
+    let lines = vec![
+        "Greetings, fellow {believer}!".to_owned(),
+        "Ask about a {mission} or the {inquisition}.".to_owned(),
+    ];
+    assert_eq!(
+        dialogue_keywords(&lines),
+        Some((
+            vec![
+                "Greetings, fellow believer!".to_owned(),
+                "Ask about a mission or the inquisition.".to_owned(),
+            ],
+            vec!["believer", "mission", "inquisition"],
+        ))
+    );
+    for malformed in ["{miss", "mission}", "{}", "{{mission}}", "{ mission }"] {
+        assert_eq!(dialogue_keywords(&[malformed.to_owned()]), None);
+    }
 }
