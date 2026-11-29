@@ -176,6 +176,11 @@ async fn capture_combat(
     {
         return Err("step=attack expected no selected target".into());
     }
+    let modes = client
+        .session_mut()
+        .combat_state()
+        .ok_or("step=attack missing combat state")?
+        .modes;
     collateral.take_checked_events(&mut client)?;
     let (selected, selection_reply) = client
         .session_mut()
@@ -184,17 +189,13 @@ async fn capture_combat(
     evidence(&format!(
         "S15B_CLIENT_COMMAND attack-target result={selection_reply:?}"
     ));
-    if selected.disposition != AttackIntentDisposition::Ok
-        || !client
-            .session_mut()
-            .combat_state()
-            .is_some_and(|state| state.target == Some(rat_ref))
-    {
+    if selected.disposition != AttackIntentDisposition::Ok {
         return Err(format!(
             "step=attack expected successful selection of {rat_ref:?}, observed {selected:?}"
         )
         .into());
     }
+    full_row_s15b::wait_combat_state(&mut client, Some(rat_ref), &modes, "step=attack").await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(10);
     loop {
         let events = collateral.take_checked_events(&mut client)?;
@@ -229,16 +230,18 @@ async fn capture_combat(
     evidence(&format!(
         "S15B_CLIENT_COMMAND clear-target result={clear_reply:?}"
     ));
-    if cleared.disposition != AttackIntentDisposition::Ok
-        || !client
-            .session_mut()
-            .combat_state()
-            .is_some_and(|state| state.in_fight && state.target.is_none())
+    if cleared.disposition != AttackIntentDisposition::Ok {
+        return Err(
+            format!("step=attack expected successful target clear, observed {cleared:?}").into(),
+        );
+    }
+    full_row_s15b::wait_combat_state(&mut client, None, &modes, "step=clear-attack-target").await?;
+    if !client
+        .session_mut()
+        .combat_state()
+        .is_some_and(|state| state.in_fight)
     {
-        return Err(format!(
-            "step=attack expected successful clear with an active combat lock, observed {cleared:?}"
-        )
-        .into());
+        return Err("step=clear-attack-target lost the active combat lock".into());
     }
     collateral.take_checked_events(&mut client)?;
     let refusal_position = client.world_spatial().actor_position;

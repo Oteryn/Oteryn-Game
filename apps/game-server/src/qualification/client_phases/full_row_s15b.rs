@@ -675,7 +675,7 @@ async fn player_commands(
     wait_combat_state(client, None, &modes, "step=clear-attack-target").await
 }
 
-async fn wait_combat_state(
+pub(super) async fn wait_combat_state(
     client: &mut DevClientSession,
     target: Option<EntityRef>,
     modes: &FightModes,
