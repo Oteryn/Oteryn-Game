@@ -560,7 +560,8 @@ async fn production_replay_rejects_empty_or_malformed_capture_before_ui() -> Tes
     };
     let mut calls = 0;
     for wire in [&[][..], &[0, 0, 0, 0][..]] {
-        let result = replay_production_path(wire, &[1], admission, async |_| {
+        let boundaries = [(wire.len(), 0), (wire.len(), 1)];
+        let result = replay_production_path(wire, &[1], &boundaries, admission, async |_| {
             calls += 1;
             Ok(())
         })
