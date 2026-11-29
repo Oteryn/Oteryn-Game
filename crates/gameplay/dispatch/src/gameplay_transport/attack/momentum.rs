@@ -61,10 +61,12 @@ impl ChannelAttackStates {
         states: &mut ChannelSpellStates,
         (actor, session): (ExactActorRef, GameSessionId),
         now: SemanticTimeMicros,
-        eligible: bool,
+        outside_protection_zone: bool,
         roll: impl FnOnce(u64) -> Option<i64>,
     ) {
-        if !eligible || states.is_dead(actor) {
+        let in_fight = self.in_fight_until(actor, session, now).is_some()
+            || super::super::pvp_live::logout_blocked(states, actor, session, now);
+        if !outside_protection_zone || !in_fight || states.is_dead(actor) {
             if let Some(index) = self.index(actor, session) {
                 self.entries[index].momentum_tick_us = None;
             }

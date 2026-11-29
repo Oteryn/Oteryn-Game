@@ -89,7 +89,7 @@ impl Fixture {
             &mut self.spells,
             (owner.player, owner.session),
             at(now),
-            in_fight,
+            true,
             |tick| {
                 self.roll_count.set(self.roll_count.get() + 1);
                 seeded_roll(root, owner.player, tick)

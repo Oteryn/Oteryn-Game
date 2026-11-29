@@ -277,6 +277,39 @@ pub fn prepare_ordinary_owner_cast_with_wheel(
     draw: &mut dyn FnMut(i64, i64) -> i64,
     wheel: crate::spell::wheel_formula::WheelFormulaMagic,
 ) -> Result<PaidOrdinaryCast, SpellCastDisposition> {
+    prepare_ordinary_owner_cast_with_target(
+        book,
+        state,
+        spell,
+        operational,
+        now,
+        caster,
+        party,
+        chain,
+        draw,
+        wheel,
+        false,
+    )
+}
+
+/// The live USE owner can qualify an explicit player for Ultimate Healing after target resolution.
+#[allow(clippy::too_many_arguments)]
+pub fn prepare_ordinary_owner_cast_with_target(
+    book: &SpellBook,
+    state: &PlayerSpellState,
+    spell: &SpellDefinition,
+    operational: &crate::spell::OperationalCastFacts,
+    now: SemanticTimeMicros,
+    caster: &CasterState,
+    party: Option<&dyn crate::spell::party::PartyWorld>,
+    chain: Option<(
+        &dyn crate::spell::chain::ChainWorld,
+        crate::spell::chain::ChainStart,
+    )>,
+    draw: &mut dyn FnMut(i64, i64) -> i64,
+    wheel: crate::spell::wheel_formula::WheelFormulaMagic,
+    rune_player_target: bool,
+) -> Result<PaidOrdinaryCast, SpellCastDisposition> {
     admit_condition_gates(state, spell, now)?;
     // OwnedCastFacts qualifies effective magic, including loyalty and equipped proficiency
     // bonuses that the condition-only PlayerSpellState projection does not contain.
@@ -298,6 +331,16 @@ pub fn prepare_ordinary_owner_cast_with_wheel(
     {
         return Err(SpellCastDisposition::Rejected);
     }
+    let mut player_healing;
+    let spell = if rune_player_target
+        && oteryn_gameplay_spell_rules::dispatch_plans::rune_use::ultimate_healing(spell)
+    {
+        player_healing = spell.clone();
+        player_healing.allowed_targets = crate::spell::target::AllowedTargets::Any;
+        &player_healing
+    } else {
+        spell
+    };
     crate::spell::check_operational_rules(spell, operational, false)
         .map_err(|e| disposition(&e))?;
     if spell.authored.is_some() && spell.key == "candidate:spell/cancel_magic_shield" {

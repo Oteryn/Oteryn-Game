@@ -3,7 +3,9 @@ use crate::gameplay_transport::{
     actor_spell, attack::momentum::seeded_roll, equipment_move::equipment_effects_owner,
 };
 use crate::map::boot::tests::{floor_items, floor_pins, teleport_bundle};
-use oteryn_simulation_determinism::{GameplayDecisionRoot, SemanticTimeMicros};
+use oteryn_simulation_determinism::{
+    DecisionOccurrenceId, GameplayDecisionRoot, SemanticTimeMicros, deterministic_decision_u64,
+};
 use std::sync::atomic::Ordering;
 
 const INTERVAL: u64 = 2_000_000;
@@ -89,9 +91,18 @@ async fn exercise(admin: String, case: Case, name: &'static str) -> TestResult {
     owner.movement_cells = (&cells).into();
     let (actor, session) = (deps.actor, deps.admitted.game_session_id);
     // A roll that needs tier-1 Amplification to lift tier-1 Momentum above 2%.
-    let due = (3 * INTERVAL..3 * INTERVAL + 100_000)
-        .find(|&tick| {
-            seeded_roll(&root, actor, tick).is_some_and(|roll| (2_000..2_050).contains(&roll))
+    let occurrence = DecisionOccurrenceId::from_bytes(actor.placement_identity());
+    let due = (3..1_000)
+        .filter(|&interval| {
+            // The old spell-side timer would win too, so this case catches a double proc.
+            deterministic_decision_u64(&root, occurrence, "tier_momentum", interval)
+                .is_ok_and(|roll| roll % 10_000 < 205)
+        })
+        .find_map(|interval| {
+            let start = interval * INTERVAL;
+            (start..start + INTERVAL / 2 - 1).find(|&tick| {
+                seeded_roll(&root, actor, tick).is_some_and(|roll| (2_000..2_050).contains(&roll))
+            })
         })
         .ok_or("deterministic amplified trial")?;
     let start = due - INTERVAL;
@@ -138,6 +149,10 @@ async fn exercise(admin: String, case: Case, name: &'static str) -> TestResult {
                 .insert(("momentum_chance".into(), String::new()), 100_000);
             state.install_wheel_effects(wheel);
         }
+        if case == Case::HelmetAndBoots {
+            crate::gameplay_transport::pvp_live::lock_mut(&mut states, actor, session)
+                .on_pvp_hit(owner.owner_now());
+        }
         owner.states.attack.lock().await.record_hit_taken(
             &runtime,
             actor,
@@ -171,6 +186,11 @@ async fn exercise(admin: String, case: Case, name: &'static str) -> TestResult {
     if case == Case::HelmetAndBoots {
         // Cooldown changes can leave vitals unchanged.
         let _ = owner.tick_actor_vitals(actor, session).await;
+        let combat = owner
+            .tick_actor_combat(actor, session)
+            .await
+            .ok_or("combat refresh after vitals")?;
+        assert!(combat.in_fight);
     } else {
         let combat = owner
             .tick_actor_combat(actor, session)

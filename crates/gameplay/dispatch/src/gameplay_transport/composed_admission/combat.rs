@@ -131,7 +131,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut state = attack.combat_state(actor, game_session_id, now);
         state.in_fight |= pvp_live::logout_blocked(&states, actor, game_session_id, now);
         if let Some(_permit) = permit {
-            let eligible = state.in_fight
+            let outside_protection_zone = state.in_fight
                 && actor_spell::qualified_protection_zone(
                     &mut runtime,
                     self.movement_cells(),
@@ -142,7 +142,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 &mut states,
                 (actor, game_session_id),
                 now,
-                eligible,
+                outside_protection_zone,
                 |tick| {
                     let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
                         runtime.content_pin().server_artifact_digest(),

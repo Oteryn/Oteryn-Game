@@ -5,7 +5,7 @@ pub struct Panel {
     /// Distinguishes successive activity resets even when their empty panels are identical.
     pub activity_revision: u64,
     pub model: oteryn_client_ui::house::Panel,
-    pub fields: [String; 7],
+    pub fields: [String; 8],
     pub ownership: ownership::Ownership,
 }
 
@@ -61,7 +61,7 @@ impl Panel {
         self.model.index = 0;
         self.model.pending_index = 0;
         self.model.feedback = "Activity changed; reload houses and access lists".into();
-        for field in [2, 4, 6] {
+        for field in [2, 4, 6, 7] {
             self.fields[field].clear();
         }
     }
