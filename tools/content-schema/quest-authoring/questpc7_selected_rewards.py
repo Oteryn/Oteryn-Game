@@ -4,6 +4,8 @@ import hashlib
 import json
 import re
 
+from token_exchanges import GLOBAL_ITEM_REVISIONS, JORGE
+
 GOLDEN_OWNED_CONFIRMATION = "already owned"
 GOLDEN_OWNED_PROMPT = " If your account already owns it, say {already owned}."
 
@@ -567,6 +569,9 @@ def append_tokens(root, callbacks, offers, inputs):
         (name.decode(), int(item))
         for name, item in re.findall(rb'name = "([^"]+)", id = (\d+)', source)
     ]
+    replicas.extend(
+        (name.title(), item) for name, _, _, item in JORGE if item in GLOBAL_ITEM_REVISIONS
+    )
     sources = [
         f"canonical:{path}:1#/records/{index}/definition:sha256:{hashlib.sha256(raw).hexdigest()}",
         f"crystal:201189f871d23597b82caf88fd611454a2ddefb8:{source_path}:60-132:sha256:{digest}",
@@ -627,6 +632,14 @@ def append_tokens(root, callbacks, offers, inputs):
             "give": {"item": f"oteryn:item.tibia.i{item}", "count": 1, "contents": []},
             "failure_reply": ["You need 20 Silver Raid Tokens for this exchange."],
         }
+        if item in GLOBAL_ITEM_REVISIONS:
+            # The programme shard sorts by key. Keep the Global additions after
+            # the retained Crystal table, in their item order.
+            slug = f"update-{item}-{slug}"
+            payment["sources"] = [
+                *sources,
+                f"https://tibia.fandom.com/wiki/Special:PermanentLink/{GLOBAL_ITEM_REVISIONS[item]}",
+            ]
         add(
             slug,
             [alias, word],

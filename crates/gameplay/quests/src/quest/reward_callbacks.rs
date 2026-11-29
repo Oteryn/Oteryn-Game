@@ -470,8 +470,11 @@ impl RewardCallback {
     pub fn accepts_npc_match(&self, another_match: bool) -> bool {
         !another_match
             || (self.npc == "oteryn:npc.jorge"
-                && self.topic == 101
-                && self.key.starts_with("oteryn:quest-reward/jorge-exchange-"))
+                && ((self.topic == 101
+                    && self.key.starts_with("oteryn:quest-reward/jorge-exchange-"))
+                    || (self.topic == 1
+                        && self.give.is_some()
+                        && self.key.starts_with("oteryn:quest-reward/questpc7-tokens-"))))
     }
 
     pub fn matches_keyword(&self, text: &str) -> bool {

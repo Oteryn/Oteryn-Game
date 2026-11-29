@@ -885,19 +885,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime.contains_live_creature(*actor)
                     && runtime.remove_encounter_actor(*actor).is_err()
             });
-            let [(actor, session)] = visit.participants.as_slice() else {
+            let [(actor, _)] = visit.participants.as_slice() else {
                 return !visit.creatures.is_empty();
             };
             if let Ok(before) = runtime.read_actor_position(*actor)
                 && room_contains(&visit.room, before.position())
-                && runtime.bound_attacker_lease(*actor, *session).is_ok()
+                && let Ok((session, _)) = runtime.present_player_lease(*actor)
             {
                 let doors = crate::map::floor::BundleDoors(&map.facts);
                 let Ok(proof) = crate::map::floor::prepare_quest_encounter_ejection(
                     runtime,
                     self.movement_cells(),
                     *actor,
-                    *session,
+                    session,
                     before,
                     timer.exit,
                     &doors,
@@ -911,7 +911,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     runtime,
                     states,
                     map,
-                    vec![(*actor, *session, before)],
+                    vec![(*actor, session, before)],
                     vec![after],
                 );
             }
