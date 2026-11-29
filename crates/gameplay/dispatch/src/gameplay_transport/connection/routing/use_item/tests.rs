@@ -318,7 +318,7 @@ impl FreshAdmissionAuthority for Authority {
                     position: POSITION,
                     contents: vec![ViewItem {
                         key: CORPSE_ENTRY,
-                        item_definition_ref: NonZeroU32::new(2).expect("loot definition"),
+                        item_definition_ref: NonZeroU32::new(2)?,
                         count: NonZeroU32::MIN,
                         appearance_id: 0,
                         sub_type: 0,

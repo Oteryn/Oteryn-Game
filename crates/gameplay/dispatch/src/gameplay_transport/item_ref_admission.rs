@@ -193,9 +193,7 @@ pub(super) async fn observe_item_target(
     let (position, corpse, index, native_cell) = {
         let mut runtime = admission.runtime.lock().await;
         let corpse = bound_corpse(&runtime, target);
-        if corpse.is_none() {
-            return None;
-        }
+        corpse.as_ref()?;
         let index = pinned_index(&runtime, admission.active_generation);
         // The current map projection follows bodies moved after the death was bound.
         let native_cell = match target {
