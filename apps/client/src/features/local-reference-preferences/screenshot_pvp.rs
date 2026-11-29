@@ -1,4 +1,5 @@
 use super::Pixels;
+use crate::screenshots::PvpCaptureReport;
 use oteryn_client_ui::party_skull::Panel;
 use oteryn_session::EntityRef;
 use std::{
@@ -35,42 +36,43 @@ impl PlacedEngagements {
     pub(super) fn observe(
         &mut self,
         now: Instant,
-        panel: &Panel,
+        reports: impl Iterator<Item = PvpCaptureReport>,
         hits: impl Iterator<Item = Hit>,
-        enabled: bool,
     ) {
-        if !enabled {
-            self.cancel();
-            return;
-        }
         let recent = |at| now.saturating_duration_since(at) <= DELIVERY_GRACE;
         self.hits.retain(|&(_, at)| recent(at));
         self.candidates.retain(|candidate| recent(candidate.received));
         self.hits.extend(hits.filter_map(|(attacker, at)| {
             recent(at).then_some((attacker?.identity, at))
         }));
-        let Some(at) = panel.status_received_at else { return };
+        for report in reports {
+            self.observe_report(report);
+        }
+    }
 
-        for &(id, attacker, remaining_ms) in &panel.incoming_attackers {
+    fn observe_report(&mut self, report: PvpCaptureReport) {
+        let at = report.received_at;
+        for (id, attacker, remaining_ms) in report.incoming {
             if !self.seen.insert(id) {
                 continue;
             }
-            // Estimated onset bounds affect image selection only. The ID always queues one save.
-            let earliest = AGGRESSION_LIFETIME
+            // The server sampled before receipt. A hit before the latest possible start
+            // could belong to another engagement, so use a fresh frame in that case.
+            let latest_start = AGGRESSION_LIFETIME
                 .checked_sub(Duration::from_millis(remaining_ms))
-                .and_then(|age| panel.status_requested_at.unwrap_or(at).min(at).checked_sub(age));
+                .and_then(|age| at.checked_sub(age));
             let latest = self.candidates.iter().enumerate()
                 .filter(|(_, candidate)| {
                     candidate.attacker == attacker
                         && candidate.received <= at
-                        && earliest.is_some_and(|start| candidate.received >= start)
+                        && latest_start.is_some_and(|start| candidate.received >= start)
                 })
                 .max_by_key(|(_, candidate)| candidate.received)
                 .map(|(index, _)| index);
             let image = latest.and_then(|index| self.candidates.remove(index)).map(|candidate| candidate.pixels);
             self.pending.push_back((id, image));
         }
-        for &id in &panel.outgoing_ids {
+        for id in report.outgoing {
             if self.seen.insert(id) {
                 // The status protocol carries no opponent placement for outgoing rows.
                 self.pending.push_back((id, None));

@@ -15,29 +15,48 @@ pub(in crate::play) fn command(_: &Panel, intent: Intent) -> Result<FeatureComma
         },
     })
 }
-pub(in crate::play) fn apply(
-    panel: &mut Panel,
+pub(in crate::play) fn apply_to_mailbox(
+    mailbox: &mut crate::play::mailbox::Mailbox,
     command: &FeatureCommand,
     result: &GatedCommandResult,
 ) {
+    let panel = &mut mailbox.properties.party_skull;
+    if apply(panel, command, result)
+        && let Some(reports) = &mut mailbox.capture_pvp_reports
+        && let Some(received_at) = panel.status_received_at
+    {
+        reports.push_back(crate::screenshots::PvpCaptureReport {
+            received_at,
+            incoming: panel.incoming_attackers.clone(),
+            outgoing: panel.outgoing_ids.clone(),
+        });
+    }
+}
+
+pub(super) fn apply(
+    panel: &mut Panel,
+    command: &FeatureCommand,
+    result: &GatedCommandResult,
+) -> bool {
     if !panel.pending || panel.pending_kind != command.kind {
-        return;
+        return false;
     }
     panel.pending = false;
 
     if command.payload == [8, 1] {
         super::view::pvp_status::apply(panel, result);
-        return;
+        return panel.situation_attacker;
     }
     if !accepted(result) {
         panel.feedback = tr!("The server refused the request").into();
-        return;
+        return false;
     }
     let Ok(icons) = wire::decode_party_icons(&result.payload) else {
         panel.feedback = tr!("Invalid party icons reply").into();
-        return;
+        return false;
     };
     show_icons(panel, &icons);
+    false
 }
 fn show_icons(panel: &mut Panel, icons: &[wire::PartyIcon]) {
     panel.icons = icons.to_vec();

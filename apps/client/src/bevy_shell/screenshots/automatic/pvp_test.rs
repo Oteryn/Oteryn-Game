@@ -276,8 +276,10 @@ async fn pvp_screenshot_scenario(delivery: Delivery) -> TestResult {
             usize::from(captures != 0),
             "screenshot requests after PvP status {ids:?}"
         );
-        for _ in 0..captures {
+        let before = std::fs::read_dir(fixture.path())?.count();
+        for saved in 1..=captures {
             complete_automatic_capture(&mut app)?;
+            assert_eq!(std::fs::read_dir(fixture.path())?.count(), before + saved);
             app.update();
         }
     }

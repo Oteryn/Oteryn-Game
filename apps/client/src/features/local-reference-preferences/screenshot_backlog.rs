@@ -20,6 +20,7 @@ pub(in super::super) struct ScreenshotRuntime {
     last_pvp_query: Option<Instant>,
     pvp: pvp::Engagements,
     placed_pvp: pvp::PlacedEngagements,
+    placed_pvp_polling: bool,
     pvp_pending: usize,
     last_bestiary_query: Option<Instant>,
     activity: Option<u64>,
@@ -127,6 +128,7 @@ impl SettingsState {
                 if i == 3 {
                     runtime.pvp_pending = 0;
                     runtime.placed_pvp.cancel();
+                    runtime.placed_pvp_polling = false;
                 }
                 if let Some(options) = &mut runtime.options {
                     options[i] = false;
@@ -246,11 +248,12 @@ impl SettingsState {
             || runtime.activity != activity
         {
             let placed_pvp = (link.is_some() && runtime.activity == activity)
-                .then(|| std::mem::take(&mut runtime.placed_pvp));
+                .then(|| (std::mem::take(&mut runtime.placed_pvp), runtime.placed_pvp_polling));
             runtime.invalidate();
-            if let Some(mut placed_pvp) = placed_pvp {
+            if let Some((mut placed_pvp, polling)) = placed_pvp {
                 placed_pvp.discard_frames();
                 runtime.placed_pvp = placed_pvp;
+                runtime.placed_pvp_polling = polling;
             }
             runtime.game_only = Some(preferences.game_only);
             runtime.activity = activity;
@@ -295,7 +298,20 @@ impl SettingsState {
                         runtime.pvp.ignore_current_status(panel);
                     }
                     if panel.situation_attacker {
-                        runtime.placed_pvp.observe(now, panel, hits.drain(..), enabled[3]);
+                        if !runtime.placed_pvp_polling {
+                            // Ignore queued reports and replies to requests made before enabling capture.
+                            mailbox.capture_pvp_reports = None;
+                            hits.clear();
+                        }
+                        if enabled[3] {
+                            let reports = mailbox
+                                .capture_pvp_reports
+                                .iter_mut()
+                                .flat_map(|reports| reports.drain(..));
+                            runtime.placed_pvp.observe(now, reports, hits.drain(..));
+                        } else {
+                            hits.clear();
+                        }
                     } else {
                         let enabled = enabled[3] && runtime.previous.is_some();
                         let started = runtime.pvp.observe(panel, hits.drain(..), enabled);
@@ -313,9 +329,10 @@ impl SettingsState {
                             &link.commands,
                             oteryn_client_ui::party_skull::Intent::PvpStatus,
                         );
-                        let panel = &mut mailbox.properties.party_skull;
-                        if panel.pending && panel.situation_attacker {
-                            panel.pending_requested_at = Some(now);
+                        let panel = &mailbox.properties.party_skull;
+                        if panel.pending && panel.situation_attacker && !runtime.placed_pvp_polling {
+                            mailbox.capture_pvp_reports = Some(VecDeque::new());
+                            runtime.placed_pvp_polling = true;
                         }
                         runtime.last_pvp_query = Some(now);
                     }
@@ -323,6 +340,8 @@ impl SettingsState {
                     hits.clear();
                     runtime.pvp = Default::default();
                     runtime.placed_pvp.cancel();
+                    runtime.placed_pvp_polling = false;
+                    mailbox.capture_pvp_reports = None;
                     runtime.last_pvp_query = None;
                 }
             }

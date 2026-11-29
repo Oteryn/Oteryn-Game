@@ -87,6 +87,6 @@ impl crate::play::Outbox {
         command: &oteryn_client_runtime::raw_feature::FeatureCommand,
         result: &oteryn_client_runtime::raw_feature::GatedCommandResult,
     ) {
-        super::protocol::apply(&mut lock(&self.0).properties.party_skull, command, result);
+        super::protocol::apply_to_mailbox(&mut lock(&self.0), command, result);
     }
 }
