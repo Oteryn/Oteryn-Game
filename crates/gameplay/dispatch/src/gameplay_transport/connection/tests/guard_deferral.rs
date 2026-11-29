@@ -7,6 +7,9 @@ use oteryn_protocol_oteryn::chat::{
     CAPABILITY_CHAT_V1, COMMAND_TYPE_CHAT_INTENT, ChatDisposition, ChatSpeechMode,
     decode_chat_intent_result, encode_chat_intent,
 };
+use oteryn_protocol_oteryn::cyclopedia_character::{
+    CAPABILITY_CYCLOPEDIA_CHARACTER_V1, COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB, CharacterTab,
+};
 use oteryn_protocol_oteryn::refusal_detail::{
     CAPABILITY_REFUSAL_DETAIL_V1, RefusalDetail, split_refusal_detail,
 };
@@ -283,6 +286,15 @@ fn guard_case(
                         1,
                         &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type, payload: &payload },
                     )?
+                } else if command_type == COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB {
+                    oteryn_protocol_oteryn::encode_client_command(
+                        1,
+                        &oteryn_protocol_oteryn::ClientCommandValue {
+                            command_id: 1,
+                            command_type,
+                            payload: &[CharacterTab::GeneralStats as u8],
+                        },
+                    )?
                 } else if forge || achievement_filter {
                     use oteryn_protocol_oteryn::item_forge::{self as wire, Operation, Request};
 
@@ -311,7 +323,11 @@ fn guard_case(
                 let mut admitted = positioned()?;
                 let expert = command_type
                     == oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT;
-                let requires_selected = expert || forge_open || forge || achievement_filter;
+                let requires_selected = expert
+                    || forge_open
+                    || forge
+                    || achievement_filter
+                    || command_type == COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB;
                 let offered = if requires_selected {
                     crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES
                 } else {
@@ -346,6 +362,9 @@ fn guard_case(
                 let selected = admitted.continuity.selected_capabilities.command_selected(command_type);
                 for (activity, training_unavailable) in [(false, false), (true, false), (false, true)] {
                     if !transient && training_unavailable {
+                        continue;
+                    }
+                    if command_type == COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB && !activity {
                         continue;
                     }
                     let authority = GuardAuthority {
@@ -447,6 +466,13 @@ fn guard_case(
                                 assert_eq!(
                                     oteryn_protocol_oteryn::attack::decode_attack_intent_result(results[0].payload),
                                     Ok(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected)
+                                );
+                            }
+                            COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB => {
+                                assert_eq!(
+                                    results[0].payload,
+                                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL,
+                                    "Cyclopedia General Stats refusal receipt with activity guard={activity}"
                                 );
                             }
                             oteryn_protocol_oteryn::item_forge::COMMAND_TYPE_FORGE_DUST_QUERY
@@ -716,6 +742,17 @@ fn ordinary_commands_ignore_busy_house_input_holder() -> Result<(), Box<dyn Erro
         .join()
         .map_err(|_| "guard test thread panicked")?
         .map_err(Into::into)
+}
+
+#[test]
+fn cyclopedia_general_stats_guard_busy_returns_typed_refusal() -> Result<(), Box<dyn Error>> {
+    guard_case(
+        || DurabilityError::RootUnavailable,
+        true,
+        COMMAND_TYPE_CYCLOPEDIA_CHARACTER_TAB,
+        &[CAPABILITY_CYCLOPEDIA_CHARACTER_V1],
+        false,
+    )
 }
 
 #[test]
