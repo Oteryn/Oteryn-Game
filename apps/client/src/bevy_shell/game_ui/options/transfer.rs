@@ -448,9 +448,11 @@ mod tests {
                         std::env::var("OTERYN_G05_CHANNEL")?,
                     ))??;
             let snapshot = admitted.qualification_join();
+            // The desktop consumes a Global z coordinate. The server map
+            // stores the same town tile on signed floor -7.
             assert_eq!(
                 (snapshot.0.x, snapshot.0.y, snapshot.0.floor),
-                (32369, 32238, -7)
+                (32369, 32238, 7)
             );
             let (view, link) = bootstrap.start_play(admitted)?;
             Some((bootstrap, view, link, snapshot.1))
