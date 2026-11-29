@@ -392,6 +392,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: connection::UseCommand,
         target: oteryn_protocol_oteryn::world_object::WorldObjectTarget,
     ) -> UseOutcome {
+        if let Some(map) = self.bundle_map()
+            && item_transform::stale_rotation(map, &target)
+        {
+            let runtime = self.runtime.lock().await;
+            if self.states.spell_states.lock().await.is_dead(actor)
+                || !runtime
+                    .player_control_facts(actor, command.game_session_id)
+                    .is_ok_and(|facts| facts.control_loss.is_none())
+            {
+                return UseOutcome::rejected();
+            }
+            if item_transform::stale_rotation(map, &target) {
+                return UseOutcome {
+                    disposition: oteryn_protocol_oteryn::world_object::UseDisposition::StaleState,
+                    ..UseOutcome::rejected()
+                };
+            }
+        }
         if let Some(outcome) = self.open_daily_shrine(actor, command, &target).await {
             return outcome;
         }

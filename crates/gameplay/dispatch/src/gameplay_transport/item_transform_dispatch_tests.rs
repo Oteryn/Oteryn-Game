@@ -233,6 +233,13 @@ fn item_transform_ground_rotation_real_dispatch_cycle_stale_reach_and_bindings()
                         .appearance_id,
                     2358
                 );
+                let target = |expected_revision| WorldObjectTarget {
+                    placement: placement.to_vec(),
+                    expected_revision,
+                };
+                let stale = crate::gameplay_transport::item_transform::stale_rotation;
+                assert!(stale(&map, &target(0)));
+                assert!(!stale(&map, &target(1)));
                 execute(0, &placement, UseDisposition::StaleState).await?;
                 execute(2, &placement, UseDisposition::StaleState).await?;
                 authority.actor.set(TilePos { x: 9, ..pos });

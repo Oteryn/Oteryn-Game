@@ -902,6 +902,15 @@ impl BundleFacts {
         true
     }
 
+    /// Returns whether the revision of an already rotated placement has changed.
+    pub fn rotation_revision_changed(&self, key: u64, expected: u64) -> bool {
+        self.rotations.lock().is_ok_and(|states| {
+            states
+                .get(&key)
+                .is_some_and(|(revision, _)| *revision != expected)
+        })
+    }
+
     /// Commits a rotation resolved by the Channel owner from admitted Content. Fixed furniture
     /// only: pickup and house custody never acquire a changed definition through this overlay.
     /// The expected revision and facts are compared together, so a retry cannot rotate twice.

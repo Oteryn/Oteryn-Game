@@ -11,6 +11,21 @@ use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
 
 use super::world_map::{MapTargetRefusal, MapViewSource, resolve_map_target};
 
+/// Checks a known public rotation before other USE owners perform async policy reads.
+pub(super) fn stale_rotation(map: &BundleMap, target: &WorldObjectTarget) -> bool {
+    let Ok(placement) = <&[u8; 40]>::try_from(target.placement.as_slice()) else {
+        return false;
+    };
+    let (digest, key) = placement.split_at(32);
+    let Ok(key) = <[u8; 8]>::try_from(key) else {
+        return false;
+    };
+    digest == map.overlay.base().digest()
+        && map
+            .facts
+            .rotation_revision_changed(u64::from_be_bytes(key), target.expected_revision)
+}
+
 /// Called under the Channel runtime lock, after current session/death and world-action gates.
 /// `None` leaves ordinary doors and unsupported objects to their existing route.
 pub(super) fn rotate(
