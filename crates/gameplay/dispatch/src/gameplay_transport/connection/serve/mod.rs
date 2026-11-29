@@ -379,6 +379,11 @@ where
                 return ServeEnd::Disconnected.finish(session.admitted);
             }
         }
+        // Seed capacity after the snapshot and any mandatory activity acknowledgement.
+        if let Err(end) = inventory_capacity::refresh(stream, authority, &mut session).await {
+            authority.player_trade_disconnected(session.admitted.game_session_id);
+            return end.finish(authority.current_activity_connection(session.admitted));
+        }
         let mut live_started = false;
         loop {
             if !authority.remember_activity_connection(session.admitted) {
