@@ -113,7 +113,11 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
             CRYSTAL_GOLD,
         ),
     ];
-    let original_gold = carried_gold(&victim, &coins)?;
+    let funded_gold = carried_gold(&victim, &coins)?
+        .checked_add(CRYSTAL_GOLD)
+        .ok_or("C20c gold overflow")?;
+    let unfunded_inventory = without_coins(&victim, &coins)?;
+    victim.take_events();
     request_fixture_control_at(
         socket,
         uuid_text(victim.join_snapshot().game_session_id.as_bytes()),
@@ -121,10 +125,21 @@ async fn journey(core: &SeamClients<'_>) -> TestResult<String> {
         "c20c-gold".to_owned(),
     )
     .await?;
+    assert_gold(&mut victim, &coins, funded_gold).await?;
+    let mut funding_updates = 0;
+    for event in victim.take_events() {
+        match event {
+            SessionEvent::Inventory(_) => funding_updates += 1,
+            SessionEvent::ContainerViews(_) | SessionEvent::OpenContainer(_) => {
+                return Err("C20c gold fixture emitted an unexpected container frame".into());
+            }
+            _ => {}
+        }
+    }
+    if funding_updates != 1 || without_coins(&victim, &coins)? != unfunded_inventory {
+        return Err("C20c gold fixture changed inventory outside the single gold grant".into());
+    }
     relog(&mut victim, clients, 0xc3, 1).await?;
-    let funded_gold = original_gold
-        .checked_add(CRYSTAL_GOLD)
-        .ok_or("C20c gold overflow")?;
     assert_gold(&mut victim, &coins, funded_gold).await?;
     let basket = provisioning::item_reference(&item_index, 2855)?;
     let rope = provisioning::item_reference(&item_index, 3003)?;
