@@ -129,7 +129,7 @@ pub(super) async fn inventory_tree(
            FROM carried c JOIN game_item_instances i USING (item_instance_id)
           ORDER BY item_instance_id",
     )
-    .bind(clients.characters[1].as_slice())
+    .bind(clients.characters[0].as_slice())
     .fetch_all(&mut database)
     .await?;
     if rows.is_empty() {
@@ -147,7 +147,7 @@ pub(super) async fn assert_durable(clients: &SeamClients<'_>, expected: Progress
            JOIN game_character_build_state b USING (character_id)
           WHERE p.character_id=encode($1,'hex')::uuid",
     )
-    .bind(clients.characters[1].as_slice())
+    .bind(clients.characters[0].as_slice())
     .fetch_one(&mut database)
     .await?;
     let durable = Progress {
@@ -182,7 +182,7 @@ pub(super) async fn assert_kill_receipt(
            JOIN game_character_xp_receipts x USING (reward_occurrence_id)
           WHERE m.character_id=encode($1,'hex')::uuid AND x.experience_before >= $2",
     )
-    .bind(clients.characters[1].as_slice())
+    .bind(clients.characters[0].as_slice())
     .bind(i64::try_from(before.xp)?)
     .fetch_all(&mut database)
     .await?;
@@ -290,6 +290,10 @@ pub(super) fn recovery_interval(stamina: u16) -> Duration {
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let fixture =
+        character_prep::dedicated_character(clients, "NODE_BOOT_C15_FULL_ACCOUNT").await?;
+    let scope = fixture.clients(clients);
+    let clients = &scope;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -298,7 +302,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_world(clients, 0xc5).await?;
+    let mut client = connect_character(clients, 0xc5, 0).await?;
     let first_session = client.join_snapshot().game_session_id;
     character_prep::grant_premium(&client).await?;
     evidence(&format!(
@@ -354,7 +358,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     verdict::Harness::global()
         .bounded_wait(tokio::time::Instant::now() + recovery, "offline-recovery");
     tokio::time::sleep(recovery).await;
-    let mut fresh = connect_character_once(clients, 0xc6, 1).await?;
+    let mut fresh = connect_character_once(clients, 0xc6, 0).await?;
     if fresh.join_snapshot().game_session_id == first_session {
         return Err("step-5 fresh admission reused the previous game session".into());
     }

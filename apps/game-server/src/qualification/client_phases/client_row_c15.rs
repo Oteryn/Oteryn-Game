@@ -198,6 +198,10 @@ pub(super) async fn hunt(
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
+    let fixture =
+        character_prep::dedicated_character(clients, "NODE_BOOT_C15_CLIENT_ACCOUNT").await?;
+    let scope = fixture.clients(clients);
+    let clients = &scope;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let pin = serde_json::from_slice(&std::fs::read(required("NODE_BOOT_WORLD_PIN")?)?)?;
     let world = load_world(
@@ -206,7 +210,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let mut client = connect_world(clients, 0xc7).await?;
+    let mut client = connect_character(clients, 0xc7, 0).await?;
     let first_session = client.join_snapshot().game_session_id;
     character_prep::grant_premium(&client).await?;
     evidence(&format!(
@@ -239,7 +243,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     verdict::Harness::global()
         .bounded_wait(tokio::time::Instant::now() + recovery, "offline-recovery");
     tokio::time::sleep(recovery).await;
-    let mut fresh = connect_character_once(clients, 0xc8, 1).await?;
+    let mut fresh = connect_character_once(clients, 0xc8, 0).await?;
     if fresh.join_snapshot().game_session_id == first_session {
         return Err("C15 fresh admission reused the previous game session".into());
     }
