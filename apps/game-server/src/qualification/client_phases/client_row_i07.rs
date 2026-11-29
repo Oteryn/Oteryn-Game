@@ -3065,14 +3065,19 @@ async fn exercise_quiver(
     let mut expected_entries = expected_unworn.entries.clone();
     expected_entries.push(quiver_entry.item);
     quick_loot_reply_barrier(client).await?;
-    check_quiver_inventory(
+    let pending_grant = (!grant_seen).then_some(definition);
+    let verified_unworn = check_quiver_inventory(
         client,
         "unequip",
         unequip_sequence,
         &expected_unworn,
         &expected_entries,
         &expected_inventory_contents(&index, &unworn)?,
+        pending_grant,
     )?;
+    let mut expected_worn = initial_inventory.clone();
+    expected_worn.entries = verified_unworn.entries;
+    expected_worn.entries.retain(|entry| entry.handle != quiver_entry.item.handle);
 
     let refused = equip_definition(client.session_mut(), definition).await?;
     if refused != ItemMoveOutcome::SlotMismatch || worn_quiver(database, character).await?.is_some()
@@ -3098,9 +3103,10 @@ async fn exercise_quiver(
         client,
         "re-equip",
         re_equip_sequence,
-        &initial_inventory,
-        &initial_inventory.entries,
+        &expected_worn,
+        &expected_worn.entries,
         &expected_inventory_contents(&index, &seeded)?,
+        None,
     )?;
     evidence(
         "I07_FULL_QUIVER unequip=moved unarmed_ammo=slot_mismatch re_equip=moved slot=shield_hand",
@@ -3166,23 +3172,32 @@ fn check_quiver_inventory(
     expected: &oteryn_dev_client::CharacterInventory,
     entries: &[oteryn_protocol_oteryn::item_view::ItemEntry],
     ordered: &[(u32, i64)],
-) -> TestResult {
-    let mut seen = false;
+    pending_grant: Option<std::num::NonZeroU32>,
+) -> TestResult<oteryn_dev_client::CharacterInventory> {
+    let mut seen = None;
     for event in client.take_events() {
         match event {
             oteryn_dev_client::SessionEvent::Inventory(delta)
-                if !seen && delta.server_sequence > after =>
+                if seen.is_none() && delta.server_sequence > after =>
             {
                 let inventory = delta.value;
                 require_ordered_inventory(&inventory, ordered)?;
+                let expected_len = entries.len() + usize::from(pending_grant.is_some());
                 if inventory.main_backpack != expected.main_backpack
                     || inventory.equipment != expected.equipment
-                    || inventory.entries.len() != entries.len()
+                    || inventory.entries.len() != expected_len
                     || entries.iter().any(|item| !inventory.entries.contains(item))
+                    || pending_grant.is_some_and(|definition| {
+                        !inventory.entries.iter().any(|item| {
+                            item.item_definition_ref == definition
+                                && item.count.get() == 7
+                                && !entries.contains(item)
+                        })
+                    })
                 {
                     return Err(format!("I07 quiver {step} inventory mismatch: {inventory:?}").into());
                 }
-                seen = true;
+                seen = Some(inventory);
             }
             _ if logout_custody_event(&event) => {
                 return Err(format!("I07 quiver {step} unexpected publication: {event:?}").into());
@@ -3190,10 +3205,7 @@ fn check_quiver_inventory(
             _ => {}
         }
     }
-    if !seen {
-        return Err(format!("I07 quiver {step} missing inventory after {after}").into());
-    }
-    Ok(())
+    seen.ok_or_else(|| format!("I07 quiver {step} missing inventory after {after}").into())
 }
 
 type CorpseDelta = oteryn_dev_client::AppliedDelta<oteryn_dev_client::OpenContainer>;
