@@ -72,6 +72,12 @@ impl<S: SessionStream> Session<S> {
         let result = self
             .send_and_read_result(wire::COMMAND_TYPE_ITEM_MOVE_INTENT, payload)
             .await?;
+        if result.is_busy() {
+            return Ok(MoveResponse {
+                outcome: ItemMoveOutcome::Rejected,
+                detail: None,
+            });
+        }
         let (payload, detail) = self.item_result_payload(&result.payload)?;
         let outcome =
             wire::decode_item_move_result_for(payload, selection(self.selected_capabilities()))

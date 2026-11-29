@@ -41,6 +41,8 @@ mod outbound;
 use outbound::write_frame;
 mod result;
 mod route;
+#[cfg(test)]
+pub(super) use route::REGISTERED_ROUTES;
 mod use_effects;
 
 /// Observe a slow owner without cancelling, retrying or extending its work. One pending

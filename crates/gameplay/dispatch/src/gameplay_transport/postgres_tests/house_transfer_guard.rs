@@ -7,7 +7,7 @@ use crate::gameplay_transport::item_view::{InventoryItems, ViewItem};
 use crate::gameplay_transport::world_spatial::StepDirection;
 use crate::gameplay_transport::{StepOutcome, WorldSpatialObservation};
 use oteryn_protocol_oteryn::{
-    CommandStatus, MessageType, decode_command_result, decode_wire_envelope,
+    COMMAND_BUSY_REFUSAL, CommandStatus, MessageType, decode_command_result, decode_wire_envelope,
     hotkey_equip,
     item_view::{
         CAPABILITY_ITEM_EQUIP_DROP_V1, CAPABILITY_ITEM_VIEW_MOVE_V1, EquipmentSlot, ItemMoveOutcome,
@@ -29,8 +29,10 @@ impl<A> GuardProbe<'_, A> {
         &self,
         result: Result<(), crate::durability::DurabilityError>,
     ) -> Result<(), crate::durability::DurabilityError> {
-        if matches!(result, Err(crate::durability::DurabilityError::RootUnavailable))
-            && let Some(deferred) = self.deferred
+        if matches!(
+            result,
+            Err(crate::durability::DurabilityError::RootUnavailable)
+        ) && let Some(deferred) = self.deferred
         {
             deferred.notify_one();
         }
@@ -204,8 +206,7 @@ fn house_transfer_guard_busy_budget_preserves_connection_postgres() -> TestResul
                     }
                     let refusal = result(&mut client).await?;
                     assert_eq!(refusal.0, CommandStatus::Rejected);
-                    assert_eq!(decode_step_result(&refusal.1), Ok(StepDisposition::Rejected));
-                    assert_eq!(refusal.1, [0x08, 0x03]);
+                    assert_eq!(refusal.1, COMMAND_BUSY_REFUSAL);
                     assert_eq!(
                         result(&mut client).await?,
                         (CommandStatus::DuplicateReplay, refusal.1)
@@ -217,7 +218,10 @@ fn house_transfer_guard_busy_budget_preserves_connection_postgres() -> TestResul
                     client.write_all(&next).await?;
                     let next_result = result(&mut client).await?;
                     assert_eq!(next_result.0, CommandStatus::Accepted);
-                    assert_eq!(decode_step_result(&next_result.1), Ok(StepDisposition::Blocked));
+                    assert_eq!(
+                        decode_step_result(&next_result.1),
+                        Ok(StepDisposition::Blocked)
+                    );
                     assert_eq!(probe.steps.get(), 1);
                     client.shutdown().await?;
                     Ok::<_, Box<dyn std::error::Error>>(())
@@ -247,12 +251,15 @@ fn i17c_hotkey_equip_retries_busy_activity_transfer_guard_postgres() -> TestResu
     };
     drop(admin);
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async |admin| {
-        let h =
-            Harness::create_with_admission_seed(admin, "hotkey_activity_guard", true, false)
-                .await?;
+        let h = Harness::create_with_admission_seed(admin, "hotkey_activity_guard", true, false)
+            .await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
-        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
         let deps = Dependencies::new()?;
         let owner = deps.owner(&h, &authority);
         let mut admitted = deps.admitted;
@@ -271,7 +278,8 @@ fn i17c_hotkey_equip_retries_busy_activity_transfer_guard_postgres() -> TestResu
         ];
         let offered = selected.map(|id| OfferedCapability { id, requires: &[] });
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(&offered, &selected).ok_or("hotkey and guard capabilities")?;
+            SelectedCapabilities::select(&offered, &selected)
+                .ok_or("hotkey and guard capabilities")?;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         let deferred = tokio::sync::Notify::new();
         let probe = GuardProbe {
@@ -352,54 +360,111 @@ fn logout_retries_busy_activity_input_guard_postgres() -> TestResult {
 
 fn logout_after_guard_busy(capability: u32) -> TestResult {
     use crate::gameplay_transport::capabilities::{OfferedCapability, SelectedCapabilities};
-    use oteryn_protocol_oteryn::logout::{CAPABILITY_LOGOUT_V1, COMMAND_TYPE_LOGOUT_INTENT, LogoutResult, decode_logout_result};
+    use oteryn_protocol_oteryn::logout::{
+        CAPABILITY_LOGOUT_V1, COMMAND_TYPE_LOGOUT_INTENT, LogoutResult, decode_logout_result,
+    };
 
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(async move |admin| {
-        let h = Harness::create_with_admission_seed(admin, "logout_guard_busy", true, false).await?;
+        let h =
+            Harness::create_with_admission_seed(admin, "logout_guard_busy", true, false).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
-        let authority = h.root.open_character_authority(&seal).await.map_err(debug)?;
+        let authority = h
+            .root
+            .open_character_authority(&seal)
+            .await
+            .map_err(debug)?;
         let deps = Dependencies::new()?;
         let owner = deps.owner(&h, &authority);
         deps.initialize(&owner).await;
-        owner.runtime.lock().await.initialize_first_entry_position(deps.actor).map_err(debug)?;
+        owner
+            .runtime
+            .lock()
+            .await
+            .initialize_first_entry_position(deps.actor)
+            .map_err(debug)?;
         track(&owner, &deps)?;
         let store = FreshAdmissionStore::from_root(h.root.clone());
         let mut admitted = deps.admitted;
-        admitted.item_fence = crate::gameplay_transport::item_fence_of(store.current_session(admitted.game_session_id).await?);
+        admitted.item_fence = crate::gameplay_transport::item_fence_of(
+            store.current_session(admitted.game_session_id).await?,
+        );
         admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-            &[OfferedCapability { id: capability, requires: &[] }], &[capability],
-        ).ok_or("guard capability")?;
+            &[OfferedCapability {
+                id: capability,
+                requires: &[],
+            }],
+            &[capability],
+        )
+        .ok_or("guard capability")?;
         let deferred = tokio::sync::Notify::new();
-        let probe = GuardProbe { owner: &owner, admitted, steps: Cell::new(0), commands: Default::default(), deferred: Some(&deferred) };
+        let probe = GuardProbe {
+            owner: &owner,
+            admitted,
+            steps: Cell::new(0),
+            commands: Default::default(),
+            deferred: Some(&deferred),
+        };
         let mut transport = admitted;
         transport.continuity = SessionContinuity::FRESH;
         transport.continuity.selected_capabilities = SelectedCapabilities::select(
-            &[OfferedCapability { id: CAPABILITY_LOGOUT_V1, requires: &[] }], &[CAPABILITY_LOGOUT_V1],
-        ).ok_or("logout capability")?;
+            &[OfferedCapability {
+                id: CAPABILITY_LOGOUT_V1,
+                requires: &[],
+            }],
+            &[CAPABILITY_LOGOUT_V1],
+        )
+        .ok_or("logout capability")?;
         transport.first_entry = FirstEntryOutcome::Positioned;
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
         let held = h.root.try_issue_semantic_pass()?;
         let serving = crate::gameplay_transport::connection::serve_admitted(
-            &mut server, transport, &probe, crate::gameplay_transport::connection::IDLE_LIVENESS,
+            &mut server,
+            transport,
+            &probe,
+            crate::gameplay_transport::connection::IDLE_LIVENESS,
         );
         let client_work = async {
             let logout = oteryn_protocol_oteryn::encode_client_command(
-                1, &oteryn_protocol_oteryn::ClientCommandValue { command_id: 1, command_type: COMMAND_TYPE_LOGOUT_INTENT, payload: &[] },
+                1,
+                &oteryn_protocol_oteryn::ClientCommandValue {
+                    command_id: 1,
+                    command_type: COMMAND_TYPE_LOGOUT_INTENT,
+                    payload: &[],
+                },
             )?;
             client.write_u32(logout.len() as u32).await?;
             client.write_all(&logout).await?;
             deferred.notified().await;
             held.run(|_, _| Box::pin(async { Ok(()) })).await?;
             let (status, payload) = result(&mut client).await?;
-            assert_eq!(status, CommandStatus::Accepted, "a busy ingress guard must not reject logout");
-            assert_eq!(decode_logout_result(&payload).map_err(debug)?, LogoutResult::Accepted);
+            assert_eq!(
+                status,
+                CommandStatus::Accepted,
+                "a busy ingress guard must not reject logout"
+            );
+            assert_eq!(
+                decode_logout_result(&payload).map_err(debug)?,
+                LogoutResult::Accepted
+            );
             TestResult::Ok(())
         };
-        let (end, client_result) = tokio::time::timeout(Duration::from_secs(15), async { tokio::join!(serving, client_work) }).await?;
+        let (end, client_result) = tokio::time::timeout(Duration::from_secs(15), async {
+            tokio::join!(serving, client_work)
+        })
+        .await?;
         client_result?;
-        assert!(matches!(end, crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenLoggedOut(_)));
-        assert_eq!(store.current_session(admitted.game_session_id).await?.session_state(), crate::foundation::GameSessionState::Terminal);
+        assert!(matches!(
+            end,
+            crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenLoggedOut(_)
+        ));
+        assert_eq!(
+            store
+                .current_session(admitted.game_session_id)
+                .await?
+                .session_state(),
+            crate::foundation::GameSessionState::Terminal
+        );
         drop(owner);
         drop(seal);
         h.cleanup().await
