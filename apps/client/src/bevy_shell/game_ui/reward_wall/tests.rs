@@ -421,6 +421,9 @@ fn reward_store_send_refusal_keeps_the_wall_open() -> TestResult {
     Ok(())
 }
 
+#[path = "tests/access.rs"]
+mod access;
+
 #[test]
 fn cgap_0032_daily_reward() -> Result<(), Box<dyn std::error::Error>> {
     reward_wall_collect_guard().map_err(|error| format!("{error:?}"))?;

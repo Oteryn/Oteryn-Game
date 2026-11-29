@@ -4,8 +4,12 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn reward_reset_deadline(&self) -> Option<std::time::Instant> {
         let mailbox = lock(&self.mailbox);
+        let details = mailbox.daily_reward.details.as_ref()?;
+        if mailbox.daily_reward.access_selected {
+            return mailbox.daily_reward.reset_deadline;
+        }
         let (epoch, deadline) = mailbox.reward_reset?;
-        mailbox.daily_reward.details.as_ref().filter(|details| details.epoch == epoch).map(|_| deadline)
+        (details.epoch == epoch).then_some(deadline)
     }
     #[must_use]
     pub fn daily_reward_panel(&self) -> DailyRewardPanel {

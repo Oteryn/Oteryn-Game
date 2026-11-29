@@ -65,6 +65,7 @@ fn update_clock(
 enum Kind {
     Close,
     Collect,
+    CollectRemotely,
     History,
     Help(Help),
     Offers(&'static str),
@@ -206,17 +207,15 @@ fn perform(owner: &HostOwner, state: &mut State, control: Control) {
                 play.link.daily_reward_close();
             }
         }
-        Kind::Refresh | Kind::Collect => {
+        Kind::Refresh | Kind::Collect | Kind::CollectRemotely => {
             if play.view.gameplay_input_blocked(&play.link) {
                 return;
             }
-            let intent = if control.kind == Kind::Collect {
-                if !collectable(expected) {
-                    return;
-                }
-                Intent::Claim
-            } else {
-                Intent::Refresh
+            let intent = match control.kind {
+                Kind::Collect if collectable(expected) => Intent::Claim,
+                Kind::CollectRemotely if expected.remote_claim_available() => Intent::RemoteClaim,
+                Kind::Refresh => Intent::Refresh,
+                _ => return,
             };
             play.link.daily_reward_request_bound(expected, intent);
         }
