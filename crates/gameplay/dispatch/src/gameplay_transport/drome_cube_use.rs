@@ -75,6 +75,8 @@ where
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    // A failed preflight can settle a fresh USE. A retained attempt for this
+    // command still needs its receipt before the ingress ledger can settle it.
     async fn drome_preflight_unavailable(
         &self,
         actor: ExactActorRef,

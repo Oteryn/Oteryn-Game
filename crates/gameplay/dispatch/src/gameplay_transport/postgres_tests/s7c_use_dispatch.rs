@@ -3,6 +3,7 @@ use super::fixture::{Harness, debug, id, join_two};
 use super::house_transfer_fixtures::{RecoverySource, prepare_owned_session};
 use super::item_look_fixtures::{read_frame, seed_main_backpack};
 use super::{Dependencies, TestResult, prepare_current_session};
+use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::native_gameplay::test_support::activated_with_loot_tables;
 use crate::durability::item_mint::{
     CORPSE_MATERIALIZATION_PURPOSE_KEY, GroundPlacement, ItemMintCause, ItemMintOutcome,
@@ -19,7 +20,9 @@ use crate::gameplay_transport::connection::{
     FreshAdmissionAttempt, FreshAdmissionAuthority, IDLE_LIVENESS, ResumeAttempt, UseCommand,
     UseOutcome, serve_admitted,
 };
-use crate::gameplay_transport::item_view::{InventoryItems, ItemKey, ItemTargetObservation, SessionItemView};
+use crate::gameplay_transport::item_view::{
+    InventoryItems, ItemKey, ItemTargetObservation, SessionItemView,
+};
 use crate::gameplay_transport::world_map::{MapUpdate, MapViewError, SessionMapView};
 use crate::gameplay_transport::{
     COMMAND_HOLDER_WINDOW, ComposedFreshAdmission, item_fence_of,
@@ -50,7 +53,7 @@ const PLATINUM: &str = "oteryn:item.tibia.i3035";
 const SCROLL: &str = "oteryn:item.tibia.i43946";
 const MEAT: &str = "oteryn:item.tibia.i3577";
 const POTION: &str = "oteryn:item.tibia.i266";
-const RAT_CORPSE: &str = "oteryn:item.tibia.i5964";
+const RAT: &str = "oteryn:creature.rat";
 
 #[derive(Clone, Copy)]
 enum Case {
@@ -256,12 +259,7 @@ async fn scenario(admin: String, case: Case) -> TestResult {
 async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResult {
     let recovery = if matches!(
         case,
-        Case::Gold
-            | Case::CubeShort
-            | Case::CubeExhausted
-            | Case::AidProbeExhausted
-            | Case::OrdinaryUse
-            | Case::ScrollWithoutCapability
+        Case::Gold | Case::CubeShort | Case::OrdinaryUse | Case::ScrollWithoutCapability
     ) {
         prepare_current_session(h).await?;
         None
@@ -404,7 +402,7 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
             .map_err(debug)?;
     }
     let corpse = if matches!(case, Case::OrdinaryUse) {
-        Some(seed_rat_corpse(h, &owner).await?)
+        Some(seed_rat_corpse(&owner, deps.actor, native).await?)
     } else {
         None
     };
@@ -545,7 +543,20 @@ async fn exercise(h: &Harness, case: Case, entries: &[(&str, i64)]) -> TestResul
         return Err(format!("unexpected connection end: {end:?}").into());
     };
     match case {
-        Case::OrdinaryUse => assert_eq!(retained.continuity.next_command_id, 5),
+        Case::OrdinaryUse => {
+            assert_eq!(retained.continuity.next_command_id, 5);
+            let bag = h
+                .root
+                .read_character_backpack(&authority, fence.character_id)
+                .await?
+                .ok_or("durable backpack")?;
+            assert!(
+                bag.entries.iter().all(|entry| {
+                    !matches!(entry.item.definition.production_key.as_str(), MEAT | POTION)
+                }),
+                "meat and potion were consumed"
+            );
+        }
         Case::Gold => {
             assert_eq!(retained.continuity.next_command_id, 3);
             assert_eq!(
@@ -778,7 +789,10 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     }
 
     async fn observe_visible_entities(&self, actor: ExactActorRef) -> Option<ChannelEntities> {
-        self.owner.observe_visible_entities(actor).await
+        if matches!(self.case, Case::OrdinaryUse) {
+            return self.owner.observe_visible_entities(actor).await;
+        }
+        None
     }
 
     async fn observe_character_inventory(
@@ -797,15 +811,22 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         if !matches!(self.case, Case::OrdinaryUse) {
             return None;
         }
-        let mut holder = self.owner.root.try_acquire_ready().expect("fixture holder");
-        let release = async {
-            tokio::time::sleep(Duration::from_millis(100)).await;
-            holder
-                .return_to_pool_observed_until(Instant::now() + crate::durability::DB_PASS_DEADLINE)
-                .await;
+        let mut holder = self.owner.root.try_acquire_ready().ok()?;
+        let mut observe = std::pin::pin!(self.owner.observe_item_target(actor, target));
+        // Poll the first read while the only holder is checked out. Release it
+        // before awaiting the retry so the test doesn't rely on a guessed delay.
+        let first = tokio::select! {
+            biased;
+            result = &mut observe => Some(result),
+            () = std::future::ready(()) => None,
         };
-        let (observation, ()) = join_two(self.owner.observe_item_target(actor, target), release).await;
-        observation
+        holder
+            .return_to_pool_observed_until(Instant::now() + crate::durability::DB_PASS_DEADLINE)
+            .await;
+        match first {
+            Some(result) => result,
+            None => observe.await,
+        }
     }
 
     async fn observe_world_map(
@@ -949,55 +970,95 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
     }
 }
 
-async fn seed_rat_corpse(harness: &Harness, owner: &ComposedFreshAdmission<'_, '_, '_>) -> TestResult<[u8; 16]> {
-    let position = MovementLocalPosition { x: 3, y: 0, floor: 7 };
-    let (rat, death) = {
+async fn seed_rat_corpse(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    player: ExactActorRef,
+    native: &NativeGameplayState,
+) -> TestResult<[u8; 16]> {
+    let reward = native.reward_table().row(RAT).map_err(debug)?;
+    let corpse = reward.corpse_item.as_ref().ok_or("pinned Rat corpse definition")?;
+    let (rat, death, position) = {
         let mut runtime = owner.runtime.lock().await;
+        let player_position = runtime.read_actor_position(player).map_err(debug)?.position();
+        let position = MovementLocalPosition {
+            x: player_position.x + 1,
+            ..player_position
+        };
         let rat = runtime
-            .admit_pinned_monster_lab_creature(position, "oteryn:creature.rat", 20)
+            .admit_pinned_monster_lab_creature(position, RAT, 20)
             .map_err(debug)?;
-        runtime.commit_monster_lab_damage(rat, b"i14-rat-corpse", 20).map_err(debug)?;
+        runtime
+            .commit_monster_lab_damage(rat, b"i14-rat-corpse", 20)
+            .map_err(debug)?;
         let mut combat = runtime.borrow_combat_death();
         let death = oteryn_gameplay_entities::project_fixed_one_creature_death(&mut combat, rat)
-            .map_err(debug)?.occurrence().death_key().map_err(debug)?;
-        (rat, death)
+            .map_err(debug)?
+            .occurrence()
+            .death_key()
+            .map_err(debug)?;
+        (rat, death, position)
     };
     let definition = TypedDefinitionRef {
-        family: "Item".into(),
-        production_key: RAT_CORPSE.into(),
-        revision_ref: "definition-r1".into(),
+        family: corpse.family.clone(),
+        production_key: corpse.production_key.clone(),
+        revision_ref: corpse.revision_ref.clone(),
     };
     let cause = ItemMintCause::from_creature_death(
-        death, definition.clone(), CORPSE_MATERIALIZATION_PURPOSE_KEY.into(), 0,
-    ).map_err(debug)?;
-    let mut candidate = owner.root.freeze_item_mint(
-        owner.character,
-        owner.holder,
-        ItemMintRequest {
-            cause,
-            item: definition.clone(),
-            quantity: 1,
-            ground: GroundPlacement {
-                spatial_position: crate::durability::map_item_mint_audit::map_item_spatial_position(3, 0, 7),
-                corpse_ref: rat.corpse_identity().to_vec(),
-                map_revision: "map-1".into(),
+        death,
+        definition.clone(),
+        CORPSE_MATERIALIZATION_PURPOSE_KEY.into(),
+        0,
+    )
+    .map_err(debug)?;
+    let mut candidate = owner
+        .root
+        .freeze_item_mint(
+            owner.character,
+            owner.holder,
+            ItemMintRequest {
+                cause,
+                item: definition.clone(),
+                quantity: 1,
+                ground: GroundPlacement {
+                    spatial_position:
+                        crate::durability::map_item_mint_audit::map_item_spatial_position(
+                            position.x.try_into()?,
+                            position.y.try_into()?,
+                            position.floor.unsigned_abs().try_into()?,
+                        ),
+                    corpse_ref: rat.corpse_identity().to_vec(),
+                    map_revision: "map-1".into(),
+                    content_revision: "content-1".into(),
+                    native_room_placement_context: id(6).to_vec(),
+                },
                 content_revision: "content-1".into(),
-                native_room_placement_context: id(6).to_vec(),
+                ruleset_revision: "ruleset-1".into(),
+                sim_revision: "sim-1".into(),
             },
-            content_revision: "content-1".into(),
-            ruleset_revision: "ruleset-1".into(),
-            sim_revision: "sim-1".into(),
-        },
-    ).await.map_err(debug)?;
+        )
+        .await
+        .map_err(debug)?;
     let permit = candidate.fresh_death_lane_permit().await;
-    let ItemMintOutcome::Committed(corpse) = owner.root.commit_corpse_mint(
-        &permit, owner.character, &harness.node, &mut candidate, id(41),
-    ).await.map_err(debug)? else {
+    let ItemMintOutcome::Committed(corpse) = owner
+        .root
+        .commit_corpse_mint(&permit, owner.character, owner.holder, &mut candidate, id(41))
+        .await
+        .map_err(debug)?
+    else {
         return Err("failed to mint Rat corpse".into());
     };
-    owner.runtime.lock().await.bind_corpse_item(
-        rat, corpse.item_instance_id, &definition.family, &definition.production_key, &definition.revision_ref,
-    ).map_err(debug)?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .bind_corpse_item(
+            rat,
+            corpse.item_instance_id,
+            &definition.family,
+            &definition.production_key,
+            &definition.revision_ref,
+        )
+        .map_err(debug)?;
     Ok(rat.corpse_identity())
 }
 
@@ -1024,9 +1085,13 @@ async fn read_inventory(
                 if let Some(corpse) = corpse
                     && domain.domain_id == STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY
                 {
-                    let spatial = decode_world_spatial_entities_snapshot_with_item_handles(domain.payload).map_err(debug)?;
+                    let spatial =
+                        decode_world_spatial_entities_snapshot_with_item_handles(domain.payload)
+                            .map_err(debug)?;
                     corpse_handle = spatial.entities.iter().find_map(|entity| match entity.detail {
-                        EntityDetail::Object { item_handle, .. } if entity.entity.identity == corpse => item_handle,
+                        EntityDetail::Object { item_handle, .. }
+                        | EntityDetail::ObjectWithAppearance { item_handle, .. }
+                            if entity.entity.identity == corpse => item_handle,
                         _ => None,
                     });
                 }

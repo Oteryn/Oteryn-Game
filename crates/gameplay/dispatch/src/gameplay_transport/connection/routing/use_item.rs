@@ -55,6 +55,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     {
         return Some(Dispatch::Use(outcome));
     }
+    // A plain spatial USE opens a corpse through the read-only item view.
+    // The carried-item receipt and rune probes have no source for this handle.
     if let Ok(UseIntent {
         target: UseTarget::Item(handle),
         use_with: None,
