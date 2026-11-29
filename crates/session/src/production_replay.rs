@@ -59,7 +59,7 @@ pub async fn replay_production_path<R>(
 #[derive(Default, PartialEq, Eq)]
 struct OutboundTranscript {
     commands: Vec<Vec<u8>>,
-    probes: Vec<(u64, u64)>,
+    acknowledgements: Vec<Vec<u8>>,
 }
 
 async fn outbound_transcript(mut bytes: &[u8]) -> ReplayResult<OutboundTranscript> {
@@ -76,14 +76,14 @@ async fn outbound_transcript(mut bytes: &[u8]) -> ReplayResult<OutboundTranscrip
             }
             MessageType::LivenessAck => {
                 let ack = envelope.liveness_ack(generation)?;
-                // The receipt's diagnostic applied-sequence hint depends on when a
-                // passive pump or a command reader encountered the probe.
                 if ack.last_applied_server_sequence.is_none() {
                     return Err(
                         "production replay acknowledgement omitted the sequence hint".into(),
                     );
                 }
-                transcript.probes.push((generation, ack.probe_id));
+                // A passive pump can acknowledge a probe before the next command is
+                // sent, while the command reader can encounter it after sending.
+                transcript.acknowledgements.push(frame);
             }
             _ => return Err("unexpected outbound production replay frame".into()),
         }
@@ -108,7 +108,7 @@ mod tests {
     }
 
     #[test]
-    fn playback_matches_exact_commands_and_probe_ids_across_pump_boundaries() -> ReplayResult<()> {
+    fn playback_matches_exact_commands_and_acks_across_pump_boundaries() -> ReplayResult<()> {
         tokio::runtime::Builder::new_current_thread()
             .enable_all()
             .build()?
@@ -131,11 +131,12 @@ mod tests {
                 )?;
                 let reference = wire(&[command.clone(), encode_liveness_ack(1, 7, 4)?]).await?;
                 let reference = outbound_transcript(&reference).await?;
-                let equivalent = wire(&[encode_liveness_ack(1, 7, 5)?, command.clone()]).await?;
+                let equivalent = wire(&[encode_liveness_ack(1, 7, 4)?, command.clone()]).await?;
                 assert!(reference == outbound_transcript(&equivalent).await?);
                 for changed in [
                     wire(&[changed, encode_liveness_ack(1, 7, 4)?]).await?,
                     wire(&[command.clone(), encode_liveness_ack(1, 8, 4)?]).await?,
+                    wire(&[command.clone(), encode_liveness_ack(1, 7, 5)?]).await?,
                     wire(&[command]).await?,
                 ] {
                     assert!(reference != outbound_transcript(&changed).await?);
