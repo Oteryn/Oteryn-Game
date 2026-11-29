@@ -486,9 +486,9 @@ async fn use_item(
         })?;
     let (body, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
         .map_err(|error| format!("W09 USE refusal detail: {error:?}"))?;
-    let disposition =
-        wire::decode_use_result(body).map_err(|error| format!("W09 USE decode: {error:?}"))?;
-    if (reply.status, disposition) != expected {
+    let (disposition, gate, _) = wire::decode_use_reward_result(body)
+        .map_err(|error| format!("W09 USE decode: {error:?}"))?;
+    if (reply.status, disposition) != expected || gate.is_some() {
         return Err(format!(
             "W09 USE reference={reference} expected={expected:?} observed={:?}/{disposition:?}",
             reply.status
@@ -925,6 +925,19 @@ async fn assert_cooling_down(
     Ok(())
 }
 
+async fn connect_w09_character(scope: &SeamClients<'_>) -> TestResult<DevClientSession> {
+    let mut capabilities = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES.to_vec();
+    capabilities.push(wire::CAPABILITY_GAMEPLAY_OCCURRENCES_V1);
+    let client = connect_character_with_capabilities(scope, 0xd2, 0, &capabilities).await?;
+    if !client
+        .selected_capabilities()
+        .contains(&wire::CAPABILITY_GAMEPLAY_OCCURRENCES_V1)
+    {
+        return Err("W09 admission did not select the Gift activation query capability".into());
+    }
+    Ok(client)
+}
+
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let cube_id = character_prep::item_id(DROME_CUBE_KEY)?;
     let aid_id = Concoction::KooldownAid.item_id();
@@ -939,7 +952,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .collect::<TestResult<Vec<_>>>()?;
     let dedicated = character_prep::dedicated_character(clients, "NODE_BOOT_W09_ACCOUNT").await?;
     let scope = dedicated.clients(clients);
-    let mut client = connect_character(&scope, 0xd2, 0).await?;
+    let mut client = connect_w09_character(&scope).await?;
     let mut expected = quantities(&client)?;
     if expected.contains_key(&cube) || expected.contains_key(&aid) {
         return Err("W09 requires a fresh dedicated character".into());
@@ -969,7 +982,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     character_prep::grant_item(&client, aid_id, 2).await?;
     character_prep::grant_item(&client, 3043, 2).await?;
     harness_support::asserted_logout(&mut client, scope.url).await?;
-    let mut client = connect_character(&scope, 0xd2, 0).await?;
+    let mut client = connect_w09_character(&scope).await?;
     if client.join_snapshot().game_session_id == preparation_session {
         return Err("W09 preparation reused its original session".into());
     }
@@ -1431,7 +1444,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let settled = expected;
     let used_session = client.join_snapshot().game_session_id;
     logout_with_custody(&mut client, &scope, &collateral_before).await?;
-    let mut fresh = connect_character(&scope, 0xd2, 0).await?;
+    let mut fresh = connect_w09_character(&scope).await?;
     if fresh.join_snapshot().game_session_id == used_session {
         return Err("W09 durable verification reused the USE session".into());
     }
@@ -1522,7 +1535,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("W09 Premium entitlement changed before the final relog".into());
     }
     logout_with_custody(&mut fresh, &scope, &collateral_before).await?;
-    let mut verified = connect_character(&scope, 0xd2, 0).await?;
+    let mut verified = connect_w09_character(&scope).await?;
     if verified.join_snapshot().game_session_id == refused_session
         || quantities(&verified)? != settled
     {

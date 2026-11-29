@@ -207,6 +207,7 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
 /// capabilities absent from `CLIENT_SUPPORTED_CAPABILITIES`. Typed routes stay separate.
 const CLIENT_GATED_CAPABILITIES: &[u32] = &[
+    oteryn_protocol_oteryn::world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1,
     7,
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_V1,
     daily_reward::CAPABILITY_DAILY_REWARD_V2,
