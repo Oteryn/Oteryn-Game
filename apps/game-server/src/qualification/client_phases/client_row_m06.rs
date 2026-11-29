@@ -119,7 +119,7 @@ pub(super) async fn place(clients: &SeamClients<'_>, index: usize, at: TilePos) 
     .execute(&mut db)
     .await?;
     assert_eq!(updated.rows_affected(), 1);
-    evidence(&format!("FIXTURE_PLACEMENT row=M06 fixture={index} tile={at:?}"));
+    evidence(&format!("FIXTURE row=M06 name=placement character={index} tile={at:?}"));
     Ok(())
 }
 
@@ -226,15 +226,18 @@ pub(super) async fn connect(
     Ok((session, trace))
 }
 
-pub(super) async fn logout(session: &mut Session<impl SessionStream>, trace: &Trace) -> TestResult {
+pub(super) async fn asserted_logout_with_trace(
+    session: &mut Session<impl SessionStream>,
+    trace: &Trace,
+    url: &str,
+) -> TestResult {
     let command = session.next_command_id();
     let start = trace.lock()?.len();
-    let outcome = session.logout().await?;
-    assert_eq!(outcome.result, Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted));
+    harness_support::asserted_logout(session, url).await?;
     // The expected tail has no late inventory, container, or quest publications.
     let frames = trace.lock()?[start..].to_vec();
     let mut tail = frames.as_slice();
-    harness_support::drain_through_logout(&mut tail, command, &[]).await?;
+    harness_support::drain_through_logout(&mut tail, command, &[], None, None).await?;
     assert!(tail.is_empty(), "M06 has bytes beyond the logout reply");
     Ok(())
 }

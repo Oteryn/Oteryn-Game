@@ -1,7 +1,7 @@
 //! Authored key, level and quest gates on the running node.
 
 use super::client_row_m06::{
-    Trace, assert_pose, at, await_action_window, connect, logout, place, target, track, use_map, wait_for_pose,
+    Trace, assert_pose, asserted_logout_with_trace, at, await_action_window, connect, place, target, track, use_map, wait_for_pose,
     wire_position, world_for,
 };
 use super::*;
@@ -104,7 +104,8 @@ async fn progression(db: &mut sqlx::PgConnection, character: &[u8]) -> TestResul
 async fn seed_level(session: &Session<impl SessionStream>) -> TestResult {
     let id = uuid_text(session.join_snapshot().game_session_id.as_bytes());
     request_fixture_control(id, "--profile", "m06-level".to_owned()).await?;
-    evidence(&format!("FIXTURE_LEVEL row=M06 level={} experience={}", LEVEL - 1, THRESHOLD - 1));
+    evidence(&format!("FIXTURE row=M06 name=level character={LEVEL_CHARACTER} value={}", LEVEL - 1));
+    evidence(&format!("FIXTURE row=M06 name=experience character={LEVEL_CHARACTER} value={}", THRESHOLD - 1));
     Ok(())
 }
 
@@ -130,7 +131,9 @@ async fn hunt(
     character: &[u8],
 ) -> TestResult<(i64, i64)> {
     let session_id = uuid_text(session.join_snapshot().game_session_id.as_bytes());
-    let rat = parse_spawned_entity(&request_spawn(session_id, "oteryn:creature.rat".into()).await?)?;
+    const RAT: &str = "oteryn:creature.rat";
+    let rat = parse_spawned_entity(&request_spawn(session_id, RAT.into()).await?)?;
+    evidence(&format!("FIXTURE row=M06 name=creature_placement creature={RAT} actor={rat:?}"));
     visible(session, "Rat", |entry| entry.entity == rat && entry.kind == EntityKind::Creature).await?;
     use oteryn_protocol_oteryn::attack::{AttackIntentDisposition, ChaseMode, FightMode, FightModes};
     let modes = FightModes { fight_mode: FightMode::Offensive, chase: ChaseMode::Chase, ..FightModes::DEFAULT };
@@ -167,7 +170,7 @@ async fn level_journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestRe
     let character = clients.characters[index].as_slice();
     let (mut initial, trace) = connect(clients, 0xb6, index).await?;
     seed_level(&initial).await?;
-    logout(&mut initial, &trace).await?;
+    asserted_logout_with_trace(&mut initial, &trace, clients.url).await?;
     drop(initial);
     place(clients, index, LEVEL_DOOR.approach).await?;
     let mut db = sqlx::PgConnection::connect(clients.url).await?;
@@ -223,14 +226,14 @@ async fn level_journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestRe
         client.wait_for_events(deadline.saturating_duration_since(tokio::time::Instant::now())).await?;
     }
     let old_session = client.join_snapshot().game_session_id;
-    logout(&mut client, &trace).await?;
+    asserted_logout_with_trace(&mut client, &trace, clients.url).await?;
     drop(client);
     let (mut fresh, trace) = connect(clients, 0xb8, index).await?;
     assert_ne!(fresh.join_snapshot().game_session_id, old_session);
     assert_eq!(progression(&mut db, character).await?, earned);
     LEVEL_DOOR.open(&mut fresh, world, 2).await?;
     LEVEL_DOOR.step_out(&mut fresh, world, 3).await?;
-    logout(&mut fresh, &trace).await
+    asserted_logout_with_trace(&mut fresh, &trace, clients.url).await
 }
 
 struct Dialogue {
@@ -318,14 +321,14 @@ async fn talk(
 async fn quest_journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     let index = QUEST_CHARACTER;
     let (mut initial, trace) = connect(clients, 0xb9, index).await?;
-    logout(&mut initial, &trace).await?;
+    asserted_logout_with_trace(&mut initial, &trace, clients.url).await?;
     drop(initial);
     place(clients, index, QUEST_DOOR.approach).await?;
     let (mut client, trace) = connect(clients, 0xba, index).await?;
     assert_eq!(track(clients, index, OUTFOX).await?, None);
     QUEST_DOOR.locked(&mut client, world).await?;
     assert_eq!(track(clients, index, OUTFOX).await?, None);
-    logout(&mut client, &trace).await?;
+    asserted_logout_with_trace(&mut client, &trace, clients.url).await?;
     drop(client);
 
     place(clients, index, at(32525, 31906, -8)).await?;
@@ -334,7 +337,7 @@ async fn quest_journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestRe
     talk(&mut client, &trace, clients, index, &BUDRIK_DIALOGUE).await?;
     assert_eq!(track(clients, index, OUTFOX).await?, Some(1));
     evidence("M06_EARNED quest=to_outfox_afox_quest track_value=1 actor=Budrik");
-    logout(&mut client, &trace).await?;
+    asserted_logout_with_trace(&mut client, &trace, clients.url).await?;
     drop(client);
 
     place(clients, index, QUEST_DOOR.approach).await?;
@@ -343,14 +346,14 @@ async fn quest_journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestRe
     QUEST_DOOR.open(&mut client, world, 0).await?;
     QUEST_DOOR.step_out(&mut client, world, 1).await?;
     let previous = client.join_snapshot().game_session_id;
-    logout(&mut client, &trace).await?;
+    asserted_logout_with_trace(&mut client, &trace, clients.url).await?;
     drop(client);
     let (mut fresh, trace) = connect(clients, 0xbd, index).await?;
     assert_ne!(fresh.join_snapshot().game_session_id, previous);
     assert_eq!(track(clients, index, OUTFOX).await?, Some(1));
     QUEST_DOOR.open(&mut fresh, world, 2).await?;
     QUEST_DOOR.step_out(&mut fresh, world, 3).await?;
-    logout(&mut fresh, &trace).await
+    asserted_logout_with_trace(&mut fresh, &trace, clients.url).await
 }
 
 fn key_handle(session: &Session<impl SessionStream>, definition: std::num::NonZeroU32) -> TestResult<ItemHandle> {
@@ -395,7 +398,7 @@ pub(super) async fn key_journey(
 ) -> TestResult<(Trace, std::num::NonZeroU32)> {
     let definition = provisioning::item_reference(&provisioning::item_index()?, KEY_ITEM)?;
     let (mut initial, initial_trace) = connect(clients, 0xc6, index).await?;
-    logout(&mut initial, &initial_trace).await?;
+    asserted_logout_with_trace(&mut initial, &initial_trace, clients.url).await?;
     drop(initial);
 
     place(clients, index, at(32165, 32438, -7)).await?;
@@ -404,6 +407,7 @@ pub(super) async fn key_journey(
     let id = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     request_fixture_control(id, "--profile", "m06-gold".to_owned()).await?;
     assert_eq!(key_ledger(clients, index).await?, (vec![], 20));
+    evidence(&format!("FIXTURE row=M06 name=gold character={index} value=2000 platinum=20"));
     // The ensuing dialogue consumes inventory updates before the one logout.
     assert_eq!(track(clients, index, KEY_TRACK).await?, None);
     talk(&mut client, &trace, clients, index, &DERMOT_DIALOGUE).await?;
@@ -416,7 +420,7 @@ pub(super) async fn key_journey(
         client.wait_for_events(deadline.saturating_duration_since(tokio::time::Instant::now())).await?;
     }
     key_handle(&client, definition)?;
-    logout(&mut client, &trace).await?;
+    asserted_logout_with_trace(&mut client, &trace, clients.url).await?;
     drop(client);
 
     place(clients, index, LOCK_START).await?;
@@ -450,7 +454,7 @@ pub(super) async fn key_journey(
     }
     wait_for_pose(&mut client, world, LOCK, closed, (OPEN, 1)).await?;
     assert_eq!(key_ledger(clients, index).await?, (vec![KEY_NUMBER], 0));
-    logout(&mut client, &trace).await?;
+    asserted_logout_with_trace(&mut client, &trace, clients.url).await?;
     Ok((trace, definition))
 }
 
