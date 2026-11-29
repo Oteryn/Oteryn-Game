@@ -304,7 +304,11 @@ fn result(status: CommandStatus, payload: &[u8]) -> GatedCommandResult {
 #[test]
 #[ignore = "requires the live node-boot capture"]
 fn e2e_p04_replays_query_and_refused_start_weekly() -> Result<(), Error> {
-    verify_replay(captured()?)
+    let captured = captured()?;
+    if captured.master.is_none() {
+        return Err("P04 live capture is missing Master eligibility evidence".into());
+    }
+    verify_replay(captured)
 }
 
 fn verify_route(cmd: &oteryn_client_runtime::raw_feature::FeatureCommand) {
@@ -833,7 +837,7 @@ fn verify_replay(captured: Captured) -> Result<(), Error> {
     if let Some(master) = captured.master {
         verify_master_replay(master, &weekly)?;
     }
-    assert_invalid_results(&mut panel, &refused)
+    Ok(())
 }
 
 #[test]
@@ -864,7 +868,15 @@ fn p04_refusal_requires_the_rendered_shop() -> Result<(), Error> {
 
 #[test]
 fn p04_unit_projection_checks_rendering_and_invalid_results() -> Result<(), Error> {
-    verify_replay(fixture()?)
+    verify_replay(fixture()?)?;
+    let mut panel = TaskBoardPanel {
+        selected: true,
+        ..TaskBoardPanel::default()
+    };
+    full_request(&mut panel, FullIntent::StartWeekly(3)).ok_or("start request")?;
+    apply_full_result(&mut panel, &fixture()?.refused);
+    let refused = panel.weekly.clone().ok_or("weekly state")?;
+    assert_invalid_results(&mut panel, &refused)
 }
 
 #[test]
