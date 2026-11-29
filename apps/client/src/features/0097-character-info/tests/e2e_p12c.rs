@@ -6,6 +6,9 @@ use oteryn_client_runtime::raw_feature::{CommandStatus, GatedCommandResult};
 
 type Error = Box<dyn std::error::Error>;
 
+const AUTHORIZATION_DENIED: [u8; 1] =
+    [oteryn_protocol_oteryn::character_info::CharacterInfoRefusal::AuthorizationDenied as u8];
+
 struct Captured {
     query: GatedCommandResult,
     paged: GatedCommandResult,
@@ -31,7 +34,7 @@ fn fixture() -> Captured {
     Captured {
         query: result(CommandStatus::Accepted, &reply([37, 120_500, 4, 6, 12, 3, 1, 0], 1, 0)),
         paged: result(CommandStatus::Accepted, &reply([37, 120_500, 4, 6, 12, 3, 1, 0], 0, 0)),
-        refused: result(CommandStatus::Rejected, &[]),
+        refused: result(CommandStatus::Rejected, &AUTHORIZATION_DENIED),
         allowed: result(CommandStatus::Accepted, &reply([1, 0, 0, 0, 15, 0, 0, 0], 0, 0)),
         durable: result(CommandStatus::Accepted, &reply([37, 120_500, 4, 6, 12, 3, 1, 0], 1, 0)),
         expected: "query=values=37,120500,4,6,12,3,1,0|deaths=1|kills=0\npaged=values=37,120500,4,6,12,3,1,0|deaths=0|kills=0\nvisible_target=0123456789abcdef0123456789abcdef\nrefused_status=Rejected\nvisible=values=1,0,0,0,15,0,0,0|deaths=0|kills=0\n".into(),
@@ -93,7 +96,7 @@ fn validated_capture(capture: LiveCapture, session: &str) -> Result<Captured, Er
         || !(query.server_sequence < paged.server_sequence
             && paged.server_sequence < refused.server_sequence
             && refused.server_sequence < allowed.server_sequence)
-        || !refused.payload.is_empty()
+        || refused.payload != AUTHORIZATION_DENIED
     {
         return Err("P12c capture has invalid ordering or disclosed foreign data".into());
     }
@@ -187,6 +190,35 @@ fn p12c_replay_rejects_a_capture_from_another_session() {
 }
 
 #[test]
+fn p12c_replay_rejects_missing_or_wrong_refusal_code() {
+    let frame = |command_id, status: &str, payload| LiveFrame {
+        command_id,
+        server_sequence: command_id,
+        status: status.into(),
+        payload,
+    };
+    for payload in [Vec::new(), vec![u8::MAX], AUTHORIZATION_DENIED.to_vec()] {
+        let expected_pass = payload == AUTHORIZATION_DENIED;
+        let capture = LiveCapture {
+            session: "current-session".into(),
+            relog_session: "later-session".into(),
+            frames: [
+                frame(1, "Accepted", vec![]),
+                frame(2, "Accepted", vec![]),
+                frame(3, "Rejected", payload),
+                frame(5, "Accepted", vec![]),
+                frame(1, "Accepted", vec![]),
+            ],
+            expected: fixture().expected,
+        };
+        assert_eq!(
+            validated_capture(capture, "current-session").is_ok(),
+            expected_pass
+        );
+    }
+}
+
+#[test]
 fn p12c_replay_rejects_a_page_that_leaves_the_previous_summary() {
     let mut capture = fixture();
     capture.paged.payload[0] = u8::MAX;
@@ -228,7 +260,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
     assert_ne!(confirmed, full);
     assert_eq!(panel.summary, confirmed);
 
-    // Another character's summary is refused without consent: no payload, summary unchanged.
+    // Another character's summary is refused without consent: typed denial, summary unchanged.
     panel.fields[0] = "0".into();
     panel.fields[2] = value(e, "visible_target")?.to_owned();
     let visible_query = pend(&mut panel, Intent::Visible)?;
@@ -242,6 +274,7 @@ fn replay(captured: Captured) -> Result<(), Error> {
     expected_payload.extend([0, 0, 1]);
     assert_eq!(visible_query.payload, expected_payload);
     assert_eq!(value(e, "refused_status")?, "Rejected");
+    assert_eq!(captured.refused.payload, AUTHORIZATION_DENIED);
     apply(&mut panel, &visible_query, &captured.refused);
     assert_eq!(panel.feedback, "The server refused the request");
     assert_eq!(panel.summary, confirmed);

@@ -36,18 +36,21 @@ fn frame(
     })
 }
 
-async fn send(
+pub(super) async fn send(
     client: &mut DevClientSession,
     operation: info::CharacterInfoOperation,
 ) -> TestResult<oteryn_dev_client::client_runtime::server_mechanic::ServerMechanicResponse> {
-    Ok(client
+    let custody = full_row_p12c::StableCustody::begin(client);
+    let reply = client
         .session_mut()
         .gated_command(
             info::CAPABILITY_CHARACTER_INFO_V1,
             info::COMMAND_TYPE_CHARACTER_INFO,
             &info::encode_operation(operation),
         )
-        .await?)
+        .await?;
+    custody.verify(client, "character info query")?;
+    Ok(reply)
 }
 
 /// The summary values, deaths and PvP kills of a QuerySelf reply.
@@ -105,11 +108,13 @@ async fn vip_command(
         groups: Vec::new(),
     };
     let command = vip::VipCommand::new(&request).ok_or("P12c invalid VIP request")?;
+    let custody = full_row_p12c::StableCustody::begin(client);
     let reply = vip::send(client.session_mut(), &command).await?;
+    custody.verify(client, "VIP consent")?;
     if reply.status != CommandStatus::Accepted || reply.result.code != 1 {
         return Err(format!(
-            "P12c VIP {operation:?}: status={:?} code={}",
-            reply.status, reply.result.code
+            "P12c VIP {operation:?}: status={:?} code={} detail={:?}",
+            reply.status, reply.result.code, reply.result.view
         )
         .into());
     }
@@ -123,24 +128,21 @@ async fn vip_command(
 pub(super) async fn authorize_foreign(
     viewer: &mut DevClientSession,
     target: &mut DevClientSession,
-    clients: &SeamClients<'_>,
+    url: &str,
+    characters: [[u8; 16]; 2],
 ) -> TestResult {
     use oteryn_protocol_oteryn::vip::Operation;
-    let mut db = sqlx::PgConnection::connect(clients.url).await?;
-    let mut names = Vec::with_capacity(2);
-    for id in clients.characters {
-        let name: String = sqlx::query_scalar(
-            "SELECT name FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid",
-        )
-        .bind(id.as_slice())
-        .fetch_one(&mut db)
-        .await?;
-        names.push(name);
-    }
-    let [viewer_name, target_name] = names.as_slice() else {
-        return Err("P12c foreign pair has an unexpected character count".into());
-    };
-    vip_command(viewer, Operation::Add, 0, target_name).await?;
+    let mut db = sqlx::PgConnection::connect(url).await?;
+    let (viewer_name, target_name): (String, String) = sqlx::query_as(
+        "SELECT viewer.name, target.name FROM game_character_roots viewer
+         CROSS JOIN game_character_roots target WHERE viewer.character_id=encode($1,'hex')::uuid
+         AND target.character_id=encode($2,'hex')::uuid AND viewer.character_id <> target.character_id",
+    )
+    .bind(characters[0].as_slice())
+    .bind(characters[1].as_slice())
+    .fetch_one(&mut db)
+    .await?;
+    vip_command(viewer, Operation::Add, 0, &target_name).await?;
     let pending = vip_command(target, Operation::Query, 0, "").await?;
     let handle = pending["consents"]
         .as_array()
@@ -237,7 +239,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         return Err(format!("QueryVisible expected authorization denied, got {refused:?}").into());
     }
     let mut peer = connect_p12c(clients, 0x33, 1).await?;
-    authorize_foreign(&mut client, &mut peer, clients).await?;
+    authorize_foreign(
+        &mut client,
+        &mut peer,
+        clients.url,
+        [clients.characters[0], target],
+    )
+    .await?;
     let visible = send(&mut client, foreign).await?;
     confirm_summary(
         &visible,

@@ -87,10 +87,58 @@ fn encode(operation: info::CharacterInfoOperation) -> Vec<u8> {
     bytes
 }
 
+#[derive(PartialEq, Eq)]
+pub(super) struct StableCustody {
+    inventory: Option<oteryn_protocol_oteryn::item_view::CharacterInventory>,
+    open: Option<oteryn_protocol_oteryn::item_view::OpenContainer>,
+    views: Option<oteryn_protocol_oteryn::container_tree::ContainerViews>,
+}
+
+impl StableCustody {
+    fn read(client: &mut DevClientSession) -> Self {
+        Self {
+            inventory: client.inventory().cloned(),
+            open: client.open_container().cloned(),
+            views: client.session_mut().container_views().cloned(),
+        }
+    }
+
+    pub(super) fn begin(client: &mut DevClientSession) -> Self {
+        client.take_events();
+        Self::read(client)
+    }
+
+    pub(super) fn verify(&self, client: &mut DevClientSession, step: &str) -> TestResult {
+        let duplicates = client.take_duplicate_outcomes();
+        if !duplicates.is_empty() {
+            return Err(format!(
+                "P12c {step}: unexpected duplicate command outcomes {duplicates:?}"
+            )
+            .into());
+        }
+        let collateral = client.take_events().into_iter().find(|event| {
+            matches!(
+                event,
+                SessionEvent::Inventory(_)
+                    | SessionEvent::OpenContainer(_)
+                    | SessionEvent::ContainerViews(_)
+            )
+        });
+        if let Some(event) = collateral {
+            return Err(format!("P12c {step}: unexpected custody frame {event:?}").into());
+        }
+        if self != &Self::read(client) {
+            return Err(format!("P12c {step}: inventory or container custody changed").into());
+        }
+        Ok(())
+    }
+}
+
 async fn query(client: &mut DevClientSession, offset: u16, limit: u8) -> TestResult<Page> {
     let operation = info::CharacterInfoOperation::QuerySelf(
         info::PageRequest::new(offset, limit).ok_or("step query: invalid page")?,
     );
+    let custody = StableCustody::begin(client);
     let reply = client
         .session_mut()
         .gated_command(
@@ -99,6 +147,7 @@ async fn query(client: &mut DevClientSession, offset: u16, limit: u8) -> TestRes
             &encode(operation),
         )
         .await?;
+    custody.verify(client, "self query")?;
     if reply.status != CommandStatus::Accepted {
         return Err(format!("step query-self: observed status={:?} payload={:?}; need accepted Character Info reply", reply.status, reply.payload).into());
     }
@@ -106,6 +155,7 @@ async fn query(client: &mut DevClientSession, offset: u16, limit: u8) -> TestRes
 }
 
 pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
+    let custody = StableCustody::begin(client);
     let deadline = tokio::time::Instant::now()
         + Duration::from_millis(oteryn_gameplay_combat_rules::pvp::KILL_BLOCK_MS);
     while client
@@ -119,9 +169,10 @@ pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
             return Err("Open PvP combat lock did not clear before logout".into());
         }
         client.service_liveness(Duration::from_millis(100)).await?;
-        client.take_events();
+        custody.verify(client, "combat lock wait")?;
     }
     let outcome = client.session_mut().logout().await?;
+    custody.verify(client, "logout")?;
     if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
         return Err(format!("step logout: observed {outcome:?}; need accepted logout").into());
     }
@@ -193,14 +244,63 @@ async fn prepare_pvp_player(
     profile: &'static str,
     tag: u8,
     index: usize,
+    fixture_item: Option<std::num::NonZeroU32>,
 ) -> TestResult<DevClientSession> {
-    let prep = character_prep::Seeded {
-        profile,
-        reason: "The rat hunt exceeded the row budget. Level eight is a PvP input.",
-    };
-    let mut player = prep
-        .connect_at(clients, tag, index, "NODE_BOOT_PVP_CONTROL_SOCKET")
+    let mut player = connect_p12c(clients, tag, index).await?;
+    let original_inventory = player
+        .inventory()
+        .ok_or("missing fixture entry inventory")?
+        .clone();
+    let session = player.join_snapshot().game_session_id;
+    let socket = required("NODE_BOOT_PVP_CONTROL_SOCKET")?;
+    let id = uuid_text(session.as_bytes());
+    let output = tokio::task::spawn_blocking(move || {
+        crate::qualification::provision_python()
+            .arg(
+                Path::new(env!("CARGO_MANIFEST_DIR"))
+                    .join("../../tools/qualification/node_boot/provision.py"),
+            )
+            .args(["--socket", &socket, "--session", &id, "--profile", profile])
+            .output()
+    })
+    .await??;
+    if !output.status.success() {
+        return Err(format!(
+            "P12c fixture profile {profile} refused: {}",
+            String::from_utf8_lossy(&output.stderr)
+        )
+        .into());
+    }
+    evidence(&format!(
+        "P12C_FIXTURE mode=seeded profile={profile} level=8 reason=ordinary-leveling-exceeds-row-budget"
+    ));
+    if let Some(item) = fixture_item {
+        full_row_p05::wait_for_inventory(&mut player, "p12c-await-fixture-axe", |player| {
+            player.inventory().is_some_and(|current| {
+                inventory_adds_one_fixture_item(&original_inventory, current, item)
+            })
+        })
         .await?;
+        evidence("P12C_FIXTURE role=attacker item=3266 count=1 purpose=level-eight-pvp-damage");
+    }
+    logout(&mut player).await?;
+    let mut player = connect_p12c(clients, tag, index).await?;
+    if player.join_snapshot().game_session_id == session {
+        return Err("P12c seeded player admission reused its session".into());
+    }
+    if let Some(item) = fixture_item
+        && !player.inventory().is_some_and(|inventory| {
+            inventory
+                .entries
+                .iter()
+                .filter(|entry| entry.item_definition_ref == item)
+                .map(|entry| u64::from(entry.count.get()))
+                .sum::<u64>()
+                == 1
+        })
+    {
+        return Err("P12c seeded attacker axe was not present exactly once after relog".into());
+    }
     let page = query(&mut player, 0, 50).await?;
     let vitals = player.actor_vitals().ok_or("missing seeded PvP vitals")?;
     if (
@@ -217,6 +317,30 @@ async fn prepare_pvp_player(
         .into());
     }
     Ok(player)
+}
+
+fn inventory_adds_one_fixture_item(
+    before: &oteryn_protocol_oteryn::item_view::CharacterInventory,
+    after: &oteryn_protocol_oteryn::item_view::CharacterInventory,
+    item: std::num::NonZeroU32,
+) -> bool {
+    if before
+        .entries
+        .iter()
+        .any(|entry| entry.item_definition_ref == item)
+    {
+        return false;
+    }
+    let mut restored = after.clone();
+    let Some(index) = restored
+        .entries
+        .iter()
+        .position(|entry| entry.item_definition_ref == item && entry.count.get() == 1)
+    else {
+        return false;
+    };
+    restored.entries.remove(index);
+    &restored == before
 }
 
 async fn equip_pvp_axe(client: &mut DevClientSession, item: std::num::NonZeroU32) -> TestResult {
@@ -298,10 +422,12 @@ async fn cyclopedia_rows(
     };
     let request = panel::request(&mut view, panel::Intent::Tab)
         .ok_or("P12c Cyclopedia panel could not send history request")?;
+    let custody = StableCustody::begin(client);
     let reply = client
         .session_mut()
         .gated_command(request.capability, request.kind, &request.payload)
         .await?;
+    custody.verify(client, "Cyclopedia query")?;
     if reply.status != CommandStatus::Accepted || !panel::apply_result(&mut view, &reply) {
         return Err(format!("P12c Cyclopedia tab {tab:?} offset {offset}: {reply:?}").into());
     }
@@ -443,22 +569,12 @@ async fn earn_pvp_kill(
     world: &BundleWorld,
 ) -> TestResult<(DevClientSession, Vec<panel::HistoryRow>)> {
     use oteryn_protocol_oteryn::{attack, pvp_expert};
-    let mut attacker = prepare_pvp_player(clients, "s08-knight", 0xca, 0).await?;
     let axe_id = 3266;
     let axe = provisioning::item_reference(&provisioning::item_index()?, axe_id)?;
-    request_fixture_control_at(
-        "NODE_BOOT_PVP_CONTROL_SOCKET",
-        uuid_text(attacker.join_snapshot().game_session_id.as_bytes()),
-        "--profile",
-        format!("item-{axe_id}-1"),
-    )
-    .await?;
-    evidence(&format!(
-        "P12C_FIXTURE role=attacker item={axe_id} count=1 purpose=level-eight-pvp-damage"
-    ));
+    let mut attacker = prepare_pvp_player(clients, "s08-knight", 0xca, 0, Some(axe)).await?;
     logout(&mut attacker).await?;
     drop(attacker);
-    let mut victim = prepare_pvp_player(clients, "s08-sorcerer", 0xcd, 1).await?;
+    let mut victim = prepare_pvp_player(clients, "s08-sorcerer", 0xcd, 1, None).await?;
     if tile(victim.world_spatial().actor_position)? != TOWN {
         return Err("P12c victim fixture did not enter the temple".into());
     }
@@ -591,7 +707,7 @@ async fn earn_pvp_kill(
                 lowest_health = lowest_health.min(delta.value.health);
             }
         }
-        if lowest_health < initial_health
+        if lowest_health == 0
             && victim_tile != victim_temple
             && tile(victim.world_spatial().actor_position)? == victim_temple
             && victim
@@ -657,28 +773,20 @@ async fn earn_pvp_kill(
         character: clients.characters[1],
         page: info::PageRequest::new(0, 1).ok_or("P12c foreign page")?,
     };
-    let refused = attacker
-        .session_mut()
-        .gated_command(
-            info::CAPABILITY_CHARACTER_INFO_V1,
-            info::COMMAND_TYPE_CHARACTER_INFO,
-            &encode(visible),
-        )
-        .await?;
+    let refused = client_row_p12c::send(&mut attacker, visible).await?;
     if refused.status != CommandStatus::Rejected
         || refused.payload != [info::CharacterInfoRefusal::AuthorizationDenied as u8]
     {
         return Err(format!("P12c foreign target before consent: {refused:?}").into());
     }
-    client_row_p12c::authorize_foreign(&mut attacker, &mut fresh, clients).await?;
-    let allowed = attacker
-        .session_mut()
-        .gated_command(
-            info::CAPABILITY_CHARACTER_INFO_V1,
-            info::COMMAND_TYPE_CHARACTER_INFO,
-            &encode(visible),
-        )
-        .await?;
+    client_row_p12c::authorize_foreign(
+        &mut attacker,
+        &mut fresh,
+        clients.url,
+        [clients.characters[0], clients.characters[1]],
+    )
+    .await?;
+    let allowed = client_row_p12c::send(&mut attacker, visible).await?;
     if allowed.status != CommandStatus::Accepted || decode_page(&allowed.payload, 1)? != durable {
         return Err(format!("P12c same foreign target after consent: {allowed:?}").into());
     }
@@ -896,17 +1004,7 @@ pub(super) async fn die_to_spider(
     spawns: &oteryn_world_bundle::spawn::Table,
     temple: TilePos,
 ) -> TestResult {
-    travel_to_spawn(client, world, spawns, "oteryn:creature.poison_spider")
-        .await
-        .map_err(|error| {
-            verdict::record_error(verdict::IndexedError::as_error(&error));
-            verdict::context(
-                format!(
-                    "step 4 walk-to-combat: observed={error}; need reachable authored lethal spawn"
-                ),
-                error,
-            )
-        })?;
+    approach_poison_spider(client, world, spawns).await?;
     observe_temple_respawn(client, temple).await
 }
 
@@ -916,21 +1014,23 @@ async fn observe_temple_respawn(client: &mut DevClientSession, temple: TilePos) 
     if tile(encounter)? == temple {
         return Err("P12c lethal encounter started on the temple tile".into());
     }
-    let health = client
+    if client
         .actor_vitals()
-        .ok_or("step 4 combat: missing entry vitals")?
-        .health;
+        .is_none_or(|vitals| vitals.health == 0)
+    {
+        return Err("P12c encounter requires a living character".into());
+    }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(180);
     verdict::Harness::global().bounded_wait(deadline, "bounded-observation");
-    let mut damaged = false;
+    let mut lethal = false;
     loop {
         client.service_liveness(Duration::from_millis(50)).await?;
         for event in client.take_events() {
             if let SessionEvent::ActorVitals(delta) = event {
-                damaged |= delta.value.health < health;
+                lethal |= delta.value.health == 0;
             }
         }
-        if damaged
+        if lethal
             && tile(client.world_spatial().actor_position)? == temple
             && client
                 .actor_vitals()
@@ -939,7 +1039,7 @@ async fn observe_temple_respawn(client: &mut DevClientSession, temple: TilePos) 
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("step 4 combat: timeout damaged={damaged} position={:?}; need lethal damage and respawn deltas", client.world_spatial().actor_position).into());
+            return Err(format!("step 4 combat: timeout lethal={lethal} position={:?}; need lethal damage and respawn deltas", client.world_spatial().actor_position).into());
         }
     }
     Ok(())
@@ -969,11 +1069,6 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
         WorldId::decode(&core.world)?,
         ChannelId::decode(&core.channel)?,
     )?;
-    character_prep::declare_seeded(
-        "P12c.full",
-        "Open-PvP level-8 knight and sorcerer",
-        "ordinary leveling exceeds the row budget",
-    );
     let (mut client, kills) = earn_pvp_kill(clients, world).await.map_err(|error| {
         verdict::context(format!("step=pvp-kill-history need=credited-unjustified-Open-PvP-kill observed={error}; source:crates/gameplay/durability/src/durability/character_title.rs:309"), error)
     })?;
@@ -988,8 +1083,7 @@ async fn journey(core: &SeamClients<'_>) -> TestResult {
     }
 
     let temple = expected_home_temple(clients, world, clients.characters[0]).await?;
-    approach_poison_spider(&mut client, world, &metadata.spawns).await?;
-    observe_temple_respawn(&mut client, temple).await?;
+    die_to_spider(&mut client, world, &metadata.spawns, temple).await?;
     let after = query(&mut client, 0, 50).await?;
     if !one_pve_death(baseline, after) {
         return Err(format!("step 4 history delta: before={baseline:?} after={after:?}; need one death and retained PvP kill").into());
@@ -1057,6 +1151,31 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn fixture_axe_requires_exactly_one_new_item_and_no_collateral() -> TestResult {
+        use oteryn_protocol_oteryn::item_view::{CharacterInventory, ItemEntry};
+        let axe = std::num::NonZeroU32::new(19_876).ok_or("axe reference")?;
+        let before = CharacterInventory::default();
+        let mut after = before.clone();
+        assert!(!inventory_adds_one_fixture_item(&before, &after, axe));
+        after.entries.push(ItemEntry {
+            appearance_id: 3266,
+            handle: std::num::NonZeroU64::MIN,
+            item_definition_ref: axe,
+            count: std::num::NonZeroU32::MIN,
+            sub_type: 0,
+        });
+        assert!(inventory_adds_one_fixture_item(&before, &after, axe));
+        assert!(!inventory_adds_one_fixture_item(&after, &after, axe));
+        after.entries.push(after.entries[0]);
+        assert!(!inventory_adds_one_fixture_item(&before, &after, axe));
+        after.entries.pop();
+        after.main_backpack = Some(after.entries[0]);
+        assert!(!inventory_adds_one_fixture_item(&before, &after, axe));
+        Ok(())
+    }
+
     #[test]
     fn pve_history_can_advance_before_pvp_and_cannot_credit_a_frag() {
         let entry = Page {

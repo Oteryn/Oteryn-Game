@@ -57,8 +57,6 @@ const C06_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000001c";
 #[cfg(feature = "qualification-spawn")]
 fn dedicated_build(profile: &str) -> Option<(&'static str, u32)> {
     match profile {
-        "s08-knight" => Some(("knight", 8)),
-        "s08-sorcerer" => Some(("sorcerer", 8)),
         "s13-party" => Some(("sorcerer", 32)),
         "w20b-light" => Some(("sorcerer", 26)),
         "c05-exiva" => Some(("sorcerer", 8)),
@@ -88,11 +86,7 @@ fn is_dedicated_build(profile: &str) -> bool {
 fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
     #[cfg(feature = "qualification-spawn")]
     if let Some((vocation, level)) = dedicated_build(profile) {
-        return Some((
-            vocation,
-            level,
-            matches!(profile, "s08-knight" | "s08-sorcerer"),
-        ));
+        return Some((vocation, level, false));
     }
     match profile {
         "c16c-sorcerer" => Some(("sorcerer", 100, false)),
@@ -101,6 +95,8 @@ fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
         "knight-underlevel" => Some(("knight", 66, false)),
         "levitate" => Some(("sorcerer", 12, true)),
         "magic-rope" => Some(("sorcerer", 9, true)),
+        "s08-knight" => Some(("knight", 8, true)),
+        "s08-sorcerer" => Some(("sorcerer", 8, true)),
         vocation if qualification_build::PLAYABLE_VOCATIONS.contains(&vocation) => {
             Some((vocation, 100, false))
         }
@@ -130,7 +126,7 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let allowed = allowed
         || dedicated_build(profile).is_some()
         || named_item(profile).is_some()
-        || matches!(profile, "i12" | "premium");
+        || matches!(profile, "i12" | "premium" | "s08-knight" | "s08-sorcerer");
     allowed.then_some((session, profile))
 }
 
@@ -1090,6 +1086,10 @@ async fn prepare_build(
         )
         .await?;
         &[(7434, 1), (3003, 1), (3457, 1)]
+    } else if profile == "s08-knight" {
+        &[(3266, 1)]
+    } else if profile == "s08-sorcerer" {
+        return Ok(());
     } else if profile == "c16c-sorcerer" {
         &[(3276, 1), (3003, 1), (3457, 1), (3035, 4)]
     } else if is_dedicated_build(profile) {
@@ -2270,9 +2270,25 @@ mod tests {
     }
 
     #[test]
+    fn p12c_profiles_request_exact_level_eight() {
+        assert_eq!(spell_build("s08-knight"), Some(("knight", 8, true)));
+        assert_eq!(spell_build("s08-sorcerer"), Some(("sorcerer", 8, true)));
+        assert_eq!(spell_build("s08-paladin"), None);
+    }
+
+    #[test]
     fn qualification_request_accepts_only_named_profiles_and_v7_sessions() {
         let id = "01890f4c-3b2a-7c01-8d11-9a321b7c0004";
-        for profile in ["explorer", "knight", "paladin", "sorcerer", "druid", "monk"] {
+        for profile in [
+            "explorer",
+            "knight",
+            "paladin",
+            "sorcerer",
+            "druid",
+            "monk",
+            "s08-knight",
+            "s08-sorcerer",
+        ] {
             assert!(request(format!("qualify {id} {profile}\n").as_bytes()).is_some());
         }
         for profile in [
