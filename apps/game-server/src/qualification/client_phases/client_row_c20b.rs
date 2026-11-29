@@ -100,6 +100,7 @@ mod journey {
             return Err("C20b pre-state must contain a distinct, nonempty backpack".into());
         }
         let mut database = sqlx::PgConnection::connect(clients.url).await?;
+        let original_reference = original.item_definition_ref;
         let original_bag = current_bag(&mut database, clients).await?;
         let contents = bag_contents(&mut database, &original_bag).await?;
         let index = provisioning::item_index()?;
@@ -145,7 +146,7 @@ mod journey {
             async {
                 let result = observe_corpse_on_wire(
                     &mut database, clients, &custody.corpse, lethal_tile,
-                    protected_encounter.approach_start,
+                    protected_encounter.return_start, original_reference,
                 ).await;
                 observation_done.set(true);
                 result
@@ -489,7 +490,6 @@ mod journey {
 
     #[derive(Clone, Copy)]
     struct Encounter {
-        approach_start: TilePos,
         site: TilePos,
         return_start: TilePos,
         return_step: StepDirection,
@@ -515,7 +515,6 @@ mod journey {
             return_to_attacker(client, world, previous).await?;
             previous
         } else {
-            let approach_start = tile(client.world_spatial().actor_position)?;
             let site = approach_encounter(client, world, spawns).await?;
             if client.actor_vitals().is_none_or(|vitals| vitals.health != health) {
                 return Err("C20b health changed before the isolated creature spawned".into());
@@ -548,7 +547,7 @@ mod journey {
             evidence(&format!(
                 "C20b return precondition tile={return_start:?} exact_target={site:?} attacker_tile={occupied:?}"
             ));
-            Encounter { approach_start, site, return_start, return_step, attacker }
+            Encounter { site, return_start, return_step, attacker }
         };
         let lethal_tile = client.world_spatial().actor_position;
         if lethal_tile == temple {
@@ -1098,6 +1097,7 @@ mod journey {
         corpse: &str,
         lethal_tile: ActorPosition,
         observer_tile: TilePos,
+        original_reference: std::num::NonZeroU32,
     ) -> TestResult {
         use oteryn_protocol_oteryn::world_map::MapOrigin;
         let key: String = sqlx::query_scalar(
@@ -1118,14 +1118,53 @@ mod journey {
             return Err("C20b observer did not enter its assigned observation tile".into());
         }
         let map = observer.session_mut().world_map_snapshot().ok_or("C20b observer map missing")?;
-        let count = map.tiles.iter().filter(|tile| tile.position == lethal_tile)
+        let mut handles = map.tiles.iter().filter(|tile| tile.position == lethal_tile)
             .flat_map(|tile| &tile.items)
-            .filter(|item| item.appearance_id == appearance && item.count == 1
-                && matches!(item.origin, MapOrigin::Handle(_)))
-            .count();
-        if count != 1 {
-            return Err("C20b exact corpse appearance missing or ambiguous on the client lethal tile".into());
+            .filter(|item| item.appearance_id == appearance && item.count == 1)
+            .filter_map(|item| match item.origin {
+                MapOrigin::Handle(handle) => Some(handle),
+                _ => None,
+            });
+        let handle = handles.next().ok_or("C20b corpse handle missing at lethal tile")?;
+        if handles.next().is_some() {
+            return Err("C20b corpse handle ambiguous at lethal tile".into());
         }
+        observer.take_events();
+        let boundary = observer.last_server_sequence();
+        let used = observer.use_item(handle).await?;
+        if used.status != oteryn_protocol_oteryn::CommandStatus::Accepted
+            || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+        {
+            return Err(format!("C20b exact corpse {corpse} use refused: {used:?}").into());
+        }
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        let publication = loop {
+            let mut publication = None;
+            for event in observer.take_events() {
+                if let oteryn_dev_client::SessionEvent::OpenContainer(delta) = event {
+                    let view = delta.value;
+                    if publication.is_some()
+                        || !fresh_publication(boundary, delta.server_sequence)
+                        || view.container_handle != Some(handle)
+                        || !matches!(view.entries.as_slice(), [bag]
+                            if bag.item_definition_ref == original_reference && bag.count.get() == 1)
+                    {
+                        return Err(format!("C20b exact corpse {corpse} opened with wrong custody: {view:?}").into());
+                    }
+                    publication = Some(delta.server_sequence);
+                }
+            }
+            if let Some(sequence) = publication {
+                break sequence;
+            }
+            if tokio::time::Instant::now() >= deadline {
+                return Err(format!("C20b exact corpse {corpse} use omitted container publication").into());
+            }
+            observer.service_liveness(Duration::from_millis(50)).await?;
+        };
+        evidence(&format!(
+            "C20b opened corpse={corpse} handle={handle:?} at {lethal_tile:?} sequence={publication}"
+        ));
         let (result, detail, _, _) = logout_once(&mut observer).await?;
         if result != Some(LogoutResult::Accepted) {
             return Err(format!("C20b observer terminal logout refused: {detail}").into());
