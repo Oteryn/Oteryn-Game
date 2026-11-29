@@ -17,6 +17,7 @@
 mod dreamer_ring;
 pub(super) mod elemental_arrival;
 mod floor_assembly;
+mod ground_teleport;
 mod house_container;
 #[path = "loop_map_pickup.rs"]
 pub(super) mod map_pickup;
@@ -1193,6 +1194,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
         (Some(_), _) => return LoopMoveResult::TooFar,
         (None, _) => None,
     };
+    let mut teleport_landing = None;
     let destination = match request.target {
         LoopTarget::MainBackpack => LoopDestination::MainBackpack,
         LoopTarget::Container(ItemKey::Instance(container)) => {
@@ -1203,19 +1205,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
             let Some((base, at, content_revision, placement_context)) = &pins else {
                 return refused(LoopMoveRefusal::NotSupported);
             };
-            if !rat_corpse && let Some(mailbox) = mailbox {
-                if !in_reach(*at, (to.x, to.y, to.floor)) {
-                    return LoopMoveResult::TooFar;
-                }
-                if let Some(posted) =
-                    super::mail::post_moved(admission, fence, command.command_id, item, mailbox)
-                        .await
-                {
-                    drop(permit);
-                    return posted;
-                }
-            }
-            let cell = if rat_corpse {
+            let position = if rat_corpse {
                 // Crystal 201189f8 item.hpp:331 and game.cpp:2054: floor-only
                 // items have a two-tile throw range, with a clear source-to-target path.
                 const THROW_RANGE: u32 = 2;
@@ -1234,18 +1224,34 @@ pub(super) async fn move_loop_item_with_house_capacity(
                     return refused(LoopMoveRefusal::Blocked);
                 }
                 source_drop_cell(base, *at, to)
+                    .map(|_| ground_teleport::landing(admission.movement_cells(), to).unwrap_or(to))
             } else {
-                drop_cell(base, *at, to)
+                ground_teleport::drop_position(base, admission.movement_cells(), *at, to)
             };
-            match cell {
-                Ok(spatial_position) => LoopDestination::Ground(LoopGround {
-                    spatial_position,
-                    map_revision: map_revision(base),
-                    content_revision: content_revision.clone(),
-                    placement_context: placement_context.clone(),
-                }),
+            let landed = match position {
+                Ok(landed) => landed,
                 Err(result) => return result,
+            };
+            if landed != to {
+                if !ground_teleport::current(admission, actor, fence, *at, (to, landed)).await {
+                    return refused(LoopMoveRefusal::Stale);
+                }
+                teleport_landing = Some(landed);
+            } else if !rat_corpse
+                && let Some(mailbox) = mailbox
+                && let Some(posted) =
+                    super::mail::post_moved(admission, fence, command.command_id, item, mailbox)
+                        .await
+            {
+                drop(permit);
+                return posted;
             }
+            LoopDestination::Ground(LoopGround {
+                spatial_position: ground_cell(landed.x, landed.y, landed.floor),
+                map_revision: map_revision(base),
+                content_revision: content_revision.clone(),
+                placement_context: placement_context.clone(),
+            })
         }
     };
     let touches_ground = pickup_cell.is_some() || matches!(destination, LoopDestination::Ground(_));
@@ -1258,6 +1264,13 @@ pub(super) async fn move_loop_item_with_house_capacity(
         destination,
     };
     let command_ref = CommandRef::new(command.game_session_id, command_id);
+    // Native tile teleports take precedence over the entry tile's AddItem scripts.
+    // The landing itself is a relocation child and triggers no further arrival.
+    let (ring_target, seed_target, assembly_target) = if teleport_landing.is_some() {
+        (None, None, None)
+    } else {
+        (ring_target, seed_target, assembly_target)
+    };
     let seed_target = if seed_target.is_some() {
         match admission
             .root
@@ -1281,16 +1294,20 @@ pub(super) async fn move_loop_item_with_house_capacity(
     } else {
         None
     };
-    let elemental_result = admission
-        .commit_elemental_arrival(
-            &mut permit,
-            actor,
-            command,
-            native,
-            &loop_request,
-            ground.as_deref(),
-        )
-        .await;
+    let elemental_result = if teleport_landing.is_none() {
+        admission
+            .commit_elemental_arrival(
+                &mut permit,
+                actor,
+                command,
+                native,
+                &loop_request,
+                ground.as_deref(),
+            )
+            .await
+    } else {
+        None
+    };
     let mut ring_opened = false;
     let ring_result = match (elemental_result.is_none(), ring_target.as_ref()) {
         (true, Some(prepared)) => {
@@ -1426,19 +1443,19 @@ pub(super) async fn move_loop_item_with_house_capacity(
     }
     // Publish the tile-order event while the same Channel lane still excludes
     // observers. Even pickup + re-drop between two view polls must append the item.
+    let ground_position = match request.target {
+        LoopTarget::Ground(to) => Some(teleport_landing.unwrap_or(to)),
+        _ => None,
+    };
     if touches_ground && matches!(committed, Ok(Ok(_))) {
-        let destination = match request.target {
-            LoopTarget::Ground(to) => Some(to),
-            _ => None,
-        };
         admission
             .states
             .browse_fields
-            .committed_move(request.item, destination);
+            .committed_move(request.item, ground_position);
     }
     if rat_corpse
         && matches!(committed, Ok(Ok(receipt)) if !receipt.replayed)
-        && let LoopTarget::Ground(to) = request.target
+        && let Some(to) = ground_position
         && let Some(floor) = to.floor.checked_neg()
     {
         let _ = admission.runtime.lock().await.relocate_bound_corpse(

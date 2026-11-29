@@ -49,6 +49,8 @@ pub(super) async fn move_map_item(
     let (Some(index), Some(at)) = (index, at) else {
         return refused(LoopMoveRefusal::NotSupported);
     };
+    let actor_at = (at.at.x, at.at.y, at.at.floor);
+    let mut teleport = None;
     let destination = match request.target {
         LoopTarget::MainBackpack => LoopDestination::MainBackpack,
         LoopTarget::Container(ItemKey::Instance(id)) => LoopDestination::Container(id),
@@ -56,7 +58,13 @@ pub(super) async fn move_map_item(
             let base = at.map.overlay.base();
             let cell = match source_origin {
                 Some(origin) => origin.drop_cell(base, to),
-                None => drop_cell(base, (at.at.x, at.at.y, at.at.floor), to),
+                None => {
+                    ground_teleport::drop_position(base, admission.movement_cells(), actor_at, to)
+                        .map(|landed| {
+                            teleport = (landed != to).then_some((to, landed));
+                            ground_cell(landed.x, landed.y, landed.floor)
+                        })
+                }
             };
             let spatial_position = match cell {
                 Ok(cell) => cell,
@@ -182,6 +190,11 @@ pub(super) async fn move_map_item(
     {
         return refused(LoopMoveRefusal::NoRoom);
     }
+    if let Some(route) = teleport
+        && !ground_teleport::current(admission, actor, fence, actor_at, route).await
+    {
+        return stale;
+    }
     pending_origin(ground_cache, placement_key, Some(mint.command));
     let mut candidate = match admission
         .root
@@ -288,6 +301,11 @@ pub(super) async fn move_map_item(
         )),
         destination,
     };
+    if let Some(route) = teleport
+        && !ground_teleport::current(admission, actor, fence, actor_at, route).await
+    {
+        return stale;
+    }
     let weights = NativeItemWeights(native).with_wheel(admission.premium_coordinator);
     // Capability 510: the picked-up entry takes the requested container slot.
     let result = match request.slot {
