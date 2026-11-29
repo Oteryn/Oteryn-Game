@@ -54,6 +54,52 @@ pub struct RaidSchedulerOutcome {
     pub retry_activity: bool,
 }
 
+fn calendar_selected(
+    candidate: &RaidScheduleCandidate,
+    window: &CalendarRaidScheduleCandidate,
+    before: &RaidSchedule,
+    clock: &calendar::RaidCalendarClock,
+    now_ms: i64,
+    cake_due: Option<bool>,
+) -> Result<bool, DurabilityError> {
+    // TibiaWiki's Grynch cadence and the owner-approved Jester cadence use
+    // the save day, including the hours between midnight and the next save.
+    let daily = matches!(
+        candidate.key.as_str(),
+        "oteryn:raid.raid.grynch_clan_goblin_invasion" | "oteryn:raid.raid.undead_jester_invasion"
+    );
+    let (month, day) = if daily {
+        clock.save_day
+    } else if window.repeat {
+        // Startup-activated repeating cycles belong to the committed reset date.
+        (clock.epoch_month, clock.epoch_month_day)
+    } else {
+        (clock.month, clock.month_day)
+    };
+    let in_window = window
+        .window
+        .contains(month, day)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    if daily {
+        return Ok(in_window
+            && before
+                .last_fired_at_ms
+                .is_none_or(|last| last < clock.save_started_at_ms));
+    }
+    let interval_due = cake_due.unwrap_or_else(|| {
+        before
+            .last_fired_at_ms
+            .is_none_or(|last| now_ms.saturating_sub(last) >= i64::from(window.interval_ms))
+    });
+    let persistent_fired = !window.repeat
+        && candidate.definition.despawn_after_ms.is_none()
+        && before
+            .latest_firing
+            .as_ref()
+            .is_some_and(|f| f.reset_epoch == before.reset_epoch);
+    Ok(in_window && interval_due && !persistent_fired)
+}
+
 impl DurabilityRoot {
     pub async fn check_raid_schedules(
         &self,
@@ -226,27 +272,19 @@ impl DurabilityRoot {
                     }
                 } else if let Some(window) = &candidate.calendar_window {
                     let clock = calendar::clock(&mut tx, request.world, request.now_ms).await?;
-                    // Startup-activated repeating cycles belong to the committed reset date,
-                    // so a delayed reset cannot start the next month's source early.
-                    let (month,day) = if window.repeat { (clock.epoch_month,clock.epoch_month_day) } else { (clock.month,clock.month_day) };
-                    let in_window = window.window.contains(month,day)
-                        .map_err(|_| DurabilityError::InvalidStoredState)?;
-                    let interval_due = before.last_fired_at_ms.is_none_or(|last|
-                        request.now_ms.saturating_sub(last) >= i64::from(window.interval_ms));
                     // Crystal globalevents_cake_raids.lua:9-29 registers 24
                     // absolute daily slots: save06:00 + offset4, hourly modulo1440.
                     // Its config:388-405 requires stage1 at the actual firing.
-                    let interval_due = if candidate.key.as_str() == "oteryn:raid.piece_of_cake" {
+                    let cake_due = if candidate.key.as_str() == "oteryn:raid.piece_of_cake" {
                         let phase = crate::durability::raid_runner::cake::phase_one_in_transaction(
                             &mut tx, request.world, request.reset_epoch).await?;
-                        clock.minute_of_day % 60 == 4
+                        Some(clock.minute_of_day % 60 == 4
                             && before.last_fired_at_ms.is_none_or(|last| last < clock.minute_started_at_ms)
-                            && phase.is_some_and(|progress| progress.phase_one_active())
-                    } else { interval_due };
-                    let persistent_fired = !window.repeat && candidate.definition.despawn_after_ms.is_none()
-                        && before.latest_firing.as_ref().is_some_and(|f| f.reset_epoch == request.reset_epoch);
+                            && phase.is_some_and(|progress| progress.phase_one_active()))
+                    } else { None };
                     RaidAction::ResolvedCheck {
-                        now_ms: request.now_ms, selected: in_window && interval_due && !persistent_fired,
+                        now_ms: request.now_ms,
+                        selected: calendar_selected(&candidate, window, &before, &clock, request.now_ms, cake_due)?,
                         firing_id: candidate.firing_id, bundle_digest: request.bundle_digest,
                     }
                 } else {
@@ -275,5 +313,103 @@ impl DurabilityRoot {
             commit_semantic_transaction(tx, deadline).await?;
             Ok(RaidSchedulerOutcome { firings: fired, retry_activity })
         })).await
+    }
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use oteryn_gameplay_encounter_rules::raid::{
+        CHECK_INTERVAL_MS, CatalogueSchedule, RaidCatalogue,
+    };
+
+    #[test]
+    fn grynch_raid_fires_daily_in_window() -> Result<(), Box<dyn std::error::Error>> {
+        let catalogue = RaidCatalogue::embedded()?;
+        let key = ProductionKey::new("oteryn:raid.raid.grynch_clan_goblin_invasion")?;
+        let raid = catalogue.get(&key).ok_or("Grynch raid")?;
+        assert!(!raid.active && raid.variants.is_empty());
+        let CatalogueSchedule::Calendar {
+            window: Some(window),
+            ..
+        } = raid.schedule
+        else {
+            return Err("Grynch calendar window".into());
+        };
+        // Exercise the schedule transition with the existing bound Cake definition.
+        let cake = catalogue
+            .get(&ProductionKey::new("oteryn:raid.piece_of_cake")?)
+            .ok_or("Cake raid fixture")?;
+        let world = WorldId::decode(&[1, 1, 1, 1, 1, 1, 0x70, 1, 0x80, 1, 1, 1, 1, 1, 1, 1])?;
+        let firing_id = *world.as_bytes();
+        let bundle = [1; 32];
+        const DAY_MS: i64 = 24 * 60 * CHECK_INTERVAL_MS;
+        let window = CalendarRaidScheduleCandidate {
+            window: window.window(),
+            interval_ms: u32::try_from(DAY_MS)?,
+            repeat: false,
+        };
+        let candidate = RaidScheduleCandidate {
+            key,
+            definition: cake.select(bundle, firing_id)?.definition,
+            eligible: true,
+            calendar: None,
+            firing_id,
+            global_margin_ms: 0,
+            lua: None,
+            calendar_window: Some(window.clone()),
+        };
+        let mut state = RaidSchedule::initial(1, 0)?;
+        for (civil_day, save_day, offset_ms, expected) in [
+            (20, 19, DAY_MS - CHECK_INTERVAL_MS, false),
+            (20, 20, CHECK_INTERVAL_MS, true),
+            (21, 20, DAY_MS - CHECK_INTERVAL_MS, false),
+            (21, 21, 0, true),
+            (28, 27, DAY_MS - CHECK_INTERVAL_MS, true),
+            (28, 28, 0, false),
+        ] {
+            let save_started_at_ms = i64::from(save_day - 19) * DAY_MS;
+            let now_ms = save_started_at_ms + offset_ms;
+            let clock = calendar::RaidCalendarClock {
+                day: i64::from(civil_day),
+                minute_of_day: 0,
+                minute_started_at_ms: now_ms,
+                weekday: 1,
+                month: 12,
+                month_day: civil_day,
+                epoch_month: 12,
+                epoch_month_day: save_day,
+                save_day: (12, save_day),
+                save_started_at_ms,
+                server_save_at_ms: save_started_at_ms + DAY_MS,
+            };
+            let closed = state.plan(
+                world,
+                &candidate.key,
+                &candidate.definition,
+                RaidAction::Close { now_ms },
+            )?;
+            let state_before = closed.after();
+            let selected =
+                calendar_selected(&candidate, &window, state_before, &clock, now_ms, None)?;
+            let transition = state_before.plan(
+                world,
+                &candidate.key,
+                &candidate.definition,
+                RaidAction::ResolvedCheck {
+                    now_ms,
+                    selected,
+                    firing_id,
+                    bundle_digest: bundle,
+                },
+            )?;
+            assert_eq!(
+                transition.after().last_fired_at_ms == Some(now_ms),
+                expected,
+                "civil day {civil_day}, save day {save_day}"
+            );
+            state = transition.after().clone();
+        }
+        Ok(())
     }
 }
