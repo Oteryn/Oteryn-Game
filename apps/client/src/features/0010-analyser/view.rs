@@ -9,6 +9,35 @@ impl PlayLink {
         panel_text(&lock(&self.mailbox), tool)
     }
     #[cfg(bevy_shell)]
+    pub(crate) fn take_tracked_drop_alert(&self) -> Option<String> {
+        let mut mailbox = lock(&self.mailbox);
+        if mailbox.analyser.pending_drop_alerts.is_empty() {
+            return None;
+        }
+        let drops = std::mem::take(&mut mailbox.analyser.pending_drop_alerts);
+        let races = &mailbox.properties.charm_progression.selector.races;
+        let lines: Vec<_> = drops
+            .iter()
+            .map(|drop| {
+                let item = mailbox.analyser.item_info.get(&drop.item).map_or_else(
+                    || std::borrow::Cow::Owned(lfmt!("Item #{item}", item = drop.item)),
+                    |info| std::borrow::Cow::Borrowed(info.name.as_str()),
+                );
+                let creature = drop.race.map_or_else(
+                    || std::borrow::Cow::Borrowed(tr!("Creature (race unavailable)")),
+                    |race| {
+                        races.iter().find(|card| u32::from(card.race) == race.get()).map_or_else(
+                            || std::borrow::Cow::Owned(lfmt!("Creature race #{race}", race = race)),
+                            |card| std::borrow::Cow::Borrowed(card.name.as_str()),
+                        )
+                    },
+                );
+                lfmt!("Tracked drop: {item} from {creature}", item = item, creature = creature)
+            })
+            .collect();
+        Some(lines.join("\n"))
+    }
+    #[cfg(bevy_shell)]
     pub(crate) fn loot_prices(&self) -> std::sync::Arc<std::collections::BTreeMap<u32, u64>> {
         crate::play::mailbox::lock(&self.mailbox)
             .analyser

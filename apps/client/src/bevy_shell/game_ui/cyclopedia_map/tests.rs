@@ -565,3 +565,17 @@ fn area_view_and_separator_change_the_rendered_map_pixels() -> Result<(), Box<dy
     assert!(compared > 0);
     Ok(())
 }
+
+#[test]
+fn atlas_flag_style_handles_skull_and_unknown_icon_ids() {
+    assert_eq!(
+        flag_style(AtlasFlagIcon::Local(12)),
+        (0, "☠", Color::srgb_u8(255, 255, 204))
+    );
+    assert_eq!(
+        flag_style(AtlasFlagIcon::Local(u8::MAX)),
+        (0, "■", Color::srgb(1., 0., 0.))
+    );
+    assert_eq!(flag_style(AtlasFlagIcon::Local(4)).1, "■");
+    assert_eq!(flag_style(AtlasFlagIcon::Quest).1, "✚");
+}

@@ -27,6 +27,14 @@ impl Default for ConsoleFilters {
     }
 }
 impl ConsoleFilters {
+    pub(super) fn shows_notice(self, class: NoticeClass) -> bool {
+        match class {
+            NoticeClass::Event => self.events,
+            NoticeClass::Status => self.status,
+            NoticeClass::Store => self.store,
+            NoticeClass::Loot => self.information,
+        }
+    }
     pub fn shows_participant_notice(
         self,
         notice: &crate::chat_channel_participants::NoticeLine,
@@ -113,14 +121,13 @@ impl ConsoleNotices {
                 }
                 NoticeScope::LootOnly => notice.class == NoticeClass::Loot,
             };
-            let (visible, label) = match notice.class {
-                NoticeClass::Event => (filters.events, "Event"),
-                NoticeClass::Status => (filters.status, "Status"),
-                NoticeClass::Store => (filters.store, "Store"),
-                NoticeClass::Loot => (filters.information, "Loot"),
+            let label = match notice.class {
+                NoticeClass::Event => "Event",
+                NoticeClass::Status => "Status",
+                NoticeClass::Store => "Store",
+                NoticeClass::Loot => "Loot",
             };
-            let visible = visible && in_scope;
-            if visible {
+            if in_scope && filters.shows_notice(notice.class) {
                 let _ = writeln!(
                     text,
                     "{}[{label}] {}",

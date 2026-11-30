@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::{
     Panel, Tool, panel_text,
     protocol::{AnalyserFact, apply_at, recover, reset},
@@ -41,7 +43,7 @@ fn loot_tracker_filters_confirmed_drop_history_and_preserves_selection_on_reset(
     assert!(!super::tracking::select(&mut panel, "999", true));
     assert!(super::tracking::select(&mut panel, "6", true));
     panel.loot_only_tracked = true;
-    let text = super::tracking::text(&panel, 65);
+    let text = super::tracking::text(&panel, Duration::from_secs(65));
     assert!(text.contains("#6 Name unresolved (tracked) · 5 confirmed items"));
     assert!(text.contains("+65s · #6 × 2"));
     assert!(text.contains("+2s · #6 × 3"));
@@ -83,4 +85,121 @@ fn loot_tracker_bounds_recent_entries_without_losing_item_totals() {
     assert_eq!(panel.omitted_drops, 1);
     assert_eq!(panel.loot_items, super::tracking::MAX_RECENT as u64 + 1);
     assert!(panel_text(&panel).contains("Earlier recent entries omitted: 1"));
+}
+
+#[test]
+fn loot_tracker_confirmed_tracked_entry_expires_at_sixty_seconds() {
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let item = NonZeroU32::MIN;
+    let mut panel = Panel {
+        selected: true,
+        tool: Tool::LootTracker,
+        loot_only_tracked: true,
+        loot_tracked: [item.get()].into(),
+        drop_race_names: [(1, "Cave rat".into())].into(),
+        ..Default::default()
+    };
+    apply_at(
+        &mut panel,
+        &[AnalyserFact::KillLoot {
+            race: Some(NonZeroU32::MIN),
+            corpse_items: vec![oteryn_client_runtime::analyser::AnalyserItemCount {
+                item_type: item,
+                count: NonZeroU16::MIN,
+            }],
+            gold: 0,
+        }],
+        10,
+    );
+    let entry = "+10s · #1 × 1 · Cave rat";
+    assert!(super::tracking::text(&panel, Duration::from_millis(69_999)).contains(entry));
+    let expired = super::tracking::text(&panel, Duration::from_secs(70));
+    assert!(!expired.contains(entry));
+    assert!(expired.contains("1 confirmed items"));
+}
+
+#[test]
+fn late_auto_track_reply_preserves_the_drop_and_its_original_deadline()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::{
+        CommandStatus,
+        analyser::{AnalyserItemCount, ItemInfo, encode_reply},
+        raw_feature::GatedCommandResult,
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let item = NonZeroU32::MIN;
+    let mut panel = Panel {
+        selected: true,
+        tool: Tool::LootTracker,
+        loot_only_tracked: true,
+        drop_race_names: [(1, "Cave rat".into())].into(),
+        ..Default::default()
+    };
+    super::protocol::reset_tool(&mut panel);
+    let fact = AnalyserFact::KillLoot {
+        race: Some(NonZeroU32::MIN),
+        corpse_items: vec![AnalyserItemCount {
+            item_type: item,
+            count: NonZeroU16::MIN,
+        }],
+        gold: 0,
+    };
+    apply_at(&mut panel, std::slice::from_ref(&fact), 1);
+    panel.auto_track_value = 100;
+    apply_at(&mut panel, &[fact], 10);
+    assert_eq!(panel.tracked_loot_receipts, 0);
+    assert!(panel.pending_drop_alerts.is_empty());
+
+    assert!(super::protocol::catalogue_request(&mut panel).is_some());
+    let reply = GatedCommandResult {
+        command_id: 1,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload: encode_reply(&[ItemInfo {
+            item_type: item.get(),
+            name: "Crystal coin".into(),
+            coin_worth: 100,
+        }])?,
+    };
+    assert!(super::protocol::catalogue_result(&mut panel, &reply));
+    assert_eq!(panel.tracked_loot_receipts, 1);
+    let alerts = panel
+        .pending_drop_alerts
+        .iter()
+        .map(|alert| (alert.item, alert.race))
+        .collect::<Vec<_>>();
+    let recent = "+10s · #1 × 1 · Cave rat";
+    let historical = "+1s · #1 × 1 · Cave rat";
+    assert_eq!(panel.reports[Tool::LootTracker.key()].loot_drops.len(), 2);
+    let assert_projection = |projection: &Panel| {
+        let before = super::tracking::text(projection, Duration::from_millis(69_999));
+        let at_deadline = super::tracking::text(projection, Duration::from_secs(70));
+        assert_eq!(
+            (
+                alerts.as_slice(),
+                before.contains(recent),
+                at_deadline.contains(recent),
+                at_deadline.contains(historical)
+            ),
+            (
+                [(item.get(), Some(NonZeroU32::MIN))].as_slice(),
+                true,
+                false,
+                true
+            )
+        );
+    };
+    assert_projection(&panel);
+    let mut report = panel
+        .reports
+        .remove(Tool::LootTracker.key())
+        .ok_or("tracker report")?;
+    report.swap(&mut panel);
+    assert_projection(&panel);
+    assert!(!super::protocol::catalogue_result(&mut panel, &reply));
+    assert_eq!(panel.tracked_loot_receipts, 1);
+    assert_eq!(panel.pending_drop_alerts.len(), 1);
+    Ok(())
 }

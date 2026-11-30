@@ -374,3 +374,32 @@ fn refused_summon_is_not_shown_as_dismissal() -> Result<(), Error> {
         .join()
         .map_err(|_| "summon refusal test thread panicked")?
 }
+
+#[test]
+fn only_placed_hirelings_with_banker_skill_get_banker_label() -> Result<(), Error> {
+    let (link, _, _) = play_channel();
+    let form = native_form(&link, "Banker Hireling")?;
+    let id = [5; 16];
+    for (position, skills, label) in [
+        (Some((7, 9, 1)), 0b10, "Active"),
+        (Some((7, 9, 1)), 0b11, "Banker hireling: summoned"),
+        (None, 0b01, "In lamp"),
+    ] {
+        {
+            let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+            mailbox.hireling.managed_identity = Some(id);
+            mailbox.hireling_management.entries = vec![hireling::management::Entry {
+                hireling: id,
+                name: "Bea".into(),
+                sex: 2,
+                look_type: 1107,
+                colors: [0; 4],
+                skills,
+                outfits: 0,
+                position,
+            }];
+        }
+        assert_eq!(link.feature_form_view(form).text, format!("Bea\r\n{label}"));
+    }
+    Ok(())
+}

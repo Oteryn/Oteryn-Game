@@ -97,9 +97,7 @@ impl PlayLink {
         let dismissed_error = panel.error.take().is_some();
         if panel.open
             && dismissed_error
-            && panel.status.is_some_and(|status| {
-                matches!(status.lock, SwitchLock::Combat | SwitchLock::Checkpoint)
-            })
+            && panel.status.is_some_and(|status| status.lock != SwitchLock::None)
         {
             self.refresh_channel_switch_status(panel);
         }
