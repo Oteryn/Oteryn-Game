@@ -2602,6 +2602,179 @@
           "trigger": "step_in"
         }
       ]
+    },
+    {
+      "achievement": null,
+      "completion": {
+        "callbacks": [
+          "oteryn:quest-reward/worldchg-m31/spring_into_life/hatch-reward"
+        ],
+        "counter_target": null,
+        "counter_track": null
+      },
+      "counters": [],
+      "journal": {
+        "name": "Spring into Life",
+        "objectives": [
+          "Prepare a public dragon nest during the spring season.",
+          "After its hatchling appears, ask Rosemarie for your surprise nest.",
+          "Use the surprise nest from your backpack to reveal its contents."
+        ]
+      },
+      "key": "spring_into_life",
+      "minimum_level": 0,
+      "mode": "personal_on_demand",
+      "npc_callbacks": [
+        {
+          "achievement": null,
+          "completes": true,
+          "give": {
+            "count": 1,
+            "item": "oteryn:item.tibia.i14759"
+          },
+          "key": "oteryn:quest-reward/worldchg-m31/spring_into_life/hatch-reward",
+          "keywords": [
+            "spring nest"
+          ],
+          "next_topic": 0,
+          "npc": "oteryn:npc.rosemarie",
+          "outfit": null,
+          "per_occurrence_mint": true,
+          "quest": "oteryn:quest.authored.spring_into_life",
+          "reply": [
+            "Thank you for helping with the hatch. Use this surprise nest from your backpack."
+          ],
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=58901&oldid=845338",
+            "https://tibia.fandom.com/index.php?curid=59009&oldid=1099118"
+          ],
+          "storage": [
+            {
+              "maximum": 7,
+              "minimum": 1,
+              "set": 2,
+              "track": "oteryn:quest-progress/world-change-journal/spring_into_life/phase"
+            }
+          ],
+          "take": [],
+          "topic": 0
+        }
+      ],
+      "phase_track": "oteryn:quest-progress/world-change-journal/spring_into_life/phase",
+      "quest": "oteryn:quest.authored.spring_into_life",
+      "repeat": "once",
+      "requires_premium": false,
+      "runtime_enabled": true,
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=58901&oldid=845338",
+        "https://tibia.fandom.com/index.php?curid=59009&oldid=1099118"
+      ],
+      "stage_bindings": {
+        "s1": [
+          "oteryn:quest-callback/worldchg-m31/spring_into_life/nest-1",
+          "oteryn:quest-callback/worldchg-m31/spring_into_life/nest-2"
+        ],
+        "s2": [
+          "oteryn:quest-reward/worldchg-m31/spring_into_life/hatch-reward"
+        ],
+        "s3": [
+          "oteryn:quest-reward/worldchg-m31/spring_into_life/hatch-reward"
+        ],
+        "s4": [
+          "oteryn:quest-reward/worldchg-m31/spring_into_life/hatch-reward"
+        ]
+      },
+      "taming": null,
+      "tracks": [
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/spring_into_life/phase",
+          "max": 7,
+          "min": -1,
+          "quest": "oteryn:quest.authored.spring_into_life"
+        }
+      ],
+      "world_callbacks": [
+        {
+          "failure_message": "This nest cannot take another participant right now.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/spring_into_life/nest-1",
+          "lever": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.spring_into_life",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 14098,
+            "position": {
+              "floor": -6,
+              "x": 32344,
+              "y": 31604
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=58901&oldid=845338",
+            "https://tibia.fandom.com/index.php?curid=59009&oldid=1099118"
+          ],
+          "storage": [
+            {
+              "at_least": true,
+              "maximum": 7,
+              "minimum": -1,
+              "set": 1,
+              "track": "oteryn:quest-progress/world-change-journal/spring_into_life/phase"
+            }
+          ],
+          "success_message": "You helped prepare the nest. Visit Rosemarie after it hatches.",
+          "teleport": null,
+          "trigger": "use"
+        },
+        {
+          "failure_message": "This nest cannot take another participant right now.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/spring_into_life/nest-2",
+          "lever": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.spring_into_life",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 14098,
+            "position": {
+              "floor": -6,
+              "x": 33977,
+              "y": 32646
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=58901&oldid=845338",
+            "https://tibia.fandom.com/index.php?curid=59009&oldid=1099118"
+          ],
+          "storage": [
+            {
+              "at_least": true,
+              "maximum": 7,
+              "minimum": -1,
+              "set": 1,
+              "track": "oteryn:quest-progress/world-change-journal/spring_into_life/phase"
+            }
+          ],
+          "success_message": "You helped prepare the nest. Visit Rosemarie after it hatches.",
+          "teleport": null,
+          "trigger": "use"
+        }
+      ]
     }
   ],
   "schema": 1

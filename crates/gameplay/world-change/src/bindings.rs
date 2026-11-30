@@ -99,7 +99,12 @@ impl NativeBindings {
                 position: town.yasir_position(),
             });
         }
-        for (appearance, position) in day.items() {
+        for (appearance, position) in day.items().chain(
+            day.seasonal_items()
+                .filter_map(|(appearance, position, active)| {
+                    active.then_some((appearance, position))
+                }),
+        ) {
             result.bindings.push(Binding::Item {
                 appearance,
                 position,

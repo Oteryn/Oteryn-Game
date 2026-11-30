@@ -114,6 +114,7 @@ pub(crate) async fn apply(
     admission: QuestRewardAdmission<'_>,
     achievement: Option<&AchievementGrantRequest>,
     catalogue: &oteryn_gameplay_quests::quest::QuestStateCatalogue,
+    now: i64,
     reserve_primary_state: bool,
 ) -> std::result::Result<bool, DurabilityError> {
     let command = match request.cause {
@@ -127,6 +128,14 @@ pub(crate) async fn apply(
         }
         _ => return Ok(false),
     };
+    if let Some(event) = oteryn_gameplay_world_change::owner::timed_hatch::reward(
+        &callback.key,
+        &callback.quest,
+    ) && !super::super::world_event::changes::timed_hatch::claim(
+        tx, fence.runtime_scope.world_id(), fence.character_id, event, now,
+    ).await? {
+        return Ok(false);
+    }
     if callback.carried_target.is_some()
         != admission
             .carried_use

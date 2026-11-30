@@ -2127,6 +2127,7 @@ pub mod tests {
                 fungus: true,
                 grimvale_full_moon: false,
                 items: Vec::new(),
+                seasonal_items: Vec::new(),
                 trader: None,
                 variants: None,
             })

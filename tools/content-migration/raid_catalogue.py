@@ -12,6 +12,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import datetime
 import hashlib
 import json
 import re
@@ -1078,6 +1079,51 @@ def bewitched_raid(root, creatures, placements):
     return record
 
 
+def timed_hatch_records(root: Path, creatures: dict, placements: dict) -> list[dict]:
+    """Lower the World-change owner's hatch sites through native raid placement."""
+    path = "content/encounters/world-changes/owner-catalogue.json"
+    raw = (root / path).read_bytes()
+    source = {"policy": path, "sha256": hashlib.sha256(raw).hexdigest(),
+              "evidence": "OTERYN_AUTHORED_POLICY"}
+    result = []
+    for event in json.loads(raw)["entries"]:
+        hatch = event.get("binding", {}).get("timed_hatch")
+        if hatch is None or event["status"] != "QUALIFIED":
+            continue
+        # The scheduler uses the authoritative season clock. The catalogue
+        # calendar encodes the same date range with an inclusive end.
+        last = datetime.date(2000, *hatch["end"]) - datetime.timedelta(days=1)
+        for nest in hatch["nests"]:
+            x, y, z = nest["position"]
+            area = {"from": {"x": x - 2, "y": y - 2, "floor": z},
+                    "to": {"x": x + 2, "y": y + 2, "floor": z}}
+            creature_name = hatch["creature"].split(".")[-1].replace("_", " ").title()
+            record = {
+                "key": nest["raid"], "name": event["title"] + " nest",
+                "wiki_area": "Public dragon nest", "boss_names": [],
+                "wiki_records": [], "wiki_sources": event["source_refs"],
+                "sources": [source], "variant_group": None, "inactive_reasons": [],
+                "schedule": {"kind": "calendar", "interval_ms": hatch["delay_ms"],
+                             "window": dict(zip(("start_month", "start_day", "end_month", "end_day"),
+                                                (*hatch["start"], last.month, last.day), strict=True))},
+                "end": {"kind": "despawn_after", "despawn_after_ms": hatch["lifetime_ms"]},
+                "variants": [{"key": nest["raid"], "announcements": [],
+                              "unresolved": [], "sources": [source], "waves": [{
+                    "delay_ms": 0, "entries": [{
+                        "creature": hatch["creature"], "source_name": creature_name,
+                        "amount": {"min": 1, "max": 1}, "area": area,
+                        "area_anchor": area_anchor(area), "spawn_mode": "area",
+                        "boss": False, "source": source,
+                    }],
+                }]}],
+            }
+            qualify(record, creatures, placements)
+            if not record["active"]:
+                raise ValueError("TIMED_HATCH_UNBOUND:" + nest["raid"])
+            result.append(record)
+    return result
+
+
 def outputs(root: Path, *, register: bool = True) -> dict[str, bytes]:
     staged = verified_apply_plan(root)
     sources = verified_sources(load(root, CAPTURE))
@@ -1100,6 +1146,7 @@ def outputs(root: Path, *, register: bool = True) -> dict[str, bytes]:
     stampede = next(r for r in records if r["key"] == "raid:porthope.stampede")
     records.append(iceberg_raid(load(root, PLACEMENTS), creature_catalogue(root), stampede))
     records.append(bewitched_raid(root, creature_catalogue(root), load(root, PLACEMENTS)))
+    records.extend(timed_hatch_records(root, creature_catalogue(root), load(root, PLACEMENTS)))
     records.sort(key=lambda record: record["key"])
     totals = {
         kind: {

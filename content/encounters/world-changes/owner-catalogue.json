@@ -1482,7 +1482,7 @@
       "key": "spring_into_life",
       "title": "Spring into Life",
       "quest": "oteryn:quest.authored.spring_into_life",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1515,10 +1515,26 @@
           "url": "https://tibia.fandom.com/index.php?curid=59009&oldid=1099118"
         }
       ],
-      "reason": "Egg/nest/hatchling identities are described; exact seasonal dates, native nest membership, hatch timing, reward weights and merchant admission are absent.",
-      "missing_facts": [
-        "Egg/nest/hatchling identities are described; exact seasonal dates, native nest membership, hatch timing, reward weights and merchant admission are absent."
-      ]
+      "reason": "Public dragon nests arm a seasonal Dragon Hatchling raid and admit a participation reward from Rosemarie.",
+      "missing_facts": [],
+      "binding": {
+        "kind": "timed_hatch",
+        "timed_hatch": {
+          "start": [4, 16],
+          "end": [4, 23],
+          "delay_ms": 3600000,
+          "lifetime_ms": 3600000,
+          "appearance": 14098,
+          "creature": "oteryn:creature.dragon_hatchling",
+          "npc": "oteryn:npc.rosemarie",
+          "npc_at": [32534, 32827, 7],
+          "reward_item": "oteryn:item.tibia.i14759",
+          "nests": [
+            {"position": [32344, 31604, 6], "raid": "oteryn:raid.timed_hatch.spring_nest_1"},
+            {"position": [33977, 32646, 6], "raid": "oteryn:raid.timed_hatch.spring_nest_2"}
+          ]
+        }
+      }
     },
     {
       "key": "stampede",

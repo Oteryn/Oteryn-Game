@@ -19,6 +19,8 @@ pub struct NativeDecision {
     grimvale_full_moon: bool,
     flower_month: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    seasonal_hatch_date: Option<(u8, u8)>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     river_flowing: Option<bool>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     swamp_fever: Option<crate::owner::ContributionPhase>,
@@ -44,6 +46,7 @@ impl NativeDecision {
             }),
             grimvale_full_moon: day.grimvale_full_moon,
             flower_month: day.flower_month,
+            seasonal_hatch_date: day.seasonal_hatch_date,
             river_flowing: day.river_flowing,
             swamp_fever: day.swamp_fever,
             down_the_drain: day.down_the_drain,
@@ -89,6 +92,7 @@ impl NativeDecision {
             oriental_trader,
             grimvale_full_moon: self.grimvale_full_moon,
             flower_month: self.flower_month,
+            seasonal_hatch_date: self.seasonal_hatch_date,
             river_flowing: self.river_flowing,
             swamp_fever: self.swamp_fever,
             down_the_drain: self.down_the_drain,

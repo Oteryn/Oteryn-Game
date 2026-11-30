@@ -63,6 +63,13 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
                     _ => 1,
                 };
             }
+            if entry["binding"]["kind"] == "timed_hatch" {
+                let start = &entry["binding"]["timed_hatch"]["start"];
+                let month = u8::try_from(start[0].as_u64().ok_or("start month")?)?;
+                let day = u8::try_from(start[1].as_u64().ok_or("start day")?)?;
+                assert!(!is_active(&active, key), "{key} outside season");
+                active = DailyWorldChanges::roll(7, month, day, |_| 0);
+            }
             if key == "swamp_fever" {
                 active.swamp_fever =
                     Some(oteryn_gameplay_world_change::owner::ContributionPhase::BelowThreshold);
@@ -80,7 +87,7 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
             }
         }
     }
-    assert_eq!((ready, qualified), (1, 16));
+    assert_eq!((ready, qualified), (1, 17));
     assert_eq!(entries.len(), 43);
     for key in [
         "river_runs_deep",

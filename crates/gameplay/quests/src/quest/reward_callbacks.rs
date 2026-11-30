@@ -558,10 +558,14 @@ impl RewardCallback {
         // native backpack MINT in the same fenced transaction.
         temporal_payment::guarded(self)
             || (self.per_occurrence_mint
-                && self.state_ops.iter().any(|operation| {
+                && (self.state_ops.iter().any(|operation| {
                     matches!(&operation.from, StateCondition::ElapsedAtLeast { seconds } if *seconds > 0)
                         && matches!(operation.effect, StateMutation::SetNow)
-                }))
+                }) || oteryn_gameplay_world_change::owner::timed_hatch::reward(&self.key, &self.quest)
+                    .is_some_and(|event| self.npc == event.hatch.npc
+                        && self.give.as_ref().is_some_and(|give| give.item == event.hatch.reward_item
+                            && give.count == 1 && give.contents.is_empty()
+                            && give.additional.is_empty() && give.backpack_outputs.is_empty()))))
             || self.pays_from_track()
             || (self.repeatable
                 && (!self.take.is_empty() || self.fee.is_some())

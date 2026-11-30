@@ -15,6 +15,7 @@ mod bindings;
 pub mod callbacks;
 pub mod civic;
 pub mod counters;
+pub(crate) mod timed_hatch;
 pub mod encounters;
 pub mod seasonal;
 
@@ -124,6 +125,8 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
             {
                 continue;
             }
+            Some(key) if oteryn_gameplay_world_change::owner::timed_hatch::events()
+                .iter().any(|event| event.key == key) => continue,
             Some(key) if entry["binding"]["kind"] == "daily_encounter"
                 && oteryn_gameplay_world_change::owner::encounters::definitions()
                     .iter().any(|encounter| encounter.key == key) => continue,
