@@ -7,6 +7,7 @@ from pathlib import Path
 
 sys.path.insert(0, str(Path(__file__).resolve().parent))
 import convert_placements as cp  # noqa: E402
+from chosen_placement_adjustments import codec, ground_item  # noqa: E402
 
 
 class ConvertPlacementsTest(unittest.TestCase):
@@ -26,6 +27,33 @@ class ConvertPlacementsTest(unittest.TestCase):
         for name, text in self.files.items():
             self.assertEqual((cp.OUT / name).read_text(), text, name)
         self.assertEqual({p.name for p in cp.OUT.glob("*.json")}, set(self.files))
+
+    def test_cassino_uses_the_pinned_donor_cell_on_clear_ground(self):
+        key = "oteryn:npc.cassino"
+        candidate = next(
+            row for row in json.loads(cp.CANDIDATES.read_text())["candidates"]
+            if row["identity"]["key"] == key
+        )
+        source, = candidate["placements"]
+        expected = cp.cell_of(source["position"])
+        rows = [row["declaration"] for row in self.records if row["declaration"]["npc"] == key]
+        self.assertEqual(len(rows), 1)
+        row, = rows
+        cell = row["cell"]
+        self.assertEqual((cell["x"], cell["y"], cell["floor"]), expected)
+        self.assertEqual(row["direction"], source["direction"].lower())
+        self.assertFalse(row.get("block_solid_contact", False))
+        x, y, z = expected
+        path = cp.ROOT / "content/world/placements" / codec.region_name(z, x // 256, y // 256)
+        tile, = [
+            tile for _, sector in codec.decode_region(path.read_bytes())[3]
+            for tile in sector if tile[:2] == (x, y)
+        ]
+        self.assertEqual(tile[3], 0)
+        (palette_index, depth, attributes), = tile[5]
+        self.assertEqual(depth, 0)
+        self.assertIsNone(attributes)
+        self.assertTrue(ground_item(cp.ROOT, palette_index, expected))
 
     def test_shadows_errand_contacts_use_pinned_crystal_cells(self):
         expected = {
