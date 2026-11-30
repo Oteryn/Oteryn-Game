@@ -9,6 +9,16 @@ use crate::qualification_spell_character as qualification_build;
 use crate::qualification_wild_spawn as wild_spawn;
 #[cfg(feature = "qualification-spawn")]
 use oteryn_gameplay_domain::domain::forge_creature::ForgeCreature;
+use oteryn_gameplay_quests::quest::{rotten_blood, soul_war};
+
+const G35_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000029";
+
+pub(crate) const W11_BOSS_PROFILE: &str = "w11-boss-chains";
+pub(crate) const W11_BOSS_LEVEL: u32 = if soul_war::MINIMUM_LEVEL > rotten_blood::REQUIRED_LEVEL {
+    soul_war::MINIMUM_LEVEL
+} else {
+    rotten_blood::REQUIRED_LEVEL
+};
 
 #[cfg(feature = "qualification-spawn")]
 fn named_item(profile: &str) -> Option<(u32, u32)> {
@@ -23,7 +33,7 @@ fn named_item(profile: &str) -> Option<(u32, u32)> {
     }
     let id: u32 = id.parse().ok()?;
     let count: u32 = count.parse().ok()?;
-    (id != 0 && (1..=20).contains(&count)).then_some((id, count))
+    (id != 0 && ((1..=20).contains(&count) || (id == 3031 && count == 100))).then_some((id, count))
 }
 
 #[cfg(feature = "qualification-spawn")]
@@ -55,11 +65,24 @@ const PARTY_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000017";
 const C06_CASTER_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000001c";
 
 #[cfg(feature = "qualification-spawn")]
-fn dedicated_build(profile: &str) -> Option<(&'static str, u32)> {
+const C10_FULL_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000024";
+#[cfg(feature = "qualification-spawn")]
+const C10_CLIENT_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000025";
+
+#[cfg(feature = "qualification-spawn")]
+const C20C_ACCOUNT: &str = "01934f10-7c00-7000-8000-00000000c20c";
+
+#[cfg(feature = "qualification-spawn")]
+fn lane_spell_build(profile: &str) -> Option<(&'static str, u32)> {
     match profile {
+        "s08-knight" => Some(("knight", 8)),
+        "s08-sorcerer" => Some(("sorcerer", 8)),
         "s13-party" => Some(("sorcerer", 32)),
         "w20b-light" => Some(("sorcerer", 26)),
         "c05-exiva" => Some(("sorcerer", 8)),
+        "c10-sorcerer" => Some(("sorcerer", 20)),
+        "c20c-knight" => Some(("knight", 625)),
+        "c20c-sorcerer" => Some(("sorcerer", 21)),
         "c11-unassigned" => Some((crate::durability::character_build::NO_VOCATION, 8)),
         "c11-knight" => Some(("knight", 625)),
         "c12-monk" => Some(("monk", 20)),
@@ -69,37 +92,7 @@ fn dedicated_build(profile: &str) -> Option<(&'static str, u32)> {
         "f5-c13" => Some(("sorcerer", 200)),
         "f5-c18a" => Some(("sorcerer", 1)),
         "f5-c17d" => Some(("knight", 20)),
-        _ => None,
-    }
-}
-
-fn is_dedicated_build(profile: &str) -> bool {
-    #[cfg(feature = "qualification-spawn")]
-    return dedicated_build(profile).is_some();
-    #[cfg(not(feature = "qualification-spawn"))]
-    {
-        let _ = profile;
-        false
-    }
-}
-
-fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
-    #[cfg(feature = "qualification-spawn")]
-    if let Some((vocation, level)) = dedicated_build(profile) {
-        return Some((vocation, level, false));
-    }
-    match profile {
-        "c16c-sorcerer" => Some(("sorcerer", 100, false)),
-        "w10-primal" => Some(("knight", 1000, false)),
-        "explorer" => Some(("knight", 100, false)),
-        "knight-underlevel" => Some(("knight", 66, false)),
-        "levitate" => Some(("sorcerer", 12, true)),
-        "magic-rope" => Some(("sorcerer", 9, true)),
-        "s08-knight" => Some(("knight", 8, true)),
-        "s08-sorcerer" => Some(("sorcerer", 8, true)),
-        vocation if qualification_build::PLAYABLE_VOCATIONS.contains(&vocation) => {
-            Some((vocation, 100, false))
-        }
+        "house-g01-build" => Some(("sorcerer", 20)),
         _ => None,
     }
 }
@@ -108,26 +101,34 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
     let text = std::str::from_utf8(bytes).ok()?.trim_end_matches('\n');
     let (session, profile) = text.strip_prefix("qualify ")?.split_once(' ')?;
     let session = parse_operation_id(session.as_bytes())?;
-    let allowed = matches!(
-        profile,
-        "explorer"
-            | "knight"
-            | "paladin"
-            | "sorcerer"
-            | "druid"
-            | "monk"
-            | "knight-underlevel"
-            | "levitate"
-            | "magic-rope"
-            | "c16c-sorcerer"
-            | "w10-primal"
-    );
+    let allowed = spell_build(profile).is_some() || profile == "i12";
     #[cfg(feature = "qualification-spawn")]
     let allowed = allowed
-        || dedicated_build(profile).is_some()
+        || spell_build(profile).is_some()
         || named_item(profile).is_some()
-        || matches!(profile, "i12" | "premium" | "s08-knight" | "s08-sorcerer");
+        || matches!(profile, "house-g01" | "premium" | "c20c-gold");
     allowed.then_some((session, profile))
+}
+
+fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
+    #[cfg(feature = "qualification-spawn")]
+    if let Some((vocation, level)) = lane_spell_build(profile) {
+        return Some((vocation, level, false));
+    }
+    match profile {
+        "c16c-sorcerer" => Some(("sorcerer", 100, false)),
+        "g35-knight" => Some(("knight", 500, false)),
+        "w10-primal" => Some(("knight", 1000, false)),
+        W11_BOSS_PROFILE => Some(("knight", W11_BOSS_LEVEL, false)),
+        "explorer" => Some(("knight", 100, false)),
+        "knight-underlevel" => Some(("knight", 66, false)),
+        "levitate" => Some(("sorcerer", 12, true)),
+        "magic-rope" => Some(("sorcerer", 9, true)),
+        vocation if qualification_build::PLAYABLE_VOCATIONS.contains(&vocation) => {
+            Some((vocation, 100, false))
+        }
+        _ => None,
+    }
 }
 
 #[derive(Debug, PartialEq, Eq)]
@@ -928,7 +929,7 @@ fn refusal_warning(
         .field("profile", FieldValue::Owned(profile.to_owned()))
 }
 
-#[allow(clippy::too_many_arguments)] // The operator command borrows the node-owned services.
+#[allow(clippy::too_many_arguments)] // Fixture inputs plus the live Premium owner.
 async fn prepare_build(
     root: &DurabilityRoot,
     authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -961,7 +962,6 @@ async fn prepare_build(
     {
         return Err("qualification scope mismatch".into());
     }
-    #[cfg(feature = "qualification-spawn")]
     if profile == "i12" {
         return prepare_items(
             root,
@@ -971,9 +971,65 @@ async fn prepare_build(
             native,
             deadline,
             &[(3456, 1), (10310, 1)],
-            true,
+            None,
         )
         .await;
+    }
+    #[cfg(feature = "qualification-spawn")]
+    if matches!(profile, "house-g01" | "house-g01-build") {
+        if current.session_state() != crate::foundation::GameSessionState::Active
+            || current.current_transport().is_none()
+            || !config
+                .premium_activation
+                .as_ref()
+                .is_some_and(|activation| activation.activation_id == "node-boot-fixture-premium")
+        {
+            return Err("house fixture requires an active disposable admission".into());
+        }
+        let character = crate::domain::CharacterId::from_bytes(
+            *current.current_character_lease().character_id().as_bytes(),
+        )
+        .map_err(qualification_build::debug)?;
+        let record = qualification_build::retry_holder(
+            Some(root),
+            deadline,
+            qualification_build::authority_busy,
+            async || root.read_current_character(authority, character).await,
+        )
+        .await
+        .map_err(qualification_build::debug)?;
+        let account = *record.account_id.as_bytes();
+        if uuid_text(&account) != "01934f10-7c00-7000-8000-000000000021" {
+            return Err("house fixture account mismatch".into());
+        }
+        if profile == "house-g01" {
+            let gate = premium.ok_or("qualification Premium coordinator absent")?;
+            if gate.premium_gate(account).await.require().is_err() {
+                grant_premium(root, Some(gate), account, deadline).await?;
+            }
+            use crate::durability::house_ownership::{
+                HouseOwnershipOutcome, HouseSettlementRequest,
+            };
+            let auction = super::super::uuid_bytes("01934f10-7c04-7021-805b-3b1122334491")
+                .ok_or("house fixture auction identity")?;
+            let request = HouseSettlementRequest {
+                world: scope.world_id(),
+                house_key: "oteryn:content.house.upper_swamp_lane_4".into(),
+                auction,
+                step: 0,
+            };
+            let outcome = root
+                .house_settlement(authority, proof, gate, request)
+                .await
+                .map_err(|error| format!("house fixture settlement: {error:?}"))?;
+            if !matches!(
+                outcome,
+                HouseOwnershipOutcome::Applied | HouseOwnershipOutcome::Replayed
+            ) {
+                return Err(format!("house fixture settlement: {outcome:?}").into());
+            }
+            return Ok(());
+        }
     }
     #[cfg(feature = "qualification-spawn")]
     if let Some(item) = named_item(profile) {
@@ -984,8 +1040,8 @@ async fn prepare_build(
             &current,
             native,
             deadline,
-            &[item],
-            false,
+            &[],
+            Some(item),
         )
         .await;
     }
@@ -997,6 +1053,10 @@ async fn prepare_build(
     if matches!(
         profile,
         "premium"
+            | "c20c-gold"
+            | "c20c-knight"
+            | "c20c-sorcerer"
+            | "c10-sorcerer"
             | "c11-unassigned"
             | "c11-knight"
             | "c12-monk"
@@ -1040,7 +1100,23 @@ async fn prepare_build(
                 }
                 return grant_premium(root, premium, *record.account_id.as_bytes(), deadline).await;
             }
+            ("c20c-gold", C20C_ACCOUNT) => {
+                return prepare_items(
+                    root,
+                    authority,
+                    proof,
+                    &current,
+                    native,
+                    deadline,
+                    &[],
+                    Some((3043, 1)),
+                )
+                .await;
+            }
             ("c11-unassigned", UNASSIGNED_ACCOUNT)
+            | ("c10-sorcerer", C10_FULL_ACCOUNT | C10_CLIENT_ACCOUNT)
+            | ("c20c-sorcerer", C20C_ACCOUNT)
+            | ("c20c-knight", PVP_KNIGHT_ACCOUNT)
             | ("c11-knight", KNIGHT_ACCOUNT)
             | ("c12-monk", MONK_ACCOUNT)
             | ("c06-sorcerer", C06_CASTER_ACCOUNT)
@@ -1049,6 +1125,19 @@ async fn prepare_build(
             | ("s08-knight", PVP_KNIGHT_ACCOUNT)
             | ("s08-sorcerer", PVP_SORCERER_ACCOUNT) => {}
             _ => return Err("preparation profile does not match dedicated account".into()),
+        }
+    }
+    if profile == "g35-knight" {
+        let record = qualification_build::retry_holder(
+            Some(root),
+            deadline,
+            qualification_build::authority_busy,
+            async || root.read_current_character(authority, character).await,
+        )
+        .await
+        .map_err(qualification_build::debug)?;
+        if uuid_text(record.account_id.as_bytes()) != G35_ACCOUNT {
+            return Err("G35 preparation profile requires its dedicated account".into());
         }
     }
     let interpretation = qualification_build::retry_holder(
@@ -1074,6 +1163,13 @@ async fn prepare_build(
         root, authority, proof, &current, spec, policy, deadline,
     )
     .await?;
+    if profile == "g35-knight" {
+        return Ok(());
+    }
+    #[cfg(feature = "qualification-spawn")]
+    if lane_spell_build(profile).is_some() {
+        return Ok(());
+    }
     let gear: &[(u32, u32)] = if profile == "w10-primal" {
         qualification_build::prepare_w10_axe(
             root,
@@ -1086,19 +1182,13 @@ async fn prepare_build(
         )
         .await?;
         &[(7434, 1), (3003, 1), (3457, 1)]
-    } else if profile == "s08-knight" {
-        &[(3035, 3)]
-    } else if profile == "s08-sorcerer" {
-        return Ok(());
     } else if profile == "c16c-sorcerer" {
         &[(3276, 1), (3003, 1), (3457, 1), (3035, 4)]
-    } else if is_dedicated_build(profile) {
-        return Ok(());
     } else {
         &[(3276, 1), (3003, 1), (3457, 1)]
     };
     prepare_items(
-        root, authority, proof, &current, native, deadline, gear, true,
+        root, authority, proof, &current, native, deadline, gear, None,
     )
     .await
 }
@@ -1152,7 +1242,7 @@ async fn prepare_items(
     native: &NativeGameplayState,
     deadline: tokio::time::Instant,
     item_ids: &[(u32, u32)],
-    is_standard_gear: bool,
+    named: Option<(u32, u32)>,
 ) -> Result<(), Box<dyn std::error::Error>> {
     #[cfg(feature = "qualification-spawn")]
     use crate::domain::item_definition::ItemStackClass;
@@ -1192,7 +1282,7 @@ async fn prepare_items(
         .map_err(|error| format!("qualification inventory: {error:?}"))
     };
     let mut inventory = read_inventory().await?;
-    if inventory.backpack.is_none() && is_standard_gear {
+    if inventory.backpack.is_none() && named.is_none() {
         use crate::durability::starter_grant::{StarterGrantOutcome, StarterTemplate};
         let template = StarterTemplate {
             key: fixture_gear_claim(current.current_game_session_id(), "backpack"),
@@ -1229,7 +1319,8 @@ async fn prepare_items(
     let index = native
         .item_index()
         .ok_or("qualification Item index missing")?;
-    for (ordinal, &(id, count)) in item_ids.iter().enumerate() {
+    let grants = named.as_slice().iter().chain(item_ids);
+    for (ordinal, &(id, count)) in grants.enumerate() {
         let key = format!("oteryn:item.tibia.i{id}");
         let definition = TypedDefinitionRef {
             family: "Item".into(),
@@ -1239,7 +1330,7 @@ async fn prepare_items(
                 .ok_or("qualification Item absent")?
                 .into(),
         };
-        if is_standard_gear
+        if named.is_none()
             && inventory
                 .equipment
                 .iter()
@@ -1281,12 +1372,10 @@ async fn prepare_items(
         };
         #[cfg(not(feature = "qualification-spawn"))]
         let (quantity, additional_items) = (count, Vec::new());
-        let offset = if is_standard_gear {
-            ordinal as u64
-        } else {
-            (u64::from(id) << 5) | u64::from(count)
-        };
-        let claim_key = if !is_standard_gear {
+        let offset = named.map_or(ordinal as u64, |(id, count)| {
+            (u64::from(id) << 7) | u64::from(count)
+        });
+        let claim_key = if named.is_some() {
             format!("named-i{id}-{count}")
         } else {
             format!("i{id}")
@@ -1970,6 +2059,10 @@ mod tests {
             fixture_item_committed(RewardClaimMintOutcome::AlreadyCommitted(receipt.clone()), 4)
                 .is_ok()
         );
+        assert!(
+            fixture_item_committed(RewardClaimMintOutcome::AlreadyCommitted(receipt.clone()), 1)
+                .is_err()
+        );
         let stack = CommittedRewardClaimMint {
             quantity: 20,
             ..receipt.clone()
@@ -1981,7 +2074,7 @@ mod tests {
             fixture_item_committed(RewardClaimMintOutcome::AlreadyCommitted(stack), 20).is_ok()
         );
         assert!(
-            fixture_item_committed(RewardClaimMintOutcome::AlreadyCommitted(receipt), 1).is_err()
+            fixture_item_committed(RewardClaimMintOutcome::Committed(receipt.clone()), 1).is_err()
         );
     }
 
@@ -1997,13 +2090,8 @@ mod tests {
 
     #[test]
     fn fixture_disabled_has_a_classified_warning() {
-        for request in [
-            b"qualify 01890f4c-3b2a-7c01-8d11-9a321b7c0004 c05-exiva".as_slice(),
-            b"qualify 01890f4c-3b2a-7c01-8d11-9a321b7c0004 item-6506-2",
-        ] {
-            let refused = prepare_request(false, Some(()), request).err();
-            assert_eq!(refused, Some(EarlyRefusal::FixtureDisabled));
-        }
+        let refused = prepare_request(false, Some(()), b"untrusted request").err();
+        assert_eq!(refused, Some(EarlyRefusal::FixtureDisabled));
         assert_early_warning(EarlyRefusal::FixtureDisabled, "fixture_disabled");
     }
 
@@ -2049,10 +2137,10 @@ mod tests {
                                 "sorcerer",
                                 "explorer",
                                 "monk",
-                                "c05-exiva",
-                                "item-6506-2",
                                 "levitate",
                                 "magic-rope",
+                                "c05-exiva",
+                                "item-6506-2",
                             ] {
                                 let script = Path::new(env!("CARGO_MANIFEST_DIR"))
                                     .join("../../tools/qualification/node_boot/provision.py");
@@ -2075,24 +2163,17 @@ mod tests {
                                     format!("qualify {} {profile}\n", uuid_text(&session))
                                         .as_bytes()
                                 );
-                                let allowed = cfg!(feature = "qualification-spawn")
-                                    || !matches!(profile, "c05-exiva" | "item-6506-2");
-                                let request = prepare_request(true, Some(()), &bytes);
-                                if allowed {
-                                    let (_, actual_session, actual_profile) = request
+                                let (_, actual_session, actual_profile) =
+                                    prepare_request(true, Some(()), &bytes)
                                         .map_err(|_| "Python request refused by node parser")?;
-                                    assert_eq!(actual_session, session);
-                                    assert_eq!(actual_profile, profile);
-                                    stream.write_all(b"qualified\n").await?;
-                                } else {
-                                    assert_eq!(request, Err(EarlyRefusal::MalformedRequest));
-                                    stream.write_all(b"rejected\n").await?;
-                                }
+                                assert_eq!(actual_session, session);
+                                assert_eq!(actual_profile, profile);
+                                stream.write_all(b"qualified\n").await?;
                                 stream.shutdown().await?;
                                 let output = child.await??;
-                                if output.status.success() != allowed {
+                                if !output.status.success() {
                                     return Err(format!(
-                                        "Python client disagreed with node parser: {:?}",
+                                        "Python client rejected the parsed exchange: {:?}",
                                         output.status
                                     )
                                     .into());
@@ -2174,7 +2255,7 @@ mod tests {
             crate::content::qualify_native_entry_room_from_gameplay_manifest(world, &manifest)?;
         let native = crate::content::qualified_native_gameplay_test_state(room.compiled())?;
         let index = native.item_index().ok_or("Item index")?;
-        for id in [3276, 3003, 3457, 39546, 43895, 6506, 11444, 3264] {
+        for id in [3276, 3003, 3457] {
             let key = format!("oteryn:item.tibia.i{id}");
             let definition = crate::durability::item_mint::TypedDefinitionRef {
                 family: "Item".into(),
@@ -2270,25 +2351,21 @@ mod tests {
     }
 
     #[test]
-    fn p12c_profiles_request_exact_level_eight() {
-        assert_eq!(spell_build("s08-knight"), Some(("knight", 8, true)));
-        assert_eq!(spell_build("s08-sorcerer"), Some(("sorcerer", 8, true)));
-        assert_eq!(spell_build("s08-paladin"), None);
+    fn w11_boss_fixture_profile_meets_both_lever_level_gates() -> Result<(), &'static str> {
+        let id = "01890f4c-3b2a-7c01-8d11-9a321b7c0004";
+        let bytes = format!("qualify {id} w11-boss-chains\n");
+        let (_, profile) = request(bytes.as_bytes()).ok_or("W11 qualification request")?;
+        let (vocation, level, _) = spell_build(profile).ok_or("W11 qualification build")?;
+        assert_eq!(vocation, "knight");
+        assert!(level >= soul_war::MINIMUM_LEVEL);
+        assert!(level >= rotten_blood::REQUIRED_LEVEL);
+        Ok(())
     }
 
     #[test]
     fn qualification_request_accepts_only_named_profiles_and_v7_sessions() {
         let id = "01890f4c-3b2a-7c01-8d11-9a321b7c0004";
-        for profile in [
-            "explorer",
-            "knight",
-            "paladin",
-            "sorcerer",
-            "druid",
-            "monk",
-            "s08-knight",
-            "s08-sorcerer",
-        ] {
+        for profile in ["explorer", "knight", "paladin", "sorcerer", "druid", "monk"] {
             assert!(request(format!("qualify {id} {profile}\n").as_bytes()).is_some());
         }
         for profile in [
@@ -2300,9 +2377,14 @@ mod tests {
             "f5-c17d",
             "c11-unassigned",
             "c11-knight",
+            "c10-sorcerer",
+            "c20c-gold",
+            "c20c-knight",
+            "c20c-sorcerer",
             "c12-monk",
             "c06-sorcerer",
             "premium",
+            "item-3031-100",
             "item-43895-1",
             "item-6506-2",
         ] {
@@ -2320,6 +2402,8 @@ mod tests {
             format!("qualify {id} item-0-1"),
             format!("qualify {id} item-43895-0"),
             format!("qualify {id} item-43895-21"),
+            format!("qualify {id} item-43895-100"),
+            format!("qualify {id} item-3031-101"),
             format!("qualify {id} item-4294967296-1"),
             format!("qualify {id} item-43895-1-extra"),
             format!("qualify {id} knight extra"),

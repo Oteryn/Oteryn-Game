@@ -213,13 +213,7 @@ fn task_board_elite_real_dispatch_rarity_combat_xp_and_premium_dust() -> TestRes
 }
 
 fn scenario_with_mode(fault: Option<RollbackFault>, elite_case_enabled: bool) -> TestResult {
-    scenario_with_bootstrap(
-        fault,
-        elite_case_enabled,
-        BootstrapCase::Standard,
-        None,
-        false,
-    )
+    scenario_with_bootstrap(fault, elite_case_enabled, BootstrapCase::Standard, None, false)
 }
 
 #[test]
@@ -257,34 +251,17 @@ enum BoardUpdateCase {
 
 #[test]
 fn task_board_canonical_delivery_uses_active_catalogue_in_dispatch() -> TestResult {
-    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
     super::kill_reward_e2e_fixtures::scenario_thread::run("task-board-canonical-delivery", || {
-        scenario_with_bootstrap(
-            None,
-            false,
-            BootstrapCase::Standard,
-            Some(BoardUpdateCase::CanonicalDelivery),
-            false,
-        )
+        scenario_with_bootstrap(None, false, BootstrapCase::Standard, Some(BoardUpdateCase::CanonicalDelivery), false)
     })
 }
 
 #[test]
-fn task_board_daily_bounty_claim_is_fenced_replayable_and_once_per_reset_in_dispatch() -> TestResult
-{
-    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
+fn task_board_daily_bounty_claim_is_fenced_replayable_and_once_per_reset_in_dispatch() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else { return Ok(()) };
     super::kill_reward_e2e_fixtures::scenario_thread::run("task-board-daily-bounty", || {
-        scenario_with_bootstrap(
-            None,
-            false,
-            BootstrapCase::Standard,
-            Some(BoardUpdateCase::DailyBounty),
-            false,
-        )
+        scenario_with_bootstrap(None, false, BootstrapCase::Standard, Some(BoardUpdateCase::DailyBounty), false)
     })
 }
 
@@ -343,14 +320,10 @@ fn scenario_with_bootstrap(
         let channel = ChannelId::decode(&id(43)).map_err(debug)?;
         let session = GameSessionId::decode(&id(50)).map_err(debug)?;
         let cosmetics = (!stock_outfits
-            && !matches!(
-                case,
-                BootstrapCase::StockCosmeticAwards
-                    | BootstrapCase::ProductionCosmetics
-                    | BootstrapCase::ProductionMounts
-            ))
-        .then(cosmetic_cases::cosmetics_packet)
-        .transpose()?;
+            && !matches!(case, BootstrapCase::StockCosmeticAwards
+                | BootstrapCase::ProductionCosmetics | BootstrapCase::ProductionMounts))
+            .then(cosmetic_cases::cosmetics_packet)
+            .transpose()?;
         let (controller, pin) =
             crate::content::native_gameplay::test_support::cosmetics_fixture::activated_with_optional_cosmetics(
                 world,
@@ -679,16 +652,10 @@ fn scenario_with_bootstrap(
                     progression_case::fixture_admitted_level(&owner, &harness, 8).await?;
                     let started = full_board(&owner, &mut admitted, 5, 0, "").await?;
                     assert_eq!(started.refusal, 0);
-                    canonical_delivery_refs_use_active_catalogue(&owner, &mut admitted, &started)
-                        .await?;
+                    canonical_delivery_refs_use_active_catalogue(&owner, &mut admitted, &started).await?;
                 }
                 BoardUpdateCase::DailyBounty => {
-                    daily_bounty_token_dispatch_claims_once_per_reset(
-                        &owner,
-                        &harness,
-                        &mut admitted,
-                    )
-                    .await?;
+                    daily_bounty_token_dispatch_claims_once_per_reset(&owner, &harness, &mut admitted).await?;
                 }
             }
             drop(owner);
@@ -709,10 +676,7 @@ fn scenario_with_bootstrap(
 
         if case == BootstrapCase::ProductionMounts {
             progression_case::fixture_admitted_level(&owner, &harness, 8).await?;
-            assert_eq!(
-                full_board(&owner, &mut admitted, 5, 0, "").await?.refusal,
-                0
-            );
+            assert_eq!(full_board(&owner, &mut admitted, 5, 0, "").await?.refusal, 0);
             cosmetic_cases::production_mounts(&owner, &harness, &mut admitted).await?;
             drop(owner);
             drop(authority);
@@ -730,14 +694,8 @@ fn scenario_with_bootstrap(
 
         let command_id = admitted.continuity.next_command_id;
         let (status, payload) = super::guild_wire_fixtures::exchange_with_holder_pressure(
-            &owner,
-            &mut admitted,
-            command_id,
-            wire::COMMAND_TYPE_TASK_BOARD,
-            &request(0, 0),
-            true,
-        )
-        .await?;
+            &owner, &mut admitted, command_id, wire::COMMAND_TYPE_TASK_BOARD, &request(0, 0), true,
+        ).await?;
         assert_eq!(status, CommandStatus::Accepted);
         let legacy = wire::decode_task_board_reply(&payload).map_err(debug)?;
         assert!(!legacy.refused);
@@ -963,12 +921,7 @@ fn scenario_with_bootstrap(
         const WORKHORSE: &str = "oteryn:achievement/workhorse";
         const PEST_CONTROL: &str = "oteryn:achievement/pest_control";
         const SOURCE: &str = "oteryn:task-board";
-        for (key, progress) in [
-            (VERMINBANE, 99),
-            (ERRAND_RUNNER, 98),
-            (WORKHORSE, 498),
-            (PEST_CONTROL, 9_999),
-        ] {
+        for (key, progress) in [(VERMINBANE, 99), (ERRAND_RUNNER, 98), (WORKHORSE, 498), (PEST_CONTROL, 9_999)] {
             seed_progress(&harness, key, progress).await?;
         }
         let before_completion = experience(&harness).await?;
@@ -1032,6 +985,24 @@ fn scenario_with_bootstrap(
         let selected = full_board(&owner, &mut admitted, 8, 0, "").await?;
         assert_eq!(selected.refusal, 0);
         let bounty = selected.bounty.active.clone().expect("active bounty");
+        let legacy = board(&owner, &mut admitted, 0, 0).await?;
+        assert!(
+            legacy.tasks.is_empty(),
+            "legacy query keeps an empty task list while Weekly and Bounty hunts are active"
+        );
+        assert_eq!((legacy.refused, legacy.selected, legacy.kills), (false, 0, 0));
+        assert_eq!(
+            (u64::try_from(legacy.points)?, u64::try_from(legacy.bounty_points)?),
+            (selected.points, selected.bounty_points),
+        );
+        for action in [1, 2] {
+            let refused = board(&owner, &mut admitted, action, 1).await?;
+            assert_eq!(refused, wire::TaskBoardReply { refused: true, ..legacy.clone() });
+        }
+        let full = full_board(&owner, &mut admitted, 4, 0, "").await?;
+        assert!(full.weekly.started && full.weekly.kills.iter().any(|task| !task.race.is_empty()));
+        assert_eq!(full.weekly, selected.weekly);
+        assert_eq!(full.bounty, selected.bounty);
         assert_eq!(
             full_board(&owner, &mut admitted, 9, 0, "").await?.refusal,
             2
@@ -1092,10 +1063,7 @@ fn scenario_with_bootstrap(
             full_board(&owner, &mut admitted, 9, 0, "").await?.refusal,
             2
         );
-        assert_eq!(
-            assert_progress(&harness, PEST_CONTROL, 10_000, true, SOURCE).await?,
-            bounty_grant
-        );
+        assert_eq!(assert_progress(&harness, PEST_CONTROL, 10_000, true, SOURCE).await?, bounty_grant);
         println!("<TASK_BOARD> POSTGRES_CASE_COMPLETED: bounty_select_complete_claim_once");
 
         if fault == Some(RollbackFault::TokenLedger) {
@@ -1232,10 +1200,7 @@ fn scenario_with_bootstrap(
         );
         if stock_outfits {
             assert!(before_reset.weekly.pending_points > 0);
-            assert_eq!(
-                reset.points, 340_000,
-                "the settled week funds the final purchase"
-            );
+            assert_eq!(reset.points, 340_000, "the settled week funds the final purchase");
             cosmetic_cases::stock_outfit_purchases(&owner, &harness, &mut admitted, reset.points)
                 .await?;
             drop(owner);

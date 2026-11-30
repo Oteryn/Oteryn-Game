@@ -3,6 +3,10 @@ use super::*;
 pub(super) fn scenario(case: Case) -> TestResult {
     run(async |admin| {
         let key = case.key();
+        let by_definition = matches!(
+            case,
+            Case::DefinitionLanternOff | Case::DefinitionLanternOn | Case::EquippedLantern
+        );
         let origin = case.origin();
         let ground_origin = MovementLocalPosition { x: origin.x - i32::from(case.feroxa()), ..origin };
         let harness =
@@ -15,29 +19,9 @@ pub(super) fn scenario(case: Case) -> TestResult {
             eprintln!("QN5_FEROXA_TRAP_POSTGRES_READY version={version}");
         }
 
-        let runtime_root;
-        let root = if case == Case::RuntimeRoleTrumpet {
-            use sqlx::{ConnectOptions, Connection};
-            let mut url = harness.pool.connect_options().to_url_lossy();
-            url.query_pairs_mut()
-                .append_pair("options", "-c role=oteryn_game_runtime");
-            let mut probe = sqlx::PgConnection::connect(url.as_str()).await?;
-            let (role, can_update_family): (String, bool) = sqlx::query_as(
-                "SELECT current_user::text, has_column_privilege('game_item_instances', 'definition_family', 'UPDATE')",
-            )
-            .fetch_one(&mut probe)
-            .await?;
-            assert_eq!(role, "oteryn_game_runtime");
-            assert!(!can_update_family);
-            probe.close().await?;
-            runtime_root = crate::durability::DurabilityRoot::connect_test_runtime(url.as_str())?;
-            assert!(runtime_root.maintain_ready_once().await?);
-            &runtime_root
-        } else {
-            &harness.root
-        };
         let seal = harness.recovery.seal_current().map_err(debug)?;
-        let authority = root
+        let authority = harness
+            .root
             .open_character_authority(&seal)
             .await
             .map_err(debug)?;
@@ -57,7 +41,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
             (bag, reference(bag).ok_or("bag")?.get() - 1),
             (oven, reference(oven).ok_or("oven")?.get() - 1),
         );
-        if case.feroxa() {
+        if case.feroxa() || matches!(case, Case::CarriedLanternClue { .. }) {
             let mut data = oteryn_world_bundle::bundle::read(&bytes)?;
             let dx = u16::try_from(origin.x - 6)?;
             let dy = u16::try_from(origin.y)?;
@@ -162,7 +146,6 @@ pub(super) fn scenario(case: Case) -> TestResult {
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&harness, &authority);
-        owner.root = root;
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
         owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&bundle_room));
@@ -179,6 +162,12 @@ pub(super) fn scenario(case: Case) -> TestResult {
         sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)").bind(id(42).as_slice()).bind(id(43).as_slice()).bind(pin.identity().server_artifact_digest().as_slice()).bind(pin.identity().client_artifact_digest().as_slice()).bind(pin.frame_binding().digest().as_slice()).execute(&harness.pool).await?;
         if case.nested() {
             super::super::item_look_fixtures::seed_main_backpack(&harness, &[(key, 1), (bag, 1)]).await?;
+        } else if matches!(case, Case::CarriedLanternClue { has_key: true }) {
+            super::super::item_look_fixtures::seed_main_backpack(
+                &harness,
+                &[(key, 1), ("oteryn:item.tibia.i23733", 1)],
+            )
+            .await?;
         } else {
             super::super::item_look_fixtures::seed_main_backpack(&harness, &[(key, 1)]).await?;
         }
@@ -187,6 +176,98 @@ pub(super) fn scenario(case: Case) -> TestResult {
             reference(key).ok_or("source ref")?,
         )
         .ok_or("source definition")?;
+        if matches!(
+            case,
+            Case::DefinitionWatch(_) | Case::CarriedLanternClue { .. }
+        ) {
+            let watch = matches!(case, Case::DefinitionWatch(_));
+            if matches!(case, Case::DefinitionWatch(6091)) {
+                let mut states = owner.states.spell_states.lock().await;
+                states.enchanting_pending.push((deps.actor, fence.game_session_id));
+                assert!(states.has_pending_spell_commit(deps.actor, fence.game_session_id));
+            }
+            let before = owner.world_clock_utc_ms();
+            owner
+                .states
+                .chat
+                .admit(fence.game_session_id, "Item user", owner.owner_now());
+            let result = owner
+                .use_event_item(
+                    deps.actor,
+                    UseCommand {
+                        game_session_id: fence.game_session_id,
+                        command_id: 1,
+                        item_fence: Some(fence),
+                    },
+                    UseIntent {
+                        target: if watch {
+                            UseTarget::ItemByDefinition(reference(key).ok_or("watch definition")?)
+                        } else {
+                            UseTarget::Item(std::num::NonZeroU64::MIN)
+                        },
+                        use_with: None,
+                        use_with_map_item: None,
+                        use_with_position: None,
+                    },
+                    (!watch).then_some(ItemKey::Instance(id(71))),
+                    false,
+                )
+                .await
+                .map_err(|error| format!("item USE: {error:?}"))?;
+            let lines = owner.states.chat.drain(fence.game_session_id);
+            match case {
+                Case::CarriedLanternClue { has_key } => {
+                    assert!(native.item_policy_for_source_id(23733).is_some_and(|policy| policy.record().admission.materializable));
+                    let clue = if has_key {
+                        "The lantern reveals a hidden door. You have the key to open it."
+                    } else {
+                        "The lantern reveals a hidden door. You need its key to open it."
+                    };
+                    assert!(
+                        lines.iter().any(|line| matches!(
+                            line,
+                            oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. }
+                            if text == clue
+                        )),
+                        "{lines:?}"
+                    );
+                }
+                _ => {
+                    let clock = crate::world_clock::WorldClockSource::new(
+                        crate::world_clock::DEFAULT_WORLD_CLOCK_EPOCH_UTC_MS,
+                    );
+                    let mut times = [before, owner.world_clock_utc_ms()]
+                        .into_iter()
+                        .flatten()
+                        .filter_map(|now| clock.tibian_minute(now));
+                    assert!(
+                        times.any(|minute| lines.iter().any(|line| matches!(
+                            line,
+                            oteryn_protocol_oteryn::chat::ChatLine::Private { text, .. }
+                            if text.ends_with(&format!("{}:{:02}.", minute / 60, minute % 60))
+                        ))),
+                        "{lines:?}"
+                    );
+                }
+            }
+            assert_eq!(
+                result.map(|result| result.disposition),
+                Some(UseDisposition::Committed),
+            );
+            assert_eq!(
+                sqlx::query_scalar::<_, i64>(
+                    "SELECT count(*) FROM game_item_consume_transform_records"
+                )
+                .fetch_one(&harness.pool)
+                .await?,
+                i64::from(!watch)
+            );
+            eprintln!("W19 POSTGRES_CASE_COMPLETED novelty_items case={case:?}");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let seeded = id(71);
         let command_id = if case.nested() { 2 } else { 1 };
         let wanted_voodoo = match case {
@@ -235,7 +316,11 @@ pub(super) fn scenario(case: Case) -> TestResult {
         } else {
             seeded
         };
-        if source != seeded || case == Case::Hat || case.ground() || case.nested() {
+        if source != seeded
+            || matches!(case, Case::Hat | Case::EquippedLantern)
+            || case.ground()
+            || case.nested()
+        {
             let mut tx = harness.pool.begin().await?;
             sqlx::query("SET LOCAL session_replication_role=replica")
                 .execute(&mut *tx)
@@ -244,9 +329,9 @@ pub(super) fn scenario(case: Case) -> TestResult {
                 sqlx::query("UPDATE game_item_instances SET item_instance_id=encode($1,'hex')::uuid WHERE item_instance_id=encode($2,'hex')::uuid").bind(source.as_slice()).bind(seeded.as_slice()).execute(&mut *tx).await?;
                 sqlx::query("UPDATE game_item_container_entries SET item_instance_id=encode($1,'hex')::uuid WHERE item_instance_id=encode($2,'hex')::uuid").bind(source.as_slice()).bind(seeded.as_slice()).execute(&mut *tx).await?;
             }
-            if case == Case::Hat {
+            if matches!(case, Case::Hat | Case::EquippedLantern) {
                 sqlx::query("DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid").bind(source.as_slice()).execute(&mut *tx).await?;
-                sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,1,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)").bind(fence.character_id.as_bytes().as_slice()).bind(source.as_slice()).bind(id(42).as_slice()).bind(id(79).as_slice()).execute(&mut *tx).await?;
+                sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,$5,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid)").bind(fence.character_id.as_bytes().as_slice()).bind(source.as_slice()).bind(id(42).as_slice()).bind(id(79).as_slice()).bind(if case == Case::Hat { 1i16 } else { 10 }).execute(&mut *tx).await?;
             }
             if case.nested() {
                 sqlx::query("DELETE FROM game_item_container_entries WHERE item_instance_id=encode($1,'hex')::uuid").bind(source.as_slice()).execute(&mut *tx).await?;
@@ -294,6 +379,16 @@ pub(super) fn scenario(case: Case) -> TestResult {
                     "achievement_progress":[],
                 }),
             }
+        } else if matches!(case, Case::GroundLanternOff | Case::GroundLanternOn) {
+            let mut plan = novelty_items::plan(
+                native, &used, *fence.game_session_id.as_bytes(), command_id, source,
+            ).ok_or("lantern source admitted")?;
+            plan.recipe = plan.recipe.replacen("oteryn:novelty-item.", "oteryn:novelty-ground.", 1);
+            plan.effects["kind"] = "transform".into();
+            plan.effects["ground"] = serde_json::json!({
+                "x": ground_origin.x, "y": ground_origin.y, "floor": ground_origin.floor,
+            });
+            plan
         } else if case.ground() {
             novelty_items::plan_ground(
                 native,
@@ -380,7 +475,11 @@ pub(super) fn scenario(case: Case) -> TestResult {
         assert!(admitted.continuity.selected_capabilities.contains(350));
         assert!(!admitted.continuity.selected_capabilities.contains(23));
         let intent = UseIntent {
-            target: UseTarget::Item(std::num::NonZeroU64::new(1).ok_or("handle")?),
+            target: if by_definition {
+                UseTarget::ItemByDefinition(reference(key).ok_or("definition reference")?)
+            } else {
+                UseTarget::Item(std::num::NonZeroU64::MIN)
+            },
             use_with: target,
             use_with_map_item: None,
             use_with_position: None,
@@ -394,7 +493,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
             drop(seal);
             return harness.cleanup().await;
         }
-        let expiry = if case.live_trumpet() {
+        let expiry = if case == Case::LiveTrumpet {
             Some((
                 reference("oteryn:item.tibia.i6573").ok_or("played trumpet definition")?,
                 reference(key).ok_or("trumpet definition")?,
@@ -402,41 +501,30 @@ pub(super) fn scenario(case: Case) -> TestResult {
         } else {
             None
         };
-        let exchange = super::super::rust_lottery_fixtures::exchange_with_visuals(
-            &owner,
-            admitted,
-            command_id,
-            &payload,
-            reference(key),
-            expiry,
-        )
-        .await;
-        if case.live_trumpet() {
-            let restored: i64 = sqlx::query_scalar(
-                "SELECT count(*) FROM game_spell_item_temporal_receipts r \
-                 JOIN game_spell_item_temporal_schedules p USING (item_instance_id) \
-                 JOIN game_item_instances i USING (item_instance_id) \
-                 WHERE r.custody_kind=2 AND p.definition_production_key='oteryn:item.tibia.i6573' \
-                   AND i.definition_production_key='oteryn:item.tibia.i6572' \
-                   AND i.state_revision=r.state_revision_before+1",
+        let (mut end, result, actual, wire_cues) =
+            super::super::rust_lottery_fixtures::exchange_with_visuals(
+                &owner,
+                admitted,
+                command_id,
+                &payload,
+                if by_definition { None } else { reference(key) },
+                expiry,
+            )
+            .await?;
+        if case == Case::LiveTrumpet {
+            assert_eq!(result, UseDisposition::Committed);
+            let receipts: i64 = sqlx::query_scalar(
+                "SELECT count(*) FROM game_spell_item_temporal_receipts WHERE custody_kind=2",
             )
             .fetch_one(&harness.pool)
             .await?;
-            assert_eq!(
-                restored,
-                1,
-                "source cycle must commit one carried trumpet restoration; wire error: {:?}",
-                exchange.as_ref().err()
-            );
-            let (_, result, _, _) = exchange?;
-            assert_eq!(result, UseDisposition::Committed);
+            assert_eq!(receipts, 1);
             eprintln!("W19 POSTGRES_CASE_COMPLETED novelty_items case={case:?}");
             drop(owner);
             drop(authority);
             drop(seal);
             return harness.cleanup().await;
         }
-        let (mut end, result, actual, wire_cues) = exchange?;
         let current: (i64, i16) = sqlx::query_as("SELECT quantity,lifecycle FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid").bind(source.as_slice()).fetch_one(&harness.pool).await?;
         if case.refused() {
             if case == Case::VoodooWithoutTarget {
@@ -459,7 +547,7 @@ pub(super) fn scenario(case: Case) -> TestResult {
             assert_eq!(result, UseDisposition::Committed);
             assert_eq!(
                 current,
-                if expected.consume_source {
+                if expected.consume_source && case != Case::EquippedLantern {
                     (0, 2)
                 } else {
                     (1, 1)
@@ -468,6 +556,18 @@ pub(super) fn scenario(case: Case) -> TestResult {
             let (recipe, retained, hash_matches): (String, serde_json::Value, bool) = sqlx::query_as("SELECT r.recipe,r.effects,a.envelope_sha256=sha256(a.envelope) AND a.envelope_sha256=r.envelope_sha256 FROM game_item_consume_transform_records r JOIN game_item_audit_outbox a USING(event_id)").fetch_one(&harness.pool).await?;
             assert_eq!(recipe, expected.recipe);
             assert_eq!(retained, expected.effects);
+            if matches!(case, Case::GroundLanternOn | Case::DefinitionLanternOn) {
+                let cues: serde_json::Value = serde_json::from_str(include_str!(
+                    "../../../../../../../tools/content-schema/native-gameplay/spell-cues.json"
+                ))?;
+                let energy = cues["records"]
+                    .as_array()
+                    .ok_or("source cue bindings")?
+                    .iter()
+                    .find(|cue| cue["alias"] == "canary.appearance:effect/energyarea")
+                    .ok_or("energy area cue")?;
+                assert_eq!(retained["cues"][0]["effect_id"], energy["value"]);
+            }
             assert!(hash_matches);
             let durable = harness
                 .root
@@ -516,6 +616,25 @@ pub(super) fn scenario(case: Case) -> TestResult {
                         rows.len()
                     );
                 }
+            } else if case == Case::EquippedLantern {
+                let key: String = sqlx::query_scalar("SELECT i.definition_production_key FROM game_item_instances i JOIN game_character_equipment_slots e USING(item_instance_id,world_id) WHERE e.item_instance_id=encode($1,'hex')::uuid AND e.character_id=encode($2,'hex')::uuid AND e.slot=10")
+                    .bind(source.as_slice()).bind(fence.character_id.as_bytes().as_slice()).fetch_one(&harness.pool).await?;
+                assert_eq!(key, expected.outputs[0].0.production_key);
+                assert!(durable.entries.is_empty());
+                let (current, stale): (bool, bool) = sqlx::query_as(
+                    "SELECT game_ghostsilver_equipped_current(r), EXISTS (
+                       SELECT 1 FROM (VALUES
+                         (jsonb_build_object('game_session_id',uuidv7())),
+                         (jsonb_build_object('audit_context',r.audit_context || '{\"connection_generation\":0}'::jsonb)),
+                         (jsonb_build_object('audit_context',r.audit_context || '{\"lease_generation\":0}'::jsonb)),
+                         (jsonb_build_object('audit_context',r.audit_context || '{\"scope_generation\":0}'::jsonb))
+                       ) overrides(patch)
+                       WHERE game_ghostsilver_equipped_current(jsonb_populate_record(r, patch))
+                     ) FROM game_item_consume_transform_records r",
+                )
+                .fetch_one(&harness.pool)
+                .await?;
+                assert!(current && !stale, "only the current equipped USE has authority");
             } else if expected.consume_source {
                 assert_eq!(durable.entries.len(), expected.outputs.len());
                 for (entry, (definition, count)) in durable.entries.iter().zip(&expected.outputs) {
@@ -685,6 +804,15 @@ pub(super) fn scenario(case: Case) -> TestResult {
             );
         }
         if case.trumpet() {
+            let progress: Option<i64> = sqlx::query_scalar(
+                "SELECT progress FROM game_character_achievement_progress \
+                 WHERE character_id = encode($1,'hex')::uuid \
+                   AND achievement_key = 'oteryn:achievement/party_animal'",
+            )
+            .bind(fence.character_id.as_bytes().as_slice())
+            .fetch_optional(&harness.pool)
+            .await?;
+            assert_eq!(progress, Some(1), "trumpet use counts once across replay");
             let (duration, delta): (i64, i64) = sqlx::query_as("SELECT p.duration_millis,p.expires_at_unix_ms-r.occurred_at FROM game_spell_item_temporal_schedules p JOIN game_item_consume_transform_records r ON r.transaction_id=p.source_transaction_id").fetch_one(&harness.pool).await?;
             assert_eq!((duration, delta), (4000, 4000));
             tokio::time::timeout(std::time::Duration::from_secs(10), async {

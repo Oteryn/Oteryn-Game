@@ -417,7 +417,7 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
 
             let mut map_view = SessionMapView::default();
             let update = crate::gameplay_transport::bundle_map_position::observe(
-                &owner, actor, &mut map_view, &mut view,
+                &owner, actor, &mut map_view, &mut view, false,
             )
             .await
             .ok_or("bundle map view")?

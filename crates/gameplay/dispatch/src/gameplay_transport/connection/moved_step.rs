@@ -1,6 +1,5 @@
 //! Frames published after a committed native movement step.
 use super::*;
-use crate::gameplay_transport::operator_event;
 
 /// The frames that follow one moved step of `actor`: with capability 6 the interest set's change
 /// (VIS-3, a resync ends the connection), without it the v1 own-actor delta; the open corpse a
@@ -53,15 +52,7 @@ where
                 view.defer_unnamed_actors(&mut channel);
                 channel
             }
-            Err(error) => {
-                operator_event(&format!(
-                    "event=moved_step_failed stage=entity_visibility position={:?} error={error:?} source={}:{}",
-                    observation.actor_position,
-                    file!(),
-                    line!()
-                ));
-                return None;
-            }
+            Err(_) => return None,
         };
         // The step's committed position is the observer's own.
         let observer = channel.observer;
@@ -85,12 +76,6 @@ where
                 true,
             )
             .await
-            .map_err(|error| {
-                operator_event(&format!(
-                    "event=moved_step_failed stage=visible_entity_frames position={:?} error={error:?} source={}:{}",
-                    observation.actor_position, file!(), line!()
-                ));
-            })
             .ok()?;
         (Vec::new(), next_sequence, next_revision)
     } else {
@@ -158,16 +143,7 @@ where
         let update =
             world_map_frames(authority, actor, generation, *sequence, view, items, false).await;
         admitted.continuity.item_view = items.continuity();
-        let Some(update) = update else {
-            operator_event(&format!(
-                "event=moved_step_failed stage=world_map position={:?} source={}:{}",
-                observation.actor_position,
-                file!(),
-                line!()
-            ));
-            return None;
-        };
-        if let Some((next_sequence, frames)) = update {
+        if let Some((next_sequence, frames)) = update? {
             *sequence = next_sequence;
             admitted.continuity.server_sequence = *sequence;
             admitted.continuity.world_map_revision = view.revision();

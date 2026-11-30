@@ -1,8 +1,7 @@
 //! CHARACTER-INFO-1 transport seam. Native owners resolve identity and facts.
 use crate::durability::character_title::CharacterInfoReadError;
-use oteryn_protocol_oteryn::character_info::{
-    CharacterInfoOperation, CharacterInfoRefusal, CharacterTitle, PageRequest,
-};
+use oteryn_protocol_oteryn::character_info::{CharacterInfoOperation, CharacterInfoRefusal, CharacterTitle, PageRequest};
+use crate::durability::character_title::TitleSelection;
 
 use super::{ComposedFreshAdmission, capabilities::OfferedCapability, connection::AdmittedSession};
 
@@ -32,6 +31,7 @@ pub(super) fn offered(base: &[OfferedCapability], available: bool) -> Vec<Offere
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum CharacterInfoReply {
     Payload(Vec<u8>),
+    TitleIneligible(CharacterTitle),
     Refused(CharacterInfoRefusal),
     Rejected,
     Terminal(oteryn_protocol_oteryn::FoundationProtocolError),
@@ -96,48 +96,6 @@ pub(super) fn unix_now_ms() -> i64 {
         .ok()
         .and_then(|duration| i64::try_from(duration.as_millis()).ok())
         .unwrap_or(0)
-}
-
-async fn character_info_holder<T>(
-    budget: &super::AdmissionRetryBudget<'_>,
-    stage: &'static str,
-    mut read: impl AsyncFnMut() -> Result<T, CharacterInfoReadError>,
-) -> Result<T, CharacterInfoReadError> {
-    use crate::durability::{DurabilityError, character_authority::CharacterAuthorityError};
-    loop {
-        let result = read().await;
-        match &result {
-            Err(CharacterInfoReadError::Authority(CharacterAuthorityError::Unavailable(
-                DurabilityError::RootUnavailable,
-            ))) => {
-                if budget
-                    .retries_unavailable(super::AdmissionRefusal::Unavailable)
-                    .await
-                {
-                    super::operator_event(&format!(
-                        "event=character_info_holder state=retry stage={stage} kind=holder_busy source={}:{}",
-                        file!(),
-                        line!()
-                    ));
-                    continue;
-                }
-                super::operator_event(&format!(
-                    "event=character_info_holder state=refused stage={stage} kind=holder_busy source={}:{}",
-                    file!(),
-                    line!()
-                ));
-            }
-            Err(CharacterInfoReadError::Authority(_)) => {
-                super::operator_event(&format!(
-                    "event=character_info_holder state=refused stage={stage} kind=authority source={}:{}",
-                    file!(),
-                    line!()
-                ));
-            }
-            _ => {}
-        }
-        return result;
-    }
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -225,9 +183,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let character = fence.character_id;
         let now = unix_now_ms();
         match operation {
-            CharacterInfoOperation::QueryPremium => {
-                super::premium_overview::query(self, admitted).await
-            }
+            CharacterInfoOperation::QueryPremium => super::premium_overview::query(self, admitted).await,
             CharacterInfoOperation::Unlock(title) => {
                 // Read native qualification and persist the title under one session fence.
                 // A client can name a title, never supply its proof or expiry.
@@ -253,11 +209,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .select_character_title_at(self.character, self.holder, fence, title, now)
                 .await
             {
-                Ok(revision) => {
+                Ok(TitleSelection::Selected(revision)) => {
                     let mut bytes = vec![3];
                     bytes.extend_from_slice(&revision.to_le_bytes());
                     CharacterInfoReply::Payload(bytes)
                 }
+                Ok(TitleSelection::Ineligible(title)) => CharacterInfoReply::TitleIneligible(title),
                 Err(_) => CharacterInfoReply::Rejected,
             },
             CharacterInfoOperation::QuerySelf(page) => {
@@ -297,63 +254,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         page: PageRequest,
         now: i64,
     ) -> CharacterInfoReply {
-        let budget = super::AdmissionRetryBudget::for_command(self.root);
+        // The self view runs the automatic unlock first, so it never shows a stale catalogue.
+        if target == fence.character_id
+            && self
+                .root
+                .refresh_character_titles(
+                    self.character,
+                    self.holder,
+                    fence,
+                    now,
+                    self.appearance_context().map(|(_, content)| content),
+                    self.bundle_map().map(|map| &map.overlay.base().subareas),
+                )
+                .await
+                .is_err()
+        {
+            return CharacterInfoReply::Rejected;
+        }
         let refuse = |error| match error {
             CharacterInfoReadError::AuthorizationDenied => {
                 CharacterInfoReply::Refused(CharacterInfoRefusal::AuthorizationDenied)
             }
             CharacterInfoReadError::Authority(_) => CharacterInfoReply::Rejected,
         };
-        // The self view runs the automatic unlock first, so it never shows a stale catalogue.
-        if target == fence.character_id
-            && let Err(error) = character_info_holder(&budget, "refresh_titles", async || {
-                self.root
-                    .refresh_character_titles(
-                        self.character,
-                        self.holder,
-                        fence,
-                        now,
-                        self.appearance_context().map(|(_, content)| content),
-                        self.bundle_map().map(|map| &map.overlay.base().subareas),
-                    )
-                    .await
-                    .map_err(CharacterInfoReadError::from)
-            })
+        let (mut bytes, _selected_deaths) = match self
+            .root
+            .read_character_info_with_deaths(self.character, fence.character_id, target, page, now)
             .await
         {
-            return refuse(error);
-        }
-        let (mut bytes, _selected_deaths) =
-            match character_info_holder(&budget, "summary", async || {
-                self.root
-                    .read_character_info_with_deaths(
-                        self.character,
-                        fence.character_id,
-                        target,
-                        page,
-                        now,
-                    )
-                    .await
-            })
+            Ok(bytes) => bytes,
+            Err(error) => return refuse(error),
+        };
+        let titles = match self
+            .root
+            .read_and_requalify_character_titles(
+                self.character,
+                self.holder,
+                fence,
+                target,
+                now,
+                self.appearance_context().map(|(_, content)| content),
+                self.bundle_map().map(|map| &map.overlay.base().subareas),
+            )
             .await
-            {
-                Ok(bytes) => bytes,
-                Err(error) => return refuse(error),
-            };
-        let titles = match character_info_holder(&budget, "read_titles", async || {
-            self.root
-                .read_and_requalify_character_titles(
-                    self.character,
-                    self.holder,
-                    fence,
-                    target,
-                    now,
-                    self.appearance_context().map(|(_, content)| content),
-                    self.bundle_map().map(|map| &map.overlay.base().subareas),
-                )
-                .await
-        })
-        .await
         {
             Ok(titles) => titles,
             Err(error) => return refuse(error),

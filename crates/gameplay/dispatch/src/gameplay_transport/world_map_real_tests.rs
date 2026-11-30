@@ -304,12 +304,7 @@ fn staged_update(
     if force_snapshot {
         view.sent = None;
     }
-    let plan = plan_with(
-        source,
-        actor,
-        std::mem::take(&mut view.buffers),
-        view.training_targets,
-    )?;
+    let plan = plan_with(source, actor, std::mem::take(&mut view.buffers))?;
     let planned_at = started.elapsed();
     let sent = view.sent.as_ref();
     let (mut tiles_ns, mut encode_ns) = (Duration::ZERO, Duration::ZERO);
@@ -337,6 +332,7 @@ fn staged_update(
         Planned::Delta(payload) => {
             let from = view.revision;
             Some(MapUpdate::Delta(ItemViewDelta {
+                npc_purchase_command_ids: Vec::new(),
                 domain_id: STATE_DOMAIN_WORLD_MAP_VIEW,
                 from,
                 to: advance(&mut view.revision)?,

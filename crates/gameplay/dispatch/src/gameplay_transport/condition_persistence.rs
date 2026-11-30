@@ -215,7 +215,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Never retain runtime/player locks across the database await. The release
         // fence remains held, and SQL independently locks and proves the live lease.
         match budget
-            .retry_holder_with_future(
+            .retry_holder(
                 || {
                     self.root.save_character_conditions(
                         self.character,

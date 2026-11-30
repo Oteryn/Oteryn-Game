@@ -1226,10 +1226,11 @@ async fn earn_pvp_kill(
         );
     }
     use harness_support::{DamageKey, DamageValue, ServerDamageEvidence, server_damage_oracle};
+    let attack_id = std::num::NonZeroU64::new(attack.command_id).ok_or("P12c attack command ID is zero")?;
     for ((observed, server_sequence), (damage, at_us)) in damage_frames.into_iter().zip(harm) {
         let key = DamageKey {
             target,
-            command_id: attack.command_id,
+            command_id: Some(attack_id),
             server_sequence,
         };
         server_damage_oracle(
@@ -1358,38 +1359,12 @@ pub(super) async fn walk_first_attempt(
 ) -> TestResult {
     let custody = StableCustody::begin(client);
     for &direction in path {
-        let from = tile(client.world_spatial().actor_position)?;
-        let expected = destination(world, from, direction).ok_or("P12c route has no landing")?;
-        let outcome = client.step(direction).await.map_err(|error| {
-            evidence(&format!(
-                "P12C_MOVEMENT_FAILURE from={from:?} expected={expected:?} direction={direction:?} error={error}"
-            ));
-            error
-        })?;
-        let actual = tile(client.world_spatial().actor_position)?;
-        if harness_support::route_step(&outcome, actual == expected).is_err() {
-            let occupants = client.world_entities().into_iter().flat_map(|view| {
-                view.iter()
-                    .filter(move |entry| {
-                        &entry.entity.identity != view.own_identity()
-                            && tile(entry.position).ok() == Some(expected)
-                    })
-                    .map(|entry| entry.entity)
-            });
-            let occupant = harness_support::route_occupant(actual == from, occupants);
-            evidence(&format!(
-                "P12C_ROUTE_REFUSAL command_id={} server_sequence={} from={from:?} expected={expected:?} occupant={occupant:?} disposition={:?}",
-                outcome.command_id, outcome.result_server_sequence, outcome.disposition
-            ));
-            return Err(format!(
-                "P12c route step from={from:?} expected={expected:?} actual={actual:?} occupant={occupant:?} outcome={outcome:?}"
-            ).into());
-        }
+        let wait = harness_support::route_step(client, world, direction).await?;
         verdict::Harness::global().progress("walk");
         custody.verify(client, "walk step")?;
-        if outcome.step_wait_ms != 0 {
+        if wait != 0 {
             client
-                .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+                .service_liveness(Duration::from_millis(u64::from(wait)))
                 .await?;
             custody.verify(client, "walk cadence wait")?;
         }

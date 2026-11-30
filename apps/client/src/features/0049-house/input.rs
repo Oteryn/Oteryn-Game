@@ -26,6 +26,10 @@ pub(in crate::play) const BUTTONS: &[&str] = &[
     "Load subowners",
     "Load door",
     "Ownership and move-out",
+    "Sort by auction end",
+    "Save guild guests",
+    "Save guild subowners",
+    "Catalogue order",
 ];
 
 pub(in crate::play) fn prepare(
@@ -46,10 +50,15 @@ pub(in crate::play) fn prepare(
     let town = panel.fields[1].trim();
     if panel.model.world != world || panel.model.town != town {
         panel.model.page_after = None;
+        panel.model.collecting = false;
         panel.model.page = Default::default();
         panel.model.index = 0;
         panel.model.world = world;
         panel.model.town = town.into();
+    }
+    if matches!(selection, 15 | 18) {
+        return oteryn_client_ui::house::query(&mut panel.model, selection == 15)
+            .map_err(str::to_owned);
     }
     if selection >= 2 {
         panel.model.index = panel.fields[2]
@@ -58,6 +67,26 @@ pub(in crate::play) fn prepare(
             .ok()
             .and_then(|n| n.checked_sub(1))
             .ok_or(tr!("Select a house row (starting at 1)"))?;
+    }
+    if matches!(selection, 16 | 17) {
+        confirm(panel)?;
+        let rules: Vec<_> = panel.fields[7]
+            .lines()
+            .map(str::trim)
+            .filter(|line| !line.is_empty())
+            .collect();
+        if rules.iter().any(|line| {
+            !line
+                .split_once('@')
+                .is_some_and(|(_, guild)| !guild.trim().is_empty() && !guild.contains('@'))
+        }) {
+            return Err("Enter one @Guild or Rank@Guild selector per line".into());
+        }
+        let command =
+            oteryn_client_ui::house::replace_guild_acl(&mut panel.model, selection == 17, &rules)
+                .map_err(str::to_owned)?;
+        panel.fields[6].clear();
+        return Ok(command);
     }
     if selection >= 11 {
         use oteryn_client_runtime::house::HouseAclSelector;
@@ -120,8 +149,8 @@ pub(in crate::play) fn prepare(
         8 => Some(Action::Notice(amount()?)),
         _ => return Err(tr!("Invalid action").into()),
     };
-    if selection >= 2 && panel.fields[6].trim() != "CONFIRM" {
-        return Err(tr!("Review the selected house and enter CONFIRM to apply").into());
+    if selection >= 2 {
+        confirm(panel)?;
     }
     let result = controller::submit(&mut panel.model, selection, action).map_err(str::to_owned);
     if result.is_ok() {
@@ -129,6 +158,13 @@ pub(in crate::play) fn prepare(
     }
     result
 }
+fn confirm(panel: &Panel) -> Result<(), String> {
+    if panel.fields[6].trim() != "CONFIRM" {
+        return Err(tr!("Review the selected house and enter CONFIRM to apply").into());
+    }
+    Ok(())
+}
+
 pub(in crate::play) fn submit(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
@@ -156,8 +192,8 @@ impl PlayLink {
         &self,
         revision: u64,
         expected: &oteryn_client_ui::house::Panel,
-        expected_fields: &[String; 7],
-        fields: [String; 7],
+        expected_fields: &[String; 8],
+        fields: [String; 8],
         selection: usize,
     ) -> bool {
         let mut mailbox = lock(&self.mailbox);

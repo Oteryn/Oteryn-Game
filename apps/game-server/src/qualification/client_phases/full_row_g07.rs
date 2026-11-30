@@ -137,6 +137,7 @@ async fn assign_fixture_scope(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
+
 async fn enter_house(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
     use full_row_g01::HOUSE;
     use oteryn_dev_client::client_runtime::house_transfer as transfer;
@@ -191,7 +192,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         characters: &characters,
         ..*clients
     };
-    full_row_g01::prepare_owned_house(clients).await?;
+    full_row_g01::seed_settled_house(clients).await?;
     assign_fixture_scope(clients).await?;
     let mut client = connect_character(clients, 0xc9, 0).await?;
     if !client

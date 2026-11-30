@@ -14,10 +14,7 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 
 use super::connection::AdmittedSession;
 use super::logout::LogoutFenceWait;
-use super::{
-    AdmissionRetryBudget, ComposedFreshAdmission, RECONCILE_ATTEMPTS,
-    SecureIdentifiers,
-};
+use super::{AdmissionRetryBudget, ComposedFreshAdmission, RECONCILE_ATTEMPTS, SecureIdentifiers};
 use crate::domain::CharacterId;
 use crate::durability::character_progression::{
     CharacterProgressionError, CurrentCharacterGameplayFence,
@@ -135,10 +132,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         LogoutFenceWait::save_recovered(wait);
                         return MonkSave::FencedOut;
                     }
-                    Err(()) => {
-                         LogoutFenceWait::save_exhausted(wait);
-                         return MonkSave::Unknown;
-                     }
+                    Err(()) => continue,
                 };
             let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
             let values = {
@@ -228,7 +222,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let character_id =
             CharacterId::from_bytes(*session.commit().character_id().as_bytes()).map_err(|_| ())?;
         let record = budget
-            .retry_holder_with_future(
+            .retry_holder(
                 || {
                     self.root
                         .read_current_character(self.character, character_id)

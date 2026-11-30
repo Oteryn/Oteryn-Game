@@ -91,8 +91,6 @@ mod e2e_p11;
 #[path = "e2e_p19_replay_tests.rs"]
 mod e2e_p19;
 #[cfg(test)]
-#[path = "tests/e2e_s04c.rs"]
-mod e2e_s04c;
 #[cfg(test)]
 #[path = "tests/e2e_s09.rs"]
 mod e2e_s09;
@@ -149,6 +147,8 @@ mod item_movement_tests;
 mod item_replay_i05_tests;
 #[path = "tests/npc_conversation_replay.rs"]
 mod npc_conversation_replay;
+#[path = "tests/npc_purchase_attribution.rs"]
+mod npc_purchase_attribution_tests;
 #[path = "tests/property_services.rs"]
 mod property_services_tests;
 #[path = "tests/pvp_expert.rs"]

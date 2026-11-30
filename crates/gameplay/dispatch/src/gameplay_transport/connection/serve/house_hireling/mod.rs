@@ -39,29 +39,33 @@ impl State {
         authority: &A,
         admitted: &mut AdmittedSession,
         command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-    ) -> Option<Dispatch> {
+    ) -> Result<Option<Dispatch>, super::ServeEnd> {
         use oteryn_protocol_oteryn::{hireling, stash, world_object};
         if !admitted
             .continuity
             .selected_capabilities
             .command_selected(command.command_type)
         {
-            return Some(Dispatch::Unregistered);
+            return Ok(Some(Dispatch::Unregistered));
         }
         if matches!(
             command.command_type,
             oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_QUERY
                 | oteryn_protocol_oteryn::server_modal::COMMAND_TYPE_SERVER_MODAL_ANSWER
         ) {
-            return Some(routing::server_modal::route(authority, admitted, command).await);
+            return Ok(Some(
+                routing::server_modal::route(authority, admitted, command).await,
+            ));
         }
         if routing::store::handles_command(command.command_type) {
             self.stash_rows = None;
-            return Some(routing::store::route(authority, admitted, command).await);
+            return Ok(Some(
+                routing::store::route(authority, admitted, command).await,
+            ));
         }
         if command.command_type == oteryn_protocol_oteryn::house_sale::COMMAND {
             self.stash_rows = None;
-            return routing::house_sale::route(authority, admitted, command).await;
+            return Ok(routing::house_sale::route(authority, admitted, command).await);
         }
         // Podiums use capability 150 independently of hirelings (Crystal game.cpp:4603-4636).
         if matches!(
@@ -71,21 +75,21 @@ impl State {
                 | oteryn_protocol_oteryn::house_podium::COMMAND_PROJECTION
         ) {
             self.stash_rows = None;
-            return routing::house_podium::route(authority, admitted, command).await;
+            return Ok(routing::house_podium::route(authority, admitted, command).await);
         }
         // W18 rotation has its own capability445 and current named-House owner,
         // independently of the hireling service. The registered route retains
         // command selection, exact DTO decoding and the owner generation fence.
         if command.command_type == oteryn_protocol_oteryn::house_rotation::COMMAND {
             self.stash_rows = None;
-            return routing::house_rotation::route(authority, admitted, command).await;
+            return Ok(routing::house_rotation::route(authority, admitted, command).await);
         }
         match command.command_type {
             oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING => {
-                return Some(
+                return Ok(Some(
                     routing::mana_shield_remaining::route(authority, *admitted, command.payload)
                         .await,
-                );
+                ));
             }
             oteryn_protocol_oteryn::target_move::COMMAND_TYPE_FOLLOW_STATE => {
                 let status = if command.payload.is_empty() {
@@ -94,21 +98,25 @@ impl State {
                     CommandStatus::Rejected
                 };
                 // The House step owner has no FOLLOW route.
-                return Some(Dispatch::Reply(status, Vec::new()));
+                return Ok(Some(Dispatch::Reply(status, Vec::new())));
             }
             oteryn_protocol_oteryn::item_inscription::COMMAND_TYPE_ITEM_INSCRIPTION_READ
             | oteryn_protocol_oteryn::item_inscription::COMMAND_TYPE_ITEM_INSCRIPTION_ATTRIBUTION =>
             {
-                return Some(
+                return Ok(Some(
                     routing::item_inscription::route(authority, admitted, command, &self.items)
                         .await,
-                );
+                ));
             }
             oteryn_protocol_oteryn::server_info::COMMAND_TYPE_SERVER_INFO_QUERY => {
-                return Some(routing::server_info::route(authority, admitted, command).await);
+                return Ok(Some(
+                    routing::server_info::route(authority, admitted, command).await,
+                ));
             }
             oteryn_protocol_oteryn::actor_motion::COMMAND_TYPE_MOUNT => {
-                return Some(routing::mount::route(authority, self.actor, admitted, command).await);
+                return Ok(Some(
+                    routing::mount::route(authority, self.actor, admitted, command).await,
+                ));
             }
             _ => {}
         }
@@ -118,8 +126,9 @@ impl State {
                 Ok(oteryn_protocol_oteryn::mail::MailIntent::WriteText { .. })
             )
         {
-            return routing::mail::route(authority, self.actor, admitted, command, &self.items)
-                .await;
+            return Ok(
+                routing::mail::route(authority, self.actor, admitted, command, &self.items).await,
+            );
         }
         // Ordinary item USE and container views keep their existing capability gates
         // in a House without requiring the independent hireling mechanic.
@@ -132,7 +141,7 @@ impl State {
                         | oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT
                 ))
         {
-            return Some(Dispatch::Unregistered);
+            return Ok(Some(Dispatch::Unregistered));
         }
         if !matches!(
             command.command_type,
@@ -140,7 +149,7 @@ impl State {
         ) {
             self.stash_rows = None;
         }
-        match command.command_type {
+        Ok(match command.command_type {
             world_object::COMMAND_TYPE_USE_INTENT => {
                 if let Ok(intent) = decode_use_intent_target(
                     admitted.continuity.selected_capabilities.as_slice(),
@@ -160,12 +169,12 @@ impl State {
                 {
                     // Static beds have a base ordinal, not an inventory handle. Only
                     // the bed rule is admitted here; other House world USE stays closed.
-                    return Some(Dispatch::Use(
+                    return Ok(Some(Dispatch::Use(
                         authority
                             .server_modal_offer_bed(*admitted, intent.target, None)
                             .await
                             .unwrap_or_else(UseOutcome::rejected),
-                    ));
+                    )));
                 }
                 // The same item directory contains carried and actual House map handles.
                 // The House event owner classifies exact bed kits with native bed
@@ -192,18 +201,20 @@ impl State {
                         && intent.use_with_position.is_none()
                 });
                 if !plain {
-                    return Some(Dispatch::Use(UseOutcome::rejected()));
+                    return Ok(Some(Dispatch::Use(UseOutcome::rejected())));
                 }
-                routing::use_item::route(
-                    authority,
-                    self.actor,
-                    admitted,
-                    command,
-                    &mut self.items,
-                    &mut self.containers,
-                    &self.visibility,
+                Some(
+                    routing::use_item::route(
+                        authority,
+                        self.actor,
+                        admitted,
+                        command,
+                        &mut self.items,
+                        &mut self.containers,
+                        &self.visibility,
+                    )
+                    .await?,
                 )
-                .await
             }
             hireling::COMMAND_TYPE_HIRELING => {
                 routing::hireling::route(authority, admitted, command).await
@@ -279,7 +290,7 @@ impl State {
                 .await
             }
             _ => Some(Dispatch::Unregistered),
-        }
+        })
     }
 
     pub(super) fn invalidate_capacity(&mut self) {
@@ -619,6 +630,13 @@ impl State {
                 .await
         {
             self.npc(stream, authority, admitted, &update).await?;
+        }
+        if self
+            .items
+            .as_ref()
+            .is_some_and(|view| view.inventory_refresh_pending)
+        {
+            self.refresh_inventory(stream, authority, admitted).await?;
         }
         self.spatial(stream, authority, admitted, true).await?;
         let Some(view) = self.visibility.as_ref() else {

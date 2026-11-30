@@ -1,4 +1,4 @@
-//! Raw world and appearance payloads observed at validated session state boundaries.
+//! Raw world, inventory and appearance payloads observed at validated session state boundaries.
 use super::*;
 use oteryn_protocol_oteryn::{
     StateDeltaView, actor_motion, appearance, entity_names, guild_emblem, inventory_capacity,
@@ -22,6 +22,7 @@ pub struct RawReplayDelta {
 
 #[derive(Clone, Debug, Default)]
 pub(super) struct ReplayRetention {
+    pub(super) inventory_snapshot: Option<(u64, u64, Arc<[u8]>)>,
     pub(super) inventory_capacity: Option<inventory_capacity::InventoryCapacity>,
     pub(super) character_info_reply: Option<Vec<u8>>,
     pub(super) world_snapshot: Option<Arc<GatedSnapshot>>,
@@ -29,6 +30,13 @@ pub(super) struct ReplayRetention {
     pub(super) world_deltas: VecDeque<RawReplayDelta>,
     pub(super) appearance_sequence: Option<u64>,
     pub(super) appearance_deltas: VecDeque<RawReplayDelta>,
+    exchange: Option<ReplayExchange>,
+}
+
+#[derive(Clone, Debug)]
+struct ReplayExchange {
+    remaining: usize,
+    frames: Vec<(bool, Vec<u8>)>,
 }
 
 pub(super) fn retain_delta(
@@ -49,6 +57,44 @@ pub(super) fn retain_delta(
 }
 
 impl<S> Session<S> {
+    /// Start retaining original post-admission frame bodies for qualification.
+    /// The capture excludes ClientBootstrap and liveness acknowledgements.
+    pub fn begin_replay_exchange(&mut self) {
+        self.replay.exchange = Some(ReplayExchange {
+            remaining: 16 * 1024 * 1024,
+            frames: Vec::new(),
+        });
+    }
+
+    /// Return frames in observed order. A true direction marks ClientCommand.
+    pub fn finish_replay_exchange(&mut self) -> Option<Vec<(bool, Vec<u8>)>> {
+        self.replay.exchange.take().map(|exchange| exchange.frames)
+    }
+
+    pub(super) fn record_replay_exchange(
+        &mut self,
+        command: bool,
+        frame: &[u8],
+    ) -> Result<(), SessionError> {
+        if let Some(exchange) = &mut self.replay.exchange {
+            exchange.remaining = exchange
+                .remaining
+                .checked_sub(frame.len())
+                .ok_or(FoundationProtocolError::FrameTooLarge)?;
+            exchange.frames.push((command, frame.to_vec()));
+        }
+        Ok(())
+    }
+
+    /// Original inventory snapshot as (server sequence, revision, payload).
+    /// Inventory deltas do not change this capture.
+    pub fn raw_inventory_snapshot(&self) -> Option<(u64, u64, &[u8])> {
+        self.replay
+            .inventory_snapshot
+            .as_ref()
+            .map(|(sequence, revision, payload)| (*sequence, *revision, payload.as_ref()))
+    }
+
     /// Last authoritative capacity received by this session.
     pub fn received_inventory_capacity(&self) -> Option<inventory_capacity::InventoryCapacity> {
         self.replay.inventory_capacity

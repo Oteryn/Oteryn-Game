@@ -39,35 +39,48 @@ where
         .observe_vitals(session.actor, session.admitted.game_session_id)
         .await;
     cooldowns::refresh(stream, authority, session).await?;
-    let Some((to, value)) = current
-        .filter(|(observed_revision, _)| {
-            *observed_revision > session.admitted.continuity.vitals_revision
-        })
-        .or(changed.filter(|(observed_revision, _)| {
-            *observed_revision > session.admitted.continuity.vitals_revision
-        }))
-    else {
-        return Ok(());
-    };
-    let Some((delta_sequence, delta)) = vitals_delta(
-        session.generation,
-        session.sequence,
-        session.admitted.continuity.vitals_revision,
-        to,
-        &value,
-    ) else {
-        return Err(command::disconnected("refresh.serene.vitals_delta", "none"));
-    };
-    session.sequence = delta_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
-    if let Err(error) = write_frame(stream, &delta).await {
-        return Err(command::disconnected(
-            "refresh.serene.write_vitals",
-            format_args!("{:?}", error.kind()),
-        ));
+    let sent = session.admitted.continuity.vitals_revision;
+    let mut observations = authority
+        .hit_vitals_after(session.actor, session.admitted.game_session_id, sent)
+        .await;
+    if let Some(latest) = current
+        .filter(|(revision, _)| *revision > sent)
+        .or(changed.filter(|(revision, _)| *revision > sent))
+        && observations
+            .back()
+            .is_none_or(|(revision, _)| *revision < latest.0)
+    {
+        observations.push_back(latest);
     }
-    session.admitted.continuity.vitals_revision = to;
-    inventory_capacity::reread_after_vitals(session, &value);
+    for (to, value) in observations {
+        if to <= session.admitted.continuity.vitals_revision {
+            continue;
+        }
+        // A captured hit can precede actor retirement. Check after the awaited
+        // observations and before sending the next revision.
+        if !authority
+            .vitals_publication_current(session.actor, session.admitted)
+            .await
+        {
+            break;
+        }
+        let Some((delta_sequence, delta)) = vitals_delta(
+            session.generation,
+            session.sequence,
+            session.admitted.continuity.vitals_revision,
+            to,
+            &value,
+        ) else {
+            return Err(command::disconnected("refresh.serene.vitals_delta", "none"));
+        };
+        session.sequence = delta_sequence;
+        session.admitted.continuity.server_sequence = session.sequence;
+        write_frame(stream, &delta)
+            .await
+            .map_err(|error| command::disconnected("refresh.serene.write_vitals", error.kind()))?;
+        session.admitted.continuity.vitals_revision = to;
+        inventory_capacity::reread_after_vitals(session, &value);
+    }
     Ok(())
 }
 
@@ -92,28 +105,35 @@ where
             state.version(),
         )
         .await;
+    let progressed = state.progressed(&observation);
     let changed = state
         .refresh(&mut session.admitted.continuity.quest_log, observation)
         .map_err(|error| {
             command::disconnected("refresh.quest_log.refresh_state", format_args!("{error:?}"))
         })?;
-    let Some(domain) = changed else {
-        return Ok(());
-    };
-    let Some((delta_sequence, frame)) =
-        quest_log_delta(session.generation, session.sequence, &domain)
-    else {
-        return Err(command::disconnected("refresh.quest_log.delta", "none"));
-    };
-    session.sequence = delta_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
-    if let Err(error) = write_frame(stream, &frame).await {
-        return Err(command::disconnected(
-            "refresh.quest_log.write_delta",
-            format_args!("{:?}", error.kind()),
-        ));
+    if let Some(domain) = changed {
+        let (delta_sequence, frame) =
+            quest_log_delta(session.generation, session.sequence, &domain)
+                .ok_or(ServeEnd::Disconnected)?;
+        session.sequence = delta_sequence;
+        session.admitted.continuity.server_sequence = session.sequence;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|error| ServeEnd::failure("quest_log_delta_write", error.kind()))?;
     }
-    Ok(())
+    if !progressed {
+        return Ok(());
+    }
+    zones_nologout_transport::emit_message(
+        stream,
+        &mut session.admitted,
+        &mut session.sequence,
+        &oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+            "Your questlog has been updated.".into(),
+        ),
+    )
+    .await
+    .ok_or(ServeEnd::Disconnected)
 }
 
 pub(super) async fn chat<S, A>(
@@ -996,9 +1016,8 @@ where
         })?;
     }
     if !events.is_empty() {
-        let payload = wire::encode_presentation_batch(&events).map_err(|error| {
-            command::disconnected("refresh.sounds.encode_batch", format_args!("{error:?}"))
-        })?;
+        let payload = wire::encode_presentation_batch(&events)
+            .map_err(|error| ServeEnd::failure("sound_presentation_encode", error))?;
         let revision = session
             .admitted
             .continuity
@@ -1018,15 +1037,10 @@ where
             wire::DELTA_TYPE_WORLD_PRESENTATION_BATCH_V1,
             &payload,
         )
-        .map_err(|error| {
-            command::disconnected("refresh.sounds.encode_delta", format_args!("{error:?}"))
-        })?;
-        write_frame(stream, &frame).await.map_err(|error| {
-            command::disconnected(
-                "refresh.sounds.write_delta",
-                format_args!("{:?}", error.kind()),
-            )
-        })?;
+        .map_err(|error| ServeEnd::failure("sound_presentation_frame_encode", error))?;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|error| ServeEnd::failure("sound_presentation_write", error.kind()))?;
         session.sequence = sequence;
         session.admitted.continuity.server_sequence = sequence;
         session.admitted.continuity.presentation_revision = revision;

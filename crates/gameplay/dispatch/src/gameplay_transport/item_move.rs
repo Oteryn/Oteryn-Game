@@ -317,6 +317,32 @@ pub(super) async fn item_move_with_house_capacity<A: FreshAdmissionAuthority>(
     }
 }
 
+/// Read a historical receipt without turning a busy checkout into an unknown command.
+pub(super) async fn retry_receipt<T, E: From<crate::durability::DurabilityError>>(
+    root: &crate::durability::DurabilityRoot,
+    session: super::GameSessionId,
+    substep: &str,
+    mut read: impl AsyncFnMut() -> Result<T, E>,
+    busy: impl Fn(&E) -> bool,
+) -> Result<T, E> {
+    let budget = super::AdmissionRetryBudget::for_foreground_root(&session, root)?;
+    let mut attempted = false;
+    budget
+        .retry_borrowing_holder(
+            async || {
+                if attempted {
+                    super::transport_diagnostic(&format!(
+                        "item_move Retry substep={substep} reason=holder_busy"
+                    ));
+                }
+                attempted = true;
+                read().await
+            },
+            busy,
+        )
+        .await
+}
+
 pub(super) fn decode_move(
     payload: &[u8],
     selection: ItemMoveSelection,
@@ -353,7 +379,10 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
     match authority.committed_item_move(actor, command).await {
         Ok(Some(_)) => return moved(authority, actor, command, view).await,
         Ok(None) => {}
-        Err(ItemTransferError::Unavailable(_)) => return ItemMoveStep::Disconnect,
+        Err(ItemTransferError::Unavailable(_)) => {
+            super::transport_diagnostic("item_move item transfer receipt was unavailable");
+            return ItemMoveStep::Disconnect;
+        }
         Err(_) => return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new()),
     }
     match authority.committed_equipment_move(actor, command).await {
@@ -363,12 +392,7 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
             return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
         }
         None => {
-            super::operator_event(&format!(
-                "event=item_move_unavailable stage=equipment_receipt command_id={} source={}:{}",
-                command.command_id,
-                file!(),
-                line!(),
-            ));
+            super::transport_diagnostic("item_move equipment receipt was unavailable");
             return ItemMoveStep::Disconnect;
         }
     }
@@ -379,12 +403,7 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
             return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
         }
         None => {
-            super::operator_event(&format!(
-                "event=item_move_unavailable stage=loop_receipt command_id={} source={}:{}",
-                command.command_id,
-                file!(),
-                line!(),
-            ));
+            super::transport_diagnostic("item_move loop receipt was unavailable");
             return ItemMoveStep::Disconnect;
         }
     }
@@ -608,21 +627,11 @@ pub(super) async fn moved<A: FreshAdmissionAuthority>(
 ) -> ItemMoveStep {
     let Some(inventory) = observe_inventory(authority, actor, command.game_session_id, view).await
     else {
-        super::operator_event(&format!(
-            "event=item_move_unavailable stage=inventory command_id={} source={}:{}",
-            command.command_id,
-            file!(),
-            line!(),
-        ));
+        super::transport_diagnostic("item_move committed but inventory projection was unavailable");
         return ItemMoveStep::Disconnect;
     };
     let Ok(inventory_delta) = view.inventory_committed(inventory) else {
-        super::operator_event(&format!(
-            "event=item_move_unavailable stage=inventory_delta command_id={} source={}:{}",
-            command.command_id,
-            file!(),
-            line!(),
-        ));
+        super::transport_diagnostic("item_move committed but inventory projection was invalid");
         return ItemMoveStep::Disconnect;
     };
     let mut deltas = Vec::new();
