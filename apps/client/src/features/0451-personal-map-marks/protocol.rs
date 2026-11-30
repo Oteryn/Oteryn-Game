@@ -9,7 +9,7 @@ impl Outbox {
             .personal_map_marks = Some(PersonalMapMarks::default());
     }
 
-    pub(in crate::play) fn personal_map_marks_result(
+    pub(crate) fn personal_map_marks_result(
         &self,
         result: &GatedCommandResult,
     ) -> Result<(), SessionError> {

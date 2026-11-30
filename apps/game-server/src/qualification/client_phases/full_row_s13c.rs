@@ -142,19 +142,6 @@ pub(super) async fn effects(
     })
 }
 
-pub(super) async fn logout(client: &mut DevClientSession) -> TestResult {
-    let session = client.join_snapshot().game_session_id;
-    let outcome = client.session_mut().logout().await?;
-    if outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!(
-            "step=logout session={} observed={outcome:?} need=accepted-logout",
-            uuid_text(session.as_bytes()),
-        )
-        .into());
-    }
-    Ok(())
-}
-
 fn own_ref(
     client: &DevClientSession,
 ) -> TestResult<oteryn_protocol_oteryn::world_spatial_entities::EntityRef> {
@@ -265,13 +252,13 @@ pub(super) async fn prepare_caster(
     let receipt = request_fixture_control(
         uuid_text(session.as_bytes()),
         "--profile",
-        "s13-party".into(),
+        "s13-party".to_owned(),
     )
     .await?;
     evidence(&format!(
         "S13C_FIXTURE profile=s13-party level_before={before} target_level=32 receipt={receipt:?}"
     ));
-    logout(&mut initial).await?;
+    harness_support::asserted_logout(&mut initial, clients.url).await?;
     drop(initial);
     let mut caster = connect_character(clients, tag, 1).await?;
     if caster.join_snapshot().game_session_id == session {
@@ -366,16 +353,11 @@ pub(super) async fn walk_once(
     world: &BundleWorld,
     direction: StepDirection,
 ) -> TestResult {
-    let before = tile(client.world_spatial().actor_position)?;
-    let expected = destination(world, before, direction).ok_or("planned step has no landing")?;
-    let outcome = client.step(direction).await?;
-    let actual = tile(client.world_spatial().actor_position)?;
-    if outcome.disposition != StepDisposition::Moved || before == expected || actual != expected {
-        return Err(format!(
-            "step=walk from={before:?} expected={expected:?} actual={actual:?} disposition={:?}",
-            outcome.disposition
-        )
-        .into());
+    let wait = harness_support::route_step(client, world, direction).await?;
+    if wait != 0 {
+        client
+            .service_liveness(Duration::from_millis(u64::from(wait)))
+            .await?;
     }
     Ok(())
 }
@@ -585,8 +567,8 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         caster.join_snapshot().game_session_id,
         peer.join_snapshot().game_session_id,
     ];
-    logout(&mut peer).await?;
-    logout(&mut caster).await?;
+    harness_support::asserted_logout(&mut peer, clients.url).await?;
+    harness_support::asserted_logout(&mut caster, clients.url).await?;
     drop((caster, peer));
     let [saved_peer, saved_caster] = saved_enchant_timers(clients).await?;
     let mut caster = connect_character(clients, 0xc5, 1).await?;
@@ -601,7 +583,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         if !clean_party(&party(client, None).await?) {
             return Err("party state remained after leave".into());
         }
-        logout(client).await?;
+        harness_support::asserted_logout(client, clients.url).await?;
     }
     row.pass("final-logout");
     Ok(())

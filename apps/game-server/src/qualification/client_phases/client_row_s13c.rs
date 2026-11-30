@@ -398,8 +398,8 @@ async fn flow(clients: &SeamClients<'_>, strict: bool) -> TestResult<Observed> {
                 uuid_text(member_binding.0.as_bytes()),
                 member_binding.1,
             ));
-            full::logout(&mut peer).await?;
-            full::logout(&mut caster).await?;
+            harness_support::asserted_logout(&mut peer, clients.url).await?;
+            harness_support::asserted_logout(&mut caster, clients.url).await?;
             drop((caster, peer));
             let [saved_peer, saved_caster] = full::saved_enchant_timers(clients).await?;
             caster = connect_character(clients, 0x67, 1).await?;
@@ -430,7 +430,7 @@ async fn flow(clients: &SeamClients<'_>, strict: bool) -> TestResult<Observed> {
             if !full::clean_party(&party(client, None).await?) {
                 return Err("party state remained after leave".into());
             }
-            full::logout(client).await?;
+            harness_support::asserted_logout(client, clients.url).await?;
         } else {
             let _ = client.session_mut().logout().await;
         }
@@ -617,7 +617,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         format!("slot={}\nwords={}\n", value.slot, value.words).as_bytes(),
     );
     evidence(&format!(
-        "e2e_all scenario=S13c.client status=PASS seconds={:.3} evidence=live-caster-and-member-party-effects-panel",
+        "e2e_all scenario=S13c.client status=PASS seconds={:.3} evidence=replay:e2e_s13c_party_spell_condition_shows_on_both_members",
         started.elapsed().as_secs_f64()
     ));
 }

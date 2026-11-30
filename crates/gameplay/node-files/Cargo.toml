@@ -11,6 +11,9 @@ publish.workspace = true
 category = "gameplay"
 release-role = "production"
 
+[features]
+qualification-unprivileged = []
+
 [dependencies]
 rustix = { workspace = true, features = ["process", "std"] }
 serde = { workspace = true, features = ["derive"] }
