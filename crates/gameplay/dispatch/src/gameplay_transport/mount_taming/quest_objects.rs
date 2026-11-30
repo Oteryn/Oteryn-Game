@@ -18,6 +18,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                 .as_ref()
                 .is_some_and(|tool| tool.selected_instance)
                 && (callback.effects.startup_transform.is_some()
+                    || callback.effects.wave.is_some()
                     || (callback.requires_world_admission
                         && callback.quest == "oteryn:quest.the_explorer_society_quest")
                     || matches!(

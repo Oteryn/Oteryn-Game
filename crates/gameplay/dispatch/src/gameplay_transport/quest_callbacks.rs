@@ -43,6 +43,7 @@ mod source_transforms;
 pub(super) mod startup_transforms;
 mod timed_encounter;
 mod timed_passages;
+mod wave;
 
 use super::paced_movement::underwater_drown::underwater;
 use crate::durability::{
@@ -513,6 +514,11 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
                     eroth_crystal
                         || native_source_matches(map, callback, key, id, binding.appearance)
                         || matches_legacy_chest_uid(map, callback, key, binding.appearance)
+                        // The grave retains its epitaph as a sparse map attribute.
+                        || (callback.key == "oteryn:quest-callback/demon-oak-reward-grave"
+                            && !map.facts.base_hidden(key)
+                            && !map.facts.quest_callback_source_bound(key)
+                            && map.facts.quest_callback_matches(key, None, None, Some(binding.appearance)))
                 });
         // Counterpart adapters retain a separately authoritative legacy route.
         // Native-only selectors must never become an unconstrained fallback.
