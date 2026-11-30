@@ -53,9 +53,9 @@ mod world_change_phases;
 pub use feroxa_map_phases::{FeroxaPhaseTile, prepare_feroxa_phase};
 use quest_callbacks::CallbackStates;
 pub use quest_callbacks::{
-    ArenaPillarProjection, ElementalArrivalReservation, PreparedSceneClose, PreparedTimedScene,
-    QuestCallbackProjection, QuestMapItemMove, QuestSceneMutation, QuestTimedPassage,
-    RafzaneElevator, SourceBossLeverProjection,
+    ArenaPillarProjection, CapturedMovementItem, ElementalArrivalReservation, PreparedSceneClose,
+    PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove, QuestSceneMutation,
+    QuestTimedPassage, RafzaneElevator, SourceBossLeverProjection,
 };
 
 type RotationStates = BTreeMap<u64, (u64, EntryFacts)>;

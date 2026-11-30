@@ -839,7 +839,7 @@ pub(crate) async fn mint(
 }
 
 #[allow(clippy::too_many_arguments)]
-async fn mint_with_source(
+pub(in crate::durability) async fn mint_with_source(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     tuple: SelectedType2Tuple,
     node: &NodeIncarnationProof,

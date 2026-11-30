@@ -752,6 +752,7 @@ impl DurabilityRoot {
                 .transition_key
                 .starts_with("oteryn:quest-transition/native-kill/")
             || request.transition_key.starts_with("oteryn:quest-npc/")
+            || request.transition_key.starts_with(oteryn_gameplay_quests::quest::capture_pickup::TRANSITION_PREFIX)
             || oteryn_gameplay_quests::quest::committed_actions::owns_transition(&request.transition_key)
         {
             return Err(CharacterProgressionError::InvalidInput);

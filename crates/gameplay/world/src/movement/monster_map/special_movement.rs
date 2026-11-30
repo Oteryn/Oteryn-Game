@@ -3,6 +3,9 @@ use super::*;
 use crate::content::native_cell_lookup::NativeMovementCollisionIndex;
 use crate::map::boot::BundleCollisionIndexExt;
 use crate::map::{overlay::TilePos, view};
+use oteryn_gameplay_quests::quest::capture_pickup::{
+    OVERHUNTING_CAPTURE, OVERHUNTING_CREATURE, OVERHUNTING_TRAP,
+};
 use oteryn_gameplay_durability::durability::world_event::creature_cycle::HORSE_STATION;
 
 pub fn step_in(
@@ -89,8 +92,10 @@ pub(super) fn prepare_step_in(
         Some(Reaction::StableReturn)
     } else {
         // Crystal trap.lua:23-29: protection and stacked jaw traps suppress the callback.
-        const STARVING_WOLF: &str = "oteryn:creature.starving_wolf";
-        if stack.entries.iter().any(|e| e.facts.appearance_id == 12368)
+        if stack
+            .entries
+            .iter()
+            .any(|e| e.facts.appearance_id == OVERHUNTING_TRAP)
             && !tile.protection_zone()
             && stack
                 .entries
@@ -98,7 +103,7 @@ pub(super) fn prepare_step_in(
                 .filter(|e| e.facts.appearance_id == 3482)
                 .count()
                 <= 1
-            && runtime.matches_live_creature_identity(actor, STARVING_WOLF.as_bytes())
+            && runtime.matches_live_creature_identity(actor, OVERHUNTING_CREATURE.as_bytes())
         {
             Some(Reaction::Starving)
         } else {
@@ -154,10 +159,13 @@ impl PreparedStepIn {
             }
             Some(Reaction::Starving) => {
                 // trap.lua:39-42: no trap transformation, loot or XP.
-                map.facts
-                    .create_movement_item(self.position, 12369, 32, || {
-                        runtime.remove_encounter_actor(self.actor).is_ok()
-                    });
+                map.facts.create_captured_movement_item(
+                    self.position,
+                    OVERHUNTING_CAPTURE,
+                    32,
+                    runtime,
+                    self.actor,
+                );
             }
             Some(Reaction::Thornfire(None)) | None => {}
         }

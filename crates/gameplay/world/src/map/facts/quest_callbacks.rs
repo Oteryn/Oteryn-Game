@@ -1,6 +1,7 @@
 //! Channel-local callback projection, sharing the bundle's existing fact/view owner.
 use super::*;
 use crate::content::{QualifiedSpellTile, SpellTileLookupError};
+use crate::durability::quest_state::capture_pickup::CapturedCreature;
 use crate::foundation::CommandRef;
 use sha2::{Digest, Sha256};
 
@@ -173,6 +174,14 @@ type EffectScope = (
 );
 type ScopedMovementEffect = (u64, Option<EffectScope>, TilePos, u16);
 
+/// The movement owner records this only when it removes the exact creature.
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub struct CapturedMovementItem {
+    pub position: TilePos,
+    pub appearance: u16,
+    pub creature: CapturedCreature,
+}
+
 #[derive(Clone, Debug, Default)]
 pub(super) struct CallbackStates {
     pub(super) feroxa_phase: Option<Arc<super::feroxa_map_phases::FeroxaMapPhase>>,
@@ -186,6 +195,7 @@ pub(super) struct CallbackStates {
     arena_pillars: BTreeMap<u64, [u8; 16]>,
     arena_recreated: BTreeMap<TilePos, arena_pillars::RecreatedPillar>,
     pub(super) movement_items: BTreeMap<TilePos, Vec<view::ComposedEntry>>,
+    captures: BTreeMap<u64, CapturedMovementItem>,
     movement_sequence: u64,
     pub(super) movement_effects: std::collections::VecDeque<ScopedMovementEffect>,
     pub(super) creature_visuals: std::collections::VecDeque<(u64, CreatureVisualKind)>,
@@ -205,6 +215,7 @@ pub(super) struct CallbackStates {
 impl CallbackStates {
     fn key_reserved(&self, key: u64) -> bool {
         self.reserved.contains(&key)
+            || self.captures.contains_key(&key)
             || view::placement_of(key)
                 .map(|(pos, _)| pos)
                 .or_else(|| self.movement_item(key).map(|(pos, _)| pos))
@@ -684,6 +695,8 @@ impl CallbackStates {
             p.floor == -11 && (33415..=33445).contains(&p.x) && (31522..=31554).contains(&p.y)
         };
         self.movement_items.retain(|p, _| !cleared(p));
+        self.captures
+            .retain(|_, capture| !cleared(&capture.position));
         self.solid_items.retain(|p| !cleared(p));
         self.scene_items.retain(|(p, _, _), _| !cleared(p));
         self.paid_scene_items.retain(|_, (p, _, _)| !cleared(p));
@@ -1528,11 +1541,12 @@ impl BundleFacts {
         let Ok(mut states) = self.callbacks.lock() else {
             return false;
         };
-        if states
-            .changed
-            .get(&key)
-            .map_or(0, |(revision, _)| *revision)
-            != expected
+        if states.captures.contains_key(&key)
+            || states
+                .changed
+                .get(&key)
+                .map_or(0, |(revision, _)| *revision)
+                != expected
             || !states.has_capacity(usize::from(!states.changed.contains_key(&key)))
         {
             return false;
@@ -1646,6 +1660,32 @@ impl BundleFacts {
         effect: u16,
         consume: impl FnOnce() -> bool,
     ) -> bool {
+        self.create_movement_item_with_capture(pos, appearance, effect, |_| {
+            consume().then_some(None)
+        })
+    }
+
+    /// Tag the added item with the exact creature removed by the same callback.
+    pub(crate) fn create_captured_movement_item(
+        &self,
+        pos: TilePos,
+        appearance: u16,
+        effect: u16,
+        runtime: &mut crate::foundation::ChannelRuntimeV1,
+        creature: crate::foundation::ExactActorRef,
+    ) -> bool {
+        self.create_movement_item_with_capture(pos, appearance, effect, |key| {
+            CapturedCreature::remove(runtime, creature, key, appearance).map(Some)
+        })
+    }
+
+    fn create_movement_item_with_capture(
+        &self,
+        pos: TilePos,
+        appearance: u16,
+        effect: u16,
+        consume: impl FnOnce(u64) -> Option<Option<CapturedCreature>>,
+    ) -> bool {
         let Some(facts) = self.movement_item_facts(appearance) else {
             return false;
         };
@@ -1669,11 +1709,21 @@ impl BundleFacts {
             facts,
         };
         let states = Arc::make_mut(&mut states);
-        if !consume() {
+        let Some(creature) = consume(id.get()) else {
             return false;
-        }
+        };
         states.movement_sequence = sequence;
         states.movement_items.entry(pos).or_default().push(entry);
+        if let Some(creature) = creature {
+            states.captures.insert(
+                id.get(),
+                CapturedMovementItem {
+                    position: pos,
+                    appearance,
+                    creature,
+                },
+            );
+        }
         if effect != 0 {
             if states.movement_effects.len() == 512 {
                 states.movement_effects.pop_front();
@@ -1683,6 +1733,21 @@ impl BundleFacts {
                 .push_back((sequence, None, pos, effect));
         }
         true
+    }
+
+    pub fn captured_movement_item(&self, key: u64) -> Option<CapturedMovementItem> {
+        let states = self.callbacks.lock().ok()?;
+        let capture = *states.captures.get(&key)?;
+        states
+            .movement_items
+            .get(&capture.position)?
+            .iter()
+            .any(|entry| {
+                matches!(entry.source, view::EntrySource::Added(id) if id.get() == key)
+                    && entry.facts.appearance_id == capture.appearance
+                    && entry.facts.pickupable
+            })
+            .then_some(capture)
     }
 
     /// Resolve the entrance created by this exact shared scene before removing it.
@@ -1730,6 +1795,7 @@ impl BundleFacts {
             .merchant_barricades
             .retain(|_, (_, id)| id.get() != key);
         states.changed.remove(&key);
+        states.captures.remove(&key);
         states.movement_decays.retain(|(_, entry), _| *entry != key);
         states.movement_sequence = sequence;
         true

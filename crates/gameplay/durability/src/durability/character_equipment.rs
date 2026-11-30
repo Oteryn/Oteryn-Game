@@ -236,6 +236,12 @@ pub struct EquipmentAuthority {
     character_revision: u64,
     account: [u8; 16],
 }
+impl EquipmentAuthority {
+    pub(super) fn character_revision(&self) -> u64 {
+        self.character_revision
+    }
+}
+
 fn rejected(message: &'static str) -> EquipmentError {
     EquipmentError::Rejected(message)
 }
