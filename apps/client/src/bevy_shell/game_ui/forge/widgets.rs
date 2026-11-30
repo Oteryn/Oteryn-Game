@@ -397,6 +397,23 @@ fn pair(commands: &mut Commands, skins: &Skins, parent: Entity, key: Key, panel:
             ),
         );
     } else if panel.preview.selected {
+        if let Some(page) = &panel.preview.page {
+            let resources = page.resources;
+            let bank_availability = if resources.bank_spendable {
+                ""
+            } else {
+                " (unavailable)"
+            };
+            text(
+                commands,
+                skins,
+                parent,
+                format!(
+                    "Available: {} carried gold; {} bank gold{bank_availability}",
+                    resources.carried_gold, resources.bank_gold
+                ),
+            );
+        }
         text(
             commands,
             skins,

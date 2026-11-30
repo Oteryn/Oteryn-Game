@@ -1,10 +1,13 @@
 //! Source parties are the players standing on the exact staging tiles, not a social-party id.
+use super::super::grizzly_kills::KosheiVisitClaim;
 use super::*;
 use crate::content::{CollisionClass, LogicalCell};
 use crate::map::{facts::QuestCallbackProjection, view::EntryFacts};
 use oteryn_gameplay_entities::carrier::encounter_access::{
     EncounterDefenders, StagedQuestEncounter,
 };
+use oteryn_gameplay_quests::quest::koshei_amulet::TOMB_ENTRY;
+use std::sync::Arc;
 
 struct PreparedPhase {
     phase: Option<super::super::encounter_phases::ActivePhase>,
@@ -21,6 +24,33 @@ pub(super) struct StagedSourceBoss<'owner> {
     native: StagedQuestEncounter<'owner, PreparedPhase>,
     players: Vec<(ExactActorRef, GameSessionId, MovementPositionSnapshot)>,
     capture: Option<EncounterCreditPublication>,
+    visit: Option<EncounterVisit>,
+}
+
+pub(super) fn koshei_defender(
+    runtime: &ChannelRuntimeV1,
+    encounter: &oteryn_gameplay_quests::quest::world_callbacks::Encounter,
+    census: &[(
+        ExactActorRef,
+        MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )],
+) -> Result<ExactActorRef, UseDisposition> {
+    let [monster] = encounter.monsters.as_slice() else {
+        return Err(UseDisposition::Rejected);
+    };
+    let mut defenders = census.iter().filter_map(|(actor, pos, session)| {
+        (session.is_none()
+            && room_contains(encounter, pos.position())
+            && runtime.matches_live_creature_identity(*actor, monster.creature.as_bytes())
+            && runtime.creature_spawn_cell(*actor) == Some(local(monster.position)))
+        .then_some(*actor)
+    });
+    let defender = defenders.next().ok_or(UseDisposition::Occupied)?;
+    if defenders.next().is_some() {
+        return Err(UseDisposition::Occupied);
+    }
+    Ok(defender)
 }
 
 pub(in crate::gameplay_transport) fn room_contains(
@@ -36,13 +66,53 @@ pub(super) struct EncounterVisit {
     room: oteryn_gameplay_quests::quest::world_callbacks::Encounter,
     participants: Vec<(ExactActorRef, GameSessionId)>,
     creatures: Vec<ExactActorRef>,
+    native_claim: Option<Arc<KosheiVisitClaim>>,
 }
 
 impl EncounterVisit {
     fn active(&self, runtime: &ChannelRuntimeV1) -> bool {
-        self.creatures
-            .iter()
-            .any(|actor| runtime.contains_live_creature(*actor))
+        self.native_claim
+            .as_ref()
+            .is_none_or(|claim| claim.holds(runtime))
+            && self
+                .creatures
+                .iter()
+                .any(|actor| runtime.contains_live_creature(*actor))
+    }
+}
+
+impl PendingCallbacks {
+    /// Called after the fenced temple placement and the matching vitals refill.
+    /// A defender already killed keeps its existing settlement.
+    pub(in crate::gameplay_transport) fn retire_respawned_koshei_visit(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) {
+        self.retire_koshei_visit(runtime, actor, session, None);
+    }
+
+    pub(in crate::gameplay_transport) fn retire_koshei_visit(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        moved_to: Option<MovementLocalPosition>,
+    ) {
+        let visits = self
+            .encounters
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        for visit in visits.iter() {
+            if let Some(claim) = &visit.native_claim
+                && visit.participants.contains(&(actor, session))
+                && moved_to.is_none_or(|at| !room_contains(&visit.room, at))
+                && visit.active(runtime)
+            {
+                claim.retire(runtime, actor, session);
+            }
+        }
     }
 }
 
@@ -150,6 +220,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         map: &BundleMap,
         lever: crate::map::facts::SourceBossLeverProjection,
     ) {
+        self.publish_staged_encounter(staged, states, map, lever, None);
+    }
+
+    fn publish_staged_encounter(
+        &self,
+        staged: StagedSourceBoss<'_>,
+        states: &mut ChannelSpellStates,
+        map: &BundleMap,
+        lever: crate::map::facts::SourceBossLeverProjection,
+        reservation: Option<&mut personal_encounter::Reservation<'_>>,
+    ) {
         let (runtime, (snapshots, prepared)) = staged.native.publish();
         if let (Some(capture), Some(roster)) = (staged.capture, prepared.roster) {
             capture
@@ -166,8 +247,123 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .unwrap_or_else(std::sync::PoisonError::into_inner)
                 .push(phase);
         }
+        if let Some(mut visit) = staged.visit {
+            visit.creatures.clone_from(&prepared.actors);
+            self.states
+                .quest_callbacks
+                .encounters
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner)
+                .push(visit);
+        }
+        if let Some(reservation) = reservation {
+            reservation.publish_staged(runtime, prepared.actors);
+        }
         lever.publish();
         self.project_encounter_movements(runtime, states, map, staged.players, snapshots);
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "the spawn retains the exact world and Character proofs"
+    )]
+    pub(super) async fn deliver_coffin(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        map: &BundleMap,
+        callback: &Callback,
+        key: u64,
+        expected: u64,
+        after: EntryFacts,
+        cause: QuestCause,
+        permit: &SpellLanePermit,
+        fence: Option<CurrentCharacterGameplayFence>,
+        reservation: Option<&mut personal_encounter::Reservation<'_>>,
+        kind: VampireCoffinKind,
+    ) -> UseDisposition {
+        let (Some(fence), QuestCause::Use(command), Some(reservation)) =
+            (fence, cause, reservation)
+        else {
+            return UseDisposition::Rejected;
+        };
+        let content = runtime.content_pin().server_artifact_digest();
+        let Some(coffin) = map.facts.reserve_source_boss_lever(key, expected, after) else {
+            return UseDisposition::Rejected;
+        };
+        let mut staged = None;
+        let disposition = self.quest_encounter(
+            runtime,
+            states,
+            actor,
+            session,
+            map,
+            callback,
+            key,
+            expected,
+            after,
+            false,
+            cause,
+            Some(reservation),
+            None,
+            Some(&mut staged),
+        );
+        let Some(mut staged) = staged else {
+            return disposition;
+        };
+        let [count] = staged.native.prepared().actors.as_slice() else {
+            return UseDisposition::Rejected;
+        };
+        let count = *count;
+        // Once this ID is sent to PostgreSQL, an uncertain commit must never
+        // let a different creature inherit it from the original carrier.
+        if staged.native.retain_spawn_generation(count).is_err() {
+            return UseDisposition::Rejected;
+        }
+        let native = &mut staged.native;
+        let delivery = self
+            .root
+            .deliver_vampire_coffin(
+                self.character,
+                self.holder,
+                permit,
+                fence.item_fence(),
+                command,
+                content,
+                kind,
+                count,
+                move |previous| native.retains_creature(previous),
+            )
+            .await;
+        #[cfg(test)]
+        let delivery = if matches!(delivery, Ok(true))
+            && self
+                .states
+                .quest_callbacks
+                .lose_coffin_delivery_ack
+                .swap(false, std::sync::atomic::Ordering::AcqRel)
+        {
+            Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+        } else {
+            delivery
+        };
+        if matches!(delivery, Ok(true)) {
+            self.publish_staged_encounter(staged, states, map, coffin, Some(reservation));
+            UseDisposition::Committed
+        } else {
+            // The payment is durable. A fresh use may recover it after an
+            // abandoned delivery, including when its identity write committed.
+            if matches!(
+                delivery,
+                Ok(false) | Err(crate::durability::DurabilityError::CommitOutcomeUnknown)
+            ) && let Ok(mut pending) = self.states.quest_callbacks.records.lock()
+            {
+                pending.remove(&session);
+            }
+            UseDisposition::Rejected
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -224,7 +420,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(encounter) = &callback.effects.encounter else {
             return UseDisposition::Rejected;
         };
-        if staged_source_boss.is_some() && (encounter.phase.is_none() || encounter.timing.is_some())
+        if staged_source_boss.is_some()
+            && (encounter.timing.is_some()
+                || (encounter.phase.is_none()
+                    && VampireCoffinKind::for_callback(&callback.key).is_none()))
         {
             return UseDisposition::Rejected;
         }
@@ -381,6 +580,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
+        // The mainland spawn owns Koshei's lifecycle. An authored admission
+        // may bind the live native defender from that exact source cell.
+        let native_koshei = if callback.key == TOMB_ENTRY {
+            let defender = match koshei_defender(runtime, encounter, &census) {
+                Ok(defender) => defender,
+                Err(disposition) => return disposition,
+            };
+            if self
+                .states
+                .quest_callbacks
+                .encounters
+                .lock()
+                .map_or(true, |visits| {
+                    visits
+                        .iter()
+                        .any(|visit| visit.creatures.contains(&defender) && visit.active(runtime))
+                })
+            {
+                return UseDisposition::Occupied;
+            }
+            Some(defender)
+        } else {
+            None
+        };
         let mut monsters = Vec::new();
         for monster in &encounter.monsters {
             let at = local(monster.position);
@@ -397,9 +620,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     tile(monster.position),
                     false,
                 )
-                || census.iter().any(|(_, pos, _)| pos.position() == at)
+                || census
+                    .iter()
+                    .any(|(who, pos, _)| pos.position() == at && Some(*who) != native_koshei)
             {
                 return UseDisposition::Occupied;
+            }
+            if native_koshei.is_some() {
+                continue;
             }
             let Ok(policy) = runtime.companion_policy(&monster.creature) else {
                 return UseDisposition::Rejected;
@@ -407,7 +635,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             monsters.push((monster.creature.as_str(), policy.maximum_health, at));
         }
         if preflight {
-            let result = if encounter.phase.is_some() {
+            let result = if encounter.phase.is_some() || native_koshei.is_some() {
                 runtime.preflight_quest_encounter_with_phase(proofs, &monsters)
             } else {
                 runtime.preflight_quest_encounter_entry(proofs, &monsters)
@@ -448,14 +676,31 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let native_claim = if native_koshei.is_some() {
+            let Some(claim) = KosheiVisitClaim::new(runtime, actor, session) else {
+                return UseDisposition::Rejected;
+            };
+            Some(Arc::new(claim))
+        } else {
+            None
+        };
         let prepared = if let (Some(capture), Some(hash)) = (capture.as_mut(), scoped_hash) {
-            match capture.prepare_encounter(runtime, &callback.key, hash, &party) {
+            match capture.prepare_encounter(
+                runtime,
+                &callback.key,
+                hash,
+                &party,
+                native_claim.clone(),
+            ) {
                 Ok(prepared) => Some(prepared),
                 Err(_) => return UseDisposition::Rejected,
             }
         } else {
             None
         };
+        if native_koshei.is_some() && prepared.is_none() {
+            return UseDisposition::Rejected;
+        }
         let credits = if encounter.phase.is_some() {
             let Ok(credits) =
                 super::super::grizzly_kills::capture_encounter_admission(self, runtime, &party)
@@ -478,7 +723,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let mut visits = if encounter.phase.is_none() && !monsters.is_empty() {
+        let has_defenders = !monsters.is_empty() || native_koshei.is_some();
+        let mut visits = if encounter.phase.is_none() && has_defenders {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
                 return UseDisposition::Rejected;
             };
@@ -494,6 +740,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let capture_required = prepared.is_some();
         let bind = |runtime: &mut ChannelRuntimeV1, actors: &[ExactActorRef]| {
+            let actors = native_koshei.as_ref().map_or(actors, std::slice::from_ref);
             let roster = if capture_required {
                 Some(oteryn_gameplay_entities::carrier::encounter_access::EncounterDefenders::from_admission(
                         party.iter().map(|(actor, _)| *actor).collect(), actors.to_vec(),
@@ -536,6 +783,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 native,
                 players,
                 capture,
+                visit: visits.as_ref().map(|_| EncounterVisit {
+                    room: encounter.clone(),
+                    participants: party,
+                    creatures: Vec::new(),
+                    native_claim: None,
+                }),
             });
             return UseDisposition::Committed;
         }
@@ -566,10 +819,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 room: encounter.clone(),
                 participants: party,
                 creatures: actors.clone(),
+                native_claim,
             });
         }
         drop(visits);
-        if let Some(reservation) = reservation
+        // The ordinary spawn owner retains the ambient defender through both
+        // personal quest cleanup and retirement of the player's room visit.
+        if native_koshei.is_none()
+            && let Some(reservation) = reservation
             && let Err(disposition) = reservation.publish(runtime, actors)
         {
             return disposition;

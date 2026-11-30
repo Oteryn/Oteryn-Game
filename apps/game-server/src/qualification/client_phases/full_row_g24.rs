@@ -24,6 +24,10 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         Ok(Err(error)) => ("FAIL", compact(&error.to_string())),
         Err(_) => ("FAIL", "step=journey-observed=timeout".to_owned()),
     };
+    let capture = if status == "PASS" { "CAPTURED" } else { "FAIL" };
+    evidence(&format!(
+        "e2e_all scenario=G24.client status={capture} seconds=0.000 evidence=history"
+    ));
     evidence(&format!(
         "e2e_all scenario=G24.full status={status} seconds={:.3} evidence={detail}",
         started.elapsed().as_secs_f64()
@@ -63,16 +67,6 @@ async fn command(
         .into());
     }
     Ok(reply)
-}
-
-async fn finish(client: &mut DevClientSession) -> TestResult {
-    let outcome = client.session_mut().logout().await?;
-    if outcome.status != CommandStatus::Accepted
-        || outcome.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err(format!("step=logout observed={outcome:?}").into());
-    }
-    Ok(())
 }
 
 fn search_term(name: &str) -> String {
@@ -169,7 +163,7 @@ async fn history(
     }
     if let Some(role) = capture_role {
         let directory =
-            std::env::var_os("G24_CAPTURE_DIR").ok_or("G24 capture directory missing")?;
+            std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("G24 capture directory missing")?;
         let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
         let bytes = serde_json::to_vec(&serde_json::json!({
             "role": role,
@@ -182,7 +176,7 @@ async fn history(
             "offer": offer,
             "definition": definition,
         }))?;
-        let path = std::path::Path::new(&directory).join(format!("{role}.json"));
+        let path = std::path::Path::new(&directory).join(format!("g24-{role}.json"));
         let mut file = std::fs::File::create_new(path)?;
         std::io::Write::write_all(&mut file, &bytes)?;
         let digest: String = sha2::Sha256::digest(&bytes)
@@ -205,18 +199,7 @@ async fn walk_once(
         let from = tile(client.world_spatial().actor_position)?;
         let expected =
             destination(world, from, direction).ok_or("step=route observed=invalid-route")?;
-        let outcome = client.step(direction).await?;
-        if outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || tile(client.world_spatial().actor_position)? != expected
-        {
-            return Err(format!(
-                "step=route from={from:?} expected={expected:?} observed={outcome:?}"
-            )
-            .into());
-        }
-        verdict::Harness::global().progress("walk");
-        client.take_events();
+        harness_support::route_step_expected(client, direction, expected).await?;
     }
     Ok(())
 }
@@ -378,14 +361,14 @@ async fn settle(
     {
         return Err(format!("step=place observed=wrong-open-offer-or-escrow book={book:?}").into());
     }
-    finish(buyer).await?;
+    harness_support::asserted_logout(buyer, buyer_scope.url).await?;
 
     let mut seller = connect_character(seller_scope, 0x8b, 0).await?;
     character_prep::grant_item(&seller, id, 1).await?;
     evidence(&format!(
         "FIXTURE row=G24.full role=seller item={id} quantity=1"
     ));
-    finish(&mut seller).await?;
+    harness_support::asserted_logout(&mut seller, seller_scope.url).await?;
     drop(seller);
     let mut seller = connect_character(seller_scope, 0x8b, 0).await?;
     at_depot(&mut seller, world).await?;
@@ -445,7 +428,7 @@ async fn settle(
         return Err("step=settle observed=wrong-gold-depot-or-book".into());
     }
     let seller_session = seller.join_snapshot().game_session_id;
-    finish(&mut seller).await?;
+    harness_support::asserted_logout(&mut seller, seller_scope.url).await?;
     drop(seller);
 
     let mut fresh_seller = connect_character(seller_scope, 0x8b, 0).await?;
@@ -459,7 +442,7 @@ async fn settle(
     {
         return Err("step=relog observed=seller-gold-delta-mismatch".into());
     }
-    finish(&mut fresh_seller).await?;
+    harness_support::asserted_logout(&mut fresh_seller, seller_scope.url).await?;
     drop(fresh_seller);
 
     let mut fresh_buyer = connect_character(buyer_scope, 0x8a, 0).await?;
@@ -588,7 +571,8 @@ async fn body(
         )
         .into());
     }
-    finish(&mut client).await
+    harness_support::asserted_logout(&mut client, buyer_scope.url).await?;
+    Ok(())
 }
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
@@ -636,11 +620,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        "g24-bank".into(),
+        "g24-bank".to_owned(),
     )
     .await?;
     evidence("FIXTURE row=G24.full role=buyer profile=g24-bank");
-    finish(&mut client).await?;
+    harness_support::asserted_logout(&mut client, buyer_scope.url).await?;
     drop(client);
     let mut client = connect_character(&buyer_scope, 0x8a, 0).await?;
     at_depot(&mut client, world).await?;

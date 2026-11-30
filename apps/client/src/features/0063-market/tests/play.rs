@@ -268,8 +268,9 @@ impl Stepper for G24HistoryPeer {
 fn g24_replays_live_buyer_and_seller_history() -> Result<(), Error> {
     use sha2::Digest;
 
-    let directory =
-        std::path::PathBuf::from(std::env::var_os("G24_CAPTURE_DIR").ok_or("capture directory")?);
+    let directory = std::path::PathBuf::from(
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("capture directory")?,
+    );
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -277,11 +278,11 @@ fn g24_replays_live_buyer_and_seller_history() -> Result<(), Error> {
             runtime.block_on(async {
                 tokio::time::timeout(Duration::from_secs(10), async {
                     let mut previous = None;
-                    for (role, side, direction, digest_key) in [
-                        ("buyer", 1, "buy", "G24_BUYER_SHA256"),
-                        ("seller", 2, "sell", "G24_SELLER_SHA256"),
+                    for (role, side, direction, digest_key, file) in [
+                        ("buyer", 1, "buy", "G24_BUYER_SHA256", "g24-buyer.json"),
+                        ("seller", 2, "sell", "G24_SELLER_SHA256", "g24-seller.json"),
                     ] {
-                        let bytes = std::fs::read(directory.join(format!("{role}.json")))?;
+                        let bytes = std::fs::read(directory.join(file))?;
                         let digest: String = sha2::Sha256::digest(&bytes)
                             .iter()
                             .map(|byte| format!("{byte:02x}"))

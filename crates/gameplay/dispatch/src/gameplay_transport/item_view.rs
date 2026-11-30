@@ -53,8 +53,8 @@ use oteryn_protocol_oteryn::item_view::{
     encode_character_inventory_with_appearances, encode_open_container_for,
 };
 use oteryn_protocol_oteryn::world_map::MAX_MAP_VIEW_HANDLES;
-use std::collections::HashMap;
 use std::collections::hash_map::Entry;
+use std::collections::{HashMap, HashSet};
 use std::hash::{BuildHasherDefault, Hasher};
 use std::num::NonZeroU32;
 use tokio::time::Instant;
@@ -357,6 +357,13 @@ impl ItemHandleTable {
         Some(self.slots[slot as usize].handle)
     }
 
+    /// A carried instance cannot enter the map-item owner through a handle
+    /// issued by its inventory or an open container.
+    pub(super) fn resolve_on_map(&self, handle: ItemHandle) -> Option<ItemKey> {
+        let slot = &self.slots[*self.by_handle.get(&handle)? as usize];
+        (slot.views & (1 << View::Map as usize) != 0).then_some(slot.key)
+    }
+
     /// The keys of `view` in key order.
     fn keys_of(&self, view: View) -> Vec<ItemKey> {
         let mut keys: Vec<ItemKey> = self.views[view as usize]
@@ -534,6 +541,7 @@ pub struct ItemViewSnapshotDomain {
 /// One whole-view delta, emitted after the change it shows.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct ItemViewDelta {
+    pub(super) npc_purchase_command_ids: Vec<u64>,
     pub domain_id: u32,
     pub from: u64,
     pub to: u64,
@@ -558,8 +566,11 @@ pub struct SessionItemView {
     inventory: InventoryItems,
     /// A post-commit display read is retried on the existing visibility cadence.
     pub(super) inventory_refresh_pending: bool,
+    pending_npc_purchase_command_ids: Vec<u64>,
+    pub(super) item_deadline_epoch: u64,
     open: Option<OpenCorpse>,
     open_entries: Vec<ViewItem>,
+    map_corpses: HashSet<[u8; 16]>,
     /// The open corpse carried from the previous connection until the snapshot decides it.
     carried_open: Option<ItemKey>,
     /// Capability 12 is selected: domain 9 shows the equipment.
@@ -591,8 +602,11 @@ impl SessionItemView {
             view_commands: continuity.view_commands,
             inventory: InventoryItems::default(),
             inventory_refresh_pending: false,
+            pending_npc_purchase_command_ids: Vec::new(),
+            item_deadline_epoch: 0,
             open: None,
             open_entries: Vec::new(),
+            map_corpses: HashSet::new(),
             carried_open: continuity.open_corpse,
             equip_drop: false,
             appearances: false,
@@ -725,6 +739,27 @@ impl SessionItemView {
         encode(&self.table).inspect_err(|_| self.table.rollback(undo))
     }
 
+    /// Remember the corpse kind published for the current Map handles. The
+    /// action still has to observe current Ground custody and reach.
+    pub(super) fn remember_map_corpses(&mut self, mut is_corpse: impl FnMut(&[u8; 16]) -> bool) {
+        self.map_corpses.clear();
+        self.map_corpses
+            .extend(
+                self.table
+                    .keys_of(View::Map)
+                    .into_iter()
+                    .filter_map(|key| match key {
+                        ItemKey::Instance(item) if is_corpse(&item) => Some(item),
+                        _ => None,
+                    }),
+            );
+    }
+
+    pub(super) fn is_map_corpse(&self, key: ItemKey) -> bool {
+        matches!(key, ItemKey::Instance(item)
+            if self.map_corpses.contains(&item) || self.open.is_some_and(|open| open.key == key))
+    }
+
     /// The domain 14 snapshot of a new connection: no view open, above any revision the session
     /// has seen.
     pub fn views_snapshot(&mut self) -> Result<ItemViewSnapshotDomain, ItemViewError> {
@@ -762,6 +797,7 @@ impl SessionItemView {
             }
         };
         Ok(ItemViewDelta {
+            npc_purchase_command_ids: Vec::new(),
             domain_id: STATE_DOMAIN_CONTAINER_VIEWS,
             from,
             to,
@@ -853,19 +889,29 @@ impl SessionItemView {
         ])
     }
 
+    pub(super) fn npc_purchase_attribution_full(&self) -> bool {
+        self.pending_npc_purchase_command_ids.len()
+            >= oteryn_protocol_oteryn::MAX_NPC_PURCHASE_COMMAND_IDS
+    }
+
+    pub(super) fn record_npc_purchase(&mut self, command_id: u64) {
+        self.pending_npc_purchase_command_ids.push(command_id);
+    }
+
     /// The domain 9 delta after a durable commit that may have changed the backpack; `None` when
-    /// the view is unchanged.
+    /// the view is unchanged and no committed NPC purchase needs attribution.
     pub fn inventory_committed(
         &mut self,
         inventory: InventoryItems,
     ) -> Result<Option<ItemViewDelta>, ItemViewError> {
-        if inventory == self.inventory {
+        if inventory == self.inventory && self.pending_npc_purchase_command_ids.is_empty() {
             return Ok(None);
         }
         let payload = self.set_inventory(inventory)?;
         let from = self.inventory_revision;
         let to = advance(&mut self.inventory_revision)?;
         Ok(Some(ItemViewDelta {
+            npc_purchase_command_ids: std::mem::take(&mut self.pending_npc_purchase_command_ids),
             domain_id: STATE_DOMAIN_CHARACTER_INVENTORY,
             from,
             to,
@@ -953,10 +999,12 @@ impl SessionItemView {
         open: Option<OpenCorpse>,
         entries: Vec<ViewItem>,
     ) -> Result<ItemViewDelta, ItemViewError> {
-        let payload = self.set_container(open, entries)?;
         let from = self.container_revision;
-        let to = advance(&mut self.container_revision)?;
+        let to = from.checked_add(1).ok_or(ItemViewError::Exhausted)?;
+        let payload = self.set_container(open, entries)?;
+        self.container_revision = to;
         Ok(ItemViewDelta {
+            npc_purchase_command_ids: Vec::new(),
             domain_id: STATE_DOMAIN_OPEN_CONTAINER,
             from,
             to,
