@@ -2,14 +2,12 @@
 #[path = "pending_drops.rs"]
 mod pending_drops;
 pub use pending_drops::PendingDropGroups;
+#[path = "drop_alerts.rs"]
+mod drop_alerts;
+pub use drop_alerts::{DropAlert, DropAlerts};
 
-use super::Panel;
-use std::{
-    collections::{BTreeMap, VecDeque},
-    fmt::Write,
-    num::NonZeroU32,
-    time::Duration,
-};
+use super::{Panel, state::items::MAX_ITEM_DETAILS};
+use std::{collections::BTreeMap, fmt::Write, num::NonZeroU32, time::Duration};
 pub const MAX_TRACKED: usize = 128;
 pub const MAX_RECENT: usize = 1024;
 const TRACKED_DROP_LIFETIME: Duration = Duration::from_secs(60);
@@ -22,12 +20,6 @@ pub struct Drop {
     receipt: u64,
     expires_at: Option<Duration>,
 }
-#[derive(Debug, Clone, Copy)]
-pub struct DropAlert {
-    pub item: u32,
-    pub race: Option<NonZeroU32>,
-}
-
 #[derive(Debug, Clone)]
 pub struct PendingDropGroup {
     pub(super) receipt: u64,
@@ -54,11 +46,12 @@ pub fn select(panel: &mut Panel, value: &str, tracked: bool) -> bool {
         ));
         return false;
     }
-    if panel.pending_drop_values.remove(&item).is_some() {
-        panel.pending_drop_groups.remove_item(item);
-    }
+    panel.pending_drop_values.remove(&item);
+    panel.pending_drop_groups.remove_item(item);
     panel.auto_tracked.remove(&item);
-    select_confirmed(panel, item, tracked)
+    let selected = select_confirmed(panel, item, tracked);
+    resolve_pending(panel);
+    selected
 }
 /// Update the tracker for an item resolved by a confirmed catalogue or drop reply.
 pub fn select_confirmed(panel: &mut Panel, item: u32, tracked: bool) -> bool {
@@ -101,56 +94,48 @@ fn try_auto_track(panel: &mut Panel, item: u32, threshold: u64) -> bool {
     true
 }
 
-/// Returns whether this receipt must wait for the catalogue value.
-pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64) -> bool {
+/// Returns whether this item must wait behind a catalogue value or an older auto-track decision.
+pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64, defer: bool) -> bool {
     if panel.loot_tracked.contains(&item) {
         return false;
     }
-    if panel.pending_drop_values.contains_key(&item) {
+    if panel.pending_drop_values.contains(&item) {
         return true;
     }
-    if threshold == 0 || panel.loot_tracked.len() >= MAX_TRACKED {
+    if panel.loot_tracked.len() >= MAX_TRACKED {
         return false;
     }
     if panel.item_info.contains_key(&item) {
+        if defer {
+            return true;
+        }
         try_auto_track(panel, item, threshold);
         return false;
     }
-    if panel.pending_drop_values.len() >= super::state::items::MAX_ITEM_DETAILS {
+    if threshold == 0
+        || panel.item_info.len() >= MAX_ITEM_DETAILS
+        || panel.pending_drop_values.len() >= MAX_ITEM_DETAILS
+    {
         return false;
     }
-    panel.pending_drop_values.insert(item, None);
+    panel.pending_drop_values.insert(item);
     true
 }
 
-pub(super) fn queue_pending(panel: &mut Panel, group: PendingDropGroup) {
-    panel
-        .pending_drop_groups
-        .push(group, &mut panel.pending_drop_values);
+fn ready_prefix(panel: &Panel, items: &[u32]) -> usize {
+    items
+        .iter()
+        .take_while(|item| !panel.pending_drop_values.contains(*item))
+        .count()
 }
 
-pub(super) fn queue_alert(alerts: &mut VecDeque<DropAlert>, item: u32, race: Option<NonZeroU32>) {
-    if alerts.len() == MAX_TRACKED {
-        alerts.pop_front();
-    }
-    alerts.push_back(DropAlert { item, race });
-}
-
-fn replay_items(
-    panel: &mut Panel,
-    items: &mut Vec<u32>,
-    threshold: u64,
-    mut qualifying: impl FnMut(&mut Panel, u32),
-) {
-    items.retain(|&item| {
-        if panel.pending_drop_values.contains_key(&item) {
-            return true;
-        }
-        if panel.auto_tracked.contains(&item) || try_auto_track(panel, item, threshold) {
-            qualifying(panel, item);
-        }
-        false
-    });
+fn replay_items(panel: &mut Panel, items: &mut Vec<u32>, ready: usize, threshold: u64) -> Vec<u32> {
+    items
+        .drain(..ready)
+        .filter(|&item| {
+            panel.auto_tracked.contains(&item) || try_auto_track(panel, item, threshold)
+        })
+        .collect()
 }
 
 fn count_corpses(panel: &mut Panel, counted: &mut bool, corpses: u64) {
@@ -160,41 +145,82 @@ fn count_corpses(panel: &mut Panel, counted: &mut bool, corpses: u64) {
     }
 }
 
-pub(super) fn resolve_pending(panel: &mut Panel, fallback: Vec<(u32, u64)>) {
-    let mut groups = std::mem::take(&mut panel.pending_drop_groups);
-    groups.retain_overflow(|group, corpses| {
-        let mut qualifying = Vec::new();
-        replay_items(panel, &mut group.items, group.threshold, |_, item| {
-            qualifying.push(item);
-        });
-        if !qualifying.is_empty() {
-            count_corpses(panel, &mut group.counted, corpses);
-            // Complete copies of this alert sequence beyond the queue capacity cannot survive.
-            let retained = MAX_TRACKED.div_ceil(qualifying.len()) as u64;
-            for _ in 0..corpses.min(retained) {
-                for &item in &qualifying {
-                    queue_alert(&mut panel.pending_drop_alerts, item, group.race);
-                }
-            }
+fn replay_overflow(panel: &mut Panel, receipts: &mut pending_drops::Receipts) -> bool {
+    while let Some((group, count)) = receipts.overflow.front_mut() {
+        let ready = ready_prefix(panel, &group.items);
+        if ready == 0 {
+            return false;
         }
-        !group.items.is_empty()
-    });
-    for (item, threshold) in fallback {
+        if ready < group.items.len() && count.corpses > 1 {
+            // Only the first corpse in a run can advance until its remaining items resolve.
+            let (head, head_count) = (group.clone(), *count);
+            count.oldest = count.oldest.saturating_add(1);
+            count.corpses -= 1;
+            receipts.overflow.push_front((
+                head,
+                pending_drops::ReceiptCount {
+                    corpses: 1,
+                    ..head_count
+                },
+            ));
+            continue;
+        }
+        let qualifying = replay_items(panel, &mut group.items, ready, group.threshold);
+        if !qualifying.is_empty() {
+            count_corpses(panel, &mut group.counted, count.corpses);
+            panel
+                .pending_drop_alerts
+                .replay(&qualifying, group.race, count.corpses);
+        }
+        if !group.items.is_empty() {
+            return false;
+        }
+        receipts.overflow.pop_front();
+    }
+    if receipts
+        .fallback
+        .keys()
+        .any(|item| panel.pending_drop_values.contains(item))
+    {
+        return false;
+    }
+    for (item, threshold) in std::mem::take(&mut receipts.fallback) {
         try_auto_track(panel, item, threshold);
     }
+    true
+}
 
+pub(super) fn resolve_pending(panel: &mut Panel) {
+    if panel.pending_drop_groups.is_empty() {
+        return;
+    }
+    if panel.item_info.len() >= MAX_ITEM_DETAILS {
+        // A full catalogue cannot resolve the remaining unknown values.
+        panel.pending_drop_values.clear();
+    }
+    let mut groups = std::mem::take(&mut panel.pending_drop_groups);
+    let receipts = groups.receipts_mut();
     let mut deadlines = BTreeMap::new();
-    groups.recent.retain_mut(|group| {
-        replay_items(panel, &mut group.items, group.threshold, |panel, item| {
-            count_corpses(panel, &mut group.counted, 1);
-            queue_alert(&mut panel.pending_drop_alerts, item, group.race);
-            deadlines.insert(
-                (group.receipt, item),
-                group.received_at.saturating_add(TRACKED_DROP_LIFETIME),
-            );
-        });
-        !group.items.is_empty()
-    });
+    if replay_overflow(panel, receipts) {
+        while let Some(group) = receipts.recent.front_mut() {
+            let ready = ready_prefix(panel, &group.items);
+            let qualifying = replay_items(panel, &mut group.items, ready, group.threshold);
+            if !qualifying.is_empty() {
+                count_corpses(panel, &mut group.counted, 1);
+                panel.pending_drop_alerts.replay(&qualifying, group.race, 1);
+                for item in qualifying {
+                    deadlines.insert(
+                        (group.receipt, item),
+                        group.received_at.saturating_add(TRACKED_DROP_LIFETIME),
+                    );
+                }
+            }
+            if !group.items.is_empty() {
+                break;
+            }
+            receipts.recent.pop_front();
+        }
+    }
     panel.pending_drop_groups = groups;
     if deadlines.is_empty() {
         return;

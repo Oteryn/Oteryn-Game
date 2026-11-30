@@ -2,6 +2,9 @@ use crate::play::play_channel;
 use oteryn_session::{AppliedDelta, SessionEvent, analyser_transport::AnalyserFact};
 #[path = "bosses.rs"]
 mod boss_tracker_tests;
+#[cfg(bevy_shell)]
+#[path = "deferred_receipts.rs"]
+mod deferred_receipts;
 #[path = "outgoing.rs"]
 mod outgoing_view_tests;
 #[path = "party_import.rs"]

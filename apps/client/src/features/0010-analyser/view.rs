@@ -11,10 +11,10 @@ impl PlayLink {
     #[cfg(bevy_shell)]
     pub(crate) fn take_tracked_drop_alert(&self) -> Option<String> {
         let mut mailbox = lock(&self.mailbox);
-        if mailbox.analyser.pending_drop_alerts.is_empty() {
+        let drops = mailbox.analyser.pending_drop_alerts.take_batch();
+        if drops.is_empty() {
             return None;
         }
-        let drops = std::mem::take(&mut mailbox.analyser.pending_drop_alerts);
         let races = &mailbox.properties.charm_progression.selector.races;
         let lines: Vec<_> = drops
             .iter()

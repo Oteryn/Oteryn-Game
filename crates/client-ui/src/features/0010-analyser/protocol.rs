@@ -22,10 +22,15 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
         {
             receipt = receipt.saturating_add(1);
             let threshold = panel.auto_track_value;
+            let mut defer = !panel.pending_drop_groups.is_empty();
             let unresolved: Vec<_> = corpse_items
                 .iter()
                 .map(|item| item.item_type.get())
-                .filter(|&item| tracking::check_value(panel, item, threshold))
+                .filter(|&item| {
+                    let pending = tracking::check_value(panel, item, threshold, defer);
+                    defer |= pending;
+                    pending
+                })
                 .collect();
             let mut tracked = corpse_items
                 .iter()
@@ -36,21 +41,18 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
             if counted {
                 panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
                 for item in tracked {
-                    tracking::queue_alert(&mut panel.pending_drop_alerts, item, *race);
+                    panel.pending_drop_alerts.live(item, *race);
                 }
             }
             if !unresolved.is_empty() {
-                tracking::queue_pending(
-                    panel,
-                    tracking::PendingDropGroup {
-                        receipt,
-                        received_at: now,
-                        race: *race,
-                        items: unresolved,
-                        threshold,
-                        counted,
-                    },
-                );
+                panel.pending_drop_groups.push(tracking::PendingDropGroup {
+                    receipt,
+                    received_at: now,
+                    race: *race,
+                    items: unresolved,
+                    threshold,
+                    counted,
+                });
             }
         }
     }
@@ -272,6 +274,7 @@ pub fn catalogue_request(
                 .values()
                 .flat_map(|report| report.loot.keys().chain(report.supply.keys())),
         )
+        .chain(panel.pending_drop_values.iter())
     {
         if !panel.item_info.contains_key(id) && !ids.contains(id) {
             ids.push(*id);
@@ -307,15 +310,11 @@ pub fn catalogue_result(
     ) && let Ok(rows) = decode_reply(&result.payload)
         && rows.iter().map(|row| row.item_type).eq(requested)
     {
-        let mut fallback = Vec::new();
         for row in rows {
-            let item = row.item_type;
-            panel.item_info.insert(item, row);
-            if let Some(Some(threshold)) = panel.pending_drop_values.remove(&item) {
-                fallback.push((item, threshold));
-            }
+            panel.pending_drop_values.remove(&row.item_type);
+            panel.item_info.insert(row.item_type, row);
         }
-        tracking::resolve_pending(panel, fallback);
+        tracking::resolve_pending(panel);
         panel.feedback = Some(tr!(
             "Item identities received; resolve again if more items remain"
         ));
