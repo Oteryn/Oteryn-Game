@@ -1,4 +1,8 @@
 //! Local tracker selection over confirmed drop facts; recent entries have bounded retention.
+#[path = "pending_drops.rs"]
+mod pending_drops;
+pub use pending_drops::PendingDropGroups;
+
 use super::Panel;
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -50,11 +54,8 @@ pub fn select(panel: &mut Panel, value: &str, tracked: bool) -> bool {
         ));
         return false;
     }
-    if panel.pending_drop_values.remove(&item).is_some() {
-        panel.pending_drop_groups.retain_mut(|group| {
-            group.items.retain(|id| *id != item);
-            !group.items.is_empty()
-        });
+    if panel.pending_drop_values.remove(&item).is_some() && panel.pending_drop_values.is_empty() {
+        panel.pending_drop_groups.clear();
     }
     panel.auto_tracked.remove(&item);
     select_confirmed(panel, item, tracked)
@@ -101,7 +102,7 @@ fn try_auto_track(panel: &mut Panel, item: u32, threshold: u64) -> bool {
 }
 
 /// Returns whether this receipt must wait for the catalogue value.
-pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64) -> bool {
+pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64, receipt: u64) -> bool {
     if panel.loot_tracked.contains(&item) {
         return false;
     }
@@ -118,29 +119,13 @@ pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64) -> bool 
     if panel.pending_drop_values.len() >= super::state::items::MAX_ITEM_DETAILS {
         return false;
     }
-    panel.pending_drop_values.insert(item, None);
+    panel.pending_drop_values.insert(item, receipt);
     true
 }
 
 pub(super) fn queue_pending(panel: &mut Panel, group: PendingDropGroup) {
-    if panel.pending_drop_groups.len() == MAX_RECENT
-        && let Some(evicted) = panel.pending_drop_groups.pop_front()
-        && evicted.threshold != 0
-    {
-        for item in evicted.items {
-            if let Some(minimum) = panel.pending_drop_values.get_mut(&item) {
-                *minimum =
-                    Some(minimum.map_or(evicted.threshold, |old| old.min(evicted.threshold)));
-            }
-        }
-    }
-    panel.pending_drop_groups.push_back(group);
-}
-
-pub(super) fn resolve_item_value(panel: &mut Panel, item: u32) {
-    // A qualifying receipt that aged out still activates tracking for later receipts.
-    if let Some(Some(threshold)) = panel.pending_drop_values.remove(&item) {
-        try_auto_track(panel, item, threshold);
+    if panel.pending_drop_groups.push(group).is_err() {
+        panel.feedback = Some("Could not store a deferred loot tracker receipt");
     }
 }
 
@@ -151,32 +136,63 @@ pub(super) fn queue_alert(alerts: &mut VecDeque<DropAlert>, item: u32, race: Opt
     alerts.push_back(DropAlert { item, race });
 }
 
-pub(super) fn resolve_pending(panel: &mut Panel) {
+pub(super) fn resolve_pending(
+    panel: &mut Panel,
+    resolved: &BTreeMap<u32, u64>,
+) -> std::io::Result<()> {
+    if resolved.is_empty() {
+        return Ok(());
+    }
+    let previous_tracking = (
+        panel.loot_tracked.clone(),
+        panel.auto_tracked.clone(),
+        panel.tracked_loot_receipts,
+        panel.pending_drop_alerts.clone(),
+    );
     let mut deadlines = BTreeMap::new();
     let mut groups = std::mem::take(&mut panel.pending_drop_groups);
-    groups.retain_mut(|group| {
+    let result = groups.retain_mut(|group, recent| {
         group.items.retain(|&item| {
-            if panel.pending_drop_values.contains_key(&item) {
-                return true;
+            // A receipt from before a manual selection belongs to a cancelled deferral.
+            if let Some(&first) = panel.pending_drop_values.get(&item) {
+                return group.receipt >= first;
             }
-            if panel.auto_tracked.contains(&item) || try_auto_track(panel, item, group.threshold) {
+            if resolved
+                .get(&item)
+                .is_some_and(|&first| group.receipt >= first)
+                && (panel.auto_tracked.contains(&item)
+                    || try_auto_track(panel, item, group.threshold))
+            {
                 if !group.counted {
                     panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
                     group.counted = true;
                 }
                 queue_alert(&mut panel.pending_drop_alerts, item, group.race);
-                deadlines.insert(
-                    (group.receipt, item),
-                    group.received_at.saturating_add(TRACKED_DROP_LIFETIME),
-                );
+                // The overflow predates all retained drop history.
+                if recent {
+                    deadlines.insert(
+                        (group.receipt, item),
+                        group.received_at.saturating_add(TRACKED_DROP_LIFETIME),
+                    );
+                }
             }
             false
         });
         !group.items.is_empty()
     });
     panel.pending_drop_groups = groups;
+    if result.is_err() {
+        // Retrying the same receipts must not repeat any tracker effects.
+        (
+            panel.loot_tracked,
+            panel.auto_tracked,
+            panel.tracked_loot_receipts,
+            panel.pending_drop_alerts,
+        ) = previous_tracking;
+        return result;
+    }
     if deadlines.is_empty() {
-        return;
+        return Ok(());
     }
     let reports = panel
         .reports
@@ -187,6 +203,7 @@ pub(super) fn resolve_pending(panel: &mut Panel) {
             drop.expires_at = Some(deadline);
         }
     }
+    Ok(())
 }
 
 pub(super) fn record(

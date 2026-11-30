@@ -305,3 +305,178 @@ fn auto_track_catalogue_parity_when_threshold_is_raised() -> Result<(), Box<dyn 
     assert_auto_track_catalogue_parity(&[(50, 1, 1), (200, 5, 2)], &[1, 2])?;
     Ok(())
 }
+
+#[test]
+fn auto_track_catalogue_replays_platinum_receipt_after_queue_capacity()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::{
+        CommandStatus,
+        analyser::{AnalyserItemCount, ItemInfo, decode_request, encode_reply},
+        raw_feature::GatedCommandResult,
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let gold = NonZeroU32::new(3031).ok_or("gold coin")?;
+    let platinum = NonZeroU32::new(3035).ok_or("platinum coin")?;
+    let platinum_race = NonZeroU32::new(2);
+    let drop = |item_type, race, gold| AnalyserFact::KillLoot {
+        race,
+        corpse_items: vec![AnalyserItemCount {
+            item_type,
+            count: NonZeroU16::MIN,
+        }],
+        gold,
+    };
+    let platinum_drop = drop(platinum, platinum_race, 100);
+    let gold_drop = drop(gold, Some(NonZeroU32::MIN), 1);
+    let mut panel = Panel {
+        selected: true,
+        auto_track_value: 50,
+        ..Default::default()
+    };
+
+    // The analyser receives the confirmed facts even with ordinary loot messages disabled.
+    apply_at(&mut panel, &[platinum_drop], 1);
+    apply_at(&mut panel, std::slice::from_ref(&gold_drop), 2);
+    panel.auto_track_value = 0;
+    for seconds in 3..=1025 {
+        apply_at(&mut panel, std::slice::from_ref(&gold_drop), seconds);
+    }
+    assert_eq!(panel.loot_receipt_sequence, 1025);
+    assert_eq!(panel.tracked_loot_receipts, 0);
+    assert!(panel.pending_drop_alerts.is_empty());
+
+    let query = super::protocol::catalogue_request(&mut panel).ok_or("catalogue request")?;
+    assert_eq!(
+        decode_request(&query.payload)?,
+        [gold.get(), platinum.get()]
+    );
+    let reply = GatedCommandResult {
+        command_id: 1,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload: encode_reply(&[
+            ItemInfo {
+                item_type: gold.get(),
+                name: "Gold coin".into(),
+                coin_worth: 1,
+            },
+            ItemInfo {
+                item_type: platinum.get(),
+                name: "Platinum coin".into(),
+                coin_worth: 100,
+            },
+        ])?,
+    };
+    assert!(super::protocol::catalogue_result(&mut panel, &reply));
+    assert_eq!(panel.loot_tracked, [platinum.get()].into());
+    let alerts = || {
+        panel
+            .pending_drop_alerts
+            .iter()
+            .map(|alert| (alert.item, alert.race))
+            .collect::<Vec<_>>()
+    };
+    assert_eq!(alerts(), [(platinum.get(), platinum_race)]);
+    assert_eq!(panel.tracked_loot_receipts, 1);
+
+    assert!(!super::protocol::catalogue_result(&mut panel, &reply));
+    assert_eq!(panel.pending_drop_alerts.len(), 1);
+    assert_eq!(panel.tracked_loot_receipts, 1);
+    Ok(())
+}
+
+#[test]
+fn auto_track_catalogue_counts_overflow_corpse_once_across_pages()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::{
+        CommandStatus,
+        analyser::{AnalyserItemCount, ItemInfo, MAX_ITEMS, decode_request, encode_reply},
+        raw_feature::GatedCommandResult,
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let platinum = MAX_ITEMS as u32;
+    let crystal = platinum + 1;
+    let race = Some(NonZeroU32::MIN);
+    let corpse_items = (1..=crystal)
+        .map(|id| {
+            Ok(AnalyserItemCount {
+                item_type: NonZeroU32::new(id).ok_or("item type")?,
+                count: NonZeroU16::MIN,
+            })
+        })
+        .collect::<Result<_, &'static str>>()?;
+    let mut panel = Panel {
+        selected: true,
+        auto_track_value: 50,
+        ..Default::default()
+    };
+    apply_at(
+        &mut panel,
+        &[AnalyserFact::KillLoot {
+            race,
+            corpse_items,
+            gold: 10_100,
+        }],
+        0,
+    );
+    panel.auto_track_value = 0;
+    let gold_drop = AnalyserFact::KillLoot {
+        race: None,
+        corpse_items: vec![AnalyserItemCount {
+            item_type: NonZeroU32::MIN,
+            count: NonZeroU16::MIN,
+        }],
+        gold: 1,
+    };
+    for seconds in 1..=super::tracking::MAX_RECENT as u64 {
+        apply_at(&mut panel, std::slice::from_ref(&gold_drop), seconds);
+    }
+
+    let page = |panel: &mut Panel, command_id, expected_ids: &[u32]| {
+        let query = super::protocol::catalogue_request(panel).ok_or("catalogue request")?;
+        let ids = decode_request(&query.payload)?;
+        assert_eq!(ids, expected_ids);
+        let rows: Vec<_> = ids
+            .into_iter()
+            .map(|item_type| {
+                let (name, coin_worth) = if item_type == crystal {
+                    ("Crystal coin", 10_000)
+                } else if item_type == platinum {
+                    ("Platinum coin", 100)
+                } else {
+                    ("Gold coin", 1)
+                };
+                ItemInfo {
+                    item_type,
+                    name: name.into(),
+                    coin_worth,
+                }
+            })
+            .collect();
+        assert!(super::protocol::catalogue_result(
+            panel,
+            &GatedCommandResult {
+                command_id,
+                server_sequence: command_id,
+                status: CommandStatus::Accepted,
+                payload: encode_reply(&rows)?,
+            }
+        ));
+        Ok::<_, &'static str>(())
+    };
+    let first_page: Vec<_> = (1..=platinum).collect();
+    page(&mut panel, 1, &first_page)?;
+    assert_eq!(panel.tracked_loot_receipts, 1);
+    assert_eq!(panel.pending_drop_alerts.len(), 1);
+    page(&mut panel, 2, &[crystal])?;
+    assert_eq!(panel.tracked_loot_receipts, 1);
+    let alerts: Vec<_> = panel
+        .pending_drop_alerts
+        .iter()
+        .map(|alert| (alert.item, alert.race))
+        .collect();
+    assert_eq!(alerts, [(platinum, race), (crystal, race)]);
+    Ok(())
+}
