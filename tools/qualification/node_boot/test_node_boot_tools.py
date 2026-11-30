@@ -1176,7 +1176,7 @@ class CloudRunSummaryTests(unittest.TestCase):
                 stop_runtime_diagnostics() { :; }
                 pg_observability_dump() { :; }
                 ''')
-            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'node_boot_row_selection', 'node_boot_required_rows', 'w19a_rows', 'row_capture_directory', 'require_s04c_rows', 'stage'))
+            stage_test += '\n'.join(function(name) for name in ('stage_rows', 'known_rows', 'node_boot_row_selection', 'node_boot_required_rows', 'w19a_rows', 's08_client_selected', 'row_capture_directory', 'require_s04c_rows', 'stage'))
             stage_test += '\nstage seam_stages -- true\nprintf "STAGE_STATUS=%s\\n" "${STATUS[seam_stages]}"\n'
             for batch, cause in (
                 ('0:0', 'empty-batch'),

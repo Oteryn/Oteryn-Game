@@ -230,9 +230,9 @@ else:
             "town_extension": ((103, "C16c.client"), (110, "C20b.client"), (230, "C20b.full")),
             "w11": ((22, "W11.full"),),
             "w19a": ((12, "W19a.full"), (216, "W19a.client")),
+            "s04c": ((42, "S04c.full"), (203, "S04c.client")),
+            "s08": ((198, "S08.client"),),
         }[mode]
-        if mode == "s04c":
-            rows = ((42, "S04c.full"), (203, "S04c.client"))
         for index, row in rows:
             if index >= start and index - start < length:
                 print(row)
@@ -1277,53 +1277,6 @@ stage_rows() { sed -nE "s/.*e2e_all scenario=([^ ]+\.full) status=$2( |$).*/\1/p
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
-# Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|s08|w19a|s04c
-  python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
-import os
-import re
-import struct
-import sys
-
-def env_text(value, default):
-    try:
-        return os.fsencode(value).decode("utf-8")
-    except UnicodeDecodeError:
-        # Rust env::var treats non-Unicode values as unset at this caller.
-        return default
-
-raw_batch, raw_groups = sys.argv[1:]
-batch = env_text(raw_batch, "0:15")
-usize_max = (1 << (8 * struct.calcsize("P"))) - 1
-if batch == "all":
-    start, length = 0, usize_max
-else:
-    # Match Rust's unsigned decimal parser, including one optional leading +.
-    match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
-    if not match:
-        sys.exit(0)
-    digits = tuple(part.lstrip("0") or "0" for part in match.groups())
-    if any(len(part) > len(str(usize_max)) for part in digits):
-        sys.exit(0)
-    start, length = map(int, digits)
-    if max(start, length) > usize_max:
-        sys.exit(0)
-
-if mode == "batch":
-    print(batch if batch == "all" else f"{start}:{length}")
-else:
-    groups = env_text(raw_groups, "").strip()
-    if not groups or "rows" in (group.strip() for group in groups.split(",")):
-        # Indices passed to e2e_row_selected in the Rust journeys.
-        rows = ((198, "S08.client"),) if mode == "s08" else ((12, "W19a.full"), (216, "W19a.client"))
-        if mode == "s04c":
-            rows = ((42, "S04c.full"), (203, "S04c.client"))
-        for index, row in rows:
-            if index >= start and index - start < length:
-                print(row)
-PY_ROW_SELECTION
-}
-
 node_boot_required_rows() { node_boot_row_selection s04c; }
 
 s04c_replays() {
@@ -1474,6 +1427,7 @@ stage() { # name prerequisite... -- function
     [[ -z $stale_rows ]] || echo "NODE_BOOT_KNOWN_FAIL_STALE $name rows=$stale_rows"
     if [[ -n $new_rows && ${STATUS[$name]} == PASS ]]; then
       STATUS[$name]="FAIL(rows)"
+      [[ -f "$failed_node_log" || ! -f "$node_log" ]] || cp "$node_log" "$failed_node_log"
       echo "NODE_BOOT_STAGE_FAILED $name rows=$new_rows"
     fi
     if [[ "$name" == seam_stages ]]; then
