@@ -679,8 +679,8 @@ impl DurabilityRoot {
         reward_callbacks: Vec<oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback>,
         world_callbacks: Vec<oteryn_gameplay_quests::quest::world_callbacks::Callback>,
     ) -> Result<QuestTransitionOutcome> {
-        use oteryn_gameplay_quests::quest::source_deaths::{HARD_INCREMENT, HARD_UNLOCK};
         use super::native_observation::NativeQuestObservation::Death;
+        use oteryn_gameplay_quests::quest::source_deaths::{HARD_INCREMENT, HARD_UNLOCK};
         let arbaziloth_counter = matches!(&native, Some(Death(death))
             if matches!(&death.source, super::native_kills::NativeDeathSource::ArbazilothHard { .. })
                 && matches!(request.transition_key.as_str(), HARD_INCREMENT | HARD_UNLOCK));
@@ -716,6 +716,9 @@ impl DurabilityRoot {
             || request
                 .transition_key
                 .starts_with(oteryn_gameplay_quests::quest::authored_bindings::door_use::PREFIX)
+            || oteryn_gameplay_quests::quest::source_deaths::is_prepare_death_transition(
+                &request.transition_key,
+            )
             || oteryn_gameplay_quests::quest::source_deaths::rule(&request.transition_key)
                 .is_some()
             || oteryn_gameplay_quests::quest::native_kills::counter(&request.transition_key)
@@ -731,7 +734,9 @@ impl DurabilityRoot {
         // A generic command or a caller-supplied death id is not native proof.
         if oteryn_gameplay_quests::quest::kill_objectives::binding(&request.transition_key)
             .is_some()
-            || oteryn_gameplay_quests::quest::death_objectives::is_grave_boss(&request.transition_key)
+            || oteryn_gameplay_quests::quest::death_objectives::is_grave_boss(
+                &request.transition_key,
+            )
             || request
                 .transition_key
                 .starts_with("oteryn:quest-transition/native-kill/")
@@ -1867,6 +1872,11 @@ impl DurabilityRoot {
                             .fetch_one(&mut *tx).await?;
                         Some(u8::try_from(draw).map_err(|_| DurabilityError::InvalidStoredState)?)
                     } else { None };
+                    let prepare_reward = if refusal.is_none()
+                        && let Some(Death(death)) = &native
+                        && let Some(rule) = death.prepare_reward()
+                        && let QuestCause::CreatureDeath(occurrence) = request.cause
+                    { Some((rule, occurrence)) } else { None };
                     let mut changes = match refusal
                         .map_or_else(|| grizzly_plan.as_ref().map_or_else(
                             || counter_reset_plan.as_ref().map_or_else(
@@ -1882,6 +1892,17 @@ impl DurabilityRoot {
                         }) {
                         Ok(changes) => changes,
                         Err(refusal) => {
+                            if let Some((rule, occurrence)) = prepare_reward
+                                && refusal == QuestRefusal::StageMismatch
+                                && stored.get(rule.received_track).zip(catalogue.track(rule.received_track))
+                                    .is_some_and(|(value, track)| *value != track.initial)
+                            {
+                                super::source_deaths::grant_prepare_achievement(
+                                    &mut tx, character, rule, occurrence.as_bytes(),
+                                ).await?;
+                                commit_semantic_transaction(tx, deadline).await?;
+                                return Ok(Ok(QuestTransitionOutcome::Refused(refusal)));
+                            }
                             if let Some(recipe) = timer_recipe
                                 && refusal == QuestRefusal::StageMismatch
                                 && stored.get(recipe.track).copied().unwrap_or(-1) > recipe.maximum_before {
@@ -2030,6 +2051,14 @@ impl DurabilityRoot {
                             || super::super::reward_claim_mint::quest::mint(&mut tx,tuple,&node,fence,command,&world.key,claim,reward,admission,legacy_world_claim).await?.is_none()
 
                         { tx.rollback().await?; return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
+                    }
+                    if let Some((rule, occurrence)) = prepare_reward {
+                        super::super::character_appearance::quest_grants::grant_quest_outfit_mapping(
+                            &mut tx, character, occurrence.as_bytes(), rule.outfit_grant, rule.outfit_provenance,
+                        ).await?;
+                        super::source_deaths::grant_prepare_achievement(
+                            &mut tx, character, rule, occurrence.as_bytes(),
+                        ).await?;
                     }
                     if matches!(&native, Some(super::native_events::NativeQuestEvent::Death(death))
                         if oteryn_gameplay_quests::quest::source_deaths::is_arbaziloth_first_clear(&death.transition))

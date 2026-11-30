@@ -95,6 +95,17 @@ impl SourceDeathContext {
     }
 }
 
+pub(super) async fn grant_prepare_achievement(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    rule: &oteryn_gameplay_quests::quest::source_deaths::PrepareDeathReward,
+    occurrence: &[u8],
+) -> StoredResult<()> {
+    super::super::account_achievement::grant_missing(
+        tx, character, &[rule.achievement], "oteryn:quest-prepare-death", occurrence,
+    ).await
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

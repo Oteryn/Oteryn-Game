@@ -10,6 +10,7 @@ use crate::movement::monster_map::CurrentMonsterMap;
 
 mod creature_step;
 mod heart;
+mod prepare_reward;
 mod rotten;
 mod soul_war;
 mod uncredited;
@@ -136,6 +137,7 @@ pub(super) struct PreparedSourceDeathAction {
     index: usize,
     now_us: u64,
     heart: Option<heart::HeartAction>,
+    prepare_reward: Option<prepare_reward::PrepareReward>,
     soul_war: Option<SoulWarAction>,
     megalomania: Option<MegalomaniaDeath>,
     rotten: Option<rotten::RottenDeathAction>,
@@ -160,6 +162,8 @@ impl PreparedSourceDeathAction {
         } else {
             None
         };
+        let prepare_reward =
+            prepare_reward::PrepareReward::capture(runtime, native, begin, &begin.events()[index])?;
         let soul_war = SoulWarAction::capture(runtime, attack, begin, index, now_us)?;
         let megalomania = MegalomaniaDeath::capture(
             runtime,
@@ -173,6 +177,7 @@ impl PreparedSourceDeathAction {
             index,
             now_us,
             heart,
+            prepare_reward,
             soul_war,
             megalomania,
             rotten,
@@ -400,7 +405,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             (action.clone(), states.native_callbacks.clone())
         };
-        let completed = if let Some(heart) = &action.heart {
+        let completed = if let Some(reward) = &action.prepare_reward {
+            reward.execute(self, &action).await.is_ok()
+        } else if let Some(heart) = &action.heart {
             heart.execute(self, &action).await.is_ok()
         } else if let Some(soul_war) = &action.soul_war {
             soul_war.execute(self, permit).await.is_ok()
@@ -417,7 +424,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         if !completed {
-            let class = if action.heart.is_some() {
+            let class = if action.prepare_reward.is_some() {
+                "prepare_reward"
+            } else if action.heart.is_some() {
                 "heart"
             } else if action.soul_war.is_some() {
                 "soul_war"
@@ -451,7 +460,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             source_death_pending("ack_reservation", "mismatch");
             return false;
         }
-        let publication_refused = if let Some(heart) = &action.heart {
+        let publication_refused = if action.prepare_reward.is_some() {
+            false
+        } else if let Some(heart) = &action.heart {
             heart.publish_vortex(self).is_err()
         } else if let Some(soul_war) = &action.soul_war {
             !soul_war.current_for(&runtime)
@@ -591,6 +602,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     || action.soul_war.is_some()
                     || action.megalomania.is_some()
                     || action.rotten.is_some()
+                    || action.prepare_reward.is_some()
                 {
                     true
                 } else {
@@ -605,12 +617,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     action.event(),
                                     action.heart.as_ref().map_or_else(
                                         || {
-                                            action
-                                                .soul_war
-                                                .as_ref()
-                                                .map_or(&[] as &[ExactActorRef], |soul_war| {
-                                                    soul_war.actors()
-                                                })
+                                            if let Some(reward) = &action.prepare_reward {
+                                                reward.actors()
+                                            } else {
+                                                action.soul_war.as_ref().map_or(
+                                                    &[] as &[ExactActorRef],
+                                                    SoulWarAction::actors,
+                                                )
+                                            }
                                         },
                                         |heart| heart.actors(),
                                     ),

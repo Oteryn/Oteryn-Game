@@ -554,7 +554,11 @@ impl ChannelActorCarrier {
             .lease
             .ok_or(CarrierError::SupersededAttackerSession)
     }
-    fn attacker_authority(&self, index: usize, generation: u64) -> Option<PlayerAttackerAuthority> {
+    pub(super) fn attacker_authority(
+        &self,
+        index: usize,
+        generation: u64,
+    ) -> Option<PlayerAttackerAuthority> {
         self.attackers
             .iter()
             .find(|entry| entry.index == index && entry.generation == generation)
