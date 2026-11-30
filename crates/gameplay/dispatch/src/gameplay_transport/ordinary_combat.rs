@@ -20,7 +20,9 @@ pub(super) struct OrdinaryItemCreation {
 }
 
 pub use oteryn_gameplay_spell_rules::dispatch_plans::ordinary_combat::applicable;
-use oteryn_gameplay_spell_rules::dispatch_plans::rune_use::selects_player_for_damage;
+use oteryn_gameplay_spell_rules::dispatch_plans::rune_use::{
+    player_support_rune, selects_player_for_damage,
+};
 use oteryn_gameplay_spell_rules::dispatch_plans::{geometry as plans, ordinary_combat as rules};
 use oteryn_protocol_oteryn::world_spatial_entities::EntityRef;
 
@@ -72,6 +74,7 @@ pub(super) fn resolve_attack_target(
     now: SemanticTimeMicros,
 ) -> Option<(ExactActorRef, TilePosition)> {
     let allow_player = held_target_profile(spell)
+        || player_support_rune(spell)
         || selects_player_for_damage(spell)
         || matches!(
             spell.carrier,
