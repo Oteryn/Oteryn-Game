@@ -147,6 +147,11 @@ const DREFIA_SERVANT_TRACK: &str =
     "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission57";
 const DREFIA_SERVANT_TRANSITION: &str =
     "oteryn:quest-transition/quest/u10_10/the_gravedigger_of_drefia/mission57/creature_event_1";
+const ROOKIE_GUARD_QUEST: &str = "oteryn:quest.the_rookie_guard_quest";
+const ROOKIE_GUARD_MISSION: &str = "oteryn:quest-progress/quest/u9_1/the_rookie_guard/mission03";
+const ROOKIE_GUARD_RAT_COUNT: &str = "oteryn:quest-progress/quest/u9_1/the_rookie_guard/rat_kills";
+const ROOKIE_GUARD_RAT_DEATH: &str =
+    "oteryn:quest-transition/rookie-guard/rational-request-rat-death";
 
 const DOCUMENTS: &[&[u8]] = &[
     include_bytes!(
@@ -249,6 +254,45 @@ fn documents() -> Result<Vec<Document>, String> {
             top_damage_party: false,
             define_transition: false,
             epoch_tracks: None,
+            quest: String::new(),
+        }],
+        tracks: Vec::new(),
+    });
+    documents.push(Document {
+        schema: 1,
+        runtime_enabled: true,
+        quest: ROOKIE_GUARD_QUEST.into(),
+        rules: vec![Rule {
+            creature: "oteryn:creature.rat".into(),
+            creature_aliases: Vec::new(),
+            transition: ROOKIE_GUARD_RAT_DEATH.into(),
+            effects: vec![
+                Effect {
+                    track: ROOKIE_GUARD_MISSION.into(),
+                    default: -1,
+                    from: Comparison {
+                        kind: "eq".into(),
+                        value: 1,
+                    },
+                    set: Some(1),
+                    add: None,
+                },
+                Effect {
+                    track: ROOKIE_GUARD_RAT_COUNT.into(),
+                    default: 0,
+                    from: Comparison {
+                        kind: "lt".into(),
+                        value: 5,
+                    },
+                    set: None,
+                    add: Some(1),
+                },
+            ],
+            room: None,
+            top_damage_only: false,
+            top_damage_party: true,
+            define_transition: true,
+            epoch_tracks: Some(vec![ROOKIE_GUARD_MISSION.into()]),
             quest: String::new(),
         }],
         tracks: Vec::new(),
@@ -655,6 +699,45 @@ mod tests {
         assert_eq!(changes[0].after, 1);
         tracks.insert(track.into(), changes[0].after);
         assert!(!active(&tracks).contains(&key));
+        Ok(())
+    }
+
+    #[test]
+    fn the_rookie_guard_kill_credit_advances_stage() -> Result<(), String> {
+        let book = crate::quest::loader::load_embedded_quest_state("rookie-guard-death-credit")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = book.catalogue();
+        let stage = ROOKIE_GUARD_MISSION;
+        let count = ROOKIE_GUARD_RAT_COUNT;
+        let key = ROOKIE_GUARD_RAT_DEATH;
+        let rule = rule(key).ok_or("missing Rat death binding")?;
+        assert!(rule.matches_creature("oteryn:creature.rat"));
+        assert!(rule.recipient_with_party([0, 0, 0], false, true));
+        assert!(!rule.recipient_with_party([0, 0, 0], true, false));
+        assert!(!active(&BTreeMap::new()).contains(&key));
+
+        let transition = catalogue.transition(key).ok_or("missing transition")?;
+        let mut tracks = BTreeMap::from([(stage.into(), 1), (count.into(), 0)]);
+        for killed in 1..=5 {
+            assert!(active(&tracks).contains(&key));
+            for change in catalogue
+                .evaluate(transition, &tracks, 0)
+                .map_err(|error| format!("{error:?}"))?
+            {
+                tracks.insert(change.track, change.after);
+            }
+            assert_eq!(tracks[stage], 1);
+            assert_eq!(tracks[count], killed);
+        }
+        assert!(!active(&tracks).contains(&key));
+        assert!(catalogue.evaluate(transition, &tracks, 0).is_err());
+        let prior = crate::quest::published_quest_pins::hash(
+            b"3228871815cf661480e977d2f8b776f5983d2a16bc116d3965f1a5d2917dc033",
+        );
+        assert!(
+            crate::quest::npc_rules::legacy_defaults(catalogue, ROOKIE_GUARD_QUEST, &prior)
+                .is_some()
+        );
         Ok(())
     }
 

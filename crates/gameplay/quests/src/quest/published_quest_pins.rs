@@ -522,6 +522,13 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         )],
     ),
     (
+        "oteryn:quest.the_rookie_guard_quest",
+        hash(b"ef7f1632d834279c820ee761bf579d8d9cccfd8605c3f24f20df90484b9de545"),
+        &[hash(
+            b"3228871815cf661480e977d2f8b776f5983d2a16bc116d3965f1a5d2917dc033",
+        )],
+    ),
+    (
         "oteryn:quest.troll_sabotage_quest",
         hash(b"d21062c47e89ef2ed8ce2a3a73c505a8e0e0beb710aeb3ed8d99af3d04f79d51"),
         &[
