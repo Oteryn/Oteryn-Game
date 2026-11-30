@@ -17,7 +17,7 @@ fn public_channels_postgres_control_roles_help_mutation_replay_and_revocation() 
     std::thread::Builder::new().stack_size(64 << 20).spawn(move || {
         fixture::runtime().map_err(debug)?.block_on(async move {
             let h = Harness::create(admin, "public_channels_wire", false).await.map_err(debug)?;
-            let result = scenario(&h).await.map_err(|error| error.to_string());
+            let result = scenario(&h, false).await.map_err(|error| error.to_string());
             h.cleanup().await.map_err(debug)?;
             result
         })
@@ -143,7 +143,20 @@ async fn command(owner: &ComposedFreshAdmission<'_, '_, '_>, admitted: &mut Admi
 
 fn help(text: impl Into<String>) -> ChatIntent { ChatIntent::Room { room: ChatRoom::Help, text:text.into() } }
 
-async fn scenario(h: &Harness) -> TestResult {
+#[test]
+fn holderwait_open_public_room_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| {
+        let Some(admin) = fixture::configured_admin() else { return Ok(()); };
+        fixture::runtime()?.block_on(async move {
+            let h = Harness::create(admin, "public_channel_holderwait", false).await?;
+            let result = scenario(&h, true).await;
+            h.cleanup().await?;
+            result
+        })
+    })
+}
+
+async fn scenario(h: &Harness, holder_contention: bool) -> TestResult {
     let now: i64 =
         sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
             .fetch_one(&h.pool)
@@ -267,6 +280,33 @@ async fn scenario(h: &Harness) -> TestResult {
     assert!(!owner.states.chat.public_room_list(admitted[0].game_session_id).contains(ChatRoom::Gamemaster));
     assert!(owner.states.chat.public_room_list(admitted[0].game_session_id).contains(ChatRoom::AdvertisingRookgaard));
     assert!(!owner.states.chat.public_room_list(admitted[0].game_session_id).contains(ChatRoom::Advertising));
+    if holder_contention {
+        let gate = Arc::new(super::command_holder_wire::CheckoutGate::default());
+        let serving_gate = gate.clone();
+        let (mut server, client) = tokio::io::duplex(1 << 20);
+        let serving = async {
+            let serving = Box::pin(serve_admitted(&mut server, admitted[0], &owner, IDLE_LIVENESS));
+            let result = crate::gameplay_transport::connection::COMMAND_CHECKOUT_GATE
+                .scope(serving_gate, serving).await;
+            drop(server);
+            result
+        };
+        let driving = async {
+            let mut client = client;
+            super::command_holder_wire::snapshot_ready(&mut client).await?;
+            let payload = chat::encode_chat_intent(&ChatIntent::OpenRoom(ChatRoom::Tutor)).map_err(debug)?;
+            let result = super::command_holder_wire::round_trip(
+                &h.root, &mut client, 1, chat::COMMAND_TYPE_CHAT_INTENT, &payload, false, &gate,
+            ).await?;
+            assert_eq!(chat::decode_chat_intent_result(&result).map_err(debug)?.disposition, ChatDisposition::Ok);
+            client.shutdown().await?;
+            Ok::<(), Box<dyn std::error::Error>>(())
+        };
+        let (end, result) = tokio::join!(serving, driving);
+        result?;
+        assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)), "{end:?}");
+        return Ok(());
+    }
     let unavailable = command(&owner,&mut admitted[0],&[
         (help(format!("!mute {target_name}")),ChatDisposition::ChatUnavailable),
     ],true).await?[0];

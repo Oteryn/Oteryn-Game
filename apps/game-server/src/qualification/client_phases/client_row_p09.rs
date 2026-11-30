@@ -6,12 +6,8 @@ use oteryn_dev_client::client_runtime::daily_reward::{
 use oteryn_protocol_oteryn::daily_reward as wire;
 
 use sha2::{Digest, Sha256};
-#[path = "p09_wire.rs"]
-mod p09_wire;
-use p09_wire::{Tap, Transcript};
-
 const CAPABILITIES: &[u32] = &[4, 6, 11, 12, 14, 15, 18, 21, 30, 182, 371, 508];
-type LiveClient = oteryn_dev_client::DevClientSession<Tap<oteryn_dev_client::TcpTlsStream>>;
+type LiveClient = oteryn_dev_client::DevClientSession;
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
@@ -23,11 +19,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let world = &generation.bundle;
-    let trace = Transcript::default();
-    let mut client = connect_character_on(clients, 0x2b, 1, CAPABILITIES, |stream| {
-        Tap(stream, trace.clone())
-    })
-    .await?;
+    let trace = oteryn_dev_client::WireCapture::with_transcript();
+    wait_character_released(clients, 1).await?;
+    let mut client = connect_released_character_with_options(
+        clients, 0x2b, 1, CAPABILITIES, Some(trace.clone()), None,
+    ).await?;
     let session = client.join_snapshot().game_session_id;
     let before = reward_state(clients).await?;
     let mut capacity =
@@ -145,17 +141,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     harness_support::asserted_logout(&mut client, clients.url).await?;
     require_unchanged_inventory(&mut client, &inventory, Some(&mut capacity))?;
     capacity.require_admission_capacity()?;
-    let mut transcript = trace.take()?;
-    // The TLS recording starts at ClientBootstrap. Drop the admission credential.
-    if transcript.first().is_none_or(|(outgoing, _)| !outgoing) {
-        return Err("P09 missing captured bootstrap".into());
-    }
-    transcript.remove(0);
     drop(client);
-    let mut client = connect_character_on(clients, 0x2c, 1, CAPABILITIES, |stream| {
-        Tap(stream, Transcript::default())
-    })
-    .await?;
+    let transcript = trace.finish_transcript().await?;
+    let mut client = connect_character_with_capabilities(clients, 0x2c, 1, CAPABILITIES).await?;
     let relog_durable = reward_state(clients).await?;
     unchanged_rewards(&before, &relog_durable)?;
     let mut capacity = harness_support::capacity_baseline(
@@ -285,8 +273,8 @@ fn require_shrine_commit(
     Ok(())
 }
 
-pub(super) fn require_unchanged_inventory<S: oteryn_dev_client::native_session::SessionStream>(
-    client: &mut oteryn_dev_client::DevClientSession<S>,
+pub(super) fn require_unchanged_inventory(
+    client: &mut oteryn_dev_client::DevClientSession,
     before: &oteryn_dev_client::CharacterInventory,
     mut capacity: Option<&mut harness_support::CapacityAssertions>,
 ) -> TestResult {

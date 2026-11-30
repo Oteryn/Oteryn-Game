@@ -178,7 +178,7 @@ async fn drain_keeps_every_frame_through_logout() -> TestResult {
     write_frame(&mut framed_next, &next).await?;
     let mut stream = wire.as_slice();
     assert_eq!(
-        drain_through_logout(
+        drain_through_logout_with_capacity(
             &mut stream,
             9,
             &[AllowedDelta {
@@ -353,17 +353,18 @@ async fn drain_rejects_unexplained_capacity_change() -> TestResult {
         write_frame(&mut wire, frame).await?;
     }
     let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
-    let error = drain_through_logout(&mut wire.as_slice(), 9, &[], &mut capacity, None)
-        .await
-        .err()
-        .ok_or("accepted unexplained capacity change")?;
+    let error =
+        drain_through_logout_with_capacity(&mut wire.as_slice(), 9, &[], &mut capacity, None)
+            .await
+            .err()
+            .ok_or("accepted unexplained capacity change")?;
     assert!(error.to_string().contains("unexplained capacity change"));
 
     let accepted = encode_command_result(1, 3, 8, CommandStatus::Accepted, b"")?;
     let change = || CapacityChange::from_command(&accepted, 8, 100);
     let too_late = encode_command_result(1, 4, 8, CommandStatus::Accepted, b"")?;
     let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
-    let error = drain_through_logout(
+    let error = drain_through_logout_with_capacity(
         &mut wire.as_slice(),
         9,
         &[],
@@ -376,13 +377,20 @@ async fn drain_rejects_unexplained_capacity_change() -> TestResult {
     assert!(error.to_string().contains("unexplained capacity change"));
     let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
     assert_eq!(
-        drain_through_logout(&mut wire.as_slice(), 9, &[], &mut capacity, Some(change()?)).await?,
+        drain_through_logout_with_capacity(
+            &mut wire.as_slice(),
+            9,
+            &[],
+            &mut capacity,
+            Some(change()?)
+        )
+        .await?,
         frames
     );
 
     let mut wire = Vec::new();
     write_frame(&mut wire, &capacity_delta(2, 400)?).await?;
-    let error = drain_through_logout(
+    let error = drain_through_logout_with_capacity(
         &mut wire.as_slice(),
         9,
         &[],
@@ -471,7 +479,7 @@ fn migrated_rows_keep_shared_logout_and_route_assertions() {
 async fn capacity_negotiation_requires_the_admission_frame() -> TestResult {
     let mut wire = Vec::new();
     oteryn_dev_client::native_session::write_frame(&mut wire, &logout_reply(2)?).await?;
-    let error = drain_through_logout(
+    let error = drain_through_logout_with_capacity(
         &mut wire.as_slice(),
         9,
         &[],
@@ -507,7 +515,7 @@ fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
             identity: [4; 16],
             generation: 3,
         },
-        command_id: 18,
+        command_id: std::num::NonZeroU64::new(18),
         server_sequence: 40,
     };
     let value = DamageValue::Hp {
@@ -520,7 +528,7 @@ fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
     assert!(server_damage_oracle(key, DamageValue::Hit(12), &[record]).is_err());
     for wrong in [
         DamageKey {
-            command_id: 19,
+            command_id: std::num::NonZeroU64::new(19),
             ..key
         },
         DamageKey {
@@ -544,17 +552,69 @@ fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
 mod audit_inventory;
 
 #[tokio::test]
-async fn production_replay_rejects_empty_or_malformed_capture() {
-    for transcript in [
-        vec![],
-        vec![(true, vec![1])],
-        vec![(false, vec![1]), (true, vec![])],
-    ] {
-        let (mut peer, _client) = tokio::io::duplex(64);
-        assert!(
-            replay_production_path(&mut peer, &[], transcript)
-                .await
-                .is_err()
-        );
+async fn production_replay_rejects_empty_or_malformed_capture_before_ui() -> TestResult {
+    use oteryn_dev_client::native_session::{Admission, CharacterId};
+    // Unit-test metadata only. The replay helper takes the live admission parameters
+    // from its caller and never generates an identity.
+    let character = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16];
+    let admission = Admission {
+        appearance_items: None,
+        schema_revision: 1,
+        character_id: CharacterId::decode(&character)?,
+        admission_material: b"unit-test",
+        client_build_id: "unit-test",
+        supported_capabilities: &[],
+        deadline: Duration::from_secs(1),
+    };
+    let mut calls = 0;
+    for wire in [&[][..], &[0, 0, 0, 0][..]] {
+        let result = replay_production_path(wire, &[1], admission, async |_| {
+            calls += 1;
+            Ok(())
+        })
+        .await;
+        assert!(result.is_err());
     }
+    assert_eq!(calls, 0);
+    Ok(())
+}
+
+#[test]
+fn damage_oracle_requires_exact_correlation_and_value_integrated() -> TestResult {
+    let key = DamageKey {
+        target: EntityRef {
+            identity: [4; 16],
+            generation: 3,
+        },
+        command_id: std::num::NonZeroU64::new(18),
+        server_sequence: 40,
+    };
+    let value = DamageValue::Hp {
+        before: 100,
+        after: 88,
+    };
+    let record = ServerDamageEvidence { key, value };
+    server_damage_oracle(key, value, &[record])?;
+    assert!(server_damage_oracle(key, value, &[record, record]).is_err());
+    assert!(server_damage_oracle(key, DamageValue::Hit(12), &[record]).is_err());
+    for wrong in [
+        DamageKey {
+            command_id: std::num::NonZeroU64::new(19),
+            ..key
+        },
+        DamageKey {
+            server_sequence: 41,
+            ..key
+        },
+        DamageKey {
+            target: EntityRef {
+                generation: 4,
+                ..key.target
+            },
+            ..key
+        },
+    ] {
+        assert!(server_damage_oracle(wrong, value, &[record]).is_err());
+    }
+    Ok(())
 }

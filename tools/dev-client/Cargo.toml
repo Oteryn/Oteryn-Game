@@ -12,6 +12,7 @@ category = "tool"
 release-role = "tool-only"
 
 [features]
+qualification-wire = ["oteryn-session/test-support"]
 test-support = ["oteryn-session/test-support"]
 
 [dependencies]

@@ -127,45 +127,14 @@ fn roll(
             state.ordinal += validate_tree(&entry.details.children, 0)? as u32;
             continue;
         }
-        let quantity = if entry.details.container_capacity.is_some() || !entry.details.stackable {
-            1
-        } else {
-            match entry.details.charges {
-                Some(charges) if entry.details.stackable => charges,
-                Some(_) => 1,
-                None => quantity_in_range(chance, entry.min_count, entry.max_count),
-            }
-        };
-        if quantity == 0 {
-            return Err(LootPlanError::InvalidQuantityRange);
-        }
-        let purpose_key = entry.item.production_key.clone();
-        state.bytes = charge_plan_bytes(
-            state.bytes,
-            entry_footprint_bytes(&entry.item, &purpose_key),
-        )?;
-        if state.entries.len() >= COMBAT01_LOOT_PLAN_ITEMS_MAX {
-            return Err(LootPlanError::TooManyPlanItems);
-        }
-        placement_ordinal += 1;
-        state.entries.push(LootPlanEntry {
-            item: entry.item.clone(),
-            quantity,
-            draw_ordinal,
-            purpose_key,
-            parent,
-            placement_ordinal,
-            subtype: entry.details.subtype,
-            charges: entry.details.charges,
-            unique: entry.details.unique,
-            stackable: entry.details.stackable,
-        });
+        let index = state.entries.len();
+        state.push_instances(entry, chance, draw_ordinal, parent, &mut placement_ordinal)?;
         if entry.details.unique {
             state.unique.insert(entry.item.production_key.clone());
         }
-        // Reward-boss Lua iterates only getLoot() top-level entries; addRewardBossItems
-        // adds each selected Item directly, unlike corpse addLoot() recursion.
-        state.ordinal += validate_tree(&entry.details.children, 0)? as u32;
+        // A missed container still reserves its children's draw ordinals. A selected
+        // container owns the selected children in that roll (Crystal reward_boss.lua:24–46).
+        roll(context, &entry.details.children, Some(index), state)?;
     }
     Ok(())
 }
@@ -202,6 +171,46 @@ fn draw(context: &BossRoll<'_>, ordinal: u32, kind: u8) -> u64 {
 #[allow(clippy::expect_used, reason = "bounded test fixtures")]
 mod tests {
     use super::*;
+    use oteryn_gameplay_content::content::creature_reward::{
+        CreatureRewardTable, LootTablesSection,
+    };
+    use oteryn_gameplay_content::content::native_gameplay::CreatureProfilesDocument;
+
+    #[test]
+    fn arbaziloth_crystal_coin_roll_yields_three_coins() -> Result<(), Box<dyn std::error::Error>> {
+        let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let creatures: CreatureProfilesDocument = serde_json::from_reader(std::fs::File::open(
+            root.join("content/creatures/definitions/spell-native-profiles.json"),
+        )?)?;
+        let loot = LootTablesSection::decode(
+            &std::fs::read(root.join("tools/content-schema/native-gameplay/loot-tables.json"))?,
+            &creatures,
+        )?;
+        let rewards = CreatureRewardTable::build(&creatures, &loot, &Default::default());
+        let arbaziloth = rewards
+            .row("oteryn:creature.arbaziloth")
+            .map_err(|reason| format!("Arbaziloth reward row refused: {reason:?}"))?;
+        let reference = arbaziloth
+            .loot_table_ref
+            .as_ref()
+            .ok_or("missing loot reference")?;
+        let plan = plan_boss_loot(
+            [3; 16],
+            [2; 16],
+            reference,
+            &arbaziloth.loot_table,
+            2.0,
+            true,
+        )?;
+        let coins = plan
+            .entries
+            .iter()
+            .find(|entry| entry.item.production_key == "oteryn:item.tibia.i3043")
+            .ok_or("missing crystal coin roll")?;
+        assert_eq!(coins.quantity, 3);
+        assert!(coins.stackable);
+        Ok(())
+    }
 
     fn reference() -> LootDefinitionRef {
         LootDefinitionRef::new("Loot", "oteryn:loot.test-boss", "definition-r1")

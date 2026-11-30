@@ -5,8 +5,20 @@ use crate::play::{
     mailbox::{Mailbox, lock},
 };
 use oteryn_renderer::BatchError;
-use oteryn_session::ActorVitals;
+use oteryn_session::{
+    ActorVitals, CommandStatus, GatedCommandResult, SessionEvent,
+    death_protection::{DeathOccurrence, DeathOccurrenceReply, DeathReportReply, DeathType},
+};
 use tokio::sync::mpsc::{UnboundedReceiver, error::TryRecvError};
+
+pub(in crate::play) fn event_actor_vitals(event: &SessionEvent) -> Option<&ActorVitals> {
+    match event {
+        SessionEvent::ActorVitals(delta) | SessionEvent::GiftOfLife { vitals: delta, .. } => {
+            Some(&delta.value)
+        }
+        _ => None,
+    }
+}
 
 #[derive(Debug, Clone, Default)]
 pub(crate) struct DeathState {
@@ -18,12 +30,55 @@ pub(crate) struct DeathState {
     query_death: u64,
     details_death: Option<u64>,
     selected: bool,
+    report_selected: bool,
+    occurrence_selected: bool,
+    occurrence_due: bool,
+    report: Option<(DeathType, u64)>,
+    occurrence: Option<DeathOccurrence>,
     pending: bool,
     refresh: bool,
     pub(in crate::play) protection: Option<oteryn_client_ui::death_protection::DeathProtection>,
 }
 
 impl DeathState {
+    fn accept_protection(
+        &mut self,
+        protection: Option<oteryn_client_ui::death_protection::DeathProtection>,
+        report: Option<(DeathType, u64)>,
+    ) {
+        self.occurrence = self.occurrence.filter(|receipt| {
+            protection
+                .as_ref()
+                .is_some_and(|value| value.occurrence == receipt.occurrence)
+        });
+        if self.query_death == self.deaths && !self.dead {
+            self.details_death = Some(self.deaths);
+            self.occurrence_due = self.occurrence_selected
+                && self.occurrence.is_none()
+                && protection
+                    .as_ref()
+                    .is_some_and(|value| Some(value.occurrence) != self.receipt_before);
+        }
+        self.protection = protection;
+        self.report = report;
+    }
+
+    pub(in crate::play) fn receipt_notice(
+        &self,
+        receipt: &oteryn_client_ui::death_protection::DeathProtection,
+    ) -> String {
+        oteryn_client_ui::death_protection::receipt_notice(
+            receipt,
+            self.report,
+            self.occurrence
+                .filter(|value| value.occurrence == receipt.occurrence),
+        )
+    }
+
+    pub(in crate::play) fn has_current_report(&self) -> bool {
+        self.current_protection().is_some() && self.report.is_some()
+    }
+
     pub(in crate::play) fn awaiting_acknowledgement(&self) -> bool {
         self.deaths > self.acknowledged
     }
@@ -46,9 +101,14 @@ impl Mailbox {
     /// not schedule another query, otherwise query responses would feed themselves.
     pub(in crate::play) fn death_protection_events(
         &mut self,
-        events: &[oteryn_session::SessionEvent],
+        events: &[SessionEvent],
     ) {
-        if self.death.selected && events.iter().any(|event| matches!(event, oteryn_session::SessionEvent::ActorVitals(delta) if delta.value.max_health > 0 && delta.value.health > 0)) {
+        if self.death.selected
+            && events
+                .iter()
+                .filter_map(event_actor_vitals)
+                .any(|vitals| vitals.max_health > 0 && vitals.health > 0)
+        {
             self.death.refresh = true;
         }
     }
@@ -62,11 +122,12 @@ impl Mailbox {
     fn cancel_death_gameplay_requests(&mut self) {
         self.battle.pending = false;
         self.battle.pending_command = None;
+        self.reset_live_status();
         self.item_movement.pending = false;
         self.containers.bulk = Default::default();
         self.browse_field.pending = false;
         self.world_context.pending = false;
-        self.world_context.targeting = None;
+        self.world_context.clear_targeting();
         self.world_context.rune_targeting = false;
     }
 
@@ -75,11 +136,12 @@ impl Mailbox {
         if vitals.max_health > 0 {
             let dead = vitals.health == 0;
             if dead && !self.death.dead {
-                self.capture_attackers.clear();
+                self.capture_player_hits.close_engagements();
                 self.death.deaths = self.death.deaths.saturating_add(1);
                 self.death.receipt_before =
                     self.death.protection.as_ref().map(|value| value.occurrence);
                 self.death.details_death = None;
+                self.death.occurrence_due = false;
                 self.death_reset_commands = true;
                 self.cancel_death_gameplay_requests();
                 self.daily_reward.pending = false;
@@ -155,22 +217,57 @@ impl Outbox {
         mailbox.death.refresh = selected;
         mailbox.death.pending = false;
     }
-    pub(in crate::play) fn death_protection_result(
-        &self,
-        result: &oteryn_session::GatedCommandResult,
-    ) {
+    pub(in crate::play) fn death_report_extensions(&self, report: bool, occurrence: bool) {
         let mut mailbox = lock(&self.0);
-        mailbox.death.pending = false;
-        if matches!(
-            result.status,
-            oteryn_session::CommandStatus::Accepted
-                | oteryn_session::CommandStatus::DuplicateReplay
-        ) && let Some(reply) = oteryn_client_ui::death_protection::decode(&result.payload)
+        mailbox.death.report_selected = report;
+        mailbox.death.occurrence_selected = occurrence;
+        mailbox.death.occurrence_due = false;
+        mailbox.death.report = None;
+        mailbox.death.occurrence = None;
+    }
+
+    pub(in crate::play) fn death_report_result(&self, result: &GatedCommandResult) {
+        let mut mailbox = lock(&self.0);
+        let death = &mut mailbox.death;
+        death.pending = false;
+        if accepted(result)
+            && let Some(DeathReportReply(reply)) = DeathReportReply::decode(&result.payload)
         {
-            if mailbox.death.query_death == mailbox.death.deaths && !mailbox.death.dead {
-                mailbox.death.details_death = Some(mailbox.death.deaths);
+            if let Some(report) = reply {
+                death.accept_protection(
+                    Some(report.protection),
+                    Some((report.death_type, report.experience_lost)),
+                );
+            } else {
+                death.accept_protection(None, None);
             }
-            mailbox.death.protection = reply.0;
+        }
+    }
+
+    pub(in crate::play) fn death_occurrence_result(&self, result: &GatedCommandResult) {
+        let mut mailbox = lock(&self.0);
+        let death = &mut mailbox.death;
+        death.pending = false;
+        if death.query_death == death.deaths
+            && !death.dead
+            && accepted(result)
+            && let Some(DeathOccurrenceReply(reply)) = DeathOccurrenceReply::decode(&result.payload)
+        {
+            death.occurrence = reply;
+        }
+    }
+
+    pub(in crate::play) fn death_protection_result(&self, result: &GatedCommandResult) {
+        let mut mailbox = lock(&self.0);
+        let death = &mut mailbox.death;
+        death.pending = false;
+        if accepted(result)
+            && let Some(reply) = oteryn_client_ui::death_protection::decode(&result.payload)
+        {
+            death.accept_protection(reply.0, None);
+            if death.report_selected && !death.dead && death.current_protection().is_some() {
+                death.refresh = true;
+            }
         }
     }
     /// Discard pending world actions on death, even if respawn arrived before the next poll.
@@ -184,6 +281,13 @@ impl Outbox {
     }
 }
 
+fn accepted(result: &GatedCommandResult) -> bool {
+    matches!(
+        result.status,
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+    )
+}
+
 pub(in crate::play) fn receive_command(
     mailbox: &mut Mailbox,
     commands: &mut UnboundedReceiver<PlayCommand>,
@@ -192,10 +296,18 @@ pub(in crate::play) fn receive_command(
         while commands.try_recv().is_ok() {}
         mailbox.cancel_activity_requests();
         mailbox.death.pending = false;
+        mailbox.death.occurrence_due = false;
         mailbox.death.refresh = mailbox.death.selected;
         mailbox.activity_reset_commands = false;
     }
     let blocked = mailbox.world_input_blocked();
+    if mailbox.death.occurrence_due && !mailbox.death.dead && !mailbox.death.pending {
+        mailbox.death.occurrence_due = false;
+        mailbox.death.pending = true;
+        return Ok(PlayCommand::Feature(
+            oteryn_client_ui::combat_occurrences::request_death_occurrence(),
+        ));
+    }
     if mailbox.death.selected
         && mailbox.death.refresh
         && !mailbox.death.dead
@@ -204,6 +316,14 @@ pub(in crate::play) fn receive_command(
         mailbox.death.refresh = false;
         mailbox.death.pending = true;
         mailbox.death.query_death = mailbox.death.deaths;
+        // Seed the retained receipt before requesting report details on admission.
+        if mailbox.death.report_selected
+            && (mailbox.death.deaths > 0 || mailbox.death.protection.is_some())
+        {
+            return Ok(PlayCommand::Feature(
+                oteryn_client_ui::death_and_blessings::request_death_report(),
+            ));
+        }
         return Ok(PlayCommand::Feature(
             oteryn_client_runtime::raw_feature::FeatureCommand {
                 capability: 382,
@@ -225,6 +345,7 @@ pub(in crate::play) fn receive_command(
             PlayCommand::Step(_)
                 | PlayCommand::TargetWalk(_)
                 | PlayCommand::Combat(_)
+                | PlayCommand::BarCast(..)
                 | PlayCommand::StopAttacking(_)
                 | PlayCommand::DailyReward(_)
                 | PlayCommand::Battle(_)

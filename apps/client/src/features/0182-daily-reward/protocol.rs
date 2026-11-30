@@ -1,17 +1,30 @@
 use crate::play::{Outbox, mailbox::lock};
 use oteryn_client_runtime::daily_reward::DailyRewardResponse;
 impl Outbox {
-    pub(crate) fn daily_reward_details_result(
+    pub(in crate::play) fn daily_reward_details_result(
         &self,
         response: &oteryn_client_runtime::raw_feature::GatedCommandResult,
     ) {
         oteryn_client_ui::daily_reward::apply_details(&mut lock(&self.0).daily_reward, response);
     }
 
-    pub(crate) fn daily_reward_initialize(&self, selected: bool) {
-        lock(&self.0).daily_reward.selected = selected;
+    pub(in crate::play) fn daily_reward_initialize(&self, selected: bool, access_selected: bool) {
+        let mut mailbox = lock(&self.0);
+        let panel = &mut mailbox.daily_reward;
+        if panel.access_selected || access_selected {
+            panel.access = None;
+            panel.wall = None;
+            panel.details = None;
+            panel.pending = false;
+            panel.details_pending = false;
+            panel.details_attempted = false;
+            panel.claim_receipts = Default::default();
+            panel.feedback = None;
+        }
+        panel.selected = selected;
+        panel.access_selected = access_selected;
     }
-    pub(crate) fn daily_reward_result(&self, response: &DailyRewardResponse) {
+    pub(in crate::play) fn daily_reward_result(&self, response: &DailyRewardResponse) {
         oteryn_client_ui::daily_reward::apply_result(&mut lock(&self.0).daily_reward, response);
     }
 }
