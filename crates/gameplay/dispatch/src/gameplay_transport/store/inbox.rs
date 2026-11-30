@@ -1,5 +1,5 @@
 //! Project the admitted buyer's unclaimed Store Inbox items.
-use super::{ComposedFreshAdmission, claim::command_fence, uuid_bytes, wire};
+use super::{ComposedFreshAdmission, command_fence, uuid_bytes, wire};
 use crate::gameplay_transport::connection::AdmittedSession;
 
 pub(super) async fn project(

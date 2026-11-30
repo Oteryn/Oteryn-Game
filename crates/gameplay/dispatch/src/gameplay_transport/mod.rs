@@ -1789,8 +1789,11 @@ impl<'r> AdmissionRetryBudget<'r> {
         &self,
         mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
     ) -> Result<T, crate::durability::DurabilityError> {
+        let mut first_error = None;
+        let mut attempts = 0;
         let mut wait = logout::LogoutFenceWait::for_budget("command_guard", self);
         loop {
+            attempts += 1;
             match logout::LogoutFenceWait::attempt(&mut wait, step()).await {
                 Err(
                     error @ (crate::durability::DurabilityError::RootUnavailable
@@ -1806,10 +1809,14 @@ impl<'r> AdmissionRetryBudget<'r> {
                     {
                         return Err(error);
                     }
+                    first_error.get_or_insert(error);
                 }
                 result => {
                     if result.is_ok() {
                         logout::LogoutFenceWait::recovered(wait);
+                        if let Some(error) = first_error {
+                            charm_progression::guard_recovered(&error, attempts);
+                        }
                     }
                     return result;
                 }

@@ -1,4 +1,7 @@
 use super::*;
+use crate::durability::character_death::CommittedCharacterDeath;
+use crate::gameplay_transport::spell_character_facts::level_maxima;
+use crate::spell::cast::PlayerSpellState;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     /// DEATH-2 (first player death decision §4.3-§4.5): settle one runtime death and respawn the
@@ -71,6 +74,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let now = self.owner_now();
                 let runtime = self.runtime.lock().await;
                 let mut states = self.states.spell_states.lock().await;
+                if states.player_death(&runtime, actor, session)?.occurrence != death.occurrence {
+                    return None;
+                }
                 let (build_loss, level) = settled.get()?;
                 if let Some(build) = build_loss {
                     states
@@ -120,10 +126,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         death: actor_spell::PlayerDeath,
         releasing: bool,
-    ) -> (
-        SessionDeath,
-        Option<crate::durability::character_death::CommittedCharacterDeath>,
-    ) {
+    ) -> (SessionDeath, Option<CommittedCharacterDeath>) {
         if self.states.player_trades.transitioning(session) {
             return (SessionDeath::Retry, None);
         }
@@ -156,12 +159,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 crate::foundation::RuntimeScopeRefV1::Channel { .. }
             )
         {
-            let Ok(Some(committed)) = self
-                .root
-                .reconcile_character_death(self.character, death.occurrence)
-                .await
-            else {
-                return (SessionDeath::Retry, receipt);
+            let Some(committed) = &receipt else {
+                return (SessionDeath::Retry, None);
             };
             let equipment_changed = committed
                 .items
@@ -414,10 +413,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return false;
         }
+        let Some(state) = states.get_mut(&runtime, actor, admitted.game_session_id) else {
+            return false;
+        };
+        if rebase_death_vitals(state, committed.level_after).is_none() {
+            return false;
+        }
         if let Some(build) = committed.build_loss {
-            let Some(state) = states.get_mut(&runtime, actor, admitted.game_session_id) else {
-                return false;
-            };
             state.rebase_after_death(&build.after);
         }
         // No await follows the atomic native respawn. The caller immediately
@@ -636,4 +638,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .is_ok()
     }
+}
+
+fn rebase_death_vitals(state: &mut PlayerSpellState, level: u32) -> Option<()> {
+    let (max_health, max_mana) = level_maxima(state.character_facts().vocation, level)?;
+    state.rebase_level_vitals(level, max_health, max_mana)
 }

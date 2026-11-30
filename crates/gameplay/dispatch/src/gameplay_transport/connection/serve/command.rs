@@ -697,6 +697,8 @@ pub(super) async fn guards<A: FreshAdmissionAuthority>(
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
 ) -> Result<bool, ServeEnd> {
+    use crate::gameplay_transport::charm_progression::observe_guard;
+
     let generation = admitted.continuity.connection_generation;
     let logout = command.command_type == COMMAND_TYPE_LOGOUT_INTENT
         && admitted
@@ -728,9 +730,9 @@ async fn input_guards<A: FreshAdmissionAuthority>(
     let house_input = match admitted.continuity.house_input_pending {
         Some(false) => Ok(()),
         pending => {
-            let result = retry_command_guard(logout_deadline, || {
+            let result = observe_guard(command.command_type, "house_transfer_input", retry_command_guard(logout_deadline, || {
                 authority.house_transfer_input(admitted_for_guard)
-            })
+            }))
             .await;
             if pending == Some(true) && result.is_ok() {
                 admitted.continuity.house_input_pending = Some(false);
@@ -749,9 +751,9 @@ async fn input_guards<A: FreshAdmissionAuthority>(
                         .command_selected(command.command_type))
                 .then(|| tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW)
             });
-            retry_command_guard(activity_deadline, || {
+            observe_guard(command.command_type, "activity_transfer_input", retry_command_guard(activity_deadline, || {
                 authority.activity_transfer_input(*admitted)
-            })
+            }))
             .await
             .err()
             .map(|error| ("activity_transfer_input", error))

@@ -95,28 +95,35 @@ where
             state.version(),
         )
         .await;
+    let progressed = state.progressed(&observation);
     let changed = state
         .refresh(&mut session.admitted.continuity.quest_log, observation)
         .map_err(|error| {
             command::disconnected("refresh.quest_log.refresh_state", format_args!("{error:?}"))
         })?;
-    let Some(domain) = changed else {
-        return Ok(());
-    };
-    let Some((delta_sequence, frame)) =
-        quest_log_delta(session.generation, session.sequence, &domain)
-    else {
-        return Err(command::disconnected("refresh.quest_log.delta", "none"));
-    };
-    session.sequence = delta_sequence;
-    session.admitted.continuity.server_sequence = session.sequence;
-    if let Err(error) = write_frame(stream, &frame).await {
-        return Err(command::disconnected(
-            "refresh.quest_log.write_delta",
-            format_args!("{:?}", error.kind()),
-        ));
+    if let Some(domain) = changed {
+        let (delta_sequence, frame) =
+            quest_log_delta(session.generation, session.sequence, &domain)
+                .ok_or(ServeEnd::Disconnected)?;
+        session.sequence = delta_sequence;
+        session.admitted.continuity.server_sequence = session.sequence;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|error| ServeEnd::failure("quest_log_delta_write", error.kind()))?;
     }
-    Ok(())
+    if !progressed {
+        return Ok(());
+    }
+    zones_nologout_transport::emit_message(
+        stream,
+        &mut session.admitted,
+        &mut session.sequence,
+        &oteryn_protocol_oteryn::zones_nologout::ServerMessage::Advance(
+            "Your questlog has been updated.".into(),
+        ),
+    )
+    .await
+    .ok_or(ServeEnd::Disconnected)
 }
 
 pub(super) async fn chat<S, A>(

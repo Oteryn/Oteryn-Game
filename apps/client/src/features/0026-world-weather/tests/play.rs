@@ -60,3 +60,51 @@ fn weather_replaces_clears_and_tracks_floor_without_losing_light()
     assert_eq!(view.world_clock_text().as_deref(), Some("00:00"));
     Ok(())
 }
+
+#[test]
+fn weather_tint_applies_on_signed_outdoor_floor_minus_7()
+-> super::feature_0019_world_light::TestResult<()> {
+    use super::feature_0019_world_light::{
+        session_delta, signed_map_event, with_projection_runtime,
+    };
+    use oteryn_session::world_weather::{
+        CAPABILITY_WORLD_WEATHER_V1, STATE_DOMAIN_WORLD_WEATHER, encode_world_weather,
+    };
+
+    with_projection_runtime(async {
+        let mut view = PlayView::new(TileCoord::new(100, 200), 7, &[])?;
+        let (link, _commands, outbox) = crate::play::play_channel();
+        outbox.push(vec![signed_map_event(-7)]);
+        view.tick(&link).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(view.floor(), -7);
+        let unlit = view.scene().atlas().clone();
+
+        let rain = WorldWeather::Active {
+            binding_token: [1; 32],
+            absolute_slot: 0,
+            kind: 3,
+            intensity: 2,
+        };
+        let encode = |weather| encode_world_weather(weather).map_err(|error| format!("{error:?}"));
+        outbox.push(
+            session_delta(
+                CAPABILITY_WORLD_WEATHER_V1,
+                STATE_DOMAIN_WORLD_WEATHER,
+                &encode(WorldWeather::Unavailable)?,
+                &encode(rain)?,
+            )
+            .await?,
+        );
+        view.tick(&link).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(
+            view.scene().atlas(),
+            &oteryn_renderer::weather_atlas(&unlit, [65, 105, 155], 48)
+        );
+
+        outbox.push(vec![signed_map_event(-8)]);
+        view.tick(&link).map_err(|error| format!("{error:?}"))?;
+        assert_eq!(view.floor(), -8);
+        assert_eq!(view.scene().atlas(), &unlit);
+        Ok(())
+    })
+}

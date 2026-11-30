@@ -1,5 +1,5 @@
 //! Claim an exact native Inbox item using the Platform-issued CLAIM identity.
-use super::{ComposedFreshAdmission, receipt_outbox, uuid_text, wire};
+use super::{ComposedFreshAdmission, command_fence, receipt_outbox, uuid_text, wire};
 use crate::foundation::{CommandId, CommandRef};
 use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
@@ -137,15 +137,4 @@ pub(super) async fn execute(
         recovery_generation: receipt.recovery_generation.parse().ok()?,
         decided_at_unix_ms: receipt.decided_at.parse::<u64>().ok()?.checked_mul(1_000)?,
     })
-}
-
-/// Re-prove the admitted Active session and its exact item fence.
-pub(super) async fn command_fence(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-) -> Option<crate::durability::character_progression::CurrentCharacterGameplayFence> {
-    let fence = owner.root
-        .read_command_gameplay_fence(owner.character, admitted.game_session_id)
-        .await.ok()??;
-    (Some(fence.item_fence()) == admitted.item_fence).then_some(fence)
 }

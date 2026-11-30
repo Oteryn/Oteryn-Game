@@ -13,6 +13,42 @@ pub fn target_rule(spell: &SpellDefinition) -> AllowedTargets {
     }
 }
 
+/// Ultimate Healing uses the same direct heal and dispel shape as Intense Healing.
+pub fn ultimate_healing(spell: &SpellDefinition) -> bool {
+    matches!(spell.carrier, Carrier::Rune { item: 3160, .. }) && direct_healing(spell)
+}
+
+/// Friendly entity-target runes. Antidote's Canary and Crystal scripts target a creature
+/// and only dispel poison; Intense Healing keeps its separate self-only rule.
+pub fn player_support_rune(spell: &SpellDefinition) -> bool {
+    ultimate_healing(spell)
+        || (matches!(spell.carrier, Carrier::Rune { item: 3153, .. })
+            && !spell.aggressive
+            && spell.needs_target
+            && !has_world_geometry(spell)
+            && matches!(&spell.execution, Execution::Effects(effects)
+                if matches!(effects.as_slice(), [SpellEffect::RemoveCondition { condition }]
+                    if condition == "poison")))
+}
+
+fn direct_healing(spell: &SpellDefinition) -> bool {
+    !spell.aggressive
+        && spell.needs_target
+        && matches!(
+            spell.allowed_targets,
+            AllowedTargets::SelfOnly | AllowedTargets::SelfOrOwnSummons
+        )
+        && !has_world_geometry(spell)
+        && matches!(
+            &spell.execution,
+            Execution::Effects(effects) if matches!(
+                effects.as_slice(),
+                [SpellEffect::Heal { .. }, SpellEffect::RemoveCondition { condition }]
+                    if condition == "paralyze"
+            )
+        )
+}
+
 /// Rune families implemented by the admitted USE adapter. Geometry, source Item
 /// policy, World policy and payment remain qualified by the existing cast owner.
 pub fn direct_rune(spell: &SpellDefinition) -> bool {
@@ -31,21 +67,7 @@ pub fn direct_rune(spell: &SpellDefinition) -> bool {
                         | (Carrier::Rune { item: 3203, .. }, Some("corpse_tile"))
                 )
         }
-        (Carrier::Rune { item: 3152, .. }, Execution::Effects(effects)) => {
-            !spell.aggressive
-                && spell.needs_target
-                // Accept the existing authored shape, then apply the narrower cast rule.
-                && matches!(
-                    spell.allowed_targets,
-                    AllowedTargets::SelfOnly | AllowedTargets::SelfOrOwnSummons
-                )
-                && !has_world_geometry(spell)
-                && matches!(
-                    effects.as_slice(),
-                    [SpellEffect::Heal { .. }, SpellEffect::RemoveCondition { condition }]
-                        if condition == "paralyze"
-                )
-        }
+        (Carrier::Rune { item: 3152, .. }, _) => direct_healing(spell),
         (Carrier::Rune { item: 3165, .. }, Execution::Effects(effects)) => {
             !has_world_geometry(spell)
                 && effects.len() == 1
@@ -135,6 +157,22 @@ mod tests {
         assert!(direct_rune(&spell));
         spell.allowed_targets = AllowedTargets::Any;
         assert!(!direct_rune(&spell));
+    }
+
+    #[test]
+    fn friendly_player_runes_have_qualified_effects() {
+        for name in ["ultimate_healing_rune", "antidote_rune"] {
+            let spell = test_source(&format!("candidate:spell/rune/{name}"));
+            assert!(player_support_rune(&spell), "{name}");
+        }
+        for name in [
+            "intense_healing_rune",
+            "sudden_death_rune",
+            "convince_creature_rune",
+        ] {
+            let spell = test_source(&format!("candidate:spell/rune/{name}"));
+            assert!(!player_support_rune(&spell), "{name}");
+        }
     }
 
     #[test]

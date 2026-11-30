@@ -68,8 +68,8 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 let payload = oteryn_protocol_oteryn::world_object::encode_use_result(
                     oteryn_protocol_oteryn::world_object::UseDisposition::TemporarilyUnavailable,
                 )
-                .ok()?;
-                return Some(Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload));
+                .map_err(|error| CommandFailure::coded("corpse_refusal_encode", error))?;
+                return Ok(Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload));
             }
         };
         admitted.continuity.item_view = view.continuity();
@@ -683,10 +683,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     && let Some(outcome) = authority.use_imbuing_shrine(*admitted, &target).await
                 {
                     if outcome.disposition != UseDisposition::Committed {
-                        return Some(Dispatch::Use(outcome));
+                        return Ok(Dispatch::Use(outcome));
                     }
-                    let payload = transport::imbuement::shrine_picker_reply(*admitted)?;
-                    return Some(Dispatch::Reply(
+                    let payload = transport::imbuement::shrine_picker_reply(*admitted)
+                        .ok_or_else(|| CommandFailure::new("imbuing_shrine", "OwnerOutcomeUnavailable"))?;
+                    return Ok(Dispatch::Reply(
                         crate::foundation::CommandStatus::Accepted,
                         payload,
                     ));

@@ -30,6 +30,7 @@ mod equipped_offence;
 #[path = "attack/house_transfer.rs"]
 mod house_transfer;
 mod monk_shrines;
+mod perfect_shot;
 pub(super) mod player_block;
 pub(in crate::gameplay_transport) mod ranged;
 mod shared_experience;
@@ -924,6 +925,17 @@ impl ChannelAttackStates {
 
     /// A creature hit `actor`: the in-fight deadline runs from `now`.
     pub fn record_hit_taken(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+    ) {
+        self.record_in_fight(runtime, actor, session, now);
+    }
+
+    /// Start or extend the existing fight window at the committed action time.
+    pub(super) fn record_in_fight(
         &mut self,
         runtime: &ChannelRuntimeV1,
         actor: ExactActorRef,

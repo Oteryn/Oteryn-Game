@@ -1,5 +1,6 @@
 //! Composition of current Premium with the existing durable death settlement.
 use super::*;
+use crate::durability::character_death::CommittedCharacterDeath;
 use crate::durability::character_death::promotion::DeathPremiumOwner;
 
 struct PremiumDeathGate<'a, 'r, 'c, 'n> {
@@ -50,10 +51,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         progression: &SessionProgressionBinding,
         death: actor_spell::PlayerDeath,
-    ) -> (
-        DeathCommit,
-        Option<crate::durability::character_death::CommittedCharacterDeath>,
-    ) {
+    ) -> (DeathCommit, Option<CommittedCharacterDeath>) {
         let Some(respawn) = self.home_temple(session).await else {
             return (DeathCommit::Unavailable, None);
         };
