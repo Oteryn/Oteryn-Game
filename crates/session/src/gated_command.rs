@@ -25,6 +25,13 @@ impl<S: SessionStream> Session<S> {
         if !owned || !self.is_selected(capability) {
             return Err(SessionError::CapabilityNotSelected { capability });
         }
+        if command_type == forge_world_open::COMMAND_TYPE_FORGE_WORLD_OPEN
+            && !self.is_selected(item_forge::CAPABILITY_ITEM_FORGE_V1)
+        {
+            return Err(SessionError::CapabilityNotSelected {
+                capability: item_forge::CAPABILITY_ITEM_FORGE_V1,
+            });
+        }
         let outcome = self.send_and_read_result(command_type, payload).await;
         let result = self.poison_on_error(outcome)?;
         let result = GatedCommandResult {
