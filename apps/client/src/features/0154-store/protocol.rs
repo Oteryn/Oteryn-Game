@@ -103,7 +103,7 @@ impl Outbox {
             .as_secs();
         #[cfg(bevy_shell)]
         mailbox.window_notice(crate::play::feature_local_text_messages::view::NoticeKind::Store, text.clone());
-        mailbox.chat.console.notices.push(
+        mailbox.chat.console.push_notice(
             oteryn_client_ui::chat::NoticeClass::Store,
             &text,
             received,

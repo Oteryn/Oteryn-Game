@@ -23,9 +23,10 @@ pub(super) enum Tab {
     KillCredits,
     Familiars,
     Badges,
+    Titles,
 }
 impl Tab {
-    pub(super) const ALL: [Self; 13] = [
+    pub(super) const ALL: [Self; 14] = [
         Self::General,
         Self::Character(CharacterTab::Offence),
         Self::Character(CharacterTab::Defence),
@@ -39,9 +40,10 @@ impl Tab {
         Self::Character(CharacterTab::StoreSummary),
         Self::Character(CharacterTab::Inspection),
         Self::Badges,
+        Self::Titles,
     ];
-    pub(super) fn intent(self) -> Intent {
-        match self {
+    fn intent(self) -> Option<Intent> {
+        Some(match self {
             Self::General => Intent::SelectTab(CharacterTab::GeneralStats),
             Self::Character(CharacterTab::Appearances) | Self::Familiars => Intent::Appearances,
             Self::Character(CharacterTab::Inspection) => Intent::ProfileInspection,
@@ -51,7 +53,8 @@ impl Tab {
                 Intent::KillCredits(oteryn_client_ui::combat_occurrences::Page::First)
             }
             Self::Badges => Intent::Badges,
-        }
+            Self::Titles => return None,
+        })
     }
     fn label(self) -> &'static str {
         match self {
@@ -69,6 +72,7 @@ impl Tab {
             Self::KillCredits => "Player kill credits",
             Self::Familiars => "Familiars",
             Self::Badges => "Badges",
+            Self::Titles => tr!("Titles"),
         }
     }
     fn can_page(self, next: bool, panel: &CyclopediaCharacterPanel) -> bool {
@@ -171,13 +175,16 @@ struct State {
     pending_filter: Option<(Control, Entity)>,
     widgets: Option<widgets::Widgets>,
 }
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Hash, SystemSet)]
+pub(super) struct Projection;
+
 pub(super) fn install(app: &mut App) {
     artwork::install(app);
     app.init_resource::<super::cyclopedia_navigation::History>()
         .add_systems(Last, super::cyclopedia_navigation::update_history)
         .init_resource::<State>()
         .add_message::<bevy::input::keyboard::KeyboardInput>()
-        .add_systems(Update, (keyboard, project).chain())
+        .add_systems(Update, (keyboard, project.in_set(Projection)).chain())
         .add_systems(
             PostUpdate,
             finish_filter.after(bevy::text::EditableTextSystems),
@@ -256,7 +263,7 @@ fn project(
         return;
     };
     if state.widgets.is_none() {
-        state.unsent = Some(state.tab.intent());
+        state.unsent = state.tab.intent();
     }
     if let Some(intent) = state.unsent
         && panel.selected
@@ -368,8 +375,17 @@ fn perform(
     }
     let intent = match control.kind {
         Kind::Tab(tab) => {
+            let entering_titles = tab == Tab::Titles && state.tab != Tab::Titles;
             state.tab = tab;
-            tab.intent()
+            if entering_titles {
+                play.link.request_own_character_title();
+            }
+            let Some(intent) = tab.intent() else {
+                state.unsent = None;
+                state.snapshot = None;
+                return;
+            };
+            intent
         }
         Kind::HoldingsLayout if state.tab == Tab::Items => {
             state.grid = !state.grid;
@@ -403,7 +419,12 @@ fn perform(
             return;
         }
         Kind::GallerySource(source) => Intent::GallerySource(source),
-        Kind::Refresh => state.tab.intent(),
+        Kind::Refresh => {
+            let Some(intent) = state.tab.intent() else {
+                return;
+            };
+            intent
+        }
         Kind::Previous => {
             let Some(intent) = state
                 .tab

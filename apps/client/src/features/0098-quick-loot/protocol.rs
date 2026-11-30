@@ -75,7 +75,7 @@ impl Outbox {
                         .unwrap_or_default()
                         .as_secs();
                     let text = oteryn_client_ui::quick_loot::result_notice(result);
-                    mailbox.chat.console.notices.push(
+                    mailbox.chat.console.push_notice(
                         oteryn_client_ui::chat::NoticeClass::Loot,
                         &text,
                         received,

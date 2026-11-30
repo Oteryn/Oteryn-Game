@@ -28,6 +28,7 @@ pub(super) fn chat_font(size: f32) -> ScaledFont {
 }
 use bevy::input_focus::tab_navigation::{TabGroup, TabIndex};
 use bevy::text::TextCursorStyle;
+use bevy::ui::UiGlobalTransform;
 use bevy::ui_widgets::{ScrollArea, TextInput};
 
 #[derive(Event)]
@@ -275,6 +276,50 @@ pub(super) const PLACEHOLDER: &str = "Type here to chat";
 pub(super) const AUTO_PLACEHOLDER: &str = "Click here to chat";
 pub(super) const ACTIVE_TAB: Color = Color::WHITE;
 pub(super) const INACTIVE_TAB: Color = Color::srgb(0.56, 0.56, 0.56);
+const UNREAD_ARROW: Color = Color::srgb_u8(255, 70, 70);
+
+pub(super) fn overflow_colors(
+    strips: Query<(&ComputedNode, &UiGlobalTransform, &Children), With<Tabs>>,
+    unread_tabs: Query<(&ComputedNode, &UiGlobalTransform), With<UnreadTab>>,
+    controls: Query<(&Control, &Children)>,
+    mut captions: Query<&mut TextColor, With<source::ButtonCaption>>,
+) {
+    let mut previous = false;
+    let mut next = false;
+    if let Ok((size, transform, tabs)) = strips.single()
+        && size.size().x > 0.
+    {
+        let left = transform.translation.x - size.size().x / 2.;
+        let right = transform.translation.x + size.size().x / 2.;
+        for tab in tabs {
+            if let Ok((size, transform)) = unread_tabs.get(*tab) {
+                let center = transform.translation.x;
+                let half_width = size.size().x / 2.;
+                previous |= center + half_width <= left;
+                next |= center - half_width >= right;
+            }
+        }
+    }
+    for (control, children) in &controls {
+        let unread = match control.action {
+            Action::PreviousTab => previous,
+            Action::NextTab => next,
+            _ => continue,
+        };
+        let color = if unread {
+            UNREAD_ARROW
+        } else {
+            source::TEXT_COLOR
+        };
+        for child in children {
+            if let Ok(mut caption) = captions.get_mut(*child)
+                && caption.0 != color
+            {
+                caption.0 = color;
+            }
+        }
+    }
+}
 #[derive(Component)]
 pub(super) struct Placeholder;
 
