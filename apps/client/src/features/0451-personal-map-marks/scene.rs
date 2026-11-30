@@ -1,4 +1,7 @@
 //! Personal NPC map marks use the native minimap batch, independently of actors and targets.
+#[path = "caption_font.rs"]
+mod caption_font;
+
 use super::Scene;
 use oteryn_client_assets::tibia_graphics::Glyph;
 use oteryn_client_ui::minimap::{COLUMNS, ROWS, TILE_PX};
@@ -125,6 +128,7 @@ fn caption_glyph(character: char, glyph: Option<&Glyph>) -> [u8; 8] {
         '/' => [
             0b010000, 0b010000, 0b001000, 0b000100, 0b000010, 0b000001, 0b000001, 0,
         ],
+        ch if !ch.is_ascii() => caption_font::glyph(ch),
         _ => {
             let rgba = oteryn_renderer::name_text::glyph_rgba(character);
             std::array::from_fn(|dy| {
@@ -170,4 +174,48 @@ fn caption_preserves_comma_slash_and_unicode_font_glyph() {
     assert_eq!(pixels[0][5..], [12, 4, 2]);
     assert_eq!(pixels[1], [16, 16, 8, 4, 2, 1, 1, 0]);
     assert_eq!(pixels[2], [8, 4, 0, 14, 17, 31, 1, 30]);
+}
+
+#[cfg(test)]
+#[test]
+fn personal_map_caption_renders_unicode_without_graphics_bundle()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::{input::StepDir, map::World, play::feature_local_minimap::state::Minimap};
+    use oteryn_client_ui::personal_map_marks::{PersonalMapMark, PersonalMapMarks};
+    use oteryn_renderer::TileCoord;
+
+    let own = TileCoord::new(100, 100);
+    let mut scene = Scene::centered_on(
+        std::sync::Arc::new(World::builtin()?),
+        Some(TileCoord::new(0, 0)),
+        own,
+        StepDir::South,
+        &[],
+    )?;
+    assert!(scene.hud_graphics().0.is_none());
+
+    let mut map = Minimap::default();
+    (map.x, map.y, map.floor) = (own.x, own.y, 7);
+    map.quest_marks = PersonalMapMarks(vec![PersonalMapMark {
+        key: "caption".into(),
+        x: 100,
+        y: 100,
+        floor: 7,
+        text: "é?".into(),
+    }]);
+    let start = scene.sprites.instances().len();
+    scene.draw_personal_map_marks(&map)?;
+    let mut columns = [[0; 8]; 2];
+    let top = (Scene::MINIMAP_CAPTION_TOP + 2) as f32;
+    for quad in &scene.sprites.instances()[start..] {
+        let [x, y] = quad.position;
+        if (top..top + 8.).contains(&y) && (0. ..12.).contains(&x) {
+            let x = x as usize;
+            columns[x / 6][(y - top) as usize] |= 1 << (x % 6);
+        }
+    }
+    assert_ne!(columns[0], columns[1]);
+    assert_eq!(columns[0], [0, 14, 0, 31, 31, 1, 31, 0]);
+    assert_ne!(caption_glyph('ł', None), caption_glyph('�', None));
+    Ok(())
 }
