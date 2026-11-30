@@ -466,6 +466,10 @@ def _requested_inputs(root, extra_keys=()):
     quest_content_items.difference_update(EXPLORER_WORLD_CHANGE_ITEMS)
     keys.update(quest_content_items)
     authored_keys.update(quest_content_items - {ICE_SAMPLE})
+    beregar = json.loads((root / "content/quests/world-callbacks/beregar-railway.json").read_bytes())
+    beregar_inputs = {key for callback in beregar["callbacks"] for key in callback_items(callback)}
+    keys.update(beregar_inputs)
+    authored_keys.update(beregar_inputs)
     # Executable authored callbacks use the same exact canonical/native Item
     # qualification as source chests. Include every output, never a partial bag.
     for relative in (

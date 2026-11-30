@@ -14,7 +14,7 @@ use crate::foundation::CommandRef;
 use oteryn_gameplay_content::content::native_gameplay::NativeGameplayState;
 use oteryn_gameplay_items::fishing;
 use oteryn_gameplay_items::item_craft::{
-    CookingConversion, carried_cooking_conversion_with_quantity, cooking_conversion,
+    CookingConversion, carried_cooking_conversion_with_quantity, carried_tool_conversion, cooking_conversion,
     fishing_conversion,
 };
 use oteryn_gameplay_items::reward_bag::{
@@ -532,16 +532,16 @@ async fn write<C: ItemLoopContent>(
                 let tool = sqlx::query("SELECT definition_family,definition_production_key,definition_revision_ref FROM game_item_instances i JOIN game_item_container_entries e USING(item_instance_id) WHERE i.item_instance_id=encode($1,'hex')::uuid AND e.character_id=encode($2,'hex')::uuid AND i.world_id=encode($3,'hex')::uuid AND i.lifecycle=1 FOR UPDATE OF i")
                 .bind(tool_id.as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).fetch_optional(&mut ***tx).await?;
                 tool.and_then(|tool| {
-                    fishing_conversion(
-                        native,
-                        &TypedDefinitionRef {
-                            family: tool.try_get("definition_family").ok()?,
-                            production_key: tool.try_get("definition_production_key").ok()?,
-                            revision_ref: tool.try_get("definition_revision_ref").ok()?,
-                        },
-                        &definition,
-                        station,
-                    )
+                    let tool = TypedDefinitionRef {
+                        family: tool.try_get("definition_family").ok()?,
+                        production_key: tool.try_get("definition_production_key").ok()?,
+                        revision_ref: tool.try_get("definition_revision_ref").ok()?,
+                    };
+                    if &tool == station {
+                        carried_tool_conversion(native, &tool, &definition)
+                    } else {
+                        fishing_conversion(native, &tool, &definition, station)
+                    }
                 })
             }
             (Some(station), None) => {

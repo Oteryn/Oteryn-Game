@@ -30,6 +30,7 @@ fn engenc_personal_encounter_pending_requires_original_command_and_physical_fenc
         flame_effect_sent: false,
         projection_target: None,
         selected_tool: None,
+        fenced_scene: None,
     };
     let allowed = |pending: &Pending| {
         pending_encounter_matches(

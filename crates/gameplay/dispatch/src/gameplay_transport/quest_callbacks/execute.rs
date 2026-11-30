@@ -50,14 +50,14 @@ fn refresh_source_reset(projection: Option<&mut QuestCallbackProjection>, publis
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
-    pub(super) async fn execute_quest_callback<'map>(
+    pub(super) async fn execute_quest_callback(
         &self,
         permit: &SpellLanePermit,
         runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
         actor: ExactActorRef,
         session: GameSessionId,
-        map: &'map BundleMap,
+        map: &BundleMap,
         callback: &Callback,
         key: u64,
         expected_revision: u64,
@@ -68,7 +68,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         optional_pvp: Option<bool>,
         read_only_gate: Option<&ReadOnlyGate>,
         selected_tool: Option<&([u8; 16], Vec<u8>)>,
-        scene_publication: Option<&mut Option<super::scene_items::ScenePublication<'map>>>,
+        scene_publication: Option<&mut Option<super::scene_items::ScenePublication>>,
     ) -> UseDisposition {
         // Another user may have obtained the lane after this caller's first
         // receipt check. Only the original batch or its exact receipt can
@@ -658,31 +658,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let mut destination = callback.teleport;
         if let Some(remote) = &callback.remote_teleport {
-            let p = tile(remote.position);
-            let Some(base) = map.overlay.base().tile(p.x, p.y, p.floor) else {
-                return UseDisposition::Rejected;
-            };
-            let present = base
-                .ids()
-                .iter()
-                .zip(base.depths())
-                .filter(|(_, depth)| **depth == 0)
-                .enumerate()
-                .any(|(ordinal, (id, _))| {
-                    let Ok(ordinal) = u8::try_from(ordinal) else {
-                        return false;
-                    };
-                    let Some(key) = placement_key(p, ordinal) else {
-                        return false;
-                    };
-                    !map.facts.base_hidden(key)
-                        && map
-                            .facts
-                            .base_entry(p, ordinal, *id)
-                            .is_some_and(|facts| facts.appearance_id == remote.appearance)
-                });
-            if present {
-                destination = Some(remote.destination);
+            let matched = remote.select_destination(|position, appearance| {
+                visible_base_appearance(
+                    map,
+                    tile(position),
+                    appearance,
+                    callback.trigger == Trigger::Use,
+                )
+            });
+            destination = matched.or(destination);
+            if destination.is_none() {
+                return UseDisposition::NothingToUse;
             }
         }
         let scene_moves =
@@ -767,6 +753,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     flame_effect_sent: false,
                     projection_target: None,
                     selected_tool: None,
+                    fenced_scene: None,
                 });
                 pending.context.get_or_insert(context).clone()
             } else {
@@ -933,6 +920,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     flame_effect_sent: false,
                     projection_target: None,
                     selected_tool: None,
+                    fenced_scene: None,
                 });
                 pending.context.get_or_insert(context).clone()
             } else {
@@ -1198,6 +1186,55 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return ready;
             }
         }
+        let fenced_scene = if callback.has_fenced_scene() {
+            if !durable
+                || close
+                || !passages.is_empty()
+                || !replacements.is_empty()
+                || (teleport.is_some()
+                    && scene_observations
+                        .iter()
+                        .any(|(moving, _, _)| *moving == actor))
+            {
+                return UseDisposition::Rejected;
+            }
+            if let Some(proof) = scene_moves.as_ref()
+                && runtime
+                    .stage_source_scene_relocations(proof.clone())
+                    .is_err()
+            {
+                return UseDisposition::Rejected;
+            }
+            let held = self
+                .states
+                .quest_callbacks
+                .records
+                .lock()
+                .ok()
+                .and_then(|records| {
+                    records
+                        .get(&session)
+                        .filter(|record| record.cause == cause && record.callback == callback.key)
+                        .and_then(|record| record.fenced_scene.clone())
+                });
+            let reservation = match held {
+                Some(held) => held,
+                None => {
+                    let Some(scene) = map.facts.stage_fenced_scene(
+                        key,
+                        expected_revision,
+                        after,
+                        projection.as_ref(),
+                    ) else {
+                        return UseDisposition::Exhausted;
+                    };
+                    std::sync::Arc::new(std::sync::Mutex::new(Some(scene)))
+                }
+            };
+            Some(reservation)
+        } else {
+            None
+        };
         let coffin = VampireCoffinKind::for_callback(&callback.key);
         let mut recover_ordinary_coffin = false;
         let paid_scene = if callback.key == super::paid_projection::DREAD_LORD_SCROLL {
@@ -1289,8 +1326,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     flame_effect_sent: false,
                     projection_target: None,
                     selected_tool: None,
+                    fenced_scene: None,
                 });
                 record.projection_target = projection_target;
+                record.fenced_scene.clone_from(&fenced_scene);
                 // The tool is bound with the first durable context. A replay keeps
                 // that exact binding instead of the replaying caller's tool.
                 if record.context.is_none() {
@@ -1761,6 +1800,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 && projection.is_none()
                 && scene_moves.is_none();
             let apply_scene = || {
+                if let Some(reservation) = fenced_scene {
+                    let Some(scene) = reservation.lock().ok().and_then(|mut scene| scene.take())
+                    else {
+                        return false;
+                    };
+                    scene.publish();
+                    return true;
+                }
                 map.facts.apply_quest_callback(
                     key,
                     expected_revision,

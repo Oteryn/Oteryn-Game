@@ -122,6 +122,15 @@ pub fn fishing_conversion(
     })
 }
 
+/// Resolve a source tool-on-material recipe without consuming the tool.
+pub fn carried_tool_conversion(
+    native: &NativeGameplayState,
+    tool: &TypedDefinitionRef,
+    material: &TypedDefinitionRef,
+) -> Option<CookingConversion> {
+    quest_recipes::retained_tool(native, tool, material)
+}
+
 /// Resolve a fixed cooking row from server-owned data and this generation's exact item policies.
 /// Each conversion consumes one USED unit and mints every output with a fresh identity.
 pub fn cooking_conversion(

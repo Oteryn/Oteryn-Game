@@ -819,8 +819,8 @@ impl Drop for PreparedTimedScene<'_> {
 }
 
 /// An unpublished scene holds its exact keys, new entry ids and overlay capacity.
-pub struct PreparedSceneClose<'a> {
-    callbacks: &'a Mutex<Arc<CallbackStates>>,
+pub struct PreparedSceneClose {
+    callbacks: Arc<Mutex<Arc<CallbackStates>>>,
     keys: BTreeSet<u64>,
     positions: BTreeSet<TilePos>,
     capacity: usize,
@@ -829,7 +829,7 @@ pub struct PreparedSceneClose<'a> {
     published: bool,
 }
 
-impl PreparedSceneClose<'_> {
+impl PreparedSceneClose {
     fn release(&self, states: &mut CallbackStates) {
         for key in &self.keys {
             states.reserved.remove(key);
@@ -880,7 +880,7 @@ impl PreparedSceneClose<'_> {
     }
 }
 
-impl Drop for PreparedSceneClose<'_> {
+impl Drop for PreparedSceneClose {
     fn drop(&mut self) {
         if !self.published {
             let mut states = self
@@ -2195,7 +2195,59 @@ impl BundleFacts {
         passages: &[u64],
         replacements: &[(u64, EntryFacts, bool)],
         projection: Option<&QuestCallbackProjection>,
-    ) -> Option<PreparedSceneClose<'_>> {
+    ) -> Option<PreparedSceneClose> {
+        self.stage_scene(
+            key,
+            expected,
+            after,
+            passages,
+            replacements,
+            true,
+            projection,
+        )
+    }
+
+    /// Reserve a fenced callback's exact base-map changes across receipt recovery.
+    pub fn stage_fenced_scene(
+        &self,
+        key: u64,
+        expected: u64,
+        after: EntryFacts,
+        projection: Option<&QuestCallbackProjection>,
+    ) -> Option<PreparedSceneClose> {
+        let Some(QuestCallbackProjection::Scene {
+            mutations,
+            source_reset: None,
+            ..
+        }) = projection
+        else {
+            return None;
+        };
+        if mutations.iter().any(|mutation| {
+            matches!(
+                mutation,
+                QuestSceneMutation::Create { .. } | QuestSceneMutation::RemoveCreated { .. }
+            )
+        }) {
+            return None;
+        }
+        self.stage_scene(key, expected, after, &[], &[], false, projection)
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "shares scene reservation across projection phases"
+    )]
+    fn stage_scene(
+        &self,
+        key: u64,
+        expected: u64,
+        after: EntryFacts,
+        passages: &[u64],
+        replacements: &[(u64, EntryFacts, bool)],
+        close: bool,
+        projection: Option<&QuestCallbackProjection>,
+    ) -> Option<PreparedSceneClose> {
         let Some(QuestCallbackProjection::Scene { mutations, .. }) = projection else {
             return None;
         };
@@ -2233,7 +2285,7 @@ impl BundleFacts {
             after,
             passages,
             replacements,
-            true,
+            close,
             projection,
         ) {
             return None;
@@ -2261,7 +2313,7 @@ impl BundleFacts {
         current.reserved_positions.extend(&positions);
         current.scene_reserved_capacity += capacity;
         Some(PreparedSceneClose {
-            callbacks: &self.callbacks,
+            callbacks: Arc::clone(&self.callbacks),
             keys,
             positions,
             capacity,
@@ -2967,6 +3019,49 @@ fn project_scene(
 mod primal_pod_removal_tests {
     use super::*;
     use std::num::NonZeroU32;
+
+    #[test]
+    fn fenced_scene_reserves_every_edit_and_releases_on_refusal() -> Result<(), String> {
+        let map = BundleFacts::default();
+        let at = TilePos {
+            x: 8,
+            y: 8,
+            floor: -7,
+        };
+        let source = placement_key(at, 0).ok_or("source")?;
+        let obstacle = placement_key(at, 1).ok_or("obstacle")?;
+        let entry = EntryFacts {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            terrain_kind: None,
+            appearance_id: 42,
+            blocks_projectile: false,
+            pickupable: false,
+            bound: false,
+            count: 1,
+            sub_type: 0,
+        };
+        let projection = QuestCallbackProjection::Scene {
+            mutations: vec![QuestSceneMutation::Remove {
+                key: obstacle,
+                revision: 0,
+            }],
+            remove_self: false,
+            source_reset: None,
+        };
+        let prepare = || map.stage_fenced_scene(source, 0, entry, Some(&projection));
+        let scene = prepare().ok_or("fenced reservation")?;
+        assert!(!map.base_hidden(obstacle));
+        assert!(prepare().is_none());
+        assert!(!map.apply_quest_callback(obstacle, 0, entry, &[], &[], false, None));
+        drop(scene);
+        assert!(!map.base_hidden(obstacle));
+
+        prepare().ok_or("retry reservation")?.publish();
+        assert!(map.base_hidden(obstacle));
+        assert_eq!(map.object_revision(source), 1);
+        assert!(prepare().is_none());
+        Ok(())
+    }
 
     #[test]
     fn prepared_scene_keeps_unrelated_map_publications() -> Result<(), String> {

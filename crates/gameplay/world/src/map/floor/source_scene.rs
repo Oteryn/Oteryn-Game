@@ -13,6 +13,7 @@ pub struct SceneEvacuation {
     pub creatures_to: MovementLocalPosition,
     pub all: bool,
 }
+#[derive(Clone)]
 pub struct SourceSceneRelocation<'a> {
     cells: &'a NativeEntryMovementCells,
     closed: &'a dyn CellBlocker,
