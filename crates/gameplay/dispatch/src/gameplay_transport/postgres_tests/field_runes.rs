@@ -1821,6 +1821,7 @@ async fn field_scenario_inner(
         format!("FIELD-RUNES transport rune={rune} scenario={scenario:?}: {error}")
     })??;
     eprintln!("FIELD-RUNES transport complete rune={rune} scenario={scenario:?}");
+    let entry_damage_applied = harmful && scenario != Scenario::EntryRecoveryStale;
     if destroy_scenario(scenario) || matches!(scenario, Scenario::GiftOfLife(_)) {
         drop(owner);
         drop(authority);
@@ -1847,11 +1848,8 @@ async fn field_scenario_inner(
         locks,
         i64::from(
             committed
-                && (!harmful
-                    || matches!(
-                        scenario,
-                        Scenario::Hardcore | Scenario::DepartedCaster | Scenario::EntryRecoveryStale
-                    ))
+                && (!entry_damage_applied
+                    || matches!(scenario, Scenario::Hardcore | Scenario::DepartedCaster))
         ),
         "a cast holds PZ without granting a skull"
     );
@@ -2093,13 +2091,16 @@ async fn field_scenario_inner(
             if let Some(reached) = interrupted.as_mut() {
                 assert_eq!(reached.try_recv(), Ok(()));
             }
-            let residual = harmful
+            let residual = entry_damage_applied
                 && scenario != Scenario::EquippedPair
                 && field_residual_ticks(output) > 0
                 && !matches!(
                     scenario,
                     Scenario::PzTick | Scenario::NoPvpTick | Scenario::PeriodicPermissionChange
                 );
+            if scenario == Scenario::EntryRecoveryStale {
+                assert!(tick.is_none(), "a rolled-back replacement leaves no residual condition");
+            }
             if residual && interrupted.is_none() {
                 assert!(
                     tick.is_some(),
@@ -2137,7 +2138,7 @@ async fn field_scenario_inner(
                             .map(|ordinal| i64::from(equipped_hit(scenario, output, ordinal)))
                             .sum(),
                     )
-                } else if harmful {
+                } else if entry_damage_applied {
                     (1, i64::from(equipped_hit(scenario, output, 0)))
                 } else {
                     (0, 0)
