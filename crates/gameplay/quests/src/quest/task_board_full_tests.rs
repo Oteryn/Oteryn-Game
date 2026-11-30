@@ -35,29 +35,47 @@ fn apply(
 }
 
 #[test]
-fn difficulty_gates_counts_and_caps_match_crystal() -> Result<(), TaskBoardRefusal> {
+fn task_board_tier_thresholds_match_reference() {
     let catalogue = creatures();
     let mut ctx = context(&catalogue);
-    for (difficulty, minimum, kills, any, cap) in [
-        (0, 8, 50, 1000, 200000),
-        (1, 30, 100, 2000, 800000),
-        (2, 150, 200, 3000, 3000000),
-        (3, 300, 300, 4000, 799999880000008),
+    for (difficulty, minimum) in [(0, 1), (1, 30), (2, 150), (3, 400)] {
+        for action in [
+            TaskBoardAction::StartWeekly { difficulty },
+            TaskBoardAction::ChangeBountyDifficulty { difficulty },
+        ] {
+            let mut data = TaskBoardData::default();
+            let mut balances = TaskBoardBalances::default();
+            ctx.level = minimum - 1;
+            assert_eq!(
+                apply_action(&mut data, &mut balances, &action, &ctx, &mut |_| 0),
+                Err(TaskBoardRefusal::LevelTooLow),
+                "{action:?} at level {}",
+                ctx.level
+            );
+            assert_eq!(data, TaskBoardData::default());
+            ctx.level = minimum;
+            assert!(
+                apply_action(&mut data, &mut balances, &action, &ctx, &mut |_| 0).is_ok(),
+                "{action:?} at level {}",
+                ctx.level
+            );
+        }
+    }
+}
+
+#[test]
+fn difficulty_counts_and_caps_match_crystal() -> Result<(), TaskBoardRefusal> {
+    let catalogue = creatures();
+    let mut ctx = context(&catalogue);
+    for (difficulty, kills, any, cap) in [
+        (0, 50, 1000, 200000),
+        (1, 100, 2000, 800000),
+        (2, 200, 3000, 3000000),
+        (3, 300, 4000, 799999880000008),
     ] {
         let mut data = TaskBoardData::default();
         let mut balances = TaskBoardBalances::default();
-        ctx.level = minimum - 1;
-        assert_eq!(
-            apply(
-                &mut data,
-                &mut balances,
-                TaskBoardAction::StartWeekly { difficulty },
-                &ctx
-            ),
-            Err(TaskBoardRefusal::LevelTooLow)
-        );
-        assert_eq!(data, TaskBoardData::default());
-        ctx.level = minimum;
+        ctx.level = minimum_level(difficulty).ok_or(TaskBoardRefusal::InvalidInput)?;
         apply(
             &mut data,
             &mut balances,
@@ -346,6 +364,7 @@ fn second_weekly_start_preserves_progress_and_accrued_rewards_until_reset()
 -> Result<(), TaskBoardRefusal> {
     let catalogue = creatures();
     let mut ctx = context(&catalogue);
+    ctx.level = 400;
     let mut data = TaskBoardData::default();
     let mut balances = TaskBoardBalances::default();
     apply(
@@ -687,7 +706,7 @@ fn difficulty_changes_wait_for_reroll_and_preserve_active_reward() -> Result<(),
         Err(TaskBoardRefusal::InvalidInput)
     );
     assert_eq!(data.bounty.difficulty, 0);
-    ctx.level = 300;
+    ctx.level = 400;
     apply(
         &mut data,
         &mut balances,

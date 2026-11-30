@@ -307,14 +307,14 @@ pub struct TaskBoardEffects {
     pub promotion_points: u16,
 }
 
-/// Crystal ioweeklytasks.cpp:1031-1044. Invalid difficulties never silently become Beginner.
+/// Weekly and Bounty difficulty gates from TibiaWiki BR revisions 450081 and 450784.
 #[must_use]
 pub const fn minimum_level(difficulty: u8) -> Option<u32> {
     match difficulty {
-        0 => Some(8),
+        0 => Some(1), // Beginner has no level requirement above the starting level.
         1 => Some(30),
         2 => Some(150),
-        3 => Some(300),
+        3 => Some(400),
         _ => None,
     }
 }
