@@ -2,11 +2,13 @@
 //! Donor: Crystal 201189f8 src/server/network/protocol/protocolgame.cpp:11338,2238.
 //! ACL/doors/kick: Crystal src/map/house/house.cpp:230,252,523,806.
 //! Bounds/UUIDs/CAS: accepted HOUSE-WIRE-1 D1261/D1350/D1354/D1384 (task parity table).
-pub use oteryn_session::property_services::house::{
-    HouseAclRead, HouseAclSelector, HouseAclSnapshot, decode_house_acl_snapshot,
-    encode_house_acl_snapshot,
-};
+use oteryn_session::property_services::house as wire;
 pub use oteryn_session::property_services::house_sale;
+pub use wire::{
+    CAPABILITY_HOUSE_AUCTION_ORDER_V1, CAPABILITY_HOUSE_GUILD_ACL_V1,
+    COMMAND_TYPE_HOUSE_AUCTION_LIST, COMMAND_TYPE_HOUSE_QUERY, HouseAclRead, HouseAclSelector,
+    HouseAclSnapshot, decode_house_acl_snapshot, encode_house_acl_snapshot,
+};
 
 use crate::raw_feature::FeatureCommand;
 type Result<T> = std::result::Result<T, &'static str>;
@@ -103,6 +105,30 @@ pub fn query(world: [u8; 16], town: &str, cursor: Option<&str>) -> Result<Featur
         payload,
     })
 }
+pub fn auction_query(world: [u8; 16], town: &str, cursor: Option<&str>) -> Result<FeatureCommand> {
+    let mut command = query(world, town, cursor)?;
+    command.capability = CAPABILITY_HOUSE_AUCTION_ORDER_V1;
+    command.kind = COMMAND_TYPE_HOUSE_AUCTION_LIST;
+    Ok(command)
+}
+
+pub fn guild_acl(
+    world: [u8; 16],
+    house: &str,
+    revision: u64,
+    subowners: bool,
+    rules: &[&str],
+) -> Result<FeatureCommand> {
+    let payload = wire::encode_house_guild_acl(world, house, subowners, revision, rules).map_err(
+        |_| "Guild access list exceeds the server limits or has an invalid house target",
+    )?;
+    Ok(FeatureCommand {
+        capability: CAPABILITY_HOUSE_GUILD_ACL_V1,
+        kind: wire::COMMAND_TYPE_HOUSE_GUILD_ACL,
+        payload,
+    })
+}
+
 pub fn mutation(
     world: [u8; 16],
     house: &str,
@@ -244,17 +270,29 @@ fn row(body: &[u8]) -> Result<Row> {
     Ok(row)
 }
 pub fn page(body: &[u8]) -> Result<Page> {
-    require(body.len() <= 32768, "Page too large")?;
+    decode_page(body, false)
+}
+
+pub fn auction_page(body: &[u8]) -> Result<Page> {
+    decode_page(body, true)
+}
+
+fn decode_page(body: &[u8], auction_order: bool) -> Result<Page> {
+    require(body.len() <= wire::MAX_RESULT_BYTES, "Page too large")?;
     let mut r = Reader(body);
     let mut page = Page::default();
     let mut disposition = None;
     while !r.0.is_empty() {
         match r.var()? {
             8 if disposition.is_none() => disposition = Some(r.var()?),
-            26 if page.rows.len() < 20 => {
+            26 if page.rows.len() < wire::PAGE_SIZE => {
                 let row = row(r.bytes()?)?;
                 require(
-                    page.rows.last().is_none_or(|old| old.house < row.house),
+                    if auction_order {
+                        !page.rows.iter().any(|old| old.house == row.house)
+                    } else {
+                        page.rows.last().is_none_or(|old| old.house < row.house)
+                    },
                     "Unordered page",
                 )?;
                 page.rows.push(row);
@@ -264,13 +302,24 @@ pub fn page(body: &[u8]) -> Result<Page> {
         }
     }
     require(disposition == Some(1), "Server refused catalogue")?;
-    require(
-        !(page
-            .cursor
-            .as_ref()
-            .is_some_and(|c| page.rows.last().is_none_or(|r| &r.house != c))),
-        "Invalid page cursor",
-    )?;
+    if let Some(cursor) = &page.cursor {
+        let valid = page.rows.last().is_some_and(|row| {
+            if auction_order {
+                cursor.split_once('/').is_some_and(|(end, key)| {
+                    key == row.house
+                        && end.parse::<i64>().is_ok_and(|end| {
+                            end == i64::MAX
+                                || u64::try_from(end)
+                                    .ok()
+                                    .is_some_and(|end| row.ends == Some(end))
+                        })
+                })
+            } else {
+                cursor == &row.house
+            }
+        });
+        require(valid, "Invalid page cursor")?;
+    }
     Ok(page)
 }
 pub fn result(body: &[u8]) -> Result<(u64, u64)> {

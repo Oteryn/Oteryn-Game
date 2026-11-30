@@ -1879,8 +1879,12 @@ pub(in crate::content) fn qualifies_primal_lobby_cells(
                 .spell_tiles()
                 .lookup(room.movement_cells().scope(), LogicalCell { x, y, z })
                 .is_ok_and(|actual| {
-                    actual.flags() == tile.semantics.flags
-                        && actual.ground_source_id() == tile.semantics.ground
+                    // The Channel can conservatively block projectiles and
+                    // unclassified neighbour cells. Match the staging layout here.
+                    // The caller checks live collision for the pads and exit.
+                    actual.ground_source_id() == tile.semantics.ground
+                        && actual.flags().floor_change == tile.semantics.flags.floor_change
+                        && actual.flags().protection_zone == tile.semantics.flags.protection_zone
                         && actual.ground_speed() == tile.semantics.ground_speed
                         && actual.top_source_ids() == tile.semantics.top_ids
                 })

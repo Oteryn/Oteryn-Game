@@ -474,10 +474,7 @@ async fn walk_bear_route(
     path: &[StepDirection],
 ) -> TestResult {
     for direction in path.iter().copied() {
-        let from = tile(client.world_spatial().actor_position)?;
-        let expected =
-            destination(world, from, direction).ok_or("bear route has no compiled landing")?;
-        let step_wait_ms = harness_support::route_step(client, direction, expected).await?;
+        let step_wait_ms = harness_support::route_step(client, world, direction).await?;
         verdict::Harness::global().progress("walk");
         if step_wait_ms != 0 {
             client

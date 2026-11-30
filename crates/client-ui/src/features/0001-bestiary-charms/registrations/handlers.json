@@ -1,11 +1,18 @@
 {
   "mechanic": "0001-bestiary-charms",
   "kind": "handlers",
-  "id": "0001-bestiary-charms-unsupported",
-  "status": "unsupported",
-  "reason": "Command dispatch moves with CLIENT-STRUCT-5; step 4 owns the feature UI and mappings.",
-  "commands": [4, 5],
+  "id": "0001-bestiary-charms-retired",
+  "status": "retired",
+  "reason": "Bestiary and Charms use negotiated progression command 84.",
+  "commands": [
+    4,
+    5
+  ],
+  "replacement": 67,
+  "entry_owner": "native",
+  "entry": "features/0067-bestiary-charm-progression/protocol.rs::command",
+  "test": "bevy_shell/game_ui/bestiary/tests.rs::cgap_0001_bestiary_charms",
   "not_applicable": {
-    "input": "Cyclopedia commands are selected from page controls, not keybindings."
+    "input": "Cyclopedia controls choose progression actions."
   }
 }

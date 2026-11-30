@@ -156,6 +156,7 @@ impl<S: SessionStream> Session<S> {
         )?;
         validate_entities(Some(&state), self.entities.as_ref())?;
         self.appearance = Some(state);
+        replay_capture::retain_delta(&mut self.replay.appearance_deltas, sequence, &delta);
         if self.capture_appearance_catalogue && matches!(&value, AppearanceUpdate::Catalogue(_)) {
             self.capture_appearance_catalogue = false;
             self.captured_appearance_catalogue = Some(crate::GatedDelta {

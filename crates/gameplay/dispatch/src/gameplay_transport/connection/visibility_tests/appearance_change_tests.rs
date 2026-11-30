@@ -613,6 +613,7 @@ fn qualification_session_decodes_served_visibility_and_guarded_step() -> TestRes
                         .ok_or("qualification capability selection")?;
                 assert_eq!(selected.as_slice(), spatial);
                 let mut admitted = session(&[6], SessionContinuity::FRESH);
+                admitted.continuity.house_input_pending = Some(true);
                 admitted.continuity.selected_capabilities = selected;
                 let (mut server, client) = tokio::io::duplex(256 * 1024);
                 let serving = async {

@@ -4,7 +4,9 @@
 
 pub(super) mod appearance_change;
 mod authority;
-pub use authority::{AchievementNoticeObservation, DepotObservation, FreshAdmissionAuthority};
+pub use authority::{
+    AchievementNoticeObservation, DepotObservation, EventUseError, FreshAdmissionAuthority,
+};
 mod gameplay_idle;
 pub use gameplay_idle::{GameplayIdlePolicy, GameplayIdleState};
 mod moved_step;
@@ -31,12 +33,38 @@ pub(super) async fn test_analyser_route(
     }
 }
 
+#[cfg(test)]
+pub(super) async fn test_use_frame(
+    owner: &super::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    frame: &[u8],
+    items: &mut Option<SessionItemView>,
+) -> Option<UseOutcome> {
+    let command = crate::foundation::decode_wire_envelope(frame)
+        .ok()?
+        .client_command(admitted.continuity.connection_generation)
+        .ok()?;
+    if command.command_type != oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT {
+        return None;
+    }
+    let actor = admitted.runtime_actor?;
+    match routing::use_item::route(owner, actor, admitted, command, items, &mut None, &None)
+        .await
+        .ok()?
+    {
+        routing::Dispatch::Use(outcome) => Some(outcome),
+        _ => None,
+    }
+}
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) use serve::{COMMAND_CHECKOUT_GATE, CommandCheckoutGate};
 mod serve;
 use crate::combat_pickup::GroundPickupError;
 use routing::Dispatch;
-#[cfg(test)]
-pub(in crate::gameplay_transport) use serve::regression_routed_step;
 use serve::serve_admitted_actor;
+#[cfg(test)]
+pub(in crate::gameplay_transport) use serve::{melee_tick_test, regression_routed_step};
 #[path = "newhaven_travel_transport.rs"]
 mod newhaven_travel_transport;
 #[path = "server_save_countdown_transport.rs"]
@@ -334,6 +362,7 @@ pub struct SessionContinuity {
     pub overlay_revision: u64,
     /// Last complete own-actor vitals state actually transmitted.
     pub vitals_revision: u64,
+    pub cooldown_revision: u64,
     /// `ACCOUNT_ACHIEVEMENT_NOTICES` (domain 13, ACHIEVEMENT-0 §5): `None` when the session did
     /// not select capability 8, which production never does before capability negotiation is
     /// composed. Otherwise the domain's revision: 0 at the session's first snapshot, plus 1 for
@@ -342,6 +371,12 @@ pub struct SessionContinuity {
     /// CAP-NEG-1: the capabilities selected at this GameSession's fresh admission. A resume or
     /// channel transfer carries them unchanged and never widens them.
     pub selected_capabilities: SelectedCapabilities,
+    /// Whether this transport still owes the durable first-input receipt for
+    /// a House handoff. A replacement cannot clear the old transport's flag.
+    /// None preserves the admission authority's guard for other owners.
+    pub house_input_pending: Option<bool>,
+    /// The join-time durable lookup found no activity origin for this exact GameSession.
+    pub non_activity_session: Option<GameSessionId>,
     /// ITEM-VIEW-1b: the item handle counter, the domain 9 and 11 high-water revisions and the
     /// open corpse. Used only with capability 4; a resume or channel transfer carries it.
     pub item_view: ItemViewContinuity,
@@ -396,8 +431,11 @@ impl SessionContinuity {
         presentation_revision: 0,
         overlay_revision: 0,
         vitals_revision: 0,
+        cooldown_revision: 0,
         achievement_notice_revision: None,
         selected_capabilities: SelectedCapabilities::NONE,
+        house_input_pending: Some(false),
+        non_activity_session: None,
         item_view: ItemViewContinuity {
             handle_counter: 0,
             inventory_revision: 0,
@@ -492,6 +530,10 @@ pub enum AdmissionRefusal {
     Rejected,
     /// The owning authority could not decide; nothing was admitted.
     Unavailable,
+    /// Fresh admission exhausted its wait for the single PostgreSQL holder.
+    PostgresHolderUnavailable {
+        waited: std::time::Duration,
+    },
     /// Refused with an N8 admission refusal code (ARCH-LOGIN-FIRST-PACKETS-V1 §1.2); nothing
     /// was admitted. The client receives the code in one `ProtocolError` before the close.
     Classified(FoundationProtocolError),
@@ -501,6 +543,18 @@ pub enum AdmissionRefusal {
     /// Sent as `RECOVERY_CAPABILITY_REQUIRED` (1118, CP D1187); no claim is released and no
     /// recovery grant is consumed.
     RecoveryCapabilityRequired,
+}
+
+impl AdmissionRefusal {
+    pub(super) fn protocol_error(self) -> Option<FoundationProtocolError> {
+        match self {
+            Self::Classified(error) => Some(error),
+            Self::PostgresHolderUnavailable { .. } => {
+                Some(FoundationProtocolError::AdmissionRootUnavailable)
+            }
+            _ => None,
+        }
+    }
 }
 
 /// N8: the one pre-admission refusal frame is written and flushed within this bound, or dropped.
@@ -538,7 +592,10 @@ pub(super) fn report_admission_refusal(refusal: AdmissionRefusal) {
             )
         }
         AdmissionRefusal::Unavailable => ("unavailable", None),
-        AdmissionRefusal::Classified(error) => ("classified", Some(error)),
+        AdmissionRefusal::Classified(_) => ("classified", refusal.protocol_error()),
+        AdmissionRefusal::PostgresHolderUnavailable { .. } => {
+            ("unavailable", refusal.protocol_error())
+        }
         AdmissionRefusal::Queued(_) => ("queued", None),
         AdmissionRefusal::RecoveryCapabilityRequired => ("recovery_capability", None),
     };
@@ -620,6 +677,138 @@ pub struct UseCommand {
     pub game_session_id: GameSessionId,
     pub command_id: u64,
     pub item_fence: Option<CurrentCharacterItemFence>,
+}
+
+/// A command failure classified before the transport closes its connection.
+#[derive(Debug)]
+pub struct CommandFailure {
+    pub(super) stage: &'static str,
+    pub(super) kind: String,
+}
+
+impl CommandFailure {
+    pub(super) fn new(stage: &'static str, kind: &'static str) -> Self {
+        Self {
+            stage,
+            kind: kind.into(),
+        }
+    }
+
+    pub(super) fn coded(stage: &'static str, error: impl std::fmt::Debug) -> Self {
+        // Only the variant name is diagnostic. Do not emit fields carried by errors.
+        let debug = format!("{error:?}");
+        let kind = if debug == "Database(RetryableStatement)" {
+            "RetryableStatement"
+        } else {
+            debug
+                .split(['(', '{', ' ', ':'])
+                .next()
+                .filter(|variant| {
+                    !variant.is_empty()
+                        && variant
+                            .bytes()
+                            .all(|byte| byte.is_ascii_alphanumeric() || byte == b'_')
+                })
+                .unwrap_or("OwnerError")
+        }
+        .into();
+        Self { stage, kind }
+    }
+}
+
+pub(super) fn retryable_command_read(error: &crate::durability::DurabilityError) -> bool {
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    matches!(
+        error,
+        DurabilityError::RootUnavailable
+            | DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+    )
+}
+
+/// An unresolved USE owner operation or an error reading its historical receipt.
+#[derive(Debug)]
+pub enum UseOwnerError {
+    EventPreflight,
+    Unresolved,
+    CarriedQuestReceipt(crate::durability::character_progression::CharacterProgressionError),
+    CosmeticReceipt(crate::durability::DurabilityError),
+    CosmeticInventory(crate::durability::item_use::ItemUseError),
+    CosmeticCommit(crate::durability::DurabilityError),
+}
+
+impl UseOwnerError {
+    pub(super) fn retryable_read(&self) -> bool {
+        use crate::durability::character_progression::CharacterProgressionError;
+        use crate::durability::item_use::ItemUseError;
+
+        match self {
+            Self::EventPreflight => true,
+            Self::CarriedQuestReceipt(CharacterProgressionError::Unavailable(error))
+            | Self::CosmeticReceipt(error)
+            | Self::CosmeticInventory(ItemUseError::Unavailable(error)) => {
+                retryable_command_read(error)
+            }
+            _ => false,
+        }
+    }
+
+    /// Retries only interrupted reads. The caller decides whether the still
+    /// unclassified receipt can belong to a previously dispatched command.
+    pub(super) async fn read<T>(
+        root: &crate::durability::DurabilityRoot,
+        mut read: impl AsyncFnMut() -> Result<T, Self>,
+    ) -> Result<T, Self> {
+        let retry = super::AdmissionRetryBudget::for_command(root);
+        loop {
+            let result = read().await;
+            if result.as_ref().is_err_and(|error| error.retryable_read())
+                && retry
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+            {
+                continue;
+            }
+            return result;
+        }
+    }
+
+    pub(super) fn failure(self, stage: &'static str) -> CommandFailure {
+        use crate::durability::character_progression::CharacterProgressionError::Unavailable;
+        use crate::durability::item_use::ItemUseError;
+
+        match self {
+            Self::EventPreflight => CommandFailure::new(stage, "EventPreflightUnavailable"),
+            Self::Unresolved => CommandFailure::new(stage, "OwnerOutcomeUnavailable"),
+            Self::CarriedQuestReceipt(Unavailable(error)) => {
+                CommandFailure::coded("carried_quest_receipt", error)
+            }
+            Self::CarriedQuestReceipt(error) => {
+                CommandFailure::coded("carried_quest_receipt", error)
+            }
+            Self::CosmeticReceipt(error) => CommandFailure::coded("cosmetic_receipt", error),
+            Self::CosmeticInventory(ItemUseError::Unavailable(error)) => {
+                CommandFailure::coded("cosmetic_inventory", error)
+            }
+            Self::CosmeticInventory(error) => CommandFailure::coded("cosmetic_inventory", error),
+            Self::CosmeticCommit(error) => CommandFailure::coded("cosmetic_consume", error),
+        }
+    }
+}
+
+impl From<EventUseError> for UseOwnerError {
+    fn from(error: EventUseError) -> Self {
+        match error {
+            EventUseError::Retryable => Self::EventPreflight,
+            EventUseError::Unavailable => Self::Unresolved,
+        }
+    }
+}
+
+impl From<()> for UseOwnerError {
+    fn from((): ()) -> Self {
+        Self::Unresolved
+    }
 }
 
 /// The outcome of one `USE_INTENT`: its disposition and, only when it committed a transition,
@@ -763,6 +952,21 @@ impl Liveness {
         Ok(next)
     }
 
+    fn ack_applied<A: FreshAdmissionAuthority>(
+        &mut self,
+        authority: &A,
+        admitted: &AdmittedSession,
+        ack: oteryn_protocol_oteryn::LivenessAckView,
+    ) -> Result<(), FoundationProtocolError> {
+        self.ack(ack.probe_id)?;
+        if let Some(applied) = ack.last_applied_server_sequence
+            && applied <= admitted.continuity.server_sequence
+        {
+            authority.npc_replies_acknowledged(admitted.game_session_id, applied);
+        }
+        Ok(())
+    }
+
     /// An ack of a probe never sent is a protocol violation.
     fn ack(&mut self, probe_id: u64) -> Result<(), FoundationProtocolError> {
         if probe_id == 0 || probe_id > self.last_sent {
@@ -822,7 +1026,7 @@ where
                     supported_capabilities: resume.supported_capabilities,
                 })
                 .await;
-            let resumed = match resumed {
+            let mut resumed = match resumed {
                 Ok(resumed) => resumed,
                 // ADMIT0 §4: the owner reached this only after authenticating the recovery
                 // credential, so the typed refusal may be revealed. One frame, then close.
@@ -857,7 +1061,7 @@ where
             }
             // A real activity receipt/current owner supplies the exact scope;
             // no House acknowledgement or unsolicited command result is used.
-            let Ok(activity_scope) = authority.activity_scope_snapshot(resumed).await else {
+            let Ok(activity_scope) = authority.activity_scope_snapshot(&mut resumed).await else {
                 super::operator_event(&format!(
                     "event=resume_bootstrap_failed phase=activity_scope code={}",
                     FoundationProtocolError::SessionJoinUnavailable.code()
@@ -903,7 +1107,6 @@ where
                 write_frame(stream, &ack)
                     .await
                     .map_err(|_| ConnectionEnd::AdmittedThenDisconnected(resumed))?;
-                let mut resumed = resumed;
                 resumed.continuity.server_sequence += 1;
                 return Ok(resumed);
             }
@@ -958,7 +1161,7 @@ where
         Ok(admitted) => admitted,
         Err(refusal) => {
             report_admission_refusal(refusal);
-            if let AdmissionRefusal::Classified(error) = refusal {
+            if let Some(error) = refusal.protocol_error() {
                 // N8: exactly one ProtocolError at generation 0, then close. A slow or
                 // failed peer write changes nothing: the refusal already stands.
                 let _ = tokio::time::timeout(
@@ -1265,7 +1468,8 @@ where
 {
     #[cfg(test)]
     super::monk_save::postgres_tests::maintain_authority_ready(authority).await;
-    let end = Box::pin(serve_admitted_actor(stream, admitted, authority, policy)).await;
+    let serving = Box::pin(serve_admitted_actor(stream, admitted, authority, policy));
+    let end = crate::durability::with_holder_session(serving).await;
     let ended = match end {
         ConnectionEnd::AdmittedThenClosed(current, _)
         | ConnectionEnd::AdmittedThenDisconnected(current)
@@ -1377,15 +1581,26 @@ fn item_view_delta(
     delta: &ItemViewDelta,
 ) -> Option<(u64, Vec<u8>)> {
     let delta_sequence = sequence.checked_add(1)?;
-    let frame = encode_state_delta(
-        generation,
-        delta_sequence,
-        delta.domain_id,
-        delta.from,
-        delta.to,
-        delta.delta_type,
-        &delta.payload,
-    )
+    let frame = if delta.npc_purchase_command_ids.is_empty() {
+        encode_state_delta(
+            generation,
+            delta_sequence,
+            delta.domain_id,
+            delta.from,
+            delta.to,
+            delta.delta_type,
+            &delta.payload,
+        )
+    } else {
+        oteryn_protocol_oteryn::encode_npc_purchase_inventory_delta(
+            generation,
+            delta_sequence,
+            delta.from,
+            delta.to,
+            &delta.payload,
+            &delta.npc_purchase_command_ids,
+        )
+    }
     .ok()?;
     Some((delta_sequence, frame))
 }
@@ -1433,9 +1648,17 @@ async fn world_map_frames<A: FreshAdmissionAuthority>(
     sequence: u64,
     view: &mut SessionMapView,
     items: &mut SessionItemView,
+    background: bool,
 ) -> Option<Option<(u64, Vec<Vec<u8>>)>> {
-    match authority.observe_world_map(actor, view, items).await? {
-        Ok(None) => Some(None),
+    let observation = if background {
+        authority
+            .observe_background_world_map(actor, view, items)
+            .await
+    } else {
+        authority.observe_world_map(actor, view, items).await
+    };
+    match observation? {
+        Ok(None) | Err(MapViewError::HolderBusy) => Some(None),
         Ok(Some(MapUpdate::Delta(delta))) => {
             let (sequence, frame) = item_view_delta(generation, sequence, &delta)?;
             Some(Some((sequence, vec![frame])))
@@ -1630,7 +1853,7 @@ async fn close_admitted<S: AsyncWrite + Unpin>(
 /// prepared or sent reports `SESSION_JOIN_UNAVAILABLE` once before the transport closes, at
 /// `generation` (0 before the client was told it was admitted). A slow or failed write changes
 /// nothing: the end stays the same.
-async fn send_join_unavailable<S: AsyncWrite + Unpin>(stream: &mut S, generation: u64) {
+pub(super) async fn send_join_unavailable<S: AsyncWrite + Unpin>(stream: &mut S, generation: u64) {
     let _ = tokio::time::timeout(
         ADMISSION_REFUSAL_WRITE_BOUND,
         send_error(
