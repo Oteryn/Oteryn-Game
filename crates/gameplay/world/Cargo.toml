@@ -20,6 +20,7 @@ test-support = ["oteryn-gameplay-content/test-support", "oteryn-gameplay-durabil
 oteryn-error-codes = { version = "=0.1.0", path = "../../error-codes" }
 oteryn-gameplay-characters = { version = "=0.1.0", path = "../characters" }
 oteryn-gameplay-items = { version = "=0.1.0", path = "../items" }
+oteryn-gameplay-world-change = { version = "=0.1.0", path = "../world-change" }
 oteryn-gameplay-housing = { version = "=0.1.0", path = "../housing" }
 oteryn-foundation = { version = "=0.1.0", path = "../../foundation" }
 oteryn-gameplay-content = { version = "=0.1.0", path = "../content" }

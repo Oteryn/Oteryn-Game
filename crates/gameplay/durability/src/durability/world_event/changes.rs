@@ -92,6 +92,11 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
             {
                 continue;
             }
+            Some(oteryn_gameplay_world_change::counter::ordered_use::mummy::KEY)
+                if entry["trigger"]["kind"] == "ordered_use" =>
+            {
+                continue;
+            }
             Some("thawing") => 0,
             Some("their_masters_voice") => 1,
             Some("oriental_trader") => {
