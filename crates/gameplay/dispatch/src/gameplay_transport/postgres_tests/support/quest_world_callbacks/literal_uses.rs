@@ -71,6 +71,14 @@ fn exercise_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
+        let world = if callback.effects.timed_item_placement.is_some() {
+            world_with_extra(
+                &callback, trigger, appearance, ordinal, &[], &[],
+                Some((generation.native_gameplay().ok_or("native")?, &[])),
+            )?
+        } else {
+            world
+        };
         let cells = world
             .movement_cells(activated.qualified_room().movement_cells())
             .map_err(debug)?;
@@ -320,6 +328,16 @@ fn exercise_case(
                 &h, &mut owner, admitted, &callback, target, stage.ok_or("mailbox stage")?, selected,
             )
             .await;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return result;
+        }
+        if callback.effects.timed_item_placement.is_some() {
+            let result = super::super::q115_thieves_guild_fixtures::exercise(
+                &h, &mut owner, admitted, &callback, target, stage.ok_or("Cathedral stage")?,
+            ).await;
             drop(owner);
             drop(authority);
             drop(seal);

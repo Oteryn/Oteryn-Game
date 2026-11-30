@@ -54,7 +54,7 @@ pub use feroxa_map_phases::{FeroxaPhaseTile, prepare_feroxa_phase};
 use quest_callbacks::CallbackStates;
 pub use quest_callbacks::{
     ArenaPillarProjection, CapturedMovementItem, ElementalArrivalReservation, PreparedSceneClose,
-    PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove, QuestSceneMutation,
+    PreparedTimedPlacement, PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove, QuestSceneMutation,
     QuestTimedPassage, RafzaneElevator, SourceBossLeverProjection,
 };
 
@@ -425,12 +425,13 @@ impl BundleFacts {
         // 4851 and 4996: Banuta monument and broken amphora after Snake Destroyer strikes.
         // 7252: painted baby seal (Crystal actions_paint.lua:27), absent from the base palette.
         // 7845: the lava created by Crystal Brotherhood lever 3047.
+        // 7872: the temporary Thieves Guild Cathedral wall note.
         // 13842: W05b Thawing ice flower (Crystal thawing.lua:1).
         // 17678 and 17680: Rafzan's smashed trunk and sign, restored by timer.
         let mut movement_solidities = BTreeMap::new();
         let movement_definitions: BTreeMap<_, _> = [
             188, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5658, 5687, 5858,
-            6473, 6474, 7181, 7252, 7845, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938,
+            6473, 6474, 7181, 7252, 7845, 7872, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938,
             9939, 10186, 10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020, 14053,
             14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255, 17678, 17680, 17939, 21804,
             21805, 21812, 22059, 22074, 26077, 26087, 26100, 49362,

@@ -1138,6 +1138,9 @@ pub(super) fn world_cells(
         crate::foundation::ChannelId::decode(&id(43)).map_err(debug)?,
         |key| {
             let (native, _) = native_items?;
+            if callback.effects.timed_item_placement.is_some() {
+                return crate::map::boot::native_item_definition(Some(native), key);
+            }
             Some(crate::map::facts::ItemDefinition {
                 reference: native
                     .item_index()?

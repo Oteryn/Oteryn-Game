@@ -47,7 +47,12 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:1793-1796",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_thieves_guild_quest/actions_note.lua:1-24"
       ],
-      "effects": {},
+      "effects": {
+        "timed_item_placement": {
+          "appearance": 7872,
+          "lifetime_ms": 300000
+        }
+      },
       "present": []
     },
     {

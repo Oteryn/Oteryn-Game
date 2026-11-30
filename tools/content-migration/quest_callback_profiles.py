@@ -149,6 +149,7 @@ def admit_route_scenery(root, generated, profile_path, manifest_path, order, can
         4851: True,
         4995: True,
         4996: True,
+        7872: False,  # Crystal Cathedral wall note (actions_note.lua:19).
     }
     # Crystal 201189f8 data/items/items.xml:4618-4624,7640-7647 agrees with the retained XML.
     # The appearance flags make intact bars solid and trashed bars walkable.
