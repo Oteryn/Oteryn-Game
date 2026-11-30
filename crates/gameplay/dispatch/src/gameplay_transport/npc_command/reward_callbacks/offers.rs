@@ -4,7 +4,8 @@ use super::*;
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
-const MAX_OFFERS: usize = 640;
+// The embedded catalogue registers 737 offers. Leave room for the bounded fixture overlay.
+const MAX_OFFERS: usize = 750;
 const SHARED_OFFERS: &str =
     include_str!("../../../../../../../content/quests/shared-reward-offers.json");
 const SOURCES: &[&str] = &[
@@ -37,6 +38,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/tower-defence.json"),
     include_str!("../../../../../../../content/quests/npc-offers/travora-tickets.json"),
     include_str!("../../../../../../../content/quests/npc-offers/vampire-hunter.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/wrath-city.json"),
 ];
 
 pub(super) fn load(
@@ -189,7 +191,8 @@ fn twenty_miles_assist_is_offered_only_at_the_confirmation_stage()
                     0,
                     "assist",
                     state.catalogue(),
-                    &tracks
+                    &tracks,
+                    None,
                 )),
                 expected,
                 "{npc} at stage {stage:?}"

@@ -3017,6 +3017,99 @@
       ]
     },
     {
+      "npc": "oteryn:npc.gnomux",
+      "service": "oteryn:service.quest.spike.gnomux",
+      "offers": [
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i19203",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 150,
+          "count": 1,
+          "sub_type": null,
+          "requirements": []
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i19204",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 150,
+          "count": 1,
+          "sub_type": null,
+          "requirements": []
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i19205",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 150,
+          "count": 1,
+          "sub_type": null,
+          "requirements": []
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i19206",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 500,
+          "count": 1,
+          "sub_type": null,
+          "requirements": []
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i19207",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 250,
+          "count": 1,
+          "sub_type": null,
+          "requirements": []
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i19214",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 250,
+          "count": 1,
+          "sub_type": null,
+          "requirements": []
+        },
+        {
+          "item": {
+            "family": "Item",
+            "key": "oteryn:item.tibia.i19219",
+            "revision": "definition-r1"
+          },
+          "direction": "SellToPlayer",
+          "unit_price": 100,
+          "count": 1,
+          "sub_type": null,
+          "requirements": []
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/gnomux.lua:26-37"
+      ]
+    },
+    {
       "npc": "oteryn:npc.hairycles",
       "service": "oteryn:service.trade.hairycles",
       "offers": [

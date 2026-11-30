@@ -1,0 +1,406 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.zalamon",
+      "keywords": [
+        "supplies",
+        "zzuppliezz"
+      ],
+      "topic": 0,
+      "next_topic": 41,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/wrath-city/supplies",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 21,
+          "maximum": 21
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": -1,
+          "maximum": 33
+        }
+      ],
+      "reply": [
+        "Can you gather weapons and fish for the resistance?"
+      ],
+      "requires_premium": true
+    },
+    {
+      "npc": "oteryn:npc.zalamon",
+      "keywords": [
+        "supplies",
+        "zzuppliezz"
+      ],
+      "topic": 0,
+      "next_topic": 42,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/wrath-city/supplies",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/wrath-city/crate",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/wrath-city/fish",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/wrath-city/prisoners",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 21,
+          "maximum": 21
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": -1,
+          "maximum": 33
+        }
+      ],
+      "reply": [
+        "Already finished? Did you get zze zzuppliezz I requezzted from you?"
+      ],
+      "requires_premium": true
+    },
+    {
+      "npc": "oteryn:npc.zalamon",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 42,
+      "next_topic": 43,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/wrath-city/supplies",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/wrath-city/crate",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/wrath-city/fish",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/wrath-city/prisoners",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 21,
+          "maximum": 21
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": -1,
+          "maximum": 33
+        }
+      ],
+      "reply": [
+        "I zzee, zzere izz fish, weaponzz and... more fish? And zze prizzonerzz have been zzupplied azz well, very good! Will you give zze itemzz to me?"
+      ],
+      "requires_premium": true
+    },
+    {
+      "npc": "oteryn:npc.zalamon",
+      "keywords": [
+        "supplies",
+        "zzuppliezz"
+      ],
+      "topic": 0,
+      "next_topic": 44,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 21,
+          "maximum": 21
+        },
+        {
+          "track": "oteryn:quest-progress/wrath-city/supplies",
+          "minimum": 2,
+          "maximum": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": -1,
+          "maximum": 33
+        }
+      ],
+      "reply": [
+        "Can you gather weapons and fish for the resistance?"
+      ],
+      "requires_premium": true,
+      "elapsed_at_least": {
+        "track": "oteryn:quest-progress/wrath-city/last-report",
+        "seconds": 86400
+      }
+    },
+    {
+      "npc": "oteryn:npc.chartan",
+      "keywords": [
+        "supplies",
+        "zzuppliezz"
+      ],
+      "topic": 0,
+      "next_topic": 41,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/wrath-city/supplies",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 21,
+          "maximum": 21
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 34,
+          "maximum": 34
+        }
+      ],
+      "reply": [
+        "Can you gather weapons and fish for the resistance?"
+      ],
+      "requires_premium": true
+    },
+    {
+      "npc": "oteryn:npc.chartan",
+      "keywords": [
+        "supplies",
+        "zzuppliezz"
+      ],
+      "topic": 0,
+      "next_topic": 42,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/wrath-city/supplies",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/wrath-city/crate",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/wrath-city/fish",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/wrath-city/prisoners",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 21,
+          "maximum": 21
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 34,
+          "maximum": 34
+        }
+      ],
+      "reply": [
+        "Already finished? Did you get zze zzuppliezz I requezzted from you?"
+      ],
+      "requires_premium": true
+    },
+    {
+      "npc": "oteryn:npc.chartan",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 42,
+      "next_topic": 43,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/wrath-city/supplies",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/wrath-city/crate",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/wrath-city/fish",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/wrath-city/prisoners",
+          "minimum": 1,
+          "maximum": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 21,
+          "maximum": 21
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 34,
+          "maximum": 34
+        }
+      ],
+      "reply": [
+        "I zzee, zzere izz fish, weaponzz and... more fish? And zze prizzonerzz have been zzupplied azz well, very good! Will you give zze itemzz to me?"
+      ],
+      "requires_premium": true
+    },
+    {
+      "npc": "oteryn:npc.chartan",
+      "keywords": [
+        "supplies",
+        "zzuppliezz"
+      ],
+      "topic": 0,
+      "next_topic": 44,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_54/children_of_the_revolution/questline",
+          "minimum": 21,
+          "maximum": 21
+        },
+        {
+          "track": "oteryn:quest-progress/wrath-city/supplies",
+          "minimum": 2,
+          "maximum": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 34,
+          "maximum": 34
+        }
+      ],
+      "reply": [
+        "Can you gather weapons and fish for the resistance?"
+      ],
+      "requires_premium": true,
+      "elapsed_at_least": {
+        "track": "oteryn:quest-progress/wrath-city/last-report",
+        "seconds": 86400
+      }
+    },
+    {
+      "npc": "oteryn:npc.zlak",
+      "keywords": [
+        "mission",
+        "imperial hunt"
+      ],
+      "topic": 0,
+      "next_topic": 45,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission06",
+          "minimum": 5,
+          "maximum": 5
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 23,
+          "maximum": 23
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "The officials are gone. Will you eliminate six imperial nobles?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zlak",
+      "keywords": [
+        "mission"
+      ],
+      "msg_contains": true,
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/stage",
+          "minimum": 6,
+          "maximum": 6
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 24,
+          "maximum": 24
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/mission07",
+          "minimum": 6,
+          "maximum": 6
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "Word of your deeds is spreading. Your next mission will be a strike into the heart of the empire."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.zizzle",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/chosen/wrath/stage",
+          "minimum": 6,
+          "maximum": 6
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_6/wrath_of_the_emperor/questline",
+          "minimum": 26,
+          "maximum": 26
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "The emperor has bound the dragon in an eternal slumber. Are you prepared to enter its dreams?"
+      ],
+      "msg_contains": true
+    }
+  ]
+}

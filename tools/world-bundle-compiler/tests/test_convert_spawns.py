@@ -28,12 +28,12 @@ class ConvertSpawnsTest(unittest.TestCase):
 
     def test_counts(self):
         # Includes Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
-        self.assertEqual(len(self.records), 55076)
+        self.assertEqual(len(self.records), 55084)
         self.assertEqual(
-            sum(len(r["declaration"]["points"]) for r in self.records), 88478
+            sum(len(r["declaration"]["points"]) for r in self.records), 88486
         )
-        self.assertEqual(self.index["record_count"], 55076)
-        self.assertEqual(self.index["point_count"], 88478)
+        self.assertEqual(self.index["record_count"], 55084)
+        self.assertEqual(self.index["point_count"], 88486)
 
     def test_crystal_revision_delta_accounts_for_every_exact_source_point(self):
         capture = cs.crystal_capture()
@@ -126,8 +126,8 @@ class ConvertSpawnsTest(unittest.TestCase):
         self.assertEqual(self.index["additional_sources"][0]["record_count"], 10)
         held = json.loads(self.files["held-bosses.json"])["records"]
         # Admitted Crystal 201189f8 Koshei from world-monster.xml:155927–155929.
-        self.assertEqual(len(held), 33)
-        self.assertEqual(self.index["held_bosses"]["point_count"], 33)
+        self.assertEqual(len(held), 25)
+        self.assertEqual(self.index["held_bosses"]["point_count"], 25)
         self.assertTrue(all("boss_policy" not in row["point"] for row in held))
 
     def test_public_pharaohs_retain_their_exact_spawn_and_respawn(self):
@@ -139,7 +139,7 @@ class ConvertSpawnsTest(unittest.TestCase):
         ]
         self.assertEqual(len(points), 7)
         for point in points:
-            x, y, z = cs.PHARAOHS[point["creature"]]
+            x, y, z, _ = cs.FIXED_PUBLIC_BOSSES[point["creature"]]
             self.assertEqual(point["cell"], {"floor": z, "x": x, "y": y})
             self.assertEqual(
                 point["boss_policy"], {"respawn": {"min_s": 90, "max_s": 90}}
@@ -147,14 +147,23 @@ class ConvertSpawnsTest(unittest.TestCase):
             self.assertNotIn("respawn_ms", point)
 
     def test_frontier_mine_leader_is_a_public_respawn(self):
-        points = [point for record in self.records for point in record["declaration"]["points"]
-                  if point["creature"] == cs.FRONTIER_MINE_LEADER]
-        self.assertEqual(points, [{
-            "cell": {"floor": 15, "x": 33072, "y": 31434},
-            "creature": cs.FRONTIER_MINE_LEADER,
-            "direction": "north",
-            "boss_policy": {"respawn": {"min_s": 90, "max_s": 90}},
-        }])
+        points = [
+            point
+            for record in self.records
+            for point in record["declaration"]["points"]
+            if point["creature"] == cs.FRONTIER_MINE_LEADER
+        ]
+        self.assertEqual(
+            points,
+            [
+                {
+                    "cell": {"floor": 15, "x": 33072, "y": 31434},
+                    "creature": cs.FRONTIER_MINE_LEADER,
+                    "direction": "north",
+                    "boss_policy": {"respawn": {"min_s": 90, "max_s": 90}},
+                }
+            ],
+        )
 
     def test_other_hash_fails_closed(self):
         with self.assertRaises(SystemExit):

@@ -146,13 +146,20 @@ impl TravelRoute {
 
     /// Existing routes retain both their spoken destination and their route key.
     pub fn matches_keyword(&self, text: &str) -> bool {
-        text == self.keyword
-            || text == self.route.key.replace('_', " ")
+        let matches = |word: &str| {
+            if self.service == "oteryn:service.travel.harlow" {
+                text.contains(word)
+            } else {
+                text == word
+            }
+        };
+        matches(&self.keyword)
+            || matches(&self.route.key.replace('_', " "))
             || corrections().iter().any(|row| {
                 !row.aliases.is_empty()
                     && row.key.split_once('/')
                         == Some((self.service.as_str(), self.route.key.as_str()))
-                    && row.aliases.iter().any(|alias| alias == text)
+                    && row.aliases.iter().any(|alias| matches(alias))
             })
     }
 }
@@ -450,6 +457,33 @@ mod tests {
         Ok(super::resolve(model, &key, &entry.services)
             .into_iter()
             .find(|route| route.route.key == destination))
+    }
+
+    #[test]
+    fn harlow_outbound_ferry_requires_vengoth_access() -> Result<(), Box<dyn std::error::Error>> {
+        let model = production_travel_model()?;
+        let route = production_route(&model, "harlow", "vengoth")?.ok_or("outbound ferry")?;
+        assert!(route.matches_keyword("vengoth") && route.matches_keyword("transportation"));
+        let destination = &route.route.destination;
+        assert_eq!(
+            (
+                route.route.price,
+                destination.x,
+                destination.y,
+                destination.floor
+            ),
+            (100, 32858, 31549, 7)
+        );
+        assert!(!route.held && !route.route.premium);
+        let [gate] = route.route.required_quest_tracks.as_slice() else {
+            return Err("one access gate".into());
+        };
+        assert_eq!(
+            gate.track,
+            "oteryn:quest-progress/quest/u8_4/blood_brothers/vengoth_access"
+        );
+        assert_eq!((gate.minimum, gate.maximum), (1, Some(1)));
+        Ok(())
     }
 
     #[test]

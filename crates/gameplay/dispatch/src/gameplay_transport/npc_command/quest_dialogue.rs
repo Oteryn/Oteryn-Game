@@ -221,15 +221,35 @@ pub(super) struct Step {
     failure_reply: Vec<String>,
     failure_topic: Option<u16>,
     refused: bool,
+    open_shop: bool,
+    clear_topic_on_refusal: bool,
 }
 
 impl Step {
+    pub(super) fn append_reply(&mut self, lines: &[&str]) {
+        self.reply
+            .extend(lines.iter().map(|line| (*line).to_owned()));
+        if !self.failure_reply.is_empty() {
+            self.failure_reply
+                .extend(lines.iter().map(|line| (*line).to_owned()));
+        }
+    }
+
+    pub(super) fn with_shop_window(mut self, open_shop: bool) -> Self {
+        self.open_shop = open_shop;
+        self
+    }
+
     pub(super) fn with_failure_reply(mut self, lines: Vec<String>, topic: Option<u16>) -> Self {
         self.failure_reply = lines;
         self.failure_topic = topic;
         self
     }
 
+    pub(super) fn with_quote_retirement(mut self, clear_on_refusal: bool) -> Self {
+        self.clear_topic_on_refusal = clear_on_refusal;
+        self
+    }
     pub(super) fn with_refusal(mut self, refused: bool) -> Self {
         self.refused = refused;
         self
@@ -246,6 +266,7 @@ struct Pending {
     context: Context,
     next_topic: Option<Topic>,
     failure_topic: Option<u16>,
+    clear_topic_on_refusal: bool,
     reply: Vec<String>,
 }
 
@@ -280,7 +301,36 @@ pub(super) fn prepare(
     let sessions = admission.states.quest_sessions.lock().ok()?;
     let copy = sessions.get(&command.game_session_id)?.copy.as_ref()?;
     let tracks = copy.read_tracks(admission.quest_catalogue.as_deref()?)?;
-    let choice = select(&context, &topic, fresh_conversation, &tracks)?;
+    // The first-purchase programme shares Jorge's souvenir menu. Keep its
+    // transitions for the replicas it covers and use the donor sale for the
+    // two remaining souvenirs, retaining the real topic for the commit fence.
+    use oteryn_gameplay_quests::quest::dark_trails::message_contains;
+    let donor_topic = Topic::from(101);
+    let selection_topic = if context.2 == "oteryn:npc.jorge"
+        && topic.number == 1
+        && ["love elixir", "chaos critical dice"]
+            .iter()
+            .any(|name| message_contains(&intent.text, name))
+        && !message_contains(&intent.text, "souvenir")
+        && !oteryn_gameplay_quests::quest::reward_callbacks::offered_for(
+            admission.quest_catalogue.as_deref()?,
+        )
+        .ok()?
+        .iter()
+        .any(|row| {
+            row.npc == context.2
+                && row.topic == 1
+                && row.give.is_some()
+                && row
+                    .keywords
+                    .iter()
+                    .any(|name| message_contains(&intent.text, name))
+        }) {
+        &donor_topic
+    } else {
+        &topic
+    };
+    let choice = select(&context, selection_topic, fresh_conversation, &tracks)?;
     Some(Step {
         local_chat: false,
         selected_fish: None,
@@ -292,6 +342,8 @@ pub(super) fn prepare(
         failure_reply: Vec::new(),
         failure_topic: None,
         refused: false,
+        open_shop: false,
+        clear_topic_on_refusal: false,
     })
 }
 
@@ -357,6 +409,16 @@ fn publish_committed_reply(
     }
 }
 
+impl SessionNpc {
+    fn publish_quest_topic(&mut self, context: Context, next: Option<Topic>) {
+        if next.is_some() {
+            // An explicit topic from either dialogue owner supersedes the previous one.
+            catalogue::retire_for_quest_dialogue(self, &context);
+        }
+        self.quest_dialogue.apply_topic(context, next);
+    }
+}
+
 enum Completion {
     Committed,
     Refused,
@@ -396,16 +458,14 @@ fn finish(
                 }
                 pending.next_topic
             }
-            Completion::Refused => return,
-            Completion::ClearTopic => Some(Topic::default()),
+            Completion::Refused if !pending.clear_topic_on_refusal => return,
+            Completion::ClearTopic | Completion::Refused => Some(Topic::default()),
             Completion::RefusedAt(topic) => {
                 state.quest_dialogue.reward_request = None;
                 Some(topic)
             }
         };
-        state
-            .quest_dialogue
-            .apply_topic(pending.context, next_topic);
+        state.publish_quest_topic(pending.context, next_topic);
     }
 }
 
@@ -414,13 +474,49 @@ pub(super) async fn apply(
     actor: ExactActorRef,
     command: UseCommand,
     intent: NpcTalkIntent,
-    step: Step,
+    mut step: Step,
 ) -> NpcTalkOutcome {
     let rejected = || NpcTalkOutcome::only(NpcIntentDisposition::Rejected);
     let unknown = || NpcTalkOutcome {
         unknown: true,
         ..rejected()
     };
+    if step.context.2 == "oteryn:npc.cledwyn"
+        && step.transition.is_none()
+        && step.next_topic == Some(Topic::from(3))
+    {
+        use crate::domain::appearance::AppearanceContent;
+        let Some((_, content)) = admission.appearance_context() else {
+            return rejected();
+        };
+        let Some(fence) = super::super::character_gameplay_fence::current(
+            admission,
+            command.game_session_id,
+            false,
+        )
+        .await
+        else {
+            return rejected();
+        };
+        let Ok(state) = admission
+            .root
+            .read_current_character_appearance_state(
+                admission.character,
+                admission.holder,
+                fence,
+                content.earned_grant_keys(),
+            )
+            .await
+        else {
+            return unknown();
+        };
+        let outfits =
+            crate::durability::character_appearance::npc_outfits::snapshot(&content, &state.earned);
+        if !outfits.contains_key(&845) && !outfits.contains_key(&846) {
+            step.next_topic = None;
+            step.reply = vec!["Sorry, friend, but one good turn deserves another. You need to obtain the rift warrior outfit first.".into()];
+        }
+    }
     // Resolve the admitted customer and existing wire bounds before a topic or
     // durable transition can change. A missing fact never publishes a token.
     let mut rendered = reply(
@@ -461,19 +557,34 @@ pub(super) async fn apply(
         let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock() else {
             return rejected();
         };
-        let state = &mut sessions
-            .entry(command.game_session_id)
-            .or_default()
-            .quest_dialogue;
-        if state.pending.is_some() || state.topic(&step.context) != step.topic {
+        let state = sessions.entry(command.game_session_id).or_default();
+        if matches!(state.catalogue, Some(catalogue::Pending::Commit { .. })) {
+            return unknown();
+        }
+        if state.quest_dialogue.pending.is_some()
+            || state.quest_dialogue.topic(&step.context) != step.topic
+        {
             return rejected();
         }
         if step.refused && step.failure_topic.is_some() {
-            state.reward_request = None;
+            state.quest_dialogue.reward_request = None;
         }
-        state.apply_topic(step.context, step.next_topic);
+        state.publish_quest_topic(step.context, step.next_topic);
+        drop(sessions);
         if step.refused {
             rendered.disposition = NpcIntentDisposition::Rejected;
+        } else if step.open_shop {
+            rendered.window = admission.states.npc_conversations.open_window(
+                &admission.states.chat,
+                &runtime,
+                command.game_session_id,
+                intent.npc_actor,
+                super::super::item_ref_admission::pinned_index(
+                    &runtime,
+                    admission.active_generation,
+                ),
+                super::TradeWindowSelection::Ordinary,
+            );
         }
         return rendered;
     };
@@ -571,17 +682,16 @@ pub(super) async fn apply(
         let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock() else {
             return rejected();
         };
-        let state = &mut sessions
-            .entry(command.game_session_id)
-            .or_default()
-            .quest_dialogue;
-        if state.pending.is_some() {
+        let state = sessions.entry(command.game_session_id).or_default();
+        if state.quest_dialogue.pending.is_some()
+            || matches!(state.catalogue, Some(catalogue::Pending::Commit { .. }))
+        {
             return unknown();
         }
-        if state.topic(&step.context) != step.topic {
+        if state.quest_dialogue.topic(&step.context) != step.topic {
             return rejected();
         }
-        state.pending = Some(Pending {
+        state.quest_dialogue.pending = Some(Pending {
             local_chat: step.local_chat,
             actor,
             character: fence.character_id,
@@ -590,6 +700,7 @@ pub(super) async fn apply(
             context: step.context.clone(),
             next_topic: step.next_topic,
             failure_topic: step.failure_topic,
+            clear_topic_on_refusal: step.clear_topic_on_refusal,
             reply: step.reply.clone(),
         });
     }
@@ -736,7 +847,16 @@ pub(super) async fn apply(
                 Completion::Refused
             };
             finish(admission, command.game_session_id, completion);
-            if step.failure_reply.is_empty() {
+            let failure_reply = match other {
+                Ok(QuestTransitionOutcome::Refused(QuestRefusal::RewardInventoryFull)) => {
+                    vec!["First make sure you have enough space in your inventory.".into()]
+                }
+                Ok(QuestTransitionOutcome::Refused(QuestRefusal::RewardTooHeavy)) => {
+                    vec!["First make sure you have enough capacity to hold it.".into()]
+                }
+                _ => step.failure_reply,
+            };
+            if failure_reply.is_empty() {
                 return rejected();
             }
             let rendered = reply(
@@ -744,7 +864,7 @@ pub(super) async fn apply(
                 command.game_session_id,
                 &step.context,
                 &intent,
-                step.failure_reply,
+                failure_reply,
             );
             let runtime = admission.runtime.lock().await;
             let mut outcome = publish_committed_reply(

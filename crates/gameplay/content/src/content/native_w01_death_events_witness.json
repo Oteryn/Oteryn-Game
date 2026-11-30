@@ -6927,6 +6927,11 @@
                 "invisible",
                 "paralyze"
               ],
+              "corpse_item": {
+                "family": "Item",
+                "key": "oteryn:item.tibia.i48401",
+                "revision": "definition-r1"
+              },
               "critical_chance_ppm": 0,
               "death_residue": {
                 "fluid_type": "slime",
@@ -7105,6 +7110,11 @@
                 "invisible",
                 "paralyze"
               ],
+              "corpse_item": {
+                "family": "Item",
+                "key": "oteryn:item.tibia.i48396",
+                "revision": "definition-r1"
+              },
               "critical_chance_ppm": 0,
               "death_residue": {
                 "fluid_type": "slime",
@@ -12034,5 +12044,5 @@
     }
   ],
   "schema": "OTERYN_W01_ORDERED_NATIVE_DEATH_EVENTS/v1",
-  "source_definitions_sha256": "a8b3bf21cbc785cb0e52dbd316a5a83c78c47988babfe8caf56f5451c1334c40"
+  "source_definitions_sha256": "2e90cc068903911f0fbbbd8516159b177d3eefab0f31c0ed325c3522c4244472"
 }

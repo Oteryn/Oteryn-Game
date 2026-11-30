@@ -30,8 +30,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return Ok(None);
         };
+        let crystal = source.definition().production_key
+            == crate::durability::consume_transform::CRYSTAL_PACKAGE;
         let watch = is_watch(&source.definition().production_key);
-        if !watch && !novelty_items::is_ground_action(&source.definition().production_key) {
+        if !watch
+            && !crystal
+            && !novelty_items::is_ground_action(&source.definition().production_key)
+        {
             return Ok(None);
         }
         if !watch
@@ -75,6 +80,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             if watch {
                 return self.use_channel_watch(&runtime, actor, command, fence, intent);
+            }
+            if crystal {
+                if intent.use_with.is_some()
+                    || intent.use_with_map_item.is_some()
+                    || intent.use_with_position.is_some()
+                    || states.is_dead(actor)
+                    || !states.spell_idle(&runtime, actor, command.game_session_id)
+                {
+                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                }
+                drop(states);
+                drop(runtime);
+                self.mark_use_receipt(
+                    command,
+                    Some(super::super::session_ingress::UseReceipt::CrystalPackage),
+                );
+                let receipt = self
+                    .root
+                    .consume_transform_on_ground(
+                        permit,
+                        self.character,
+                        self.holder,
+                        fence,
+                        request.clone(),
+                        native,
+                        &NativeItemWeights(native),
+                        &context,
+                    )
+                    .await
+                    .map_err(|_| ())?
+                    .ok_or(())?;
+                if receipt.disposition == UseDisposition::Committed {
+                    self.states.loop_ground.invalidate();
+                }
+                self.record_crystal_outcome(command, receipt.disposition);
+                return Ok(Some(outcome(receipt.disposition)));
             }
             let plan = if oteryn_gameplay_items::event_items::is_event_reward(
                 &definition.production_key,

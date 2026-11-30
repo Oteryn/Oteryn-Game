@@ -14,10 +14,17 @@ pub(super) fn disjoint(a: &Callback, b: &Callback) -> bool {
     };
     fenced(a)
         && fenced(b)
-        && a.storage.iter().any(|left| {
-            b.storage.iter().any(|right| {
-                left.track == right.track
-                    && (left.maximum < right.minimum || right.maximum < left.minimum)
-            })
-        })
+        && (a.quest == b.quest
+            && a.item_on_target
+                .as_ref()
+                .zip(b.item_on_target.as_ref())
+                .is_some_and(|(a, b)| {
+                    a.item != b.item && a.alternatives.is_empty() && b.alternatives.is_empty()
+                })
+            || a.storage.iter().any(|left| {
+                b.storage.iter().any(|right| {
+                    left.track == right.track
+                        && (left.maximum < right.minimum || right.maximum < left.minimum)
+                })
+            }))
 }

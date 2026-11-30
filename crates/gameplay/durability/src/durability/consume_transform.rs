@@ -32,6 +32,31 @@ mod house;
 pub(super) use house::house_action_current_in_transaction;
 pub use house::{HouseActionContext, HouseDecorationBaseItem};
 
+pub const CRYSTAL_PACKAGE: &str = "oteryn:item.tibia.i15802";
+const UNPACK_CRYSTAL: &str = "oteryn:bigfoot.unpack-crystal";
+
+fn crystal_plan(
+    native: &NativeGameplayState,
+    definition: &TypedDefinitionRef,
+) -> Option<ActionPlan> {
+    let output = native.item_policy_for_source_id(15801)?.record();
+    if definition.family != "Item"
+        || definition.production_key != CRYSTAL_PACKAGE
+        || !output.admission.materializable
+        || output.production_definition.revision_ref != definition.revision_ref
+    {
+        return None;
+    }
+    Some(ActionPlan {
+        recipe: UNPACK_CRYSTAL.into(),
+        outputs: Vec::new(),
+        consume_source: false,
+        source_count: 0,
+        effects: json!({"kind": "transform", "after": "oteryn:item.tibia.i15801"}),
+        extra_inputs: Vec::new(),
+    })
+}
+
 const SECRET_AGENT_JAM: &str = "oteryn:tool.secret-agent-jam";
 
 #[derive(Debug, Clone)]
@@ -41,6 +66,13 @@ pub struct ConsumeTransformRequest {
     pub target: Option<[u8; 16]>,
     /// Original bounded USE bytes. Replay compares these before resolving current handles.
     pub intent: Vec<u8>,
+}
+
+pub struct ConsumeTransformFences<'a, 'f, 's> {
+    pub permit: &'a super::spell_owner_commit::SpellLanePermit,
+    pub recovery: &'a ReconciledCharacterAuthority<'f, 's>,
+    pub node: &'a NodeIncarnationProof,
+    pub item: CurrentCharacterItemFence,
 }
 
 /// Immutable semantic outcome of the same consume/transform owner. `fresh` is true
@@ -89,6 +121,7 @@ pub(super) struct ExtraInput {
 enum ActionContext<'a> {
     #[default]
     Carried,
+    CrystalPackage,
     SecretAgentJam,
     CakeBaker(&'a CakeBakerContext),
     Ground(&'a GroundActionContext),
@@ -106,6 +139,29 @@ struct ActionGroundFences<'a> {
 }
 
 impl DurabilityRoot {
+    pub async fn unpack_crystal<C: ItemLoopContent>(
+        &self,
+        fences: ConsumeTransformFences<'_, '_, '_>,
+        request: ConsumeTransformRequest,
+        native: &NativeGameplayState,
+        content: &C,
+        probe: bool,
+    ) -> Result<Option<ConsumeTransformResult>, DurabilityError> {
+        self.consume_transform_inner(
+            fences.permit,
+            fences.recovery,
+            fences.node,
+            fences.item,
+            request,
+            native,
+            content,
+            probe,
+            None,
+            ActionContext::CrystalPackage,
+        )
+        .await
+    }
+
     /// Compatibility surface for existing rust, lottery and reward callers.
     #[allow(clippy::too_many_arguments)]
     pub async fn consume_transform<C: ItemLoopContent>(
@@ -294,11 +350,21 @@ impl DurabilityRoot {
                 .bind(fence.game_session_id.as_bytes().as_slice()).bind(request.command.command_id().get().to_string())
                 .fetch_optional(&mut **tx).await?;
             if let Some((intent, character, effects, recipe)) = previous {
+                if recipe == UNPACK_CRYSTAL {
+                    use super::character_equipment::EquipmentError;
+                    match assert_current_equipment_in_transaction(&mut tx, &record, &node, &fence, Some(request.command), context.1.loop_content_digest()).await {
+                        Ok(_) => {}
+                        Err(EquipmentError::Rejected(_)) => return Ok(Some(ConsumeTransformResult::refused(UseDisposition::Rejected))),
+                        Err(EquipmentError::Database(error)) => return Err(error.into()),
+                        Err(EquipmentError::Durability(error)) => return Err(error),
+                    }
+                }
                 let caller_matches = match context.3 {
                     ActionContext::CakeBaker(caller) => recipe==cake::RECIPE
                         && cake::is_baker(&caller.npc_key)
                         && effects.get("npc_key").and_then(Value::as_str)==Some(caller.npc_key.as_str())
                         && effects.get("reset_epoch").and_then(Value::as_str)==Some(caller.expected_epoch.to_string().as_str()),
+                    ActionContext::CrystalPackage => recipe == UNPACK_CRYSTAL,
                     ActionContext::SecretAgentJam => recipe == SECRET_AGENT_JAM,
                     _ => recipe!=cake::RECIPE,
                 };
@@ -549,7 +615,15 @@ async fn write<C: ItemLoopContent>(
             )
         })
     };
-    let mut conversion = if let Some(plan) = targeted_plan {
+    let mut conversion = if matches!(ground, ActionContext::CrystalPackage) {
+        let quantity: i64 = source.try_get("quantity")?;
+        let Some(plan) = crystal_plan(native, &definition)
+            .filter(|_| request.target.is_none() && quantity == 1)
+        else {
+            return Ok(ConsumeTransformResult::refused(UseDisposition::StaleState));
+        };
+        plan
+    } else if let Some(plan) = targeted_plan {
         plan
     } else if let Some(conversion) = conversion {
         let effects = if conversion.recipe == "oteryn:planting.ice-flower" {
@@ -1125,6 +1199,10 @@ async fn persist_action(
         .bind(plan.consume_source).bind(&plan.effects).bind(json!(extra_inputs)).bind(source_kind)
         .bind(native.source_digest().as_slice()).bind(source_location).bind(i64::from(plan.source_count)).bind(&audit_context).bind(audit_commitment).execute(&mut ***tx).await?;
     super::consume_transform_cosmetics::apply(tx, fence, request, plan, &transaction).await?;
+    if plan.recipe == UNPACK_CRYSTAL {
+        sqlx::query("UPDATE game_item_instances SET definition_production_key='oteryn:item.tibia.i15801',last_transaction_id=$2::uuid WHERE item_instance_id=encode($1,'hex')::uuid")
+            .bind(request.source.as_slice()).bind(&transaction).execute(&mut ***tx).await?;
+    }
     if source_kind == 5 {
         house::apply_in_transaction(tx, &transaction).await?;
     }

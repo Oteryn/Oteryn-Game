@@ -3,7 +3,9 @@ use super::ComposedFreshAdmission;
 use super::connection::{UseCommand, UseOutcome};
 use super::item_ref_admission::NativeItemWeights;
 use super::item_view::ItemKey;
-use crate::durability::consume_transform::{ConsumeTransformRequest, ConsumeTransformResult};
+use crate::durability::consume_transform::{
+    ConsumeTransformFences, ConsumeTransformRequest, ConsumeTransformResult,
+};
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, MovementLocalPosition};
@@ -256,6 +258,50 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(item) = carried else {
             return Ok(None);
         };
+        if item.definition.production_key == crate::durability::consume_transform::CRYSTAL_PACKAGE {
+            if intent.use_with.is_some()
+                || intent.use_with_map_item.is_some()
+                || intent.use_with_position.is_some()
+                || !self
+                    .states
+                    .player_trades
+                    .physical(command.game_session_id, Some(id))
+            {
+                return Ok(Some(outcome(UseDisposition::Rejected)));
+            }
+            {
+                let runtime = self.runtime.lock().await;
+                let states = self.states.spell_states.lock().await;
+                if states.is_dead(actor)
+                    || !states.spell_idle(&runtime, actor, command.game_session_id)
+                {
+                    return Ok(Some(outcome(UseDisposition::Rejected)));
+                }
+            }
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::CrystalPackage),
+            );
+            let receipt = self
+                .root
+                .unpack_crystal(
+                    ConsumeTransformFences {
+                        permit: &permit,
+                        recovery: self.character,
+                        node: self.holder,
+                        item: fence,
+                    },
+                    request,
+                    native,
+                    &content,
+                    false,
+                )
+                .await
+                .map_err(|_| ())?
+                .ok_or(())?;
+            self.record_crystal_outcome(command, receipt.disposition);
+            return Ok(Some(outcome(receipt.disposition)));
+        }
         // Crystal 201189f8 data/scripts/actions/tools/watch.lua:3-8 and
         // data/libs/functions/functions.lua:42-50. Watches read the same World
         // clock as the connection's CLOCK-1 projection; they never consume an item.

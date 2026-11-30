@@ -78,7 +78,7 @@ fn check_crystal_equipment() -> TestResult {
         .ok_or("native generation")?;
     let mut checked = 0;
     let mut elemental_checked = 0;
-    let mut timed_held = 0;
+    let mut timed_checked = 0;
     for source in capture.records {
         let key = format!("oteryn:item.tibia.i{}", source.id);
         let policy = content.equipment_policy(&key, "definition-r1");
@@ -137,14 +137,23 @@ fn check_crystal_equipment() -> TestResult {
             Some(
                 "paired active wear requires protection and armor projection through the timed owner",
             ) => {
-                assert!(
-                    policy.is_none_or(|policy| policy
-                        .claims()
-                        .iter()
-                        .all(|(_, claim)| claim.is_err())),
+                let policy = policy.ok_or_else(|| format!("{key} missing timed jewelry policy"))?;
+                let claims = policy.claims();
+                let (_, worn) = claims
+                    .iter()
+                    .find(|(slot, _)| *slot == source.slot)
+                    .ok_or_else(|| format!("{key} missing worn slot {}", source.slot))?;
+                assert_eq!(
+                    worn.as_ref()
+                        .map_err(|reason| format!("{key}: {reason}"))?
+                        .slots,
+                    [source.slot],
                     "{key}"
                 );
-                timed_held += 1;
+                for (slot, claim) in claims {
+                    assert_eq!(claim.is_ok(), *slot == source.slot, "{key}/slot {slot}");
+                }
+                timed_checked += 1;
                 continue;
             }
             Some(reason) => return Err(format!("{key} unrecognized hold: {reason}").into()),
@@ -528,6 +537,6 @@ fn check_crystal_equipment() -> TestResult {
     }
     assert_eq!(checked, 155);
     assert_eq!(elemental_checked, 20);
-    assert_eq!(timed_held, 4);
+    assert_eq!(timed_checked, 4);
     Ok(())
 }
