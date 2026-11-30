@@ -861,6 +861,14 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
         sqlx::query("UPDATE game_character_quest_tracks SET value=0 WHERE character_id=encode($1,'hex')::uuid AND track_key='oteryn:quest-progress/quest/u8_4/in_service_of_yalahar/searoutes_around_yalahar/ab_dendriel'")
             .bind(id(41).as_slice()).execute(&mut *tx).await?;
         tx.commit().await?;
+        use crate::gameplay_transport::capabilities::SelectedCapabilities;
+        use crate::gameplay_transport::quest_log::QuestLogLines;
+        use oteryn_protocol_oteryn::zones_nologout::{CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage};
+        let mut notice_session = dependencies.admitted;
+        notice_session.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(),
+            &[16, CAPABILITY_ZONES_NOLOGOUT_V1],
+        ).ok_or("Postman notice capabilities")?;
         let mission = || async {
             sqlx::query_scalar::<_, i64>(
                 "SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key='oteryn:quest-progress/quest/u7_24/the_postman_missions/mission01'",
@@ -898,10 +906,11 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
                     fence.character_lease_generation,
                 ).map_err(debug)?,
             ).map_err(debug)?;
-            owner.quest_catalogue = Some(Arc::new(
-                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-                    .map_err(debug)?.catalogue().clone(),
-            ));
+            let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1").map_err(debug)?;
+            let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+            owner.quest_catalogue = Some(Arc::new(lowered.catalogue().clone()));
+            owner.quest_log_content = QuestLogLines::new(journal.content);
+            assert!(owner.server_messages_joined(notice_session));
             owner.refresh_quest_session(session, true).await;
             let kevin = at_start("kevin").await?;
             for (index, text) in ["hi", "yes", "mission", "yes", "yes", "yes", "yes", "yes", "yes", "yes"].into_iter().enumerate() {
@@ -909,6 +918,7 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
                 talk(&owner, &dependencies, kevin, 300 + u64::try_from(index)?, text).await?;
             }
             assert_eq!(mission().await?, 1);
+            while owner.take_server_notice(notice_session).is_some() {}
         }
         let mut decline_failures = Vec::new();
         let all_passages = S10T_PASSAGES.iter().chain(POSTMAN_TOUR.iter().filter(|_| !reward_fixture));
@@ -1228,6 +1238,17 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
             assert_eq!(after, receipts + 1);
             if !reward_fixture && *captain == "eremo" {
                 assert_eq!(mission().await?, 1, "Eremo is outside the Postman tour");
+            }
+            if !reward_fixture {
+                let notices: Vec<_> = std::iter::from_fn(|| owner.take_server_notice(notice_session))
+                    .map(|notice| notice.message)
+                    .collect();
+                let expected = if tour_stage.is_some() && !foreign_pin {
+                    vec![ServerMessage::Advance("Your questlog has been updated.".into())]
+                } else {
+                    Vec::new()
+                };
+                assert_eq!(notices, expected, "{captain} {destination}");
             }
             if let Some(stage) = tour_stage {
                 assert_eq!(mission().await?, stage + i64::from(!foreign_pin), "confirmed and replayed {captain} trip");

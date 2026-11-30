@@ -770,6 +770,9 @@ mod world_access;
 mod writer;
 use storage::*;
 
+pub const POSTMAN_PASSAGE_TRANSITION: &str =
+    "oteryn:quest-transition/postman/complete-tour-passage";
+
 /// Credit an in-order Postman passage under the paid travel owner's Character root lock.
 pub(super) async fn credit_postman_passage(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -812,7 +815,7 @@ pub(super) async fn credit_postman_passage(
         return Ok(fence.expected_character_revision);
     }
     let transition = QuestTransition {
-        key: "oteryn:quest-transition/postman/complete-tour-passage".into(),
+        key: POSTMAN_PASSAGE_TRANSITION.into(),
         quest: QUEST.into(),
         effects: vec![QuestEffect {
             track: POSTMAN_TOUR_TRACK.into(),

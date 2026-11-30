@@ -849,6 +849,7 @@ pub(super) async fn apply(
             ) {
                 return unknown();
             }
+            admission.publish_quest_commit(command.game_session_id, &commit.transition);
             admission
                 .refresh_quest_session(command.game_session_id, false)
                 .await;
@@ -973,6 +974,11 @@ pub(in crate::gameplay_transport) async fn resume(
                         unknown: true,
                         ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
                     });
+                }
+                if let QuestTransitionOutcome::Committed(receipt)
+                | QuestTransitionOutcome::AlreadyCommitted(receipt) = &commit.transition
+                {
+                    admission.recover_quest_progress_notice(command.game_session_id, receipt);
                 }
                 admission
                     .refresh_quest_session(command.game_session_id, false)

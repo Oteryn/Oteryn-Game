@@ -2050,7 +2050,7 @@ fn scenario_case(
         }
         .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
-        if koshei || alawars_vault || (frontier && !recover_bait) {
+        if koshei || alawars_vault || (frontier && !recover_bait) || name == "threatened-dreams-npc" {
             let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
             owner.quest_log_content = Some(
                 crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)

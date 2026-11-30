@@ -316,6 +316,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             result,
             QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)
         ) {
+            self.publish_quest_commit(command.game_session_id, &result);
             self.refresh_quest_session(command.game_session_id, false)
                 .await;
             UseDisposition::Committed

@@ -186,7 +186,7 @@ pub(super) fn scenario(case: u8) -> TestResult {
             channel_pin,
             crate::content::qualify_native_entry_room(world).map_err(debug)?,
             crate::spell::cast::v1_spell_book().map_err(debug)?,
-            if case == 5 { 5 } else { 2 },
+            if matches!(case, 5 | 8) { 5 } else { 2 },
         )?;
         let (consumer, clock, activation, _) = purchase_fixture::current(id(40));
         h.root
@@ -397,7 +397,7 @@ pub(super) fn scenario(case: u8) -> TestResult {
         admitted.continuity.selected_capabilities =
             crate::gameplay_transport::capabilities::SelectedCapabilities::select(
                 owner.offered_capabilities(),
-                if case == 0 { &[3, 16, 92] } else { &[3, 16] },
+                if matches!(case, 0 | 8) { &[3, 16, 92] } else { &[3, 16] },
             )
             .ok_or("NPC and journal capabilities")?;
         wire::talk(&mut owner, &mut admitted, npc, &[(1, "hi"), (2, "yes")]).await?;
@@ -425,7 +425,10 @@ pub(super) fn scenario(case: u8) -> TestResult {
         }
         owner.premium_coordinator = Some(&premium);
         owner.admit_premium(id(40), admitted.game_session_id);
-        if case == 7 {
+        if case == 8 {
+            wire::talk(&mut owner, &mut admitted, npc, &[(3, "hi"), (4, "crocodiles"), (5, "yes")]).await?;
+            questpc8_campaign::spell_batch_notice(&owner, &admitted, &authority).await?;
+        } else if case == 7 {
             rank_achievements(&mut owner, &mut admitted, npc, &h, &authority).await?;
         } else if case == 6 {
             wire::talk(

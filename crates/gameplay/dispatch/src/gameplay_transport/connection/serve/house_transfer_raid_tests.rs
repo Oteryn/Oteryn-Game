@@ -24,6 +24,7 @@ struct HouseNoticeAuthority {
     messages: Mutex<VecDeque<ServerMessage>>,
     observed: Cell<Option<GameplayIdleState>>,
     left: Cell<bool>,
+    commands: crate::gameplay_transport::session_ingress::SessionCommands,
 }
 
 impl FreshAdmissionAuthority for HouseNoticeAuthority {
@@ -32,6 +33,25 @@ impl FreshAdmissionAuthority for HouseNoticeAuthority {
         _attempt: FreshAdmissionAttempt<'_>,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         Err(AdmissionRefusal::Rejected)
+    }
+
+    fn session_commands(
+        &self,
+    ) -> Option<&crate::gameplay_transport::session_ingress::SessionCommands> {
+        Some(&self.commands)
+    }
+
+    fn house_podium_available(&self) -> bool {
+        true
+    }
+
+    async fn house_podium_approach(&self, _: AdmittedSession, _: [u8; 16]) -> Approach {
+        if let Ok(mut messages) = self.messages.lock() {
+            messages.push_back(ServerMessage::Advance(
+                "Your questlog has been updated.".into(),
+            ));
+        }
+        Approach::Walk(vec![StepDirection::East])
     }
 
     async fn house_scope_ack(
@@ -102,6 +122,7 @@ async fn house_connection(
     fresh: bool,
     already_joined: bool,
     backpressure: bool,
+    pending_podium: bool,
 ) -> TestResult {
     let now = tokio::time::Instant::now();
     let authority = HouseNoticeAuthority {
@@ -112,6 +133,7 @@ async fn house_connection(
         messages: Mutex::new(VecDeque::new()),
         observed: Cell::new(None),
         left: Cell::new(false),
+        commands: Default::default(),
     };
     let world_id = WorldId::decode(&id(1))?;
     let channel_id = ChannelId::decode(&id(2))?;
@@ -125,15 +147,35 @@ async fn house_connection(
         item_fence: None,
         continuity: SessionContinuity::FRESH,
     };
-    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+    let offered = crate::gameplay_transport::house_podium::offered(
         PRODUCTION_OFFERED_CAPABILITIES,
-        if selected {
+        pending_podium,
+    );
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        &offered,
+        if pending_podium {
+            &[
+                49,
+                86,
+                CAPABILITY_ZONES_NOLOGOUT_V1,
+                oteryn_protocol_oteryn::house_podium::CAPABILITY_HOUSE_PODIUM_V1,
+            ]
+        } else if selected {
             &[86, CAPABILITY_ZONES_NOLOGOUT_V1]
         } else {
             &[86]
         },
     )
     .ok_or("House capability selection")?;
+    if pending_podium {
+        assert!(
+            admitted
+                .continuity
+                .selected_capabilities
+                .command_selected(COMMAND_QUERY)
+        );
+    }
+    authority.commands.admit(admitted.game_session_id);
     admitted.continuity.server_message_revision = 4;
     if !fresh {
         admitted
@@ -151,7 +193,7 @@ async fn house_connection(
         missed_limit: 3,
     };
     let (mut server, mut client) = tokio::io::duplex(if backpressure { 1 } else { 1 << 16 });
-    if backpressure {
+    if backpressure && !pending_podium {
         authority
             .messages
             .lock()
@@ -203,6 +245,17 @@ async fn house_connection(
             }
         }
         assert_eq!(has_message_snapshot, selected);
+        if pending_podium {
+            let frame = oteryn_protocol_oteryn::encode_client_command(
+                admitted.continuity.connection_generation,
+                &oteryn_protocol_oteryn::ClientCommandValue {
+                    command_id: admitted.continuity.next_command_id,
+                    command_type: COMMAND_QUERY,
+                    payload: &id(4),
+                },
+            )?;
+            write_frame(&mut client, &frame).await?;
+        }
         if backpressure {
             // Leave the peer open after the House snapshot, without reading the notice.
             return Ok(());
@@ -264,7 +317,7 @@ async fn house_connection(
         return Err("unexpected House transfer".into());
     };
     if backpressure {
-        let ConnectionEnd::AdmittedThenControlLost(ended) = *end else {
+        let ConnectionEnd::AdmittedThenControlLost(mut ended) = *end else {
             return Err(format!("unexpected House end under backpressure: {end:?}").into());
         };
         assert_eq!(ended.continuity.server_message_revision, 4);
@@ -275,6 +328,16 @@ async fn house_connection(
                 .map_err(|_| "notice queue")?
                 .is_empty()
         );
+        if pending_podium {
+            authority
+                .commands
+                .recover_trade_continuity(&mut ended)
+                .ok_or("recover podium cancellation")?;
+            assert!(
+                authority.commands.resumable(&ended),
+                "a notice timeout must release the original podium query"
+            );
+        }
         return Ok(());
     }
     let ConnectionEnd::AdmittedThenDisconnected(ended) = *end else {
@@ -311,7 +374,7 @@ fn raids_global_house_connection_wakes_and_keeps_idle_without_input() -> TestRes
                     for already_joined in [false, true] {
                         tokio::time::timeout(
                             Duration::from_secs(2),
-                            house_connection(selected, fresh, already_joined, false),
+                            house_connection(selected, fresh, already_joined, false, false),
                         )
                         .await??;
                     }
@@ -332,9 +395,12 @@ fn house_quest_notice_respects_server_message_deadline_under_backpressure() -> T
                 .map_err(|error| error.to_string())?
                 .block_on(async {
                     tokio::time::pause();
-                    house_connection(true, true, true, true)
-                        .await
-                        .map_err(|error| error.to_string())
+                    for pending_podium in [false, true] {
+                        house_connection(true, true, true, true, pending_podium)
+                            .await
+                            .map_err(|error| error.to_string())?;
+                    }
+                    Ok::<(), String>(())
                 })
         })?
         .join()

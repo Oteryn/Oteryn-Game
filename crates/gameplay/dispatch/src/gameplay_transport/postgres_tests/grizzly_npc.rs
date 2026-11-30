@@ -35,6 +35,11 @@ fn grizzly_npc_wire_task_xp_crosses_level_50_and_unlocks_live_promotion() -> Tes
 }
 
 #[test]
+fn grizzly_two_lethal_spell_targets_publish_one_quest_notice() -> TestResult {
+    postgres_case(8)
+}
+
+#[test]
 fn cach1_grizzly_npc_wire_awards_confirmed_huntsman_and_elite_hunter() -> TestResult {
     postgres_case(7)
 }
@@ -64,6 +69,7 @@ fn postgres_case(case: u8) -> TestResult {
         3 => || scenario(3),
         4 => || scenario(4),
         7 => || scenario(7),
+        8 => || scenario(8),
         _ => || scenario(0),
     };
     super::kill_reward_e2e_fixtures::scenario_thread::run("grizzly-npc", runner)

@@ -174,7 +174,7 @@ pub struct PendingKillSettlement {
     pub(super) grizzly: Option<Arc<super::grizzly_kills::FrozenGrizzlyDeath>>,
     pub(super) objectives: Option<Arc<Vec<super::quest_kill_objectives::CapturedObjective>>>,
     /// Successful publication is shared across settlement lanes and retries.
-    quest_notice_recipients: Arc<Mutex<std::collections::HashSet<GameSessionId>>>,
+    quest_notice_recipients: QuestNoticeRecipients,
     /// §1.5: `no_progression_binding` is logged once per death.
     no_progression_logged: bool,
 }
@@ -468,6 +468,7 @@ struct KillQueueState {
     qualification_echo_portal: QualificationEchoPortal,
     /// Advisory deduplication follows the already bounded, exact corpse projections.
     analyser: Vec<(ExactActorRef, Arc<Mutex<super::analyser::DeathReceipts>>)>,
+    quest_notices: Vec<(ExactActorRef, QuestNoticeRecipients)>,
     boss_contributions: boss_reward_contribution::BossContributions,
     // Equipment-owner projections, independent of a held attack target or swing-cache epoch.
     proficiency_weapons: Vec<(ExactActorRef, GameSessionId, u64, Option<String>)>,
@@ -1019,6 +1020,29 @@ impl KillSettlementQueue {
         let receipts = Arc::default();
         state.analyser.push((target, Arc::clone(&receipts)));
         receipts
+    }
+
+    fn retain_quest_notice_frame(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+        frame: QuestNoticeRecipients,
+    ) -> QuestNoticeRecipients {
+        let mut state = self.state();
+        // The original spell receipt can replay after its settlements are gone.
+        // Use the same lifetime as the exact corpse projection on that path.
+        state
+            .quest_notices
+            .retain(|(actor, _)| runtime.retains_corpse_projection(*actor));
+        if let Some((_, retained)) = state
+            .quest_notices
+            .iter()
+            .find(|(actor, _)| *actor == target)
+        {
+            return Arc::clone(retained);
+        }
+        state.quest_notices.push((target, Arc::clone(&frame)));
+        frame
     }
 
     /// A parked or in-flight oldest death must settle before any later death can
@@ -2029,6 +2053,26 @@ pub fn record_creature_kill(
     now_ms: u64,
     observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
 ) {
+    record_creature_kill_in_frame(
+        runtime,
+        sink,
+        target,
+        lethal,
+        now_ms,
+        observed_at,
+        Arc::default(),
+    );
+}
+
+fn record_creature_kill_in_frame(
+    runtime: &mut ChannelRuntimeV1,
+    sink: KillSink<'_>,
+    target: ExactActorRef,
+    lethal: CapturedRewardPrincipal,
+    now_ms: u64,
+    observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
+    quest_notice_recipients: QuestNoticeRecipients,
+) {
     let lethal_unix_micros = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
@@ -2151,6 +2195,9 @@ pub fn record_creature_kill(
     {
         return;
     }
+    let quest_notice_recipients =
+        sink.queue
+            .retain_quest_notice_frame(runtime, target, quest_notice_recipients);
     if let Some(boss) = defeated {
         sink.queue
             .publish_boss_defeat(runtime, target, lethal, boss);
@@ -2428,7 +2475,7 @@ pub fn record_creature_kill(
                             activity_death: None,
                             grizzly: None,
                             objectives: None,
-                            quest_notice_recipients: Arc::default(),
+                            quest_notice_recipients,
                             source_death_pending: false,
                             source_drop_rates: None,
                             prepared_experience: Arc::default(),
@@ -2523,6 +2570,7 @@ pub fn record_creature_kill(
             entry.world_change = world_change;
             refuse(reason.as_str(), &creature);
             entry.prey_checkpoint = prey_checkpoint;
+            entry.quest_notice_recipients = quest_notice_recipients;
             accept_encounter_kill(runtime, sink.queue, sink.prey, entry, lethal_unix_micros);
             return;
         }
@@ -2823,7 +2871,7 @@ pub fn record_creature_kill(
         talisman: Arc::default(),
         grizzly: None,
         objectives: None,
-        quest_notice_recipients: Arc::default(),
+        quest_notice_recipients,
         activity_observed_at: observed_at.filter(|at| at.get() / 1000 == facts.death_at_ms),
         activity_at_death,
         damage_shares,
@@ -3019,6 +3067,8 @@ fn release_settled_corpse(
     }
 }
 
+type QuestNoticeRecipients = Arc<Mutex<std::collections::HashSet<GameSessionId>>>;
+
 /// §1.4: every lethal effect of a committed or replayed spell batch.
 pub fn record_batch_kills(
     runtime: &mut ChannelRuntimeV1,
@@ -3030,6 +3080,23 @@ pub fn record_batch_kills(
     let observed_at = runtime.committed_spell_batch_time(receipt).ok().flatten();
     let now_ms = observed_at.map_or(now_ms, |at| at.get() / 1_000);
     let session = receipt.command.game_session_id();
+    // Each queued death retains the same allowance through settlement and retries.
+    let quest_notice_recipients = {
+        let state = sink.queue.state();
+        receipt
+            .effects
+            .iter()
+            .find_map(|effect| {
+                state
+                    .quest_notices
+                    .iter()
+                    .find(|(actor, _)| {
+                        *actor == effect.target && runtime.retains_corpse_projection(*actor)
+                    })
+                    .map(|(_, frame)| Arc::clone(frame))
+            })
+            .unwrap_or_default()
+    };
     for effect in &receipt.effects {
         if effect.health.is_none_or(|health| health.health_after > 0) {
             continue;
@@ -3043,7 +3110,15 @@ pub fn record_batch_kills(
             session,
             actor: receipt.caster,
         };
-        record_creature_kill(runtime, sink, effect.target, lethal, now_ms, observed_at);
+        record_creature_kill_in_frame(
+            runtime,
+            sink,
+            effect.target,
+            lethal,
+            now_ms,
+            observed_at,
+            Arc::clone(&quest_notice_recipients),
+        );
     }
 }
 

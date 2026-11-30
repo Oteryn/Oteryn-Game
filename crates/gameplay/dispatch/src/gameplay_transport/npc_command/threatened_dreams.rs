@@ -291,12 +291,16 @@ pub(super) async fn apply(
         .await;
     drop(slot);
     match outcome {
-        Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {
+        Ok(
+            outcome @ (QuestTransitionOutcome::Committed(_)
+            | QuestTransitionOutcome::AlreadyCommitted(_)),
+        ) => {
             #[cfg(test)]
             if interrupted_after_commit(command.game_session_id, command.command_id) {
                 return unknown();
             }
             install_topic(admission, command.game_session_id, next);
+            admission.publish_quest_commit(command.game_session_id, &outcome);
             admission
                 .refresh_quest_session(command.game_session_id, false)
                 .await;
@@ -344,8 +348,9 @@ pub(in crate::gameplay_transport) async fn resume(
         .reconcile_character_quest_transition(admission.character, character, request)
         .await
     {
-        Ok(Some(_)) => {
+        Ok(Some(receipt)) => {
             install_topic(admission, command.game_session_id, next);
+            admission.recover_quest_progress_notice(command.game_session_id, &receipt);
             admission
                 .refresh_quest_session(command.game_session_id, false)
                 .await;

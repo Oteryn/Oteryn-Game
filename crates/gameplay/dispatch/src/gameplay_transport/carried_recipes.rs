@@ -207,6 +207,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)
         );
         if committed {
+            self.publish_quest_commit(command.game_session_id, &result);
             self.refresh_quest_session(command.game_session_id, false)
                 .await;
         }

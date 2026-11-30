@@ -206,14 +206,27 @@ pub(super) async fn serve<'a, S: AsyncRead + AsyncWrite + Unpin, A: FreshAdmissi
         loop {
             let event = {
                 let mut sequence = admitted.continuity.server_sequence;
-                super::inbound::drain_server_messages(
+                if let Err(end) = super::inbound::drain_server_messages(
                     stream,
                     authority,
                     &mut admitted,
                     &mut sequence,
                     policy,
                 )
-                .await?;
+                .await
+                {
+                    if let Some(walk) = podium.take() {
+                        // The query has not dispatched. Retain its refusal without
+                        // writing another frame to the failed transport.
+                        let _ = commands.cancel_undispatched(
+                            walk.command_id,
+                            generation,
+                            admitted.continuity.server_sequence,
+                            &[],
+                        );
+                    }
+                    return Err(end);
+                }
                 let mut input = std::pin::pin!(queue.next(
                     stream,
                     generation,

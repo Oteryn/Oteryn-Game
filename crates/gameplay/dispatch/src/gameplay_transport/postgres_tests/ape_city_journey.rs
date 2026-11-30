@@ -359,7 +359,9 @@ async fn scenario(admin: String, scenario: Scenario) -> TestResult {
         owner.offered_capabilities(),
         owner.appearance_available(),
     );
-    let available = [1, 2, 3, 4, 6, 11, 12, 13, 15, 16, 18];
+    let available = [1, 2, 3, 4, 6, 11, 12, 13, 15, 16, 18,
+        oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1,
+    ];
     admitted.continuity.selected_capabilities =
         crate::gameplay_transport::capabilities::SelectedCapabilities::select(&offered, &available)
             .ok_or("journey capabilities")?;
@@ -915,14 +917,18 @@ impl Journey<'_, '_, '_, '_> {
         self.use_object(MOSS_DOOR, Committed).await?;
         self.use_object(MOSS, Committed).await?;
         self.check(1, [0, 1, 0, 0, 0]).await?;
+        let notice_revision = self.admitted.continuity.server_message_revision;
         self.use_object(BANANA, Committed).await?;
+        assert_eq!(self.admitted.continuity.server_message_revision, notice_revision + 1);
         self.check(2, [1, 1, 0, 0, 0]).await?;
         self.say("banana").await?;
         self.check(3, [0, 1, 0, 0, 0]).await?;
         self.say("mission").await?;
         self.check(4, [0, 1, 0, 0, 0]).await?;
         self.use_object(PARCHMENT_DOOR, Committed).await?;
+        let notice_revision = self.admitted.continuity.server_message_revision;
         self.use_object(PARCHMENT, Committed).await?;
+        assert_eq!(self.admitted.continuity.server_message_revision, notice_revision + 1);
         self.check(5, [0, 1, 1, 0, 0]).await?;
         self.say("parchment").await?;
         self.check(6, [0, 1, 0, 0, 0]).await?;

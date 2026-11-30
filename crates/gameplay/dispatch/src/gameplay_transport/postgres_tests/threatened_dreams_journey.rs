@@ -9,6 +9,7 @@ use crate::gameplay_transport::connection::{
 };
 use oteryn_gameplay_quests::quest::{threatened_dreams as quest, world_callbacks::Position};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, WorldObjectTarget};
+use oteryn_protocol_oteryn::zones_nologout::{CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage};
 
 use super::quest_world_callbacks_fixtures::{input_item, local, wire};
 use oteryn_gameplay_quests::quest::world_callbacks::Offering;
@@ -130,12 +131,11 @@ fn scenario(configured_admin: &str) -> TestResult {
             owner.active_generation = Some(generation);
             owner.movement_cells = (&cells).into();
             owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&room));
-            owner.quest_catalogue = Some(std::sync::Arc::new(
-                oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-                    .map_err(debug)?
-                    .catalogue()
-                    .clone(),
-            ));
+            let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                .map_err(debug)?;
+            let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+            owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+            owner.quest_log_content = crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content);
             let mut admitted = deps.admitted;
             admitted.first_entry = FirstEntryOutcome::Positioned;
             admitted.continuity.selected_capabilities = SelectedCapabilities::select(
@@ -146,6 +146,8 @@ fn scenario(configured_admin: &str) -> TestResult {
                     oteryn_protocol_oteryn::world_interaction::CAPABILITY_WORLD_INTERACTION_V1,
                     oteryn_protocol_oteryn::world_object::CAPABILITY_ITEM_USE_V1,
                     oteryn_protocol_oteryn::world_map::CAPABILITY_WORLD_MAP_VIEW_V1,
+                    oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1,
+                    CAPABILITY_ZONES_NOLOGOUT_V1,
                 ],
             )
             .ok_or("poacher item-use capabilities")?;
@@ -204,9 +206,17 @@ fn scenario(configured_admin: &str) -> TestResult {
             );
             assert_eq!(quantity(&h, BOOK).await?, 0);
 
+            assert!(owner.server_messages_joined(admitted));
             talk(&mut owner, &admitted, alkestios, 2200, "hi").await?;
             talk(&mut owner, &admitted, alkestios, 2201, "help").await?;
+            assert!(owner.take_server_notice(admitted).is_none());
             talk(&mut owner, &admitted, alkestios, 2202, "yes").await?;
+            assert_eq!(
+                owner.take_server_notice(admitted).map(|notice| notice.message),
+                Some(ServerMessage::Advance("Your questlog has been updated.".into()))
+            );
+            assert!(owner.take_server_notice(admitted).is_none());
+            owner.server_messages_left(admitted);
             assert_eq!(
                 progress(&owner, &admitted, &authority, quest::ANIMALS).await?,
                 1

@@ -30,7 +30,7 @@ use super::npc_talk::{TalkNpc, asks_to_trade, talk};
 use crate::chat::{ChatPosition, ChatText};
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::durability::bank::BankCoinFacts;
-use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
 
 pub use oteryn_gameplay_npc::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpdate};
 
@@ -1502,6 +1502,71 @@ pub(super) async fn npc_bank_talk(
     }
     reply(line)
 }
+impl super::ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn prepare_quest_npc_resume(
+        &self,
+        admitted: &super::connection::AdmittedSession,
+    ) -> bool {
+        let pending = match self.states.npc_conversations.sessions.lock() {
+            Ok(sessions) => sessions.get(&admitted.game_session_id).and_then(|state| {
+                state
+                    .quest_dialogue
+                    .pending_cause()
+                    .map(|cause| (cause, false))
+                    .or_else(|| {
+                        state
+                            .monk
+                            .as_ref()
+                            .map(|pending| (pending.request.cause, true))
+                    })
+            }),
+            Err(_) => return false,
+        };
+        let Some((cause, monk)) = pending else {
+            return true;
+        };
+        let crate::durability::quest_state::QuestCause::Command(original) = cause else {
+            return false;
+        };
+        if original.game_session_id() != admitted.game_session_id
+            || !self.states.command_ingress.reconcilable(original)
+        {
+            return false;
+        }
+        let Some(_input) = self.states.input_gate.enter().await else {
+            return false;
+        };
+        let command = super::connection::UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: original.command_id().get(),
+            item_fence: admitted.item_fence,
+        };
+        let outcome = if monk {
+            monk::resume(self, command, true).await
+        } else {
+            quest_dialogue::resume(self, command, true).await
+        };
+        outcome.is_some_and(|outcome| !outcome.unknown)
+    }
+}
+
+fn complete_quest_npc_ingress(
+    admission: &super::ComposedFreshAdmission<'_, '_, '_>,
+    original: CommandRef,
+    committed: bool,
+) -> bool {
+    let disposition = if committed {
+        NpcIntentDisposition::Ok
+    } else {
+        NpcIntentDisposition::Rejected
+    };
+    admission
+        .states
+        .command_ingress
+        .complete_npc(original, disposition)
+        .is_some()
+}
+
 pub(super) async fn resume_bank_talk(
     admission: &super::ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,

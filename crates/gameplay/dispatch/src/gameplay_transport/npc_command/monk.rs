@@ -15,7 +15,7 @@ pub(super) struct Step {
 #[derive(Clone)]
 pub(super) struct Pending {
     character: CharacterId,
-    request: QuestTransitionRequest,
+    pub(super) request: QuestTransitionRequest,
     intent: NpcTalkIntent,
     reply: String,
 }
@@ -202,6 +202,7 @@ pub(super) async fn apply(
 pub(in crate::gameplay_transport) async fn resume(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
+    complete_ingress: bool,
 ) -> Option<NpcTalkOutcome> {
     let pending = admission
         .states
@@ -215,7 +216,8 @@ pub(in crate::gameplay_transport) async fn resume(
     let Ok(id) = CommandId::new(command.command_id) else {
         return None;
     };
-    if pending.request.cause != QuestCause::Command(CommandRef::new(command.game_session_id, id)) {
+    let original = CommandRef::new(command.game_session_id, id);
+    if pending.request.cause != QuestCause::Command(original) {
         return None;
     }
     match admission
@@ -228,6 +230,14 @@ pub(in crate::gameplay_transport) async fn resume(
         .await
     {
         Ok(receipt) => {
+            if complete_ingress
+                && !super::complete_quest_npc_ingress(admission, original, receipt.is_some())
+            {
+                return Some(NpcTalkOutcome {
+                    unknown: true,
+                    ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+                });
+            }
             clear(admission, command.game_session_id);
             if let Some(receipt) = receipt {
                 admission.recover_quest_progress_notice(command.game_session_id, &receipt);

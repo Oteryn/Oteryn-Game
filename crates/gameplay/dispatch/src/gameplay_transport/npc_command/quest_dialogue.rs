@@ -44,6 +44,12 @@ pub(super) struct State {
     interrupt_after_commit: Option<u64>,
 }
 
+impl State {
+    pub(super) fn pending_cause(&self) -> Option<QuestCause> {
+        self.pending.as_ref().map(|pending| pending.request.cause)
+    }
+}
+
 #[cfg(test)]
 impl NpcConversations {
     pub(in crate::gameplay_transport) fn fixture_quest_topic(
@@ -599,6 +605,7 @@ pub(super) async fn apply(
 pub(in crate::gameplay_transport) async fn resume(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
+    complete_ingress: bool,
 ) -> Option<NpcTalkOutcome> {
     let pending = admission
         .states
@@ -613,7 +620,8 @@ pub(in crate::gameplay_transport) async fn resume(
     let Ok(id) = CommandId::new(command.command_id) else {
         return None;
     };
-    if pending.request.cause != QuestCause::Command(CommandRef::new(command.game_session_id, id)) {
+    let original = CommandRef::new(command.game_session_id, id);
+    if pending.request.cause != QuestCause::Command(original) {
         return None;
     }
     let value_callback = pending
@@ -630,6 +638,14 @@ pub(in crate::gameplay_transport) async fn resume(
         .await
     {
         Ok(receipt) => {
+            if complete_ingress
+                && !super::complete_quest_npc_ingress(admission, original, receipt.is_some())
+            {
+                return Some(NpcTalkOutcome {
+                    unknown: true,
+                    ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+                });
+            }
             let completion = if receipt.is_some() {
                 Completion::Committed
             } else {

@@ -425,8 +425,12 @@ pub(super) async fn apply(
         .await;
     drop(slot);
     match outcome {
-        Ok(QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)) => {
+        Ok(
+            outcome @ (QuestTransitionOutcome::Committed(_)
+            | QuestTransitionOutcome::AlreadyCommitted(_)),
+        ) => {
             complete(admission, command.game_session_id, &request, true);
+            admission.publish_quest_commit(command.game_session_id, &outcome);
             admission
                 .refresh_quest_session(command.game_session_id, false)
                 .await;
@@ -481,7 +485,8 @@ pub(in crate::gameplay_transport) async fn resume(
                 &request,
                 receipt.is_some(),
             );
-            if receipt.is_some() {
+            if let Some(receipt) = receipt {
+                admission.recover_quest_progress_notice(command.game_session_id, &receipt);
                 admission
                     .refresh_quest_session(command.game_session_id, false)
                     .await;

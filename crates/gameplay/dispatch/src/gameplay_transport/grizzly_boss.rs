@@ -310,10 +310,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 pending.context.clone(),
             )
             .await;
-        match outcome {
+        let receipt = match outcome {
             Ok(
-                QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_),
-            ) => {}
+                QuestTransitionOutcome::Committed(receipt)
+                | QuestTransitionOutcome::AlreadyCommitted(receipt),
+            ) => receipt,
             Err(CharacterProgressionError::Unavailable(_)) => return false,
             _ => {
                 self.grizzly_return(
@@ -331,7 +332,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .push_quest_feedback(pending.session, "You cannot enter this boss room yet.");
                 return true;
             }
-        }
+        };
         // A delayed receipt replay cannot resurrect a room already retired by its
         // deadline or by an observed early exit. The exact visit must still own it.
         let current_visit = match self
@@ -342,6 +343,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(current) => current,
             Err(_) => return false,
         };
+        self.recover_quest_progress_notice(pending.session, &receipt);
         let live_visit = current_visit.is_some_and(|entry| {
             pending.cause == QuestCause::Step(entry.cause)
                 && entry.boss_id == boss.id

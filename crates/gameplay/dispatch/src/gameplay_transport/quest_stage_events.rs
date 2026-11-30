@@ -28,6 +28,7 @@ pub(super) async fn commit_keys(
     let Ok(ordinal) = CommandId::new(command.command_id) else {
         return false;
     };
+    let mut notified = false;
     for key in keys {
         let Ok(Some(fence)) = owner.current_quest_fence(command.game_session_id).await else {
             return false;
@@ -53,8 +54,11 @@ pub(super) async fn commit_keys(
         drop(slot);
         match outcome {
             Ok(
-                QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_),
+                outcome @ (QuestTransitionOutcome::Committed(_)
+                | QuestTransitionOutcome::AlreadyCommitted(_)),
             ) => {
+                notified =
+                    notified || owner.publish_quest_commit(command.game_session_id, &outcome);
                 owner
                     .refresh_quest_session(command.game_session_id, false)
                     .await

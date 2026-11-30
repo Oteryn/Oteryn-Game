@@ -35,6 +35,15 @@ pub(super) async fn exercise(
     h: &Harness,
     authority: &ReconciledCharacterAuthority<'_, '_>,
 ) -> TestResult {
+    use crate::gameplay_transport::capabilities::SelectedCapabilities;
+    use oteryn_protocol_oteryn::zones_nologout::{CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage};
+
+    admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+        owner.offered_capabilities(),
+        &[16, CAPABILITY_ZONES_NOLOGOUT_V1],
+    ).ok_or("quest notice capabilities")?;
+    assert!(owner.server_messages_joined(*admitted));
+
     let [maelyrra, aurita, fairy, ikassis] =
         install(owner, admitted, [MAELYRRA, AURITA, FAIRY, IKASSIS]).await?;
     talk(owner, admitted, maelyrra, 2200, "hi").await?;
@@ -121,6 +130,7 @@ pub(super) async fn exercise(
         .await;
     assert!(lost.unknown, "the fault discards only the acknowledgement");
     assert!(lost.conversation.is_none());
+    assert!(owner.take_server_notice(*admitted).is_none());
     assert_eq!(progress(owner, admitted, authority, NIGHTMARE).await?, 1);
     assert_eq!(
         progress(owner, admitted, authority, quest::QUESTLINE).await?,
@@ -170,6 +180,11 @@ pub(super) async fn exercise(
         quest::reply(MAELYRRA, 86).ok_or("source accepted speech")?
     );
     assert!(owner.resume_npc_bank(actor, command).await.is_none());
+    assert_eq!(
+        owner.take_server_notice(*admitted).map(|notice| notice.message),
+        Some(ServerMessage::Advance("Your questlog has been updated.".into()))
+    );
+    assert!(owner.take_server_notice(*admitted).is_none());
     let receipts: i64 = sqlx::query_scalar(
         "SELECT count(*) FROM game_character_quest_receipts WHERE transition_key=$1",
     )

@@ -14,6 +14,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && self.states.server_messages.send_quest_progress(session)
     }
 
+    pub(super) fn publish_quest_commit(
+        &self,
+        session: GameSessionId,
+        outcome: &crate::durability::quest_state::QuestTransitionOutcome,
+    ) -> bool {
+        if let crate::durability::quest_state::QuestTransitionOutcome::Committed(receipt) = outcome
+        {
+            self.queue_quest_progress_notice(session, receipt)
+        } else {
+            false
+        }
+    }
+
     pub(super) fn recover_quest_progress_notice(
         &self,
         session: GameSessionId,

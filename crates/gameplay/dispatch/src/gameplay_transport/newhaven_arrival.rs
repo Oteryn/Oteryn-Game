@@ -3,6 +3,9 @@ use super::npc_travel::{FeeOutcome, TravelCapture, TravelStep};
 use super::*;
 use crate::durability::character_progression::CharacterProgressionError;
 use crate::durability::npc_travel::ConsumeReplay;
+use crate::durability::quest_state::{
+    POSTMAN_PASSAGE_TRANSITION, QuestCause, QuestTransitionRequest,
+};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn newhaven_chase_step(
@@ -146,6 +149,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                 }
             };
+            // The paid travel receipt proves the fare and arrival. Look up the
+            // exact quest receipt to distinguish an in-order passage from other rides.
+            let passage = if postman_tour && matches!(result, Ok(Ok(Some(_)))) {
+                self.root
+                    .reconcile_character_quest_transition(
+                        self.character,
+                        fence.character_id,
+                        QuestTransitionRequest {
+                            transition_key: POSTMAN_PASSAGE_TRANSITION.into(),
+                            cause: QuestCause::Command(frozen.command),
+                        },
+                    )
+                    .await
+                    .ok()?
+            } else {
+                None
+            };
             let mut holds = self.states.newhaven_travel.holds.lock().ok()?;
             let held = holds.get_mut(&session)?;
             match result {
@@ -173,6 +193,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .ok()?;
                     held.committed = true;
                 }
+            }
+            drop(holds);
+            if let Some(receipt) = passage {
+                self.recover_quest_progress_notice(session, &receipt);
             }
         }
         if placed.is_none() {

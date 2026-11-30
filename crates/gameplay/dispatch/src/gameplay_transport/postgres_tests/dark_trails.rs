@@ -6,7 +6,7 @@ use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::quest_log::QuestLogLines;
 use crate::gameplay_transport::connection::{
-    FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
+    ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, ResumeAttempt, UseCommand,
 };
 use oteryn_gameplay_quests::quest::{
     dark_trails as quest,
@@ -21,10 +21,18 @@ fn dark_trails_npc_flow_commits_once_and_fences_conversation_topics() -> TestRes
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
-    super::kill_reward_e2e_fixtures::scenario_thread::run("dark-trails-npc", scenario)
+    super::kill_reward_e2e_fixtures::scenario_thread::run("dark-trails-npc", || scenario(false))
 }
 
-fn scenario() -> TestResult {
+#[test]
+fn dark_trails_lost_ack_recovers_before_resume_admission() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run("dark-trails-resume", || scenario(true))
+}
+
+fn scenario(reconnect: bool) -> TestResult {
     let trigger = Position {
         x: 33294,
         y: 31677,
@@ -39,7 +47,14 @@ fn scenario() -> TestResult {
     run(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "quest_world_callbacks", false, false)
             .await?;
-        prepare_current_session(&h).await?;
+        let recovery = if reconnect {
+            let recovery = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
+            super::house_transfer_fixtures::prepare_owned_session(&h).await?;
+            Some(recovery)
+        } else {
+            prepare_current_session(&h).await?;
+            None
+        };
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -94,6 +109,9 @@ fn scenario() -> TestResult {
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&h, &authority);
+        if let Some(recovery) = &recovery {
+            owner.evidence = &recovery.evidence;
+        }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
         let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
@@ -230,10 +248,11 @@ fn scenario() -> TestResult {
             )
             .await;
         assert_eq!(refused.disposition, NpcIntentDisposition::Rejected);
+        let original = if reconnect { admitted.continuity.next_command_id } else { 3010 };
         owner
             .states
             .npc_conversations
-            .fixture_interrupt_quest_dialogue_commit(admitted.game_session_id, 3010)?;
+            .fixture_interrupt_quest_dialogue_commit(admitted.game_session_id, original)?;
         let fence = owner
             .current_quest_fence(admitted.game_session_id)
             .await
@@ -241,7 +260,7 @@ fn scenario() -> TestResult {
             .ok_or("fence")?;
         let command = UseCommand {
             game_session_id: admitted.game_session_id,
-            command_id: 3010,
+            command_id: original,
             item_fence: Some(fence.item_fence()),
         };
         owner.clock_origin = owner
@@ -249,6 +268,19 @@ fn scenario() -> TestResult {
             .checked_sub(std::time::Duration::from_secs(2))
             .ok_or("clock")?;
         let actor = admitted.runtime_actor.ok_or("actor")?;
+        let ingress = &owner.states.command_ingress;
+        let command_stream = if reconnect {
+            use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+            ingress.admit(admitted.game_session_id);
+            let mut stream = SessionCommandStream::open(Some(ingress), &admitted).ok_or("original stream")?;
+            assert!(matches!(
+                stream.begin(original, admitted.continuity.connection_generation, admitted.continuity.server_sequence, false).map_err(debug)?,
+                CommandAction::Execute
+            ));
+            Some(stream)
+        } else {
+            None
+        };
         let lost = owner
             .npc_talk(
                 actor,
@@ -260,7 +292,34 @@ fn scenario() -> TestResult {
             )
             .await;
         assert!(lost.unknown && lost.conversation.is_none());
+        drop(command_stream);
         let premature_notice = owner.take_server_notice(admitted).map(|notice| notice.message);
+        if reconnect {
+            assert_eq!(premature_notice, None);
+            owner.server_messages_left(admitted);
+            assert_eq!(
+                owner.lose_control(admitted, std::time::Duration::ZERO, None).await,
+                ControlLossResult::Recorded
+            );
+            let token = super::house_transfer_fixtures::RecoverySource::token(2)?;
+            let resumed = owner.resume(ResumeAttempt {
+                game_session_id: admitted.game_session_id,
+                recovery_material: token.as_bytes(),
+                transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[2; 16])
+                    .map_err(debug)?,
+                last_applied_server_sequence: admitted.continuity.server_sequence,
+                supported_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+            }).await.map_err(debug)?;
+            assert_eq!(resumed.continuity.connection_generation, 2);
+            assert_eq!(resumed.continuity.next_command_id, original + 1);
+            assert!(owner.server_messages_joined(resumed));
+            assert_eq!(
+                owner.take_server_notice(resumed).map(|notice| notice.message),
+                Some(ServerMessage::Advance("Your questlog has been updated.".into()))
+            );
+            assert!(owner.take_server_notice(resumed).is_none());
+            return Ok(());
+        }
         assert!(
             owner
                 .resume_npc_bank(
