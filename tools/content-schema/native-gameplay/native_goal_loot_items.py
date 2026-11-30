@@ -25,6 +25,7 @@ OUTFIT_BOSS_LOOT = {
     39545, 50147, 50149, 50188, 50260,
 }
 MAGMA_BUBBLE_CORPSE = 36847
+JESTER_LOOT = {8779, 8780, 8781, 8782, 8783, 8784, 8853}
 
 
 def refresh_outfit_boss_loot(root, generated, profile_path, manifest_path, canonical):
@@ -100,7 +101,7 @@ def selected(root=ROOT, creatures=None):
             visit(table['entries'])
     if found != creatures or not 1 <= len(keys) <= 512:
         raise ValueError('NATIVE_GOAL_LOOT_BOUND')
-    return keys | OUTFIT_BOSS_LOOT if default else keys
+    return keys | OUTFIT_BOSS_LOOT | JESTER_LOOT if default else keys
 
 
 def alternate_xml(root):

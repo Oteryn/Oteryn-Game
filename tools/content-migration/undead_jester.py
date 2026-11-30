@@ -29,7 +29,7 @@ def ref(family, path="undead_jester"):
     return {"family": family, "key": f"canary:{family.lower()}/{path}", "revision": PIN}
 
 
-def stage(root, reference):
+def source_definition(root):
     raw = (root / SOURCE).read_bytes()
     if hashlib.sha256(raw).hexdigest() != SOURCE_SHA256:
         raise ValueError("Undead Jester source capture digest")
@@ -41,6 +41,36 @@ def stage(root, reference):
         "f99e241a3e63cafc7a64230d6c8c41113e76544f",
     ):
         raise ValueError("Undead Jester source identity")
+    return raw, document, source
+
+
+def race_record(root, binding):
+    _, document, source = source_definition(root)
+    creature = {"family": "Creature", "key": KEY, "revision": "definition-r1"}
+    if (
+        binding["source_key"],
+        binding["source_revision"],
+        binding["identity_namespace"],
+        binding["external_id"],
+        binding["target"],
+        binding["disposition"],
+    ) != (SOURCE_KEY, REVISION, "forgottenserver/monster-file", source["path"], creature, "EXACT"):
+        raise ValueError("Undead Jester race binding")
+    return {
+        "creature": creature,
+        "race": document["tfs16_source_definition"]["root"]["attributes"]["race"],
+        "disposition": "explicit",
+        "source": {
+            "repository": REPOSITORY,
+            "revision": PIN,
+            "path": source["path"],
+            "sha256": source["sha256"],
+        },
+    }
+
+
+def stage(root, reference):
+    raw, document, source = source_definition(root)
     monster = document["tfs16_source_definition"]["root"]
     attrs = monster["attributes"]
     rows = {row["tag"]: row for row in monster["children"]}

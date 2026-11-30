@@ -278,6 +278,14 @@ def race_catalogue(root, parity_rows):
     races = json.loads((root / RACES).read_bytes())
     records = {identity(row["creature"]): row for row in races["records"]}
     records.update(reviewed_race_records(root, parity_rows))
+    from undead_jester import KEY, race_record
+
+    sources = json.loads((root / "content/world/provenance/sources.json").read_bytes())
+    (binding,) = [
+        row for row in sources["source_identity_bindings"] if row["target"]["key"] == KEY
+    ]
+    row = race_record(root, binding)
+    records[identity(row["creature"])] = row
     races["records"] = [records[key] for key in sorted(records)]
     races["record_count"] = len(records)
     return races

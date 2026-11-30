@@ -525,6 +525,11 @@ def test_package_tree_contract():
     assert any(path.startswith("content/services/travel/travel-") for path in paths)
     assert "imports/canary/bindings/creatures.json" in paths
     assert "imports/tibiawiki/bindings/creatures.json" in paths
+    assert {
+        "imports/forgottenserver/sources.json",
+        "imports/forgottenserver/batches.json",
+        "imports/forgottenserver/bindings/creatures.json",
+    } <= set(paths)
     assert all(not path.startswith("content/world/") for path in paths)
 
     assert manifest["families"]["NPC"] == {

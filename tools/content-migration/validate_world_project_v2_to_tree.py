@@ -1086,6 +1086,9 @@ def validate_creature_families(
     crystal_creatures = load(ROOT / "imports/crystalserver/bindings/creatures.json")[
         "bindings"
     ]
+    forgottenserver_creatures = load(
+        ROOT / "imports/forgottenserver/bindings/creatures.json"
+    )["bindings"]
     require(
         all(row["source_key"] == "oteryn:source.canary" for row in canary_creatures)
         and all(
@@ -1095,7 +1098,16 @@ def validate_creature_families(
             row["source_key"] == "oteryn:source.crystalserver"
             for row in crystal_creatures
         )
-        and canonical_sorted(canary_creatures + wiki_creatures + crystal_creatures)
+        and all(
+            row["source_key"] == "oteryn:source.forgottenserver"
+            for row in forgottenserver_creatures
+        )
+        and canonical_sorted(
+            canary_creatures
+            + wiki_creatures
+            + crystal_creatures
+            + forgottenserver_creatures
+        )
         == canonical_sorted(legacy_bindings),
         "IMPORT_CREATURE_BINDINGS",
     )

@@ -65,7 +65,18 @@ class NativeGoalCorpseProof(unittest.TestCase):
 
     def test_full_decay_closure_keeps_source_weights_and_capacities(self):
         policies, weights = native.policies()
-        self.assertEqual(len(policies), 48)
+        self.assertEqual(len(policies), 60)
+        seasonal = {
+            6002: (10, 10000, 4121),
+            4121: (10, 300000, 4122),
+            4122: (10, 300000, 4123),
+            4123: (None, 60000, None),
+            18241: (25, 10000, 18238),
+            18238: (25, 300000, 18239),
+            18239: (10, 300000, 18240),
+            18240: (None, 60000, None),
+        }
+        self.assertEqual({item: policies[item] for item in seasonal}, seasonal)
         self.assertEqual({item: policies[item] for item in (7535, 7537, 7538, 7539, 7540)}, {
             7535: (7, 10000, 7537),
             7537: (7, 10000, 7538),

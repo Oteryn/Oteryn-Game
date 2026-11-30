@@ -802,6 +802,15 @@
       "path": "imports/crystalserver/sources.json"
     },
     {
+      "path": "imports/forgottenserver/batches.json"
+    },
+    {
+      "path": "imports/forgottenserver/bindings/creatures.json"
+    },
+    {
+      "path": "imports/forgottenserver/sources.json"
+    },
+    {
       "path": "imports/spells/r25/monster-disabled-reasons.json"
     },
     {
@@ -1026,7 +1035,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/creatures/definitions/creature-races.json",
-          "record_count": 1893,
+          "record_count": 1894,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_CREATURE_RACES/v1",
@@ -1034,7 +1043,7 @@
             "kind": "source_validator",
             "path": "tools/content-schema/native-gameplay/test_presentation_bindings.py"
           },
-          "sha256": "658d0a29b65911ba2f9acdd5acc77818ac14f7bae10fe71713dbd414cc8337b4"
+          "sha256": "ec75feff3e06757db98517b3c8231c40fb358e6e9c37854f4b416cb8c3d7c8ec"
         }
       ],
       "Effect": [
@@ -1067,7 +1076,7 @@
         {
           "creates_canonical_identities": false,
           "path": "content/items/definitions/spell-native-profiles.json",
-          "record_count": 8318,
+          "record_count": 8332,
           "representation": "native_profile_overlay",
           "runtime_activation": false,
           "schema": "OTERYN_NATIVE_ITEM_PROFILES/v1",
@@ -1075,7 +1084,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "c231d904b13ff183e1698b897db08cb3330c306b308d37d49436c8e353299317"
+          "sha256": "e39a0c0af8e2b9b7fd2366855dd93811384eb2dbd2db6cfa8cfaffeb1b7da491"
         },
         {
           "creates_canonical_identities": false,

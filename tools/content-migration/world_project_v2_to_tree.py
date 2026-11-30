@@ -834,6 +834,31 @@ def main(*, items_only: bool = False) -> int:
                 if row["source_key"] == "oteryn:source.crystalserver"
             ],
         },
+        "imports/forgottenserver/sources.json": {
+            "schema": "OTERYN_IMPORT_SOURCES/v1",
+            "sources": [
+                row
+                for row in sources["sources"]
+                if row["key"] == "oteryn:source.forgottenserver"
+            ],
+        },
+        "imports/forgottenserver/batches.json": {
+            "schema": "OTERYN_IMPORT_BATCHES/v1",
+            "batches": [
+                row
+                for row in imports["batches"]
+                if row["source_repository"] == "otland/forgottenserver"
+            ],
+        },
+        "imports/forgottenserver/bindings/creatures.json": {
+            "schema": "OTERYN_SOURCE_IDENTITY_BINDINGS/v1",
+            "family": "Creature",
+            "bindings": [
+                row
+                for row in creature_bindings
+                if row["source_key"] == "oteryn:source.forgottenserver"
+            ],
+        },
         "imports/tibiawiki/sources.json": {
             "schema": "OTERYN_IMPORT_SOURCES/v1",
             "sources": [

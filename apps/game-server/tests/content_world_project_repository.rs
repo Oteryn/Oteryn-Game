@@ -398,6 +398,7 @@ fn bed_promotion_is_idempotent_on_the_committed_world() {
 
 #[test]
 fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() {
+    const JESTER_BATCH: &str = "forgottenserver-undead-jester-r1";
     let root = project_root();
     let project = capture_world_project(
         root.parent().expect("package has content parent"),
@@ -409,7 +410,7 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
         project.project_revision(),
         "cyclopedia-creatures-crystal-201189f-r1"
     );
-    // Both Crystal admissions preserve the historical cohort.
+    // Source successors preserve the historical cohort.
     assert_eq!(project.imports().len(), 42);
     let legacy_imports: Vec<_> = project
         .imports()
@@ -428,6 +429,7 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
                 && b.batch_id != "crystal-spawn-creatures-201189f-r1"
                 && b.batch_id != "creature-parity-crystal-201189f-r1"
                 && b.batch_id != "crystal-spawn-delta-creatures-201189f8-r1"
+                && b.batch_id != JESTER_BATCH
         })
         .collect();
     assert_eq!(legacy_imports.len(), 25);
@@ -1817,6 +1819,24 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
             && binding.target.family == ProjectV2Family::Creature
             && v2.source_identity_bindings.contains(binding)
     }));
+    let jester_import = import_for(JESTER_BATCH);
+    let jester_source = source_for(JESTER_BATCH);
+    let jester_bytes = include_bytes!(
+        "../../../docs/reference/content-prep/prey-content-1/creature-source-profiles/undead_jester.json"
+    );
+    assert_eq!(jester_import.source_repository, "otland/forgottenserver");
+    assert_eq!(
+        jester_import.source_artifact_sha256,
+        world_project_sha256(jester_bytes)
+    );
+    assert_eq!(jester_source.sha256, jester_import.source_artifact_sha256);
+    assert_eq!(jester_source.key, "oteryn:source.forgottenserver");
+    assert_eq!(jester_source.revision, jester_import.source_revision);
+    assert_eq!(
+        jester_source.evidence,
+        ProjectV2EvidenceClass::OtsHypothesisOnly
+    );
+    let mut jester_bindings = 0;
     let mut creature_files = BTreeSet::new();
     let mut d44_wiki_bindings = 0;
     let mut thaian_wiki_bindings = 0;
@@ -1918,6 +1938,23 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
             continue;
         }
         if binding.target.family == ProjectV2Family::Creature {
+            if binding.source_key == jester_source.key {
+                assert_eq!(binding.source_revision, jester_source.revision);
+                assert_eq!(binding.identity_namespace, "forgottenserver/monster-file");
+                assert_eq!(
+                    binding.external_id,
+                    "data/monster/monsters/undead_jester.xml"
+                );
+                assert_eq!(binding.target.key, "oteryn:creature.undead_jester");
+                assert_eq!(binding.target.revision, "definition-r1");
+                assert_eq!(
+                    binding.disposition,
+                    ProjectV2SourceIdentityDisposition::Exact
+                );
+                assert!(creature_files.insert((&binding.source_revision, &binding.external_id)));
+                jester_bindings += 1;
+                continue;
+            }
             if binding.source_key == "oteryn:source.tibiawiki" {
                 // D44 wiki-authored creature, checked above.
                 assert_eq!(binding.source_revision, wiki_creature_source.revision);
@@ -2057,6 +2094,7 @@ fn repository_package_recaptures_and_rewrites_without_identity_or_layer_drift() 
             _ => panic!("only Item, Outfit, Mount and Creature source bindings are populated"),
         }
     }
+    assert_eq!(jester_bindings, 1);
     assert_eq!(d44_wiki_bindings, 1);
     assert_eq!(thaian_wiki_bindings, 1);
     assert!(spawn_monsters.is_empty());
