@@ -1,6 +1,7 @@
 use super::*;
 use oteryn_gameplay_content::content::{ProjectV2SpawnEligibility, ProjectV2SpawnPeriod};
 
+mod respawn_rate;
 mod world_projection;
 pub use world_projection::WorldSpawnProjection;
 
@@ -38,7 +39,6 @@ struct SpawnPointDefinition {
     base_creature: String,
     enabled: bool,
     world_change: Option<(String, u64)>,
-    /// Oteryn default, not Reference-qualified: standalone area factor (no event composition).
     /// Assigned only by the admitted map owner.
     cyclopedia_improved: bool,
     /// D115: 60,000,000 (60 s, in the owner clock's microsecond unit).
@@ -223,8 +223,7 @@ impl SpawnDefinition {
     pub(super) fn timing(&self, ordinal: usize) -> Result<spawn::PointTiming, CarrierError> {
         let point = self.point(ordinal)?;
         Ok(spawn::PointTiming {
-            respawn_delay_micros: point.respawn_delay_micros
-                / if point.cyclopedia_improved { 2 } else { 1 },
+            respawn_delay_micros: point.respawn_delay_micros,
             occupancy_retry_interval_micros: self.occupancy_retry_interval_micros,
             blockable: point.blockable,
         })
@@ -875,22 +874,8 @@ impl ChannelRuntimeV1 {
         let definition = &self.spawn_realization(point)?.definition;
         let ordinal = usize::from(point.ordinal);
         let mut timing = definition.timing(ordinal)?;
-        if self.daily_boost.as_ref().is_some_and(|choice| {
-            choice.creature == definition.points[ordinal].creature_target_identity
-        }) {
-            // Canary spawn_monster.cpp:26,381-389 @47dfd51f: boost rate 2,
-            // with the same one-second minimum after applying rates.
-            timing.respawn_delay_micros =
-                oteryn_gameplay_foundation::scheduled_events::scale_respawn_delay_micros(
-                    timing.respawn_delay_micros,
-                    200,
-                );
-        }
-        timing.respawn_delay_micros =
-            oteryn_gameplay_foundation::scheduled_events::scale_respawn_delay_micros(
-                timing.respawn_delay_micros,
-                oteryn_gameplay_foundation::scheduled_events::current_rates().spawn,
-            );
+        let point = &definition.points[ordinal];
+        timing.respawn_delay_micros = self.home_spawn_delay(point);
         Ok(timing)
     }
     pub(super) fn spawn_cell(

@@ -199,8 +199,8 @@ message GuildChatSnapshotV1 {
 // Lines use the existing ephemeral encrypted World relay. A channel closes when
 // its owner leaves or its session ends. It is named by a World-local number 100..=9999
 // with a server-only epoch, never by a CharacterId; the u16 wire range is unchanged.
-// Lines pass the CHAT_V1
-// limiter (mute and bucket) and text rule; they are delivered to the joined members,
+// Owner decision 2026-11-29: Private channels are exempt from spam muting. Staff and Platform sanctions still apply.
+// Lines pass the CHAT_V1 text rule and are delivered to the joined members,
 // the speaker included. Results are common status ACCEPTED with wait_seconds=0
 // except MUTED and EXHAUSTED.
 message ChatPrivateChannelCreateV1 {} // Premium only; one own channel per session

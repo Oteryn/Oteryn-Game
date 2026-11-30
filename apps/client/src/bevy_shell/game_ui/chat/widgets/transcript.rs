@@ -13,6 +13,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
         text,
         line: None,
         recipient: None,
+        npc: None,
         font_px,
     };
     single.feedback = None;
@@ -50,6 +51,7 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
                 ),
                 recipient: single.recipients[0].clone(),
                 line: Some(line.clone()),
+                npc: None,
                 font_px,
             });
         }
@@ -58,12 +60,18 @@ pub(in crate::bevy_shell::game_ui::chat) fn transcript_rows(
     use oteryn_client_ui::chat::{ChannelTab, NoticeScope};
     match &console.current {
         Some(ChannelTab::Npc) => {
-            rows.extend(
-                console
-                    .npc_lines
-                    .iter()
-                    .map(|line| plain(format!("{line}\n"))),
-            );
+            for line in &console.npc_lines {
+                let (mut text, spans) = oteryn_client_ui::chat::npc_line(line);
+                text.push('\n');
+                let mut row = plain(text);
+                if !spans.is_empty() {
+                    row.npc = Some(NpcKeywords {
+                        source: line.clone(),
+                        spans,
+                    });
+                }
+                rows.push(row);
+            }
         }
         Some(ChannelTab::Private(id))
             if console.show_server_messages && console.shows_messages(ConsoleTab::Private) =>

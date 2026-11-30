@@ -3,6 +3,8 @@ use oteryn_client_ui::party_skull::{FragWindow, Panel, SkullTimer, UnjustifiedSn
 pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
     panel.incoming_situations = None;
     panel.incoming_ids = None;
+    panel.incoming_attackers.clear();
+    panel.outgoing_ids.clear();
     panel.unjustified = None;
     panel.skull_timer = None;
     panel.black_limits_milli = None;
@@ -12,10 +14,10 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
         return;
     }
     let Some(status) = PvpStatus::decode(&result.payload).ok().filter(|status| {
-        status
-            .situations
-            .iter()
-            .all(|s| s.situation_id.is_some() == panel.situation_identity)
+        status.situations.iter().all(|s| {
+            s.situation_id.is_some() == panel.situation_identity
+                && s.attacker_placement.is_some() == (panel.situation_attacker && s.incoming)
+        })
     }) else {
         panel.feedback = "Invalid PvP status reply".into();
         return;
@@ -27,6 +29,20 @@ pub(in crate::play) fn apply(panel: &mut Panel, result: &GatedCommandResult) {
             .filter(|s| s.incoming)
             .map(|s| s.situation_id)
             .collect();
+    }
+    panel.incoming_attackers.extend(
+        status
+            .situations
+            .iter()
+            .filter_map(|s| {
+                let (id, attacker) = s.situation_id.zip(s.attacker_placement)?;
+                Some((id, attacker, s.remaining_ms))
+            }),
+    );
+    if panel.situation_attacker {
+        panel.outgoing_ids.extend(
+            status.situations.iter().filter(|s| !s.incoming).filter_map(|s| s.situation_id),
+        );
     }
     let mut incoming: Vec<_> = status
         .situations
@@ -84,6 +100,7 @@ fn pvp_status_rejects_identity_selection_mismatch() -> Result<(), String> {
                     incoming,
                     remaining_ms: 9000,
                     situation_id: (!selected).then_some(9),
+                    attacker_placement: None,
                 }],
             };
             apply(
@@ -97,6 +114,51 @@ fn pvp_status_rejects_identity_selection_mismatch() -> Result<(), String> {
             );
             assert_eq!(panel.feedback, "Invalid PvP status reply");
             assert!(panel.status_received_at.is_none());
+        }
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn pvp_status_requires_attacker_placement_only_when_negotiated() -> Result<(), String> {
+    use oteryn_client_runtime::party_skull::PvpSituation;
+    let attacker = [17; 16];
+    for selected in [false, true] {
+        for placement in [None, Some(attacker)] {
+            let mut panel = Panel {
+                situation_identity: true,
+                situation_attacker: selected,
+                ..Default::default()
+            };
+            let status = PvpStatus {
+                points_milli: [0; 3],
+                red_limits_milli: [3000; 3],
+                black_limits_milli: [6000; 3],
+                skull: 0,
+                remaining_ms: 0,
+                situations: vec![PvpSituation {
+                    incoming: true,
+                    remaining_ms: 9000,
+                    situation_id: Some(9),
+                    attacker_placement: placement,
+                }],
+            };
+            apply(
+                &mut panel,
+                &GatedCommandResult {
+                    command_id: 1,
+                    server_sequence: 1,
+                    status: oteryn_session::CommandStatus::Accepted,
+                    payload: status.encode().map_err(|e| format!("{e:?}"))?,
+                },
+            );
+            assert_eq!(panel.status_received_at.is_some(), selected == placement.is_some());
+            if selected && placement.is_some() {
+                assert_eq!(panel.incoming_attackers, [(9, attacker, 9000)]);
+            } else {
+                assert!(panel.incoming_attackers.is_empty());
+            }
         }
     }
     Ok(())
