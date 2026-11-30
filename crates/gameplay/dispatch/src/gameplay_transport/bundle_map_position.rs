@@ -97,6 +97,10 @@ pub(super) async fn observe(
     view: &mut world_map::SessionMapView,
     items: &mut item_view::SessionItemView,
 ) -> Option<Result<Option<world_map::MapUpdate>, world_map::MapViewError>> {
+    let scope = admission.runtime.lock().await.binding().runtime_scope();
+    let bundle = admission.bundle_map()?.overlay.base().digest();
+    loop_move::map_pickup::reconcile_ground_origins(admission, scope, bundle).await?;
+
     // The view reads the same Ground owner as field casts, retirement and
     // expiry. Resolve an uncertain writer and serialize cache rebuilds before
     // borrowing runtime or issuing the bounded durable read.

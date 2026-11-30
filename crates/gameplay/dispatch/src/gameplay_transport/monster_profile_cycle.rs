@@ -139,6 +139,33 @@ pub(super) fn native_owner_turn(
     }
 }
 
+type ProfileSqlResult = (
+    Option<u64>,
+    Vec<crate::ai_think::profile_schedule::ProfileAbilityProposal>,
+    Vec<crate::foundation::ExactActorRef>,
+    bool,
+);
+
+pub(super) enum ProfileTurnStop {
+    Unavailable,
+    GhuloshBeam(Option<Box<crate::durability::SemanticPassReturn<Option<ProfileSqlResult>>>>),
+}
+
+impl std::fmt::Debug for ProfileTurnStop {
+    fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        formatter.write_str(match self {
+            Self::Unavailable => "Unavailable",
+            Self::GhuloshBeam(_) => "GhuloshBeam",
+        })
+    }
+}
+
+impl From<()> for ProfileTurnStop {
+    fn from((): ()) -> Self {
+        Self::Unavailable
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn drive_monster_profiles(
@@ -153,7 +180,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         candidates: &[crate::ai_think::targeting::TargetCandidate],
         now: u64,
         native_health_names: &super::source_names::NativeHealthNamesData,
-    ) -> Result<(Option<u64>, Vec<crate::foundation::ExactActorRef>, bool), ()> {
+    ) -> Result<(Option<u64>, Vec<crate::foundation::ExactActorRef>, bool), ProfileTurnStop> {
         use crate::durability::spell_item_transaction::{
             assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
         };
@@ -180,7 +207,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if now > execution_now {
             #[cfg(test)]
             native_owner_turn(room, "profile_time", "future_original");
-            return Err(());
+            return Err(ProfileTurnStop::Unavailable);
         }
         if primal_pending
             .as_ref()
@@ -188,7 +215,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             #[cfg(test)]
             native_owner_turn(room, "profile_start", "primal_pending_refused");
-            return Err(());
+            return Err(ProfileTurnStop::Unavailable);
         }
         runtime
             .note_rotten_movement_time(execution_now)
@@ -271,8 +298,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 // The outer native loop drops its guards before executing the
                 // exact retained copied action, including all physical SQL.
-                Err(())
+                Err(ProfileTurnStop::Unavailable)
             };
+        }
+        if resume_profile
+            && let Some(pending) = native_pending.as_ref()
+            && physical_spell::is_detached_ghulosh_beam(runtime, states, native, pending)?
+        {
+            return Err(ProfileTurnStop::GhuloshBeam(None));
         }
         // The coalesced monster scheduler must not retake the returned holder
         // ahead of a waiting foreground owner (notably logout during world boot).
@@ -301,7 +334,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 native_pending.as_ref(),
                 native_health_names,
             );
-            pass.run_with_context(&mut context, move |holder, deadline, context| {
+            let returning = pass.run_before_pool_return(&mut context, move |holder, deadline, context| {
             Box::pin(async move {
                 let (owner, runtime, states, attack, room, native, permit, revisions, candidates, primal_pending, native_pending, native_health_names) =
                     context;
@@ -392,7 +425,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // work; it does not replace a source timer deadline.
                     #[cfg(test)]
                     native_owner_turn(room, "profile_source", "work_completed");
-                    return Ok((Some(now), Vec::new(), Vec::new(), false));
+                    return Ok(Some((Some(now), Vec::new(), Vec::new(), false)));
                 }
                 if states.spite_steps.creatures.is_pending() {
                     #[cfg(test)]
@@ -558,7 +591,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         &mut tx, owner.holder, &claim,
                     ).await?;
                     tx.commit().await.map_err(|_|crate::durability::DurabilityError::Unavailable)?;
-                    return Ok((Some(0), Vec::new(), Vec::new(), false));
+                    return Ok(Some((Some(0), Vec::new(), Vec::new(), false)));
                 }
                 let published_soul_war_world = owner.active_generation
                     .and_then(|active|active.qualify_published_world_context(room,runtime.content_pin()));
@@ -571,7 +604,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // the detached scoped read outside runtime/state guards.
                     drop(map);
                     drop(tx);
-                    return Ok((Some(0),Vec::new(),Vec::new(), false));
+                    return Ok(Some((Some(0),Vec::new(),Vec::new(), false)));
                 }
                 super::soul_war_callbacks::refresh_taints(owner.root,runtime,states,room,native,&mut map,execution_now,published_soul_war_world.as_ref())
                     .await.map_err(|()|crate::durability::DurabilityError::Unavailable)?;
@@ -584,7 +617,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         states.primal_callbacks.prepare_normal_shared(pending.shared_batch())
                             .map_err(|_|crate::durability::DurabilityError::Unavailable)?;
                         drop(map); drop(tx);
-                        return Ok((Some(0),Vec::new(),Vec::new(), false));
+                        return Ok(Some((Some(0),Vec::new(),Vec::new(), false)));
                     }
                     states.primal_callbacks.next_retained_due_us()
                 } else { None };
@@ -783,16 +816,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
                 // Preserve the native scheduler's proposal order across ordinary
                 // attacks and source callbacks. Delayed work also runs on idle turns.
-                let callback_result: Result<(), ()> = async {
-                    while !pending.items_ready() {
-                        if !retained::resume_one_due(owner,runtime,states,attack,room,native,
-                            &mut map,&parties,now,execution_now,native_health_names).await? {
-                            return Err(());
-                        }
+                while !pending.items_ready() {
+                    if physical_spell::is_detached_ghulosh_beam(runtime, states, native, &pending)
+                        .map_err(|()| crate::durability::DurabilityError::Unavailable)?
+                    {
+                        // Drop queues the rollback. The outer owner releases its
+                        // runtime guards and lane before SQLx flushes it and pings.
+                        drop(map);
+                        drop(tx);
+                        return Ok(None);
                     }
-                    Ok(())
-                }.await;
-                callback_result.map_err(|()| crate::durability::DurabilityError::Unavailable)?;
+                    if !retained::resume_one_due(owner,runtime,states,attack,room,native,
+                        &mut map,&parties,now,execution_now,native_health_names)
+                        .await.map_err(|()| crate::durability::DurabilityError::Unavailable)? {
+                        return Err(crate::durability::DurabilityError::Unavailable);
+                    }
+                }
 
                 drop(map);
                 let next_due = next_due.into_iter()
@@ -808,15 +847,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 tx.rollback()
                     .await
                     .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                Ok((next_due, proposals, native_actors, true))
+                Ok(Some((next_due, proposals, native_actors, true)))
             })
         })
-        .await
-        .inspect_err(|_| {
-            #[cfg(test)]
-            native_owner_turn(room, "profile_transaction", "pass_refused");
-        })
-        .map_err(|_| ())?
+        .await;
+            if matches!(returning.result(), Ok(None)) {
+                return Err(ProfileTurnStop::GhuloshBeam(Some(Box::new(returning))));
+            }
+            returning
+                .finish()
+                .await
+                .inspect_err(|_| {
+                    #[cfg(test)]
+                    native_owner_turn(room, "profile_transaction", "pass_refused");
+                })
+                .map_err(|_| ())?
+                .ok_or(())?
         };
         // A due-only turn can finish while an older cancelled pass already owns
         // its Item suffix. Do not acknowledge that suffix with empty results.
@@ -824,7 +870,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok((next_due, native_actors, false));
         }
         if states.rotten_blood_callbacks.critical_scope_pending() {
-            return Err(());
+            return Err(ProfileTurnStop::Unavailable);
         }
         let Some(pending) = states
             .native_profile_pass
@@ -839,7 +885,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|_| ())?;
         if !pending.batch().current_for(runtime) {
-            return Err(());
+            return Err(ProfileTurnStop::Unavailable);
         }
         if let Some(pending) = primal_pending.as_ref() {
             states.primal_callbacks.complete_normal(pending)?;

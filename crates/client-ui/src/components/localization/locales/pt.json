@@ -616,5 +616,9 @@
  "Tracked drop: {item} from {creature}": "Saque rastreado: {item} de {creature}",
  "Item #{item}": "Item #{item}",
  "No recent drops match the tracked item selection\r\n": "Nenhum saque recente corresponde à seleção de itens rastreados\r\n",
- "Moved {}. {} remaining.": "{} movidos. Restam {}."
+ "Moved {}. {} remaining.": "{} movidos. Restam {}.",
+ "That object is not a Forge.": "Esse objeto não é uma forja.",
+ "The Forge is out of reach.": "A forja está fora de alcance.",
+ "The Forge is busy. You may try again.": "A forja está ocupada. Você pode tentar novamente.",
+ "The Forge is unavailable in this session.": "A forja não está disponível nesta sessão."
 }

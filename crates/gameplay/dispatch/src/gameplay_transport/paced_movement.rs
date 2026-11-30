@@ -7,6 +7,7 @@ pub(super) mod drunk;
 pub use autowalk::{AutoWalkRoute, AutoWalkTarget};
 pub(super) mod monster_trap;
 pub(super) mod special_movement;
+pub(super) use special_movement::door_east_enterable;
 pub(super) mod underwater_drown;
 
 pub(super) struct PlayerBundleDoors<'a> {

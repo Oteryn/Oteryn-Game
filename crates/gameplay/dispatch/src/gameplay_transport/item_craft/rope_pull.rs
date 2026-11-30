@@ -12,7 +12,10 @@ use oteryn_gameplay_entities::SceneActorKind;
 
 // Crystal 201189f8 data-global/scripts/lib/register_actions.lua:1,337.
 // The selected entry must be the hole, including a currently opened terrain transform.
-pub(super) fn is_hole(map: &MapViewSource<'_, impl MapFacts>, placement: u64) -> bool {
+pub(in crate::gameplay_transport) fn is_hole(
+    map: &MapViewSource<'_, impl MapFacts>,
+    placement: u64,
+) -> bool {
     let Some((pos, ordinal)) = view::placement_of(placement) else {
         return false;
     };

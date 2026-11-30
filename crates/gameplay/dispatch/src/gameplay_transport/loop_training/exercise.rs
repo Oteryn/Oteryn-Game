@@ -396,18 +396,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return None;
         };
-        let runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
-        if runtime.owner_fence().is_err()
-            || runtime
-                .player_control_facts(run.actor, run.fence.game_session_id)
-                .is_err()
-            || runtime.binding().runtime_scope() != run.fence.runtime_scope
-            || runtime.binding().scope_generation() != run.fence.scope_ownership_generation
-        {
-            return Some(false);
-        }
-        let state = states.get_mut(&runtime, run.actor, run.fence.game_session_id)?;
         let Some(current) = self.training_fence_durable(run.fence).await.ok()? else {
             return Some(false);
         };
@@ -446,6 +434,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(false);
         }
+        // The training owner, spell lane and Character revision slot still
+        // serialize this receipt. Requalify the live actor after durable I/O.
+        let (runtime, mut states, _) = self.lock_spell_cast_owners(false).await;
+        if runtime.owner_fence().is_err()
+            || runtime
+                .player_control_facts(run.actor, run.fence.game_session_id)
+                .is_err()
+            || runtime.binding().runtime_scope() != run.fence.runtime_scope
+            || runtime.binding().scope_generation() != run.fence.scope_ownership_generation
+            || !states.current_cooldown_transport(
+                run.actor,
+                run.fence.game_session_id,
+                run.fence.connection_generation.get(),
+            )
+        {
+            return Some(false);
+        }
+        let state = states.get_mut(&runtime, run.actor, run.fence.game_session_id)?;
         state.rebase_after_death(&result.build);
         run.durable = result.weapon.clone();
         run.spent = 0;
