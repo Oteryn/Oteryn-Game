@@ -1,0 +1,38 @@
+{
+  "schema": "OTERYN_CRYSTAL_SPAWN_DELTA/v1",
+  "source": {
+    "repository": "zimbadev/crystalserver",
+    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+    "path": "data-global/world/world-monster.xml",
+    "sha256": "f90e82203a112c9068d4ed123e3e5bb4c1b9743f2c2d3bcb12039ac8ebd9ad4e",
+    "evidence": "OtsHypothesisOnly"
+  },
+  "baseline": {
+    "revision": "00ce02a57ca5a12e48f32a3476e37471167e4c3f",
+    "sha256": "a3188bc1275fbf5bac1ff5c06cc26b1d2999e51c088a7ffa464c40a1aff81570"
+  },
+  "groups": [
+    {
+      "group": 16846,
+      "centre": [
+        33801,
+        31548,
+        8
+      ],
+      "radius": 1,
+      "points": [
+        {
+          "point": 0,
+          "name": "enusat the onyx wing",
+          "cell": [
+            33801,
+            31548,
+            8
+          ],
+          "respawn_s": 60,
+          "direction": 0
+        }
+      ]
+    }
+  ]
+}
