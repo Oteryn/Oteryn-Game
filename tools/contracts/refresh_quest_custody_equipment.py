@@ -16,8 +16,11 @@ def composition(revision):
                 if revision else (ROOT / path).read_bytes())
     manifest = json.loads(read('content/spells.manifest.json'))
     keys, inputs = set(), []
-    for field in ('item_profiles', 'item_profile_updates', 'starting_loadout_item_profiles'):
-        pin = manifest[field]
+    for field in ('item_profiles', 'item_profile_updates', 'starting_loadout_item_profiles',
+                  'library_corpse_item_profiles'):
+        pin = manifest.get(field)
+        if pin is None:  # Later supplement fields are absent at the census base.
+            continue
         path = posixpath.normpath('content/' + pin['path'])
         raw = read(path)
         digest = hashlib.sha256(raw).hexdigest()
