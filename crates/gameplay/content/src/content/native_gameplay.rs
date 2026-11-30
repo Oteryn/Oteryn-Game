@@ -3025,10 +3025,6 @@ mod tests {
                         (16107, "defense") => 32, // 2463
                         (16116, "defense") => 49, // 2472
                         (17810, "defense") => 37, // 2564
-                        (16107 | 16116, "defense") => global[&id]["Defence"]
-                            .as_str()
-                            .and_then(|value| value.parse().ok())
-                            .expect("captured defence"),
                         _ => number(name).unwrap_or_default(),
                     };
                     assert_eq!(weapon[field]["value"], expected, "{key} {field}");
