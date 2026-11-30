@@ -39,6 +39,53 @@
         "Tell Arito that he is free to stay in Ankrahmun. I will speak to my people about their threats.",
         "Would you help us recover something stolen from us?"
       ]
+    },
+    {
+      "npc": "oteryn:npc.arito",
+      "keywords": [
+        "nomads"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "inventory": [
+        {
+          "item": "oteryn:item.tibia.i7533",
+          "minimum": 1,
+          "maximum": 1000000
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "My name is on that list? They found me! Will you help me?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.arito",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_1/tibia_tales/aritos_task",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2
+        }
+      ],
+      "requires_premium": true,
+      "reply": [
+        "What did they say? Do I have to leave Ankrahmun?"
+      ]
     }
   ]
 }

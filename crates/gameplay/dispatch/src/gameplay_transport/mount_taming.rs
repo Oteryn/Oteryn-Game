@@ -52,6 +52,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         item_target: Option<ItemKey>,
         visible: bool,
     ) -> Result<Option<UseOutcome>, ()> {
+        if intent.use_with_position.is_some() {
+            return self
+                .use_quest_tool_object(actor, command, &intent, source)
+                .await;
+        }
         if intent.use_with_map_item.is_some() {
             let corpse = match item_target {
                 Some(ItemKey::Instance(id)) => Some(id),
@@ -95,11 +100,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
         source: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
-        let Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Object(target)) =
-            &intent.use_with_map_item
-        else {
-            return Ok(None);
-        };
         let source = match (&intent.target, source) {
             (UseTarget::Item(_), Some(ItemKey::Instance(item))) => Some(item),
             (UseTarget::ItemByDefinition(_), None) => None,
@@ -118,6 +118,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .client_artifact_digest(),
             reset_epoch: self.reset_epoch,
         };
+        use oteryn_protocol_oteryn::world_object::MapUseTarget;
+        let authored_target;
+        let target = match (&intent.use_with_map_item, intent.use_with_position) {
+            (Some(MapUseTarget::Object(target)), None) => target,
+            (None, Some(position)) if source.is_some() => {
+                let Some(target) =
+                    quest_objects::fluid_pour_target(map, self.callback_content(), position)
+                else {
+                    return Ok(None);
+                };
+                authored_target = target;
+                &authored_target
+            }
+            _ => return Ok(None),
+        };
         let Ok(resolved) = super::world_map::resolve_map_target(&view, target, |_| None::<()>)
         else {
             return Ok(None);
@@ -127,9 +142,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .filter(|callback| {
                 quest_objects::accepts(callback)
+                    && (intent.use_with_position.is_none() || callback.effects.pour_fluid.is_some())
                     && super::quest_callbacks::matches(map, callback, resolved.placement_key)
             })
-            .filter_map(|callback| callback.item_on_target.as_ref())
+            .filter_map(|callback| {
+                Some((
+                    callback.item_on_target.as_ref()?,
+                    callback.effects.pour_fluid,
+                ))
+            })
             .collect::<Vec<_>>();
         if required_tools.is_empty() {
             return Ok(None);
@@ -148,8 +169,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .flat_map(|bag| &bag.entries)
             .chain(inventory.nested.iter().map(|(_, entry)| entry))
             .find_map(|entry| {
-                let required = required_tools.iter().copied().find(|required| {
+                let (required, _) = required_tools.iter().copied().find(|(required, fluid)| {
                     quest_objects::is_required_tool(required, &entry.item.definition.production_key)
+                        && fluid.is_none_or(|subtype| {
+                            source == Some(entry.item.item_instance_id)
+                                && inventory.fluids.get(&entry.item.item_instance_id)
+                                    == Some(&subtype)
+                        })
                 })?;
                 quest_objects::matches_source(
                     &intent.target,
@@ -169,10 +195,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .then_some((entry, required))
             });
         let Some((selected, required)) = selected else {
-            return Ok(Some(outcome(UseDisposition::NothingToUse)));
+            // A different liquid retains the ordinary map-fluid route.
+            return Ok(required_tools
+                .iter()
+                .any(|(_, fluid)| fluid.is_none())
+                .then(|| outcome(UseDisposition::NothingToUse)));
         };
-        let intent =
-            oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent).map_err(|_| ())?;
+        // The durable owner binds the selected vessel to the exact resolved base object.
+        let intent = encode_item_use_intent(&UseIntent {
+            use_with_position: None,
+            use_with_map_item: Some(MapUseTarget::Object(target.clone())),
+            ..intent.clone()
+        })
+        .map_err(|_| ())?;
         Ok(self
             .use_quest_callback_with_tool(
                 actor,

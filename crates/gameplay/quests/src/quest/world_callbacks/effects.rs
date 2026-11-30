@@ -146,6 +146,12 @@ pub struct CallbackEffects {
     pub reset_after_ms: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_transform: Option<TargetTransform>,
+    /// Empty the exact selected vessel only when this liquid is present.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub pour_fluid: Option<u8>,
+    /// Bind a guarded STEP to the original destination on a native teleport object.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub native_teleport_from: Option<Position>,
     /// Restore remote passage objects independently of the source object.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub passages_reset_after_ms: Option<u32>,

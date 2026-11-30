@@ -44,14 +44,18 @@ class RewardGreetingOwnership(unittest.TestCase):
         ]
         cls.inputs = qengine_rewards.donor_inputs()
 
-    def test_arito_keeps_his_greeting_while_the_referral_is_disabled(self):
+    def test_arito_keeps_his_greeting_with_the_referral_enabled(self):
         callbacks = json.loads(
             (ROOT / "content/quests/npc-callbacks/nomads-land.json").read_bytes()
         )["callbacks"]
         offers = json.loads(
             (ROOT / "content/quests/npc-offers/nomads-land.json").read_bytes()
         )["offers"]
-        self.assertNotIn("oteryn:npc.arito", [row["npc"] for row in callbacks + offers])
+        self.assertIn("oteryn:quest-reward/nomads-land-arito-referral", [
+            row["key"] for row in callbacks if row["npc"] == "oteryn:npc.arito"
+        ])
+        self.assertTrue(any(row["npc"] == "oteryn:npc.arito" and row["keywords"] == ["nomads"]
+                            for row in offers))
         (greeting,) = [
             row for row in qengine_rewards.reward_greetings(self.callbacks, self.inputs)
             if row["npc"] == "oteryn:npc.arito"
