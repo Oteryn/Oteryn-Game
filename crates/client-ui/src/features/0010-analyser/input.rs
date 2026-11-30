@@ -71,9 +71,11 @@ pub fn set_item_price(panel: &mut super::Panel, item: &str, price: &str) -> bool
     if panel.tool != super::Tool::Supply {
         panel.loot_sources.insert(item, super::PriceSource::Own);
     }
-    panel.party.clear();
-    panel.party_revision = panel.party_revision.saturating_add(1);
-    panel.party_feedback = Some(tr!("Prices changed; refresh party accounting"));
+    if !panel.capabilities.party_interval {
+        panel.party.clear();
+        panel.party_revision = panel.party_revision.saturating_add(1);
+        panel.party_feedback = Some(tr!("Prices changed; refresh party accounting"));
+    }
     panel.price_input = [item.to_string(), price.to_string()];
     panel.feedback = None;
     true

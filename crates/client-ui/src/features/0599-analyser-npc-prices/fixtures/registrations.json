@@ -9,10 +9,10 @@
     ],
     "direction": "client_to_server",
     "not_applicable": {
-      "state": "The analyser retains quotes for the active generation.",
-      "protocol": "The analyser handles the sell quote request and reply.",
-      "view": "The existing supply and session reports use these quotes.",
-      "input": "The existing analyser item resolution requests these quotes.",
+      "state": "The analyser retains supply and loot quotes for the active generation.",
+      "protocol": "The analyser handles sell and loot quotes via the session gated command path.",
+      "view": "The existing analyser reports use these quotes.",
+      "input": "The analyser owns native resolution and NPC price controls.",
       "settings": "This read-only capability adds no settings."
     },
     "capability": 599,

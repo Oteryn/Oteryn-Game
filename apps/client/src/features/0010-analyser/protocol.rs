@@ -1,5 +1,4 @@
 use crate::play::{Outbox, mailbox::lock};
-use oteryn_session::analyser_catalogue::COMMAND_TYPE_ANALYSER_NPC_PRICES;
 impl Outbox {
     pub(in crate::play) fn analyser_boss_rewards_result(
         &self,
@@ -18,11 +17,33 @@ impl Outbox {
         command: &oteryn_client_runtime::raw_feature::FeatureCommand,
         result: &oteryn_session::GatedCommandResult,
     ) {
+        use oteryn_session::{
+            analyser_catalogue::{COMMAND_TYPE_ANALYSER_NPC_PRICES, decode_npc_price_request},
+            analyser_party::*,
+        };
         match command.kind {
             734 => self.analyser_catalogue_result(result),
-            735 => oteryn_client_ui::analyser::party::result(&mut lock(&self.0).analyser, result),
-            COMMAND_TYPE_ANALYSER_NPC_PRICES => {
+            COMMAND_TYPE_ANALYSER_PARTY_QUERY => {
+                oteryn_client_ui::analyser::party::result(&mut lock(&self.0).analyser, result)
+            }
+            COMMAND_TYPE_ANALYSER_PARTY_RESET
+            | COMMAND_TYPE_ANALYSER_PARTY_INTERVAL
+            | COMMAND_TYPE_ANALYSER_PARTY_VALUATION => {
+                oteryn_client_ui::analyser::party::interval_result(
+                    &mut lock(&self.0).analyser,
+                    result,
+                )
+            }
+            COMMAND_TYPE_ANALYSER_NPC_PRICES
+                if matches!(decode_npc_price_request(&command.payload), Ok((_, true))) =>
+            {
                 oteryn_client_ui::analyser::protocol::supply_quote_result(
+                    &mut lock(&self.0).analyser,
+                    result,
+                );
+            }
+            COMMAND_TYPE_ANALYSER_NPC_PRICES => {
+                oteryn_client_ui::analyser::protocol::npc_prices_result(
                     &mut lock(&self.0).analyser,
                     result,
                 );
@@ -38,9 +59,40 @@ impl Outbox {
         oteryn_client_ui::analyser::protocol::catalogue_result(&mut lock(&self.0).analyser, result);
     }
 
+    pub(in crate::play) fn analyser_initialize_for_session(
+        &self,
+        session: &impl crate::play::Stepper,
+    ) {
+        use oteryn_session::{
+            analyser_catalogue::CAPABILITY_ANALYSER_NPC_PRICES_V1,
+            analyser_party::{
+                CAPABILITY_ANALYSER_PARTY_INTERVAL_V1, CAPABILITY_ANALYSER_PARTY_VALUATION_V1,
+            },
+        };
+        self.analyser_initialize_with(
+            session.feature_selected(10),
+            oteryn_client_ui::analyser::Capabilities {
+                party_interval: session.feature_selected(CAPABILITY_ANALYSER_PARTY_INTERVAL_V1),
+                party_valuation: session.feature_selected(CAPABILITY_ANALYSER_PARTY_VALUATION_V1),
+                npc_prices: session.feature_selected(CAPABILITY_ANALYSER_NPC_PRICES_V1),
+            },
+        );
+    }
+
+    #[cfg(test)]
     pub(in crate::play) fn analyser_initialize(&self, selected: bool) {
+        self.analyser_initialize_with(selected, Default::default());
+    }
+
+    fn analyser_initialize_with(
+        &self,
+        selected: bool,
+        capabilities: oteryn_client_ui::analyser::Capabilities,
+    ) {
         lock(&self.0).analyser = oteryn_client_ui::analyser::Panel {
             selected,
+            supply_quotes_selected: capabilities.npc_prices,
+            capabilities,
             ..Default::default()
         };
     }
@@ -57,7 +109,7 @@ pub(in crate::play) fn reduce(
                 for fact in &delta.value {
                     mailbox.combat_capture.observe(
                         fact,
-                        &mut mailbox.capture_attackers,
+                        &mut mailbox.capture_player_hits,
                         None,
                     );
                 }
@@ -67,7 +119,7 @@ pub(in crate::play) fn reduce(
                 for fact in &delta.value {
                     mailbox.combat_capture.observe(
                         &fact.fact,
-                        &mut mailbox.capture_attackers,
+                        &mut mailbox.capture_player_hits,
                         fact.attacker,
                     );
                 }

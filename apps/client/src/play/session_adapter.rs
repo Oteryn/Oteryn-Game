@@ -29,6 +29,9 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     ) -> Result<Option<oteryn_client_runtime::inventory::MoveResponse>, SessionError> {
         oteryn_client_runtime::inventory::send(self, request).await
     }
+    fn open_corpse(&self) -> Option<oteryn_session::OpenContainer> {
+        self.open_container().cloned()
+    }
     fn container_views(&self) -> Option<oteryn_client_runtime::container_tree::ContainerViews> {
         oteryn_client_runtime::container_tree::initial(self)
     }
