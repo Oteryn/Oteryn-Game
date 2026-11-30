@@ -3,6 +3,7 @@ use super::{
     read_status_poll, send_status_reply, start_scenario,
 };
 use bevy::{prelude::*, time::Real};
+use oteryn_client_ui::party_skull::Intent;
 use oteryn_session::test_support::wire::{analyser::*, party_skull::*};
 use std::time::{Duration, Instant};
 
@@ -33,6 +34,25 @@ struct Replay {
 }
 
 impl Replay {
+    fn refresh_status(&self) -> TestResult<()> {
+        active_link(&self.app)?.party_skull_request(Intent::PvpStatus);
+        Ok(())
+    }
+
+    fn set_capture(&mut self, enabled: bool) {
+        let mut owner = self
+            .app
+            .world_mut()
+            .non_send_mut::<crate::bevy_shell::owner::HostOwner>();
+        owner.open_graphics();
+        owner.edit_preferences(|draft| draft.screenshots.on_player_attacking = enabled);
+        owner.apply(true);
+        assert_eq!(
+            owner.settings.preferences.screenshots.on_player_attacking,
+            enabled
+        );
+    }
+
     fn frame(&mut self, ms: u64) {
         self.app
             .world_mut()
@@ -141,6 +161,15 @@ impl Replay {
             complete_automatic_capture(&mut self.app)?;
         }
         Ok(())
+    }
+
+    fn readback_requested(&mut self) -> bool {
+        self.app
+            .world_mut()
+            .query::<&bevy::render::view::screenshot::Screenshot>()
+            .iter(self.app.world())
+            .next()
+            .is_some()
     }
 }
 
@@ -367,7 +396,9 @@ async fn replay_numbered_engagements(
     busy_count: u64,
     sample_delay: u64,
     reply_delay: u64,
-) -> TestResult<(usize, usize)> {
+) -> TestResult<(usize, usize, bool)> {
+    use super::super::super::tests::colored_frame;
+
     let (mut replay, fixture, runner) = start_replay(true, true).await?;
     let outgoing = |remaining_ms| PvpSituation {
         incoming: false,
@@ -392,7 +423,10 @@ async fn replay_numbered_engagements(
         100
     };
     replay.hits(hit_ms, &[Some(17)]).await?;
-    replay.finish_captures(hit_ms)?;
+    replay.frame(hit_ms);
+    if replay.readback_requested() {
+        complete_automatic_capture_with(&mut replay.app, colored_frame([100, 0, 0, 255]))?;
+    }
 
     let mut sent = if defensive { 4000 } else { 2000 };
     for _ in 0..busy_count {
@@ -416,68 +450,222 @@ async fn replay_numbered_engagements(
     }
     replay.status_snapshot(sent, reply, situations).await?;
     replay.finish_captures(reply)?;
-    let total = std::fs::read_dir(fixture.path())?.count();
+    let colors = file_colors(&fixture)?;
     drop(replay);
     runner.await?;
-    Ok((prior, total))
+    Ok((prior, colors.len(), colors.contains(&[0, 0, 100])))
 }
 
-async fn replay_candidate_image() -> TestResult<()> {
+fn incoming_situation(id: u64, remaining_ms: u64) -> PvpSituation {
+    PvpSituation {
+        incoming: true,
+        remaining_ms,
+        situation_id: Some(id),
+        attacker_placement: Some([17; 16]),
+    }
+}
+
+fn run_regression<F>(
+    scenario: impl FnOnce() -> F + Send + 'static,
+) -> Result<(), crate::play::capture_test_support::Error>
+where
+    F: Future<Output = TestResult<()>>,
+{
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || {
+            tokio::runtime::Builder::new_current_thread()
+                .enable_all()
+                .build()?
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(10), scenario())
+                        .await?
+                        .map_err(|error| error.to_string().into())
+                })
+        })?
+        .join()
+        .map_err(|_| "PvP screenshot regression panicked")?
+}
+
+#[test]
+fn pvp_screenshot_delayed_defensive_hit_cannot_supply_paralysis_frame()
+-> Result<(), crate::play::capture_test_support::Error> {
+    use super::super::super::tests::colored_frame;
+
+    run_regression(|| async {
+        let (mut replay, fixture, runner) = start_replay(true, true).await?;
+        replay.frame(0);
+        replay.status(0, 0, &[]).await?;
+        replay.frame(4000);
+
+        // The defensive hit occurred at 3900ms but reached the client after the
+        // same player opened a different, incoming situation at 3950ms.
+        replay.hits(4100, &[Some(17)]).await?;
+        replay.frame(4100);
+        if replay.readback_requested() {
+            complete_automatic_capture_with(&mut replay.app, colored_frame([100, 0, 0, 255]))?;
+        }
+        // Sampled at 4060ms and received at 4200ms.
+        replay
+            .status_snapshot(4000, 4200, vec![incoming_situation(1, 69890)])
+            .await?;
+        replay.finish_captures(4200)?;
+        assert_eq!(
+            file_colors(&fixture)?,
+            [[60, 40, 20]],
+            "the paralysis must use the fresh readback"
+        );
+        drop(replay);
+        runner.await?;
+        Ok(())
+    })
+}
+
+#[test]
+fn pvp_screenshot_keeps_first_manual_reply_after_enabling()
+-> Result<(), crate::play::capture_test_support::Error> {
+    run_regression(|| async {
+        let (mut replay, fixture, runner) = start_replay(true, true).await?;
+        replay.set_capture(false);
+        replay.frame(0);
+        replay.refresh_status()?;
+        replay.set_capture(true);
+        replay
+            .status_snapshot(0, 0, vec![incoming_situation(9, 69000)])
+            .await?;
+        replay.refresh_status()?;
+        replay
+            .status_snapshot(0, 0, vec![incoming_situation(1, 69000)])
+            .await?;
+
+        replay.frame(0);
+        let owner = replay
+            .app
+            .world()
+            .non_send::<crate::bevy_shell::owner::HostOwner>();
+        assert_eq!(
+            owner
+                .settings
+                .pvp_situation_capture()
+                .map(|capture| capture.id),
+            Some(1)
+        );
+        replay.finish_captures(0)?;
+        replay
+            .status_snapshot(0, 0, vec![incoming_situation(2, 69000)])
+            .await?;
+        replay.finish_captures(0)?;
+        assert_eq!(std::fs::read_dir(fixture.path())?.count(), 2);
+        drop(replay);
+        runner.await?;
+        Ok(())
+    })
+}
+
+async fn replay_manual_refresh_preserves_both_ids() -> TestResult<()> {
+    let (mut replay, fixture, runner) = start_replay(true, true).await?;
+    replay.frame(0);
+    replay.status(0, 0, &[]).await?;
+    replay.frame(2000);
+    replay
+        .status_snapshot(2000, 2000, vec![incoming_situation(1, 69000)])
+        .await?;
+    replay.refresh_status()?;
+    replay
+        .status_snapshot(2000, 2000, vec![incoming_situation(2, 69000)])
+        .await?;
+    replay.finish_captures(2000)?;
+    let saved = std::fs::read_dir(fixture.path())?.count();
+    drop(replay);
+    runner.await?;
+    if saved != 2 {
+        return Err(format!("two reports before one frame: expected 2 files, got {saved}").into());
+    }
+    Ok(())
+}
+
+async fn replay_enable_requires_fresh_status() -> TestResult<()> {
+    let (mut replay, fixture, runner) = start_replay(true, true).await?;
+    replay.set_capture(false);
+    replay.frame(0);
+    replay.refresh_status()?;
+    replay
+        .status_snapshot(0, 0, vec![incoming_situation(1, 100)])
+        .await?;
+    replay.frame(2000);
+    replay.refresh_status()?;
+    replay.set_capture(true);
+    replay.finish_captures(2000)?;
+    let before_reply = std::fs::read_dir(fixture.path())?.count();
+    replay
+        .status_snapshot(2000, 2000, vec![incoming_situation(2, 100)])
+        .await?;
+    replay.finish_captures(2100)?;
+    let before_fresh = std::fs::read_dir(fixture.path())?.count();
+    replay
+        .status_snapshot(2100, 2100, vec![incoming_situation(3, 69000)])
+        .await?;
+    replay.finish_captures(2100)?;
+    let final_count = std::fs::read_dir(fixture.path())?.count();
+    drop(replay);
+    runner.await?;
+    if (before_reply, before_fresh, final_count) != (0, 0, 1) {
+        return Err(format!(
+            "enable boundary: expected (0, 0, 1) files, got ({before_reply}, {before_fresh}, {final_count})"
+        ).into());
+    }
+    Ok(())
+}
+
+async fn replay_situations_get_distinct_fresh_frames() -> TestResult<()> {
     use super::super::super::tests::colored_frame;
 
     let (mut replay, fixture, runner) = start_replay(true, true).await?;
-    let situation = |id| PvpSituation {
-        incoming: true,
-        remaining_ms: 69800,
-        situation_id: Some(id),
-        attacker_placement: Some([17; 16]),
-    };
     replay.frame(0);
     replay.status(0, 0, &[]).await?;
     replay.frame(0);
     replay.hits(1900, &[Some(17)]).await?;
     replay.frame(1900);
-    complete_automatic_capture_with(&mut replay.app, colored_frame([100, 0, 0, 255]))?;
+    assert!(
+        !replay.readback_requested(),
+        "an unbound hit must not request a readback"
+    );
     assert_eq!(std::fs::read_dir(fixture.path())?.count(), 0);
 
     replay.frame(2000);
     replay
-        .status_snapshot(2000, 2100, vec![situation(1)])
+        .status_snapshot(2000, 2100, vec![incoming_situation(1, 69800)])
         .await?;
     replay.frame(2100);
-    assert_eq!(
-        replay
-            .app
-            .world_mut()
-            .query::<&bevy::render::view::screenshot::Screenshot>()
-            .iter(replay.app.world())
-            .count(),
-        0,
-        "the claimed hit frame needs no fresh readback",
-    );
-    super::wait_for_writes(&mut replay.app)?;
+    complete_automatic_capture_with(&mut replay.app, colored_frame([100, 0, 0, 255]))?;
 
-    replay.frame(4000);
+    // The repeated ID must not consume a new readback.
+    replay.refresh_status()?;
     replay
-        .status_snapshot(4000, 4100, vec![situation(2)])
+        .status_snapshot(
+            2100,
+            2100,
+            vec![incoming_situation(1, 69800), incoming_situation(2, 69800)],
+        )
         .await?;
-    // Equal local timestamps cannot hide a different server situation ID.
-    active_link(&replay.app)?
-        .set_pvp_status_receipt_for_test(replay.start + Duration::from_millis(2100))
-        .ok_or("PvP status receipt")?;
-    replay.frame(4100);
-    complete_automatic_capture_with(&mut replay.app, colored_frame([0, 0, 100, 255]))?;
+    replay.frame(2100);
+    complete_automatic_capture_with(&mut replay.app, colored_frame([0, 0, 100, 255]))
+        .map_err(|error| format!("the second ID must request a fresh image: {error}"))?;
 
+    assert_eq!(file_colors(&fixture)?, [[0, 0, 100], [100, 0, 0]]);
+    drop(replay);
+    runner.await?;
+    Ok(())
+}
+
+fn file_colors(fixture: &TestDir) -> TestResult<Vec<[u8; 3]>> {
     let mut colors = Vec::new();
     for file in std::fs::read_dir(fixture.path())? {
         let image = std::fs::read(file?.path())?;
         colors.push([image[54], image[55], image[56]]);
     }
     colors.sort();
-    assert_eq!(colors, [[0, 0, 100], [100, 0, 0]]);
-    drop(replay);
-    runner.await?;
-    Ok(())
+    Ok(colors)
 }
 
 #[test]
@@ -649,13 +837,16 @@ fn pvp_screenshot_pairing_matrix() -> Result<(), crate::play::capture_test_suppo
                         }
                     }
                     for (name, defensive, retries) in [("P1a", true, 0), ("P1b", false, 1)] {
-                        let (prior, total) = tokio::time::timeout(
+                        let (prior, total, used_hit_frame) = tokio::time::timeout(
                             Duration::from_secs(10),
                             replay_numbered_engagements(defensive, retries, 60, 140),
                         ).await?.map_err(|error| format!("{name}: {error}"))?;
                         let (expected, actual) = if defensive { (2, total) } else { (1, total - prior) };
                         if expected != actual {
                             failures.push(format!("{name}: expected {expected}, got {actual}"));
+                        }
+                        if defensive && used_hit_frame {
+                            failures.push("P1a: the paralysis reused the defensive hit image".into());
                         }
                     }
                     for defensive in [false, true] {
@@ -665,20 +856,32 @@ fn pvp_screenshot_pairing_matrix() -> Result<(), crate::play::capture_test_suppo
                                     let name = format!(
                                         "defensive={defensive}, retries={retries}, sample={sample}, reply={reply}"
                                     );
-                                    let (prior, total) = tokio::time::timeout(
+                                    let (prior, total, used_hit_frame) = tokio::time::timeout(
                                         Duration::from_secs(10),
                                         replay_numbered_engagements(defensive, retries, sample, reply),
                                     ).await?.map_err(|error| format!("{name}: {error}"))?;
                                     if (prior, total) != (1, 2) {
                                         failures.push(format!("{name}: expected (1, 2), got ({prior}, {total})"));
                                     }
+                                    if used_hit_frame {
+                                        failures.push(format!("{name}: used an unbound hit frame"));
+                                    }
                                 }
                             }
                         }
                     }
+                    for (name, result) in [
+                        ("manual refresh", tokio::time::timeout(Duration::from_secs(10), replay_manual_refresh_preserves_both_ids()).await),
+                        ("enable boundary", tokio::time::timeout(Duration::from_secs(10), replay_enable_requires_fresh_status()).await),
+                        ("fresh situation frames", tokio::time::timeout(Duration::from_secs(10), replay_situations_get_distinct_fresh_frames()).await),
+                    ] {
+                        match result {
+                            Ok(Ok(())) => {}
+                            Ok(Err(error)) => failures.push(format!("{name}: {error}")),
+                            Err(error) => failures.push(format!("{name}: {error}")),
+                        }
+                    }
                     assert!(failures.is_empty(), "{}", failures.join("\n"));
-                    tokio::time::timeout(Duration::from_secs(10), replay_candidate_image())
-                        .await?.map_err(|error| format!("candidate image: {error}"))?;
                     Ok(())
                 })
         })?
