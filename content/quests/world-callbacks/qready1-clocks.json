@@ -115,5 +115,12 @@
         "item_reward_cycle": "oteryn:quest-progress/qready1-clock/qready1-threatened-raven-herb"
       }
     }
+  ],
+  "light_period_items": [
+    {
+      "callback": "oteryn:quest-callback/qready1-threatened-raven-herb",
+      "period": "night",
+      "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/event_raven_herb_bush.lua:1-28"
+    }
   ]
 }

@@ -8,6 +8,7 @@
 
 use crate::foundation::WorldId;
 use oteryn_gameplay_node_files::secure_file::{self, FileClass, FileError};
+use oteryn_gameplay_quests::quest::world_callbacks::light_period::{self, Period};
 use oteryn_protocol_oteryn::world_clock::{TIBIAN_MINUTES_PER_DAY, WorldClock};
 use oteryn_simulation_determinism::GameplayDecisionRoot;
 
@@ -237,6 +238,44 @@ impl WorldClockSource {
         u32::try_from((elapsed / TIBIAN_MINUTE_MS) % u64::from(TIBIAN_MINUTES_PER_DAY)).ok()
     }
 
+    pub fn light_period(&self, now_utc_ms: u64) -> Option<Period> {
+        Some(match self.tibian_minute(now_utc_ms)? {
+            SUNRISE_START..DAY_START => Period::Sunrise,
+            DAY_START..SUNSET_START => Period::Day,
+            SUNSET_START..NIGHT_START => Period::Sunset,
+            _ => Period::Night,
+        })
+    }
+
+    /// Project all light-period callbacks onto the tiles loaded by this Channel.
+    pub fn project_light_period(
+        &self,
+        base: &crate::map::WorldBase,
+        facts: &crate::map::facts::BundleFacts,
+        now_utc_ms: u64,
+    ) -> Result<(), String> {
+        let Some(period) = self.light_period(now_utc_ms) else {
+            return Ok(());
+        };
+        let mut result = Ok(());
+        for item in light_period::shared_items()? {
+            let pos = crate::map::overlay::TilePos {
+                x: item.position.x,
+                y: item.position.y,
+                floor: item.position.floor,
+            };
+            if base.tile(pos.x, pos.y, pos.floor).is_some()
+                && !facts.project_light_period_item(pos, item.appearance, period == item.period)
+            {
+                result = Err(format!(
+                    "light-period projection refused for {}",
+                    item.callback
+                ));
+            }
+        }
+        result
+    }
+
     /// The wire payload at a time fact; `None` before the epoch.
     pub fn reading(&self, now_utc_ms: u64) -> Option<WorldClock> {
         let minute = self.tibian_minute(now_utc_ms)?;
@@ -430,5 +469,34 @@ mod tests {
         pacer.reset(source.reading(at(364)).expect("reading"), at(364));
         assert_eq!(pacer.due(&source, at(364) + 9_999), None);
         assert!(pacer.due(&source, at(368)).is_some());
+    }
+}
+
+#[cfg(test)]
+mod light_period_tests {
+    use super::*;
+
+    #[test]
+    fn light_period_boundaries_wrap_and_respect_the_world_epoch() {
+        let epoch = 3_600_000;
+        let source = WorldClockSource::new(epoch);
+        assert_eq!(source.light_period(epoch - 1), None);
+        for (minute, period) in [
+            (0, Period::Night),
+            (SUNRISE_START - 1, Period::Night),
+            (SUNRISE_START, Period::Sunrise),
+            (DAY_START - 1, Period::Sunrise),
+            (DAY_START, Period::Day),
+            (SUNSET_START - 1, Period::Day),
+            (SUNSET_START, Period::Sunset),
+            (NIGHT_START - 1, Period::Sunset),
+            (NIGHT_START, Period::Night),
+            (TIBIAN_MINUTES_PER_DAY, Period::Night),
+        ] {
+            assert_eq!(
+                source.light_period(epoch + u64::from(minute) * TIBIAN_MINUTE_MS),
+                Some(period)
+            );
+        }
     }
 }

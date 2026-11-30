@@ -37,13 +37,24 @@ pub(super) struct EncounterVisit {
     room: oteryn_gameplay_quests::quest::world_callbacks::Encounter,
     participants: Vec<(ExactActorRef, GameSessionId)>,
     creatures: Vec<ExactActorRef>,
+    deadline: Option<u64>,
+    scope: (
+        crate::foundation::RuntimeScopeRefV1,
+        crate::foundation::ScopeOwnershipGeneration,
+    ),
 }
 
 impl EncounterVisit {
+    pub(super) fn next_due_us(&self) -> Option<u64> {
+        self.deadline
+    }
+
     fn active(&self, runtime: &ChannelRuntimeV1) -> bool {
-        self.creatures
-            .iter()
-            .any(|actor| runtime.contains_live_creature(*actor))
+        self.deadline.is_some()
+            || self
+                .creatures
+                .iter()
+                .any(|actor| runtime.contains_live_creature(*actor))
     }
 }
 
@@ -76,6 +87,73 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
             })
         })
+    }
+
+    pub(super) fn drain_encounter_visits(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        map: &BundleMap,
+        now: u64,
+    ) {
+        let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
+            return;
+        };
+        visits.retain_mut(|visit| {
+            let Some((timeout, deadline)) = visit.room.visit_timeout.zip(visit.deadline) else {
+                return true;
+            };
+            if visit.scope != runtime.encounter_owner_scope() {
+                return false;
+            }
+            let Some(&(actor, session)) = visit.participants.first() else {
+                return false;
+            };
+            let occupant = runtime.read_actor_position(actor).ok().filter(|expected| {
+                runtime.bound_attacker_lease(actor, session).is_ok()
+                    && room_contains(&visit.room, expected.position())
+            });
+            if let Some(expected) = occupant {
+                if now < deadline {
+                    return true;
+                }
+                let doors = crate::map::floor::BundleDoors(&map.facts);
+                let moved = crate::map::floor::prepare_quest_callback_teleport_facing(
+                    runtime,
+                    self.movement_cells(),
+                    actor,
+                    session,
+                    expected,
+                    local(timeout.exit),
+                    false,
+                    &doors,
+                    None,
+                )
+                .ok()
+                .and_then(|proof| runtime.commit_source_step(proof).ok());
+                let Some(snapshot) = moved else {
+                    visit.deadline = Some(now.saturating_add(100_000));
+                    return true;
+                };
+                self.project_encounter_movements(
+                    runtime,
+                    states,
+                    map,
+                    vec![(actor, session, expected)],
+                    vec![snapshot],
+                );
+            }
+            visit.creatures.retain(|actor| {
+                runtime.contains_live_creature(*actor)
+                    && runtime.remove_encounter_actor(*actor).is_err()
+            });
+            if visit.creatures.is_empty() {
+                false
+            } else {
+                visit.deadline = Some(now.saturating_add(100_000));
+                true
+            }
+        });
     }
 
     #[allow(
@@ -652,6 +730,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
         };
         if let Some(staged) = staged_source_boss {
+            let native_scope = runtime.encounter_owner_scope();
             let Ok(native) = runtime.stage_quest_encounter_with_phase(proofs, &monsters, bind)
             else {
                 return UseDisposition::Rejected;
@@ -670,6 +749,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     room: encounter.clone(),
                     participants: party,
                     creatures: Vec::new(),
+                    deadline: None,
+                    scope: native_scope,
                 }),
             });
             return UseDisposition::Committed;
@@ -701,7 +782,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 room: encounter.clone(),
                 participants: party,
                 creatures: actors.clone(),
+                deadline: encounter.visit_timeout.map(|timeout| {
+                    self.owner_now()
+                        .get()
+                        .saturating_add(u64::from(timeout.seconds) * 1_000_000)
+                }),
+                scope: runtime.encounter_owner_scope(),
             });
+            if encounter.visit_timeout.is_some() {
+                states.owner_wake.notify_one();
+            }
         }
         drop(visits);
         if let Some(reservation) = reservation
