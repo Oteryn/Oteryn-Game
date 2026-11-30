@@ -23,7 +23,7 @@ use oteryn_protocol_oteryn::{
         encode_target_move_intent,
     },
     world_map::MapDefinition,
-    world_spatial::{ActorPosition, StepDirection, StepDisposition},
+    world_spatial::{ActorPosition, CAPABILITY_PACED_MOVEMENT_V1, StepDirection, StepDisposition},
 };
 use std::num::NonZeroU32;
 use std::sync::Arc;
@@ -454,11 +454,18 @@ fn forge_world_open_cancels_target_walk() -> Result<(), Box<dyn Error + Send + S
                 for (valid, expected_steps) in [(false, 1), (true, 0)] {
                     let mut admitted = positioned()?;
                     let mut supported = FULL.to_vec();
-                    supported.extend([31, CAPABILITY_TARGET_MOVE_V1]);
+                    supported.extend([CAPABILITY_PACED_MOVEMENT_V1, 31, CAPABILITY_TARGET_MOVE_V1]);
                     supported.sort_unstable();
                     admitted.continuity.selected_capabilities =
                         SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, &supported)
                             .ok_or("Forge and target walk capabilities")?;
+                    assert!(
+                        admitted
+                            .continuity
+                            .selected_capabilities
+                            .command_selected(COMMAND_TYPE_TARGET_MOVE_INTENT),
+                        "target walk command must be negotiated before sending it"
+                    );
 
                     let mut runtime = channel_runtime(admitted)?;
                     let reservation = runtime
