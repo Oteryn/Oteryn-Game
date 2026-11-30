@@ -7,6 +7,7 @@
 mod attack_chase_budget_tests;
 mod attack_player_block_tests;
 mod distance_accuracy_tests;
+mod momentum_tests;
 
 use super::*;
 use crate::content::native_gameplay::{
@@ -67,12 +68,13 @@ fn helmet_momentum_shortens_eligible_cooldowns_only_on_an_in_fight_owner_tick() 
     }
 
     for now in (T0..original.get()).step_by(2_000_000).map(at) {
-        states.tick_in_environment(
-            &mut owner.runtime,
-            owner.room.movement_cells(),
-            actor,
-            session,
+        owner.attack.tick_momentum(
+            &owner.runtime,
+            &mut states,
+            (actor, session),
             now,
+            true,
+            |_| Some(0),
         );
         let cooldowns = &states
             .get(&owner.runtime, actor, session)
@@ -95,12 +97,13 @@ fn helmet_momentum_shortens_eligible_cooldowns_only_on_an_in_fight_owner_tick() 
             state.cooldowns.groups.insert(group.into(), deadline);
         }
         super::super::pvp_live::lock_mut(&mut states, actor, session).on_pvp_hit(now);
-        states.tick_in_environment(
-            &mut owner.runtime,
-            owner.room.movement_cells(),
-            actor,
-            session,
+        owner.attack.tick_momentum(
+            &owner.runtime,
+            &mut states,
+            (actor, session),
             now,
+            true,
+            |_| Some(0),
         );
         let cooldowns = &states
             .get(&owner.runtime, actor, session)
@@ -116,12 +119,13 @@ fn helmet_momentum_shortens_eligible_cooldowns_only_on_an_in_fight_owner_tick() 
         }
     }
     let (now, shortened) = activation.expect("tier 2 Momentum must activate in combat");
-    states.tick_in_environment(
-        &mut owner.runtime,
-        owner.room.movement_cells(),
-        actor,
-        session,
+    owner.attack.tick_momentum(
+        &owner.runtime,
+        &mut states,
+        (actor, session),
         now,
+        true,
+        |_| Some(0),
     );
     let cooldowns = &states
         .get(&owner.runtime, actor, session)
@@ -135,7 +139,6 @@ fn helmet_momentum_owner_tick_includes_the_active_wheel_gem() -> Result<(), &'st
     use crate::gameplay_transport::actor_spell::ChannelSpellStates;
     use oteryn_gameplay_combat_rules::resolution::equipped_offence::EquippedOffence;
     use oteryn_gameplay_progression::wheel_effects::WheelRuntimeEffects;
-    use oteryn_simulation_determinism::deterministic_decision_u64;
 
     let mut owner = owner();
     let (actor, session) = (owner.player, owner.session);
@@ -154,16 +157,7 @@ fn helmet_momentum_owner_tick_includes_the_active_wheel_gem() -> Result<(), &'st
         )
         .ok_or("caster initialization")?;
 
-    let root =
-        GameplayDecisionRoot::from_bytes(owner.runtime.content_pin().server_artifact_digest());
-    let occurrence = DecisionOccurrenceId::from_bytes(actor.placement_identity());
-    let interval = (T0 / 2_000_000..100_000)
-        .find(|&interval| {
-            deterministic_decision_u64(&root, occurrence, "tier_momentum", interval)
-                .is_ok_and(|roll| roll % 10_000 == 420)
-        })
-        .ok_or("420 roll in fixture")?;
-    let now = at(interval * 2_000_000);
+    let now = at(T0 + 2_000_000);
     let deadline = at(now.get() + 5_000_000);
     let state = states
         .get_mut(&owner.runtime, actor, session)
@@ -185,14 +179,23 @@ fn helmet_momentum_owner_tick_includes_the_active_wheel_gem() -> Result<(), &'st
         .cooldowns
         .spells
         .insert("fixture:spell".into(), deadline);
-    super::super::pvp_live::lock_mut(&mut states, actor, session).on_pvp_hit(now);
-
-    states.tick_in_environment(
-        &mut owner.runtime,
-        owner.room.movement_cells(),
-        actor,
-        session,
+    super::super::pvp_live::lock_mut(&mut states, actor, session).on_pvp_hit(at(T0));
+    owner.attack.tick_momentum(
+        &owner.runtime,
+        &mut states,
+        (actor, session),
+        at(T0),
+        true,
+        |_| None,
+    );
+    // 4.2% falls between the tier-2 helmet's 4.05% and its 4.38% chance with the gem.
+    owner.attack.tick_momentum(
+        &owner.runtime,
+        &mut states,
+        (actor, session),
         now,
+        true,
+        |_| Some(4_200),
     );
     let state = states
         .get(&owner.runtime, actor, session)
