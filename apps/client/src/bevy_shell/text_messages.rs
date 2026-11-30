@@ -113,16 +113,16 @@ pub(super) fn install(app: &mut App) {
             ),
         );
 }
-// An admitted session can receive input before its first HUD projection.
-fn bind_alert_dismissals(owner: NonSend<HostOwner>, mut generation: Local<Option<u64>>) {
+// Bind before input in a newly admitted or presented scope, even ahead of HUD projection.
+fn bind_alert_dismissals(owner: NonSend<HostOwner>, mut scope: Local<Option<(u64, u64)>>) {
     let Some(play) = &owner.play else {
-        *generation = None;
+        *scope = None;
         return;
     };
-    let current = Some(owner.generation());
-    if *generation != current {
+    let current = Some((owner.generation(), play.view.screen_message_controls().3));
+    if *scope != current {
         play.view.bind_tracked_drop_dismissals(&play.link);
-        *generation = current;
+        *scope = current;
     }
 }
 

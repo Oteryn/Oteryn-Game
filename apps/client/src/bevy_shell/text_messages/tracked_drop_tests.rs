@@ -266,3 +266,151 @@ fn replay_hud_dismissal_clears_visible_and_queued_alerts_before_fresh_drops() ->
     assert!(hud.shown()?.is_empty());
     Ok(())
 }
+
+struct HandoffPeer {
+    scope: oteryn_session::activity_scope::ActivityScopeSnapshot,
+    destination: bool,
+    events: Vec<SessionEvent>,
+    resume: tokio::sync::mpsc::UnboundedReceiver<()>,
+    idle: tokio::sync::mpsc::UnboundedSender<()>,
+}
+
+impl crate::play::Stepper for HandoffPeer {
+    fn feature_selected(&self, capability: u32) -> bool {
+        capability == 10
+    }
+
+    fn feature_snapshot(&self, domain: u32) -> Option<Vec<u8>> {
+        (self.destination && domain == 99)
+            .then(|| oteryn_session::activity_scope::encode_activity_scope(&self.scope).ok())
+            .flatten()
+    }
+
+    fn game_session_id(&self) -> Option<[u8; 16]> {
+        Some(if self.destination {
+            self.scope.session
+        } else {
+            self.scope.source_session
+        })
+    }
+
+    fn drain(&mut self) -> Vec<SessionEvent> {
+        std::mem::take(&mut self.events)
+    }
+
+    async fn serve(&mut self, _: Duration) -> Result<(), oteryn_session::SessionError> {
+        use oteryn_session::SessionError;
+        self.idle
+            .send(())
+            .map_err(|_| SessionError::SessionUnusable)?;
+        self.resume
+            .recv()
+            .await
+            .ok_or(SessionError::SessionUnusable)?;
+        if !self.destination {
+            self.destination = true;
+            self.events.push(SessionEvent::ActivityScope(AppliedDelta {
+                server_sequence: 1,
+                base_revision: 0,
+                new_revision: 1,
+                value: self.scope.clone(),
+            }));
+        }
+        Ok(())
+    }
+
+    async fn step(
+        &mut self,
+        _: oteryn_session::StepDirection,
+    ) -> Result<oteryn_session::StepOutcome, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+
+    async fn combat(
+        &mut self,
+        _: crate::combat_input::CombatCommand,
+    ) -> Result<crate::combat_input::CombatReport, oteryn_session::SessionError> {
+        Err(oteryn_session::SessionError::SessionUnusable)
+    }
+
+    async fn logout(
+        &mut self,
+    ) -> Result<Option<oteryn_session::LogoutResult>, oteryn_session::SessionError> {
+        Ok(None)
+    }
+}
+
+#[tokio::test]
+async fn analyser_handoff_preserves_a_fresh_hud_alert_after_dismissal() -> TestResult {
+    use oteryn_session::activity_scope::{ActivityScope, ActivityScopeSnapshot};
+
+    let mut hud = Hud::new()?;
+    let commands = std::mem::replace(&mut hud.commands, tokio::sync::mpsc::unbounded_channel().1);
+    let (resume, gate) = tokio::sync::mpsc::unbounded_channel();
+    let (idle, mut ready) = tokio::sync::mpsc::unbounded_channel();
+    let mut source = [1; 16];
+    source[6] = 0x71;
+    source[8] = 0x81;
+    let mut destination = source;
+    destination[15] = 2;
+    let peer = HandoffPeer {
+        scope: ActivityScopeSnapshot {
+            handoff: destination,
+            source_session: source,
+            session: destination,
+            scope: ActivityScope::Instance {
+                world: source,
+                instance: destination,
+            },
+            scope_generation: 2,
+            connection_generation: 1,
+            lease_generation: 2,
+            selection: vec![
+                10,
+                oteryn_protocol_oteryn::boss_encounter::CAPABILITY_BOSS_ENCOUNTER_V1,
+            ],
+            requires_ack: false,
+        },
+        destination: false,
+        events: Vec::new(),
+        resume: gate,
+        idle,
+    };
+    let session = tokio::spawn(crate::play::run_session(peer, commands, hud.outbox.clone()));
+    let wait_for_idle = |message: Option<()>| -> Result<(), &'static str> {
+        message.ok_or("session loop idle signal")
+    };
+    wait_for_idle(tokio::time::timeout(Duration::from_secs(2), ready.recv()).await?)?;
+    resume.send(())?;
+    wait_for_idle(tokio::time::timeout(Duration::from_secs(2), ready.recv()).await?)?;
+    {
+        let mut owner = hud.app.world_mut().non_send_mut::<HostOwner>();
+        let play = owner.play.as_mut().ok_or("play")?;
+        let source_namespace = play.view.screen_message_controls().3;
+        play.view
+            .tick(&play.link)
+            .map_err(|error| format!("{error:?}"))?;
+        assert_ne!(play.view.screen_message_controls().3, source_namespace);
+        assert!(!play.link.analyser_panel().selected);
+    }
+    // Bind the destination view first, then let the session loop replace its analyser.
+    hud.app.update();
+    resume.send(())?;
+    wait_for_idle(tokio::time::timeout(Duration::from_secs(2), ready.recv()).await?)?;
+    hud.outbox.bevy_drop_tracker_names();
+    {
+        let owner = hud.app.world().non_send::<HostOwner>();
+        let link = &owner.play.as_ref().ok_or("play")?.link;
+        assert!(link.analyser_panel().selected);
+        link.analyser_auto_value("100");
+    }
+    hud.dismiss()?;
+    hud.deliver(&[NonZeroU32::MIN], 43, 1);
+    hud.app.update();
+    assert_eq!(
+        hud.shown()?,
+        "Tracked drop: Crystal coin from Creature race #43"
+    );
+    session.abort();
+    Ok(())
+}

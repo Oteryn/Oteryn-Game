@@ -80,9 +80,14 @@ impl Outbox {
         selected: bool,
         capabilities: oteryn_client_ui::analyser::Capabilities,
     ) {
-        lock(&self.0).analyser = oteryn_client_ui::analyser::Panel {
+        let mut mailbox = lock(&self.0);
+        let mut pending_drop_alerts = std::mem::take(&mut mailbox.analyser.pending_drop_alerts);
+        // The counter belongs to the connection's view and survives the new activity's analyser.
+        pending_drop_alerts.clear();
+        mailbox.analyser = oteryn_client_ui::analyser::Panel {
             selected,
             capabilities,
+            pending_drop_alerts,
             ..Default::default()
         };
     }

@@ -434,12 +434,8 @@ pub fn start_hunt(panel: &mut Panel) {
         .get(super::Tool::Xp.key())
         .map_or(panel.gained_xp, |report| report.gained_xp);
     panel.goal_xp = panel.goal_xp.map(|goal| goal.saturating_sub(gained));
-    panel.pending_drop_groups.clear();
     panel.pending_drop_values.clear();
-    panel
-        .loot_tracked
-        .retain(|item| !panel.auto_tracked.contains(item));
-    panel.auto_tracked.clear();
+    tracking::clear_selection(panel, true);
     panel.reports.clear();
     super::state::Report::default().swap(panel);
     panel.reset_at.fill(panel.clock.seconds());

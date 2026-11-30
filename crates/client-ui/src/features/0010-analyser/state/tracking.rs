@@ -60,6 +60,7 @@ struct Receipt {
 
 #[derive(Debug, Clone, Copy)]
 enum Qualification {
+    Earned,
     Known(bool),
     NeedsIdentity {
         threshold: u64,
@@ -69,6 +70,9 @@ enum Qualification {
 
 impl Qualification {
     fn capture(panel: &Panel, item: u32) -> Self {
+        if panel.loot_tracked.contains(&item) {
+            return Self::Earned;
+        }
         let threshold = panel.auto_track_value;
         if threshold == 0 {
             return Self::Known(false);
@@ -92,6 +96,7 @@ impl Qualification {
 
     fn qualifies(self, panel: &Panel, item: u32) -> Option<bool> {
         match self {
+            Self::Earned => Some(true),
             Self::Known(qualifies) => Some(qualifies),
             Self::NeedsIdentity {
                 threshold,
@@ -153,19 +158,9 @@ pub fn select(panel: &mut Panel, value: &str, tracked: bool) -> bool {
         ));
         return false;
     }
-    if !select_confirmed(panel, item, tracked) {
-        return false;
-    }
-    panel.auto_tracked.remove(&item);
-    // An explicit selection supersedes automatic decisions still waiting on this item.
-    if !panel.pending_drop_groups.is_empty() {
-        for receipt in Arc::make_mut(&mut panel.pending_drop_groups.0) {
-            receipt.items.retain(|&(id, _)| id != item);
-        }
-        resolve_pending(panel);
-    }
-    true
+    select_confirmed(panel, item, tracked)
 }
+
 /// Update the tracker for an item resolved by a confirmed catalogue or drop reply.
 pub fn select_confirmed(panel: &mut Panel, item: u32, tracked: bool) -> bool {
     if item == 0 {
@@ -180,9 +175,40 @@ pub fn select_confirmed(panel: &mut Panel, item: u32, tracked: bool) -> bool {
     } else {
         panel.loot_tracked.remove(&item);
     }
+    panel.auto_tracked.remove(&item);
+    cancel_pending_automatic(panel, Some(item));
     panel.feedback = None;
     true
 }
+
+/// Clear automatic selection and pending claims, retaining manual selection for a new hunt.
+pub fn clear_selection(panel: &mut Panel, keep_manual: bool) {
+    if keep_manual {
+        panel
+            .loot_tracked
+            .retain(|item| !panel.auto_tracked.contains(item));
+    } else {
+        panel.loot_tracked.clear();
+    }
+    panel.auto_tracked.clear();
+    cancel_pending_automatic(panel, None);
+    panel.feedback = None;
+}
+
+fn cancel_pending_automatic(panel: &mut Panel, item: Option<u32>) {
+    if panel.pending_drop_groups.is_empty() {
+        return;
+    }
+    Arc::make_mut(&mut panel.pending_drop_groups.0).retain_mut(|receipt| {
+        receipt.items.retain(|&(id, qualification)| {
+            matches!(qualification, Qualification::Earned)
+                || item.is_some_and(|edited| id != edited)
+        });
+        !receipt.items.is_empty()
+    });
+    resolve_pending(panel);
+}
+
 /// Capture prices and emitted item order once, before catalogue or UI updates can change them.
 pub(super) fn receive(
     panel: &mut Panel,
@@ -228,7 +254,14 @@ pub(super) fn receive(
 /// Consume a contiguous prefix of the head. An incomplete receipt stays in the same queue slot.
 fn advance(panel: &mut Panel, receipt: &mut Receipt, tracked_entries: &mut TrackedEntries) -> bool {
     while let Some(&(item, qualification)) = receipt.items.front() {
-        if !panel.loot_tracked.contains(&item) && panel.loot_tracked.len() < MAX_TRACKED {
+        // A preceding automatic claim can qualify subsequent FIFO entries for that item.
+        let earned = if matches!(qualification, Qualification::Earned)
+            || panel.auto_tracked.contains(&item)
+        {
+            true
+        } else if panel.loot_tracked.len() >= MAX_TRACKED {
+            false
+        } else {
             let Some(qualifies) = qualification.qualifies(panel, item) else {
                 return false;
             };
@@ -236,9 +269,10 @@ fn advance(panel: &mut Panel, receipt: &mut Receipt, tracked_entries: &mut Track
                 panel.loot_tracked.insert(item);
                 panel.auto_tracked.insert(item);
             }
-        }
+            qualifies
+        };
         receipt.items.pop_front();
-        if panel.loot_tracked.contains(&item) {
+        if earned {
             if !receipt.counted {
                 panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
                 receipt.counted = true;
