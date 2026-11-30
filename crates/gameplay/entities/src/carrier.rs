@@ -1221,6 +1221,7 @@ pub struct ScopeRuntimeV1 {
     daily_boost: Option<oteryn_gameplay_content::content::daily_boost::DailyBoostSelection>,
     echo_wardens: echo_warden::EchoRuntime,
     forge_next_tick_micros: u64,
+    forge_influenced_births: Vec<ExactActorRef>,
     forge_fiends: Vec<(ExactActorRef, Option<u64>)>,
     /// SPAWN-CEILINGS-1 (Codex 4243397472): the occurrences of `spawn_schedule` by (deadline,
     /// point), written with every schedule write, so a drive reads only the occurrences it runs
@@ -1371,6 +1372,7 @@ impl ChannelRuntimeV1 {
             daily_boost: None,
             echo_wardens: echo_warden::EchoRuntime::default(),
             forge_next_tick_micros: 0,
+            forge_influenced_births: Vec::new(),
             forge_fiends: Vec::new(),
             spawn_deadlines: BTreeSet::new(),
             spawn_scan_cursor: spawn::SpawnPoint {
@@ -1699,6 +1701,7 @@ impl ChannelRuntimeV1 {
                             }
                         };
                         self.bind_spawned_creature_policy(actor);
+                        self.classify_influenced_birth(actor)?;
                         self.stamp_soul_war_xml_birth(point, actor, now_micros)?;
                         report.admitted.push(actor);
                     }

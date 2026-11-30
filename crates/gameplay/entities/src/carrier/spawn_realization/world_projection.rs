@@ -62,6 +62,7 @@ impl ChannelRuntimeV1 {
             self.carrier
                 .respawn_into_free_cell(&self.continuity, source, ordinal, context)?;
         self.bind_spawned_creature_policy(successor);
+        self.classify_influenced_birth(successor)?;
         if let Some(pending) = self.spawn_schedule.cancel(spawn) {
             self.spawn_deadlines.remove(&(pending.due_micros, spawn));
         }

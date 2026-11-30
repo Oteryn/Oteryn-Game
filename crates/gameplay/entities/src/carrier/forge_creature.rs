@@ -80,6 +80,38 @@ impl ChannelRuntimeV1 {
         Ok(())
     }
 
+    /// Only native spawn admission calls this, before publishing the new incarnation.
+    pub(super) fn classify_influenced_birth(
+        &mut self,
+        actor: ExactActorRef,
+    ) -> Result<(), CarrierError> {
+        let roll = self.forge_roll(actor);
+        // Global describes a low chance but does not publish a normal-world rate.
+        const SPAWN_CHANCE_DENOMINATOR: u64 = 32;
+        if roll % SPAWN_CHANCE_DENOMINATOR != 0
+            || !self.companion_snapshot(actor).is_ok_and(|snapshot| {
+                snapshot.state.master.is_none()
+                    && snapshot.state.policy.forge_difficulty.is_some()
+                    && snapshot.forge.is_none()
+            })
+        {
+            return Ok(());
+        }
+        let mut births = std::mem::take(&mut self.forge_influenced_births);
+        births.retain(|&birth| self.companion_snapshot(birth).is_ok());
+        self.forge_influenced_births = births;
+        if self.forge_influenced_births.len() < usize::from(INFLUENCED_SIMULTANEOUS_MAX) {
+            let stacks = 1 + ((roll / SPAWN_CHANCE_DENOMINATOR) % 5) as u8;
+            self.apply_forge_classification(actor, ForgeCreature::Influenced(stacks))?;
+            self.forge_influenced_births.push(actor);
+        }
+        Ok(())
+    }
+
+    pub fn was_born_influenced(&self, actor: ExactActorRef) -> bool {
+        self.forge_influenced_births.contains(&actor)
+    }
+
     pub(super) fn drive_forge_population(&mut self, now: u64) -> Result<(), CarrierError> {
         // Observe only the retained incarnations on ordinary owner turns. A dead
         // fiend holds its population slot until its own replacement deadline.
@@ -139,36 +171,6 @@ impl ChannelRuntimeV1 {
                 self.apply_forge_classification(*actor, ForgeCreature::Fiendish)?;
                 self.forge_fiends.push((*actor, None));
                 selected += 1;
-            }
-        }
-        // The pinned engines add one influenced creature per maintenance interval until the
-        // configured population ceiling, rather than converting a fraction of every spawn set.
-        let influenced_count = actors
-            .iter()
-            .filter(|(_, actor)| {
-                self.companion_snapshot(*actor)
-                    .is_ok_and(|s| matches!(s.forge, Some(ForgeCreature::Influenced(_))))
-            })
-            .count();
-        let mut influenced: Vec<_> = actors
-            .iter()
-            .filter(|(_, actor)| {
-                self.companion_snapshot(*actor).is_ok_and(|s| {
-                    s.state.master.is_none()
-                        && s.state.policy.forge_difficulty.is_some()
-                        && s.forge.is_none()
-                })
-            })
-            .map(|(_, actor)| (self.forge_roll(*actor), *actor))
-            .collect();
-        influenced.sort_unstable_by_key(|(roll, _)| *roll);
-        for (roll, actor) in influenced.into_iter().take(
-            usize::from(INFLUENCED_SIMULTANEOUS_MAX)
-                .saturating_sub(influenced_count)
-                .min(1),
-        ) {
-            if let Some(kind) = ForgeCreature::new_influenced(1 + (roll % 5) as u8) {
-                self.apply_forge_classification(actor, kind)?;
             }
         }
         let next_scan = now.saturating_add(POPULATION_TICK_MICROS);
@@ -255,26 +257,21 @@ mod tests {
                 .remaining,
             0
         );
-        for (_, _, actor) in current.spawn_point_creatures() {
-            let snapshot = current.companion_snapshot(actor.unwrap()).unwrap();
-            assert_eq!(
-                (snapshot.health, snapshot.maximum_health, snapshot.forge),
-                (100, 100, None)
-            );
-        }
-        current.drive_forge_population(9_999_999).unwrap();
+        let birth_markers: Vec<_> = current
+            .spawn_point_creatures()
+            .into_iter()
+            .filter_map(|(_, _, actor)| actor)
+            .map(|actor| (actor, current.companion_snapshot(actor).unwrap().forge))
+            .collect();
         assert!(
-            current
-                .spawn_point_creatures()
-                .into_iter()
-                .all(|(_, _, actor)| {
-                    current
-                        .companion_snapshot(actor.unwrap())
-                        .unwrap()
-                        .forge
-                        .is_none()
-                })
+            birth_markers
+                .iter()
+                .any(|(_, marker)| matches!(marker, Some(ForgeCreature::Influenced(_))))
         );
+        current.drive_forge_population(9_999_999).unwrap();
+        for &(actor, marker) in &birth_markers {
+            assert_eq!(current.companion_snapshot(actor).unwrap().forge, marker);
+        }
         current.drive_forge_population(10_000_000).unwrap();
         let fiends: Vec<_> = current
             .spawn_point_creatures()
@@ -286,36 +283,23 @@ mod tests {
             .collect();
         assert_eq!(fiends.len(), 4);
         for &actor in &fiends {
-            assert_eq!(current.encounter_source_damage(actor, 20, 0).unwrap(), (55, false));
+            assert_eq!(
+                current.encounter_source_damage(actor, 20, 0).unwrap(),
+                (55, false)
+            );
         }
-        let influenced: Vec<_> = current
-            .spawn_point_creatures()
-            .into_iter()
-            .filter_map(|(_, _, actor)| actor)
-            .filter_map(|actor| current.companion_snapshot(actor).ok())
-            .filter(|snapshot| matches!(snapshot.forge, Some(ForgeCreature::Influenced(_))))
-            .collect();
-        assert_eq!(
-            influenced.len(),
-            1,
-            "one influenced creature per owner interval"
-        );
-        for snapshot in influenced {
-            let kind = snapshot.forge.unwrap();
-            assert_eq!(snapshot.maximum_health, i64::from(kind.health_percent()));
-            assert_eq!(snapshot.health, snapshot.maximum_health);
+        for (actor, marker) in birth_markers {
+            let snapshot = current.companion_snapshot(actor).unwrap();
+            if let Some(ForgeCreature::Influenced(stacks)) = snapshot.forge {
+                assert_eq!(snapshot.forge, marker);
+                assert!(current.was_born_influenced(actor));
+                let expected = [27, 29, 31, 33, 35][usize::from(stacks - 1)];
+                assert_eq!(
+                    current.encounter_source_damage(actor, 20, 0).unwrap(),
+                    (expected, false)
+                );
+            }
         }
-        let influenced = current.spawn_point_creatures().into_iter()
-            .filter_map(|(_, _, actor)| actor)
-            .find_map(|actor| match current.companion_snapshot(actor).ok()?.forge? {
-                ForgeCreature::Influenced(stacks) => Some((actor, stacks)),
-                ForgeCreature::Fiendish => None,
-            }).unwrap();
-        let expected = [27, 29, 31, 33, 35][usize::from(influenced.1 - 1)];
-        assert_eq!(
-            current.encounter_source_damage(influenced.0, 20, 0).unwrap(),
-            (expected, false)
-        );
         let actor = fiends[0];
         let before = current.companion_snapshot(actor).unwrap();
         assert_eq!((before.health, before.maximum_health), (360, 360));
@@ -391,21 +375,32 @@ mod tests {
             .unwrap();
         assert_eq!((replacement.health, replacement.maximum_health), (100, 100));
         let live_fiends = |runtime: &ChannelRuntimeV1| {
-            runtime.spawn_point_creatures().into_iter()
+            runtime
+                .spawn_point_creatures()
+                .into_iter()
                 .filter_map(|(_, _, actor)| actor)
-                .filter(|actor| runtime.companion_snapshot(*actor).unwrap().forge
-                    == Some(ForgeCreature::Fiendish))
+                .filter(|actor| {
+                    runtime.companion_snapshot(*actor).unwrap().forge
+                        == Some(ForgeCreature::Fiendish)
+                })
                 .collect::<Vec<_>>()
         };
         current.drive_forge_population(280_000_999).unwrap();
         let vacancy = live_fiends(&current);
-        let survivors: Vec<_> = fiends.iter().copied().filter(|fiend| *fiend != actor).collect();
+        let survivors: Vec<_> = fiends
+            .iter()
+            .copied()
+            .filter(|fiend| *fiend != actor)
+            .collect();
         assert_eq!(vacancy, survivors);
         current.drive_forge_population(280_001_000).unwrap();
         let after = live_fiends(&current);
         assert_eq!(after.len(), 4);
         assert!(survivors.iter().all(|survivor| after.contains(survivor)));
         assert!(!after.contains(&actor));
-        assert_eq!(after.iter().filter(|fiend| !fiends.contains(fiend)).count(), 1);
+        assert_eq!(
+            after.iter().filter(|fiend| !fiends.contains(fiend)).count(),
+            1
+        );
     }
 }

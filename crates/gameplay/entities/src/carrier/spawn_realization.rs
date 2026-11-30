@@ -613,6 +613,7 @@ impl ChannelRuntimeV1 {
                 && let Some(actor) = state.live
             {
                 self.bind_spawned_creature_policy(actor);
+                self.classify_influenced_birth(actor)?;
             }
         }
         Ok(points.len())

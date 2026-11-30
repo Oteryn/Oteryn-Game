@@ -13,6 +13,7 @@ pub(super) struct MarkedCreature {
     y: u16,
     floor: i8,
     pub(super) stacks: u8,
+    pub(super) born_influenced: bool,
     pub(super) difficulty: u8,
 }
 
@@ -186,43 +187,6 @@ async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         reply.command_id,
         reply.result_server_sequence
     )?;
-    let before = census(&client).await?;
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(35);
-    loop {
-        if tokio::time::Instant::now() >= deadline {
-            return Err(
-                "P19 did not observe a new live Forge selection while the summon was present"
-                    .into(),
-            );
-        }
-        client.service_liveness(Duration::from_secs(1)).await?;
-        if !client
-            .world_entities()
-            .is_some_and(|entities| entities.get(&summon).is_some())
-        {
-            return Err(
-                format!("P19 owned summon {summon:?} left before population selection").into(),
-            );
-        }
-        let after = census(&client).await?;
-        if after.iter().any(|mark| mark.entity() == summon) {
-            return Err(
-                format!("P19 live Forge population selected owned summon {summon:?}").into(),
-            );
-        }
-        if let Some(selected) = after.iter().find(|mark| {
-            before
-                .iter()
-                .all(|old| old.entity() != mark.entity() || old.stacks != mark.stacks)
-        }) {
-            evidence(&format!(
-                "P19_POPULATION new={:?} stacks={} owned_summon={summon:?}",
-                selected.entity(),
-                selected.stacks
-            ));
-            break;
-        }
-    }
     for (stacks, folder) in [(3, ""), (15, "fiendish")] {
         let marks = census(&client).await?;
         log_census(&client, &marks);
@@ -234,7 +198,7 @@ async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         let from = tile(client.world_spatial().actor_position)?;
         let (exact, path) = marks
             .iter()
-            .filter(|mark| mark.stacks == stacks)
+            .filter(|mark| mark.stacks == stacks && (stacks == 15 || mark.born_influenced))
             .filter_map(|mark| {
                 let target = mark.tile();
                 let path = route(world, from, |at| {
@@ -247,6 +211,14 @@ async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
             .ok_or_else(|| {
                 format!("P19 live population has no reachable creature with {stacks} stacks")
             })?;
+        if !client
+            .world_entities()
+            .is_some_and(|entities| entities.get(&summon).is_some())
+        {
+            return Err(
+                format!("P19 owned summon {summon:?} left before marker observation").into(),
+            );
+        }
         walk_once(&mut client, world, &path).await?;
         let mut reported_missing = false;
         let first = 'mapping: loop {
