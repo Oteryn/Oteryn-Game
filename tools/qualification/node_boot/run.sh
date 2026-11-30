@@ -188,7 +188,7 @@ case "$NODE_BOOT_D150_LEGACY" in
   *) blocked invalid_d150_mode ;;
 esac
 # Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|g35|w11|w19a
+node_boot_row_selection() { # batch|g35|w03|w11|w19a
   python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
@@ -228,6 +228,7 @@ else:
         rows = {
             "g35": ((267, "G35.full"),),
             "town_extension": ((103, "C16c.client"), (110, "C20b.client"), (230, "C20b.full")),
+            "w03": ((24, "W03.full"), (189, "W03.client")),
             "w11": ((22, "W11.full"),),
             "w19a": ((12, "W19a.full"), (216, "W19a.client")),
         }[mode]
@@ -259,6 +260,10 @@ if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 ]]; then
 fi
 if [[ -n "$w11_rows" ]]; then
   WORLD_REGIONS+=";$(<"$GAME_SOURCE/tools/qualification/node_boot/w11-regions.txt")"
+fi
+# W03 needs the authored Faceless Bane approach and the reward chest route.
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && -n "$(node_boot_row_selection w03)" ]]; then
+  WORLD_REGIONS+=";125,124;130,128;131,127;131,122"
 fi
 # Preserve the Primal lobby and the return anchor (33520, 32871, 15) in the G35 crop.
 if [[ -n "$g35_rows" ]]; then
