@@ -1488,6 +1488,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.project_mead_blackout(runtime,states,actor,command,&committed.changes,map);
                     }
                     self.apply_committed_quest_copy(session, fresh, committed);
+                    if fresh && let Some(chance) = &callback.effects.reward_chance {
+                        let (speech, effect) = chance.feedback(&committed.changes);
+                        self.states.chat.publish_quest_speech(runtime, actor, session, speech);
+                        if let Some(at) = native(expected.position()) {
+                            map.facts.emit_movement_effect(at, effect);
+                        }
+                    }
                     if callback.effects.encounter.is_some()
                         && !self.refresh_grizzly_kill_snapshot_in_turn(runtime, session)
                     {

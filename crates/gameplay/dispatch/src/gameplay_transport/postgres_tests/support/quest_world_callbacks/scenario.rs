@@ -111,6 +111,8 @@ fn scenario_case(
     let m07_dreamer = name.starts_with("m07/dreamer-lever-");
     let m49 = name.starts_with("m49-");
     let qm03 = name.starts_with("qm03/");
+    use super::super::gravedigger_amphora_fixtures as drefia;
+    let gravedigger = name == drefia::NAME;
     let qm47 = name == "barbarian-test-mead-native";
     let m44_flower = name.starts_with("m44-lions-flower-0/");
     let m44_amphora = name == "m44-lions-amphora-1";
@@ -181,6 +183,7 @@ fn scenario_case(
         || m49
         || qm03
         || qm47
+        || gravedigger
         || qm50
         || m44
         || m07_too_hot
@@ -335,7 +338,7 @@ fn scenario_case(
         Position { x, y, floor }
     } else if m49 {
         super::super::m49_elemental_arrival_fixtures::start(name)?
-    } else if qm03 || qm47 || m44_children {
+    } else if qm03 || qm47 || gravedigger || m44_children {
         Position {
             x: trigger.x + 1,
             ..trigger
@@ -1309,6 +1312,8 @@ fn scenario_case(
                 name,
                 generation.native_gameplay().ok_or("M03 native policies")?,
             )?
+        } else if gravedigger {
+            drefia::world(generation.native_gameplay().ok_or("Drefia policies")?, &callback)?
         } else if qm47 {
             super::super::qm47_mead_dispatch_fixtures::world(
                 generation.native_gameplay().ok_or("mead policies")?,
@@ -2343,6 +2348,8 @@ fn scenario_case(
                 &callback,
             ))
             .await?;
+        } else if gravedigger {
+            Box::pin(drefia::exercise(&mut owner, &mut admitted, &h, &callback)).await?;
         } else if qm47 {
             Box::pin(super::super::qm47_mead_dispatch_fixtures::exercise(
                 &mut owner,

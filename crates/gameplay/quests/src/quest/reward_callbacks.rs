@@ -595,6 +595,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/hunter-hymn.json"),
     include_str!("../../../../../content/quests/npc-callbacks/battle-mage-completions.json"),
     include_str!("../../../../../content/quests/npc-callbacks/forbidden-fruit.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/gravedigger-of-drefia.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l2-ready-stories.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l6-stories.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m09-rookie.json"),
@@ -2183,6 +2184,16 @@ pub(super) fn retain_qc_reward_predecessors(active: &mut QuestStateCatalogue) {
                 0x9f, 0x3e, 0x5b, 0x1c, 0xb5, 0x14, 0xd0, 0xaa, 0x4c, 0x8b, 0x47, 0x5f, 0xd0, 0x41,
                 0xfc, 0x61, 0x91, 0x07, 0x91, 0xa5, 0x3d, 0xa2, 0xce, 0x3e, 0xbd, 0x1c, 0xc8, 0x0c,
                 0x9d, 0x31, 0xd2, 0xab,
+            ],
+            &[],
+        ),
+        // Staging 9b1743d95, before the Drefia ingredient and amphora callbacks.
+        (
+            "oteryn:quest.the_gravedigger_of_drefia_quest",
+            [
+                0x08, 0xc3, 0xc1, 0x3a, 0x50, 0x37, 0x23, 0x9a, 0x0a, 0x9d, 0x19, 0xa9, 0xb4, 0x1f,
+                0x8b, 0x4a, 0xc6, 0x84, 0x6d, 0x45, 0x69, 0xfe, 0x74, 0x89, 0x7e, 0xdb, 0xd1, 0x0b,
+                0xc3, 0x6a, 0x50, 0xd2,
             ],
             &[],
         ),

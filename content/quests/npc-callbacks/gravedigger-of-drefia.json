@@ -1,0 +1,2489 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission01",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission02",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission03",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission04",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission07",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission08",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission10",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission11",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission13",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission16",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission17",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission18",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission21",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission22",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission23",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission26",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission27",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission30",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission31",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission34",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission35",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission36",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission36a",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission37",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission38",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission38a",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission38b",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission38c",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission41",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission42",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission43",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission44",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission45",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission49",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission50",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission51",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission52",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission58",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission59",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission61",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission62",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission63",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission64",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission65",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission66",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission67",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission69",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission70",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission71",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 2,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission72",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission73",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission76",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/smalldragontears1",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/smalldragontears2",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/smalldragontears3",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "initial": -1,
+      "min": -1,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/lib/core/storages.lua:2000-2081"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission01",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission01",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Very sensible of you. I will pay you handsomely for your help. ...",
+        "All you have to do is fetch diverse fresh body parts and then prepare the resurrection ritual. Nothing out of the ordinary. ...",
+        "First, I need two arms. Ghouls usually carry some as a snack. Two ghoul snacks should not be hard to get! Return when you have them."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:233"
+      ],
+      "minimum_level": 50,
+      "requires_premium": true
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission02",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission01",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission02",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i11467",
+          "count": 2
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Splendid! What? They're half gnawed! There are no hands! Hrmmm. Let me think of a solution. Ask me for a new {mission}."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:242"
+      ],
+      "failure_reply": [
+        "You don't have two ghoul snacks."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission03",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission02",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission03",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah, young friend, I found a solution! Find me two {demonic skeletal hands}. That should do it. Now run along! Ask me for {mission} when you're done."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:74"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission04",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission03",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission04",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i9647",
+          "count": 2
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Yes. Those will be adequate. Talk to me again if you want to continue with your next {mission}."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:250"
+      ],
+      "failure_reply": [
+        "You don't have two demonic skeletal hands."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission05",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission04",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission05",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I need my heart back. I know where they have hidden it. Too afraid to destroy my beating heart, hah! ...",
+        "It is in a dusty amphora in a sealed mass grave in the downmost cellar of my ancient home. The ruins lie to the north at the beach. ...",
+        "Crash the amphoras to find my heart, and bring it to me."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:81"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission07",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes",
+        "give"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission06",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission07",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19077",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah... <sighs> Very good. Just say the word when you are ready for the next {mission}."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:259"
+      ],
+      "failure_reply": [
+        "You don't have my heart."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission08",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission08",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I will need brains - don't laugh! Ahem. I will need a stimulated brain, to be precise. ...",
+        "Use two half-eaten brains with the Brain Heater Machine in the Necromancer halls and bring me the fused, stimulated brain. Now go!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:94"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission10",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission09",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission10",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19078",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah... <sighs> Very good. Just say the word when you are ready for the next {mission}."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:268"
+      ],
+      "failure_reply": [
+        "You don't have the brain."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission11",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission11",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i19085",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Now that you have shown you've got the brains, I need you to show initiative. ...",
+        "I will need something that can be adequately used as intestines. Something alive. Stuff it into this storage flask and return it to me!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:104"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission13",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 6,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission12",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission13",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19086",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah... interesting. A snake? Not bad, not bad at all. ...",
+        "Right. Now, we need to waken the old powers through ritual. Let me know when you are ready for this {mission}."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:278"
+      ],
+      "failure_reply": [
+        "You don't have my intestine."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission14",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "undertake"
+      ],
+      "topic": 7,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission13",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission14",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Good! Let's not waste time. The first altar you must hallow is the Dragonsoul Altar, at the eastern side of the room. ...",
+        "To hallow it, dig out three dragon tears and place them on the altar to appease the dark powers. ...",
+        "What? Oh, you'll find some dragon tears near dragon skulls... where? ...",
+        "In the Dragonbone Cemetery, OBVIOUSLY! Must I explain EVERYTHING to you? Now go!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:424"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission16",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission15",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission16",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah hello! Well done there, I felt the old powers settling down. Now, {ready} to hallow the next altar?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:121"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission17",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission",
+        "ready"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission16",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission17",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I expected no less. Next is the Bonemarrow Altar, where the Dark Lord feasts upon the hallowed bones of...err. ...",
+        "Ahem. Just take a yellowed bone or big bone, and hallow it - you don't know how? ...",
+        "Huh. To HALLOW a yellowed bone, use it with one of the hallowed bonepiles in the Gardens Of Night. There are always bones around there - or were, in my days. ...",
+        "Then, place the hallowed bone on the firebasin of the Bonemarrow Altar so the Dark Lord can consume it and grants us his power. Return to me after that."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:124"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission18",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "problem"
+      ],
+      "topic": 8,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission17",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission18",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i19090",
+        "count": 3,
+        "contents": [],
+        "additional": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "What? No bones around you say? Hrmmm. Wait. Check the skull heap here - that's right - hah! There! Now get to work!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:441"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission21",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission20",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission21",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah, welcome, welcome! I felt that one! The Dark Lord is pleased with the gift you brought, so now we can proceed with everything as planned. ...",
+        "If it had gone wrong though, he would have had your guts for gart... er... well, here you are, so - ready to get some {blood} flowing?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:139"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission22",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission",
+        "blood"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission21",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission22",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Yes, I said blood. Important ingredient in necromantic rituals, usually. ...",
+        "You need to spill some vials of blood tincture for this task. Probably means killing blood priests to get those vials. Ready to do this?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:145"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission23",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission22",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission23",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah, I knew you were a sturdy fellow! Necromancer material if ever I saw one! ...",
+        "Well then, the next task is to anoint the Bloodgong Altar. This will animate the dark flows we need for the ritual. ...",
+        "You need to spill a vial of blood tincture on each of the four sacrifical stones of the altar in order to anoint them. ...",
+        "Then, toll the Bloodgong north of the sacrificial stones to set the dark flows going. Return to me after that."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:288"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission26",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 9,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission25",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission26",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah, it is invigorating to fell the dark flows, rushing through Drefia, once again! Capital. This has earned you a reward. ...",
+        "Now, the next mission awaits, {yes}?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:152"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission27",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 9,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission26",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission27",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Excellent. To bind the earthly powers, we, I mean you, must worship at the Fireglass Altar. ...",
+        "This means scattering sacred ashes from the Ember Chamber on the sacrificial stones of the Fireglass Altar. ...",
+        "To gather the sacred ashes, you have to use magic chalk with the Shadow Fire in the Ember Chamber. ...",
+        "Gather the resulting ashes from the Shadow Hearth, and scatter them on the Fireglass Altar's sacrificial stones. Then return here."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:296"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission30",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission29",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission30",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah, finally. Exceptional! Don't you feel the earth awakening to our call? No? Oh. ...",
+        "Anyway, you succeeded in hallowing the Fireglass Altar! Only one altar remains to be hallowed! Shall we {proceed}?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:158"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission31",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "proceed"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission30",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission31",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i19132",
+        "count": 1,
+        "contents": [],
+        "additional": [
+          {
+            "item": "oteryn:item.tibia.i19166",
+            "count": 1
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "<reverential> The final altar that remains to be hallowed... the Shadowthrone. ...",
+        "Only a candle made of human tallow placed before each shadow statue in the right order, will awaken it. ...",
+        "I say, are you sick? Human tallow candles are a perfectly good tool - don't look at me like that! Be professional about this, will you? ...",
+        "I have some candles hidden deep down in the lich caves, east of here. Here's the key that opens the trapdoor to the cache. ...",
+        "And take this parchment. Identify the right candles with it, take three with you and place one in front of the three shadowthrone statues, starting counterclockwise. Now go!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:455"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission34",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission33",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission34",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Yes! YES! I have felt that! The altars are alive again! Well done! ...",
+        "We are close now. Only one important thing remains: the incantation itself. We need the {scroll} for that."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:165"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission35",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 10,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission34",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission35",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Superb! You won't regret this. I will reward you beyond your wildest dreams! ...",
+        "I know that one of my former friends joined the blood priests later on. He made it quite high before he was ritually killed. ...",
+        "Go find a blood priest you can talk to. Ask him, but subtly. And never tell anyone what the scroll does!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:306"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission43",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 11,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission42",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission43",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i18933",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "This is it! This is it! Well done, well done! And now, on to the {next} scroll piece, {yes}?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:314"
+      ],
+      "failure_reply": [
+        "You don't have my scroll."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission44",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission",
+        "scroll",
+        "next",
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission43",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission44",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Hah, developed a taste for it, have you? I believe the next scroll piece was hidden somewhere, my old friend being of a somewhat distrustful nature. ...",
+        "The scent may not be lost, though - ask a shadow pupil if he can help - but be careful. ...",
+        "Those shadow pupils are - strange. Try to find one who will answer and not kill you!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:173"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission51",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 12,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission50",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission51",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i18933",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Indeed it is! The second scroll piece! Splendid! Here you go - for your trouble. And now, on to the {next} scroll piece, {yes}? "
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:330"
+      ],
+      "failure_reply": [
+        "You don't have my scroll."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission52",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission",
+        "scroll",
+        "next",
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission51",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission52",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i19173",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Good! As you can imagine, I had a scroll piece, too. I hid it in my old quarters, northwest of the library. ...",
+        "The door is magically sealed. Use this copper key with it to get inside. ...",
+        "Beneath one of the chests is a secret stash, under a loose stone tile. The scroll piece should be inside. Off you go."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:183"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission58",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 13,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission57",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission58",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i18933",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Oh, praise the Dark Lord! It is my scroll piece! Give it here! You can have this instead. ...",
+        "Ahh, that feels GOOD. Now, only two pieces left to hunt down! On to the {next} scroll piece, yes?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:348"
+      ],
+      "failure_reply": [
+        "You don't have my scroll."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission59",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission",
+        "scroll",
+        "next",
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission58",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission59",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i19148",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Hahah, eager for it, I like that! ...",
+        "One piece stayed in the hands of a beautiful priestess. ...",
+        "As they never throw anything away that looks like an incantation - you get my drift. Find out where they still keep it! ...",
+        "Oh, one more thing! They only talk to you when you look like a fellow summoner. It's dangerous to go without a cape. Use this."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:196"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission69",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 15,
+      "next_topic": 17,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission68",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission69",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i18933",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ahhh, capital, capital. Good girl for keeping it for me. I'll take back my cape now, thank you. ...",
+        "Now - the final part of the scroll! Ready to go retrieve it?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:368"
+      ],
+      "failure_reply": [
+        "You don't have my scroll."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission70",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 17,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission69",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission70",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "That's the spirit! Speaking of which, you will have to look for a White Shade ...",
+        "That's a ghost, in case you don't know. Goes by name of... Zarifan, if I recall correctly. ...",
+        "His grave is somewhere to the south, somewhere deeper. And he only reacts to magic words. ...",
+        "Err... it's embarrassing... the magic words are <mumble> <mumble> <ahem> ...",
+        "'Friendship lives forever.' Silly, really. Untrue, as well. ...",
+        "Anyway, say those three words - don't make me repeat them - and the old softie will tell you where the scroll is. Pathetic."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:379"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission72",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 18,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission71",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 2,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission72",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i18933",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I am so excited! Finally, we - wait. What is this? That... is not the complete scroll piece. ...",
+        "I don't care what you say! This is a disaster! We need a complete scr - wait. I have an idea. ...",
+        "There must be a copy or something in my old library. something to use with the scroll, to find the missing words. ...",
+        "There must be. Go look there. Next to the fiveserrated room, a small library. Go go go!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:391"
+      ],
+      "failure_reply": [
+        "You don't have my scroll."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission73",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "restore"
+      ],
+      "topic": 16,
+      "next_topic": 19,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission72",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission73",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19158",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I knew it! I knew I had made a copy! Oh, I am so clever! ...",
+        "Now, watch this. <mumbles darkly> THERE. THE COMPLETE INCANTATION SCROLL. ...",
+        "You have done well. Only one thing remains, and you shall be rich beyond your dreams. Ready for the really final task?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:528"
+      ],
+      "failure_reply": [
+        "You don't have my scroll."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission74",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 19,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission73",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission74",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i18934",
+        "count": 1,
+        "contents": [],
+        "additional": [
+          {
+            "item": "oteryn:item.tibia.i19160",
+            "count": 1
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Then let's go. Take my skull and the incantation scroll to the working station in the fiveserrated room ...",
+        "Where the lava flows and the southern legs of the room meet. Place the Skull on the sacrificial stone and use the scroll ...",
+        "AND I shall be made whole, and YOU shall be RICH!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:402"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission76",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission75",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission76",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i19136",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "It failed! IT FAILED! WHY? What have you done! This must be your fault! ...",
+        "You... did... that was a recipe for chicken soup! No wonder the scroll failed! Now... all is lost ...",
+        "<sobs drily> I never want to see you again! You and your dirty gravedigger hands! Take this, you ungrateful, useless, imbecile... human! ...",
+        "Now... get out! And never, ever, dare come back! You ruined EVERYTHING!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/omrabas.lua:221"
+      ],
+      "completes": true
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/capture-snake",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "intestines"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "carried_item": "oteryn:item.tibia.i19085",
+      "creature_target": "oteryn:creature.snake",
+      "capture_creature": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission11",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission12",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19085",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19086",
+        "count": 1
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Done! Report back to Omrabas."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_flask.lua:3-19"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission36",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.tomruk_the_ruddy",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission35",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission36",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i19100",
+        "count": 2,
+        "contents": [],
+        "additional": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Sanguine! I need two different blood samples - The first one from the necromancer's pure blood chamber. ... ",
+        "I was barred from the premises. For my research! Shameful! I'm a martyr to the cause - oh, the second sample you said? ...",
+        "The second sample you must retrieve from the sacrificial chamber in the ancient vampire crypts, first floor, far west. ...",
+        "Take these two sterilised vials, one for each blood basin. Oh, I wish I could go myself! Come back when you have filled both vials."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tomruk_the_ruddy.lua:74"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission38",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.tomruk_the_ruddy",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission37",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission38",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19101",
+          "count": 1
+        },
+        {
+          "item": "oteryn:item.tibia.i19102",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i19133",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Now, let me see... yes... yes... very good. Let me add THIS ..... swill it... there. Sanguine! ...",
+        "We're not finished yet. Take this tainted blood vial ...",
+        "Dab some drops from it on to the four blood pagodas in the inner circle here. Then pull the lightning lever over there."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tomruk_the_ruddy.lua:88"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission41",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.tomruk_the_ruddy",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission40",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission41",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Sanguine! Did you see those sparks! We definitely had some energy transfer! Well done! Now, for your reward. ...",
+        "Err... I would awfully like to know more about the scroll ...",
+        "Would you settle for a heartfelt handshake instead - oh, you wouldn't? Well, er, okay ...",
+        "Give me a minute or two to retrieve it. Ask me for the {scroll} or the {mission}"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tomruk_the_ruddy.lua:106"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission42",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.tomruk_the_ruddy",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission41",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission42",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i18933",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "My heart bleeds to part from it. Here. Extend your hand - I'll just retrieve some blood from in exchange - HOLD STILL."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/tomruk_the_ruddy.lua:118"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission45",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.oblivion",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission44",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission45",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Then into the vampire crypts, deep down, you must go. ...",
+        "There... three graves where the shadows swirl, unseen. The first one: name the colour of the silent gong. Then ...",
+        "The second: the name that is silent now in the halls of Darkstone ...",
+        "The third: the lost beauty of Dunesea. It must be remembered, the shadows command it. Go now."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/oblivion.lua:69"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission49",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.oblivion",
+      "keywords": [
+        "takesha antishu"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission48",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission49",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Ah, the Lady of Darkstone. You have done well to remember her name. ...",
+        "Now, the shadows say the thing you seek lies next to Akab, the Quarrelsome. ...",
+        "No coal is burned in his honour. Find his resting place and dig near it. Now go."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/oblivion.lua:90"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission61",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.elyen_ravenlock",
+      "keywords": [
+        "agreed",
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission60",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission61",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i18932",
+        "count": 1,
+        "contents": [],
+        "additional": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "I would have to sing to the Dark Shrines, but I cannot. ...",
+        "I... cannot bear Urgith's breed. Everywhere, I hear them - scrabbling, squeaking ...",
+        "Take this bone flute and play it in front of the five Dark Shrines so that they answer with song in return. You will find them in the Gardens of Night. ...",
+        "If you have done that, you may have the scroll piece. Now go."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/elyen_ravenlock.lua:79"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission67",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.elyen_ravenlock",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission66",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission67",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i18932",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You have indeed. The shrines have sung back to you. Well done, brother. Not many men take such an interest in our art. ...",
+        "I will take the flute back. Our bargain stands. You may take the scroll."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/elyen_ravenlock.lua:92"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/mission71",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.zarifan",
+      "keywords": [
+        "forever"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission70",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission71",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Yes... YES... friendship... lives... FOREVER. ...",
+        "What you seek.... is buried. Beneath the sand. No graves. ...",
+        "Between a triangle of big stones you must dig... in the eastern caves. ...",
+        "And say hello... to... my old friend... Omrabas."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/zarifan.lua:75"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/gravedigger-of-drefia/wear-cape",
+      "quest": "oteryn:quest.the_gravedigger_of_drefia_quest",
+      "npc": "oteryn:npc.omrabas",
+      "keywords": [
+        "cape"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "carried_item": "oteryn:item.tibia.i19148",
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission59",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u10_10/the_gravedigger_of_drefia/mission60",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19148",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You now look like a Necromancer."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_gravedigger_of_drefia/actions_cape.lua:1-13"
+      ]
+    }
+  ]
+}
