@@ -208,6 +208,33 @@ class C20cReplayTests(unittest.TestCase):
 
 
 class ClassARowWiringTests(unittest.TestCase):
+    def test_provision_cli_accepts_bounded_named_item_profiles(self):
+        with tempfile.TemporaryDirectory() as work, socket.socket(socket.AF_UNIX) as listener:
+            endpoint = str(Path(work, 'control.sock'))
+            listener.bind(endpoint)
+            listener.listen(1)
+            listener.settimeout(5)
+            session = '01934f10-7c00-7000-8000-000000000001'
+            command = [sys.executable, str(HERE / 'provision.py'), '--socket', endpoint,
+                       '--session', session, '--profile']
+            with subprocess.Popen(command + ['item-3031-15'], stderr=subprocess.PIPE) as request:
+                try:
+                    control, _ = listener.accept()
+                except TimeoutError:
+                    request.kill()
+                    _, error = request.communicate(timeout=5)
+                    self.fail(error.decode(errors='replace'))
+                with control:
+                    control.settimeout(5)
+                    self.assertEqual(control.makefile('rb').readline(),
+                                     f'qualify {session} item-3031-15\n'.encode())
+                    control.sendall(b'qualified\n')
+                _, error = request.communicate(timeout=5)
+                self.assertEqual(request.returncode, 0, error.decode())
+            invalid = subprocess.run(command + ['item-3031-21'], capture_output=True, timeout=5)
+            self.assertNotEqual(invalid.returncode, 0)
+            self.assertIn(b'invalid qualification request', invalid.stderr)
+
     def test_c20b_full_selects_its_named_client_replay(self):
         replay = load("client_replay")
         self.assertEqual(replay.selected_rows("230:1")[0], {"C20b.full", "C20b.client"})

@@ -172,7 +172,7 @@ if __name__ == "__main__":
     parser.add_argument("--socket", required=True)
     parser.add_argument("--session", required=True)
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--profile", choices=PROFILES)
+    group.add_argument("--profile", metavar="PROFILE")
     group.add_argument("--spawn", metavar="CREATURE_KEY")
     group.add_argument("--spawn-at", metavar="X,Y,Z:CREATURE_KEY")
     group.add_argument("--spawn-forge", metavar='"KEY X Y FLOOR {influenced STACKS|fiendish}"')
