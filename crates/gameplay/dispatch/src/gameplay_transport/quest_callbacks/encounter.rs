@@ -511,6 +511,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Rejected;
         }
+        if encounter.phase == Some(oteryn_gameplay_quests::quest::world_callbacks::EncounterPhase::SecretLibrary)
+            && !self.states.quest_sessions.lock().is_ok_and(|sessions| {
+                players.iter().all(|(_, session, _)| {
+                    sessions.get(session).and_then(|state| state.copy.as_ref()).is_some_and(|copy| {
+                        let tracks = copy.tracks();
+                        if callback.key.ends_with("/oberon") {
+                            return tracks.get("oteryn:quest-progress/quest/u11_80/the_secret_library/falcon_bastion/killing_bosses")
+                                .is_some_and(|&value| value >= 5)
+                                || tracks.get("oteryn:quest-progress/chosen/secret-library/stage").is_some_and(|&value| value >= 7);
+                        }
+                        let open = tracks.get("oteryn:quest-progress/quest/u11_80/the_secret_library/library/monument_open") == Some(&1)
+                            || tracks.get("oteryn:quest-progress/chosen/secret-library/access") == Some(&1);
+                        open && (!callback.key.ends_with("/finale") || [
+                            "oteryn:quest-progress/quest/u11_80/the_secret_library/library/ghulosh_defeated",
+                            "oteryn:quest-progress/quest/u11_80/the_secret_library/library/gorzindel_defeated",
+                            "oteryn:quest-progress/quest/u11_80/the_secret_library/library/lokathmor_defeated",
+                            "oteryn:quest-progress/quest/u11_80/the_secret_library/library/mazzinor_defeated",
+                        ].iter().all(|key| tracks.get(*key) == Some(&1)))
+                    })
+                })
+            })
+        {
+            return UseDisposition::Rejected;
+        }
         let mut monsters = Vec::new();
         for monster in &encounter.monsters {
             let at = local(monster.position);

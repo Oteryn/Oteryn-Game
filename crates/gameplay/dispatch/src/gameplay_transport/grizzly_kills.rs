@@ -914,6 +914,21 @@ pub(super) fn freeze_encounter_credit(
     recipients
 }
 
+pub(super) fn retain_library_room_credit(
+    entry: &mut PendingKillSettlement,
+    admitted: &[(ExactActorRef, GameSessionId)],
+) {
+    if let Some(frozen) = &mut entry.grizzly {
+        Arc::make_mut(frozen).native.retain(|recipient| {
+            !recipient
+                .death
+                .transition
+                .starts_with("oteryn:quest-transition/secret-library/")
+                || admitted.contains(&(recipient.actor, recipient.session))
+        });
+    }
+}
+
 pub(super) fn replace_encounter_native_credit(
     entry: &mut PendingKillSettlement,
     recipients: Vec<super::quest_kills::Recipient>,

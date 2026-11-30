@@ -2955,6 +2955,25 @@ fn accept_encounter_kill(
         super::grizzly_kills::capture(runtime, queue, &mut entry, lethal_unix_micros);
         super::quest_kill_objectives::capture(runtime, queue, &mut entry);
     }
+    if matches!(
+        entry.creature.as_str(),
+        "oteryn:creature.ghulosh"
+            | "oteryn:creature.gorzindel"
+            | "oteryn:creature.lokathmor"
+            | "oteryn:creature.mazzinor"
+            | "oteryn:creature.the_scourge_of_oblivion"
+            | "oteryn:creature.grand_master_oberon"
+    ) {
+        let roster = states.and_then(|states| {
+            states
+                .encounter_phases
+                .library_terminal_roster(runtime, entry.target)
+        });
+        super::grizzly_kills::retain_library_room_credit(
+            &mut entry,
+            roster.as_deref().unwrap_or_default(),
+        );
+    }
     super::quest_death_loot::capture(&mut entry);
     if entry.creature == "oteryn:creature.the_corruptor" {
         entry.tutorial_loot = queue.freeze_tutorial_loot(runtime, entry.target);

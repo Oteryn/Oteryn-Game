@@ -879,6 +879,9 @@ impl ChannelActorCarrier {
                     }
                     None => damage,
                 };
+                let damage = spell_combat.encounter_damage_floor.map_or(damage, |floor| {
+                    damage.min(health.saturating_sub(floor).max(0))
+                });
                 (damage, shields)
             }
             _ => return Err(CarrierError::NotCreature),

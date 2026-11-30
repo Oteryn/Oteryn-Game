@@ -1300,6 +1300,54 @@ impl BundleFacts {
         }
         changed
     }
+    /// A timed encounter portal shares the existing World projection and
+    /// expiration owner. A conflicting portal or reserved tile refuses both ends.
+    pub fn project_encounter_portal(
+        &self,
+        owner: u64,
+        endpoints: Option<(TilePos, TilePos, u16, u64)>,
+    ) -> bool {
+        let Ok(mut state) = self.callbacks.lock() else {
+            return false;
+        };
+        let Some((from, to, appearance, expires)) = endpoints else {
+            Arc::make_mut(&mut state).remove_portals(owner);
+            return true;
+        };
+        if state
+            .portals
+            .get(&from)
+            .is_some_and(|p| p.owner == owner && p.destination == to && p.expires == Some(expires))
+        {
+            return true;
+        }
+        let Some(entry) = self.movement_item_facts(appearance) else {
+            return false;
+        };
+        if from == to
+            || !state.has_capacity(4)
+            || [from, to]
+                .iter()
+                .any(|pos| self.house_tile(*pos) || state.position_reserved(*pos))
+        {
+            return false;
+        }
+        let mut next = (**state).clone();
+        next.remove_portals(owner);
+        if !next.project(
+            owner,
+            &QuestCallbackProjection::Portals {
+                endpoints: [(from, to, entry), (to, from, entry)],
+                expires: Some(expires),
+            },
+            false,
+        ) {
+            return false;
+        }
+        *state = Arc::new(next);
+        true
+    }
+
     /// Publish or consume the volatile fire owned by an admitted Arbaziloth lever.
     pub fn project_arbaziloth_fire(&self, owner: u64, position: TilePos, close: bool) -> bool {
         let Some(facts) = self.movement_item_facts(49362) else {

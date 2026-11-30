@@ -649,6 +649,22 @@ impl PlayerBatchPreflight {
                         None,
                     ));
                 }
+                let phase_percent = runtime.encounter_reflection(effect.target);
+                if !healing && amount > 0 && phase_percent != 0 {
+                    let reflected_amount = amount
+                        .checked_mul(u64::from(phase_percent))
+                        .ok_or(SpellCastDisposition::Rejected)?
+                        / 100;
+                    if reflected_amount > 0 {
+                        reflected.push((
+                            u32::try_from(reflected_amount)
+                                .map_err(|_| SpellCastDisposition::Rejected)?,
+                            crate::player_lethal::PlayerHitKind::from_element(key),
+                            false,
+                            super::native_public_death_cause(runtime, effect.target),
+                        ));
+                    }
+                }
                 let Some(element) = key.filter(|_| !healing) else {
                     continue;
                 };
