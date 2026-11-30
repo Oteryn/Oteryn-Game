@@ -1,0 +1,169 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/ancient-tombs-morguthis-wall-2616",
+      "quest": "oteryn:quest.the_ancient_tombs_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33212,
+            "y": 32693,
+            "floor": -13
+          },
+          "ordinal": 2,
+          "appearance": 2616
+        }
+      },
+      "lever": null,
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "toggle_by_presence": true,
+          "open": [
+            {
+              "position": {
+                "x": 33211,
+                "y": 32698,
+                "floor": -13
+              },
+              "remove": 1306,
+              "create": null,
+              "passable": null
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 33211,
+                "y": 32698,
+                "floor": -13
+              },
+              "remove": null,
+              "create": 1306,
+              "passable": false
+            }
+          ],
+          "evacuate_close": [
+            {
+              "from": {
+                "x": 33211,
+                "y": 32698,
+                "floor": -13
+              },
+              "players_to": {
+                "x": 33211,
+                "y": 32699,
+                "floor": -13
+              },
+              "creatures_to": {
+                "x": 33211,
+                "y": 32699,
+                "floor": -13
+              },
+              "all": true
+            }
+          ],
+          "relocate_items_close": true
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ancient_tombs/action_morguthis_wall.lua:1-35",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_ancient_tombs/action_morguthis_wall.lua:35-37"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/ancient-tombs-morguthis-wall-2617",
+      "quest": "oteryn:quest.the_ancient_tombs_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33209,
+            "y": 32701,
+            "floor": -13
+          },
+          "ordinal": 2,
+          "appearance": 2617
+        }
+      },
+      "lever": null,
+      "reversible": true,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "scene": {
+          "toggle_by_presence": true,
+          "open": [
+            {
+              "position": {
+                "x": 33211,
+                "y": 32698,
+                "floor": -13
+              },
+              "remove": 1306,
+              "create": null,
+              "passable": null
+            }
+          ],
+          "close": [
+            {
+              "position": {
+                "x": 33211,
+                "y": 32698,
+                "floor": -13
+              },
+              "remove": null,
+              "create": 1306,
+              "passable": false
+            }
+          ],
+          "evacuate_close": [
+            {
+              "from": {
+                "x": 33211,
+                "y": 32698,
+                "floor": -13
+              },
+              "players_to": {
+                "x": 33211,
+                "y": 32699,
+                "floor": -13
+              },
+              "creatures_to": {
+                "x": 33211,
+                "y": 32699,
+                "floor": -13
+              },
+              "all": true
+            }
+          ],
+          "relocate_items_close": true
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_ancient_tombs/action_morguthis_wall.lua:1-35",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/the_ancient_tombs/action_morguthis_wall.lua:35-37"
+      ]
+    }
+  ]
+}

@@ -1,6 +1,33 @@
 use super::*;
 use crate::map::facts::{QuestCallbackProjection, QuestSceneMutation};
 
+pub(super) fn closes_scene(
+    map: &BundleMap,
+    callback: &Callback,
+    appearance: u16,
+) -> Result<bool, UseDisposition> {
+    let Some(scene) = callback
+        .effects
+        .scene
+        .as_ref()
+        .filter(|scene| scene.toggle_by_presence)
+    else {
+        return Ok(callback.lever.is_some_and(|pair| appearance == pair[1]));
+    };
+    let [opening] = scene.open.as_slice() else {
+        return Err(UseDisposition::Rejected);
+    };
+    let at = tile(opening.position);
+    let facts = map.facts.pinned();
+    let composed = crate::map::view::compose_tile(&map.overlay, &facts, at)
+        .map_err(|_| UseDisposition::Rejected)?
+        .ok_or(UseDisposition::Rejected)?;
+    Ok(!composed
+        .entries
+        .iter()
+        .any(|entry| Some(entry.facts.appearance_id) == opening.remove))
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) fn prepare_quest_scene(
         &self,

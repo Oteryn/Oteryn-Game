@@ -898,6 +898,11 @@ impl DurabilityRoot {
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
+        if matches!(request.cause, QuestCause::GroundAdd(_))
+            || request.transition_key.starts_with(oteryn_gameplay_quests::quest::world_callbacks::ground_add::TRANSITION_PREFIX)
+        {
+            return Err(CharacterProgressionError::InvalidInput);
+        }
         let source_key = request
             .transition_key
             .starts_with(oteryn_gameplay_quests::quest::soul_war::source_items::TRANSITION_PREFIX)

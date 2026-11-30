@@ -931,6 +931,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !super::court_warlock::exact(callback)
                 && !exact_arbaziloth
                 && !callback.starts_merchant_wave()
+                && !effects
+                    .scene
+                    .as_ref()
+                    .is_some_and(|scene| scene.toggle_by_presence)
                 && (!lever
                     || (effects.scene.is_none()
                         && effects.party_transfer.is_none()

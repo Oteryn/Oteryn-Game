@@ -156,6 +156,11 @@ impl RevisionSlot {
         *self.cursor = None;
     }
 
+    /// A Ground AddItem transaction may have advanced this recipient's journal.
+    pub fn observe_ground_add(&mut self) {
+        *self.cursor = None;
+    }
+
     /// A citizenship choice may advance the root. Reload after success or an unknown outcome.
     pub fn observe_home_town(&mut self) {
         *self.cursor = None;
