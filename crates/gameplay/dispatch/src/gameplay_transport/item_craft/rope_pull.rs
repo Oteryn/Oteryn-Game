@@ -1,6 +1,6 @@
 use super::*;
 use crate::content::CollisionClass;
-use crate::foundation::GameSessionId;
+use crate::foundation::{GameSessionId, SourceStepCommitProof};
 use crate::gameplay_transport::loop_move::LoopGroundOverlay;
 use crate::gameplay_transport::paced_movement::special_movement::ghost_swimming_blocked;
 use crate::gameplay_transport::world_map::MapViewSource;
@@ -211,8 +211,7 @@ pub(super) fn pull(
                             y: destination.y,
                             z: i32::from(destination.floor),
                         };
-                        if ghost_swimming_blocked(runtime, map, target.actor, destination)
-                            || floor::player_door_entry_blocked(cells, cell, &access)
+                        if floor::player_door_entry_blocked(cells, cell, &access)
                             || runtime
                                 .scene_destination_reserved(destination)
                                 .unwrap_or(true)
@@ -232,6 +231,10 @@ pub(super) fn pull(
                         .ok()
                     })
                     .ok_or(impossible)?;
+                let (_, _, destination, _) = proof.parts();
+                if ghost_swimming_blocked(runtime, map, target.actor, destination) {
+                    return Err(impossible);
+                }
                 let after = runtime.commit_source_step(proof).map_err(|_| impossible)?;
                 if let Some(state) = states.get_mut(runtime, target.actor, session) {
                     state
