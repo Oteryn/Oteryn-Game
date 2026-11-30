@@ -44,13 +44,13 @@ fn every_machine_counterpart_keeps_one_catalogue_scoped_admission_owner() -> Res
         .map_err(|e| format!("{e:?}"))?;
     let catalogue = loaded.catalogue();
     let mut checked = 0;
-    for callback in load_for(catalogue)?
-        .iter()
-        .filter(|c| {
-            c.quest == "oteryn:quest.25_years_of_tibia_quest"
-                && !c.key.starts_with("oteryn:quest-callback/m03/25-years/lion-statue-")
-        })
-    {
+    for callback in load_for(catalogue)?.iter().filter(|callback| {
+        callback.quest == "oteryn:quest.25_years_of_tibia_quest"
+            && callback
+                .selector
+                .appearance
+                .is_some_and(|appearance| (25091..=25099).contains(&appearance))
+    }) {
         let transition = catalogue
             .transition(&callback.key)
             .ok_or("machine transition")?;
