@@ -8,6 +8,7 @@ use crate::gameplay_transport::{
 };
 use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
 use oteryn_protocol_oteryn::loop_training::*;
+use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
 use std::time::Duration;
 
 fn field(out: &mut Vec<u8>, key: u8, mut value: u64) {
@@ -50,6 +51,18 @@ fn loop_training_postgres_exercise_forced_save_retries_deferred_checkpoint() -> 
 #[test]
 fn loop_training_postgres_exercise_cadence_finishes_deferred_implicit_stop() -> TestResult {
     exercise_boundary_case(BoundaryStop::Implicit)
+}
+
+#[test]
+fn loop_training_postgres_exercise_stop_banks_ticks_after_an_ordinary_checkpoint() -> TestResult {
+    for committed in [false, true] {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn(move || scenario(ExerciseCase::OrdinaryCheckpoint { committed }, None).map_err(|e| e.to_string()))?
+            .join()
+            .map_err(|_| "ordinary exercise checkpoint PG panic")??;
+    }
+    Ok(())
 }
 
 fn exercise_boundary_case(stop: BoundaryStop) -> TestResult {
@@ -174,7 +187,7 @@ fn statue_scenario(
             .native_gameplay()
             .and_then(|native| native.item_index())
             .ok_or("items")?;
-        let world = super::world::training_world(index, deps.admitted, flags, 0)?;
+        let world = super::world::training_world(index, deps.admitted, flags, 0, false)?;
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
@@ -297,7 +310,7 @@ fn statue_scenario(
             Ok(bytes)
         };
         // A different map with clear player flags still cannot authorize statue logout.
-        let wrong_world = super::world::training_world(index, admitted, [1, 17], 0)?;
+        let wrong_world = super::world::training_world(index, admitted, [1, 17], 0, false)?;
         let wrong_cells = wrong_world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
@@ -512,6 +525,7 @@ enum ExerciseCase {
     NodeBoot,
     SecondStart,
     SplitBoundary(BoundaryStop),
+    OrdinaryCheckpoint { committed: bool },
     TerminalReadback,
 }
 
@@ -533,6 +547,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             ExerciseCase::TerminalReadback => "loop_training_terminal_readback",
             ExerciseCase::SecondStart => "exercise_second_start",
             ExerciseCase::SplitBoundary(_) => "exercise_split_boundary",
+            ExerciseCase::OrdinaryCheckpoint { .. } => "exercise_ordinary_checkpoint",
             _ => "loop_training_exercise",
         };
         let h = Harness::create_with_admission_seed(admin, tag, !node_boot, false).await?;
@@ -620,7 +635,13 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         let active = controller.active().ok_or("active")?;
         let native = active.native_gameplay().ok_or("native")?;
         let index = native.item_index().ok_or("item index")?;
-        let world = super::world::training_world(index, deps.admitted, [1, 1], u32::from(second_start))?;
+        let world = super::world::training_world(
+            index,
+            deps.admitted,
+            [1, 1],
+            u32::from(second_start),
+            matches!(case, ExerciseCase::SplitBoundary(BoundaryStop::Implicit)),
+        )?;
         let cells = world
             .movement_cells(deps.room.movement_cells())
             .map_err(debug)?;
@@ -776,6 +797,11 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         drop(slot);
         sqlx::query("UPDATE game_character_build_state SET stamina_minutes=2339 WHERE character_id=encode($1,'hex')::uuid")
             .bind(fence.character_id.as_bytes().as_slice()).execute(&h.pool).await?;
+        if matches!(case, ExerciseCase::OrdinaryCheckpoint { .. }) {
+            // Keep all 32 ticks below the next level threshold.
+            sqlx::query("UPDATE game_character_build_state SET sword_level=30 WHERE character_id=encode($1,'hex')::uuid")
+                .bind(fence.character_id.as_bytes().as_slice()).execute(&h.pool).await?;
+        }
         owner.admit_loop_training(&mut admitted).await;
         assert_eq!(admitted.first_entry, FirstEntryOutcome::Positioned);
         let stamina: i32 =
@@ -943,6 +969,66 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         assert_eq!(result.disposition, 1, "{result:?}");
         assert_eq!(result.charges, 500);
         drop(exercise_clock);
+        if let ExerciseCase::OrdinaryCheckpoint { committed } = case {
+            use crate::durability::DurabilityError;
+            use crate::gameplay_transport::loop_training::{EXERCISE_COMMIT_ERROR, EXERCISE_READBACK_BARRIER};
+            use std::cell::Cell;
+            use std::sync::atomic::Ordering::Relaxed;
+
+            let clock = &owner.states.test_owner_time;
+            clock.fetch_add(60_000_000, Relaxed);
+            let cadence = || owner.training_before_save(deps.actor, admitted.game_session_id, false);
+            if committed {
+                let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+                let mut checkpoint = Box::pin(EXERCISE_READBACK_BARRIER.scope(Arc::clone(&barrier), cadence()));
+                tokio::select! {
+                    () = barrier.0.notified() => {}
+                    result = checkpoint.as_mut() => {
+                        return Err(format!("cadence ended before committed readback: {result}").into());
+                    }
+                }
+                let held = owner.root.try_issue_semantic_pass()?;
+                barrier.1.notify_one();
+                assert!(!checkpoint.await, "busy readback retains the receipt");
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            } else {
+                assert!(EXERCISE_COMMIT_ERROR.scope(
+                    Cell::new(Some(DurabilityError::RootUnavailable)),
+                    cadence(),
+                ).await);
+            }
+            let receipts = || sqlx::query_as::<_, (i32, i64)>(
+                "SELECT charges_before - charges_after, gain FROM game_character_exercise_receipts ORDER BY committed_character_revision"
+            ).fetch_all(&h.pool);
+            assert_eq!(receipts().await?, if committed { vec![(30, 210)] } else { vec![] });
+            clock.fetch_add(4_000_000, Relaxed);
+
+            let send = async |id, payload: &[u8]| {
+                crate::gameplay_transport::loop_training::wire::dispatch(
+                    &owner, admitted, UseCommand { command_id: id, ..command },
+                    COMMAND_TYPE_EXERCISE_TRAINING, payload, Some(&items),
+                ).await
+            };
+            let status = if committed {
+                send(2, &[8, 3]).await.ok_or("stop after committed checkpoint")?
+            } else {
+                assert!(EXERCISE_COMMIT_ERROR.scope(
+                    Cell::new(Some(DurabilityError::RootUnavailable)),
+                    owner.training_activity(admitted, oteryn_protocol_oteryn::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT),
+                ).await);
+                // As with a rejected step, the player is still in range. The
+                // next cadence must settle the original cutoff, now two ticks old.
+                clock.fetch_add(4_000_000, Relaxed);
+                assert!(cadence().await);
+                send(2, &[8, 2]).await.ok_or("status after cadence settles the stop")?
+            };
+            assert_eq!((status.disposition, status.charges), (2, 468));
+            assert_eq!(receipts().await?, [(30, 210), (2, 14)]);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if let ExerciseCase::SplitBoundary(stop) = case {
             let edge = boundary.ok_or("opening boundary")?;
             let _clock = test_clock::set(schedule.clone(), edge + 1);
@@ -1013,8 +1099,15 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                             .fetch_one(&h.pool).await?;
                     assert_eq!(receipts, 0);
 
-                    // Stay in range, as when a step is rejected by terrain. Two more ticks
-                    // would now be due if the stop failed to preserve its original cutoff.
+                    if matches!(stop, BoundaryStop::Implicit) {
+                        let (step, _) = owner.paced_step(
+                            deps.actor, admitted.game_session_id, StepDirection::West,
+                        ).await;
+                        assert_eq!(step.disposition, StepDisposition::Moved);
+                        let landed = owner.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?;
+                        assert_eq!(landed.position(), MovementLocalPosition { x: 0, y: 0, floor: 7 });
+                    }
+                    // Two more ticks would now be due without the original cutoff.
                     owner.states.test_owner_time.fetch_add(4_000_000, std::sync::atomic::Ordering::Relaxed);
                     let _clock = test_clock::set(schedule.clone(), edge + 5);
                     let save = if matches!(stop, BoundaryStop::Forced) {
@@ -1138,6 +1231,10 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 .await,
             "unknown training save must block control loss"
         );
+        assert!(
+            owner.training_activity(admitted, oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT).await,
+            "logout must reach its own preflight even when a forced save would refuse"
+        );
         std::sync::Arc::get_mut(&mut owner.states)
             .expect("W02: isolated fixture state")
             .training
@@ -1145,6 +1242,10 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         assert!(
             !owner.training_activity(stale, 1).await,
             "stale connection cannot stop the current trainer"
+        );
+        assert!(
+            !owner.training_activity(stale, oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT).await,
+            "stale logout must keep the trainer fence"
         );
         assert_eq!(
             crate::gameplay_transport::loop_training::wire::dispatch(
@@ -1186,6 +1287,10 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         );
         assert_eq!(owner.idle_training(admitted).await, Some(true));
         held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        let after_failed_save = crate::gameplay_transport::loop_training::wire::dispatch(
+            &owner, admitted, command, COMMAND_TYPE_EXERCISE_TRAINING, &[8, 2], Some(&items),
+        ).await.ok_or("status after a busy forced save")?;
+        assert_eq!((after_failed_save.disposition, after_failed_save.charges), (1, 499));
         let before_checkpoint: i64 =
             sqlx::query_scalar("SELECT count(*) FROM game_character_exercise_receipts")
                 .fetch_one(&h.pool)

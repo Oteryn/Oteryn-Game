@@ -146,6 +146,13 @@ pub(super) struct ConnectionInputs {
     pub(super) probe_platform: Option<String>,
 }
 
+#[derive(Debug)]
+pub(super) struct QuestViewRestore {
+    pub(super) query: oteryn_client_ui::quest_log::QuestLogQuery,
+    pub(super) at: std::time::Instant,
+    pub(super) retried: bool,
+}
+
 #[derive(Debug, Default)]
 pub(super) struct Mailbox {
     pub(super) capture_player_hits: crate::screenshots::PlayerHits,
@@ -299,10 +306,7 @@ pub(super) struct Mailbox {
     pub(super) quest_automated_query: bool,
     // Legacy discovery temporarily changes the server's requested view.
     pub(super) quest_background_quest: Option<u32>,
-    pub(super) quest_restore_view: Option<(
-        oteryn_client_ui::quest_log::QuestLogQuery,
-        std::time::Instant,
-    )>,
+    pub(super) quest_restore_view: Option<QuestViewRestore>,
     pub(super) quest_staged_blocked: bool,
     pub(super) quest_staged_retry_at: Option<std::time::Instant>,
     pub(super) quest_shutdown: bool,

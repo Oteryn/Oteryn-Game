@@ -467,6 +467,14 @@ fn native_tracker_retries_foreground_restore_after_rate_refusal() -> Result<(), 
 }
 
 #[test]
+fn native_tracker_resumes_after_permanently_rejected_foreground_restore() -> Result<(), Error> {
+    native_tracker_case(DiscoveryReply::LegacyPeer {
+        list_view: false,
+        refusal: Some(LegacyRefusal::RestoreUnavailable),
+    })
+}
+
+#[test]
 fn native_tracker_rechecks_mission_progress_before_replacement() -> Result<(), Error> {
     native_tracker_case(DiscoveryReply::NewerLine)
 }
@@ -497,6 +505,7 @@ enum DiscoveryReply {
 enum LegacyRefusal {
     Detail,
     Restore,
+    RestoreUnavailable,
 }
 
 fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
@@ -641,6 +650,34 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
                 (fallback.clone(), LegacyRefusal::Detail),
                 (restore, LegacyRefusal::Restore),
             ] {
+                if kind == LegacyRefusal::Restore
+                    && refusal == Some(LegacyRefusal::RestoreUnavailable)
+                {
+                    // Quest 1 is still tracked but no longer listed. Both the first
+                    // restore after discovery and its rate-limit retry are refused.
+                    for _ in 0..2 {
+                        link.quest_tracker_tick(tick_at);
+                        let frame = read_frame(&mut server).await?;
+                        let restore = decode_wire_envelope(&frame)?.client_command(1)?;
+                        assert_eq!(restore.command_type, 22);
+                        assert_eq!(decode_quest_log_query(restore.payload), Ok(query.clone()));
+                        sequence += 1;
+                        write_frame(
+                            &mut server,
+                            &encode_command_result(
+                                1,
+                                sequence,
+                                restore.command_id,
+                                CommandStatus::Rejected,
+                                &[],
+                            )?,
+                        )
+                        .await?;
+                        wait_for(owner, |panel| !panel.tracking_pending()).await?;
+                        tick_at = tick_at.max(std::time::Instant::now()) + Duration::from_secs(1);
+                    }
+                    break;
+                }
                 if refusal == Some(kind) {
                     // Refresh shares the command-22 window with both background requests.
                     for _ in 0..2 {
@@ -783,6 +820,9 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
             .await?;
             wait_for(owner, |panel| panel.state.revision == Some(revision + 1)).await?;
             link.update_quest_snapshot(&mut journal);
+            if refusal == Some(LegacyRefusal::RestoreUnavailable) {
+                peer_log.view = log.view;
+            }
             assert_eq!(journal.state.log, peer_log);
             assert_eq!(panel(owner)?.tracker_selection, Some(1));
             assert_eq!(panel(owner)?.mission, Some(1));

@@ -1,4 +1,4 @@
-use crate::play::{Outbox, Pushed};
+use crate::play::{Outbox, Pushed, mailbox::QuestViewRestore};
 use oteryn_client_runtime::quest_log::{
     QuestLog, QuestLogQuery, QuestLogView, QuestMissionTrackRefusal, QuestRefusal, QuestState,
     QuestUpdate,
@@ -140,10 +140,13 @@ impl Outbox {
             return;
         }
         if result.status != CommandStatus::Accepted
-            && let Some((_, at)) = mailbox.quest_restore_view.as_mut().filter(|(restore, _)| *restore == query)
+            && let Some(restore) = mailbox.quest_restore_view.as_mut().filter(|restore| restore.query == query)
         {
-            if empty_rejection {
-                *at = std::time::Instant::now() + std::time::Duration::from_secs(1);
+            // The legacy peer uses the same rejection for throttling and a quest
+            // that is no longer listed. Retry once, then let automation proceed.
+            if empty_rejection && !restore.retried {
+                restore.at = std::time::Instant::now() + std::time::Duration::from_secs(1);
+                restore.retried = true;
                 return;
             }
             mailbox.quest_restore_view = None;
@@ -326,7 +329,11 @@ pub(in crate::play) fn reduce(
                 None => None,
             }
             // Let the shared command-22 rate window drain before restoring.
-            .map(|query| (query, std::time::Instant::now() + std::time::Duration::from_secs(1)));
+            .map(|query| QuestViewRestore {
+                query,
+                at: std::time::Instant::now() + std::time::Duration::from_secs(1),
+                retried: false,
+            });
         }
         mailbox.quest_staged_blocked = false;
         #[cfg(bevy_shell)]

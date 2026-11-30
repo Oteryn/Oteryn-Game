@@ -25,8 +25,23 @@ pub(super) struct Run {
     spent: u32,
     next_tick: u64,
     checkpoint_due: u64,
-    stop_at: Option<(u64, i64)>,
+    stop_at: Option<StopCutoff>,
     pending: Option<Checkpoint>,
+}
+
+#[derive(Clone, Copy)]
+struct StopCutoff {
+    now: u64,
+    unix_now: i64,
+    qualified: bool,
+    forced_save: bool,
+}
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum AdvanceIntent {
+    Cadence,
+    Stop,
+    ForcedSave,
 }
 
 /// One retained occurrence: a known receipt replaces its write request, so a
@@ -49,7 +64,7 @@ tokio::task_local! {
 
 enum ExerciseAdvance {
     Ready,
-    Deferred(TrainingResult),
+    Deferred(Option<TrainingResult>),
     ControlLost,
 }
 
@@ -94,8 +109,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         stop: bool,
     ) -> bool {
+        let intent = if stop {
+            AdvanceIntent::ForcedSave
+        } else {
+            AdvanceIntent::Cadence
+        };
         match self
-            .training_before_save_bound(actor, session, stop, None)
+            .training_before_save_bound(actor, session, intent, None)
             .await
         {
             ExerciseAdvance::Ready => true,
@@ -109,7 +129,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         kind: u32,
     ) -> bool {
         use oteryn_protocol_oteryn::{
-            actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING,
+            actor_spell::COMMAND_TYPE_MANA_SHIELD_REMAINING, logout::COMMAND_TYPE_LOGOUT_INTENT,
             loop_training::COMMAND_TYPE_OFFLINE_TRAINING_SKILLS,
             target_move::COMMAND_TYPE_FOLLOW_STATE,
         };
@@ -128,11 +148,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
             return true;
         };
+        // Keep the trainer fence check. Logout reconciles exercise itself after preflight.
+        if kind == COMMAND_TYPE_LOGOUT_INTENT {
+            return self.idle_training(admitted).await.is_some();
+        }
         !matches!(
             self.training_before_save_bound(
                 actor,
                 admitted.game_session_id,
-                !matches!(kind, 13 | 30),
+                if matches!(kind, 13 | 30) {
+                    AdvanceIntent::Cadence
+                } else {
+                    AdvanceIntent::Stop
+                },
                 Some(fence),
             )
             .await,
@@ -143,7 +171,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
-        stop: bool,
+        intent: AdvanceIntent,
         bound: Option<CurrentCharacterItemFence>,
     ) -> ExerciseAdvance {
         let mut sessions = self.states.training.sessions.lock().await;
@@ -157,7 +185,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             state.exercise = Some(run);
             return ExerciseAdvance::ControlLost;
         }
-        let result = self.advance_exercise(&mut run, stop).await;
+        let result = self.advance_exercise(&mut run, intent).await;
         match result {
             Some(running) => {
                 state.last_weapon = Some(run.latest_weapon().clone());
@@ -168,13 +196,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let outcome = match &run.pending {
                     // Report the retained run without another pass through the busy holder.
                     Some(Checkpoint::Pending(fence, _)) => {
-                        ExerciseAdvance::Deferred(TrainingResult {
+                        ExerciseAdvance::Deferred(Some(TrainingResult {
                             disposition: 1,
                             revision: fence.expected_character_revision.get(),
                             pool_seconds: 0,
                             charges: run.remaining_charges(),
-                        })
+                        }))
                     }
+                    _ if run.stop_at.is_some() => ExerciseAdvance::Deferred(None),
                     _ => ExerciseAdvance::Ready,
                 };
                 state.exercise = Some(run);
@@ -196,31 +225,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .release_exercise_dummy(self.character, self.holder, fence, key)
             .await;
     }
-    async fn advance_exercise(&self, run: &mut Run, stop: bool) -> Option<bool> {
-        let sample_time = || (self.owner_now().get(), current_unix_micros());
-        if stop {
-            run.stop_at.get_or_insert_with(sample_time);
+    async fn advance_exercise(&self, run: &mut Run, intent: AdvanceIntent) -> Option<bool> {
+        if intent != AdvanceIntent::ForcedSave
+            && run.stop_at.is_some_and(|cutoff| cutoff.forced_save)
+        {
+            // A save that must retry has not authorized control loss. A live
+            // caller can keep training or request its own stop.
+            run.stop_at = None;
         }
-        // After a deferred checkpoint, finish the ticks due at the original stop.
-        let (now, unix_now) = run.stop_at.unwrap_or_else(sample_time);
-        let stop = run.stop_at.is_some();
+        let (now, unix_now) = run.stop_at.map_or_else(
+            || (self.owner_now().get(), current_unix_micros()),
+            |cutoff| (cutoff.now, cutoff.unix_now),
+        );
+        let stop = run.stop_at.is_some() || intent != AdvanceIntent::Cadence;
         let mut ticks_left = 30;
         loop {
             let running = self
-                .advance_exercise_batch(run, stop, now, unix_now, &mut ticks_left)
+                .advance_exercise_batch(run, intent, now, unix_now, &mut ticks_left)
                 .await?;
-            // A deferred checkpoint leaves the run active, including on Stop.
-            if !running || !run.rate_boundary || run.pending.is_some() {
+            // A retained checkpoint must settle before earning its successor.
+            if !running || run.pending.is_some() {
                 return Some(running);
             }
+            let continue_batch = stop || run.rate_boundary;
             run.rate_boundary = false;
+            if !continue_batch || ticks_left == 0 {
+                return Some(true);
+            }
         }
     }
 
     async fn advance_exercise_batch(
         &self,
         run: &mut Run,
-        stop: bool,
+        intent: AdvanceIntent,
         now: u64,
         unix_now: i64,
         ticks_left: &mut u32,
@@ -231,13 +269,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .revision_sequencer
             .acquire(run.fence.character_id)
             .await;
-        let command = UseCommand {
-            game_session_id: run.fence.game_session_id,
-            command_id: 1,
-            item_fence: Some(run.fence),
-        };
-        let qualified = self
-            .training_target(
+        let qualified = if let Some(cutoff) = run.stop_at {
+            cutoff.qualified
+        } else {
+            let command = UseCommand {
+                game_session_id: run.fence.game_session_id,
+                command_id: 1,
+                item_fence: Some(run.fence),
+            };
+            self.training_target(
                 run.actor,
                 command,
                 run.dummy,
@@ -250,10 +290,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .rates
                     .exercise_gain(run.family, *percentage)
                     .is_ok_and(|base| base == run.base_gain)
+            })
+        };
+        if intent != AdvanceIntent::Cadence && run.stop_at.is_none() {
+            // A step can move the player away while a checkpoint is deferred.
+            // Remember which ticks were eligible before the step.
+            run.stop_at = Some(StopCutoff {
+                now,
+                unix_now,
+                qualified,
+                forced_save: intent == AdvanceIntent::ForcedSave,
             });
+        }
+        let stop = run.stop_at.is_some();
+        let continue_after_checkpoint = |run: &Run| qualified && (!stop || run.next_tick <= now);
         if matches!(run.pending, Some(Checkpoint::Committed { .. })) {
-            let stop = stop && !run.rate_boundary;
-            return self.finish_exercise_checkpoint(run, stop, qualified).await;
+            return self
+                .finish_exercise_checkpoint(run, continue_after_checkpoint(run))
+                .await;
         }
         let current = self.training_fence_durable(run.fence).await.ok()?;
         if current.is_none() && run.pending.is_none() {
@@ -417,20 +471,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             barrier.0.notify_one();
             barrier.1.notified().await;
         }
-        let stop = stop && !run.rate_boundary;
-        let finished = self.finish_exercise_checkpoint(run, stop, qualified).await;
+        let finished = self
+            .finish_exercise_checkpoint(run, continue_after_checkpoint(run))
+            .await;
         drop(permit);
         finished
     }
 
     /// Complete only the retained receipt. Failed reads keep it in the same
     /// session owner; there is no retry wait or checkpoint write in this path.
-    async fn finish_exercise_checkpoint(
-        &self,
-        run: &mut Run,
-        stop: bool,
-        qualified: bool,
-    ) -> Option<bool> {
+    async fn finish_exercise_checkpoint(&self, run: &mut Run, continue_run: bool) -> Option<bool> {
         let Checkpoint::Committed {
             result,
             checkpoint_due,
@@ -493,7 +543,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         run.spent = 0;
         run.checkpoint_due = *checkpoint_due;
         run.pending = None;
-        Some(!stop && qualified && run.durable.charges > 0)
+        Some(continue_run && run.durable.charges > 0)
     }
 
     pub(in crate::gameplay_transport) async fn exercise_training(
@@ -657,13 +707,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .training_before_save_bound(
                     actor,
                     admitted.game_session_id,
-                    intent == ExerciseIntent::Stop,
+                    if intent == ExerciseIntent::Stop {
+                        AdvanceIntent::Stop
+                    } else {
+                        AdvanceIntent::Cadence
+                    },
                     Some(item),
                 )
                 .await
             {
-                ExerciseAdvance::Ready => {}
-                ExerciseAdvance::Deferred(result) => return Some(result),
+                ExerciseAdvance::Ready | ExerciseAdvance::Deferred(None) => {}
+                ExerciseAdvance::Deferred(Some(result)) => return Some(result),
                 ExerciseAdvance::ControlLost => return None,
             }
         }

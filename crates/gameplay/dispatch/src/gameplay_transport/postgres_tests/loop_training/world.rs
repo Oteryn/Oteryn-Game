@@ -12,6 +12,7 @@ pub(super) fn training_world(
     admitted: crate::gameplay_transport::connection::AdmittedSession,
     flags: [u32; 2],
     house: u32,
+    west_exit: bool,
 ) -> TestResult<BundleWorld> {
     use oteryn_world_bundle::sector::{Attrs, Item, Tile};
     let keys = [
@@ -82,7 +83,7 @@ pub(super) fn training_world(
             .collect(),
     };
     let mut tiles = vec![tile(1, flags[0], vec![0]), tile(2, flags[1], vec![0, 1, 2])];
-    if house != 0 {
+    if house != 0 || west_exit {
         tiles.insert(0, tile(0, flags[0], vec![0]));
     }
     let bytes = write(
