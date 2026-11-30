@@ -2,9 +2,9 @@
 
 | Domain item | In-scope total | Implemented | REAL gaps | OUT_OF_SCOPE | NO_SOURCE | CODE_BLOCKED |
 |---|---:|---:|---:|---:|---:|---:|
-| Quests, access and task quests (canonical definitions) | ≥207 | ≥73 | ≥2 | ≥7 | Undetermined | ≥2 |
+| Quests, access and task quests (canonical definitions) | ≥207 | ≥73 | ≥2 | ≥7 | Undetermined | ≥3 |
 
-Audited main at `c942431e12ecf46eda1b2dbd79df1d809b09b321` against Tibia 15.30 Global, using Canary `47dfd51f45280a59a1d3e50ba7edd573d7234446` and Crystal `201189f871d23597b82caf88fd611454a2ddefb8` as donor evidence. The table gives evidenced lower bounds. The catalogue join leaves **268 canonical definitions unresolved**, including **130 with a positively matched witness at the requested pins** and **138 needing a scope or source review**. The tools available here cannot complete the full quest-by-quest disposition from these inputs. In particular, a missing dispatch binding in the selected mission plan does not establish a gameplay gap where an alternate runtime owner may implement the source behavior.
+Audited main at `c942431e12ecf46eda1b2dbd79df1d809b09b321` against Tibia 15.30 Global, using Canary `47dfd51f45280a59a1d3e50ba7edd573d7234446` and Crystal `201189f871d23597b82caf88fd611454a2ddefb8` as donor evidence. The table gives evidenced lower bounds. The catalogue join leaves **267 canonical definitions unresolved**, including **129 with a positively matched witness at the requested pins** and **138 needing a scope or source review**. The tools available here cannot complete the full quest-by-quest disposition from these inputs. In particular, a missing dispatch binding in the selected mission plan does not establish a gameplay gap where an alternate runtime owner may implement the source behavior.
 
 The unit is a canonical Quest definition. The repository matrix maps title aliases and family members to their canonical owner, including Tibia Tales missions. The ledger keeps those published aliases together so reward selectors, mission rows and title aliases do not inflate the quest total. The in-scope lower bound requires a byte-matching donor log or callback, a source-matching chest or a reviewed exact-pin gameplay witness. A single matched declaration or component establishes source presence for that row. It does not establish coverage of the full quest. An exclusion requires positive scope evidence. The replayed historical donor inventory provides structural joins. Its negative evidence cannot establish NO_SOURCE at the requested pins.
 
@@ -23,6 +23,7 @@ Implemented requires a complete callback path and a qualified reward. For strict
 |---|---|---|
 | A Pirate's Tail / `oteryn:quest.a_pirates_tail` | A guarded quest StepIn needs to own the **attributed native teleport** at the familiar entrance and validate both recorded boss kills at its source tile. The existing data-driven guarded transition requires a bare World object. The branch for an attributed native portal is closed over the carried-item-step bindings. The normal step otherwise follows the portal's built-in destination before quest StepIn selects the landed tile. | Crystal `data-global/scripts/quests/a_pirates_tail_quest/actions_cheesy_key.lua:127,133,140,148,160` and `src/items/tile.cpp:1585,1605` preserve the origin tile for the donor movement event. Both indexed maps carry the built-in destination. Held callback at `content/quests/world-callbacks-held/batch3-b-a_pirates_tail_quest.json:7`. Oteryn `crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks.rs:2330,2859,2907` and `crates/gameplay/world/src/map/facts/quest_callbacks.rs:1980,1989,2009`. |
 | Within the Tides / `oteryn:quest.within_the_tides_quest` | The north-temple ramp needs an **unguarded positional StepIn override of an intrinsic floor transition**. The active World retains the floor-change item at the source tile. The native transition runs before quest StepIn, and the current override requires state or world predicates and exact native binding. The donor ramp is unconditional for players. | Crystal `data-global/scripts/quests/marapur/movements_ramp_to_north-temple.lua:3,9,16`. Held ramp and transition evidence at `content/quests/world-callbacks-held/batch3-b-marapur.json:63,269`. Oteryn `crates/gameplay/world/src/map/floor.rs:860`, `crates/gameplay/dispatch/src/gameplay_transport/paced_movement.rs:472` and `crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks.rs:2330,2859`. |
+| The Shattered Isles / `oteryn:quest.the_shattered_isles_quest` | The Counterspell barrier needs **forced failure relocation for guarded StepIn**, or atomic refusal before entering the barrier. The existing failure path first commits entry, then tries ordinary movement to the failure destination. If another player occupies that destination, the refusal does not move the entrant. The donor's relocation uses an occupancy-bypassing teleport. | Crystal `data-global/scripts/quests/the_shattered_isles_quest/movement_energy_barrier.lua:8,13,16` and `src/game/game.cpp:3185`. The barrier tile and its failure landing are present in `content/world/placements/region-z08-x125-y127.b3`. Held proof at `content/quests/world-callbacks-held/batch3-b-the_shattered_isles_quest.json:432`. Oteryn refusal at `crates/gameplay/dispatch/src/gameplay_transport/quest_callbacks.rs:2779,2784` uses the ordinary callback proof at `crates/gameplay/world/src/map/floor/quest_callback.rs:55,156`. The forced proof is reserved for encounter ejection at `quest_callback.rs:107`. |
 
 ### Other dispositions and the qualification hold
 
@@ -50,7 +51,7 @@ Seeded sampling drew distinct candidate callback IDs from the repository's held 
 
 ## Tools run
 
-All repository commands ran from the repository root after sourcing `/workspace/oteryn-env/env.sh` with `OTERYN_AUTO_START=0`. The startup script invokes PostgreSQL in every supported mode, so the explicit prohibition on PostgreSQL took precedence. Audit drivers below only project existing tool output or call the repository's read-only decoders. All scratch output went into `/tmp/oteryn-quest-audit`.
+I sourced `/workspace/oteryn-env/env.sh` with `OTERYN_AUTO_START=0`. Run the repository commands below from the repository root. The startup script invokes PostgreSQL in every supported mode, so the explicit prohibition on PostgreSQL took precedence. Audit drivers below only project existing tool output or call the repository's read-only decoders. All scratch output went into `/tmp/oteryn-quest-audit`.
 
 - `git rev-parse HEAD` → `c942431e12ecf46eda1b2dbd79df1d809b09b321` before the audit commit. `git ls-remote origin refs/heads/main refs/heads/claude/happy-davinci-ijz3wy-raud-quests` confirmed that same `main` SHA and the early audit push.
 - `PYTHONDONTWRITEBYTECODE=1 python3 tools/content-census/stage_staticdata_creatures_bosses_quests.py --check` → `staticdata creatures/bosses/quests staging check: ok (12 files)`. This checks the official staticdata observation, which covers quest lines rather than all playable quest components.
@@ -68,9 +69,9 @@ All repository commands ran from the repository root after sourcing `/workspace/
 - `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tools/content-schema/world-authoring python3 /tmp/oteryn-quest-audit/trace_donor_selectors.py > /tmp/oteryn-quest-audit/donor-selectors.stdout` → `Crystal World SHA256 and decoded tiles: c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85 19492788`.
 - `python3 /tmp/oteryn-quest-audit/sample.py` → `held callback candidates: 106 sample: 10`.
 - `awk -F '\t' '$2=="REAL"{real++} $2=="PROMOTED"{promoted++} $2=="UNCONFIRMED"{unconfirmed++} END{printf "sample=%d real=%d promoted=%d unconfirmed=%d\n",NR,real,promoted,unconfirmed}' /tmp/oteryn-quest-audit/spot.tsv` → `sample=10 real=2 promoted=2 unconfirmed=6`. The TSV is the callback suffix and uppercase result in sample order from the spot-check table.
-- `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tools/content-schema/quest-authoring python3 /tmp/oteryn-quest-audit/ledger.py` → `{"canonical_definitions": 352, "catalogue_titles": 373, "confirmed_status_counts": {"CODE_BLOCKED": 2, "Implemented": 73, "OUT_OF_SCOPE": 7, "REAL": 2, "Unresolved": 268}, "current_pin_positive_in_scope": 207}`.
-- `jq -c '[.[]|select(.status=="Unresolved")]|{with_pinned_witness:(map(select(.donor!=""))|length),needs_pin_scope_review:(map(select(.donor==""))|length)}' /tmp/oteryn-quest-audit/ledger.json` → `{"with_pinned_witness":130,"needs_pin_scope_review":138}`.
-- `jq -c '[.[]|select(.status!="OUT_OF_SCOPE" and (.journey|contains(".rs")))]|length' /tmp/oteryn-quest-audit/ledger.json` → `18`. These are the longer journey test locators retained in the ledger.
+- `PYTHONDONTWRITEBYTECODE=1 PYTHONPATH=tools/content-schema/quest-authoring python3 /tmp/oteryn-quest-audit/ledger.py` → `{"canonical_definitions": 352, "catalogue_titles": 373, "confirmed_status_counts": {"CODE_BLOCKED": 3, "Implemented": 73, "OUT_OF_SCOPE": 7, "REAL": 2, "Unresolved": 267}, "current_pin_positive_in_scope": 207}`.
+- `jq -c '[.[]|select(.status=="Unresolved")]|{with_pinned_witness:(map(select(.donor!=""))|length),needs_pin_scope_review:(map(select(.donor==""))|length)}' /tmp/oteryn-quest-audit/ledger.json` → `{"with_pinned_witness":129,"needs_pin_scope_review":138}`.
+- `jq -c '[.[]|select(.status!="OUT_OF_SCOPE" and (.journey|contains(".rs")))]|length' /tmp/oteryn-quest-audit/ledger.json` → `19`. These are the longer journey test locators retained in the ledger.
 - `PYTHONDONTWRITEBYTECODE=1 python3 tools/agents/validate_governance.py` → `Governance validation passed for Oteryn/Oteryn-Game.`
 - `PYTHONDONTWRITEBYTECODE=1 python3 -m unittest discover -s tools/agents/tests` → `Ran 135 tests in 0.308s`, `OK`.
 
@@ -393,7 +394,7 @@ Every row has authored data in the indexed definition shards. **Complete** refer
 | The Roost of the Graveborn Quest | `the_roost_of_the_graveborn_quest` | script_only | Unverified | Unverified | Unverified | Unresolved | — |
 | The Scatterbrained Sorcerer Quest | `the_scatterbrained_sorcerer_quest` | script_only | Unverified | Unverified | Unverified | Unresolved | — |
 | The Secret Library Quest | `the_secret_library_quest` | storyline | Unverified | 24/24 indexed keys | Unverified | Unresolved | `canary:data-otservbr-global/lib/core/quests/catalog/049_the_secret_library.lua:1` |
-| The Shattered Isles Quest | `the_shattered_isles_quest` | storyline | Unverified | 1/1 indexed keys | Unverified | Unresolved | `canary:data-otservbr-global/lib/core/quests/catalog/025_the_shattered_isles.lua:1` |
+| The Shattered Isles Quest | `the_shattered_isles_quest` | storyline | Incomplete | 1/1 indexed keys | shattered_isles_journey.rs:69 (passage route) | CODE_BLOCKED | `canary:data-otservbr-global/lib/core/quests/catalog/025_the_shattered_isles.lua:1` |
 | The Spirit Will Get You Quest | `the_spirit_will_get_you_quest` | script_only | Unverified | Unverified | Unverified | Unresolved | — |
 | The Tainted Souls Quest | `the_tainted_soul` | script_only | Unverified | Unverified | Unverified | Unresolved | `canary:data-otservbr-global/scripts/quests/the_tainted_soul/actions_star_herb.lua:8` |
 | The Thieves Guild Quest | `the_thieves_guild_quest` | storyline | Unverified | 5/5 indexed keys | Unverified | Unresolved | `canary:data-otservbr-global/lib/core/quests/catalog/026_the_thieves_guild.lua:1` |
@@ -467,13 +468,17 @@ The following scratch files reproduce the report joins and sampling. The region 
     ],
     "oteryn:quest.within_the_tides_quest": [
       "crystal:data-global/scripts/quests/marapur/movements_ramp_to_north-temple.lua:16"
+    ],
+    "oteryn:quest.the_shattered_isles_quest": [
+      "crystal:data-global/scripts/quests/the_shattered_isles_quest/movement_energy_barrier.lua:8"
     ]
   },
   "verdicts": {
     "oteryn:quest.a_pirates_tail": "CODE_BLOCKED",
     "oteryn:quest.bigfoot_s_burden_quest": "REAL",
     "oteryn:quest.primal_ordeal_quest": "REAL",
-    "oteryn:quest.within_the_tides_quest": "CODE_BLOCKED"
+    "oteryn:quest.within_the_tides_quest": "CODE_BLOCKED",
+    "oteryn:quest.the_shattered_isles_quest": "CODE_BLOCKED"
   },
   "journeys": {
     "oteryn:quest.desert_dungeon_quest": "desert_earned_route.rs:5",
@@ -495,7 +500,8 @@ The following scratch files reproduce the report joins and sampling. The region 
     "oteryn:quest.grave_danger_quest": "questpc7_grave.rs:6",
     "oteryn:quest.hero_of_rathleton_quest": "questpc7_hero.rs:6",
     "oteryn:quest.hydra_egg_quest": "questpc7_hydra.rs:8",
-    "oteryn:quest.killing_in_the_name_of_quest": "grizzly_npc/questpc8_campaign.rs:11"
+    "oteryn:quest.killing_in_the_name_of_quest": "grizzly_npc/questpc8_campaign.rs:11",
+    "oteryn:quest.the_shattered_isles_quest": "shattered_isles_journey.rs:69 (passage route)"
   }
 }
 ```
