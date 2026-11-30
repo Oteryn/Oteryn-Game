@@ -31,7 +31,6 @@ E05.full assertion at E05/browse; source:apps/game-server/src/qualification/clie
 E07.full assertion at E07/depot; source:apps/game-server/src/qualification/client_phases/full_e2ef4.rs:1
 P10.full assertion at P10/shrine-open-and-claim
 P16.full no-progress at P16/adventurer-earned-prerequisites
-P19.full no-progress at P19/influenced-selection-combat
 P21.full assertion at P21/player-acquisition
 S01.full assertion at S01/join; source:apps/game-server/src/qualification/client_phases/full_e2ef4.rs:1
 S08.full assertion at S08/earned-levels

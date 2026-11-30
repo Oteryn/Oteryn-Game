@@ -1196,6 +1196,26 @@ w19a_rows() {
   node_boot_row_selection w19a
 }
 
+p19_full_required() {
+  [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 1
+  python3 - "${NODE_BOOT_E2E_ONLY:-}" <<'PY_P19'
+import sys
+
+groups = sys.argv[1].strip()
+sys.exit(0 if not groups or "f7forge" in map(str.strip, groups.split(",")) else 1)
+PY_P19
+}
+
+p19_full_passed() {
+  awk '
+    /^SEAM_EVIDENCE e2e_all scenario=P19[.]full status=/ {
+      ++verdicts
+      if ($0 ~ /^SEAM_EVIDENCE e2e_all scenario=P19[.]full status=PASS([[:space:]]|$)/) ++passes
+    }
+    END { exit !(verdicts == 1 && passes == 1) }
+  ' "$1"
+}
+
 stage() { # name prerequisite... -- function
   local name=$1; shift
   local prerequisites=()
@@ -1241,6 +1261,10 @@ stage() { # name prerequisite... -- function
       echo "NODE_BOOT_STAGE_FAILED $name rows=$new_rows"
     fi
     if [[ "$name" == seam_stages ]]; then
+      if p19_full_required && ! p19_full_passed "$WORK/stage-$name.log"; then
+        STATUS[$name]="FAIL(rows)"
+        echo "NODE_BOOT_STAGE_FAILED $name row=P19.full required_status=PASS"
+      fi
       local row expected w19a
       w19a="$(w19a_rows)"
       for row in $w19a; do

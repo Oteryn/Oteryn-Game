@@ -346,6 +346,29 @@ WORK=.
                 self.assertEqual(len(set(accounts)), count)
 
 
+class P19VerdictTests(unittest.TestCase):
+    def test_full_is_required_for_default_and_explicit_forge_runs(self):
+        script = function('p19_full_required') + '\np19_full_required\n'
+        for groups, required in (('', True), (' rows, f7forge ', True), ('rows', False)):
+            with self.subTest(groups=groups):
+                result = bash(script, {'NODE_BOOT_WORLD': '1', 'NODE_BOOT_E2E_ONLY': groups})
+                self.assertEqual(result.returncode, 0 if required else 1, result.stderr)
+
+    def test_full_requires_one_unambiguous_pass(self):
+        script = function('p19_full_passed') + '\np19_full_passed "$P19_TEST_LOG"\n'
+        passed = 'SEAM_EVIDENCE e2e_all scenario=P19.full status=PASS seconds=1\n'
+        failed = passed.replace('status=PASS', 'status=FAIL')
+        omitted = passed.replace('P19.full', 'P19.client')
+        with tempfile.TemporaryDirectory() as temp:
+            log = Path(temp) / 'seam.log'
+            for output, accepted in (('', False), (omitted, False), (failed, False),
+                                     (passed + failed, False), (passed * 2, False), (passed, True)):
+                with self.subTest(output=output):
+                    log.write_text(output)
+                    result = bash(script, {'P19_TEST_LOG': str(log)})
+                    self.assertEqual(result.returncode, 0 if accepted else 1, result.stderr)
+
+
 class ReuseTests(unittest.TestCase):
     GUARD = re.search(r'(?ms)^if \[\[ "\$NODE_BOOT_REUSE_STACK" != 0 \]\]; then.*?^fi\n', RUN_TEXT)
     WORLD_SELECTION = section('node_boot_row_selection() {', '# A kept or reused stack')

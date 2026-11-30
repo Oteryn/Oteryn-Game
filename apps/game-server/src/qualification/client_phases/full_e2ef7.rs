@@ -6339,6 +6339,7 @@ const FORGE_ACTIONS: &[&str] = &[
     "fiendish-selection-combat",
     "fiendish-corpse-slivers",
     "retired-target-refusal",
+    "fiendish-replacement",
     "earned-dust-conversion",
     "fund-durable-dust",
     "fresh-admission-slivers",
@@ -6617,7 +6618,7 @@ async fn forge_hunt(
     world: &BundleWorld,
     fiendish: bool,
     sliver: std::num::NonZeroU32,
-) -> TestResult<(u8, spatial::EntityRef)> {
+) -> TestResult<(u8, spatial::EntityRef, tokio::time::Instant)> {
     acquisition_step(
         "forge-hunt",
         forge_hunt_inner(client, world, fiendish, sliver),
@@ -6632,7 +6633,7 @@ async fn forge_attack_corpse(
     world: &BundleWorld,
     entity: spatial::WorldSpatialEntity,
     stacks: u8,
-) -> TestResult<(native::item_view::ItemHandle, u64)> {
+) -> TestResult<(native::item_view::ItemHandle, u64, tokio::time::Instant)> {
     let xp_before = client.experience().await?;
     let corpses_before: BTreeSet<_> = client
         .entities
@@ -6684,7 +6685,7 @@ async fn forge_attack_corpse(
                 ..
             } = corpse.detail
         {
-            break (handle, tile(corpse.position)?);
+            break (handle, tile(corpse.position)?, tokio::time::Instant::now());
         }
         if tokio::time::Instant::now() >= deadline {
             return Err(format!(
@@ -6695,11 +6696,11 @@ async fn forge_attack_corpse(
         }
     };
     client.hunt = None;
-    let (corpse, position) = corpse;
+    let (corpse, position, death_seen) = corpse;
     client
         .walk(world, |at| hunt_spawn_approach(at, position))
         .await?;
-    Ok((corpse, xp_before))
+    Ok((corpse, xp_before, death_seen))
 }
 
 async fn forge_hunt_inner(
@@ -6707,7 +6708,7 @@ async fn forge_hunt_inner(
     world: &BundleWorld,
     fiendish: bool,
     sliver: std::num::NonZeroU32,
-) -> TestResult<(u8, spatial::EntityRef)> {
+) -> TestResult<(u8, spatial::EntityRef, tokio::time::Instant)> {
     let bytes = fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let meta = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let mut points: Vec<_> = meta
@@ -6805,7 +6806,7 @@ async fn forge_hunt_inner(
     } else {
         None
     };
-    let (corpse, xp_before) = forge_attack_corpse(client, world, entity, stacks).await?;
+    let (corpse, xp_before, death_seen) = forge_attack_corpse(client, world, entity, stacks).await?;
     client.attack_target(None).await?;
     client.barrier().await?;
     if client.experience().await? <= xp_before {
@@ -6881,7 +6882,56 @@ async fn forge_hunt_inner(
             return Err("forge corpse close refused".into());
         }
     }
-    Ok((stacks, entity.entity))
+    Ok((stacks, entity.entity, death_seen))
+}
+
+async fn live_fiends(client: &ForgeClient) -> TestResult<Vec<spatial::EntityRef>> {
+    let population =
+        client_row_p19::census_for_session(uuid_text(client.session.as_bytes())).await?;
+    let mut fiends: Vec<_> = population.iter().filter(|mark| mark.stacks == 15)
+        .map(|mark| mark.entity()).collect();
+    fiends.sort_unstable_by_key(|actor| (actor.identity, actor.generation));
+    if fiends.windows(2).any(|pair| pair[0] == pair[1]) || fiends.len() > 4 {
+        return Err(format!("invalid normal World fiend census: {fiends:?}").into());
+    }
+    Ok(fiends)
+}
+
+async fn prove_fiendish_replacement(
+    client: &mut ForgeClient,
+    before: &[spatial::EntityRef],
+    retired: spatial::EntityRef,
+    death_seen: tokio::time::Instant,
+) -> TestResult {
+    if before.len() != 4 || !before.contains(&retired) {
+        return Err(format!("killed fiend {retired:?} absent from original roster {before:?}").into());
+    }
+    let deadline = death_seen + Duration::from_secs(270);
+    let mut vacancy_seen = false;
+    loop {
+        let after = tokio::time::timeout_at(deadline, live_fiends(client)).await
+            .map_err(|_| "fiendish vacancy did not refill within 270 seconds of the corpse frame")??;
+        if after.contains(&retired)
+            || before.iter().filter(|&&actor| actor != retired).any(|actor| !after.contains(actor))
+        {
+            return Err(format!("wrong fiend retired or survivor lost: killed={retired:?} before={before:?} now={after:?}").into());
+        }
+        if after.len() == 4 {
+            if !vacancy_seen {
+                return Err("fiendish replacement published before an observable vacancy".into());
+            }
+            let replacement = after.iter().find(|actor| !before.contains(actor))
+                .ok_or("full fiend roster lacks a new incarnation")?;
+            evidence(&format!("P19_FIEND_ROTATION retired={retired:?} replacement={replacement:?}"));
+            return Ok(());
+        }
+        vacancy_seen = true;
+        let remaining = deadline.saturating_duration_since(tokio::time::Instant::now());
+        if remaining.is_zero() {
+            return Err("fiendish vacancy remained open at the deadline".into());
+        }
+        client.service_liveness(remaining.min(Duration::from_secs(1))).await?;
+    }
 }
 
 async fn forge_journey(
@@ -6924,22 +6974,14 @@ async fn forge_journey(
             return Err("forge baseline drain exceeded 80 ordinary conversions".into());
         }
     }
-    let population =
-        client_row_p19::census_for_session(uuid_text(client.session.as_bytes())).await?;
-    let fiends: Vec<_> = population
-        .iter()
-        .filter(|mark| mark.stacks == 15)
-        .map(|mark| mark.entity())
-        .collect();
-    if fiends.len() != 4
-        || fiends.iter().enumerate().any(|(index, id)| fiends[..index].contains(id))
-    {
+    let fiends = live_fiends(client).await?;
+    if fiends.len() != 4 {
         return Err(format!("normal World expected four distinct live fiends, served={fiends:?}").into());
     }
     row.pass("four-fiend-population");
     forge_hunt(client, world, false, sliver).await?;
     row.pass("influenced-selection-combat");
-    let (_, retired) = forge_hunt(client, world, true, sliver).await?;
+    let (_, retired, death_seen) = forge_hunt(client, world, true, sliver).await?;
     row.pass("fiendish-selection-combat");
     row.pass("fiendish-corpse-slivers");
     let before = client.slivers(sliver);
@@ -6953,6 +6995,8 @@ async fn forge_journey(
         return Err(format!("retired forge target not refused without reward:{attack:?}").into());
     }
     row.pass("retired-target-refusal");
+    acquisition_step("fiendish-replacement", prove_fiendish_replacement(client, &fiends, retired, death_seen)).await?;
+    row.pass("fiendish-replacement");
     let mut attempted_kills = 0u8;
     let (mut dust, limit) = loop {
         ordinal = ordinal
@@ -6995,7 +7039,7 @@ async fn forge_journey(
     let threshold = if upgrade { 85 } else { 120 };
     let mut bounds = (dust, dust);
     while bounds.0 < threshold {
-        let (stacks, _) = forge_hunt(client, world, false, sliver).await?;
+        let (stacks, ..) = forge_hunt(client, world, false, sliver).await?;
         bounds = forge_dust_interval(bounds, stacks, limit)?;
     }
     ordinal = ordinal

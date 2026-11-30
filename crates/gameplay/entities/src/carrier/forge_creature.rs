@@ -390,27 +390,22 @@ mod tests {
             .find(|snapshot| snapshot.forge.is_none())
             .unwrap();
         assert_eq!((replacement.health, replacement.maximum_health), (100, 100));
-        current.drive_forge_population(280_000_000).unwrap();
-        assert_eq!(
-            current
-                .spawn_point_creatures()
-                .into_iter()
-                .filter_map(|(_, _, a)| a)
-                .filter(|a| current.companion_snapshot(*a).unwrap().forge
+        let live_fiends = |runtime: &ChannelRuntimeV1| {
+            runtime.spawn_point_creatures().into_iter()
+                .filter_map(|(_, _, actor)| actor)
+                .filter(|actor| runtime.companion_snapshot(*actor).unwrap().forge
                     == Some(ForgeCreature::Fiendish))
-                .count(),
-            3
-        );
+                .collect::<Vec<_>>()
+        };
+        current.drive_forge_population(280_000_999).unwrap();
+        let vacancy = live_fiends(&current);
+        let survivors: Vec<_> = fiends.iter().copied().filter(|fiend| *fiend != actor).collect();
+        assert_eq!(vacancy, survivors);
         current.drive_forge_population(280_001_000).unwrap();
-        assert_eq!(
-            current
-                .spawn_point_creatures()
-                .into_iter()
-                .filter_map(|(_, _, a)| a)
-                .filter(|a| current.companion_snapshot(*a).unwrap().forge
-                    == Some(ForgeCreature::Fiendish))
-                .count(),
-            4
-        );
+        let after = live_fiends(&current);
+        assert_eq!(after.len(), 4);
+        assert!(survivors.iter().all(|survivor| after.contains(survivor)));
+        assert!(!after.contains(&actor));
+        assert_eq!(after.iter().filter(|fiend| !fiends.contains(fiend)).count(), 1);
     }
 }

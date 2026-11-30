@@ -363,7 +363,7 @@ async fn replay(scenario: Replay) -> TestResult {
         result.is_ok(),
         "fresh corpse near the last target position must bind while the player stands four tiles away"
     );
-    let (handle, xp_before) = result??;
+    let (handle, xp_before, _) = result??;
     if matches!(scenario, Replay::Ranged) {
         assert_eq!(handle.get(), 12);
     } else {
