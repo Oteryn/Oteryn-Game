@@ -46,6 +46,20 @@ pub(super) fn details_scenario() -> TestResult {
 }
 
 pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bool) -> TestResult {
+    run_scenario(shrine, elapsed, details, catalogue, None)
+}
+
+pub(super) fn world_object_use(shrine: bool, success_chance: bool) -> TestResult {
+    run_scenario(shrine, false, false, false, Some(success_chance))
+}
+
+fn run_scenario(
+    shrine: bool,
+    elapsed: bool,
+    details: bool,
+    catalogue: bool,
+    world_object_use: Option<bool>,
+) -> TestResult {
     run(async move |admin| {
         let name = if details {
             "imbuement_details"
@@ -78,7 +92,11 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
         let index = native.item_index().ok_or("index")?;
         let coin = "oteryn:item.tibia.i3031";
         let bag = "oteryn:item.tibia.i2854";
-        let beside = if shrine { SHRINE } else { coin };
+        let beside = match (shrine, world_object_use) {
+            (true, Some(_)) => "oteryn:item.tibia.i25061",
+            (true, None) => SHRINE,
+            (false, _) => coin,
+        };
         let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
         let sword_ref = reference(SWORD).ok_or("sword")?;
         let etcher_ref = reference(ETCHER).ok_or("etcher")?;
@@ -103,7 +121,7 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
             |key| {
                 // The shrine has no native item policy in the fixture content: it is placed
                 // as fixed, solid scenery, as the served World places it.
-                if key == SHRINE {
+                if shrine && key == beside {
                     return Some(crate::map::facts::ItemDefinition {
                         reference: reference(key)?,
                         solid: Some(true),
@@ -236,6 +254,9 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
         let mut capabilities = vec![4, 6, 11, 12, 14, 15, 18, CAPABILITY_IMBUE_V1];
+        if world_object_use == Some(true) {
+            capabilities.push(CAPABILITY_IMBUEMENT_SUCCESS_CHANCE_V1);
+        }
         if catalogue {
             capabilities.push(CAPABILITY_IMBUEMENT_SCROLL_CATALOGUE_V1);
         }
@@ -246,7 +267,22 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
         admitted.continuity.selected_capabilities =
             SelectedCapabilities::select(owner.offered_capabilities(), &capabilities)
                 .ok_or("imbuement capability selectable")?;
-        if catalogue {
+        if let Some(success_chance) = world_object_use {
+            let pos = crate::map::overlay::TilePos {
+                x: 7,
+                y: 0,
+                floor: -7,
+            };
+            let key = crate::map::view::placement_key(pos, 1).ok_or("fixture placement")?;
+            let mut placement = map.base().digest().to_vec();
+            placement.extend_from_slice(&key.to_be_bytes());
+            let target = oteryn_protocol_oteryn::world_object::WorldObjectTarget {
+                placement,
+                expected_revision: 0,
+            };
+            assert_world_object_use(&owner, admitted, sword_ref, &target, shrine, success_chance)
+                .await?;
+        } else if catalogue {
             catalogue::exercise(&harness, &owner, admitted, index).await?;
         } else if details {
             super::imbuement_details_fixtures::exercise(&harness, &owner, admitted).await?;
@@ -262,6 +298,56 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
         drop(seal);
         harness.cleanup().await
     })
+}
+
+async fn assert_world_object_use(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    sword_ref: NonZeroU32,
+    target: &oteryn_protocol_oteryn::world_object::WorldObjectTarget,
+    shrine: bool,
+    success_chance: bool,
+) -> TestResult {
+    use oteryn_protocol_oteryn::world_object as use_wire;
+    let (_, status, payload) = exchange_raw(
+        owner,
+        sword_ref,
+        admitted,
+        1,
+        use_wire::COMMAND_TYPE_USE_INTENT,
+        |_| use_wire::encode_use_intent(target).map_err(debug),
+    )
+    .await?;
+    assert_eq!(status, CommandStatus::Accepted);
+    if shrine {
+        let expected = ImbuementReply {
+            result: ImbuementResult::Ok,
+            window: Some(ImbuementWindow {
+                slot_count: 0,
+                applied: Vec::new(),
+                offers: Vec::new(),
+                clear_gold: u32::try_from(oteryn_gameplay_items::imbuement::IMBUEMENT_CLEAR_GOLD)?,
+            }),
+        };
+        let decoded = if success_chance {
+            decode_imbuement_reply_with_success(&payload)
+        } else {
+            decode_imbuement_reply(&payload).map(|reply| (reply, Vec::new()))
+        };
+        assert_eq!(
+            decoded,
+            Ok((expected, Vec::new())),
+            "world-object Use result: {:?}",
+            use_wire::decode_use_result(&payload),
+        );
+    } else {
+        assert_eq!(
+            use_wire::decode_use_result(&payload),
+            Ok(use_wire::UseDisposition::NothingToUse)
+        );
+    }
+    eprintln!("POSTGRES_CASE_COMPLETED world-object Use shrine={shrine} success_chance={success_chance}");
+    Ok(())
 }
 
 /// Without a shrine in reach the window still opens, but apply and clear are

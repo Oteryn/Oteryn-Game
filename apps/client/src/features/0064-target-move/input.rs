@@ -19,6 +19,12 @@ impl PlayView {
             else {
                 continue;
             };
+            let event = std::slice::from_ref(event);
+            let keypad_diagonal =
+                oteryn_client_ui::diagonal_movement::keypad_step(event, true).is_some() && {
+                    let mailbox = lock(&link.mailbox);
+                    mailbox.diagonal_movement_selected || mailbox.diagonal_selected
+                };
             let intent = if *code == KeyCode::ESCAPE && *modifiers == Modifiers::NONE {
                 TargetMoveIntent::Stop
             } else if (code.get() == 9 && *modifiers == Modifiers::one(Modifier::Control))
@@ -38,14 +44,12 @@ impl PlayView {
                         return true;
                     }
                     TargetMoveIntent::Follow(target)
-                } else if let Some(direction) =
-                    crate::input::arrow_step(std::slice::from_ref(event), false)
-                {
+                } else if let Some(direction) = crate::input::arrow_step(event, false) {
                     TargetMoveIntent::Turn(super::super::step_direction(direction))
                 } else {
                     continue;
                 }
-            } else if crate::input::arrow_step(std::slice::from_ref(event), false).is_some() {
+            } else if keypad_diagonal || crate::input::arrow_step(event, false).is_some() {
                 TargetMoveIntent::Stop
             } else {
                 continue;
@@ -55,7 +59,7 @@ impl PlayView {
             if lock(&link.mailbox).world_input_blocked() {
                 return true;
             }
-            if *repeat {
+            if *repeat && !keypad_diagonal {
                 return !manual;
             }
             oteryn_client_ui::target_move::cancel(&mut lock(&link.mailbox).target_walk);
@@ -68,6 +72,10 @@ impl PlayView {
                         | crate::play::Input::TargetWalk(_)
                 ) && (manual || !matches!(input, crate::play::Input::Attack(_)))
             });
+            // The step command cancels the server's route when keypad movement is routed.
+            if keypad_diagonal {
+                return false;
+            }
             if !manual && intent == TargetMoveIntent::Stop
                 && lock(&link.mailbox).battle.combat.is_some()
             {

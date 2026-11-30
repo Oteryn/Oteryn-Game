@@ -313,5 +313,367 @@ fn current_target_object_hotkey_without_target_arms_cursor()
     assert!(commands.try_recv().is_err());
     outbox.inventory_end();
     assert!(!link.custom_hotkey_action(&play, &action));
+    let (link, _commands, outbox) = play_channel();
+    outbox.inventory_initialize(Some(Default::default()), false);
+    outbox.targeting_initialize(true);
+    let closed = CustomAction::Object {
+        definition: 900,
+        sub_type: 0,
+        target: ObjectTarget::Cursor,
+    };
+    assert!(link.custom_hotkey_action(&play, &closed));
+    assert_eq!(
+        crate::play::mailbox::lock(&link.mailbox)
+            .world_context
+            .targeting_action(),
+        Some(oteryn_client_runtime::world_interaction::Action::UseDefinitionOn(900u32.try_into()?))
+    );
+    Ok(())
+}
+
+#[test]
+fn closed_rune_requires_a_handle_before_arming_or_dispatching()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{CustomAction, ObjectTarget};
+    use oteryn_session::spell_catalog::{SpellCatalogEntry, encode_catalog};
+    let (link, mut commands, outbox) = play_channel();
+    let play = view()?;
+    outbox.targeting_initialize(true);
+    outbox.inventory_initialize(Some(Default::default()), false);
+    let rune = SpellCatalogEntry {
+        cast_index: 71,
+        name: "Test rune".into(),
+        words: String::new(),
+        level: 1,
+        mana: 1,
+        mana_percent: false,
+        soul: 0,
+        learned: true,
+        available: true,
+        cooldown_groups: vec![],
+        rune_item: Some(3153),
+    };
+    let catalog = encode_catalog(&[rune]).map_err(|e| format!("{e:?}"))?;
+    outbox.spell_catalog_initialize(true, Some(catalog))?;
+    shortcut_targets(&link);
+    for target in [
+        ObjectTarget::SelfActor,
+        ObjectTarget::Cursor,
+        ObjectTarget::CurrentTarget,
+        ObjectTarget::CursorPosition,
+    ] {
+        let action = CustomAction::Object {
+            definition: 18924,
+            sub_type: 0,
+            target,
+        };
+        assert!(!link.custom_hotkey_action(&play, &action));
+        assert!(
+            crate::play::mailbox::lock(&link.mailbox)
+                .world_context
+                .targeting_action()
+                .is_none()
+        );
+        assert!(commands.try_recv().is_err());
+    }
+    use oteryn_client_runtime::world_interaction::{Selection, Target};
+    let position = oteryn_session::ActorPosition { x: 100, y: 201, floor: 7 };
+    crate::play::mailbox::lock(&link.mailbox).bar_actions.cursor = Some((Target::Position(position), Selection { position, binding: None }));
+    let action = CustomAction::Object { definition: 901, sub_type: 0, target: ObjectTarget::CursorPosition };
+    assert!(link.custom_hotkey_action(&play, &action));
+    assert!(play.use_with_click(oteryn_renderer::TileCoord::new(101, 200), &link));
+    assert!(matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command) if matches!(command.action, oteryn_client_runtime::world_interaction::Action::UseDefinitionOn(reference) if reference.get() == 901)));
+    assert!(commands.try_recv().is_err());
+    Ok(())
+}
+
+fn shortcut_targets(link: &crate::play::PlayLink) {
+    use oteryn_client_runtime::world_interaction::{Selection, Target};
+    use oteryn_session::{ActorPosition, EntityDetail, EntityKind, EntityRef, WorldSpatialEntity};
+    let own = WorldSpatialEntity {
+        motion: None,
+        display_name: None,
+        kind: EntityKind::Player,
+        entity: EntityRef {
+            identity: [1; 16],
+            generation: 1,
+        },
+        position: ActorPosition {
+            x: 100,
+            y: 200,
+            floor: 0,
+        },
+        detail: EntityDetail::Actor {
+            direction: oteryn_session::StepDirection::South,
+            appearance_ref: 1,
+            health_percent: 100,
+        },
+    };
+    let enemy = WorldSpatialEntity {
+        kind: EntityKind::Creature,
+        entity: EntityRef {
+            identity: [2; 16],
+            generation: 1,
+        },
+        position: ActorPosition {
+            x: 101,
+            ..own.position
+        },
+        ..own
+    };
+    let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+    mailbox.bar_actions.own_actor = Some(own);
+    mailbox.battle.rows.push(enemy);
+    mailbox.battle.combat = Some(oteryn_session::ActorCombatState {
+        target: Some(enemy.entity),
+        modes: oteryn_session::FightModes::DEFAULT,
+        in_fight: true,
+    });
+    mailbox.bar_actions.cursor = Some((
+        Target::Position(enemy.position),
+        Selection {
+            position: enemy.position,
+            binding: None,
+        },
+    ));
+}
+
+#[test]
+fn queued_targeted_shortcuts_consume_map_click_before_receiver_polls()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{BarAction, CustomAction, ItemUseMode, ObjectTarget};
+    use oteryn_client_runtime::world_interaction::Action;
+    let definition: std::num::NonZeroU32 = 900u32.try_into()?;
+    for (mode, target) in [
+        (ItemUseMode::SelfActor, ObjectTarget::SelfActor),
+        (ItemUseMode::Target, ObjectTarget::CurrentTarget),
+        (ItemUseMode::CursorPosition, ObjectTarget::CursorPosition),
+    ] {
+        for custom in [false, true] {
+            let (link, mut commands, outbox) = play_channel();
+            let mut play = view()?;
+            outbox.targeting_initialize(true);
+            outbox.inventory_initialize(Some(Default::default()), false);
+            shortcut_targets(&link);
+            if custom {
+                assert!(link.custom_hotkey_action(
+                    &play,
+                    &CustomAction::Object {
+                        definition: definition.get(),
+                        sub_type: 0,
+                        target,
+                    },
+                ));
+            } else {
+                assert!(link.assign_bar_action(
+                    0,
+                    BarAction::Use {
+                        definition,
+                        sub_type: None,
+                        mode,
+                    },
+                ));
+                link.cast_spell_slot(std::num::NonZeroU32::MIN);
+            }
+            assert!(!link.use_with_armed());
+            play.primary_click(oteryn_renderer::TileCoord::new(98, 200), &link)?;
+            assert!(play.inputs.is_empty(), "{mode:?}, custom={custom}");
+            assert!(matches!(commands.try_recv()?,
+                crate::combat_input::PlayCommand::WorldContext(command)
+                if command.action == Action::UseDefinitionOn(definition)));
+            assert!(commands.try_recv().is_err());
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn item_shortcuts_resolve_production_rune_definitions() -> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{BarAction, CustomAction, ItemUseMode, ObjectTarget};
+    use oteryn_client_runtime::world_interaction::{Action, Target};
+    use oteryn_session::spell_catalog::{SpellCatalogEntry, encode_catalog};
+    let play = view()?;
+    let catalog = encode_catalog(&[(3153, "Antidote Rune"), (3155, "Sudden Death Rune")].map(
+        |(item, name)| SpellCatalogEntry {
+            cast_index: item,
+            name: name.into(),
+            words: String::new(),
+            level: 1,
+            mana: 0,
+            mana_percent: false,
+            soul: 0,
+            learned: true,
+            available: true,
+            cooldown_groups: vec![],
+            rune_item: Some(item),
+        },
+    ))
+    .map_err(|e| format!("{e:?}"))?;
+    for (reference, rune) in [(18924u32, true), (3153, false), (18938, true)] {
+        let definition = reference.try_into()?;
+        for visible in [false, true] {
+            for custom in [false, true] {
+                let (link, mut commands, outbox) = play_channel();
+                outbox.targeting_initialize(true);
+                outbox.inventory_initialize(
+                    Some(oteryn_session::CharacterInventory {
+                        entries: if visible {
+                            vec![oteryn_session::ItemEntry {
+                                appearance_id: 0,
+                                handle: 77u64.try_into()?,
+                                item_definition_ref: definition,
+                                count: 1u32.try_into()?,
+                                sub_type: 0,
+                            }]
+                        } else {
+                            vec![]
+                        },
+                        ..Default::default()
+                    }),
+                    false,
+                );
+                outbox.spell_catalog_initialize(true, Some(catalog.clone()))?;
+                crate::play::mailbox::lock(&link.mailbox).rune_use_selected = true;
+                let activate = |cursor| {
+                    if custom {
+                        assert!(link.custom_hotkey_action(
+                            &play,
+                            &CustomAction::Object {
+                                definition: reference,
+                                sub_type: 0,
+                                target: if cursor {
+                                    ObjectTarget::Cursor
+                                } else {
+                                    ObjectTarget::CurrentTarget
+                                },
+                            }
+                        ));
+                    } else {
+                        assert!(link.assign_bar_action(
+                            0,
+                            BarAction::Use {
+                                definition,
+                                sub_type: None,
+                                mode: if cursor {
+                                    ItemUseMode::Cursor
+                                } else {
+                                    ItemUseMode::Target
+                                },
+                            }
+                        ));
+                        link.cast_spell_slot(std::num::NonZeroU32::MIN);
+                    }
+                };
+                let action = if visible {
+                    Action::UseOn(77u64.try_into()?)
+                } else {
+                    Action::UseDefinitionOn(definition)
+                };
+                activate(true);
+                {
+                    let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+                    assert_eq!(mailbox.world_context.rune_targeting, rune);
+                    assert_eq!(
+                        mailbox.world_context.targeting_action(),
+                        Some(action)
+                    );
+                    mailbox.world_context.clear_targeting();
+                }
+                assert!(commands.try_recv().is_err());
+                let target = oteryn_session::WorldSpatialEntity {
+                    motion: None,
+                    display_name: None,
+                    kind: oteryn_session::EntityKind::Creature,
+                    entity: oteryn_session::EntityRef {
+                        identity: [7; 16],
+                        generation: 4,
+                    },
+                    position: oteryn_session::ActorPosition {
+                        x: 10,
+                        y: 20,
+                        floor: 7,
+                    },
+                    detail: oteryn_session::EntityDetail::Actor {
+                        direction: oteryn_session::StepDirection::South,
+                        appearance_ref: 1,
+                        health_percent: 100,
+                    },
+                };
+                outbox.battle_publish(
+                    Some(oteryn_session::ActorCombatState {
+                        target: Some(target.entity),
+                        modes: oteryn_session::FightModes::DEFAULT,
+                        in_fight: false,
+                    }),
+                    Some(7),
+                    &[target],
+                );
+                activate(false);
+                let crate::combat_input::PlayCommand::WorldContext(command) =
+                    commands.try_recv()?
+                else {
+                    return Err("expected a targeted item use".into());
+                };
+                assert_eq!(command.action, action);
+                assert_eq!(command.target, Target::Creature(target.entity));
+                assert!(commands.try_recv().is_err());
+            }
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn closed_field_rune_cursor_position_uses_tile_without_spell_catalog()
+-> Result<(), Box<dyn std::error::Error>> {
+    use crate::play::{BarAction, CustomAction, ItemUseMode, ObjectTarget};
+    use oteryn_client_runtime::world_interaction::{Action, Selection, Target};
+    let play = view()?;
+    let definition: std::num::NonZeroU32 = 19153u32.try_into()?; // Fire field rune, source item 3188.
+    for custom in [false, true] {
+        let (link, mut commands, outbox) = play_channel();
+        outbox.targeting_initialize(true);
+        outbox.inventory_initialize(Some(Default::default()), false);
+        let position = oteryn_session::ActorPosition {
+            x: 101,
+            y: 200,
+            floor: 7,
+        };
+        let selection = Selection {
+            position,
+            binding: Some(([1; 32], [2; 32], 3)),
+        };
+        {
+            let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+            mailbox.rune_use_selected = true;
+            mailbox.bar_actions.cursor = Some((Target::Item(77u64.try_into()?), selection.clone()));
+        }
+        if custom {
+            assert!(link.custom_hotkey_action(
+                &play,
+                &CustomAction::Object {
+                    definition: definition.get(),
+                    sub_type: 0,
+                    target: ObjectTarget::CursorPosition,
+                }
+            ));
+        } else {
+            assert!(link.assign_bar_action(
+                0,
+                BarAction::Use {
+                    definition,
+                    sub_type: None,
+                    mode: ItemUseMode::CursorPosition,
+                }
+            ));
+            link.cast_spell_slot(std::num::NonZeroU32::MIN);
+        }
+        assert!(
+            matches!(commands.try_recv()?, crate::combat_input::PlayCommand::WorldContext(command)
+            if command.action == Action::UseDefinitionOn(definition)
+                && command.target == Target::Position(position)
+                && command.selection == Some(selection))
+        );
+    }
     Ok(())
 }

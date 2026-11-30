@@ -2,16 +2,20 @@
   {
     "mechanic": "0029-map-state",
     "kind": "handlers",
-    "id": "0029-map-state-unsupported",
-    "status": "unsupported",
-    "reason": "CLIENT-STRUCT-1 installs guards only; feature migration is pending.",
+    "id": "0029-map-state-retired",
+    "status": "retired",
+    "reason": "The reserved map candidate is superseded by the live map view.",
     "commands": [],
+    "replacement": 18,
+    "entry_owner": "native",
+    "entry": "features/local-world-view/view.rs::PlayView::set_live_map",
+    "test": "features/local-minimap/tests/e2e_n07d.rs::cgap_0029_map_state",
     "not_applicable": {
-      "state": "Unsupported until the owning mechanic migration.",
-      "protocol": "Unsupported until the owning mechanic migration.",
-      "view": "Unsupported until the owning mechanic migration.",
-      "input": "Unsupported until the owning mechanic migration.",
-      "settings": "Unsupported until the owning mechanic migration."
+      "state": "The accepted map capability owns the current window and revision.",
+      "protocol": "The WorldMapView domain carries data for the active map route.",
+      "view": "The world scene uses the accepted map window.",
+      "input": "The active map controls route to walking and inspection.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]
