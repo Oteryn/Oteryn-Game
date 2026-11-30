@@ -12,6 +12,9 @@ use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 use oteryn_gameplay_world::map::boot::BundleCollisionIndexExt;
 use std::sync::Mutex;
 
+mod rebirth;
+mod shared_deaths;
+
 const MAX_ENCOUNTERS: usize = 64;
 // Crystal 201189f8 boss_lever.lua uses the configured fallback for Arbaziloth.
 // config.lua.dist sets bossDefaultTimeToDefeat to 20 minutes.
@@ -35,6 +38,7 @@ enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
     Cults(Box<CultsEncounter>),
+    Rebirth(Box<rebirth::Rebirth>),
 }
 
 impl Fight {
@@ -43,6 +47,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
+            Self::Rebirth(fight) => fight.is_current(runtime),
         }
     }
 
@@ -51,6 +56,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
+            Self::Rebirth(fight) => fight.contains(actor),
         }
     }
 
@@ -59,6 +65,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
+            Self::Rebirth(fight) => fight.is_boss(actor),
         }
     }
 
@@ -71,6 +78,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
+            Self::Rebirth(fight) => Ok(fight.projected_death(actor)),
         }
     }
 
@@ -82,6 +90,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
+            Self::Rebirth(fight) => fight.victors(runtime),
         }
     }
 }
@@ -89,6 +98,7 @@ impl Fight {
 #[derive(Default, Debug)]
 pub(super) struct Registry {
     pub(super) active: Mutex<Vec<ActivePhase>>,
+    pub(super) shared_deaths: shared_deaths::SharedDeaths,
 }
 
 impl Registry {
@@ -138,7 +148,7 @@ impl Registry {
             if !phase.fight.is_current(runtime) {
                 return !phase.clear_fire();
             }
-            if matches!(phase.fight, Fight::CourtWarlock(_)) {
+            if matches!(phase.fight, Fight::CourtWarlock(_) | Fight::Rebirth(_)) {
                 return true;
             }
             match phase.fight.victors(runtime) {
@@ -172,15 +182,24 @@ impl Registry {
         &self,
         runtime: &mut ChannelRuntimeV1,
         actor: ExactActorRef,
+        now_us: u64,
     ) {
         let Ok(mut active) = self.active.lock() else {
             return;
         };
         for phase in active.iter_mut().filter(|p| p.fight.contains(actor)) {
-            if phase.fight.projected_death(runtime, actor).is_ok()
-                && let Fight::Cults(fight) = &mut phase.fight
-            {
-                let _ = fight.advance(runtime, |runtime, at| placement(&phase.cells, runtime, at));
+            if phase.fight.projected_death(runtime, actor).is_err() {
+                continue;
+            }
+            match &mut phase.fight {
+                Fight::Cults(fight) => {
+                    let _ =
+                        fight.advance(runtime, |runtime, at| placement(&phase.cells, runtime, at));
+                }
+                Fight::Rebirth(fight) if !fight.is_boss(actor) => {
+                    let _ = fight.advance(runtime, &phase.room, &phase.cells, now_us);
+                }
+                _ => {}
             }
         }
         // Keep terminal admission credit until the same lethal turn captures it.
@@ -254,6 +273,21 @@ pub(super) fn bind(
     cells: crate::content::NativeEntryMovementCells,
     now_us: u64,
 ) -> Result<ActivePhase, CarrierError> {
+    if let Some(EncounterPhase::Rebirth(plan)) = &encounter.phase {
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::Rebirth(Box::new(rebirth::Rebirth::bind(
+                runtime, actors, players, plan, now_us,
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+        });
+    }
     if encounter.phase == Some(EncounterPhase::Arbaziloth) {
         let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
             cells.index()
@@ -641,6 +675,7 @@ impl ActivePhase {
 }
 
 pub(super) fn tick(runtime: &mut ChannelRuntimeV1, states: &ChannelSpellStates, now_us: u64) {
+    states.encounter_phases.shared_deaths.tick(now_us);
     tick_phases(runtime, states, now_us, true);
 }
 
@@ -694,13 +729,21 @@ fn tick_phases(
             return true;
         }
         let ActivePhase {
-            key, fight, cells, ..
+            key,
+            fight,
+            cells,
+            room,
+            ..
         } = phase;
         let advance = match fight {
             Fight::Arbaziloth(fight) => fight
                 .advance(runtime, now_ms, |runtime, at| placement(cells, runtime, at))
                 .map(|_| ()),
             Fight::CourtWarlock(fight) => match tick_court_warlock(runtime, fight, cells, now_us) {
+                Ok(keep) => return keep,
+                Err(error) => Err(error),
+            },
+            Fight::Rebirth(fight) => match fight.advance(runtime, room, cells, now_us) {
                 Ok(keep) => return keep,
                 Err(error) => Err(error),
             },

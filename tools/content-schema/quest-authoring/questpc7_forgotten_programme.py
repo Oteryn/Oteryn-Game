@@ -12,6 +12,92 @@ def state(key,lo,hi,value,preserve=False):
     return r
 # DATA injected from checked native positions before publication.
 DATA={'bosses': [{'name': 'lloyd', 'source_center': [32799, 32827, -14], 'center': [32799, 32828, -14], 'arrival': [32799, 32831, -14], 'exit': [32798, 32831, -14], 'exit_appearance': 15469}, {'name': 'lady_tenebris', 'source_center': [32912, 31599, -14], 'center': [32912, 31599, -14], 'arrival': [32912, 31602, -14], 'exit': [32911, 31602, -14], 'exit_appearance': 23950}, {'name': 'the_enraged_thorn_knight', 'source_center': [32624, 32880, -14], 'center': [32624, 32880, -14], 'arrival': [32624, 32883, -14], 'exit': [32623, 32883, -14], 'exit_appearance': 1019}, {'name': 'soul_of_dragonking_zyrtarch', 'source_center': [33357, 31182, -10], 'center': [33357, 31182, -10], 'arrival': [33357, 31185, -10], 'exit': [33356, 31185, -10], 'exit_appearance': 10998}, {'name': 'the_time_guardian', 'source_center': [32977, 31662, -14], 'center': [32977, 31662, -14], 'arrival': [32977, 31665, -14], 'exit': [32976, 31665, -14], 'exit_appearance': 23908}, {'name': 'the_last_lore_keeper', 'source_center': [31986, 32840, -14], 'center': [31986, 32840, -14], 'arrival': [31986, 32843, -14], 'exit': [31985, 32843, -14], 'exit_appearance': 410}], 'ivalisse_approach': {'position': [32327, 32093, -7], 'appearance': 23898}, 'tome': {'position': [32334, 32090, -7], 'appearance': 23899}, 'egg_approach': {'position': [33004, 32663, -3], 'appearance': 4405}, 'fire_entry': {'position': [32328, 32093, -7], 'appearance': 4525}, 'egg': {'position': [33003, 32662, -3], 'appearance': 4839, 'path': 'content/world/placements/region-z03-x128-y127.b3', 'sha256': '4143a9190fa20ae867b2cc015dcc6e974fdfbd786c6eb91f750cb5d832ba9072'}}
+CRYSTAL = "201189f871d23597b82caf88fd611454a2ddefb8"
+PREFIX = "oteryn:quest-callback/questpc7-forgotten-"
+LEVER_NAMES = ("replica-diamond", "replica-golden")
+PORTAL = (32815, 32870, -13)
+PRISMS = ((32801, 32827, -14), (32798, 32827, -14), (32803, 32826, -14), (32796, 32826, -14))
+PRISM_KEYS = ["oteryn:creature.cosmic_energy_prism_" + letter for letter in "abcd"]
+
+
+def donor(name, lines, sha):
+    return f"crystal:{CRYSTAL}:data-global/scripts/quests/forgotten_knowledge/{name}.lua:{lines}:sha256:{sha}"
+
+
+def shared_deaths():
+    return [{
+        "mechanisms": [PREFIX + name for name in LEVER_NAMES],
+        "creatures": ["oteryn:creature.diamond_servant_replica", "oteryn:creature.golden_servant_replica"],
+        "entry": PREFIX + "replica-portal",
+        "portal": pos(PORTAL),
+        "appearance": 10840,
+        "action": 26665,
+        "minimum": pos((32752, 32811, -13)),
+        "maximum": pos((32878, 32937, -13)),
+        "window_ms": 600000,
+        "required": 5,
+    }]
+
+
+def energy_route(cb, ivalisse):
+    entry = cb("energy-entry", "step_in", ivalisse,
+               [state(TRACK, 2, 2, 2, True), state(counter(0), -1, 0, 0)],
+               "The restored record opens the Energy Portal.", (32786, 32820, -13))
+    entry["sources"].append(donor("movements_entrance_teleport", "12-21", "e2f59c283220a2cd003a34584cfecc91b89df9b34af7c9205192ab89bed177da"))
+    switches = []
+    for name, x in zip(LEVER_NAMES, (32792, 32840)):
+        lever = cb(name, "use", {"position": (x, 32820, -13), "appearance": 9125}, [],
+                   "The cosmic mechanism starts gathering energy.")
+        lever["lever"] = [9125, 9126]
+        lever["reversible"] = True
+        lever["sources"] += [
+            donor("actions_servants_mechanism", "1-67", "af0446a4049f824076d20dcd21c052442aff743ae6f1a1e469d57aaf12608dbc"),
+            "https://www.tibiawiki.com.br/index.php?oldid=445526",
+        ]
+        switches.append(lever)
+    guard = state(TRACK, 2, 2, 2)
+    guard["read_only"] = True
+    portal = cb("replica-portal", "step_in", {"position": PORTAL, "appearance": 24057}, [guard],
+                "You have absorbed enough energy.", (32760, 32876, -14))
+    portal["return_on_failure"] = True
+    portal["requirements"] = None
+    portal["sources"] += [
+        donor("creaturescripts_replica_servants", "1-40", "d891c189f1793170275cd65b479483fe1b61a53eb8960672cf02ec667deda1aa"),
+        donor("movements_servant_teleport", "1-31", "19e626c8ab695ba350366451bcf824098d5518f8cd1b9b6ec77abcabfb88445e"),
+    ]
+    lever = cb("lloyd-lever", "use", {"position": (32759, 32867, -14), "appearance": 8912}, [],
+               "The chamber opens.")
+    lever["lever"] = [8911, 8912]
+    lever["reversible"] = True
+    lever["sources"] += [
+        donor("actions_lloyd", "1-85", "2bd54561f922b68fce4759d195fbd885ec8e7beffb2ff771104de12b96f68767"),
+        donor("creaturescripts_lloyd_preparedeath", "1-67", "d3154b0f93b93721d510275c3c88e357c4468abd34ab0bacbc0a1af22aaab2c9"),
+        donor("creaturescripts_energy_prism_death", "1-16", "b0b0d8b382ab3bdfe539b83810a9fb1b69148da5c343cdb49c658438e1863b8e"),
+    ]
+    boss = "oteryn:creature.lloyd"
+    lever["effects"] = {"encounter": {
+        "minimum_level": 0,
+        "players": [{"from": pos((32759, y, -14)), "to": pos((32800, 32831, -14))}
+                    for y in range(32868, 32873)],
+        "monsters": [{"creature": boss, "position": pos((32799, 32827, -14))}]
+                    + [{"creature": key, "position": pos(at)} for key, at in zip(PRISM_KEYS, PRISMS)],
+        "room_min": pos((32785, 32814, -14)),
+        "room_max": pos((32812, 32838, -14)),
+        "phase": {"rebirth": {
+            "boss": boss,
+            "refuge": pos((32799, 32826, -14)),
+            "return_to": pos((32799, 32829, -14)),
+            "exit": pos((32815, 32873, -13)),
+            "heal": 300000,
+            "window_ms": 10000,
+            "attempt_ms": 1800000,
+            "vulnerable_forms": PRISM_KEYS,
+            "dormant_forms": [key + "_invu" for key in PRISM_KEYS],
+        }},
+    }}
+    return [entry, *switches, portal, lever]
+
+
 def build(root,inputs,pin):
     path='content/quests/definitions/quests-00100-00199.json';raw=(root/path).read_bytes()
     index,d=next((i,r['definition']) for i,r in enumerate(json.loads(raw)['records']) if r['definition']['identity']['key']==QUEST)
@@ -28,7 +114,7 @@ def build(root,inputs,pin):
     tome['item_reward']=dict(item='oteryn:item.tibia.i23986',count=1,contents=[])
     worlds=[tome]
     # The separately gated portal cannot initiate or bypass the tome exchange.
-    worlds.append(cb('energy-entry','step_in',ivalisse,[state(TRACK,2,2,2,True),state(counter(0),-1,-1,0)],'The restored record opens the Energy Portal.',bosses[0]['arrival']))
+    worlds.extend(energy_route(cb, ivalisse))
     phases=[2,3,5,7,8,9]
     next_phases=[3,4,6,8,9,10]
     targets=[bosses[1]['arrival'],DATA['egg_approach']['position'],ivalisse['position'],bosses[4]['arrival'],bosses[5]['arrival'],ivalisse['position']]
@@ -44,6 +130,10 @@ def build(root,inputs,pin):
     objectives=[]
     for i,b in enumerate(bosses):
         p=b['center'];objectives.append(dict(key='oteryn:quest-death/questpc7-forgotten-'+b['name'],quest=QUEST,creature='oteryn:creature.'+b['name'],stage=TRACK,stage_value=phases[i],counter=counter(i),required=1,minimum=pos([p[0]-8,p[1]-8,p[2]]),maximum=pos([p[0]+8,p[1]+8,p[2]]),guardian=dict(position=pos(p),respawn_ms=60000),sources=sources(p)))
+    # The boss can roam anywhere in the admitted source room after the final prism.
+    lloyd = next(row for row in worlds if row["key"] == PREFIX + "lloyd-lever")["effects"]["encounter"]
+    objectives[0]["minimum"] = lloyd["room_min"]
+    objectives[0]["maximum"] = lloyd["room_max"]
     rewards=[]
     for name,word,before,after,reply in [('mission','mission',-1,0,'Recover a Heavy Old Tome for the temple record.'),('tome','tome',1,2,'The record is restored. Enter the Energy Portal.'),('father','father',6,60,'My father is Silus. Follow the fire path to find his aid and confront the Dragon King.'),('complete','knowledge',10,11,'You restored the selected six paths and defeated the Last Lore Keeper. You have earned powerful imbuing knowledge.')]:
         r=dict(key='oteryn:quest-reward/questpc7-forgotten-'+name,quest=QUEST,npc='oteryn:npc.ivalisse',keywords=[word],topic=0,next_topic=0,storage=[state(TRACK,before,before,after)],take=[dict(item='oteryn:item.tibia.i23986',count=1)] if name=='tome' else [],give=None,outfit=None,achievement=None,reply=[reply],requirements=dict(min_level=0,premium=True,completed_quests=[]),sources=sources(ivalisse['position']))

@@ -1191,13 +1191,13 @@
       "counter": "oteryn:quest-progress/questpc7/forgotten/boss_0",
       "required": 1,
       "minimum": {
-        "x": 32791,
-        "y": 32820,
+        "x": 32785,
+        "y": 32814,
         "floor": -14
       },
       "maximum": {
-        "x": 32807,
-        "y": 32836,
+        "x": 32812,
+        "y": 32838,
         "floor": -14
       },
       "guardian": {
@@ -1430,6 +1430,38 @@
         "https://tibia.fandom.com/index.php?curid=4377&oldid=748685",
         "content/world/placements/region-z08-x128-y125.b3:sha256:c5d2aefe37c52ffa0648e346bbd928e3291cc9541d1fc6d4fdae3583719318ef"
       ]
+    }
+  ],
+  "shared": [
+    {
+      "mechanisms": [
+        "oteryn:quest-callback/questpc7-forgotten-replica-diamond",
+        "oteryn:quest-callback/questpc7-forgotten-replica-golden"
+      ],
+      "creatures": [
+        "oteryn:creature.diamond_servant_replica",
+        "oteryn:creature.golden_servant_replica"
+      ],
+      "entry": "oteryn:quest-callback/questpc7-forgotten-replica-portal",
+      "portal": {
+        "x": 32815,
+        "y": 32870,
+        "floor": -13
+      },
+      "appearance": 10840,
+      "action": 26665,
+      "minimum": {
+        "x": 32752,
+        "y": 32811,
+        "floor": -13
+      },
+      "maximum": {
+        "x": 32878,
+        "y": 32937,
+        "floor": -13
+      },
+      "window_ms": 600000,
+      "required": 5
     }
   ]
 }

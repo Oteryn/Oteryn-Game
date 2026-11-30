@@ -990,6 +990,23 @@ impl ChannelActorCarrier {
                 },
             }
         }
+        let mut encounter_rebirth = None;
+        if let Slot::CreatureOccupied { spell_combat, .. } = &self.slots[index]
+            && let Some(mut guard) = spell_combat.encounter_rebirth.clone()
+            && let Some(health) = guard.intercept(
+                self,
+                continuity,
+                damage_phase_health,
+                spell_combat.maximum_health,
+                actual_damage,
+                now_ms.unwrap_or_default(),
+            )?
+        {
+            damage_phase_health = health;
+            source_damage_canceled = true;
+            actual_damage = 0;
+            encounter_rebirth = Some(guard);
+        }
         let next = damage_phase_health
             .checked_sub(actual_damage)
             .ok_or(CarrierError::DamageOverflow)?
@@ -1098,6 +1115,9 @@ impl ChannelActorCarrier {
                 .map_err(|_| CarrierError::CommitAllocationFailed)?;
         }
         spell_combat.arbaziloth_shields = arbaziloth_shields;
+        if encounter_rebirth.is_some() {
+            spell_combat.encounter_rebirth = encounter_rebirth;
+        }
         if let Some(successor) = prepared_w01_conditions {
             committed.conditions = successor;
         }

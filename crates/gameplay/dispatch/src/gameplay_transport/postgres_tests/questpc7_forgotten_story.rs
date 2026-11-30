@@ -4,7 +4,7 @@ use super::TestResult;
 
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 #[test]
-fn questpc7_forgotten_whole_native_paths_and_learning() -> TestResult {
+fn questpc7_forgotten_replica_gate_lloyd_and_native_learning() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
