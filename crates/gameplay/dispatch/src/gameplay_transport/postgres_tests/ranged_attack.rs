@@ -2,6 +2,8 @@
 #![allow(clippy::expect_used, clippy::unwrap_used)]
 use super::fixture::{Harness, debug, id, run};
 use super::{TestResult, prepare_current_session};
+use crate::gameplay_transport::connection::{FreshAdmissionAuthority, FirstEntryOutcome};
+use oteryn_gameplay_quests::quest::grizzly_adams as grizzly;
 use crate::content::{ProjectV2RangedElement, ProjectV2RangedWeapon};
 use crate::foundation::{
     ChannelId, ChannelRuntimeV1, GameSessionId, MovementLocalPosition, NodeId, WorldId,
@@ -127,7 +129,7 @@ fn scenario_with_quiver(
         blocked,
         reconcile,
         quiver_slot,
-        (3447, false),
+        (3447, false, false),
     )
 }
 
@@ -147,13 +149,20 @@ fn scripted_arrow_postgres_diamond_hits_second_ring() -> TestResult {
 }
 
 #[test]
+fn scripted_arrow_postgres_diamond_coalesces_two_medusae_kill_notices() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("diamond-medusae", || {
+        ranged_scenario(3350, 3, true, 100, false, false, None, (35901, false, true))
+    })
+}
+
+#[test]
 fn scripted_arrow_postgres_black_skull_burst_spends_without_damage() -> TestResult {
     scripted_arrow(3449, true)
 }
 
 fn scripted_arrow(projectile: u32, black: bool) -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("scripted-arrow", move || {
-        ranged_scenario(3350, 3, true, 100, false, false, None, (projectile, black))
+        ranged_scenario(3350, 3, true, 100, false, false, None, (projectile, black, false))
     })
 }
 
@@ -166,10 +175,12 @@ fn ranged_scenario(
     blocked: bool,
     reconcile: bool,
     quiver_slot: Option<i16>,
-    (projectile, black): (u32, bool),
+    (projectile, black, medusae_task): (u32, bool, bool),
 ) -> TestResult {
     let scripted = projectile != 3447;
     let area = matches!(projectile, 3449 | 35901) && !black;
+    let creature_key = if medusae_task { "oteryn:creature.medusa" } else { "oteryn:creature.rat" };
+    let task_counter = grizzly::KILL_COUNTER_BASE + 34;
     let starter_element = match weapon {
         21348 => Some(("fire", ProjectV2RangedElement::Fire)),
         21350 => Some(("ice", ProjectV2RangedElement::Ice)),
@@ -190,7 +201,7 @@ fn ranged_scenario(
     let mana = mana.min(crate::gameplay_transport::actor_spell::tests::FACTS.max_mana);
     run(async |admin| {
         let harness =
-            Harness::create_with_admission_seed(admin, "ranged_attack", false, false).await?;
+            Harness::create_with_admission_seed(admin, "ranged_attack", medusae_task, false).await?;
         prepare_current_session(&harness).await?;
         let seal = harness.recovery.seal_current().map_err(debug)?;
         let authority = harness
@@ -361,12 +372,12 @@ fn ranged_scenario(
                 .policies()
                 .policies()
                 .iter()
-                .find(|p| p.definition_key == "oteryn:creature.rat")
+                .find(|p| p.definition_key == creature_key)
                 .ok_or("rat policy")?
                 .as_ref()
                 .clone();
             if scripted {
-                rat.maximum_health = 1000;
+                rat.maximum_health = if medusae_task { 1 } else { 1000 };
             } else {
                 rat.damage_immunities.push("physical".into());
             }
@@ -418,11 +429,11 @@ fn ranged_scenario(
             .map_err(debug)?;
         let (rat, splash) = if scripted {
             let mut spawn = |position| -> Result<_, Box<dyn std::error::Error>> {
-                let key = "oteryn:creature.rat";
+                let health = if medusae_task { 1 } else { 1000 };
                 let rat = runtime
-                    .admit_source_pinned_lab_creature(position, key, 1000)
+                    .admit_source_pinned_lab_creature(position, creature_key, health)
                     .map_err(debug)?;
-                runtime.install_creature_policy(rat, key).map_err(debug)?;
+                runtime.install_creature_policy(rat, creature_key).map_err(debug)?;
                 Ok(rat)
             };
             let primary = spawn(OPEN_RAT)?;
@@ -741,6 +752,75 @@ fn ranged_scenario(
                 },
                 "direct quiver entries"
             );
+        }
+        if medusae_task {
+            use crate::gameplay_transport::connection::{AdmittedSession, SessionContinuity};
+            use crate::gameplay_transport::capabilities::SelectedCapabilities;
+            use oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1;
+            use oteryn_protocol_oteryn::zones_nologout::{CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage};
+            let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+                .map_err(debug)?;
+            let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+            owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
+            owner.quest_log_content = Some(
+                crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)
+                    .ok_or("journal bounds")?
+            );
+            let mut admitted = AdmittedSession {
+                game_session_id: session,
+                world_id: world,
+                channel_id: channel,
+                runtime_actor: Some(actor),
+                first_entry: FirstEntryOutcome::Positioned,
+                controller: None,
+                continuity: SessionContinuity::FRESH,
+                item_fence: None,
+            };
+            admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                owner.offered_capabilities(),
+                &[CAPABILITY_QUEST_LOG_V1, CAPABILITY_ZONES_NOLOGOUT_V1],
+            ).ok_or("quest notice capabilities")?;
+            use super::qengine_outfit_stories_fixtures::{
+                earn_level, seed_production_progression_context,
+            };
+            seed_production_progression_context(&harness, &owner, session).await?;
+            owner.admit_progression_session(&mut admitted).await;
+            // Earn the revision and level through the real progression writer before
+            // arranging the saved task, whose tracks require a committed revision.
+            earn_level(&owner, &admitted, &authority, 150).await?;
+            super::grizzly_npc_fixtures::seed(&harness, &[
+                (grizzly::JOIN_STORAGE, 1),
+                (grizzly::QUEST_LOG_STORAGE, 0),
+                (grizzly::QUEST_STORAGE_BASE + 34, 1),
+                (grizzly::KILLS_STORAGE_BASE + 34, 0),
+                (task_counter, 0),
+            ]).await?;
+            owner.admit_quest_session(&admitted).await;
+            assert!(owner.refresh_source_party_presence(actor, session).await);
+            assert!(owner.server_messages_joined(admitted));
+
+            owner.refresh_attack_weapon(actor, session).await;
+            owner.drain_auto_attacks().await;
+            let (primary, secondary) = splash.ok_or("Diamond Arrow targets")?;
+            {
+                let runtime = owner.runtime.lock().await;
+                for target in [primary, secondary] {
+                    let dead = runtime.companion_snapshot_including_dead(target).map_err(debug)?;
+                    assert_eq!(dead.health, 0, "both targets die on the same swing");
+                }
+            }
+            super::grizzly_npc_fixtures::questpc8_campaign::drain_lethal(&owner, &admitted).await?;
+            let count: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE track_key=$1")
+                .bind(grizzly::storage_track(task_counter)).fetch_one(&harness.pool).await?;
+            assert_eq!(count, 2);
+            let notices: Vec<_> = std::iter::from_fn(|| owner.take_server_notice(admitted))
+                .map(|notice| notice.message).collect();
+            assert_eq!(notices, [ServerMessage::Advance("Your questlog has been updated.".into())]);
+            eprintln!("POSTGRES_CASE_COMPLETED diamond_medusae kills=2 notices=1");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
         }
         if let Some((primary, other)) = splash {
             use crate::foundation::DotElement;

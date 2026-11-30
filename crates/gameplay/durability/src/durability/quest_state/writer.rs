@@ -1313,7 +1313,8 @@ impl DurabilityRoot {
                         if row.try_get::<Vec<u8>, _>("request_binding")? != binding {
                             return Ok(Err(CharacterProgressionError::ConflictingOccurrence));
                         }
-                        let committed = decode_receipt(&row)?;
+                        let mut committed = decode_receipt(&row)?;
+                        committed.participants = reward_participant_progress(&mut tx, &committed).await?;
                         commit_semantic_transaction(tx, deadline).await?;
                         return Ok(Ok(QuestTransitionOutcome::AlreadyCommitted(committed)));
                     }
@@ -2395,7 +2396,7 @@ impl DurabilityRoot {
                     if let Some(callback) = &reward_callback {
                         map_marks::record(&mut tx, fence, callback, committed_revision).await?;
                     }
-                    let committed = CommittedQuestTransition {
+                    let mut committed = CommittedQuestTransition {
                         character_id: character,
                         cause: request.cause,
                         transition_key: request.transition_key,
@@ -2407,8 +2408,12 @@ impl DurabilityRoot {
                         definition_hash: hash,
                         completes,
                         changes,
+                        participants: Vec::new(),
                         experience,
                     };
+                    if reward_callback.as_ref().is_some_and(|callback| !callback.participants.is_empty()) {
+                        committed.participants = reward_participant_progress(&mut tx, &committed).await?;
+                    }
                     commit_semantic_transaction(tx, deadline).await?;
                     Ok(Ok(QuestTransitionOutcome::Committed(committed)))
                 })

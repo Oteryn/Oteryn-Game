@@ -2106,6 +2106,18 @@ pub(super) async fn exercise(
         .refresh_quest_session(admitted.game_session_id, false)
         .await;
     select_outfit_capabilities(owner, admitted)?;
+    if family == "norseman" {
+        let mut selected = admitted.continuity.selected_capabilities.as_slice().to_vec();
+        selected.extend([16, oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1]);
+        selected.sort_unstable();
+        selected.dedup();
+        admitted.continuity.selected_capabilities =
+            crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+                &crate::gameplay_transport::appearance_change::offer::offered(
+                    owner.offered_capabilities(), owner.appearance_available(),
+                ), &selected,
+            ).ok_or("Norseman quest notice capabilities")?;
+    }
     // Earn ordinary carrying capacity through the real progression owner for
     // the largest source recipes, preserving every native weight check.
     if matches!(

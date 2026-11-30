@@ -471,6 +471,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         {
             let mut runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
             if self.states.npc_conversations.current_npc(
                 &self.states.chat,
                 &runtime,
@@ -481,8 +482,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return refusal(intent, TravelRefusal::StaleQuote);
             }
-            let states = self.states.spell_states.lock().await;
-            if states.is_dead(actor) || states.has_pending_spell_commit(actor, session) {
+            if states.is_dead(actor)
+                || states.has_pending_spell_commit(actor, session)
+                || self.states.player_trades.transitioning(session)
+                || !runtime
+                    .bound_attacker_lease(actor, session)
+                    .is_ok_and(|lease| {
+                        lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                            && lease.accepts_generation(fence.character_lease_generation)
+                    })
+            {
                 return ordinary;
             }
             let Ok(position) = runtime.read_actor_position(actor) else {

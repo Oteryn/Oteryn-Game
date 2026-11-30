@@ -226,6 +226,15 @@ impl QuestXpObligation {
     }
 }
 
+/// Progress made in a secondary quest by the same committed reward callback.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct QuestParticipantProgress {
+    pub quest_key: String,
+    pub pinned_content_revision: String,
+    pub definition_hash: [u8; 32],
+    pub changes: Vec<QuestTrackChange>,
+}
+
 /// One committed transition: its receipt.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct CommittedQuestTransition {
@@ -240,6 +249,7 @@ pub struct CommittedQuestTransition {
     pub definition_hash: [u8; 32],
     pub completes: bool,
     pub changes: Vec<QuestTrackChange>,
+    pub participants: Vec<QuestParticipantProgress>,
     /// The quest XP obligation the transition wrote and that is still pending; `None` without
     /// `experience` or, on a replay, once the award consumed it.
     pub experience: Option<QuestXpObligation>,
@@ -780,7 +790,7 @@ pub(super) async fn credit_postman_passage(
     command: CommandRef,
     passage: (i64, i64),
     catalogue: &QuestStateCatalogue,
-) -> StoredResult<CharacterRevision> {
+) -> StoredResult<Option<CommittedQuestTransition>> {
     use oteryn_gameplay_content::content::npc_catalogue::travel::POSTMAN_TOUR_TRACK;
     use oteryn_gameplay_quests::quest::{
         QuestComparison, QuestEffect, QuestEffectKind, QuestTransition,
@@ -802,7 +812,7 @@ pub(super) async fn credit_postman_passage(
     .fetch_optional(&mut **tx)
     .await?;
     let Some(state) = state else {
-        return Ok(fence.expected_character_revision);
+        return Ok(None);
     };
     let pin: String = state.try_get("pinned_content_revision")?;
     let hash = state
@@ -812,7 +822,7 @@ pub(super) async fn credit_postman_passage(
     if catalogue.definition_hash(QUEST) != Some(hash)
         && oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(catalogue, QUEST, &hash).is_none()
     {
-        return Ok(fence.expected_character_revision);
+        return Ok(None);
     }
     let transition = QuestTransition {
         key: POSTMAN_PASSAGE_TRANSITION.into(),
@@ -831,6 +841,11 @@ pub(super) async fn credit_postman_passage(
         cause: QuestCause::Command(command),
     };
     let binding = request_binding(fence.character_id, &request);
+    let changes = vec![QuestTrackChange {
+        track: POSTMAN_TOUR_TRACK.into(),
+        before: stage,
+        after: next_stage,
+    }];
     let revision = persist::persist(
         tx,
         persist::QuestWrite {
@@ -840,17 +855,40 @@ pub(super) async fn credit_postman_passage(
             transition: &transition,
             pin: &pin,
             hash: &hash,
-            changes: &[QuestTrackChange {
-                track: POSTMAN_TOUR_TRACK.into(),
-                before: stage,
-                after: next_stage,
-            }],
+            changes: &changes,
             binding: &binding,
             state_exists: true,
         },
     )
     .await?;
-    CharacterRevision::new(revision).map_err(|_| DurabilityError::InvalidStoredState)
+    Ok(Some(CommittedQuestTransition {
+        character_id: fence.character_id,
+        cause: request.cause,
+        transition_key: request.transition_key,
+        quest_key: transition.quest,
+        original_character_revision: fence.expected_character_revision,
+        committed_character_revision: CharacterRevision::new(revision)
+            .map_err(|_| DurabilityError::InvalidStoredState)?,
+        pinned_content_revision: pin,
+        definition_hash: hash,
+        completes: false,
+        changes,
+        participants: Vec::new(),
+        experience: None,
+    }))
+}
+
+pub(super) async fn postman_passage_receipt(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    command: CommandRef,
+) -> StoredResult<Option<CommittedQuestTransition>> {
+    let request = QuestTransitionRequest {
+        transition_key: POSTMAN_PASSAGE_TRANSITION.into(),
+        cause: QuestCause::Command(command),
+    };
+    load_receipt(tx, character, &request).await?
+        .as_ref().map(decode_receipt).transpose()
 }
 
 /// The caller holds the Character root lock, as do all QuestState writers.

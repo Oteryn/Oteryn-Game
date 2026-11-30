@@ -159,41 +159,64 @@ impl QuestLogLines {
         active_state: Option<&oteryn_gameplay_quests::quest::QuestStateCatalogue>,
         facts: Option<&dyn QuestLogFacts>,
     ) -> bool {
-        let Some(catalogue) = self
-            .0
-            .catalogues()
-            .find(|catalogue| catalogue.content_revision() == receipt.pinned_content_revision)
-            .or_else(|| {
-                // The writer accepts an older pin only when its definition still matches.
-                let active = self.0.active();
-                active_state
-                    .filter(|state| {
-                        state.content_revision() == active.content_revision()
-                            && state.definition_hash(&receipt.quest_key)
-                                == Some(receipt.definition_hash)
+        let qualifies =
+            |quest_key: &str,
+             pinned_content_revision: &str,
+             definition_hash,
+             completes,
+             changes: &[oteryn_gameplay_quests::quest::QuestTrackChange]| {
+                let Some(catalogue) = self
+                    .0
+                    .catalogues()
+                    .find(|catalogue| catalogue.content_revision() == pinned_content_revision)
+                    .or_else(|| {
+                        // The writer accepts an older pin only when its definition still matches.
+                        let active = self.0.active();
+                        active_state
+                            .filter(|state| {
+                                state.content_revision() == active.content_revision()
+                                    && state.definition_hash(quest_key) == Some(definition_hash)
+                            })
+                            .map(|_| active)
                     })
-                    .map(|_| active)
-            })
-        else {
-            return false;
-        };
-        let Some(quest) = catalogue
-            .quests()
-            .iter()
-            .find(|quest| quest.key == receipt.quest_key)
-        else {
-            return false;
-        };
-        receipt.changes.iter().any(|change| {
-            change.before != change.after
-                && (quest.start.as_ref().is_some_and(|(track, start)| {
-                    *track == change.track && change.before < *start && change.after >= *start
-                }) || quest.missions.iter().any(|mission| {
-                    mission.track == change.track
-                        && (mission.start_value..=mission.end_value).contains(&change.after)
-                }))
-        }) || facts.is_some_and(|facts| {
-            catalogue.receipt_advances_journal(quest, facts, receipt.completes, &receipt.changes)
+                else {
+                    return false;
+                };
+                let Some(quest) = catalogue
+                    .quests()
+                    .iter()
+                    .find(|quest| quest.key == quest_key)
+                else {
+                    return false;
+                };
+                changes.iter().any(|change| {
+                    change.before != change.after
+                        && (quest.start.as_ref().is_some_and(|(track, start)| {
+                            *track == change.track
+                                && change.before < *start
+                                && change.after >= *start
+                        }) || quest.missions.iter().any(|mission| {
+                            mission.track == change.track
+                                && (mission.start_value..=mission.end_value).contains(&change.after)
+                        }))
+                }) || facts.is_some_and(|facts| {
+                    catalogue.receipt_advances_journal(quest, facts, completes, changes)
+                })
+            };
+        qualifies(
+            &receipt.quest_key,
+            &receipt.pinned_content_revision,
+            receipt.definition_hash,
+            receipt.completes,
+            &receipt.changes,
+        ) || receipt.participants.iter().any(|participant| {
+            qualifies(
+                &participant.quest_key,
+                &participant.pinned_content_revision,
+                participant.definition_hash,
+                false,
+                &participant.changes,
+            )
         })
     }
 

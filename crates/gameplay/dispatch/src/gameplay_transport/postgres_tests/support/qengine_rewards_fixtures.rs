@@ -494,6 +494,9 @@ async fn wire_conversation_with_prefix_refusal(
 )> {
     use crate::foundation::{MessageType, decode_wire_envelope};
     use crate::gameplay_transport::connection::{ConnectionEnd, IDLE_LIVENESS, serve_admitted};
+    use oteryn_protocol_oteryn::zones_nologout::{
+        STATE_DOMAIN_SERVER_MESSAGES, ServerMessage, decode_server_message,
+    };
     use tokio::io::{AsyncReadExt, AsyncWriteExt};
     owner.clock_origin = owner
         .clock_origin
@@ -561,9 +564,20 @@ async fn wire_conversation_with_prefix_refusal(
         vec![]
     };
     let callback_key = callback.key.clone();
+    let expect_norseman_notice = expect_outfit && matches!(
+        callback_key.as_str(),
+        "oteryn:quest-reward/l5-norseman-first-reward"
+            | "oteryn:quest-reward/l5-norseman-second-reward"
+    );
     let peer = tokio::spawn(async move {
         let mut catalogues = Vec::new();
         let mut result = None;
+        let mut advances = 0;
+        let count_advance = |delta: oteryn_protocol_oteryn::StateDeltaView<'_>| {
+            delta.domain_id == STATE_DOMAIN_SERVER_MESSAGES
+                && matches!(decode_server_message(delta.payload), Ok(ServerMessage::Advance(text))
+                    if text == "Your questlog has been updated.")
+        };
         let mut window = tokio::time::Instant::now();
         for (index, frame) in frames.iter().enumerate() {
             // Drive the actual NPC0-RL-04 admission window, rather than
@@ -599,6 +613,7 @@ async fn wire_conversation_with_prefix_refusal(
                 if envelope.message_type() == MessageType::StateDelta {
                     let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
                         .map_err(|e| format!("{e:?}"))?;
+                    advances += usize::from(count_advance(delta));
                     if delta.domain_id == 21
                         && delta.delta_type
                             == oteryn_protocol_oteryn::appearance::DELTA_TYPE_APPEARANCE_CATALOGUE
@@ -649,7 +664,7 @@ async fn wire_conversation_with_prefix_refusal(
             })
         };
         let mut shut = result.is_some_and(|disposition| disposition != NpcIntentDisposition::Ok)
-            || has_outfit(&catalogues);
+            || (has_outfit(&catalogues) && (!expect_norseman_notice || advances > 0));
         if shut {
             client.shutdown().await.map_err(|e| e.to_string())?;
         }
@@ -660,7 +675,13 @@ async fn wire_conversation_with_prefix_refusal(
             let mut prefix = [0; 4];
             match tokio::time::timeout_at(drain_deadline, client.read_exact(&mut prefix))
                 .await
-                .map_err(|_| format!("earned appearance catalogue for {callback_key} did not arrive after {result:?}"))?
+                .map_err(|_| {
+                    if expect_norseman_notice && advances == 0 {
+                        format!("{callback_key} did not send a questlog advance after {result:?}")
+                    } else {
+                        format!("earned appearance catalogue for {callback_key} did not arrive after {result:?}")
+                    }
+                })?
             {
                 Ok(_) => {}
                 Err(e) if e.kind() == std::io::ErrorKind::UnexpectedEof => break,
@@ -678,6 +699,7 @@ async fn wire_conversation_with_prefix_refusal(
             if envelope.message_type() == MessageType::StateDelta {
                 let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())
                     .map_err(|e| format!("{e:?}"))?;
+                advances += usize::from(count_advance(delta));
                 if delta.domain_id == 21
                     && delta.delta_type
                         == oteryn_protocol_oteryn::appearance::DELTA_TYPE_APPEARANCE_CATALOGUE
@@ -688,10 +710,13 @@ async fn wire_conversation_with_prefix_refusal(
                     );
                 }
             }
-            if !shut && has_outfit(&catalogues) {
+            if !shut && has_outfit(&catalogues) && (!expect_norseman_notice || advances > 0) {
                 client.shutdown().await.map_err(|e| e.to_string())?;
                 shut = true;
             }
+        }
+        if expect_norseman_notice && result == Some(NpcIntentDisposition::Ok) {
+            assert_eq!(advances, 1, "{callback_key} advances the secondary outfit quest");
         }
         Ok::<_, String>((result.ok_or("no reward result")?, catalogues, last))
     });

@@ -230,7 +230,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.recover_pending_soul_war_source_use(actor, lost.game_session_id)
                 .await
                 && self.prepare_grizzly_npc_resume(&lost).await
-                && self.prepare_quest_npc_resume(&lost).await
+                && retry
+                    .retry_unavailable(async || {
+                        self.prepare_quest_npc_resume(&lost)
+                            .await
+                            .then_some(())
+                            .ok_or(Unavailable)
+                    })
+                    .await
+                    .is_ok()
                 && self
                     .reconcile_quest_callback_receipts(lost.game_session_id)
                     .await

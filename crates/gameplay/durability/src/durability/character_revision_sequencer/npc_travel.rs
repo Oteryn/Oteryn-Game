@@ -1,6 +1,6 @@
 use super::*;
 use crate::durability::npc_travel::{
-    NpcTravelGate, PaidTravelRequest, PendingArrival, TravelRefusal,
+    NpcTravelGate, PaidTravelCommit, PaidTravelRequest, PendingArrival, TravelRefusal,
 };
 
 impl RevisionSlot {
@@ -10,10 +10,25 @@ impl RevisionSlot {
         root: &DurabilityRoot,
         authority: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
-        mut fence: CurrentCharacterGameplayFence,
+        fence: CurrentCharacterGameplayFence,
         request: PaidTravelRequest,
         gate: &G,
     ) -> Result<Result<Option<PendingArrival>, TravelRefusal>, CharacterProgressionError> {
+        self.commit_npc_travel_with_progress(root, authority, node, fence, request, gate)
+            .await
+            .map(|result| result.map(|commit| commit.arrival))
+    }
+
+    /// Return the quest receipt from the same transaction as the fare and arrival.
+    pub async fn commit_npc_travel_with_progress<G: NpcTravelGate>(
+        &mut self,
+        root: &DurabilityRoot,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        mut fence: CurrentCharacterGameplayFence,
+        request: PaidTravelRequest,
+        gate: &G,
+    ) -> Result<Result<PaidTravelCommit, TravelRefusal>, CharacterProgressionError> {
         if self.character_id != fence.character_id {
             return Err(CharacterProgressionError::AuthorityRejected);
         }

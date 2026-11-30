@@ -189,6 +189,7 @@ fn check_notice<F: QuestLogFacts + Send + Sync + 'static>(
             .ok_or("quest hash")?,
         completes: false,
         changes,
+        participants: Vec::new(),
         experience: None,
     };
     let pending_notice =
@@ -349,6 +350,7 @@ fn check_grizzly_apes_notice(claim_campaign: bool, notices: usize) -> TestResult
             definition_hash,
             completes,
             changes,
+            participants: Vec::new(),
             experience: None,
         }));
         revision += 1;

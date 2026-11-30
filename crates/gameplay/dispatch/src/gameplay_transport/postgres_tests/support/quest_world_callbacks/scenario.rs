@@ -482,6 +482,7 @@ fn scenario_case(
                 | "questpc2-albinius-portals-combined"
                 | "classic-rottin-disrepair"
                 | "threatened-dreams-npc"
+                | "threatened-dreams-npc-reconnect"
                 | "conditional-quest-greetings"
         );
     let rotten_purchase = name == "rotten-blood-access-purchase";
@@ -1180,7 +1181,7 @@ fn scenario_case(
                 eprintln!("POSTGRES_DATABASE_READY l6_small_ruby_native_pickup version={version}");
             }
         }
-        let recovery = if koshei {
+        let recovery = if koshei || name == "threatened-dreams-npc-reconnect" {
             let source = super::super::house_transfer_fixtures::RecoverySource::start(&h).await?;
             super::super::house_transfer_fixtures::prepare_owned_session(&h).await?;
             Some(source)
@@ -2050,7 +2051,7 @@ fn scenario_case(
         }
         .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
-        if koshei || alawars_vault || (frontier && !recover_bait) || name == "threatened-dreams-npc" {
+        if koshei || alawars_vault || (frontier && !recover_bait) || name.starts_with("threatened-dreams-npc") || name == "qengine-rewards-l5-norseman-story" {
             let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
             owner.quest_log_content = Some(
                 crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)
@@ -3639,12 +3640,17 @@ fn scenario_case(
                 &authority,
             ))
             .await?;
-        } else if name == "threatened-dreams-npc" {
+        } else if name == "threatened-dreams-npc-reconnect" && !variant.is_empty() {
+            Box::pin(super::super::threatened_dreams_fixtures::exercise_other_reconnect(
+                &mut owner, &mut admitted, &h, variant,
+            )).await?;
+        } else if name.starts_with("threatened-dreams-npc") {
             Box::pin(super::super::threatened_dreams_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
                 &authority,
+                name == "threatened-dreams-npc-reconnect",
             ))
             .await?;
         } else if name == "classic-rottin-disrepair" {

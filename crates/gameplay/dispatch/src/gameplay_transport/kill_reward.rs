@@ -2045,6 +2045,7 @@ fn refuse(reason: &str, creature: &str) {
 /// Project `target`'s committed death and append its settle (§1.1–§1.3). `lethal` is the
 /// attacker whose committed hit was lethal; it is the principal only when no contributor was
 /// tracked. Runs under the runtime lock and never awaits.
+#[cfg(test)]
 pub fn record_creature_kill(
     runtime: &mut ChannelRuntimeV1,
     sink: KillSink<'_>,
@@ -2064,7 +2065,7 @@ pub fn record_creature_kill(
     );
 }
 
-fn record_creature_kill_in_frame(
+pub(super) fn record_creature_kill_in_frame(
     runtime: &mut ChannelRuntimeV1,
     sink: KillSink<'_>,
     target: ExactActorRef,
@@ -3067,7 +3068,27 @@ fn release_settled_corpse(
     }
 }
 
-type QuestNoticeRecipients = Arc<Mutex<std::collections::HashSet<GameSessionId>>>;
+pub(super) type QuestNoticeRecipients = Arc<Mutex<std::collections::HashSet<GameSessionId>>>;
+
+/// Reflection deaths can be drained after their originating combat pass.
+pub(super) fn record_reflection_kills(
+    runtime: &mut ChannelRuntimeV1,
+    sink: KillSink<'_>,
+    deaths: Vec<(ExactActorRef, CapturedRewardPrincipal, u64)>,
+) {
+    let mut frames = std::collections::BTreeMap::<_, QuestNoticeRecipients>::new();
+    for (target, lethal, at) in deaths {
+        record_creature_kill_in_frame(
+            runtime,
+            sink,
+            target,
+            lethal,
+            at / 1_000,
+            Some(oteryn_simulation_determinism::SemanticTimeMicros::from_micros(at)),
+            Arc::clone(frames.entry(at).or_default()),
+        );
+    }
+}
 
 /// §1.4: every lethal effect of a committed or replayed spell batch.
 pub fn record_batch_kills(

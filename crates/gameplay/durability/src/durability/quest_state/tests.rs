@@ -140,6 +140,7 @@ fn the_copy_applies_receipts_and_settles_obligations() {
             before: 0,
             after: 3,
         }],
+        participants: Vec::new(),
         experience: None,
     };
     assert!(copy.apply(&committed), "within RL-08");
@@ -186,6 +187,7 @@ fn monk_copy_derives_count_once_and_reserves_projection_capacity_atomically() {
             before: 0,
             after: 1,
         }],
+        participants: Vec::new(),
         experience: None,
     };
     let mut copy = QuestStateCopy::default();
@@ -225,7 +227,7 @@ fn declared_initials_guide_callbacks_without_opening_unearned_storage_doors() {
         original_character_revision: CharacterRevision::new(1).expect("revision"),
         committed_character_revision: CharacterRevision::new(2).expect("revision"),
         pinned_content_revision: "content-1".into(), definition_hash: [7; 32], completes: false,
-        changes: vec![QuestTrackChange { track: key.into(), before: 0, after: 0 }], experience: None,
+        changes: vec![QuestTrackChange { track: key.into(), before: 0, after: 0 }], participants: Vec::new(), experience: None,
     };
     assert!(copy.apply(&committed));
     assert!(copy.meets_door_storage(4500), "a committed zero row has source door semantics");
@@ -335,6 +337,7 @@ fn qm55_first_save_restart_receipt_requires_scoped_journal_reload() {
         definition_hash: [7; 32],
         completes: false,
         changes: vec![],
+        participants: Vec::new(),
         experience: None,
     };
     assert!(!copy.has_save_event_scope());

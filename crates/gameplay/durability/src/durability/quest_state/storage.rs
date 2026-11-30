@@ -92,7 +92,8 @@ impl DurabilityRoot {
                     if row.try_get::<Vec<u8>, _>("request_binding")? != binding {
                         return Ok(Err(CharacterProgressionError::ConflictingOccurrence));
                     }
-                    let committed = decode_receipt(&row)?;
+                    let mut committed = decode_receipt(&row)?;
+                    committed.participants = reward_participant_progress(&mut tx, &committed).await?;
                     commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(Some(committed)))
                 })
@@ -529,16 +530,65 @@ pub(super) async fn load_receipt(
     .await?)
 }
 
-pub(super) fn decode_receipt(
-    row: &sqlx::postgres::PgRow,
-) -> StoredResult<CommittedQuestTransition> {
-    let invalid = |_| DurabilityError::InvalidStoredState;
+/// Read only the immutable participant rows of this receipt, in the same transaction.
+pub(super) async fn reward_participant_progress(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    receipt: &CommittedQuestTransition,
+) -> StoredResult<Vec<QuestParticipantProgress>> {
+    let QuestCause::Command(command) = receipt.cause else {
+        return Ok(Vec::new());
+    };
+    if !receipt.transition_key.starts_with("oteryn:quest-reward/") {
+        return Ok(Vec::new());
+    }
+    let rows = sqlx::query(
+        "SELECT quest_key, pinned_content_revision, definition_hash, track_keys, values_before, values_after
+           FROM game_quest_reward_participants
+          WHERE character_id = encode($1,'hex')::uuid AND cause_id = encode($2,'hex')::uuid
+            AND cause_ordinal = $3::text::numeric AND transition_key = $4
+            AND committed_character_revision = $5::text::numeric
+          ORDER BY participant_index LIMIT 4",
+    )
+    .bind(receipt.character_id.as_bytes().as_slice())
+    .bind(command.game_session_id().as_bytes().as_slice())
+    .bind(command.command_id().get().to_string())
+    .bind(&receipt.transition_key)
+    .bind(receipt.committed_character_revision.get().to_string())
+    .fetch_all(&mut **tx)
+    .await?;
+    // Reward catalogue admission limits each callback to three secondary quests.
+    if rows.len() > 3 {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    rows.iter()
+        .map(|row| {
+            Ok(QuestParticipantProgress {
+                quest_key: row.try_get("quest_key")?,
+                pinned_content_revision: row.try_get("pinned_content_revision")?,
+                definition_hash: row.try_get::<Vec<u8>, _>("definition_hash")?.try_into()
+                    .map_err(|_| DurabilityError::InvalidStoredState)?,
+                changes: decode_progress_changes(row)?,
+            })
+        })
+        .collect()
+}
+
+fn decode_progress_changes(row: &sqlx::postgres::PgRow) -> StoredResult<Vec<QuestTrackChange>> {
     let keys: Vec<String> = row.try_get("track_keys")?;
     let before: Vec<i64> = row.try_get("values_before")?;
     let after: Vec<i64> = row.try_get("values_after")?;
     if before.len() != keys.len() || after.len() != keys.len() {
         return Err(DurabilityError::InvalidStoredState);
     }
+    Ok(keys.into_iter().zip(before).zip(after)
+        .map(|((track, before), after)| QuestTrackChange { track, before, after })
+        .collect())
+}
+
+pub(super) fn decode_receipt(
+    row: &sqlx::postgres::PgRow,
+) -> StoredResult<CommittedQuestTransition> {
+    let invalid = |_| DurabilityError::InvalidStoredState;
     let original = CharacterRevision::new(numeric_u64(row, "original_character_revision")?)
         .map_err(invalid)?;
     let committed = CharacterRevision::new(numeric_u64(row, "committed_character_revision")?)
@@ -576,16 +626,8 @@ pub(super) fn decode_receipt(
             .try_into()
             .map_err(|_| DurabilityError::InvalidStoredState)?,
         completes: row.try_get("completes")?,
-        changes: keys
-            .into_iter()
-            .zip(before)
-            .zip(after)
-            .map(|((track, before), after)| QuestTrackChange {
-                track,
-                before,
-                after,
-            })
-            .collect(),
+        changes: decode_progress_changes(row)?,
+        participants: Vec::new(),
         experience,
     })
 }

@@ -433,7 +433,7 @@ pub(in super::super) async fn lethal(
     drain_lethal(owner, admitted).await
 }
 
-async fn drain_lethal(
+pub(in super::super) async fn drain_lethal(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
 ) -> TestResult {

@@ -367,22 +367,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .iter()
             .filter_map(|e| e.shared_experience_activity)
             .collect();
-        for (target, lethal, at) in std::mem::take(&mut states.equipment_reflection_kills) {
-            crate::gameplay_transport::kill_reward::record_creature_kill(
-                &mut runtime,
-                crate::gameplay_transport::kill_reward::KillSink {
-                    prey: Some(&states),
-                    queue: kills,
-                    rewards: self.reward_table(),
-                    activity: &activity_cells,
-                    charms: Some(self.imported_charms),
-                },
-                target,
-                lethal,
-                at / 1_000,
-                Some(SemanticTimeMicros::from_micros(at)),
-            );
-        }
+        let reflections = std::mem::take(&mut states.equipment_reflection_kills);
+        crate::gameplay_transport::kill_reward::record_reflection_kills(
+            &mut runtime,
+            crate::gameplay_transport::kill_reward::KillSink {
+                prey: Some(&states),
+                queue: kills,
+                rewards: self.reward_table(),
+                activity: &activity_cells,
+                charms: Some(self.imported_charms),
+            },
+            reflections,
+        );
         for entry in entries.iter_mut() {
             if pending_pvp.iter().any(|hit| hit.actor == entry.actor) {
                 continue;
@@ -643,6 +639,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 continue;
             };
             let attack_root = &root;
+            let quest_notices = std::sync::OnceLock::new();
             for (index, target) in targets.into_iter().enumerate() {
                 let extension = target != primary;
                 let charm_target = AutoAttackTarget::classify(extension, has_area);
@@ -1638,6 +1635,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                         neighbour,
                                         lethal,
                                         now,
+                                        &quest_notices,
                                         false,
                                     );
                                 }
@@ -1655,6 +1653,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         target,
                         lethal,
                         now,
+                        &quest_notices,
                         !extension,
                     );
                 }
@@ -2600,9 +2599,10 @@ fn settle_kill(
     target: ExactActorRef,
     lethal: crate::combat::CapturedRewardPrincipal,
     now: SemanticTimeMicros,
+    quest_notices: &std::sync::OnceLock<super::super::kill_reward::QuestNoticeRecipients>,
     clear: bool,
 ) {
-    crate::gameplay_transport::kill_reward::record_creature_kill(
+    crate::gameplay_transport::kill_reward::record_creature_kill_in_frame(
         runtime,
         crate::gameplay_transport::kill_reward::KillSink {
             prey: Some(states),
@@ -2615,6 +2615,7 @@ fn settle_kill(
         lethal,
         now.get() / 1_000,
         Some(now),
+        std::sync::Arc::clone(quest_notices.get_or_init(Default::default)),
     );
     if clear {
         entry.clear_target();

@@ -435,6 +435,7 @@ pub(super) async fn advance(
             .map_err(|_| DurabilityError::InvalidStoredState)?,
         completes: false,
         changes,
+        participants: Vec::new(),
         experience: xp,
     })
 }

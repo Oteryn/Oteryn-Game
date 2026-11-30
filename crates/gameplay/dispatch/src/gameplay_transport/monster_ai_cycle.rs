@@ -1105,22 +1105,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         attack
             .kills()
             .bind_kill_notices(&self.states.server_messages);
-        for (target, lethal, at) in std::mem::take(&mut states.equipment_reflection_kills) {
-            super::kill_reward::record_creature_kill(
-                &mut runtime,
-                super::kill_reward::KillSink {
-                    prey: Some(&states),
-                    queue: attack.kills(),
-                    rewards: self.reward_table(),
-                    activity: &activity,
-                    charms: Some(self.imported_charms),
-                },
-                target,
-                lethal,
-                at / 1_000,
-                Some(oteryn_simulation_determinism::SemanticTimeMicros::from_micros(at)),
-            );
-        }
+        let reflections = std::mem::take(&mut states.equipment_reflection_kills);
+        super::kill_reward::record_reflection_kills(
+            &mut runtime,
+            super::kill_reward::KillSink {
+                prey: Some(&states),
+                queue: attack.kills(),
+                rewards: self.reward_table(),
+                activity: &activity,
+                charms: Some(self.imported_charms),
+            },
+            reflections,
+        );
         drop(attack);
         drop(states);
         drop(runtime);

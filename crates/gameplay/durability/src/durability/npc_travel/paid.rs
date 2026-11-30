@@ -4,7 +4,9 @@ use crate::durability::character_progression::assert_gameplay_fence;
 use crate::durability::db::begin_type2_transaction;
 use crate::durability::item_fee_burn::{FeeBurnError, FeeBurnRequest, burn_fee_in_transaction};
 use crate::durability::item_mint_audit::Type2Transaction;
-use crate::durability::quest_state::credit_postman_passage;
+use crate::durability::quest_state::{
+    CommittedQuestTransition, credit_postman_passage, postman_passage_receipt,
+};
 use oteryn_gameplay_content::content::npc_catalogue::travel::{POSTMAN_TOUR_TRACK, TravelRoute};
 use sha2::{Digest, Sha256};
 
@@ -22,6 +24,11 @@ pub enum TravelRefusal {
     ArrivalPending,
     StaleQuote,
     InsufficientFunds,
+}
+
+pub struct PaidTravelCommit {
+    pub arrival: Option<PendingArrival>,
+    pub quest_progress: Option<CommittedQuestTransition>,
 }
 
 pub trait NpcTravelGate: Sync {
@@ -221,7 +228,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         request: PaidTravelRequest,
         gate: &G,
-    ) -> Result<Result<Option<PendingArrival>, TravelRefusal>, CharacterProgressionError> {
+    ) -> Result<Result<PaidTravelCommit, TravelRefusal>, CharacterProgressionError> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| CharacterProgressionError::AuthorityRejected)?;
@@ -304,8 +311,16 @@ impl DurabilityRoot {
             if let Some(previous)=previous {
                 if previous.try_get::<Option<Vec<u8>>,_>("request_binding")? != Some(binding) {return Ok(Err(CharacterProgressionError::ConflictingOccurrence));}
                 let pending = read_fenced(&mut tx,&recovery,&node,fence).await.map_err(|_| DurabilityError::InvalidStoredState)?;
+                let quest_progress = if route.postman_tour_passage().is_some() {
+                    postman_passage_receipt(&mut tx, fence.character_id, request.command).await?
+                } else {
+                    None
+                };
                 tx.commit(deadline).await?;
-                return Ok(Ok(Ok(pending.filter(|row| row.occurrence==arrival.occurrence))));
+                return Ok(Ok(Ok(PaidTravelCommit {
+                    arrival: pending.filter(|row| row.occurrence == arrival.occurrence),
+                    quest_progress,
+                })));
             }
             if !permitted {return Ok(Ok(Err(TravelRefusal::PremiumRequired)));}
             let fare = match quote(&mut tx, fence, route).await? {Ok(fare)=>fare,Err(refusal)=>return Ok(Ok(Err(refusal)))};
@@ -313,11 +328,15 @@ impl DurabilityRoot {
             // The quest writer owns the next Character revision. The item-only fare
             // binds to that revision and commits with the quest receipt and arrival.
             let mut fee_fence = fence;
-            if let (Some(passage), Some(catalogue)) =
+            let quest_progress = if let (Some(passage), Some(catalogue)) =
                 (route.postman_tour_passage(), request.postman_catalogue.as_deref())
             {
-                fee_fence.expected_character_revision =
-                    credit_postman_passage(&mut tx, fence, request.command, passage, catalogue).await?;
+                credit_postman_passage(&mut tx, fence, request.command, passage, catalogue).await?
+            } else {
+                None
+            };
+            if let Some(receipt) = &quest_progress {
+                fee_fence.expected_character_revision = receipt.committed_character_revision;
             }
             if fare>0 {
                 match burn_fee_in_transaction(&mut tx,&fee_fence,&request.fee).await {
@@ -332,7 +351,7 @@ impl DurabilityRoot {
             sqlx::query("INSERT INTO game_character_pending_arrivals(character_id,occurrence_id,world_id,tile_x,tile_y,tile_floor) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4,$5,$6)")
                 .bind(fence.character_id.as_bytes().as_slice()).bind(arrival.occurrence.as_bytes().as_slice()).bind(arrival.world_id.as_bytes().as_slice()).bind(arrival.destination.x).bind(arrival.destination.y).bind(arrival.destination.floor).execute(&mut **tx).await?;
             tx.commit(deadline).await?;
-            Ok(Ok(Ok(Some(arrival))))
+            Ok(Ok(Ok(PaidTravelCommit { arrival: Some(arrival), quest_progress })))
         })).await?
     }
 }

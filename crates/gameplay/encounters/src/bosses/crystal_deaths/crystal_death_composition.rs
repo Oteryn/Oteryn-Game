@@ -1004,6 +1004,7 @@ mod herald_actual_source_tests {
             definition_hash: catalogue.definition_hash(QUEST).ok_or("quest hash")?,
             completes: false,
             changes,
+            participants: Vec::new(),
             experience: None
         }));
         assert_eq!(copy.tracks().get(MISSION), Some(&1));

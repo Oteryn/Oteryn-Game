@@ -254,6 +254,16 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
             .chat
             .install_npc_talk(Arc::new(book));
         let session = dependencies.admitted.game_session_id;
+        let fence = owner.current_quest_fence(session).await
+            .map_err(|()| "current fence")?.ok_or("live session")?;
+        dependencies.runtime.lock().await.bind_attacker_lease(
+            dependencies.actor,
+            session,
+            crate::foundation::CharacterLease::new(
+                crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+                fence.character_lease_generation,
+            ).map_err(debug)?,
+        ).map_err(debug)?;
         owner
             .states
             .chat
@@ -896,16 +906,6 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
         };
         if !reward_fixture {
             dependencies.initialize(&owner).await;
-            let fence = owner.current_quest_fence(session).await
-                .map_err(|()| "current fence")?.ok_or("live session")?;
-            dependencies.runtime.lock().await.bind_attacker_lease(
-                dependencies.actor,
-                session,
-                crate::foundation::CharacterLease::new(
-                    crate::foundation::CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
-                    fence.character_lease_generation,
-                ).map_err(debug)?,
-            ).map_err(debug)?;
             let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1").map_err(debug)?;
             let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
             owner.quest_catalogue = Some(Arc::new(lowered.catalogue().clone()));
@@ -1162,12 +1162,29 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
             } else {
                 "yes"
             };
+            let mut original = command_id + 9;
+            let stream = if tour_stage == Some(1) && !foreign_pin {
+                use crate::gameplay_transport::session_ingress::{CommandAction, SessionCommandStream};
+                let ingress = &owner.states.command_ingress;
+                ingress.admit(session);
+                let mut stream = SessionCommandStream::open(Some(ingress), &notice_session)
+                    .ok_or("Postman ingress stream")?;
+                original = notice_session.continuity.next_command_id;
+                assert!(matches!(
+                    stream.begin(original, notice_session.continuity.connection_generation,
+                        notice_session.continuity.server_sequence, false).map_err(debug)?,
+                    CommandAction::Execute
+                ));
+                Some(stream)
+            } else {
+                None
+            };
             let failed = owner
                 .npc_talk(
                     dependencies.actor,
                     UseCommand {
                         game_session_id: session,
-                        command_id: command_id + 9,
+                        command_id: original,
                         item_fence: Some(fence),
                     },
                     NpcTalkIntent {
@@ -1176,6 +1193,7 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
                     },
                 )
                 .await;
+            drop(stream);
             assert!(failed.unknown, "{captain}/{destination}: {confirmation:?} did not reach the arrival transaction, got {:?}: {:?}", failed.disposition, line(&failed));
             assert_eq!(failed.disposition, NpcIntentDisposition::Rejected);
             assert_eq!(gold(&h).await?, before);
@@ -1197,18 +1215,62 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
                 }
             };
             sqlx::raw_sql("DROP TRIGGER s10t_travel_fail ON game_character_pending_arrivals; DROP FUNCTION s10t_travel_fail()").execute(&h.pool).await?;
+            if tour_stage == Some(1) && !foreign_pin {
+                use crate::gameplay_transport::newhaven_arrival::PAID_TRAVEL_COMMIT_BARRIER;
+                let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+                let source = dependencies.runtime.lock().await
+                    .read_actor_position(dependencies.actor).map_err(debug)?;
+                let race = async {
+                    barrier.0.notified().await;
+                    // The transaction has committed. Replace the held capture before
+                    // the awaited commit can publish its fare outcome or place the actor.
+                    let _runtime = dependencies.runtime.lock().await;
+                    let mut holds = owner.states.newhaven_travel.holds.lock().map_err(|_| "travel holds")?;
+                    let hold = holds.get_mut(&session).ok_or("travel hold")?;
+                    let original = hold.capture.position_revision;
+                    hold.capture.position_revision = original.checked_add(1).ok_or("position revision")?;
+                    barrier.1.notify_one();
+                    Ok::<_, Box<dyn std::error::Error>>(original)
+                };
+                let (placement, original) = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+                    tokio::join!(
+                        PAID_TRAVEL_COMMIT_BARRIER.scope(barrier.clone(),
+                            owner.reconcile_newhaven_travel(dependencies.actor, session)),
+                        race,
+                    )
+                }).await?;
+                assert!(placement.is_none(), "changed travel capture cannot publish or place");
+                assert_eq!(dependencies.runtime.lock().await
+                    .read_actor_position(dependencies.actor).map_err(debug)?, source);
+                assert_eq!(gold(&h).await?, before - fare);
+                let original = original?;
+                {
+                    let _runtime = dependencies.runtime.lock().await;
+                    owner.states.newhaven_travel.holds.lock().map_err(|_| "travel holds")?
+                        .get_mut(&session).ok_or("travel hold")?.capture.position_revision = original;
+                }
+                assert!(owner.take_server_notice(notice_session).is_none());
+            }
             let travelled = owner
                 .resume_npc_bank(
                     dependencies.actor,
                     UseCommand {
                         game_session_id: session,
-                        command_id: command_id + 9,
+                        command_id: original,
                         item_fence: Some(fence),
                     },
                 )
                 .await
                 .ok_or("S10T reconciliation")?;
             assert!(!travelled.unknown, "{captain} {destination}: retained arrival did not finish");
+            if tour_stage == Some(1) && !foreign_pin {
+                let mut resumed = notice_session;
+                owner.states.command_ingress.recover_trade_continuity(&mut resumed)
+                    .ok_or("Postman retained ingress")?;
+                assert_eq!(resumed.continuity.next_command_id, original + 1);
+                assert!(owner.states.command_ingress.resumable(&resumed));
+                eprintln!("POSTGRES_CASE_COMPLETED postman_travel_reproof_and_ingress");
+            }
             assert_eq!(travelled.inventory_changed, *fare > 0);
             assert_eq!(gold(&h).await?, before - fare);
             let position = dependencies
@@ -1227,9 +1289,16 @@ pub(super) fn scenario_with_tour_pin(reward_fixture: bool, foreign_pin: bool) ->
                 .map_err(|_| "S10T replay fence")?
                 .ok_or("S10T replay session")?;
             let request_occurrence = request.arrival.occurrence.as_bytes();
-            assert_eq!(owner.revision_sequencer.acquire(current.character_id).await.commit_npc_travel(
-                &h.root, &authority, &h.node, current, request, &owner.premium_coordinator,
-            ).await.map_err(debug)?.map_err(debug)?,None);
+            let replay = owner.revision_sequencer.acquire(current.character_id).await
+                .commit_npc_travel_with_progress(
+                    &h.root, &authority, &h.node, current, request, &owner.premium_coordinator,
+                ).await.map_err(debug)?.map_err(debug)?;
+            assert_eq!(replay.arrival, None);
+            assert_eq!(replay.quest_progress.is_some(), tour_stage.is_some() && !foreign_pin);
+            if let (Some(stage), Some(progress)) = (tour_stage, replay.quest_progress) {
+                assert_eq!(progress.changes.len(), 1);
+                assert_eq!((progress.changes[0].before, progress.changes[0].after), (stage, stage + 1));
+            }
             assert_eq!(gold(&h).await?, before - fare);
             let after: i64 =
                 sqlx::query_scalar("SELECT count(*) FROM game_newhaven_travel_receipts")

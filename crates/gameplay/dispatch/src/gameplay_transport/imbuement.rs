@@ -884,6 +884,7 @@ mod knowledge_gate_tests {
                 })
                 .into_iter()
                 .collect(),
+            participants: Vec::new(),
             experience: None,
         };
         assert!(copy.apply(&receipt));

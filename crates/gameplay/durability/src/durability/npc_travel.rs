@@ -31,7 +31,7 @@ use sqlx::Row;
 
 mod paid;
 mod return_port;
-pub use paid::{NpcTravelGate, PaidTravelRequest, TravelRefusal};
+pub use paid::{NpcTravelGate, PaidTravelCommit, PaidTravelRequest, TravelRefusal};
 
 /// The confirming command's occurrence. Construction checks representation only; the
 /// eventual cause writer must enforce its one-to-one CommandRef binding.

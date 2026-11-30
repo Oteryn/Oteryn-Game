@@ -243,6 +243,7 @@ fn the_session_copy_is_read_as_the_projection_facts() {
             before: 0,
             after,
         }],
+        participants: Vec::new(),
         experience: None,
     };
     let mut copy = QuestStateCopy::default();

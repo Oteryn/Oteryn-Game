@@ -89,6 +89,7 @@ mod tests {
                     after: 1,
                 })
                 .collect(),
+            participants: Vec::new(),
             experience: None,
         };
         assert!(copy.apply(&receipt));

@@ -2,10 +2,12 @@
 use super::npc_travel::{FeeOutcome, TravelCapture, TravelStep};
 use super::*;
 use crate::durability::character_progression::CharacterProgressionError;
-use crate::durability::npc_travel::ConsumeReplay;
-use crate::durability::quest_state::{
-    POSTMAN_PASSAGE_TRANSITION, QuestCause, QuestTransitionRequest,
-};
+use crate::durability::npc_travel::{ConsumeReplay, PaidTravelCommit};
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static PAID_TRAVEL_COMMIT_BARRIER: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn newhaven_chase_step(
@@ -85,7 +87,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> Option<bool> {
-        let fence = self.current_quest_fence(session).await.ok()??;
+        let retry = AdmissionRetryBudget::for_command(self.root);
+        let fence = self
+            .current_quest_fence_within(&retry, session)
+            .await
+            .ok()??;
         let (frozen, capture, route, committed, mut placed) = {
             let holds = self.states.newhaven_travel.holds.lock().ok()?;
             let held = holds.get(&session)?;
@@ -103,6 +109,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 held.placed,
             )
         };
+        let paid = matches!(&route, newhaven_travel::Departure::Paid(_));
+        let finish_ingress = |disposition| {
+            let ingress = &self.states.command_ingress;
+            if paid && ingress.reconcilable(frozen.command) {
+                ingress.complete_npc(frozen.command, disposition)?;
+            }
+            Some(())
+        };
+        use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
         let postman_tour = matches!(
             &route,
             newhaven_travel::Departure::Paid(request) if request.route.postman_tour_passage().is_some()
@@ -120,7 +135,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         route,
                     )
                     .await
-                    .map(Ok),
+                    .map(|arrival| {
+                        Ok(PaidTravelCommit {
+                            arrival,
+                            quest_progress: None,
+                        })
+                    }),
                 newhaven_travel::Departure::Quest(proof) => {
                     match super::npc_command::catalogue::teleport::commit(
                         self,
@@ -132,42 +152,67 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await?
                     {
-                        Ok(arrival) => Ok(Ok(arrival)),
+                        Ok(arrival) => Ok(Ok(PaidTravelCommit {
+                            arrival,
+                            quest_progress: None,
+                        })),
                         Err(error) => Err(error),
                     }
                 }
                 newhaven_travel::Departure::Paid(request) => {
                     let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
-                    slot.commit_npc_travel(
-                        self.root,
-                        self.character,
-                        self.holder,
-                        fence,
-                        *request,
-                        &self.premium_coordinator,
-                    )
-                    .await
+                    // A contention refusal before COMMIT leaves no fare. Retry the same
+                    // frozen request under the existing command budget.
+                    loop {
+                        let result = slot
+                            .commit_npc_travel_with_progress(
+                                self.root,
+                                self.character,
+                                self.holder,
+                                fence,
+                                (*request).clone(),
+                                &self.premium_coordinator,
+                            )
+                            .await;
+                        use crate::durability::{DurabilityError, SqlxFailureClass};
+                        if !matches!(
+                            result,
+                            Err(CharacterProgressionError::Unavailable(
+                                DurabilityError::RootUnavailable
+                                    | DurabilityError::Database(
+                                        SqlxFailureClass::RetryableStatement
+                                    )
+                            ))
+                        ) || !retry
+                            .retries_unavailable(AdmissionRefusal::Unavailable)
+                            .await
+                        {
+                            break result;
+                        }
+                    }
                 }
             };
-            // The paid travel receipt proves the fare and arrival. Look up the
-            // exact quest receipt to distinguish an in-order passage from other rides.
-            let passage = if postman_tour && matches!(result, Ok(Ok(Some(_)))) {
-                self.root
-                    .reconcile_character_quest_transition(
-                        self.character,
-                        fence.character_id,
-                        QuestTransitionRequest {
-                            transition_key: POSTMAN_PASSAGE_TRANSITION.into(),
-                            cause: QuestCause::Command(frozen.command),
-                        },
-                    )
-                    .await
-                    .ok()?
-            } else {
-                None
-            };
+            #[cfg(test)]
+            if postman_tour
+                && let Ok(barrier) = PAID_TRAVEL_COMMIT_BARRIER.try_with(std::sync::Arc::clone)
+            {
+                barrier.0.notify_one();
+                barrier.1.notified().await;
+            }
+            let runtime = self.runtime.lock().await;
+            if runtime.owner_fence().is_err()
+                || runtime.player_control_facts(actor, session).is_err()
+            {
+                return None;
+            }
             let mut holds = self.states.newhaven_travel.holds.lock().ok()?;
             let held = holds.get_mut(&session)?;
+            if held.actor != actor
+                || held.capture != capture
+                || held.frozen.command != frozen.command
+            {
+                return None;
+            }
             match result {
                 Err(CharacterProgressionError::Unavailable(_)) => return None,
                 Ok(Err(refusal)) => {
@@ -175,32 +220,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     held.slot
                         .fee_outcome(frozen.arrival.occurrence, FeeOutcome::Aborted)
                         .ok()?;
+                    finish_ingress(NpcIntentDisposition::Rejected)?;
                     return Some(false);
                 }
                 Err(_) => {
                     held.slot
                         .fee_outcome(frozen.arrival.occurrence, FeeOutcome::Aborted)
                         .ok()?;
+                    finish_ingress(NpcIntentDisposition::Rejected)?;
                     return Some(false);
                 }
-                Ok(Ok(None)) => {
-                    holds.remove(&session);
-                    return Some(true);
+                Ok(Ok(commit)) => {
+                    if commit.arrival.is_some() {
+                        held.slot
+                            .fee_outcome(frozen.arrival.occurrence, FeeOutcome::Committed)
+                            .ok()?;
+                        held.committed = true;
+                    } else {
+                        finish_ingress(NpcIntentDisposition::Ok)?;
+                        holds.remove(&session);
+                    }
+                    if let Some(receipt) = commit.quest_progress {
+                        self.recover_quest_progress_notice(session, &receipt);
+                    }
+                    if commit.arrival.is_none() {
+                        return Some(true);
+                    }
                 }
-                Ok(Ok(Some(_))) => {
-                    held.slot
-                        .fee_outcome(frozen.arrival.occurrence, FeeOutcome::Committed)
-                        .ok()?;
-                    held.committed = true;
-                }
-            }
-            drop(holds);
-            if let Some(receipt) = passage {
-                self.recover_quest_progress_notice(session, &receipt);
             }
         }
         if placed.is_none() {
-            let current = self.current_quest_fence(session).await.ok()??;
+            let current = self
+                .current_quest_fence_within(&retry, session)
+                .await
+                .ok()??;
             let mut runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
             let position = runtime.read_actor_position(actor).ok()?;
@@ -211,6 +264,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             let mut holds = self.states.newhaven_travel.holds.lock().ok()?;
             let held = holds.get_mut(&session)?;
+            if held.actor != actor
+                || held.capture != capture
+                || held.frozen.command != frozen.command
+            {
+                return None;
+            }
             if held.slot.placement_decision(
                 &independently_current,
                 runtime.owner_fence().ok()?,
@@ -310,7 +369,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             placed = Some(record);
             self.states.chat.close_out_of_range(&runtime, session);
         }
-        let mut current = self.current_quest_fence(session).await.ok()??;
+        let mut current = self
+            .current_quest_fence_within(&retry, session)
+            .await
+            .ok()??;
         if current.item_fence() != capture.session {
             return None;
         }
@@ -329,16 +391,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         slot.observe_home_town();
         let consumed = consumed.ok()?;
-        if consumed == crate::durability::npc_travel::ArrivalConsume::Consumed {
-            self.track_respawned(session, actor, &placed, current);
-        }
         drop(slot);
         {
+            let runtime = self.runtime.lock().await;
+            if runtime.owner_fence().is_err()
+                || runtime.player_control_facts(actor, session).is_err()
+            {
+                return None;
+            }
             let mut holds = self.states.newhaven_travel.holds.lock().ok()?;
             let held = holds.get_mut(&session)?;
+            if held.actor != actor
+                || held.capture != capture
+                || held.frozen.command != frozen.command
+            {
+                return None;
+            }
+            if consumed == crate::durability::npc_travel::ArrivalConsume::Consumed {
+                self.track_respawned(session, actor, &placed, current);
+            }
             held.slot
                 .consume_outcome(frozen.arrival.occurrence, ConsumeReplay::Complete)
                 .ok()?;
+            finish_ingress(NpcIntentDisposition::Ok)?;
             holds.remove(&session);
         }
         if postman_tour {
