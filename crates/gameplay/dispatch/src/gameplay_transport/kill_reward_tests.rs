@@ -1917,7 +1917,7 @@ fn srx3_source_profile_change_keeps_boss_loot_private_in_queued_and_parked_death
                         "shared native row is immutable"
                     );
                     let replay = queue
-                        .freeze_boss_death(&runtime, boss, &[], Arc::clone(&green))
+                        .freeze_boss_death(&runtime, boss, &[], Arc::clone(&green), |_| true)
                         .expect("existing contribution cache");
                     assert_eq!(
                         &replay, private,

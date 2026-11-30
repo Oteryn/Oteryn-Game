@@ -12,7 +12,9 @@ impl ChannelRuntimeV1 {
                 health,
                 spell_combat,
                 ..
-            } if *health > 0 => Ok(spell_combat.native_callback_move_locked),
+            } if *health > 0 => {
+                Ok(spell_combat.native_callback_move_locked || spell_combat.encounter_move_locked)
+            }
             _ => Err(CarrierError::NotCreature),
         }
     }

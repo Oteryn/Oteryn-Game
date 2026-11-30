@@ -15,6 +15,7 @@ use sqlx::{Postgres, Transaction};
 #[derive(Clone, Copy)]
 pub enum SourceBossLever {
     CourtWarlock,
+    Cradle,
     Arbaziloth,
     DreadMaiden,
     FearFeaster,
@@ -39,6 +40,7 @@ impl SourceBossLever {
     pub fn boss(self) -> &'static str {
         match self {
             Self::CourtWarlock => source::BOSS,
+            Self::Cradle => oteryn_gameplay_quests::quest::world_callbacks::cradle::BOSS,
             Self::Arbaziloth => "oteryn:boss.arbaziloth",
             Self::DreadMaiden => "oteryn:boss.the_dread_maiden",
             Self::FearFeaster => "oteryn:boss.the_fear_feaster",

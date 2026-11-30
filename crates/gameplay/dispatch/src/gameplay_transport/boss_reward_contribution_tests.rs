@@ -414,7 +414,7 @@ fn boss_contribution_freezes_timestamp_table_and_census_after_native_death_for_l
     });
     assert!(
         f.queue
-            .freeze_boss_death(&f.runtime, f.boss, &[], Arc::clone(&reward))
+            .freeze_boss_death(&f.runtime, f.boss, &[], Arc::clone(&reward), |_| true)
             .is_none(),
         "live bosses have no reward death"
     );
@@ -458,7 +458,7 @@ fn boss_contribution_freezes_timestamp_table_and_census_after_native_death_for_l
         .expect("real shares");
     let first = f
         .queue
-        .freeze_boss_death(&f.runtime, f.boss, &shares, Arc::clone(&reward))
+        .freeze_boss_death(&f.runtime, f.boss, &shares, Arc::clone(&reward), |_| true)
         .expect("first freeze");
     f.queue
         .boss_damage_received(&f.runtime, f.boss, actor, session, 999, 2);
@@ -468,7 +468,7 @@ fn boss_contribution_freezes_timestamp_table_and_census_after_native_death_for_l
     std::thread::sleep(std::time::Duration::from_millis(2));
     let replay = f
         .queue
-        .freeze_boss_death(&f.runtime, f.boss, &[], Arc::new(changed))
+        .freeze_boss_death(&f.runtime, f.boss, &[], Arc::new(changed), |_| true)
         .expect("later replay");
     assert_eq!(
         first, replay,

@@ -55,6 +55,7 @@ mod boss_reward_contribution;
 #[path = "boss_reward_settlement.rs"]
 mod boss_reward_settlement;
 mod orc_sam_backpack;
+pub(super) use boss_reward_contribution::FrozenBossParticipant;
 pub(super) use boss_reward_settlement::personal_death_id;
 
 #[cfg(test)]
@@ -2887,9 +2888,16 @@ fn record_quest_encounter_kill(
         }
     }
     let boss_reward = if let Some(reward) = personal_reward_row {
-        let Some(frozen) = sink
-            .queue
-            .freeze_boss_death(runtime, target, &damage_shares, reward)
+        let Some(frozen) =
+            sink.queue
+                .freeze_boss_death(runtime, target, &damage_shares, reward, |member| {
+                    creature != "oteryn:creature.the_monster"
+                        || sink.prey.is_none_or(|states| {
+                            states
+                                .encounter_phases
+                                .cradle_reward_participant(runtime, target, member)
+                        })
+                })
         else {
             refuse("boss_contribution_unavailable", &creature);
             return;

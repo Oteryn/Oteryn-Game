@@ -865,7 +865,8 @@ impl ChannelActorCarrier {
         // Resolve Crystal's onHealthChange callback after replay, from the real HP slot.
         // The receipt retains the original request: retrying at a new HP fraction cannot
         // change the already committed hit or its damage attribution.
-        let (effective_damage, arbaziloth_shields) = match &self.slots[index] {
+        let (effective_damage, arbaziloth_shields, encounter_damage_rule) = match &self.slots[index]
+        {
             Slot::CreatureOccupied { spell_combat, .. } => {
                 let damage = if health_change_resolved {
                     // Periodic owner turns have already resolved each tick against its current HP.
@@ -887,7 +888,11 @@ impl ChannelActorCarrier {
                     }
                     None => damage,
                 };
-                (damage, shields)
+                let mut phase = spell_combat.encounter_damage_rule;
+                let damage = phase.as_mut().map_or(damage, |rule| {
+                    rule.resolve(*health, spell_combat.maximum_health, damage)
+                });
+                (damage, shields, phase)
             }
             _ => return Err(CarrierError::NotCreature),
         };
@@ -1128,6 +1133,7 @@ impl ChannelActorCarrier {
         }
         spell_combat.activity_boss_forms = activity_boss_forms;
         spell_combat.arbaziloth_shields = arbaziloth_shields;
+        spell_combat.encounter_damage_rule = encounter_damage_rule;
         if let Some(successor) = prepared_w01_conditions {
             committed.conditions = successor;
         }

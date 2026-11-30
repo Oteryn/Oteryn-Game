@@ -86,6 +86,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // authorize the write but are never part of the command identity.
         let mut identity = match lever {
             SourceBossLever::CourtWarlock => b"cwarlock:lever:v2".to_vec(),
+            SourceBossLever::Cradle => b"cradle:lever:v1".to_vec(),
             SourceBossLever::Arbaziloth => b"arbaziloth:lever:v2".to_vec(),
             lever => lever.boss().as_bytes().to_vec(),
         };
@@ -187,6 +188,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 pub(super) fn source_boss_lever(callback: &Callback) -> Option<SourceBossLever> {
     match callback.key.as_str() {
         source::KEY => Some(SourceBossLever::CourtWarlock),
+        oteryn_gameplay_quests::quest::world_callbacks::cradle::KEY => {
+            Some(SourceBossLever::Cradle)
+        }
         "oteryn:quest-callback/nrwicked/arbaziloth" => Some(SourceBossLever::Arbaziloth),
         "oteryn:quest-callback/q115-feaster-dread-maiden" => Some(SourceBossLever::DreadMaiden),
         "oteryn:quest-callback/q115-feaster-fear-feaster" => Some(SourceBossLever::FearFeaster),
