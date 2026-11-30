@@ -159,6 +159,43 @@ fn rope_spots(bytes: &[u8]) -> TestResult<Vec<TilePos>> {
     Ok(spots)
 }
 
+// Crystal 201189f8 magic_rope.lua uses CONST_ME_TELEPORT and CONST_ME_POFF.
+fn require_cast_effect(
+    events: &[oteryn_dev_client::SessionEvent],
+    receipt_sequence: u64,
+    at: oteryn_protocol_oteryn::world_spatial::ActorPosition,
+    expected_id: u32,
+) -> TestResult {
+    use oteryn_dev_client::SessionEvent;
+    use oteryn_protocol_oteryn::presentation::{PresentationEventKind, PresentationSource};
+
+    let effects: Vec<_> = events
+        .iter()
+        .filter_map(|event| match event {
+            SessionEvent::Presentation(delta) if delta.server_sequence > receipt_sequence => {
+                Some(&delta.value)
+            }
+            _ => None,
+        })
+        .flatten()
+        .filter_map(|event| match event.kind {
+            PresentationEventKind::MagicEffect {
+                position,
+                effect_id: effect_id @ (3 | 11),
+                source: PresentationSource::Own,
+            } => Some((position, effect_id)),
+            _ => None,
+        })
+        .collect();
+    if effects != [(at, expected_id)] {
+        return Err(format!(
+            "expected one own effect {expected_id} at {at:?} after receipt {receipt_sequence}, got {effects:?}"
+        )
+        .into());
+    }
+    Ok(())
+}
+
 async fn settle(client: &mut DevClientSession) -> TestResult {
     let until = tokio::time::Instant::now() + Duration::from_secs(3);
     while tokio::time::Instant::now() < until {
@@ -315,6 +352,12 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err(format!("step-2:bad landing/delta rope={rope:?} landed={landed:?} mana={before_mana}->{after_mana}").into());
     }
+    require_cast_effect(
+        &client.take_events(),
+        cast.result_server_sequence,
+        client.world_spatial().actor_position,
+        11,
+    )?;
     evidence(&format!("M11B_CHECK step=2 status=PASS landing={landed:?}"));
 
     let away = route(world, landed, |at| {
@@ -332,8 +375,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let refused = say(&mut client).await?;
     evidence(&format!("M11B_OFF_ROPE_REPLY {refused:?}"));
     settle(&mut client).await?;
-    let private_feedback: Vec<_> = client
-        .take_events()
+    let events = client.take_events();
+    require_cast_effect(
+        &events,
+        refused.result_server_sequence,
+        client.world_spatial().actor_position,
+        3,
+    )?;
+    let private_feedback: Vec<_> = events
         .into_iter()
         .filter_map(|event| match event {
             oteryn_dev_client::SessionEvent::ChatLine(delta)
@@ -383,6 +432,39 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn spoken_cast_requires_fresh_teleport_and_refusal_poff() {
+        use oteryn_dev_client::SessionEvent;
+        use oteryn_protocol_oteryn::{
+            presentation::{PresentationEvent, PresentationEventKind, PresentationSource},
+            world_spatial::ActorPosition,
+        };
+        let position = ActorPosition { x: 32296, y: 32335, floor: 7 };
+        let cue = |server_sequence, effect_id| {
+            SessionEvent::Presentation(oteryn_dev_client::native_session::AppliedDelta {
+                server_sequence,
+                base_revision: 1,
+                new_revision: 2,
+                value: vec![PresentationEvent {
+                    decision_ordinal: 1,
+                    emission_ordinal: 1,
+                    kind: PresentationEventKind::MagicEffect {
+                        position,
+                        effect_id,
+                        source: PresentationSource::Own,
+                    },
+                }],
+            })
+        };
+        for (expected, wrong) in [(11, 3), (3, 11)] {
+            assert!(require_cast_effect(&[], 4, position, expected).is_err());
+            assert!(require_cast_effect(&[cue(4, expected)], 4, position, expected).is_err());
+            assert!(require_cast_effect(&[cue(5, wrong)], 4, position, expected).is_err());
+            assert!(require_cast_effect(&[cue(5, expected), cue(6, expected)], 4, position, expected).is_err());
+            assert!(require_cast_effect(&[cue(5, expected)], 4, position, expected).is_ok());
+        }
+    }
+
     #[test]
     fn rope_planner_requires_an_upstairs_neighbour() {
         let rope = TilePos {
