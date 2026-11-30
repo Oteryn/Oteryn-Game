@@ -215,9 +215,13 @@ async fn house_connection(
             &authority,
             &authority,
             &mut server_messages,
-            policy,
-            &mut integrity,
-            false,
+            Join {
+                policy,
+                integrity: &mut integrity,
+                require_session_binding: false,
+                deadline: None,
+                repaired_io: None,
+            },
         )
         .await;
         drop(server_messages);
