@@ -489,6 +489,19 @@ fn project(
             if state.hidden_flags & (1 << filter) != 0 {
                 continue;
             }
+            let left = (ox + u32::from(x - left) * num / den) as f32;
+            let top = (oy + u32::from(y - top) * num / den) as f32;
+            if let AtlasFlagIcon::Local(id) = *icon {
+                super::satellite_map::spawn_local_marker(
+                    &mut commands,
+                    canvas,
+                    &skins,
+                    [left, top],
+                    id,
+                    name,
+                );
+                continue;
+            }
             commands
                 .spawn((
                     ChildOf(canvas),
@@ -498,8 +511,8 @@ fn project(
                     ),
                     Node {
                         position_type: PositionType::Absolute,
-                        left: px((ox + u32::from(x - left) * num / den) as f32),
-                        top: px((oy + u32::from(y - top) * num / den) as f32),
+                        left: px(left),
+                        top: px(top),
                         ..default()
                     },
                 ))
