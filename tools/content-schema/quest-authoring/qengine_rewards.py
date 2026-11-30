@@ -368,7 +368,14 @@ def elane_gloves(inputs):
             {**offer, "requires_premium": True},
         ]
     )
-    return {offer_path: encoded(offers), callback_path: encoded(callbacks)}
+    from chosen_campaign_rewards import colours_greetings, refresh_colours
+
+    greetings = "content/dialogues/quests/chosen-reward-greetings.json"
+    return {
+        offer_path: encoded(offers),
+        callback_path: encoded(refresh_colours(callbacks)),
+        greetings: encoded(colours_greetings(json.loads((ROOT / greetings).read_bytes()))),
+    }
 
 
 def load_module(name, path):
