@@ -1,4 +1,8 @@
 //! Local tracker selection over confirmed drop facts; recent entries have bounded retention.
+#[path = "pending_drops.rs"]
+mod pending_drops;
+pub use pending_drops::PendingDropGroups;
+
 use super::Panel;
 use std::{
     collections::{BTreeMap, VecDeque},
@@ -51,10 +55,7 @@ pub fn select(panel: &mut Panel, value: &str, tracked: bool) -> bool {
         return false;
     }
     if panel.pending_drop_values.remove(&item).is_some() {
-        panel.pending_drop_groups.retain_mut(|group| {
-            group.items.retain(|id| *id != item);
-            !group.items.is_empty()
-        });
+        panel.pending_drop_groups.remove_item(item);
     }
     panel.auto_tracked.remove(&item);
     select_confirmed(panel, item, tracked)
@@ -123,25 +124,9 @@ pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64) -> bool 
 }
 
 pub(super) fn queue_pending(panel: &mut Panel, group: PendingDropGroup) {
-    if panel.pending_drop_groups.len() == MAX_RECENT
-        && let Some(evicted) = panel.pending_drop_groups.pop_front()
-        && evicted.threshold != 0
-    {
-        for item in evicted.items {
-            if let Some(minimum) = panel.pending_drop_values.get_mut(&item) {
-                *minimum =
-                    Some(minimum.map_or(evicted.threshold, |old| old.min(evicted.threshold)));
-            }
-        }
-    }
-    panel.pending_drop_groups.push_back(group);
-}
-
-pub(super) fn resolve_item_value(panel: &mut Panel, item: u32) {
-    // A qualifying receipt that aged out still activates tracking for later receipts.
-    if let Some(Some(threshold)) = panel.pending_drop_values.remove(&item) {
-        try_auto_track(panel, item, threshold);
-    }
+    panel
+        .pending_drop_groups
+        .push(group, &mut panel.pending_drop_values);
 }
 
 pub(super) fn queue_alert(alerts: &mut VecDeque<DropAlert>, item: u32, race: Option<NonZeroU32>) {
@@ -151,26 +136,62 @@ pub(super) fn queue_alert(alerts: &mut VecDeque<DropAlert>, item: u32, race: Opt
     alerts.push_back(DropAlert { item, race });
 }
 
-pub(super) fn resolve_pending(panel: &mut Panel) {
-    let mut deadlines = BTreeMap::new();
+fn replay_items(
+    panel: &mut Panel,
+    items: &mut Vec<u32>,
+    threshold: u64,
+    mut qualifying: impl FnMut(&mut Panel, u32),
+) {
+    items.retain(|&item| {
+        if panel.pending_drop_values.contains_key(&item) {
+            return true;
+        }
+        if panel.auto_tracked.contains(&item) || try_auto_track(panel, item, threshold) {
+            qualifying(panel, item);
+        }
+        false
+    });
+}
+
+fn count_corpses(panel: &mut Panel, counted: &mut bool, corpses: u64) {
+    if !*counted {
+        panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(corpses);
+        *counted = true;
+    }
+}
+
+pub(super) fn resolve_pending(panel: &mut Panel, fallback: Vec<(u32, u64)>) {
     let mut groups = std::mem::take(&mut panel.pending_drop_groups);
-    groups.retain_mut(|group| {
-        group.items.retain(|&item| {
-            if panel.pending_drop_values.contains_key(&item) {
-                return true;
-            }
-            if panel.auto_tracked.contains(&item) || try_auto_track(panel, item, group.threshold) {
-                if !group.counted {
-                    panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
-                    group.counted = true;
+    groups.retain_overflow(|group, corpses| {
+        let mut qualifying = Vec::new();
+        replay_items(panel, &mut group.items, group.threshold, |_, item| {
+            qualifying.push(item);
+        });
+        if !qualifying.is_empty() {
+            count_corpses(panel, &mut group.counted, corpses);
+            // Complete copies of this alert sequence beyond the queue capacity cannot survive.
+            let retained = MAX_TRACKED.div_ceil(qualifying.len()) as u64;
+            for _ in 0..corpses.min(retained) {
+                for &item in &qualifying {
+                    queue_alert(&mut panel.pending_drop_alerts, item, group.race);
                 }
-                queue_alert(&mut panel.pending_drop_alerts, item, group.race);
-                deadlines.insert(
-                    (group.receipt, item),
-                    group.received_at.saturating_add(TRACKED_DROP_LIFETIME),
-                );
             }
-            false
+        }
+        !group.items.is_empty()
+    });
+    for (item, threshold) in fallback {
+        try_auto_track(panel, item, threshold);
+    }
+
+    let mut deadlines = BTreeMap::new();
+    groups.recent.retain_mut(|group| {
+        replay_items(panel, &mut group.items, group.threshold, |panel, item| {
+            count_corpses(panel, &mut group.counted, 1);
+            queue_alert(&mut panel.pending_drop_alerts, item, group.race);
+            deadlines.insert(
+                (group.receipt, item),
+                group.received_at.saturating_add(TRACKED_DROP_LIFETIME),
+            );
         });
         !group.items.is_empty()
     });
@@ -178,6 +199,7 @@ pub(super) fn resolve_pending(panel: &mut Panel) {
     if deadlines.is_empty() {
         return;
     }
+
     let reports = panel
         .reports
         .values_mut()
