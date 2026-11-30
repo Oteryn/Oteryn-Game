@@ -1707,13 +1707,14 @@ pub trait FreshAdmissionAuthority {
         async { SpellCastOutcome::rejected() }
     }
 
-    /// Whether this connection can receive the feedback required by an ordinary spell cast.
-    fn core_spell_feedback_available(
+    fn cast_core_spell_completion(
         &self,
-        _admitted: &AdmittedSession,
-        _spell: std::num::NonZeroU32,
-    ) -> bool {
-        true
+        actor: ExactActorRef,
+        admitted: &AdmittedSession,
+        command_id: u64,
+        intent: SpellCastIntent,
+    ) -> impl Future<Output = Option<SpellCastOutcome>> {
+        self.cast_spell_completion(actor, admitted.game_session_id, command_id, intent)
     }
 
     /// None keeps an ambiguously committed original spell outstanding. It is

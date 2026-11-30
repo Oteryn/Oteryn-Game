@@ -34,3 +34,18 @@ fn find_fiend_arena_relocation_during_sql_keeps_connection() -> TestResult {
 fn find_fiend_action_bar_target_aim_delivers_private_feedback() -> TestResult {
     scenario(115)
 }
+
+#[test]
+fn find_fiend_without_chat_rejects_actor_condition_mute() -> TestResult {
+    scenario(116)
+}
+
+#[test]
+fn find_fiend_party_wait_allows_an_unrelated_position_read() -> TestResult {
+    scenario(117)
+}
+
+#[test]
+fn find_fiend_without_chat_rejects_durable_staff_mute() -> TestResult {
+    scenario(118)
+}

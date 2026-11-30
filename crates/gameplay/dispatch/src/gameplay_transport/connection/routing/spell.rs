@@ -31,12 +31,6 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     Some({
         match decoded {
             Ok(mut intent) => {
-                if !authority.core_spell_feedback_available(admitted, intent.spell) {
-                    return Some(Dispatch::Spell(SpellCastOutcome {
-                        disposition: actor_spell::SpellCastDisposition::NotAvailable,
-                        vitals: None,
-                    }));
-                }
                 if let oteryn_protocol_oteryn::actor_spell::SpellTarget::Position(position) =
                     intent.target
                 {
@@ -50,12 +44,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 // Only the copied decoded coordinates change. Continuity keeps
                 // command.payload, including its original wire replay binding.
                 match authority
-                    .cast_spell_completion(
-                        actor,
-                        admitted.game_session_id,
-                        command.command_id,
-                        intent,
-                    )
+                    .cast_core_spell_completion(actor, admitted, command.command_id, intent)
                     .await
                 {
                     Some(outcome) => Dispatch::Spell(outcome),

@@ -1,5 +1,11 @@
 use super::*;
 
+enum CastFeedback<'a> {
+    Chat,
+    Core { chat_selected: bool },
+    Parameter(&'a mut Option<oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastResult>),
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn cast_actor_spell(
         &self,
@@ -39,9 +45,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         intent: actor_spell::SpellCastIntent,
     ) -> Option<actor_spell::SpellCastOutcome> {
-        let outcome = self
-            .cast_spell_dispatch(actor, game_session_id, command_id, intent)
-            .await;
+        self.complete_actor_spell_with_chat(actor, game_session_id, command_id, intent, None)
+            .await
+    }
+
+    pub(in crate::gameplay_transport) async fn complete_actor_spell_with_chat(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        command_id: u64,
+        intent: actor_spell::SpellCastIntent,
+        chat_selected: Option<bool>,
+    ) -> Option<actor_spell::SpellCastOutcome> {
+        let outcome = if let Some(chat_selected) = chat_selected {
+            self.cast_spell_dispatch_with_parameter(
+                actor,
+                game_session_id,
+                command_id,
+                intent,
+                None,
+                CastFeedback::Core { chat_selected },
+            )
+            .await
+        } else {
+            self.cast_spell_dispatch(actor, game_session_id, command_id, intent)
+                .await
+        };
         if outcome.is_some() {
             self.settle_pacified_target(actor, game_session_id).await;
         }
@@ -66,7 +95,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command_id,
                 intent.intent,
                 Some(&intent),
-                Some(&mut result),
+                CastFeedback::Parameter(&mut result),
             )
             .await?;
         self.settle_pacified_target(actor, session).await;
@@ -86,7 +115,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command_id,
             intent,
             None,
-            None,
+            CastFeedback::Chat,
         )
         .await
     }
@@ -98,9 +127,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         intent: actor_spell::SpellCastIntent,
         parameter: Option<&oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastIntent>,
-        wire_result: Option<
-            &mut Option<oteryn_protocol_oteryn::actor_spell_v2::ParameterSpellCastResult>,
-        >,
+        feedback: CastFeedback<'_>,
     ) -> Option<actor_spell::SpellCastOutcome> {
         // Convert once before all ordinary, native combat and world-item consumers.
         let mut intent = intent;
@@ -141,8 +168,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // CONDITIONS-0 §3.5: the condition gates answer next, ahead of every dispatcher.
         let gated = {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
+            let (runtime, states, _) = self.lock_spell_cast_owners(false).await;
             actor_spell::condition_gated_cast(
                 &runtime,
                 &states,
@@ -161,9 +187,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ));
             return Some(actor_spell::SpellCastOutcome::rejected());
         }
+        if let CastFeedback::Core { chat_selected } = feedback
+            && !(chat_selected && self.states.chat.knows(game_session_id))
+            && self
+                .spells
+                .indexed(intent.spell)
+                .is_some_and(actor_spell::is_find_fiend)
         {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
+            return Some(actor_spell::SpellCastOutcome {
+                disposition: actor_spell::SpellCastDisposition::NotAvailable,
+                vitals: None,
+            });
+        }
+        {
+            let (runtime, states, _) = self.lock_spell_cast_owners(false).await;
             if self
                 .spells
                 .source_indexed(intent.spell)
@@ -218,7 +255,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     actor_spell::SpellCastOutcome::rejected()
                 }
             };
-            if let Some(wire_result) = wire_result {
+            if let CastFeedback::Parameter(wire_result) = feedback {
                 *wire_result = dispatch.result;
             } else if let Some(feedback) = dispatch.result.and_then(|result| result.feedback)
                 && !feedback.text.is_empty()
@@ -350,7 +387,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 command_id,
                 cast,
                 parameter.as_ref(),
-                None,
+                CastFeedback::Chat,
             )
             .await?;
         self.settle_pacified_target(actor, session).await;

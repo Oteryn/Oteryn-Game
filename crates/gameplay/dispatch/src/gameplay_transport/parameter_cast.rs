@@ -376,15 +376,23 @@ fn prepare_find_fiend(
     })
 }
 
-async fn completed_fiend_bestiary(
-    tx: &mut Transaction<'_, Postgres>,
-    character: crate::domain::CharacterId,
+fn current_fiend_definition(
     runtime: &ChannelRuntimeV1,
-    content: &NativeGameplayState,
-    target: ExactActorRef,
-) -> Option<u32> {
-    let snapshot = runtime.companion_snapshot(target).ok()?;
-    let policy = &snapshot.state.policy;
+    caster: MovementLocalPosition,
+    now: SemanticTimeMicros,
+) -> Option<(
+    ExactActorRef,
+    std::sync::Arc<crate::content::creature_policy::CompiledCreaturePolicy>,
+)> {
+    let target = runtime.nearest_fiendish(caster, now.get())?;
+    let snapshot = runtime.companion_snapshot(target.actor).ok()?;
+    Some((target.actor, snapshot.state.policy))
+}
+
+fn fiend_bestiary_requirement<'a>(
+    content: &'a NativeGameplayState,
+    policy: &crate::content::creature_policy::CompiledCreaturePolicy,
+) -> Option<(&'a str, u32)> {
     let record = content.creature_profiles().records.iter().find(|record| {
         record.profile.target.key == policy.definition_key
             && record.profile.target.revision == policy.definition_revision
@@ -393,12 +401,23 @@ async fn completed_fiend_bestiary(
     else {
         return None;
     };
-    let threshold = *profile.bestiary.as_ref()?.kill_thresholds.last()?;
+    Some((
+        &record.profile.target.key,
+        *profile.bestiary.as_ref()?.kill_thresholds.last()?,
+    ))
+}
+
+async fn completed_fiend_bestiary(
+    tx: &mut Transaction<'_, Postgres>,
+    character: crate::domain::CharacterId,
+    race: &str,
+    threshold: u32,
+) -> Option<u32> {
     let count: i64 = sqlx::query_scalar(
         "SELECT kill_count FROM game_character_bestiary_progress WHERE character_id=encode($1,'hex')::uuid AND race_key=$2",
     )
     .bind(character.as_bytes().as_slice())
-    .bind(&policy.definition_key)
+    .bind(race)
     .fetch_optional(&mut **tx)
     .await
     .ok()??;
@@ -432,6 +451,7 @@ async fn prepare_parameter(
     fence: CurrentCharacterGameplayFence,
     command: CommandRef,
     now: SemanticTimeMicros,
+    fiend_bestiary: Option<u32>,
 ) -> Result<PreparedParameterCast, SpellCastDisposition> {
     let Execution::NativeProfile(profile) = &spell.execution else {
         return Err(SpellCastDisposition::Rejected);
@@ -572,20 +592,8 @@ async fn prepare_parameter(
     match behavior["key"].as_str() {
         Some("creature_appearance") => (),
         Some("locate_message") if params["source"].as_str() == Some("nearest_fiendish") => {
-            let completed_threshold = match runtime.nearest_fiendish(p, now.get()) {
-                Some(target) => {
-                    completed_fiend_bestiary(tx, fence.character_id, runtime, content, target.actor)
-                        .await
-                }
-                None => None,
-            };
-            result = prepare_find_fiend(
-                runtime,
-                p,
-                now,
-                intent.parameter.as_deref(),
-                completed_threshold,
-            )?;
+            result =
+                prepare_find_fiend(runtime, p, now, intent.parameter.as_deref(), fiend_bestiary)?;
         }
         Some("locate_message") if params["source"].as_str() == Some("online_player") => {
             let plan = crate::spell::find_person_execution::plan_find_person_in_transaction(
@@ -917,7 +925,7 @@ pub fn restore_parked_parameter(
     }
 }
 impl super::super::ComposedFreshAdmission<'_, '_, '_> {
-    async fn lock_fiend_cast_owners(
+    pub(in crate::gameplay_transport) async fn lock_spell_cast_owners(
         &self,
         needs_objects: bool,
     ) -> (
@@ -1135,7 +1143,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         };
         let find_fiend = is_find_fiend(spell);
         let (mut runtime, mut states) = if find_fiend {
-            let (runtime, states, _) = self.lock_fiend_cast_owners(false).await;
+            let (runtime, states, _) = self.lock_spell_cast_owners(false).await;
             (runtime, states)
         } else {
             (
@@ -1198,7 +1206,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             ) else {
                 return rejected();
             };
-            Some((position, state.clone()))
+            let target = current_fiend_definition(&runtime, position.position(), self.owner_now());
+            let bestiary = target
+                .as_ref()
+                .and_then(|(_, policy)| fiend_bestiary_requirement(content, policy));
+            Some((position, state.clone(), target, bestiary))
         } else {
             None
         };
@@ -1264,8 +1276,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         // await. Deadline cancellation cannot discard the original occurrence:
         // before the commit window it stays in the context, after it the window
         // parks it in the lane.
-        // Release Find Fiend's owners during durable reads. The caster is checked
-        // against its snapshot before sampling the live fiend and reserving the cast.
+        // Release Find Fiend's owners during durable reads. Recheck the caster and
+        // selected fiend before reserving a fresh cast.
         let guards = if find_fiend {
             drop(states);
             drop(runtime);
@@ -1298,12 +1310,18 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     &mut tx,&authority,&definition,&intent).await.map_err(|_|DurabilityError::Unavailable)?;
                 let reconnect = crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(
                     &mut tx,&authority,&original_fence,&item_fence).await?;
-                Some((read, history, reconnect))
+                let mut bestiary = None;
+                if pending.is_none() && history.is_none() && intent.parameter.is_none()
+                    && let Some((race, threshold)) = fiend_caster.as_ref().and_then(|(_, _, _, bestiary)| *bestiary)
+                {
+                    bestiary = completed_fiend_bestiary(&mut tx, fence.character_id, race, threshold).await;
+                }
+                Some((read, history, reconnect, bestiary))
             } else {
                 None
             };
             let mut fiend_guards = if find_fiend {
-                Some(owner.lock_fiend_cast_owners(pending.is_none()).await)
+                Some(owner.lock_spell_cast_owners(pending.is_none()).await)
             } else {
                 None
             };
@@ -1315,8 +1333,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     (None,None)=>return Err(DurabilityError::Unavailable),
                 };
                 let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
-                let owned=if let Some((read,history,_))=&fiend_io {
-                    let (position, before) = fiend_caster.as_ref().ok_or(DurabilityError::Unavailable)?;
+                let owned=if let Some((read,history,_,_))=&fiend_io {
+                    let (position, before, _, _) = fiend_caster.as_ref().ok_or(DurabilityError::Unavailable)?;
                     runtime.owner_fence().map_err(|_|DurabilityError::Unavailable)?;
                     let current_position = runtime.read_actor_position(actor).map_err(|_|DurabilityError::Unavailable)?;
                     if state != before || current_position != *position {
@@ -1335,7 +1353,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 };
                 if pending.is_none(){
                     let loaded;
-                    let history=if let Some((_,history,_))=&fiend_io {
+                    let history=if let Some((_,history,_,_))=&fiend_io {
                         history.as_ref()
                     } else {
                         let definition=parameter_definition(spell).ok_or(DurabilityError::Unavailable)?;
@@ -1354,10 +1372,16 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         locked_objects=owner.door.lock().await;
                         &*locked_objects
                     };
-                    // Find Fiend's preparation reads only the live owner and the qualified
-                    // tile. The other parameter callbacks can need transaction-bound I/O.
+                    // Find Fiend uses the bestiary read captured outside the Channel turn.
+                    let now = owner.owner_now();
+                    if let Some((position, _, target, _)) = &fiend_caster
+                        && current_fiend_definition(runtime, position.position(), now) != *target
+                    {
+                        return Ok(rejected());
+                    }
+                    let bestiary = fiend_io.as_ref().and_then(|(_, _, _, bestiary)| *bestiary);
                     let prepared=match prepare_parameter(&mut tx,&authority,&FreshAdmissionStore::from_root(owner.root.clone()),runtime,states,room,objects,content,owned.clone(),
-                        spell,intent.clone(),fence,command,owner.owner_now()).await{
+                        spell,intent.clone(),fence,command,now,bestiary).await{
                         Ok(p)=>p,Err(disposition)=>return Ok(ParameterCastDispatch{cast:NativeCastDispatch::Outcome(SpellCastOutcome{disposition,vitals:None}),result:None}),
                     };
                     *pending=Some(prepared);
@@ -1365,7 +1389,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 let attempt=pending.as_mut().ok_or(DurabilityError::Unavailable)?;
                 let loaded_reconnect;
                 let reconnect=match &fiend_io {
-                    Some((_,_,reconnect))=>reconnect.as_ref(),
+                    Some((_,_,reconnect,_))=>reconnect.as_ref(),
                     None=>{
                         loaded_reconnect=crate::durability::admission_journal::spell_reconnect::prove_pending_spell_reconnect(&mut tx,&authority,&attempt.fence,&item_fence).await?;
                         loaded_reconnect.as_ref()
@@ -1382,7 +1406,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     runtime.reserve_spell_batch(&mut installation.physical).map_err(|_|DurabilityError::Unavailable)?;
                 }
                 let existing=match fiend_io {
-                    Some((_,history,_))=>history,
+                    Some((_,history,_,_))=>history,
                     None=>crate::durability::spell_parameter_result::read_parameter_result_in_transaction(&mut tx,&authority,&attempt.definition,&attempt.intent).await.map_err(|_|DurabilityError::Unavailable)?,
                 };
                 if let Some(record)=&existing
@@ -1429,8 +1453,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     // The writer holds the exact-command lock and found no historical receipt.
                     // Only a successful rollback proves this attempt cannot later COMMIT.
                     tx.rollback().await.map_err(|_|DurabilityError::Unavailable)?;
-                    let mut runtime=owner.runtime.lock().await;
-                    let states=owner.states.spell_states.lock().await;
+                    let (mut runtime,states,_)=owner.lock_spell_cast_owners(false).await;
                     if installation.physical.will_apply(){
                         runtime.release_definitely_uncommitted_spell_batch(&installation.physical)
                             .map_err(|_|DurabilityError::Unavailable)?;
@@ -1490,8 +1513,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             // From here every early return parks the attempt through the window's Drop.
             let training=training.map(|p|p.after_commit(&proof)).transpose().map_err(|_|DurabilityError::InvalidStoredState)?;
             let receipt=training.as_ref().map(|r|match r{BuildCommitOutcome::Committed(r)|BuildCommitOutcome::AlreadyCommitted(r)=>r});
-            let mut runtime=owner.runtime.lock().await;
-            let mut states=owner.states.spell_states.lock().await;
+            let (mut runtime,mut states,_)=owner.lock_spell_cast_owners(false).await;
             // Phase 1: every fallible check borrows the attempt; nothing moves.
             let checked={
                 let attempt=window.attempt();

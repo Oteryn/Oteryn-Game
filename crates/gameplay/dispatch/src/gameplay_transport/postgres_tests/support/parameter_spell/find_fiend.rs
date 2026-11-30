@@ -62,11 +62,11 @@ pub(super) async fn exercise(
         .states
         .chat
         .admit(observer_session, "Fixture Watcher", owner.owner_now());
-    let explicit = matches!(case, 111 | 112 | 114);
+    let explicit = matches!(case, 111 | 112 | 114 | 117);
     let capabilities: &[u32] = match case {
         111 => &[4, 6, 608],
-        112 | 114 => &[4, 6, 7, 608],
-        113 => &[4, 6],
+        112 | 114 | 117 => &[4, 6, 7, 608],
+        113 | 116 | 118 => &[4, 6],
         115 => &[4, 6, 7, actor_spell::CAPABILITY_SPELL_AIM_MODE_V1],
         _ => &[4, 6, 7],
     };
@@ -135,11 +135,27 @@ pub(super) async fn exercise(
     };
     let caster = admitted.runtime_actor.ok_or("caster")?;
     let session = admitted.game_session_id;
+    let muted = matches!(case, 116 | 118);
+    let without_feedback = case == 113 || muted;
+    if case == 116 {
+        owner.states.test_owner_time.store(1_001, std::sync::atomic::Ordering::Relaxed);
+        crate::gameplay_transport::actor_spell::tests::gate_player(
+            &mut *owner.states.spell_states.lock().await,
+            caster,
+            session,
+            "muted",
+        );
+    }
+    let _staff = if case == 118 {
+        Some(commit_staff_mute(h, owner, session).await?)
+    } else {
+        None
+    };
     let mut commands = vec![command.clone()];
     if case == 114 {
         commands.push(command);
     }
-    let starting_mana = if case == 113 {
+    let starting_mana = if without_feedback {
         Some(mana(owner, caster, session).await?)
     } else {
         None
@@ -149,19 +165,29 @@ pub(super) async fn exercise(
         &mut admitted,
         &commands,
         false,
-        !explicit && case != 113,
+        !explicit && !without_feedback,
     );
-    let (results, feedback) = if matches!(case, 112 | 114) {
+    let (results, feedback) = if matches!(case, 112 | 114 | 117) {
         let mut tx = h.pool.begin().await?;
         let blocker = sqlx::query_scalar("SELECT pg_backend_pid()")
             .fetch_one(&mut *tx)
             .await?;
-        sqlx::query("LOCK TABLE game_spell_parameter_results IN ACCESS EXCLUSIVE MODE")
-            .execute(&mut *tx)
-            .await?;
+        let blocked_query = if case == 117 {
+            let world = id(42).iter().map(|byte| format!("{byte:02x}")).collect::<String>();
+            sqlx::query("SELECT pg_advisory_xact_lock(45,hashtext($1))")
+                .bind(world)
+                .execute(&mut *tx)
+                .await?;
+            "%pg_advisory_xact_lock(45,%"
+        } else {
+            sqlx::query("LOCK TABLE game_spell_parameter_results IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *tx)
+                .await?;
+            "%FROM game_spell_parameter_results%"
+        };
         let observe = async {
             let observed: TestResult = async {
-                wait_until_blocked(h, blocker).await?;
+                wait_until_blocked(h, blocker, blocked_query).await?;
                 if case == 114 {
                     let mut runtime =
                         tokio::time::timeout(Duration::from_millis(500), owner.runtime.lock())
@@ -178,10 +204,9 @@ pub(super) async fn exercise(
                         owner.observe_actor_position(observer),
                     )
                     .await;
-                    assert!(
-                        position.is_ok_and(|position| position.is_some()),
-                        "position observation blocked behind the Find Fiend SQL read"
-                    );
+                    if !position.is_ok_and(|position| position.is_some()) {
+                        return Err("position observation blocked behind Find Fiend SQL".into());
+                    }
                 }
                 Ok(())
             }
@@ -214,16 +239,19 @@ pub(super) async fn exercise(
         assert!(subsequent.feedback.is_some());
         return Ok(());
     }
-    assert_eq!(*status, CommandStatus::Accepted);
     if let Some(starting_mana) = starting_mana {
         assert_eq!(mana(owner, caster, session).await?, starting_mana);
-        assert_eq!(
-            actor_spell::decode_spell_cast_result(payload).map_err(debug)?,
-            actor_spell::SpellCastDisposition::NotAvailable
-        );
+        let (expected_status, expected_disposition) = if muted {
+            (CommandStatus::Rejected, actor_spell::SpellCastDisposition::Rejected)
+        } else {
+            (CommandStatus::Accepted, actor_spell::SpellCastDisposition::NotAvailable)
+        };
+        assert_eq!(*status, expected_status);
+        assert_eq!(actor_spell::decode_spell_cast_result(payload).map_err(debug)?, expected_disposition);
         assert!(feedback.is_empty());
         return Ok(());
     }
+    assert_eq!(*status, CommandStatus::Accepted);
     let expected = "The monster is below you. Be prepared to find a creature of difficulty level \"Unknown\".";
     if explicit {
         let result = wire::decode_parameter_spell_cast_result(payload).map_err(debug)?;
@@ -266,21 +294,21 @@ async fn mana(
     actor: ExactActorRef,
     session: GameSessionId,
 ) -> TestResult<u32> {
-    let runtime = owner.runtime.lock().await;
-    let states = owner.states.spell_states.lock().await;
+    let (runtime, states, _) = owner.lock_spell_cast_owners(false).await;
     let (_, vitals) =
         crate::gameplay_transport::actor_spell::observe_vitals(&runtime, &states, actor, session)
             .ok_or("caster vitals")?;
     Ok(vitals.mana)
 }
 
-async fn wait_until_blocked(h: &Harness, blocker: i32) -> TestResult {
+async fn wait_until_blocked(h: &Harness, blocker: i32, blocked_query: &str) -> TestResult {
     tokio::time::timeout(Duration::from_secs(15), async {
         loop {
             let blocked: bool = sqlx::query_scalar(
-                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)) AND query LIKE '%FROM game_spell_parameter_results%')",
+                "SELECT EXISTS (SELECT 1 FROM pg_stat_activity WHERE $1 = ANY(pg_blocking_pids(pid)) AND query LIKE $2)",
             )
             .bind(blocker)
+            .bind(blocked_query)
             .fetch_one(&h.pool)
             .await?;
             if blocked {
@@ -290,4 +318,44 @@ async fn wait_until_blocked(h: &Harness, blocker: i32) -> TestResult {
         }
     }).await??;
     Ok(())
+}
+
+async fn commit_staff_mute(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    session: GameSessionId,
+) -> TestResult<super::super::staff_fixtures::Signing> {
+    use crate::durability::staff::rules::Action;
+    use super::super::staff_fixtures::{Signing, canonical, hex};
+    use oteryn_protocol_oteryn::staff;
+
+    fn clock() -> Option<(u64, u64)> {
+        let now = u64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH).ok()?.as_millis()).ok()?;
+        Some((now, now))
+    }
+
+    let signing = Signing::new()?;
+    signing.bootstrap(h).await?;
+    let fence = current_fence(owner, session).await?.item_fence();
+    let (now, _) = clock().ok_or("staff fixture clock")?;
+    let mute = signing.request(
+        2,
+        &signing.config.newest_activation_sha256,
+        120,
+        now,
+        Action::Mute {
+            character_id: hex(fence.character_id.as_bytes()),
+            duration_ms: "60000".into(),
+        },
+    );
+    let result = owner.root
+        .submit_staff(owner.character, owner.holder, fence, signing.sign(&canonical(&mute)?, false)?, false, clock)
+        .await?.ok_or("committed staff mute")?;
+    assert_eq!(staff::decode_result(&result)?.disposition, 1);
+    let ends_at = owner.root
+        .staff_mute_for_session(owner.character, owner.holder, fence)
+        .await?.ok_or("durable staff sanction")?;
+    assert!(ends_at > now);
+    assert!(owner.staff_muted(session).await);
+    Ok(signing)
 }
