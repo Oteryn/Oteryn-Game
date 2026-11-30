@@ -1339,6 +1339,9 @@ pub(super) async fn move_loop_item_with_house_capacity(
             },
         },
     };
+    let weights = NativeItemWeights(native)
+        .for_pickup(admission, fence.game_session_id)
+        .await;
     let committed = match seed_result {
         Ok(Some(result)) => Ok(result),
         Ok(None) if assembly_target.is_some() => {
@@ -1368,8 +1371,6 @@ pub(super) async fn move_loop_item_with_house_capacity(
                 .retry_durability("item_loop_move", || {
                     let loop_request = loop_request.clone();
                     async {
-                        let content =
-                            NativeItemWeights(native).with_wheel(admission.premium_coordinator);
                         // Capability 510: the placed entry takes the requested slot in the same transaction.
                         match request.slot {
                             Some(slot) => {
@@ -1381,7 +1382,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                                         admission.holder,
                                         &fence,
                                         command_ref,
-                                        &content,
+                                        &weights,
                                         loop_request,
                                         slot,
                                     )
@@ -1396,7 +1397,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
                                         admission.holder,
                                         &fence,
                                         command_ref,
-                                        &content,
+                                        &weights,
                                         loop_request,
                                     )
                                     .await
