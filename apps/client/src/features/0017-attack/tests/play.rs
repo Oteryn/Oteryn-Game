@@ -299,6 +299,8 @@ fn active_named_battle_list_survives_character_switches() -> Result<(), Box<dyn 
 
 #[path = "metadata.rs"]
 mod metadata;
+#[path = "e2e_g19.rs"]
+mod e2e_g19;
 
 #[test]
 fn o014_battle_list_filters_by_type_and_sorts_by_each_choice() {

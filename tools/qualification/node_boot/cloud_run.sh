@@ -54,10 +54,10 @@ summarize() {
       reason = (cause != "" ? cause : evidence)
       if (tolower(reason) ~ /password|postgres:\/\/|postgresql:\/\/|secret|token|key=/) reason = ""
       gsub(/\|/, "_", reason)
-      if (row == "C20c") {
-        c20c_full_count++
-        c20c_full = verdict
-        c20c_full_reason = reason
+      if (row == "C20c" || row == "G19") {
+        paired_count[row]++
+        paired_status[row] = verdict
+        paired_reason[row] = reason
       } else printf "%s|%s|%s\n", row, verdict, reason
     }
     $1 == "SEAM_EVIDENCE" && $3 ~ /^scenario=[[:alnum:]_.-]+\.client$/ {
@@ -76,13 +76,16 @@ summarize() {
       }
     }
     END {
-      if (c20c_full_count > 0) {
-        client = "C20c.client"
-        if (c20c_full_count != 1) print "C20c.full|FAIL|ambiguous-full-verdict"
-        else if (c20c_full != "PASS") printf "C20c.full|FAIL|%s\n", c20c_full_reason
+      split("C20c G19", pairs, " ")
+      for (pair = 1; pair <= 2; pair++) {
+        row = pairs[pair]
+        if (!(row in paired_count)) continue
+        client = row ".client"
+        if (paired_count[row] != 1) printf "%s.full|FAIL|ambiguous-full-verdict\n", row
+        else if (paired_status[row] != "PASS") printf "%s.full|FAIL|%s\n", row, paired_reason[row]
         else if (server_failed[client] || count[client] != 1 || status[client] != "PASS")
-          print "C20c.full|FAIL|paired-client-replay-failed"
-        else print "C20c.full|PASS|"
+          printf "%s.full|FAIL|paired-client-replay-failed\n", row
+        else printf "%s.full|PASS|\n", row
       }
       for (i = 1; i <= total; i++) {
         row = order[i]

@@ -62,7 +62,9 @@ def selected_rows(batch):
         scenarios.add("C20c.client")
     if "C20b.full" in scenarios:
         scenarios.add("C20b.client")
-    return scenarios, set(rows.values())
+    if "G19.full" in scenarios:
+        scenarios.add("G19.client")
+    return scenarios, set(rows.values()) | {"G19.client"}
 
 
 S04C_ROWS = {"S04c.full", "S04c.client"}
@@ -178,6 +180,24 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
             "--", "--ignored", "--exact", "--nocapture",
         ]
 
+    if row == "G19":
+        evidence = re.findall(
+            r"^SEAM_EVIDENCE G19 wire capture (.+)$",
+            log.read_text(errors="replace"), re.MULTILINE,
+        )
+        if len(evidence) != 1:
+            return "capture-missing"
+        expected = {
+            f"{name}={hashlib.sha256((captures / name).read_bytes()).hexdigest()}"
+            for name in names
+        }
+        if len(evidence[0].split()) != len(names) or set(evidence[0].split()) != expected:
+            return "capture-stale"
+        test_filter = [
+            f"play::tests::feature_0017_attack::e2e_g19::{test}",
+            "--", "--ignored", "--exact", "--nocapture",
+        ]
+
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
@@ -192,6 +212,11 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
         (captures / "c20b.replay.log").write_text(result.stdout)
         if any(f"{name}={hashlib.sha256((captures / name).read_bytes()).hexdigest()}"
                not in observed for name in names):
+            return "capture-stale"
+    if row == "G19":
+        (captures / "g19.replay.log").write_text(result.stdout)
+        if any(f"{name}={hashlib.sha256((captures / name).read_bytes()).hexdigest()}"
+               not in expected for name in names):
             return "capture-stale"
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (

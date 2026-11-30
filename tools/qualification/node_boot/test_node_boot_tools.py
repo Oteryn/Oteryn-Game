@@ -205,6 +205,36 @@ class C20cReplayTests(unittest.TestCase):
 
 
 class ClassARowWiringTests(unittest.TestCase):
+    def test_g19_requires_both_verdicts_and_the_logged_capture(self):
+        replay = load("client_replay")
+        self.assertEqual(replay.selected_rows("251:1")[0], {"G19.full", "G19.client"})
+        [(package, test, names)] = replay.replay_targets()["g19"]
+        self.assertEqual(package, "oteryn-client")
+        self.assertEqual(test, "e2e_g19_replays_live_battle_metadata")
+        self.assertEqual(names, {"g19-server.bin", "g19-client.bin", "g19-meta.json"})
+
+        with tempfile.TemporaryDirectory() as directory:
+            captures = Path(directory)
+            for name in names:
+                (captures / name).write_bytes(name.encode())
+            hashes = " ".join(
+                f"{name}={hashlib.sha256((captures / name).read_bytes()).hexdigest()}"
+                for name in names
+            )
+            log = captures / "stage.log"
+            log.write_text(f"SEAM_EVIDENCE G19 wire capture {hashes}\n")
+            (captures / "g19-server.bin").write_bytes(b"bytes from a different journey")
+            server = [("e2e_capture", "CAPTURED")]
+            self.assertEqual(
+                replay.replay_cause("G19", package, test, names, captures, 0, server, log),
+                "capture-stale",
+            )
+            (captures / "g19-meta.json").unlink()
+            self.assertEqual(
+                replay.replay_cause("G19", package, test, names, captures, 0, server, log),
+                "capture-missing",
+            )
+
     def test_c20b_full_selects_its_named_client_replay(self):
         replay = load("client_replay")
         self.assertEqual(replay.selected_rows("230:1")[0], {"C20b.full", "C20b.client"})

@@ -48,8 +48,8 @@ impl PlayLink {
             );
             return false;
         };
-        if let Some(action) = mailbox.world_context.targeting_action() {
-            if action == Action::UseOn(source) || rune || mailbox.world_context.rune_targeting {
+        if let Some(Action::UseOn(origin)) = mailbox.world_context.targeting_action() {
+            if origin == source || rune || mailbox.world_context.rune_targeting {
                 mailbox.world_context.set_feedback(
                     tr!("Use with: choose another target").into(),
                     std::time::Instant::now(),
@@ -144,7 +144,7 @@ impl PlayView {
             );
             return true;
         }
-        let Some(action) = mailbox.world_context.targeting_action() else {
+        let Some(Action::UseOn(source)) = mailbox.world_context.targeting_action() else {
             return false;
         };
         let position = oteryn_session::ActorPosition {
@@ -157,7 +157,7 @@ impl PlayView {
             self.world_context_target(tile),
             position,
         );
-        if matches!(action, Action::UseOn(source) if target == Target::Item(source)) {
+        if target == Target::Item(source) {
             mailbox.world_context.set_feedback(
                 tr!("Use with: choose another target").into(),
                 std::time::Instant::now(),

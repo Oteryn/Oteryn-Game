@@ -280,9 +280,9 @@ include!("full_row_g15_mount.rs");
 include!("full_row_g16_mount.rs");
 include!("full_row_g17_mount.rs");
 include!("full_row_g18_mount.rs");
-#[path = "harness_support.rs"]
-mod harness_support;
 include!("full_row_g19_mount.rs");
+#[path = "client_row_g19.rs"]
+mod client_row_g19;
 include!("full_row_g20_mount.rs");
 include!("full_row_g21_mount.rs");
 include!("full_row_g22_mount.rs");
@@ -3044,6 +3044,11 @@ pub(super) async fn journeys(
             if e2e_row_selected(251) {
                 verdict::indexed("G19.full", async {
                     full_row_g19::run_packet(clients).await;
+                    release_row_characters(clients).await
+                })
+                .await;
+                verdict::indexed("G19.client", async {
+                    client_row_g19::run(clients).await;
                     release_row_characters(clients).await
                 })
                 .await;

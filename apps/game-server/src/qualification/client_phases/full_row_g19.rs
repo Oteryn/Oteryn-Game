@@ -37,7 +37,7 @@ fn compact(value: &str) -> String {
 
 const CAPABILITY: u32 = 17;
 
-fn own(client: &DevClientSession) -> TestResult<EntityRef> {
+pub(super) fn own(client: &DevClientSession) -> TestResult<EntityRef> {
     let entities = client
         .world_entities()
         .ok_or("step=admit observed=no-entity-view")?;
@@ -56,7 +56,7 @@ fn seen(client: &DevClientSession, identity: [u8; 16]) -> Option<EntityRef> {
         .map(|entry| entry.entity)
 }
 
-fn check_events(client: &mut DevClientSession) -> TestResult {
+pub(super) fn check_events(client: &mut DevClientSession) -> TestResult {
     let duplicates = client.session_mut().take_duplicate_outcomes();
     if !duplicates.is_empty() {
         return Err(
@@ -115,7 +115,7 @@ fn unknown_entity() -> EntityRef {
 }
 
 /// The World bootstrap creates these two characters with NODE_BOOT_PROFILE.
-fn provisioned_family() -> TestResult<u8> {
+pub(super) fn provisioned_family() -> TestResult<u8> {
     // Global Battle List filters use vocation families. These are command 740's
     // wire discriminants for those families, using the declared bootstrap input.
     // https://tibia.fandom.com/wiki/Battle_Window
