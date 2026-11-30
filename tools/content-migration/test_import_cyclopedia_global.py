@@ -27,7 +27,9 @@ class ClientWeightAdmission(unittest.TestCase):
     def test_capture_weights_match_client(self):
         weights = cyclopedia.load_weights(ROOT)
         for identifier, expected in {
-            # The Global 2025-10-21 update reduced gold coins to 0.01 oz.
+            283: 100,
+            284: 135,
+            285: 75,
             3031: 1,
             3035: 10,
             3043: 10,

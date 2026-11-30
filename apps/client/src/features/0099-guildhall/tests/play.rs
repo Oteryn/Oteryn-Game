@@ -297,3 +297,25 @@ impl<T, E: std::fmt::Debug> Checked<T> for Result<T, E> {
         self.map_err(|error| format!("{error:?}").into())
     }
 }
+
+mod confirmed_roster {
+    include!("confirmed_roster.rs");
+}
+
+#[test]
+fn guildhall_transfer_picks_successor_from_confirmed_roster() -> Result<(), Error> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| -> Result<(), Error> {
+            let runtime = oteryn_client_runtime::ClientRuntime::new().checked()?;
+            runtime
+                .block_on(async {
+                    tokio::time::timeout(Duration::from_secs(10), confirmed_roster::scenario())
+                        .await
+                })
+                .checked()?
+                .checked()?
+        })?
+        .join()
+        .map_err(|_| "confirmed roster test thread panicked")?
+}

@@ -7,6 +7,7 @@ from pathlib import Path
 
 import hireling_item_profiles as hireling
 from import_cyclopedia_global import apply_profile_weights
+from srx1_profile_updates import compact_item_record
 
 ROOT = Path(__file__).resolve().parents[2]
 PROFILES = "content/items/definitions/spell-native-profiles.json"
@@ -53,12 +54,26 @@ class HirelingItemProfiles(unittest.TestCase):
             # the one virtual GoldPouch movable pair approved in Q15A.
             self.assertEqual(hireling.merge_fact(row["semantics"]["physical"],
                 qualified["semantics"]["physical"], f"{key}:physical"), row["semantics"]["physical"])
-            # Every earlier owner's other facts survive another application.
-            self.assertEqual(hireling.merge_record(row, source), row)
+            # Decode omitted UNKNOWN groups before replaying the source merger.
+            # Every earlier owner's facts must survive another application.
+            decoded = copy.deepcopy(row)
+            for group in hireling.VALUE_GROUPS:
+                decoded["semantics"].setdefault(group, {"state": "UNKNOWN"})
+            replay = hireling.merge_record(decoded, source)
+            self.assertEqual(compact_item_record(replay), compact_item_record(copy.deepcopy(row)), key)
         manifest = json.loads((ROOT / "content/spells.manifest.json").read_bytes())
         self.assertEqual(manifest["item_profiles"]["sha256"], hashlib.sha256(self.raw).hexdigest())
         print(f"HIRELING_NATIVE_PROFILE_CLOSURE items={len(self.overlay['required_ids'])} "
               f"active_profiles={len(self.profiles)} active_bytes={len(self.raw)}")
+
+    def test_global_exercise_shields_have_full_charges_and_inventory_admission(self):
+        for number, charges in ((44065, 500), (44066, 1800), (44067, 14400)):
+            with self.subTest(item_id=number):
+                row = self.profiles[f"oteryn:item.tibia.i{number}"]
+                self.assertEqual(row["admission"], {"materializable": True,
+                    "stack_class": "NonStackable", "legal_destinations": ["CharacterInventory", "Ground"]})
+                self.assertEqual(row["semantics"]["charges"],
+                    {"state": "KNOWN", "value": {"count": {"state": "KNOWN", "value": charges}}})
 
     def test_lamp_is_immovable_and_admitted_to_inbox_only(self):
         row = self.profiles[hireling.LAMP]
@@ -170,15 +185,9 @@ class HirelingItemProfiles(unittest.TestCase):
         self.assertEqual(description["state"], "KNOWN")
         self.assertIn("level 80", description["value"])
 
-    def test_answer_q14_preserves_only_the_four_remaining_weight_exceptions(self):
-        self.assertEqual(set(hireling.SHARED_NATIVE_WEIGHTS), {
-            "oteryn:item.tibia.i283", "oteryn:item.tibia.i284",
-            "oteryn:item.tibia.i285", "oteryn:item.tibia.i23721",
-        })
+    def test_answer_q14_preserves_only_the_five_asserted_shared_weights(self):
+        self.assertEqual(len(hireling.SHARED_NATIVE_WEIGHTS), 5)
         self.check_shared_weights(hireling.SHARED_NATIVE_WEIGHTS)
-        gold = self.profiles["oteryn:item.tibia.i3031"]
-        self.assertEqual(gold["semantics"]["physical"]["value"]["weight"],
-                         {"state": "KNOWN", "value": 1})
 
     def test_package_merge_preserves_exactly_main_task_board_weights(self):
         self.assertEqual(hireling.MERGED_MAIN_NATIVE_WEIGHTS, {

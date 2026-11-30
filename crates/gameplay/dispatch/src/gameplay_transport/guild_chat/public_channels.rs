@@ -1,11 +1,14 @@
 //! S04c extends the existing CHAT owner and its World relay; no second chat service.
 use super::*;
+use crate::durability::DurabilityError;
 use crate::durability::chat_public::{HelpAction, HelpReceipt, PublicChatAccess};
 use crate::durability::chat_text::TEXT_MAX_CHARS;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::gameplay_transport::connection::AdmittedSession;
 use oteryn_gameplay_social_rules::public_channels::{PublicChatFacts, PublicRoom};
 use oteryn_protocol_oteryn::chat::public_channels::CAPABILITY_CHAT_PUBLIC_CHANNELS_V1;
+
+type PublicFacts = (CurrentCharacterItemFence, PublicChatAccess, PublicChatFacts);
 
 #[derive(Default)]
 pub(super) struct PublicRoomState {
@@ -352,13 +355,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     async fn public_facts(
         &self,
         admitted: AdmittedSession,
-    ) -> Option<(CurrentCharacterItemFence, PublicChatAccess, PublicChatFacts)> {
-        let fence = admitted.item_fence?;
-        let actor = admitted.runtime_actor?;
+    ) -> Result<Option<PublicFacts>, DurabilityError> {
+        let (Some(fence), Some(actor)) = (admitted.item_fence, admitted.runtime_actor) else {
+            return Ok(None);
+        };
         if fence.game_session_id != admitted.game_session_id
             || fence.connection_generation.get() != admitted.continuity.connection_generation
         {
-            return None;
+            return Ok(None);
         }
         let (level, has_vocation) = {
             let runtime = self.runtime.lock().await;
@@ -372,19 +376,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .player_control_facts(actor, admitted.game_session_id)
                     .is_ok_and(|f| f.control_loss.is_none())
             {
-                return None;
+                return Ok(None);
             }
-            let states = self.states.spell_states.lock().await;
+            let states = self
+                .states
+                .spell_states
+                .try_lock()
+                .map_err(|_| DurabilityError::Unavailable)?;
             match states.get(&runtime, actor, admitted.game_session_id) {
                 Some(state) => (state.character_facts().level, true),
                 None => (self.states.chat.level(admitted.game_session_id), false),
             }
         };
-        let access = self
+        let Some(access) = self
             .root
             .read_public_chat_access(self.character, self.holder, fence)
-            .await
-            .ok()??;
+            .await?
+        else {
+            return Ok(None);
+        };
         let facts = PublicChatFacts {
             role: access.role,
             level,
@@ -392,7 +402,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             premium: false,
             guild_leader: access.guild_leader,
         };
-        Some((fence, access, facts))
+        Ok(Some((fence, access, facts)))
     }
 
     pub(in crate::gameplay_transport) async fn public_chat_admit(
@@ -403,7 +413,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.states.chat.public_begin(admitted) {
             return ChatRoomSet::default();
         }
-        let facts = self.public_facts(admitted).await.map(|(_, _, facts)| facts);
+        let facts = self
+            .public_facts(admitted)
+            .await
+            .unwrap_or_default()
+            .map(|(_, _, facts)| facts);
         if !self.states.chat.public_update(&admitted, facts) {
             return ChatRoomSet::default();
         }
@@ -517,13 +531,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(result(ChatDisposition::Rejected));
         }
         let session = admitted.game_session_id;
-        let Some((fence, access, mut facts)) = self.public_facts(admitted).await else {
+        let read = self.public_facts(admitted).await;
+        let Ok(Some((fence, access, mut facts))) = read else {
             self.states.chat.public_update(&admitted, None);
             // Without current role facts we cannot classify a command-looking Help line
             // as ordinary speech or a moderator mutation. Preserve its pending identity.
-            return help
-                .is_none()
-                .then(|| result(ChatDisposition::ChatUnavailable));
+            if help.is_some() {
+                return None;
+            }
+            let Err(error) = read else {
+                return Some(result(ChatDisposition::ChatUnavailable));
+            };
+            let reason = match error {
+                DurabilityError::RootUnavailable => "holder_busy",
+                DurabilityError::Unavailable => "authority_unavailable",
+                _ => "query_error",
+            };
+            super::super::operator_event(&format!(
+                "event=public_chat_facts_refused reason={reason} command_id={command_id}"
+            ));
+            return Some(ChatIntentResult {
+                disposition: ChatDisposition::RetryLater,
+                wait_seconds: 1,
+            });
         };
         if !self.states.chat.public_update(&admitted, Some(facts)) {
             return None;
@@ -560,6 +590,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await;
         }
         let now = self.owner_now();
+        #[cfg(feature = "qualification-clock")]
+        super::super::operator_event(&format!(
+            "event=qualification_chat_rate session={} command_id={command_id} owner_micros={}",
+            super::super::format_connection_trace(*session.as_bytes()),
+            now.get(),
+        ));
         if let Some(refused) = self.states.chat.public_send_gate(&admitted, room, now) {
             return self
                 .public_help_refusal(fence, command_id, moderation, refused)

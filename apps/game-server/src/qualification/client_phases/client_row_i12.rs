@@ -3,6 +3,7 @@ use super::full_e2ef3::RouteSteps;
 use super::full_e2ef3::full_e2ef3_e2ei_d::{LUBO_SHOP, buy_from_lubo, hunt_for, load_hunt_world};
 use super::harness_support::{CapacityAssertions, CapacityChange, capacity_baseline};
 use super::*;
+use oteryn_dev_client::native_session::{Admission, Session};
 use oteryn_dev_client::{DevClientSession, SessionEvent, WireCapture, native_session::read_frame};
 use oteryn_protocol_oteryn::item_view::{self, CharacterInventory, ItemEntry};
 use oteryn_protocol_oteryn::world_object::{
@@ -19,6 +20,57 @@ const REWARDS: [u32; 4] = [3028, 3031, 3035, 3043];
 const REPLAY: &str =
     "play::tests::feature_0015_item_use::pick_refining_replays_real_inventory_payload";
 
+pub(super) async fn connect_for_capture<S: oteryn_dev_client::native_session::SessionStream>(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    supported_capabilities: &[u32],
+    wrap: impl FnOnce(tokio_rustls::client::TlsStream<TcpStream>) -> S,
+) -> TestResult<Session<S>> {
+    wait_character_released(clients, index).await?;
+    let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
+    let (nonce, attempt) = fresh_grant_material(tag)?;
+    let grant = Grant {
+        signing: clients.signing,
+        key_id: clients.key_id,
+        account_id: &clients.accounts[index],
+        character_id: clients.characters[index],
+        world_id: clients.world,
+        channel_id: clients.channel,
+        security_generation: generation,
+        scope_generation: clients.scope_generation,
+        nonce,
+        attempt,
+    };
+    let token = sign_grant(&grant, now_seconds()?);
+    let deadline = Duration::from_secs(20);
+    let connector = connector(clients.certificate, &EXACT)?;
+    let server_name = ServerName::try_from("localhost")?;
+    let stream = tokio::time::timeout(deadline, async {
+        let tcp = TcpStream::connect(clients.address).await?;
+        connector.connect(server_name, tcp).await
+    })
+    .await??;
+    if stream.get_ref().1.alpn_protocol() != EXACT.alpn {
+        return Err("capture admission ALPN mismatch".into());
+    }
+    let session = Session::admit(
+        wrap(stream),
+        Admission {
+            appearance_items: None,
+            schema_revision: 1,
+            character_id: CharacterId::decode(&clients.characters[index])?,
+            admission_material: token.as_bytes(),
+            client_build_id: "oteryn-dev-client/replay-qualification",
+            supported_capabilities,
+            deadline,
+        },
+    )
+    .await?;
+    verdict::Harness::global().progress("admission");
+    Ok(session)
+}
+
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result =
@@ -31,8 +83,9 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     };
     for row in ["I12.full", "I12.client"] {
         evidence(&format!(
-            "SEAM_EVIDENCE e2e_all scenario={row} status={status} seconds={:.3} evidence={detail}",
-            started.elapsed().as_secs_f64()
+            "SEAM_EVIDENCE e2e_all scenario={row} status={status} seconds={:.3} evidence={} detail={detail}",
+            started.elapsed().as_secs_f64(),
+            if status == "PASS" { "replay:pick_refining_replays_real_inventory_payload" } else { "i12-journey-failed" }
         ));
     }
 }
@@ -63,7 +116,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
 
     let capture = WireCapture::default();
     let mut client =
-        connect_character_with_capture(clients, 0xc3, 0, Some(capture.clone())).await?;
+        connect_released_character_recording(clients, 0xc3, 0, Some(capture.clone())).await?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let admission_wire = capture.inspect(|wire, _, _| wire.to_vec())?;
     let first = read_frame(&mut admission_wire.as_slice()).await?;
@@ -238,7 +291,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     check_petrologist(&mut db, &character, Some(1)).await?;
     let rejoin_capture = WireCapture::default();
     let mut rejoined =
-        connect_character_with_capture(clients, 0xc4, 0, Some(rejoin_capture.clone())).await?;
+        connect_released_character_recording(clients, 0xc4, 0, Some(rejoin_capture.clone())).await?;
     if uuid_text(rejoined.join_snapshot().game_session_id.as_bytes()) == session {
         return Err("refining relog reused its original GameSession".into());
     }

@@ -711,6 +711,15 @@ pub fn gate(key: &str) -> Option<&'static Gate> {
         .ok()?;
     GATES.get(index).filter(|_| key == gate_key(index))
 }
+
+/// Inner journal checkpoints observe the same stage and scent as their gates.
+pub fn checkpoint_stage(key: &str) -> Option<u8> {
+    match key {
+        "oteryn:quest-callback/worldchg-m31/hive_born/eastern-inner" => Some(2),
+        "oteryn:quest-callback/worldchg-m31/hive_born/western-inner" => Some(3),
+        _ => None,
+    }
+}
 /// The frozen actor is on the inner side; crossing moves toward the bound outer route.
 pub fn is_egress(key: &str, actor: Position) -> bool {
     let Some(gate) = gate(key) else {
@@ -777,7 +786,7 @@ pub fn callbacks() -> Vec<Callback> {
         required_travel: Vec::new(),
         failure_teleport: None, track_initials: Default::default(), required_completed_quests: Vec::new(), admission: None, requires_premium: false,actor_kind: Default::default(), opening_only: false, requires_world_admission: false, facing: None, state_ops: Vec::new(), world_requirements: Vec::new(),
         key:gate_key(index),quest:super::shared_world_progress::HIVE_QUEST.into(),trigger:Trigger::Use,
-        selector:Selector {
+        selector:Selector { target_definition: None,
         position_aliases: Vec::new(),
         ordinal: None,native: None,position:Some(gate.position),unique:None,action:None,appearance:Some(gate.appearance)},
         lever:None,reversible:false,passages:vec![],teleport:Some(gate.position),storage:vec![],minimum_level:None, character_requirements: None,

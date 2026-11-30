@@ -8,6 +8,7 @@ use super::{
     },
     GameRegions, art,
 };
+use crate::scene::Scene;
 use bevy::{
     camera::{RenderTarget, visibility::RenderLayers},
     prelude::*,
@@ -15,7 +16,14 @@ use bevy::{
     ui::RelativeCursorPosition,
 };
 use oteryn_client_ui_bevy as source;
-pub(in crate::bevy_shell) const SIZE: UVec2 = UVec2::new(124, 100);
+pub(in crate::bevy_shell) const SIZE: UVec2 = {
+    use oteryn_client_ui::minimap::{COLUMNS, ROWS, TILE_PX};
+    UVec2::new(COLUMNS * TILE_PX, ROWS * TILE_PX)
+};
+pub(in crate::bevy_shell) const TARGET_SIZE: UVec2 = UVec2::new(
+    SIZE.x,
+    Scene::MINIMAP_CAPTION_TOP + Scene::MINIMAP_CAPTION_MAX_HEIGHT,
+);
 // The sidebar atlas uses the builtin six-level RGB palette (r * 36 + g * 6 + b).
 pub(super) fn palette_color(index: u8) -> Color {
     Color::srgb_u8(
@@ -32,15 +40,17 @@ struct State {
 }
 #[derive(Component)]
 struct MiniImage(u64);
+#[derive(Component)]
+struct CaptionImage;
 pub(super) fn install(app: &mut App) {
     markers::install(app);
     app.add_systems(Startup, setup.after(super::setup))
-        .add_systems(Update, (project, shortcuts, camera_label).chain());
+        .add_systems(Update, (project, shortcuts, camera_label, caption).chain());
 }
 fn setup(mut commands: Commands, mut images: ResMut<Assets<Image>>) {
     let image = images.add(Image::new_target_texture(
-        SIZE.x,
-        SIZE.y,
+        TARGET_SIZE.x,
+        TARGET_SIZE.y,
         TextureFormat::Rgba8UnormSrgb,
         None,
     ));
@@ -120,7 +130,10 @@ fn project(
         .spawn((
             MiniImage(generation),
             mouse::DragState::default(),
-            ImageNode::new(state.image.clone()),
+            ImageNode {
+                rect: Some(Rect::from_corners(Vec2::ZERO, SIZE.as_vec2())),
+                ..ImageNode::new(state.image.clone())
+            },
             RelativeCursorPosition::default(),
             Scaled {
                 width: Some(SIZE.x as f32),
@@ -169,9 +182,60 @@ fn project(
         .id();
     commands.entity(panel).add_children(&[viewport, controls]);
     navigation_controls(&mut commands, &skins, controls, viewport, generation);
-    commands.entity(regions.minimap).add_child(panel);
-    state.panel = Some(panel);
+    let caption = commands
+        .spawn((
+            Name::new("Quest mark caption"),
+            CaptionImage,
+            ImageNode::new(state.image.clone()),
+            Scaled {
+                width: Some(SIZE.x as f32),
+                height: Some(0.),
+                ..default()
+            },
+            Node {
+                width: px(SIZE.x as f32),
+                flex_shrink: 0.,
+                display: Display::None,
+                ..default()
+            },
+            Pickable::IGNORE,
+        ))
+        .id();
+    let sidebar = commands
+        .spawn(Node {
+            width: percent(100.),
+            flex_direction: FlexDirection::Column,
+            flex_shrink: 0.,
+            ..default()
+        })
+        .add_children(&[panel, caption])
+        .id();
+    commands.entity(regions.minimap).add_child(sidebar);
+    state.panel = Some(sidebar);
 }
+
+fn caption(
+    owner: NonSend<HostOwner>,
+    mut captions: Query<(&mut ImageNode, &mut Node, &mut Scaled), With<CaptionImage>>,
+) {
+    let Some(play) = &owner.play else { return };
+    let height = play.view.scene().minimap_caption_height();
+    for (mut image, mut node, mut scaled) in &mut captions {
+        if scaled.height == Some(height) {
+            continue;
+        }
+        scaled.height = Some(height);
+        node.height = px(height);
+        node.display = if height > 0. {
+            Display::Flex
+        } else {
+            Display::None
+        };
+        let top = Scene::MINIMAP_CAPTION_TOP as f32;
+        image.rect = Some(Rect::new(0., top, SIZE.x as f32, top + height));
+    }
+}
+
 fn click(
     event: On<PointerClick>,
     mut nodes: Query<(&MiniImage, &RelativeCursorPosition, &mut mouse::DragState)>,

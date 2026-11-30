@@ -9,7 +9,9 @@ impl Outbox {
             let mut mailbox = lock(&self.0);
             if oteryn_client_ui::boss_rewards::apply_result(&mut mailbox.boss_rewards, response)
                 && response.status == oteryn_session::CommandStatus::Accepted
-                && matches!(&response.reply, Some(oteryn_client_runtime::boss_rewards::BossRewardsReply::Collect(collected)) if collected.moved > 0)
+                && response.reply.as_ref()
+                    .and_then(oteryn_client_runtime::boss_rewards::BossRewardsReply::collection)
+                    .is_some_and(|collected| collected.moved > 0)
             {
                 mailbox.combat_capture.reward_collections =
                     mailbox.combat_capture.reward_collections.saturating_add(1);
