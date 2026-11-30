@@ -3745,11 +3745,14 @@ async fn connect_released_character_recording(
     index: usize,
     capture: Option<oteryn_dev_client::WireCapture>,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
+    let mut supported = oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES.to_vec();
+    supported.sort_unstable();
+    supported.dedup();
     connect_released_character_with_options(
         clients,
         tag,
         index,
-        oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
+        &supported,
         capture,
         None,
     )
