@@ -87,6 +87,15 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .kills()
                 .proficiency_equipment(actor, new, revision, weapon.as_deref());
         }
+        let equipment = self.states.attack.lock().await.kills().1.lock().ok()
+            .and_then(|cache| cache.equipment_for(source_actor, old));
+        if let Some(equipment) = equipment {
+            let runtime = destination.runtime.lock().await;
+            let attack = destination.states.attack.lock().await;
+            if let Ok(mut cache) = attack.kills().1.lock() {
+                cache.install_equipment(&runtime, actor, new, equipment);
+            }
+        }
         {
             let mut from = self.states.premium_sessions.lock().map_err(|_| ())?;
             let mut to = destination.states.premium_sessions.lock().map_err(|_| ())?;

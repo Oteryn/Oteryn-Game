@@ -1900,6 +1900,7 @@ fn scenario_case(
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let premium = if koshei || name.starts_with("authored-")
+            || name.starts_with("qengine-rewards-q115-")
             || paradox_source_probe
             || name == "nx6-wayfarer"
             || name == "m07-carrot-premium"

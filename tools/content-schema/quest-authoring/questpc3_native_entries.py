@@ -250,19 +250,42 @@ def build_ancient_aucar(root=ROOT):
     if len(parents) != 1 or bosses != [('content/creatures/definitions/creatures-00000-00499.json', 'oteryn:creature.ahau')]:
         raise ValueError('M01C_AUCAR_NATIVE_IDENTITIES')
     raw = json.dumps(recipe, ensure_ascii=False, sort_keys=True, separators=(',', ':')).encode()
-    route = 'oteryn:quest-progress/m01c-ancient-aucar-route'
-    kills = 'oteryn:quest-progress/m01c-ancient-aucar-kills'
+    prefix = 'oteryn:quest-progress/m01c-ancient-aucar-'
+    transition = 'oteryn:quest-transition/native-kills/m01c-ancient-aucar-'
+    # Source-room bounds from the pinned Crystal lever captures. The parent
+    # report is still inactive, so the encounter itself supplies chapter credit.
+    ahau = {'minimum':[33999,31692,10], 'maximum':[34018,31705,10]}
+    mitmah = {'minimum':[34054,31400,11], 'maximum':[34081,31419,11]}
+    body = [(1,40532), (2,40533), (3,40531), (4,40534)]
+    tracks = [{'key':prefix+'route', 'initial':0, 'minimum':0, 'maximum':len(recipe['stages'])}]
+    tracks.extend({'key':prefix+key, 'initial':0, 'minimum':0, 'maximum':1}
+                  for key in ('kills', 'addons', 'addon1', 'addon2'))
+    stages = [{'key':'s1-ahau', 'completes':False, 'trigger':{'kind':'kill', 'counter':{
+        'key':transition+'ahau', 'creature':bosses[0][1], 'track':prefix+'kills',
+        'gate':prefix+'route', 'gate_value':0, 'minimum':0, 'maximum':1,
+        'advance_gate_to':1, 'death_area':ahau, 'prerequisite_checkpoint':True}}}]
+    for addon, creature, area, equipped in (
+        (1, bosses[0][1], ahau, body),
+        (2, 'oteryn:creature.mitmah_vanguard', mitmah, ()),
+    ):
+        counter = {'key':transition+f'addon{addon}', 'creature':creature,
+                   'track':prefix+f'addon{addon}', 'gate':prefix+'addons',
+                   'gate_value':0, 'minimum':0, 'maximum':1, 'death_area':area,
+                   'prerequisite_checkpoint':True,
+                   'outfit_reward':{'outfit':{'outfit':'oteryn:outfit.ancient_aucar', 'addons':addon},
+                       'consume_equipped':[{'slot':slot, 'item':f'oteryn:item.tibia.i{item}'}
+                                           for slot,item in equipped]}}
+        if not equipped:
+            del counter['outfit_reward']['consume_equipped']
+        stages.append({'key':f'addon{addon}', 'completes':False,
+                       'trigger':{'kind':'kill', 'counter':counter}})
     return {'schema':1, 'quests':[{'quest':quest, 'recipe_sha256':hashlib.sha256(raw).hexdigest(),
         'admission':{'minimum_level':0, 'premium':True,
-            'prerequisites':[{'requirement':requirement, 'quest':parent}]},
-        'tracks':[{'key':route, 'initial':0, 'minimum':0, 'maximum':len(recipe['stages'])},
-                  {'key':kills, 'initial':0, 'minimum':0, 'maximum':1}],
-        'stages':[{'key':'s1-ahau', 'completes':False, 'trigger':{'kind':'kill', 'counter':{
-            'key':'oteryn:quest-transition/native-kills/m01c-ancient-aucar-ahau',
-            'creature':bosses[0][1], 'track':kills, 'gate':route, 'gate_value':0,
-            'minimum':0, 'maximum':1, 'advance_gate_to':1}}}],
+            'prerequisites':[{'requirement':requirement, 'quest':parent}]}, 'tracks':tracks, 'stages':stages,
         'sources':[path+':s1', bosses[0][0]+':Ahau', parents[0]+':City of Gold',
-                   'docs/reference/content-prep/questpc3-m01c/CONTRACT-NOTES.md:Ancient Aucar parent gate']}]}
+                   'docs/reference/content-prep/M25-boss2-sources.md:Crystal arena bounds',
+                   'https://www.tibiawiki.com.br/index.php?curid=58011&oldid=409735',
+                   'https://tibia.fandom.com/index.php?curid=101462&oldid=1045730']}]}
 
 
 def build_draconia(root=ROOT):

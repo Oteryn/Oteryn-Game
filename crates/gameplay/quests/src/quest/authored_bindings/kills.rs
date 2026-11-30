@@ -29,6 +29,37 @@ impl DeathArea {
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
+pub struct EquippedInput {
+    pub slot: u8,
+    pub item: String,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct KillOutfitReward {
+    pub outfit: crate::quest::reward_callbacks::OutfitReward,
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub consume_equipped: Vec<EquippedInput>,
+}
+
+impl KillOutfitReward {
+    fn valid(&self) -> bool {
+        let mut slots = std::collections::BTreeSet::new();
+        matches!(self.outfit.addons, 1 | 2)
+            && self.outfit.sex.is_none()
+            && self.outfit.outfit.starts_with("oteryn:outfit.")
+            && crate::quest::valid_quest_key(&self.outfit.outfit)
+            && self.consume_equipped.iter().all(|input| {
+                matches!(input.slot, 1..=8 | 10)
+                    && slots.insert(input.slot)
+                    && input.item.starts_with("oteryn:item.")
+                    && crate::quest::valid_quest_key(&input.item)
+            })
+    }
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
 pub struct KillCounter {
     pub key: String,
     pub creature: String,
@@ -42,11 +73,16 @@ pub struct KillCounter {
     pub advance_gate_to: Option<i64>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub death_area: Option<DeathArea>,
+    /// The authored boss-room kill proves the named chapter at this stage.
+    #[serde(default, skip_serializing_if = "std::ops::Not::not")]
+    pub prerequisite_checkpoint: bool,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub world_change: Option<String>,
     /// Exact native encounter callback; absent for ordinary party hunts.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub encounter_source: Option<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub outfit_reward: Option<KillOutfitReward>,
 }
 
 impl KillCounter {
@@ -59,6 +95,17 @@ impl KillCounter {
             || !super::super::valid_quest_key(&self.creature)
             || !self.creature.starts_with("oteryn:creature.")
             || self.track == self.gate
+            || self.outfit_reward.as_ref().is_some_and(|reward| {
+                !reward.valid()
+                    || self.encounter_source.is_some()
+                    || self.maximum.checked_sub(self.minimum) != Some(1)
+            })
+            || (self.prerequisite_checkpoint
+                && (self.death_area.is_none()
+                    || quest
+                        .admission
+                        .as_ref()
+                        .is_none_or(|admission| admission.prerequisites.len() != 1)))
             || self.minimum >= self.maximum
             || self.death_area.is_some_and(|area| !area.valid())
             || count
@@ -148,7 +195,9 @@ impl KillCounter {
             minimum: self.minimum,
             maximum: self.maximum,
             death_area: self.death_area,
+            prerequisite_checkpoint: self.prerequisite_checkpoint,
             encounter_source: self.encounter_source.as_deref(),
+            outfit_reward: self.outfit_reward.as_ref(),
         }
     }
 }
@@ -160,6 +209,46 @@ mod tests {
 
     fn binding() -> Result<super::super::Bindings, String> {
         super::super::Bindings::parse(include_bytes!("fixtures/kill.json"))
+    }
+
+    #[test]
+    fn kill_outfit_refuses_invalid_addon_and_duplicate_slots() -> Result<(), String> {
+        use crate::quest::reward_callbacks::OutfitReward;
+        let mut bindings = binding()?;
+        let super::super::Trigger::Kill { counter } = &mut bindings.quests[0].stages[1].trigger
+        else {
+            return Err("kill".into());
+        };
+        counter.minimum = counter.maximum - 1;
+        let input = EquippedInput {
+            slot: 2,
+            item: "oteryn:item.tibia.i40533".into(),
+        };
+        counter.outfit_reward = Some(KillOutfitReward {
+            outfit: OutfitReward {
+                outfit: "oteryn:outfit.ancient_aucar".into(),
+                addons: 1,
+                sex: None,
+            },
+            consume_equipped: vec![input.clone()],
+        });
+        bindings.validate()?;
+        let super::super::Trigger::Kill { counter } = &mut bindings.quests[0].stages[1].trigger
+        else {
+            return Err("kill".into());
+        };
+        let reward = counter.outfit_reward.as_mut().ok_or("reward")?;
+        reward.consume_equipped.push(input);
+        assert!(bindings.validate().is_err());
+        let super::super::Trigger::Kill { counter } = &mut bindings.quests[0].stages[1].trigger
+        else {
+            return Err("kill".into());
+        };
+        let reward = counter.outfit_reward.as_mut().ok_or("reward")?;
+        reward.consume_equipped.pop();
+        reward.outfit.addons = 0;
+        assert!(bindings.validate().is_err());
+        Ok(())
     }
 
     #[test]

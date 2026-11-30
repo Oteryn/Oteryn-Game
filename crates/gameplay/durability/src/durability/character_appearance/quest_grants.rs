@@ -77,10 +77,21 @@ pub(crate) async fn grant_content_outfit_targets(
     native: &NativeGameplayState,
     include_base: bool,
 ) -> Result<Vec<String>, DurabilityError> {
-    if occurrence.is_empty()
-        || occurrence.len() > 4096
-        || !outfit_targets_compatible(native, reward, include_base)
-    {
+    if !outfit_targets_compatible(native, reward, include_base) {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    grant_qualified_outfit_targets(tx, character, occurrence, reward, include_base).await
+}
+
+/// The caller holds the current Character fence and has qualified the targets.
+pub(crate) async fn grant_qualified_outfit_targets(
+    tx: &mut Transaction<'_, Postgres>,
+    character: CharacterId,
+    occurrence: &[u8],
+    reward: &oteryn_gameplay_quests::quest::reward_callbacks::OutfitReward,
+    include_base: bool,
+) -> Result<Vec<String>, DurabilityError> {
+    if occurrence.is_empty() || occurrence.len() > 4096 {
         return Err(DurabilityError::InvalidStoredState);
     }
     let account: sqlx::types::Uuid = sqlx::query_scalar(
