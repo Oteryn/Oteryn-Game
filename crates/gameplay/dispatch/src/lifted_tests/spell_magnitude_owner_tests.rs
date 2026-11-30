@@ -16,6 +16,8 @@ use {
     },
 };
 
+#[path = "spell_magnitude_owner_tests/cults.rs"]
+mod cults;
 #[path = "spell_magnitude_owner_tests/soul_war.rs"]
 mod soul_war;
 #[path = "spell_magnitude_owner_tests/soulpit_hex.rs"]

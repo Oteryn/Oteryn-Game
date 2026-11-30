@@ -540,7 +540,7 @@ pub fn stage_player_batch_with_magnitude(
         None,
         &splits,
     )?;
-    prepared.stage_soul_war_reflection(runtime, states, &splits)?;
+    prepared.stage_receive_reflection(runtime, states, &splits, magnitude.is_some())?;
     Ok(prepared)
 }
 
@@ -565,7 +565,7 @@ pub fn stage_player_batch_with_attack(
         Some(attack),
         &[],
     )?;
-    prepared.stage_soul_war_reflection(runtime, states, &[])?;
+    prepared.stage_receive_reflection(runtime, states, &[], false)?;
     Ok(prepared)
 }
 
@@ -573,11 +573,12 @@ impl PlayerBatchPreflight {
     /// Reflection joins the same paid cast/attack successor. Only the sealed
     /// magnitude or attack owners call this after proving final source elements;
     /// a plain batch cannot infer a physical element from presentation metadata.
-    fn stage_soul_war_reflection(
+    fn stage_receive_reflection(
         &mut self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
         splits: &[(u16, crate::spell::magnitude_owner::DamageComponents)],
+        sealed_magnitude: bool,
     ) -> Result<(), SpellCastDisposition> {
         use oteryn_protocol_oteryn::damage_element::DamageElement as Element;
         let element_key = |element| match element {
@@ -608,6 +609,25 @@ impl PlayerBatchPreflight {
                 continue;
             }
             let mut lua_reflected = Vec::new();
+            if sealed_magnitude
+                && player_caster
+                && runtime.companion_snapshot(effect.target).is_ok()
+                && let Some(event) = runtime
+                    .native_health_event(effect.target)
+                    .map_err(|_| SpellCastDisposition::Rejected)?
+            {
+                let incoming = observed.map_or([magnitude, 0], |(_, split)| split.post_block());
+                for amount in event.reflected_components(incoming, healing) {
+                    if amount > 0 {
+                        lua_reflected.push((
+                            amount,
+                            crate::player_lethal::PlayerHitKind::from_element(None),
+                            true,
+                            None,
+                        ));
+                    }
+                }
+            }
             let parts = if let Some((_, split)) = observed {
                 [
                     (split.post_block()[0], self.analyser_element),

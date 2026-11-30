@@ -57,7 +57,8 @@ RELATED_EVENT_BODIES = {'frenzy': 'a701ef1f486ed97ea3c852dc0a273a6fa90314bb435d5
  'rupture': 'f1ef28305514fe0541c570d37112b593dab73485efcb226476c9a65537adf6c0',
  'realityquake': 'fb63ab2e517016dee2571383c0c862760935013bd06c2f6e866a087cda99e78e',
  'eradicator': '3b4a23d253eeb6ccc09561a7ebcbb5724f94d74a70ede53fbdb1685c59a10eb6'}
-EVENT_CONTEXT_BODIES = {'baby_dragon': '0e33419ba5c639038d911caf0114b32020a44df1150920eab99a577b6b3d80df',
+EVENT_CONTEXT_BODIES = {'zarcorix_of_yalahar': '6bab4edd5a5afb140e54c2a961f4ad1c57489cf6e2c9b1ac688e59b72d035d10',
+ 'baby_dragon': '0e33419ba5c639038d911caf0114b32020a44df1150920eab99a577b6b3d80df',
  'dragonking_zyrtarch': '70d497b880bb5f73dea771268c613fe7916b88388166f2b5a746be6c7b2ad23f',
  'eradicator2': 'd000a0909f786b5f534fa87bf60575deaa99a4f621ef4b17d9ff42da817a016c',
  'possessed_tree': 'ebf709c51336e3e86a127314164e6bb796b8aa2a4228d7b83f42715ce602ebf9',
@@ -71,6 +72,14 @@ EVENT_CONTEXT_BODIES = {'baby_dragon': '0e33419ba5c639038d911caf0114b32020a44df1
  'unbound_demon': '984c64cabfccd2939b8aef2344a5be0b5113f512d5a7629a1191bdc969d74e97',
  'unbound_demon_outcast': '840cde8edf5298eca51455c800cfe53f8274b6c7adf082828f980878210c4772'}
 SOURCE_EVENTS = [
+    {"name": "YalahariHealth", "repository": "zimbadev/crystalserver",
+     "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+     "path": "data-global/scripts/quests/cults_of_tibia/creaturescripts_zarcorix_reflect_damage.lua",
+     "sha256": "4e38e0b4f3cb7bd62dc4cf41ce29d8e91daddcfc1da31ac585bf21069ee59745"},
+    {"name": "CultsFinalLever", "repository": "zimbadev/crystalserver",
+     "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+     "path": "data-global/scripts/quests/cults_of_tibia/actions_bosses_levers.lua",
+     "sha256": "2a7a50923f2c045de091566c27b6f82d04801f5a8a5485c659682b32b2787fce"},
     {"name": "OutburstCharge", "repository": "opentibiabr/canary",
      "revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
      "path": "data-otservbr-global/scripts/quests/heart_of_destruction/creaturescripts_outburst_charge.lua",
