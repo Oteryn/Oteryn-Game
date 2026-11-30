@@ -614,9 +614,19 @@ pub async fn stage_parameter_result_commit(
 
 /// Commits inside the caller's commit window: no committing writer can `COMMIT` outside one.
 pub async fn commit_spell_owner_transaction<T: Send + 'static>(
+    tx: Transaction<'_, Postgres>,
+    pending: PendingSpellOwnerTransaction,
+    window: &mut SpellCommitWindow<'_, T>,
+) -> Result<CommittedSpellOwnerTransaction, DurabilityError> {
+    commit_spell_owner_transaction_checked(tx, pending, window, || Ok(())).await
+}
+
+/// Run the owning runtime's synchronous re-proof after the last transaction read.
+pub(super) async fn commit_spell_owner_transaction_checked<T: Send + 'static>(
     mut tx: Transaction<'_, Postgres>,
     pending: PendingSpellOwnerTransaction,
     window: &mut SpellCommitWindow<'_, T>,
+    reprove: impl FnOnce() -> Result<(), DurabilityError> + Send,
 ) -> Result<CommittedSpellOwnerTransaction, DurabilityError> {
     if window.attempt.is_none() {
         return Err(DurabilityError::InvalidStoredState);
@@ -627,6 +637,7 @@ pub async fn commit_spell_owner_transaction<T: Send + 'static>(
     if current != pending.physical_transaction {
         return Err(DurabilityError::InvalidStoredState);
     }
+    reprove()?;
     window.commit_called = true;
     db::commit_semantic_transaction(tx, pending.deadline)
         .await

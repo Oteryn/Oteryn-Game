@@ -278,7 +278,8 @@ async fn paid_splash(
         if mode == 37 && character == SPLASH_SECOND_SHOOTER {
             continue;
         }
-        for (seed, item, count, slot) in [(weapon, 3350, 1, 6_i16), (projectile, ammo, 10, 10)] {
+        let weapon_id = if mode == 45 && character == 41 { 3071 } else { 3350 };
+        for (seed, item, count, slot) in [(weapon, weapon_id, 1, 6_i16), (projectile, ammo, 10, 10)] {
             sqlx::raw_sql(sqlx::AssertSqlSafe(
                 crate::durability::item_fee_burn::test_support::item(
                     seed, &format!("oteryn:item.tibia.i{item}"), "definition-r1", count,
@@ -307,7 +308,8 @@ async fn paid_splash(
     }).await.map_err(debug)?, attack::AttackIntentDisposition::Ok);
     const RAT_HEALTH: i64 = 10_000;
     const START: u32 = 10;
-    let (life, mana) = if bounty { (0, 0) } else { (5_000, 4_000) };
+    const WAND_MANA: u32 = 50;
+    let (life, mana) = if bounty || mode == 45 { (0, 0) } else { (5_000, 4_000) };
     let (rat, rat_actor, victim_ref) = {
         let mut runtime = owner.runtime.lock().await;
         runtime.install_companion_policies(content.policies().clone()).map_err(debug)?;
@@ -329,7 +331,11 @@ async fn paid_splash(
         let mut states = owner.states.spell_states.lock().await;
         let shooter = states.get_mut(&runtime, actor, session).ok_or("shooter")?;
         shooter.facts.level = 150;
-        shooter.restore_saved_vitals(START, START);
+        if mode == 45 {
+            shooter.facts.vocation = crate::spell::Vocation::Sorcerer;
+            shooter.facts.max_mana = WAND_MANA;
+        }
+        shooter.restore_saved_vitals(START, if mode == 45 { WAND_MANA } else { START });
         let mut offence = EquippedOffence {
             life_leech: life,
             mana_leech: mana,
@@ -349,6 +355,45 @@ async fn paid_splash(
             },
         )
     };
+    if matches!(mode, 43 | 44 | 46) {
+        use crate::gameplay_transport::attack::io_test::{self, Phase};
+        let command = owner.select_attack_target(actor, session, 2, Some(victim_ref));
+        if mode != 44 {
+            let (entered, resume) = io_test::arm(Phase::Selection);
+            let (disposition, change) = tokio::join!(command, async {
+                tokio::time::timeout(Duration::from_secs(5), entered.notified()).await?;
+                let changed = tokio::time::timeout(Duration::from_secs(1), async {
+                    if mode == 43 {
+                        owner.set_fight_modes(actor, session, attack::FightModes {
+                            secure: true, ..attack::FightModes::DEFAULT
+                        }).await
+                    } else {
+                        owner.select_attack_target(actor, session, 3, None).await
+                    }
+                }).await;
+                resume.notify_one();
+                assert_eq!(changed?, attack::AttackIntentDisposition::Ok);
+                Ok::<(), Box<dyn std::error::Error>>(())
+            });
+            change?;
+            assert_eq!(disposition, attack::AttackIntentDisposition::Rejected);
+            assert_eq!(owner.observe_actor_combat_state(actor, session).await.ok_or("actor")?.target, None);
+        } else {
+            let mut busy = h.pool.begin().await?;
+            sqlx::query("LOCK TABLE game_durability_admission_account_guards IN EXCLUSIVE MODE")
+                .execute(&mut *busy).await?;
+            let (entered, _) = io_test::arm(Phase::SelectionBusy);
+            let (disposition, released) = tokio::join!(command, async {
+                tokio::time::timeout(Duration::from_secs(5), entered.notified()).await?;
+                busy.rollback().await?;
+                Ok::<(), Box<dyn std::error::Error>>(())
+            });
+            released?;
+            assert_eq!(disposition, attack::AttackIntentDisposition::Ok);
+            assert_eq!(owner.observe_actor_combat_state(actor, session).await.ok_or("actor")?.target, Some(victim_ref));
+        }
+        return Ok(());
+    }
     let (command, bounty_rate) = if bounty {
         splash_bounty_occurrence(owner, actor, session, rat_actor).await?
     } else {
@@ -359,7 +404,7 @@ async fn paid_splash(
             actor,
             session,
             command,
-            if bounty || matches!(mode, 21 | 22 | 26 | 33 | 34 | 37 | 38) { victim_ref } else { rat },
+            if bounty || matches!(mode, 21 | 22 | 26 | 33 | 34 | 37 | 38 | 40 | 41) { victim_ref } else { rat },
         ),
         (second_shooter, second_session, 2, rat),
     ] {
@@ -371,7 +416,7 @@ async fn paid_splash(
         );
         owner.refresh_attack_weapon(source, source_session).await;
     }
-    if matches!(mode, 21..=26 | 32..=34 | 37..=38) {
+    if matches!(mode, 21..=26 | 32..=34 | 37..=38 | 40..=42 | 45) {
         use crate::gameplay_transport::attack::io_test::{self, Phase};
         use oteryn_protocol_oteryn::world_spatial::StepDirection;
 
@@ -395,11 +440,11 @@ async fn paid_splash(
         let second_before = peer_health(owner, second_shooter, second_session).await?;
         let now = owner.owner_now();
         let phase = match mode {
-            21 | 25 => Phase::Payment,
+            21 | 25 | 40 | 42 => Phase::Payment,
             22 | 26 | 37 => Phase::Pvp,
-            33 | 38 => Phase::Projectile,
+            33 | 38 | 45 => Phase::Projectile,
             34 => Phase::PvpCommit,
-            23 => Phase::PvpFinal,
+            23 | 41 => Phase::PvpFinal,
             _ => Phase::SplashLegality,
         };
         let pause = (mode != 32).then(|| io_test::arm(phase));
@@ -425,6 +470,7 @@ async fn paid_splash(
             owner.drain_auto_attacks_at(now).await;
         } else {
             let (entered, resume) = pause.ok_or("swing pause")?;
+            let mut switch_hold = None;
             let change = async {
                 tokio::time::timeout(Duration::from_secs(5), entered.notified()).await?;
                 match mode {
@@ -435,7 +481,7 @@ async fn paid_splash(
                         assert_ne!(after.revision(), before.revision());
                         assert_eq!(after.last_translation_revision(), before.last_translation_revision());
                     }
-                    22 | 33 | 37 => assert_eq!(owner.set_fight_modes(actor, session, attack::FightModes {
+                    22 | 33 | 37 | 40 => assert_eq!(owner.set_fight_modes(actor, session, attack::FightModes {
                         secure: true, ..attack::FightModes::DEFAULT
                     }).await, attack::AttackIntentDisposition::Ok),
                     23 => {
@@ -465,6 +511,15 @@ async fn paid_splash(
                         let mut runtime = owner.runtime.lock().await;
                         runtime.remove_terminal_session(second_session, second_shooter).map_err(debug)?;
                     }
+                    41 | 45 => {
+                        let switching = if mode == 41 { victim_session } else { session };
+                        switch_hold = Some(owner.states.player_trades.hold_for_switch(switching).map_err(debug)?);
+                    }
+                    42 => {
+                        let mut runtime = owner.runtime.lock().await;
+                        runtime.set_tibiadrome(actor, true).map_err(debug)?;
+                        runtime.set_tibiadrome(rat_actor, true).map_err(debug)?;
+                    }
                     26 => assert_eq!(owner.select_attack_target(actor, session, 3, None).await,
                         attack::AttackIntentDisposition::Ok),
                     _ => unreachable!(),
@@ -477,10 +532,20 @@ async fn paid_splash(
                 changed
             });
             changed?;
-            owner.drain_auto_attacks_at(now).await;
+            if mode != 42 {
+                owner.drain_auto_attacks_at(now).await;
+            }
+            drop(switch_hold);
+        }
+        if mode == 45 {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            assert_eq!(states.get(&runtime, actor, session).ok_or("caster")?.vitals().mana, WAND_MANA);
+            assert_eq!(runtime.companion_snapshot(rat_actor).map_err(debug)?.health, RAT_HEALTH);
+            return Ok(());
         }
         let after = health(owner, victim).await?;
-        if matches!(mode, 33 | 38) {
+        if matches!(mode, 33 | 38 | 40 | 42) {
             assert_eq!(ammo().await?, 10, "illegal primary spends no ammunition");
             assert_eq!(after, before);
             assert_eq!(owner.runtime.lock().await.companion_snapshot(rat_actor).map_err(debug)?.health, RAT_HEALTH);
@@ -494,7 +559,7 @@ async fn paid_splash(
         if mode == 37 {
             assert!(peer_health(owner, second_shooter, second_session).await? < second_before, "marked secondary still takes damage");
         }
-        if matches!(mode, 22 | 26 | 37) {
+        if matches!(mode, 22 | 26 | 37 | 41) {
             assert_eq!(after, before, "in-flight harm lost its authorization");
         } else {
             assert!(after < before, "the paid blast must reach the legal player");
@@ -920,7 +985,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             28 => Some(SplashCase::BusyHolder),
             30 => Some(SplashCase::FullLedger),
             31 => Some(SplashCase::FullAggression),
-            17..=26 | 32..=34 | 37..=38 => Some(SplashCase::LatePayment),
+            17..=26 | 32..=34 | 37..=38 | 40..=46 => Some(SplashCase::LatePayment),
             _ => None,
         };
         if splash.is_some() {
@@ -1166,7 +1231,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 generation: p.generation,
             }
         };
-        if matches!(mode, 15 | 29 | 35..=36 | 39) || splash.is_some() {
+        if matches!(mode, 15 | 29 | 35..=36 | 39 | 47) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if let Some(case) = splash {
@@ -1204,7 +1269,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         if mode == 27 {
             seed_protective_charges(&h, native).await?;
         }
-        if matches!(mode, 35 | 36 | 39) {
+        if matches!(mode, 35 | 36 | 39 | 47) {
             melee_pvp_controls(&h, &owner, (actor, session), (target, target_session), entity, native, mode).await?;
             drop(owner);
             drop(authority);
@@ -1719,7 +1784,7 @@ async fn melee_pvp_controls(
         } else {
             states.get_mut(&runtime, victim, victim_session).ok_or("melee victim")?
                 .install_equipped_defence(Some(HandDefence {
-                    source: DefenceSource::Fist, value: 7, skill_index: Some(0),
+                    source: DefenceSource::Fist, value: if mode == 47 { 10_000 } else { 7 }, skill_index: Some(0),
                 }));
             let mut attack = owner.states.attack.lock().await;
             let constants = AttackConstants::checked_in().ok_or("attack constants")?;
@@ -1734,19 +1799,32 @@ async fn melee_pvp_controls(
         assert!(health(owner, victim).await? < before, "lethal cleave primary leaves the player impact pending");
         return Ok(());
     }
-    let phase = if cleave { Phase::CleaveLegality } else { Phase::PvpFinal };
+    let phase = match mode {
+        36 => Phase::CleaveLegality,
+        47 => Phase::PvpQualification,
+        _ => Phase::PvpFinal,
+    };
     let (entered, resume) = io_test::arm(phase);
+    let mut switch_hold = None;
     let (_, changed) = tokio::join!(owner.drain_auto_attacks_at(now), async {
         let observed = tokio::time::timeout(Duration::from_secs(5), entered.notified()).await;
-        let result = owner.set_fight_modes(actor, session, attack::FightModes {
-            secure: true, ..attack::FightModes::DEFAULT
-        }).await;
-        resume.notify_one();
-        observed?;
-        assert_eq!(result, attack::AttackIntentDisposition::Ok);
+        if mode == 47 {
+            let hold = owner.states.player_trades.hold_for_switch(victim_session);
+            resume.notify_one();
+            observed?;
+            switch_hold = Some(hold.map_err(debug)?);
+        } else {
+            let result = owner.set_fight_modes(actor, session, attack::FightModes {
+                secure: true, ..attack::FightModes::DEFAULT
+            }).await;
+            resume.notify_one();
+            observed?;
+            assert_eq!(result, attack::AttackIntentDisposition::Ok);
+        }
         Ok::<(), Box<dyn std::error::Error>>(())
     });
     changed?;
+    drop(switch_hold);
     assert_eq!(health(owner, victim).await?, before, "the swing must refuse the player");
     if !cleave {
         let runtime = owner.runtime.lock().await;

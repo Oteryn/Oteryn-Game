@@ -147,6 +147,46 @@ fn pvp_paid_splash_primary_refusal_keeps_marked_secondary() -> TestResult {
 }
 
 #[test]
+fn pvp_paid_splash_reproves_secure_mode_at_ammo_commit() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(40))
+}
+
+#[test]
+fn pvp_paid_splash_reproves_trade_at_harm_commit() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(41))
+}
+
+#[test]
+fn pvp_paid_splash_reproves_encounter_at_ammo_commit() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(42))
+}
+
+#[test]
+fn pvp_paid_splash_target_selection_reproves_secure_mode() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(43))
+}
+
+#[test]
+fn pvp_paid_splash_target_selection_retries_admission_contention() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(44))
+}
+
+#[test]
+fn pvp_paid_splash_wand_reproves_trade_before_spending_mana() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(45))
+}
+
+#[test]
+fn pvp_paid_splash_target_selection_cannot_overwrite_stop() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(46))
+}
+
+#[test]
+fn pvp_melee_reproves_trade_before_spending_defender_block() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(47))
+}
+
+#[test]
 fn pvp_paid_splash_departed_retaliation_ally_preserves_ammo() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(38))
 }

@@ -801,7 +801,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         content: &NativeGameplayState,
         reservation: &super::drain::SwingReservation,
         selected: &SelectedSwing,
-        primary_pvp: Option<(&PreparedSwingTarget, &mut SwingPvpLegality)>,
+        mut primary_pvp: Option<(&PreparedSwingTarget, &mut SwingPvpLegality)>,
     ) -> Option<(ShotImpact, ShotGeometry)> {
         let (attempt, mut geometry) = self
             .prepare_ranged_shot(permit, room, content, reservation, selected)
@@ -839,56 +839,93 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 geometry.players.push((read, legality));
             }
         }
-        {
+        let mut reprove = |runtime: &ChannelRuntimeV1,
+                           states: &ChannelSpellStates,
+                           objects: &crate::world_runtime::LocalObjectRuntime,
+                           attack: &ChannelAttackStates,
+                           attempt: &PendingShot| {
+            let entry = reservation
+                .current(runtime, states, attack)
+                .ok_or(ShotImpact::Stale)?;
+            let projectile = selected
+                .weapon
+                .ranged
+                .as_ref()
+                .and_then(|ranged| ranged.projectile.as_ref())
+                .filter(|_| !attempt.request.operations.is_empty())
+                .map(|item| item.item_instance_id);
+            if !self
+                .states
+                .player_trades
+                .allows_combat_write(entry.session, projectile)
+                || !geometry.current_for(runtime, states, objects, room, entry, selected.swing.at)
+                || primary_pvp.as_ref().is_some_and(|(target, _)| {
+                    !target.current_for(runtime, states, room, objects)
+                        || !target.visible_to_source(runtime, states, self.owner_now())
+                })
+            {
+                return Err(ShotImpact::Stale);
+            }
+            if let Some((_, legality)) = primary_pvp.as_mut()
+                && legality
+                    .black(runtime, attack.expert_modes(entry.actor, entry.session))
+                    .is_none()
+            {
+                return Err(ShotImpact::TargetIllegal);
+            }
+            shot_successor(runtime, states, attempt).ok_or(ShotImpact::Stale)
+        };
+        if attempt.request.operations.is_empty() {
             let runtime = self.runtime.lock().await;
             let mut states = self.states.spell_states.lock().await;
             let objects = self.door.lock().await;
             let attack = self.states.attack.lock().await;
-            let entry = reservation.current(&runtime, &states, &attack)?;
-            if !geometry.current_for(&runtime, &states, &objects, room, entry, selected.swing.at)
-                || primary_pvp.as_ref().is_some_and(|(target, _)| {
-                    !target.current_for(&runtime, &states, room, &objects)
-                })
-            {
-                return None;
-            }
-            // The last Channel check precedes either the mana debit or the ammunition write.
-            if let Some((_, legality)) = primary_pvp
-                && legality
-                    .black(
-                        &runtime,
-                        attack.expert_modes(attempt.actor, attempt.session),
-                    )
-                    .is_none()
-            {
-                return Some((ShotImpact::TargetIllegal, geometry));
-            }
-            let paid = shot_successor(&runtime, &states, &attempt)?;
-            if attempt.request.operations.is_empty() {
-                return states
-                    .commit(&runtime, attempt.actor, attempt.session, paid)
-                    .then_some((attempt.impact, geometry));
-            }
+            let paid = match reprove(&runtime, &states, &objects, &attack, &attempt) {
+                Ok(paid) => paid,
+                Err(ShotImpact::TargetIllegal) => {
+                    return Some((ShotImpact::TargetIllegal, geometry));
+                }
+                Err(_) => return None,
+            };
+            return states
+                .commit(&runtime, attempt.actor, attempt.session, paid)
+                .then_some((attempt.impact, geometry));
         }
-        // Magic shots pay their mana in the runtime-only path above.
+        // A wand's cost is runtime-only. An ammunition write never carries a mana debit.
         if attempt.mana != 0 {
             return None;
         }
         let mut window = permit.open_commit_window(attempt, park);
         let fence = window.attempt().fence;
-        let request = window.attempt().request.clone();
+        let proof_attempt = window.attempt().clone();
+        let request = proof_attempt.request.clone();
         #[cfg(test)]
         super::io_test::pause(super::io_test::Phase::Payment).await;
+        let mut refused = None;
         match self
             .root
-            .commit_world_item_spell(
+            .commit_world_item_spell_checked(
                 &mut window,
                 self.character,
                 self.holder,
                 fence,
-                request,
-                None,
-                SpellFieldOrigin::System,
+                (request, None, SpellFieldOrigin::System),
+                || {
+                    use crate::durability::DurabilityError;
+                    // Never wait for Channel state inside the SQL transaction.
+                    let busy = |_| DurabilityError::RootUnavailable;
+                    let runtime = self.runtime.try_lock().map_err(busy)?;
+                    let states = self.states.spell_states.try_lock().map_err(busy)?;
+                    let objects = self.door.try_lock().map_err(busy)?;
+                    let attack = self.states.attack.try_lock().map_err(busy)?;
+                    if let Err(impact) =
+                        reprove(&runtime, &states, &objects, &attack, &proof_attempt)
+                    {
+                        refused = Some(impact);
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    Ok(())
+                },
             )
             .await
         {
@@ -932,7 +969,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     window.release();
                 }
                 // An unknown commit parks the entire attempt through the existing lane.
-                None
+                match refused {
+                    Some(ShotImpact::TargetIllegal) => Some((ShotImpact::TargetIllegal, geometry)),
+                    _ => None,
+                }
             }
         }
     }

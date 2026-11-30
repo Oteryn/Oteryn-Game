@@ -221,6 +221,7 @@ struct ActorAttack {
     expert_mode: oteryn_protocol_oteryn::pvp_expert::ExpertMode,
     /// The wire reference of the held target, as the client named it.
     target_ref: Option<EntityRef>,
+    target_selection_revision: u64,
     /// When the held target was set; a `pacified` applied since then clears it.
     target_set_at: SemanticTimeMicros,
     /// The swing ordinal of the next swing of the held target's lineage.
@@ -301,6 +302,7 @@ pub struct ChannelAttackStates {
 impl ChannelAttackStates {
     pub(super) fn holds_swing(
         &self,
+        (runtime, states): (&ChannelRuntimeV1, &super::actor_spell::ChannelSpellStates),
         actor: ExactActorRef,
         session: GameSessionId,
         target: ExactActorRef,
@@ -310,8 +312,9 @@ impl ChannelAttackStates {
         self.index(actor, session).is_some_and(|index| {
             let entry = &self.entries[index];
             let swing = Some((target, lineage));
-            entry.state.held_target_lineage() == swing
-                || (secondary && entry.finished_primary == swing)
+            (entry.state.held_target_lineage() == swing
+                || (secondary && entry.finished_primary == swing))
+                && !pacified_applied_since(runtime, states, actor, session, entry.target_set_at)
         })
     }
 
@@ -639,6 +642,7 @@ impl ChannelAttackStates {
                     modes: FightModes::DEFAULT,
                     expert_mode: oteryn_protocol_oteryn::pvp_expert::ExpertMode::Dove,
                     target_ref: None,
+                    target_selection_revision: 0,
                     target_set_at: SemanticTimeMicros::from_micros(0),
                     next_ordinal: 0,
                     finished_primary: None,
@@ -653,6 +657,15 @@ impl ChannelAttackStates {
             }
         };
         self.entries.get_mut(index)
+    }
+
+    pub(super) fn target_selection_revision(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> u64 {
+        self.index(actor, session)
+            .map_or(0, |index| self.entries[index].target_selection_revision)
     }
 
     /// One `ATTACK_TARGET` intent (§3). `None` stops attacking. A new target starts the lineage
@@ -673,6 +686,7 @@ impl ChannelAttackStates {
         };
         let Some(target_ref) = target else {
             entry.clear_target();
+            entry.target_selection_revision = entry.target_selection_revision.wrapping_add(1);
             return AttackIntentDisposition::Ok;
         };
         // CONDITIONS-0 §3.5: `pacified` refuses setting a target before every other check.
@@ -726,6 +740,7 @@ impl ChannelAttackStates {
             .set_target(creature, CommandRef::new(session, command), &facts)
         {
             Ok(()) => {
+                entry.target_selection_revision = entry.target_selection_revision.wrapping_add(1);
                 entry.finished_primary = None;
                 entry.target_ref = Some(target_ref);
                 entry.target_set_at = now;
@@ -1669,10 +1684,13 @@ pub(super) mod io_test {
         Payment,
         Pvp,
         PvpFinal,
+        PvpQualification,
         PvpCommit,
         CleaveLegality,
         PvpContended,
         SplashLegality,
+        Selection,
+        SelectionBusy,
     }
 
     type Pause = (Phase, Arc<Notify>, Arc<Notify>);

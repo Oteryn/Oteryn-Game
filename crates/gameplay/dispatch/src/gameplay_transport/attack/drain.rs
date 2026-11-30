@@ -60,6 +60,8 @@ pub(super) struct SwingReservation {
     session: GameSessionId,
     target: ExactActorRef,
     positions: (CombatPosition, CombatPosition),
+    encounter: (bool, bool),
+    creature_target: bool,
     state: AttackState<ExactActorRef, CommandRef>,
     next_ordinal: u16,
     weapon_epoch: u64,
@@ -87,6 +89,11 @@ impl SwingReservation {
                 combat_position(runtime.read_actor_position(entry.actor).ok()?),
                 combat_position(runtime.read_actor_position(selected.target).ok()?),
             ),
+            encounter: (
+                runtime.is_tibiadrome(entry.actor),
+                runtime.is_tibiadrome(selected.target),
+            ),
+            creature_target: runtime.contains_live_creature(selected.target),
             state: entry.state.clone(),
             next_ordinal: entry.next_ordinal,
             weapon_epoch: entry.weapon_epoch,
@@ -119,7 +126,12 @@ impl SwingReservation {
     }
 
     fn live(&self, runtime: &ChannelRuntimeV1, states: &ChannelSpellStates) -> bool {
-        runtime.read_actor_position(self.actor).map(combat_position) == Ok(self.positions.0)
+        (
+            runtime.is_tibiadrome(self.actor),
+            runtime.is_tibiadrome(self.target),
+        ) == self.encounter
+            && (!self.creature_target || runtime.contains_live_creature(self.target))
+            && runtime.read_actor_position(self.actor).map(combat_position) == Ok(self.positions.0)
             && runtime
                 .read_actor_position(self.target)
                 .map(combat_position)
@@ -2195,6 +2207,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let legality = self
             .swing_pvp_legality(permit, room, hit.lineage, &prepared)
             .await;
+        #[cfg(test)]
+        super::io_test::pause(super::io_test::Phase::PvpQualification).await;
         let mut legality = match legality {
             Ok(legality) => legality,
             Err(_) => return Some(hit),
@@ -2229,6 +2243,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let cleave = hit.extension && hit.weapon.ranged.is_none();
         if (cleave && modes.modes.secure)
             || !attack_guard.holds_swing(
+                (&runtime_guard, &states_guard),
                 hit.actor,
                 hit.session,
                 hit.primary,
@@ -2236,6 +2251,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 hit.extension,
             )
             || !prepared.current_for(&runtime_guard, &states_guard, room, &objects_guard)
+            || !prepared.visible_to_source(&runtime_guard, &states_guard, self.owner_now())
+            || !self
+                .states
+                .player_trades
+                .allows_combat_write(hit.session, [])
+            || !self
+                .states
+                .player_trades
+                .allows_combat_write(target_session, [])
             || runtime_guard.owner_fence().is_err()
             || runtime_guard
                 .bound_attacker_lease(hit.actor, hit.session)
@@ -2474,7 +2498,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(true) => {
                 finish_pvp_swing(states, runtime, content, &hit, magnitude, now, trained);
             }
-            Err(DurabilityError::RootUnavailable) => return Some(hit),
+            Err(error) if super::super::pvp_live::retryable_swing_contention(&error) => {
+                return Some(hit);
+            }
             _ if permit.has_unresolved() => return Some(hit),
             _ => {
                 let mut attack = self.states.attack.lock().await;

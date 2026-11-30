@@ -503,6 +503,20 @@ impl TradeBook {
         }
         false
     }
+    /// A hit must leave a pending exchange and any offered inputs untouched.
+    pub(super) fn allows_combat_write(
+        &self,
+        session: GameSessionId,
+        items: impl IntoIterator<Item = [u8; 16]>,
+    ) -> bool {
+        self.0.lock().is_ok_and(|book| {
+            !book.switching.contains(&session)
+                && book.record_ref(session).is_none_or(|record| {
+                    record.request.is_none() && !items.into_iter().any(|item| record.reserves(item))
+                })
+        })
+    }
+
     /// chsw §8: an open direct trade of `session` (a poisoned book counts as open).
     pub(super) fn open(&self, session: GameSessionId) -> bool {
         self.0

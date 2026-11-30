@@ -233,6 +233,27 @@ impl DurabilityRoot {
         training: Option<WorldItemTraining>,
         origin: SpellFieldOrigin,
     ) -> Result<WorldItemSpellCommit> {
+        self.commit_world_item_spell_checked(
+            window, recovery_authority, node, fence, (request, training, origin), || Ok(())
+        ).await
+    }
+
+    /// The caller may re-prove its physical authorization after item writes have
+    /// been staged and before the transaction can commit. Receipt replay has
+    /// already passed that boundary.
+    pub async fn commit_world_item_spell_checked<T: Send + 'static>(
+        &self,
+        window: &mut super::spell_owner_commit::SpellCommitWindow<'_, T>,
+        recovery_authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        (request, training, origin): (
+            SpellItemTransactionRequest,
+            Option<WorldItemTraining>,
+            SpellFieldOrigin,
+        ),
+        reprove: impl FnOnce() -> std::result::Result<(), DurabilityError> + Send,
+    ) -> Result<WorldItemSpellCommit> {
         let recovery = recovery_authority
             .record_for(self)
             .map_err(|_| SpellItemError::Rejected("unbound Character recovery authority"))?;
@@ -387,8 +408,8 @@ impl DurabilityRoot {
                         Ok(value) => value,
                         Err(error) => return Ok(Err(SpellItemError::Durability(error))),
                     };
-                    let committed = super::spell_owner_commit::commit_spell_owner_transaction(
-                        tx, pending, window,
+                    let committed = super::spell_owner_commit::commit_spell_owner_transaction_checked(
+                        tx, pending, window, reprove,
                     )
                     .await?;
                     let training = match training

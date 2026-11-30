@@ -1,4 +1,8 @@
+use super::super::actor_spell::ChannelSpellStates;
 use super::*;
+use crate::foundation::CommandRef;
+use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
+use oteryn_simulation_determinism::SemanticTimeMicros;
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn select_attack_target(
@@ -8,75 +12,153 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
     ) -> oteryn_protocol_oteryn::attack::AttackIntentDisposition {
-        let permit = if target.is_some() {
-            let Some(permit) = self.spell_lane_permit().await else {
-                return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
+        use pvp_live::PreparedSwingTarget;
+
+        let room = self.rooms().gate_attack_target();
+        let check_intent =
+            |runtime: &ChannelRuntimeV1, states: &ChannelSpellStates, now: SemanticTimeMicros| {
+                let state = states
+                    .get(runtime, actor, game_session_id)
+                    .ok_or(AttackIntentDisposition::Rejected)?;
+                // Clearing a target stays available even while the actor is pacified.
+                if let Some(target) = target {
+                    let gate = state
+                        .owned_conditions()
+                        .attack_target_gate(now.get())
+                        .err()
+                        .or_else(|| {
+                            runtime
+                                .actor_conditions(actor, Some(game_session_id))
+                                .ok()
+                                .and_then(|store| store.attack_target_gate(now.get()).err())
+                        });
+                    if let Some(gate) = gate {
+                        operator_event(&format!(
+                            "event=attack_target_condition_gated gate={}",
+                            gate.key()
+                        ));
+                        return Err(AttackIntentDisposition::Rejected);
+                    }
+                    if states.is_dead(actor) {
+                        return Err(AttackIntentDisposition::Rejected);
+                    }
+                    if states.player_ref_hidden_from(runtime, actor, target, now) {
+                        return Err(AttackIntentDisposition::TargetNotVisible);
+                    }
+                }
+                Ok(())
             };
-            Some(permit)
-        } else {
-            None
+        let commit_intent = |runtime: &ChannelRuntimeV1,
+                             attack: &mut super::super::attack::ChannelAttackStates,
+                             now| {
+            attack.set_target(
+                runtime,
+                room,
+                actor,
+                game_session_id,
+                now,
+                target,
+                command_id,
+            )
         };
-        let now = self.owner_now();
+        let (room, prepared, revision) = {
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            let named_player = target.and_then(|named| {
+                runtime
+                    .visible_entities()
+                    .players
+                    .iter()
+                    .find_map(|player| {
+                        (player.actor != actor
+                            && player.actor.placement_identity() == named.identity
+                            && player.generation == named.generation)
+                            .then_some(player.actor)
+                    })
+            });
+            let Some(player) = named_player else {
+                let mut attack = self.states.attack.lock().await;
+                let now = self.owner_now();
+                return match check_intent(&runtime, &states, now) {
+                    Ok(()) => commit_intent(&runtime, &mut attack, now),
+                    Err(disposition) => disposition,
+                };
+            };
+            let Some(room) = room else {
+                return AttackIntentDisposition::Rejected;
+            };
+            let objects = self.door.lock().await;
+            let attack = self.states.attack.lock().await;
+            if let Err(disposition) = check_intent(&runtime, &states, self.owner_now()) {
+                return disposition;
+            }
+            let Some(prepared) = PreparedSwingTarget::new(
+                &runtime,
+                &states,
+                room,
+                &objects,
+                actor,
+                game_session_id,
+                player,
+            ) else {
+                return AttackIntentDisposition::Rejected;
+            };
+            let revision = attack.target_selection_revision(actor, game_session_id);
+            (room, prepared, revision)
+        };
+        let Ok(id) = crate::foundation::CommandId::new(command_id) else {
+            return AttackIntentDisposition::Rejected;
+        };
+        let command = CommandRef::new(game_session_id, id);
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let read = budget
+            .retry_command_guard(async || {
+                let permit = self.try_spell_lane_permit().await?;
+                // Return a table-lock miss to the same bounded retry as a busy holder.
+                self.root
+                    .with_periodic_lock_budget(
+                        self.swing_pvp_legality(&permit, room, command, &prepared),
+                    )
+                    .await
+                    .map_err(|error| {
+                        if pvp_live::retryable_swing_contention(&error) {
+                            #[cfg(test)]
+                            super::super::attack::io_test::signal(
+                                super::super::attack::io_test::Phase::SelectionBusy,
+                            );
+                            crate::durability::DurabilityError::RootUnavailable
+                        } else {
+                            error
+                        }
+                    })
+            })
+            .await;
+        let Ok(Some(mut legality)) = read else {
+            return AttackIntentDisposition::Rejected;
+        };
+        #[cfg(test)]
+        super::super::attack::io_test::pause(super::super::attack::io_test::Phase::Selection).await;
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
-        let Some(state) = states.get(&runtime, actor, game_session_id) else {
-            return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
-        };
-        // CONDITIONS-0 §3.5 / ATTACK-0 §3: a `pacified` held in the player store or the runtime
-        // slot refuses a new target first; the typed gate stays in the operator log (§7) and
-        // `set_target` rechecks the slot. Clearing (`None`) stays open.
-        if target.is_some() {
-            let gate = state
-                .owned_conditions()
-                .attack_target_gate(now.get())
-                .err()
-                .or_else(|| {
-                    runtime
-                        .actor_conditions(actor, Some(game_session_id))
-                        .ok()
-                        .and_then(|store| store.attack_target_gate(now.get()).err())
-                });
-            if let Some(gate) = gate {
-                operator_event(&format!(
-                    "event=attack_target_condition_gated gate={}",
-                    gate.key()
-                ));
-                return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
-            }
-            if states.is_dead(actor) {
-                return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
-            }
+        let objects = self.door.lock().await;
+        let mut attack = self.states.attack.lock().await;
+        let now = self.owner_now();
+        if let Err(disposition) = check_intent(&runtime, &states, now) {
+            return disposition;
         }
-        let room = self.rooms().gate_attack_target();
-        if target.is_some_and(|target| states.player_ref_hidden_from(&runtime, actor, target, now))
+        if attack.target_selection_revision(actor, game_session_id) != revision
+            || !prepared.current_for(&runtime, &states, room, &objects)
+            || !self
+                .states
+                .player_trades
+                .allows_combat_write(game_session_id, [])
+            || legality
+                .black(&runtime, attack.expert_modes(actor, game_session_id))
+                .is_none()
         {
-            return oteryn_protocol_oteryn::attack::AttackIntentDisposition::TargetNotVisible;
+            return AttackIntentDisposition::Rejected;
         }
-        if let Some(permit) = permit.as_ref()
-            && !self
-                .pvp_selection_allowed(
-                    permit,
-                    &runtime,
-                    &states,
-                    room,
-                    actor,
-                    game_session_id,
-                    command_id,
-                    target,
-                )
-                .await
-        {
-            return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
-        }
-        self.states.attack.lock().await.set_target(
-            &runtime,
-            room,
-            actor,
-            game_session_id,
-            now,
-            target,
-            command_id,
-        )
+        commit_intent(&runtime, &mut attack, now)
     }
 
     pub(in crate::gameplay_transport) async fn set_fight_modes(
@@ -87,17 +169,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> oteryn_protocol_oteryn::attack::AttackIntentDisposition {
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
+        let mut attack = self.states.attack.lock().await;
         if states.get(&runtime, actor, game_session_id).is_some()
-            && self
-                .states
-                .attack
-                .lock()
-                .await
-                .set_modes(&runtime, actor, game_session_id, modes)
+            && attack.set_modes(&runtime, actor, game_session_id, modes)
         {
             oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
         } else {
-            oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected
+            AttackIntentDisposition::Rejected
         }
     }
 
