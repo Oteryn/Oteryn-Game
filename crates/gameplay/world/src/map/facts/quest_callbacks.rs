@@ -2046,7 +2046,7 @@ impl BundleFacts {
             // Source transforms may name a served state which is never placed in the base map.
             return self.movement_definitions.get(&appearance).copied();
         };
-        if entries.next().is_some() {
+        if entries.any(|entry| entry.facts != replacement.facts) {
             return None;
         }
         Some(replacement.facts)

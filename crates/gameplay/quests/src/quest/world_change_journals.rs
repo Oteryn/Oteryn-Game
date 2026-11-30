@@ -472,6 +472,14 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
             });
         }
     }
+    let river = &oteryn_gameplay_world_change::fishing::RIVER;
+    tracks.push(QuestTrack {
+        key: river.track.into(),
+        quest: river.quest.into(),
+        initial: 0,
+        min: 0,
+        max: 1,
+    });
     QuestStateCatalogue::new(
         catalogue.content_revision,
         tracks,
@@ -682,6 +690,25 @@ pub(super) fn append_journals(entries: &mut Vec<super::log::QuestLogQuest>) -> R
             }],
         });
     }
+    let river = &oteryn_gameplay_world_change::fishing::RIVER;
+    entries.retain(|entry| entry.key != river.quest);
+    entries.push(QuestLogQuest {
+        key: river.quest.into(),
+        title: "River Runs Deep Mini World Change".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((river.track.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Desert Fisher".into(),
+            track: river.track.into(),
+            start_value: 1,
+            end_value: 1,
+            journal: QuestJournal::Fixed(JournalText::Template(vec![JournalPiece::Text(
+                "You caught a Sandfish in the flooded river in northern Zao.".into(),
+            )])),
+        }],
+    });
     Ok(())
 }
 
@@ -1428,6 +1455,29 @@ mod tests {
             None
         ));
     }
+    #[test]
+    fn variant_fishing_journal_reads_the_native_catch_track() -> Result<(), String> {
+        let site = &oteryn_gameplay_world_change::fishing::RIVER;
+        let lowered = super::super::loader::load_embedded_quest_state("river-test")
+            .map_err(|error| format!("{error:?}"))?;
+        let track = lowered.catalogue().track(site.track).ok_or("catch track")?;
+        let journal = super::super::log::loader::load_embedded_quest_log(&lowered)?;
+        let quest = journal
+            .content
+            .active()
+            .quests()
+            .iter()
+            .find(|quest| quest.key == site.quest)
+            .ok_or("river journal")?;
+        let [mission] = quest.missions.as_slice() else {
+            return Err("river mission".into());
+        };
+        assert_eq!(quest.start, Some((track.key.clone(), track.max)));
+        assert_eq!((&mission.track, mission.end_value), (&track.key, track.max));
+        assert!(lowered.catalogue().transition(site.transition).is_none());
+        Ok(())
+    }
+
     #[test]
     fn m31_selected_native_journals_are_lowered_without_calendar_gates() -> Result<(), String> {
         let lowered = super::super::loader::load_embedded_quest_state("m31-test")

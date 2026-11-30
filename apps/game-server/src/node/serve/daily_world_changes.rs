@@ -33,7 +33,7 @@ pub(super) fn bind_layers(
     }
     checked.compose_epoch_admitted_layers(
         changes.reset_epoch,
-        &changes.layers(),
+        &changes.map_layers(),
         &changes.exit_layers(),
     )
 }

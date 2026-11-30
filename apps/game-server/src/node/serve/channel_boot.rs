@@ -458,6 +458,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         flower_month: false,
         stampede: false,
         fire_from_the_earth: false,
+        river_flowing: None,
         world_counters: false,
         counter_stages: [0; 8],
         counter_generations: [0; 8],

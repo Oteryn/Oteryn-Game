@@ -88,7 +88,7 @@ impl OrientalTraderTown {
 }
 
 /// The draws a day takes, in this order, each its own purpose.
-pub const DRAW_PURPOSES: [&str; 9] = [
+pub const DRAW_PURPOSES: [&str; 10] = [
     "thawing",
     "their-masters-voice",
     "oriental-trader",
@@ -98,6 +98,7 @@ pub const DRAW_PURPOSES: [&str; 9] = [
     "fury-gates-active",
     "fury-gates-town",
     "nightmare-isles",
+    "river-runs-deep",
 ];
 
 // Crystal `fury_gates.lua:5-16` and `nightmare_isles.lua:5-9` source order.
@@ -153,6 +154,7 @@ pub struct DailyCandidates {
     pub trader_percent: u8,
     pub stampede_permille: u16,
     pub fire_earth_permille: u16,
+    pub river_permille: u16,
 }
 
 /// An admitted static layer identity, reconstructed from its owned persisted name.
@@ -183,6 +185,8 @@ pub struct DailyWorldChanges {
     pub fire_from_the_earth: bool,
     #[serde(default)]
     pub world_counters: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub river_flowing: Option<bool>,
     /// Current counter projection, loaded through the owner; not an immutable daily draw.
     #[serde(skip)]
     pub counter_stages: [u8; 8],
@@ -212,6 +216,7 @@ impl DailyWorldChanges {
                 trader_percent: ORIENTAL_TRADER_PERCENT,
                 stampede_permille: 125,
                 fire_earth_permille: 199,
+                river_permille: 269,
             },
             draw,
         )
@@ -234,6 +239,7 @@ impl DailyWorldChanges {
             fury,
             fury_town,
             nightmare,
+            river,
         ] = DRAW_PURPOSES;
         let thawing = percent_roll(draw(thawing), u64::from(candidates.thawing_percent));
         let their_masters_voice = percent_roll(draw(voice), u64::from(candidates.voice_percent));
@@ -252,7 +258,9 @@ impl DailyWorldChanges {
         let fury_exit = FURY_LAYERS[choice(draw(fury_town), 10) as usize];
         let fury_gates = fury_active.then_some(fury_exit);
         let nightmare_isles = NIGHTMARE_LAYERS[choice(draw(nightmare), 3) as usize];
+        let river_flowing = choice(draw(river), 1000) < u64::from(candidates.river_permille);
         Self {
+            river_flowing: (reset_epoch != 0).then_some(river_flowing),
             stampede,
             fire_from_the_earth,
             world_counters: true,
@@ -278,7 +286,18 @@ impl DailyWorldChanges {
         self.fury_gates
             .into_iter()
             .chain([self.nightmare_isles])
+            .chain(self.river_flowing.map(crate::fishing::river_layer))
             .collect()
+    }
+
+    /// Historic decisions have no river field. Project the dry geometry at
+    /// boot while preserving the native binding bytes recorded for those saves.
+    pub fn map_layers(&self) -> Vec<&'static str> {
+        let mut layers = self.layers();
+        if self.reset_epoch != 0 && self.river_flowing.is_none() {
+            layers.push(crate::fishing::river_layer(false));
+        }
+        layers
     }
 
     /// Return choice stays available when the entrance is inactive (W10's343permille).
@@ -410,6 +429,7 @@ mod tests {
                 flower_month: true,
                 stampede: true,
                 fire_from_the_earth: false,
+                river_flowing: Some(false),
                 world_counters: true,
                 counter_stages: [1, 3, 0, 1, 1, 1, 1, 1],
                 counter_generations: [1; 8],
