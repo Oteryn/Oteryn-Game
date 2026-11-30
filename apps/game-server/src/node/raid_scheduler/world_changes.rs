@@ -269,7 +269,7 @@ pub(super) async fn observe(
                             && day.counter_stages[gate.kind.index()] == gate.stage
                             && oteryn_gameplay_world_change::owner::counter_admitted(gate.kind)
                         {
-                            eject(&mut runtime, gate, qualified, context.3, map)?;
+                            eject(&mut runtime, gate, qualified, context.4, map)?;
                         }
                     }
                 }
