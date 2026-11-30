@@ -74,9 +74,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     // Global parity: https://tibia.fandom.com/wiki/Push describes the native drag.
-    let directory = required("M04_CAPTURE_DIR")?;
-    let capture = oteryn_dev_client::InboundCapture::default();
-    let mut pusher = capture.connect(connect_world(clients, 0x94)).await?;
+    let directory = required("E2E_ALL_CAPTURE_DIR")?;
+    let capture = oteryn_dev_client::WireCapture::default();
+    let mut pusher = connect_character_recording(clients, 0x94, 1, Some(capture.clone())).await?;
     let baseline = pusher
         .session_mut()
         .admission_snapshot(STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY)
@@ -227,14 +227,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     .await?;
     drop(relogged);
     logout_without_collateral(&mut pusher, clients.url).await?;
-    let frames = capture.bytes()?;
+    let session = pusher.join_snapshot().game_session_id;
+    let logout_sequence = pusher.last_server_sequence();
+    drop(pusher);
+    let (frames, _) = capture.finish().await?;
     use sha2::{Digest, Sha256};
     let coordinates = |position: ActorPosition| [position.x, position.y, i32::from(position.floor)];
     let digest: [u8; 32] = Sha256::digest(&frames).into();
     let metadata = serde_json::json!({
         "sha256": digest,
         "character": clients.characters[1],
-        "session": pusher.join_snapshot().game_session_id.as_bytes(),
+        "session": session.as_bytes(),
         "target": reference.identity,
         "generation": reference.generation,
         "before": coordinates(position(before)),
@@ -247,11 +250,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ],
         "delta": delta_sequence,
         "elapsed": elapsed,
-        "logout_sequence": pusher.last_server_sequence(),
+        "logout_sequence": logout_sequence,
+    });
+    let metadata_bytes = serde_json::to_vec(&metadata)?;
+    let hashes = [Sha256::digest(&frames), Sha256::digest(&metadata_bytes)].map(|hash| {
+        hash.iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect::<String>()
     });
     for (name, bytes) in [
         ("m04-inbound.bin", frames),
-        ("m04-binding.json", serde_json::to_vec(&metadata)?),
+        ("m04-binding.json", metadata_bytes),
     ] {
         std::fs::OpenOptions::new()
             .write(true)
@@ -259,6 +268,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             .open(Path::new(&directory).join(name))?
             .write_all(&bytes)?;
     }
+    evidence(&format!(
+        "M04_CAPTURE_BOUND m04-inbound.bin={} m04-binding.json={}",
+        hashes[0], hashes[1]
+    ));
     Ok(())
 }
 
@@ -370,7 +383,9 @@ pub(super) async fn walk_exact(
     path: &[StepDirection],
 ) -> TestResult {
     for &direction in path {
-        harness_support::route_step(client, world, direction).await?;
+        let from = tile(client.world_spatial().actor_position)?;
+        let expected = destination(world, from, direction).ok_or("M04 route landing missing")?;
+        harness_support::route_step_expected(client, direction, expected).await?;
         assert_no_collateral(client)?;
         verdict::Harness::global().progress("walk");
     }

@@ -131,7 +131,7 @@ where
         authority.item_walk_route(session.actor, session.admitted.game_session_id, target),
     )
     .await
-    .map_err(|_| ServeEnd::Disconnected)?;
+    .map_err(|_| command::disconnected("autowalk.walk.route_timeout", "elapsed"))?;
     drop(input);
     let mut queue = match route {
         Ok(Some(queue)) => queue,
@@ -191,7 +191,7 @@ where
             ),
         )
         .await
-        .map_err(|_| ServeEnd::Disconnected)?;
+        .map_err(|_| command::disconnected("autowalk.walk.step_timeout", "elapsed"))?;
         record_actor_step(
             &mut session.pacer,
             authority,
@@ -211,7 +211,12 @@ where
             && authority
                 .pending_activity_switch(session.admitted)
                 .await
-                .map_err(|_| ServeEnd::Disconnected)?
+                .map_err(|error| {
+                    command::disconnected(
+                        "autowalk.walk.pending_activity_switch",
+                        format_args!("{error:?}"),
+                    )
+                })?
                 .is_some()
         {
             // Native source STEP already handed off this Player. The queued USE
@@ -320,9 +325,11 @@ where
                 && envelope.connection_generation() == session.generation
                 && envelope.message_type() == MessageType::LivenessAck
             {
-                let ack = envelope
-                    .liveness_ack(session.generation)
-                    .and_then(|ack| session.liveness.ack(ack.probe_id));
+                let ack = envelope.liveness_ack(session.generation).and_then(|ack| {
+                    session
+                        .liveness
+                        .ack_applied(authority, &session.admitted, ack)
+                });
                 if let Err(error) = ack {
                     return Err(close(stream, session.admitted, error).await);
                 }

@@ -1,0 +1,16 @@
+{
+  "id": 673,
+  "name": "TIMED_ITEM_REFUSAL_REVISION_V1",
+  "owner_decision": "PR #3553 owner decision A",
+  "owner": "Channel timed item owner",
+  "requires": [
+    39
+  ],
+  "command_types": [],
+  "state_domains": [],
+  "extends_capability_commands": [
+    38
+  ],
+  "offered": false,
+  "offer_gate": "BUNDLE_WORLD_OFFERED_CAPABILITIES: requires TIMED_ITEM_V1 with admitted native timed Item profiles; selected sessions allow a current revision on command 38 Rejected and Stale refusals."
+}

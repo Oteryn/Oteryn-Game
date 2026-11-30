@@ -17,7 +17,7 @@ use crate::map::overlay::TilePos;
 
 use oteryn_gameplay_quests::quest::world_callbacks::{Offering, Position};
 
-use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+use oteryn_protocol_oteryn::npc_service::{NpcIntentDisposition, NpcTalkIntent};
 
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 
@@ -354,15 +354,16 @@ async fn prepare_item(
     .await
 }
 
-async fn drop_goldfish(
+async fn drop_item(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &AdmittedSession,
     h: &Harness,
     next: &mut u64,
-) -> TestResult {
+    definition: &str,
+) -> TestResult<[u8; 16]> {
     use crate::durability::item_loop_move::{LoopDestination, LoopGround, LoopMoveRequest};
-    let item:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(i.item_instance_id) FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.definition_production_key='oteryn:item.tibia.i5929' AND i.lifecycle=1 ORDER BY i.item_instance_id LIMIT 1")
-        .bind(id(41).as_slice()).bind(id(42).as_slice()).fetch_one(&h.pool).await?;
+    let item:Vec<u8>=sqlx::query_scalar("SELECT uuid_send(i.item_instance_id) FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c JOIN game_item_instances i ON i.item_instance_id=c.item WHERE i.definition_production_key=$3 AND i.lifecycle=1 ORDER BY i.item_instance_id LIMIT 1")
+        .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(definition).fetch_one(&h.pool).await?;
     let item: [u8; 16] = item.try_into().map_err(|_| "item id")?;
     let fence = owner
         .current_quest_fence(admitted.game_session_id)
@@ -424,7 +425,114 @@ async fn drop_goldfish(
         .await
         .map_err(debug)?;
     *next += 1;
-    assert!(result.is_ok(), "drop carried filler: {result:?}");
+    assert!(result.is_ok(), "drop {definition}: {result:?}");
+    Ok(item)
+}
+
+fn weekday_time(day: i64) -> i64 {
+    (4 + day) * 86_400_000
+}
+
+async fn weekday(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    day: i64,
+) -> TestResult<EntityRef> {
+    let now = weekday_time(day);
+    owner.states.npc_conversations.test_rashid_utc_ms.store(now, std::sync::atomic::Ordering::Relaxed);
+    owner.runtime.lock().await.rotate_rashid_at(now).map_err(debug)?;
+    visit(owner, admitted, "oteryn:npc.rashid").await
+}
+
+async fn direct_talk(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    npc: EntityRef,
+    next: &mut u64,
+    text: &str,
+) -> TestResult<crate::gameplay_transport::npc_command::NpcTalkOutcome> {
+    owner.clock_origin = owner.clock_origin.checked_sub(std::time::Duration::from_secs(2)).ok_or("clock")?;
+    let reply = owner.npc_talk(
+        admitted.runtime_actor.ok_or("actor")?,
+        command(owner, admitted, *next).await?,
+        NpcTalkIntent { npc_actor: npc, text: text.into() },
+    ).await;
+    *next += 1;
+    Ok(reply)
+}
+
+async fn direct_reply(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    npc: EntityRef,
+    next: &mut u64,
+    text: &str,
+) -> TestResult<Vec<String>> {
+    let reply = direct_talk(owner, admitted, npc, next, text).await?;
+    assert_eq!(reply.disposition, NpcIntentDisposition::Ok, "{text}");
+    Ok(reply.conversation.map(|value| value.lines).unwrap_or_default())
+}
+
+async fn assert_cheese_decays(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    dropped: [u8; 16],
+) -> TestResult {
+    let schedules: Vec<(i64, i64, String)> = sqlx::query_as(
+        "SELECT p.duration_millis,p.expires_at_unix_ms-r.occurred_at,p.target_production_key
+         FROM game_spell_item_temporal_schedules p
+         JOIN game_reward_claim_mint_receipts r ON r.transaction_id=p.source_transaction_id
+         JOIN game_quest_reward_sources s ON s.mint_transaction_id=r.transaction_id
+         WHERE p.definition_production_key='oteryn:item.tibia.i169'
+           AND p.item_instance_id=r.item_instance_id AND p.created_xact_id=s.created_xact_id",
+    ).fetch_all(&h.pool).await?;
+    assert_eq!(schedules, vec![(1_800_000, 1_800_000, "oteryn:item.tibia.i3120".into()); 2]);
+    owner.drain_source_item_deadlines().await;
+    assert_eq!(quantity(h, 169).await?, 1, "fresh cheese remains deliverable");
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    let due = sqlx::query(
+        "UPDATE game_spell_item_temporal_schedules
+         SET expires_at_unix_ms=floor(extract(epoch FROM statement_timestamp())*1000)::bigint-1
+         WHERE definition_production_key='oteryn:item.tibia.i169'",
+    ).execute(&mut *tx).await?;
+    assert_eq!(due.rows_affected(), 2);
+    tx.commit().await?;
+    owner.states.spell_states.lock().await.next_item_deadline_pass_us = 0;
+    owner.drain_source_item_deadlines().await;
+    assert_eq!(quantity(h, 169).await?, 0);
+    assert_eq!(quantity(h, 3120).await?, 1, "the carried wheel becomes mouldy cheese");
+    let ground: String = sqlx::query_scalar(
+        "SELECT i.definition_production_key FROM game_item_ground_locations g
+         JOIN game_item_instances i USING(item_instance_id)
+         WHERE g.item_instance_id=encode($1,'hex')::uuid",
+    ).bind(dropped.as_slice()).fetch_one(&h.pool).await?;
+    assert_eq!(ground, "oteryn:item.tibia.i3120", "moving a wheel keeps its deadline");
+    Ok(())
+}
+
+async fn buy_sword(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    uzgod: EntityRef,
+    next: &mut u64,
+) -> TestResult {
+    direct_reply(owner, admitted, uzgod, next, "hi").await?;
+    for (keyword, quote) in [
+        ("crimson sword", "I have no crimson sword for sale."),
+        ("forge", "You want me to forge you one? Are you making fun of my work?"),
+        ("no", "I'll forge one to order for 1000 gold. Do we have a deal?"),
+        ("no", "I can cut corners and make a cheaper sword for 300 gold. Interested?"),
+        ("no", "Bring three iron ores and 250 gold, and I'll forge a proper crimson sword. Deal?"),
+    ] {
+        assert_eq!(direct_reply(owner, admitted, uzgod, next, keyword).await?, [quote]);
+        assert_eq!(stage(h).await?, 9, "a quote alone cannot advance the purchase");
+        assert_eq!(gold(h).await?, 1800);
+        assert_eq!(quantity(h, 5880).await?, 3);
+    }
+    assert_eq!(direct_reply(owner, admitted, uzgod, next, "yes").await?,
+               ["That's a fair trade. Here's your crimson sword, fresh from the forge."]);
     Ok(())
 }
 
@@ -432,6 +540,7 @@ pub(super) async fn exercise(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
     h: &Harness,
+    case: &str,
 ) -> TestResult {
     let model = crate::content::NpcDataCatalogue::load(
         std::path::Path::new(concat!(env!("CARGO_MANIFEST_DIR"), "/../../../content")),
@@ -450,12 +559,7 @@ pub(super) async fn exercise(
         owner.owner_now(),
     );
     owner.states.chat.set_npc_service(admitted.game_session_id);
-    let now = i64::try_from(
-        std::time::SystemTime::now()
-            .duration_since(std::time::UNIX_EPOCH)?
-            .as_millis(),
-    )?;
-    let rashid = oteryn_gameplay_entities::rashid_schedule::destination_at(now).placement;
+    let rashid = oteryn_gameplay_entities::rashid_schedule::destination_at(weekday_time(0)).placement;
     let placements = production_placements(rashid)?;
     owner
         .runtime
@@ -502,7 +606,7 @@ pub(super) async fn exercise(
     // Direct custody setup and SELL owner proofs have their own command IDs;
     // only real wire commands advance the ingress continuation.
     let mut side_next = 3_000_000;
-    let rashid = visit(owner, admitted, "oteryn:npc.rashid").await?;
+    let rashid = weekday(owner, admitted, 0).await?;
     let premium = owner.premium_coordinator;
     owner.premium_coordinator = None;
     talk(owner, admitted, rashid, &mut next,
@@ -538,6 +642,20 @@ pub(super) async fn exercise(
     assert_eq!(quantity(h, 5880).await?, 3);
     assert_eq!(quantity(h, 5929).await?, 1);
     assert_eq!(stage(h).await?, -1);
+    if case == "authored-trader-weekday" {
+        let tuesday = weekday(owner, admitted, 1).await?;
+        direct_reply(owner, admitted, tuesday, &mut side_next, "hi").await?;
+        let offer = direct_talk(owner, admitted, tuesday, &mut side_next, "mission").await?;
+        let confirmation = direct_talk(owner, admitted, tuesday, &mut side_next, "yes").await?;
+        assert_eq!(stage(h).await?, -1, "Tuesday cannot advance Monday's trophy mission");
+        assert_eq!(quantity(h, 7397).await?, 1);
+        assert_eq!(offer.disposition, NpcIntentDisposition::Rejected);
+        assert!(!confirmation.inventory_changed, "unavailable offers cannot authorize a hand-in");
+        let monday = weekday(owner, admitted, 7).await?;
+        say(owner, admitted, monday, &mut next, &["hi", "mission", "yes"]).await?;
+        assert_eq!(stage(h).await?, 1, "Monday admits the trophy");
+        return Ok(());
+    }
     eprintln!("QUESTPC8_TRADER_FIRST_HANDIN trophy=1 ore=3 goldfish=1 native_premium_current=true");
 
     say(
@@ -602,11 +720,16 @@ pub(super) async fn exercise(
     next = admitted.continuity.next_command_id;
     assert_ne!(oteryn_protocol_oteryn::world_object::decode_use_result(&result).map_err(debug)?, UseDisposition::Committed);
     assert_eq!(quantity(h, 145).await?, 1);
-    let rashid = visit(owner, admitted, "oteryn:npc.rashid").await?;
+    let rashid = weekday(owner, admitted, 1).await?;
     say(owner, admitted, rashid, &mut next, &["hi", "package"]).await?;
     assert_eq!(stage(h).await?, 5);
     assert_eq!(quantity(h, 145).await?, 0);
     let miraia = visit(owner, admitted, "oteryn:npc.miraia").await?;
+    if case == "authored-trader-prices" {
+        direct_reply(owner, admitted, miraia, &mut side_next, "hi").await?;
+        let quote = direct_reply(owner, admitted, miraia, &mut side_next, "scarab cheese").await?;
+        assert_eq!(quote, ["Hold your breath! Shall I pack a wheel of scarab cheese for 100 gold?"]);
+    }
     talk(owner, admitted, miraia, &mut next,
         &["hi", "scarab cheese", "yes"], NpcIntentDisposition::Rejected).await?;
     assert_eq!(stage(h).await?, 5);
@@ -621,7 +744,7 @@ pub(super) async fn exercise(
     assert_eq!(gold(h).await?, 2000, "full output rolls back fee");
     assert_eq!(fee_count(h).await?, 0);
     assert_eq!(stage(h).await?, 5);
-    drop_goldfish(owner, admitted, h, &mut side_next).await?;
+    drop_item(owner, admitted, h, &mut side_next, "oteryn:item.tibia.i5929").await?;
     // Command replay belongs to ingress, before NPC topic selection. Exercise
     // the paid purchase and its duplicate on that production wire path.
     super::grizzly_npc_fixtures::wire::talk(
@@ -640,16 +763,54 @@ pub(super) async fn exercise(
     super::grizzly_npc_fixtures::wire::talk(owner, admitted, miraia, &[(replay, "yes")]).await?;
     assert_eq!(gold(h).await?, 1900);
     assert_eq!(fee_count(h).await?, 1);
-    // Canonical recipe adaptation explicitly omits cheese decay. No deadline or paid refresh is part of this programme.
+    if case == "authored-trader-cheese" {
+        drop_item(owner, admitted, h, &mut side_next, "oteryn:item.tibia.i5929").await?;
+        let dropped = drop_item(owner, admitted, h, &mut side_next, "oteryn:item.tibia.i169").await?;
+        say(owner, admitted, miraia, &mut next, &["hi", "scarab cheese", "yes"]).await?;
+        assert_cheese_decays(owner, h, dropped).await?;
+        return Ok(());
+    }
+    // Eating the quest food uses its normal debit. Miraia can sell a replacement without
+    // advancing the route or bypassing the original price.
+    let cheese = owner.active_generation
+        .and_then(|active| active.native_gameplay())
+        .and_then(|native| native.item_index())
+        .and_then(|index| index.definition_ref("Item", "oteryn:item.tibia.i169", "definition-r1"))
+        .ok_or("cheese definition")?;
+    let eaten = owner.use_item_by_definition(
+        admitted.runtime_actor.ok_or("actor")?,
+        command(owner, admitted, side_next).await?,
+        cheese,
+    ).await;
+    side_next += 1;
+    assert_eq!(eaten.disposition, UseDisposition::Committed);
+    assert_eq!(quantity(h, 169).await?, 0);
+    if case == "authored-trader-prices" {
+        direct_reply(owner, admitted, miraia, &mut side_next, "hi").await?;
+        assert_eq!(direct_reply(owner, admitted, miraia, &mut side_next, "scarab cheese").await?,
+                   ["Need another wheel? A fresh scarab cheese costs 100 gold."]);
+    }
+    say(owner, admitted, miraia, &mut next, &["hi", "scarab cheese", "yes"]).await?;
+    assert_eq!(stage(h).await?, 6);
+    assert_eq!(quantity(h, 169).await?, 1);
+    assert_eq!(gold(h).await?, 1800);
+    assert_eq!(fee_count(h).await?, 2);
     // Leave room for source subsidy and later fee change; use the ordinary item-loop owner.
-    drop_goldfish(owner, admitted, h, &mut side_next).await?;
-    drop_goldfish(owner, admitted, h, &mut side_next).await?;
-    let rashid = visit(owner, admitted, "oteryn:npc.rashid").await?;
+    drop_item(owner, admitted, h, &mut side_next, "oteryn:item.tibia.i5929").await?;
+    drop_item(owner, admitted, h, &mut side_next, "oteryn:item.tibia.i5929").await?;
+    let rashid = weekday(owner, admitted, 2).await?;
     say(owner, admitted, rashid, &mut next, &["hi", "cheese"]).await?;
     assert_eq!(stage(h).await?, 7);
     assert_eq!(quantity(h, 169).await?, 0);
-    assert_eq!(gold(h).await?, 2900);
+    assert_eq!(gold(h).await?, 2800);
     let briasol = visit(owner, admitted, "oteryn:npc.briasol").await?;
+    if case == "authored-trader-prices" {
+        direct_reply(owner, admitted, briasol, &mut side_next, "hi").await?;
+        assert_eq!(direct_reply(owner, admitted, briasol, &mut side_next, "fine vase").await?, [
+            "Make a space in your backpack. This vase shatters if it hits the floor.",
+            "Shall I pack the fine vase for you for 1000 gold?",
+        ]);
+    }
     say(
         owner,
         admitted,
@@ -660,32 +821,44 @@ pub(super) async fn exercise(
     .await?;
     assert_eq!(stage(h).await?, 8);
     assert_eq!(quantity(h, 227).await?, 1);
-    assert_eq!(gold(h).await?, 1900);
-    let rashid = visit(owner, admitted, "oteryn:npc.rashid").await?;
+    assert_eq!(gold(h).await?, 1800);
+    if case == "authored-trader-vase" {
+        let item = drop_item(owner, admitted, h, &mut side_next, "oteryn:item.tibia.i227").await?;
+        let state: (i16, i64, bool) = sqlx::query_as(
+            "SELECT lifecycle,quantity,EXISTS(SELECT 1 FROM game_item_ground_locations g
+             WHERE g.item_instance_id=i.item_instance_id)
+             FROM game_item_instances i WHERE item_instance_id=encode($1,'hex')::uuid",
+        ).bind(item.as_slice()).fetch_one(&h.pool).await?;
+        assert_eq!(state, (2, 0, false), "a dropped fine vase shatters");
+        say(owner, admitted, briasol, &mut next, &["hi", "fine vase", "yes"]).await?;
+        assert_eq!(stage(h).await?, 8);
+        assert_eq!(quantity(h, 227).await?, 1, "Briasol can replace a broken vase");
+        assert_eq!(gold(h).await?, 800, "the replacement costs another 1000 gold");
+        return Ok(());
+    }
+    let rashid = weekday(owner, admitted, 3).await?;
     say(owner, admitted, rashid, &mut next, &["hi", "vase"]).await?;
     assert_eq!(stage(h).await?, 9);
     assert_eq!(quantity(h, 227).await?, 0);
     let uzgod = visit(owner, admitted, "oteryn:npc.uzgod").await?;
-    say(
-        owner,
-        admitted,
-        uzgod,
-        &mut next,
-        &["hi", "crimson sword", "yes"],
-    )
-    .await?;
+    buy_sword(owner, admitted, h, uzgod, &mut side_next).await?;
     assert_eq!(stage(h).await?, 10);
     assert_eq!(quantity(h, 5880).await?, 0);
     assert_eq!(quantity(h, 7385).await?, 1);
-    assert_eq!(gold(h).await?, 1650);
-    let rashid = visit(owner, admitted, "oteryn:npc.rashid").await?;
+    assert_eq!(gold(h).await?, 1550);
+    if case == "authored-trader-prices" {
+        return Ok(());
+    }
+    let rashid = weekday(owner, admitted, 4).await?;
     say(owner, admitted, rashid, &mut next, &["hi", "sword"]).await?;
     assert_eq!(stage(h).await?, 11);
     assert_eq!(quantity(h, 7385).await?, 0);
+    let rashid = weekday(owner, admitted, 5).await?;
     let fish = quantity(h, 5929).await?;
     say(owner, admitted, rashid, &mut next, &["goldfish"]).await?;
     assert_eq!(stage(h).await?, 12);
     assert_eq!(quantity(h, 5929).await?, fish - 1);
+    let rashid = weekday(owner, admitted, 6).await?;
     say(owner, admitted, rashid, &mut next, &["mission"]).await?;
     let recognition_command = next - 1;
     owner.states.quest_sessions.lock().map_err(debug)?.remove(&admitted.game_session_id);
@@ -698,24 +871,24 @@ pub(super) async fn exercise(
     assert!(done);
     let achievement:i64=sqlx::query_scalar("SELECT count(*) FROM game_account_achievements WHERE achievement_key='oteryn:achievement/recognised_trader'").fetch_one(&h.pool).await?;
     assert_eq!(achievement, 1);
-    assert_eq!(fee_count(h).await?, 3);
+    assert_eq!(fee_count(h).await?, 4);
     let exact: Vec<i64> = sqlx::query_scalar(
         "SELECT fee_gold_units FROM game_quest_reward_fees ORDER BY fee_gold_units",
     )
     .fetch_all(&h.pool)
     .await?;
-    assert_eq!(exact, [100, 250, 1000]);
+    assert_eq!(exact, [100, 100, 250, 1000]);
     say(owner, admitted, rashid, &mut next, &["hi", "trade"]).await?;
     let sale = sell_intent(owner, rashid).await?;
     let sale_command = side_next;
     side_next += 1;
     sell(owner, admitted, sale, sale_command, true).await?;
     assert_eq!(quantity(h, 3364).await?, 1);
-    assert_eq!(gold(h).await?, 31650);
+    assert_eq!(gold(h).await?, 31550);
     sell(owner, admitted, sale, sale_command, true).await?;
     assert_eq!(
         gold(h).await?,
-        31650,
+        31550,
         "replayed SELL cannot mint payout twice"
     );
     let trades: i64 = sqlx::query_scalar("SELECT count(*) FROM game_npc_trades")
@@ -732,8 +905,8 @@ pub(super) async fn exercise(
     // Reload again after the first sale: trading eligibility is durable rather
     // than a remembered dialogue or shop window.
     assert_eq!(stage(h).await?, 13);
-    assert_eq!(gold(h).await?, 31650);
-    assert_eq!(fee_count(h).await?, 3);
+    assert_eq!(gold(h).await?, 31550);
+    assert_eq!(fee_count(h).await?, 4);
     say(owner, admitted, rashid, &mut next, &["hi", "trade"]).await?;
     sell(
         owner,
@@ -744,7 +917,7 @@ pub(super) async fn exercise(
     )
     .await?;
     assert_eq!(quantity(h, 3364).await?, 0);
-    assert_eq!(gold(h).await?, 61650);
+    assert_eq!(gold(h).await?, 61550);
     let trades: i64 = sqlx::query_scalar("SELECT count(*) FROM game_npc_trades")
         .fetch_one(&h.pool)
         .await?;

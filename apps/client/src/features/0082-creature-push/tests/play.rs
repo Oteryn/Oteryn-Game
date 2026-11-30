@@ -208,6 +208,12 @@ fn death_discards_queued_cl3_controls_without_discarding_logout()
 }
 
 #[test]
+fn cgap_0011_legacy_push_uses_creature_push() -> Result<(), Box<dyn std::error::Error>> {
+    native_drag_sends_push_once_without_attacking_or_walking()?;
+    crate::registration_tests::assert_handler("0011-world-interaction", "retired", &[15])
+}
+
+#[test]
 #[ignore = "requires this node boot invocation's M04 capture"]
 fn replay_m04_live_native_push() -> Result<(), String> {
     std::thread::Builder::new()
@@ -238,7 +244,7 @@ fn run_m04_replay() -> Result<(), Box<dyn std::error::Error>> {
     }
 
     let directory = std::path::PathBuf::from(
-        std::env::var_os("M04_CAPTURE_DIR").ok_or("M04 capture directory missing")?,
+        std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("M04 capture directory missing")?,
     );
     let frames = std::fs::read(directory.join("m04-inbound.bin"))?;
     let capture: Capture =

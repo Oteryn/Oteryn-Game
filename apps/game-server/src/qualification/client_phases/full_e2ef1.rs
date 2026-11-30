@@ -3,6 +3,7 @@
 use super::*;
 #[path = "provision.rs"]
 mod original;
+pub(super) use original::provision_profile;
 
 pub(super) async fn with_peer_liveness<T>(
     client: &mut oteryn_dev_client::DevClientSession,
@@ -1676,11 +1677,11 @@ mod e2ef1 {
     ) -> bool {
         let passed = result.is_ok() && durable && checks.complete(required);
         if row == "M04" && passed {
-            let recorded = std::env::var_os("M04_CAPTURE_DIR").is_some_and(|directory| {
+            let recorded = std::env::var_os("E2E_ALL_CAPTURE_DIR").is_some_and(|directory| {
                 std::fs::OpenOptions::new()
                     .write(true)
                     .create_new(true)
-                    .open(Path::new(&directory).join("m04-full"))
+                    .open(Path::new(&directory).join("m04-full-marker"))
                     .is_ok()
             });
             verdicts.done.insert(row);
