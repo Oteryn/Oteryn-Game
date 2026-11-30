@@ -40,19 +40,17 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
                 }
             }
             if !unresolved.is_empty() {
-                if panel.pending_drop_groups.len() == tracking::MAX_RECENT {
-                    panel.pending_drop_groups.pop_front();
-                }
-                panel
-                    .pending_drop_groups
-                    .push_back(tracking::PendingDropGroup {
+                tracking::queue_pending(
+                    panel,
+                    tracking::PendingDropGroup {
                         receipt,
                         received_at: now,
                         race: *race,
                         items: unresolved,
                         threshold,
                         counted,
-                    });
+                    },
+                );
             }
         }
     }
@@ -312,9 +310,7 @@ pub fn catalogue_result(
         for row in rows {
             let item = row.item_type;
             panel.item_info.insert(item, row);
-            if let Some(threshold) = panel.pending_drop_values.remove(&item) {
-                super::tracking::check_value(panel, item, threshold);
-            }
+            tracking::resolve_item_value(panel, item);
         }
         tracking::resolve_pending(panel);
         panel.feedback = Some(tr!(
