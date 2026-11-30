@@ -9,6 +9,8 @@ pub struct NativeDecision {
     fury_gates: Option<String>,
     fury_exit: String,
     nightmare_isles: String,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spirit_grounds: Option<crate::rotating_passage::Selection>,
     thawing: bool,
     their_masters_voice: bool,
     oriental_trader: Option<u8>,
@@ -23,6 +25,7 @@ impl NativeDecision {
             fury_gates: day.fury_gates.map(str::to_owned),
             fury_exit: day.fury_exit.into(),
             nightmare_isles: day.nightmare_isles.into(),
+            spirit_grounds: day.spirit_grounds,
             thawing: day.thawing,
             their_masters_voice: day.their_masters_voice,
             oriental_trader: day.oriental_trader.map(|town| match town {
@@ -61,7 +64,15 @@ impl NativeDecision {
             Some(2) => Some(OrientalTraderTown::LibertyBay),
             _ => return Err(invalid),
         };
+        if self.spirit_grounds.is_some_and(|selection| {
+            crate::rotating_passage::passage(crate::rotating_passage::SPIRIT_GROUNDS)
+                .and_then(|recipe| recipe.resolve(selection))
+                .is_none()
+        }) {
+            return Err(invalid);
+        }
         Ok(DailyWorldChanges {
+            spirit_grounds: self.spirit_grounds,
             reset_epoch: self.epoch,
             fury_gates: self.fury_gates.as_ref().map(|_| fury_exit),
             fury_exit,

@@ -737,7 +737,10 @@ impl BundleWorld {
             sources.retain(|(points, _)| !points.is_empty());
         }
         if let Some(daily) = &self.daily {
-            sources.extend(super::daily::grimvale_spawns(self, daily, profile)?);
+            sources.extend(super::daily::grimvale_spawns(self, daily, &profile)?);
+            if let Some(spawns) = &daily.rotating_spawns {
+                sources.extend(super::daily::rotating_spawns(self, spawns, &profile)?);
+            }
         }
         Some(sources)
     }
@@ -1943,6 +1946,7 @@ pub mod tests {
                 grimvale_full_moon: false,
                 items: Vec::new(),
                 trader: None,
+                rotating_spawns: None,
             })
             .boot(WorldId::decode(&id(1))?, ChannelId::decode(&id(2))?, served)?;
         assert_eq!(world.base().digest(), load.digest);

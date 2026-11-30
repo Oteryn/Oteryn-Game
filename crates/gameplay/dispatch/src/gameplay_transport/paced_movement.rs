@@ -645,6 +645,16 @@ impl crate::map::floor::CellBlocker for PlayerDoorAccess<'_> {
 
     fn suppresses_native_teleport(&self, cell: crate::content::LogicalCell) -> bool {
         self.inner.suppresses_native_teleport(cell)
+            || u16::try_from(cell.x)
+                .ok()
+                .zip(u16::try_from(cell.y).ok())
+                .zip(i8::try_from(cell.z).ok())
+                .is_some_and(|((x, y), z)| {
+                    // Uncomposed source maps still carry static donor teleport attributes.
+                    oteryn_gameplay_world_change::rotating_passage::passages()
+                        .iter()
+                        .any(|passage| passage.gates.iter().any(|gate| gate.entry == (x, y, z)))
+                })
     }
 }
 

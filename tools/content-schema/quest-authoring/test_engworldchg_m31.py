@@ -7,7 +7,7 @@ ROOT = Path(__file__).resolve().parents[3]
 PROFILE = ROOT / "content/quests/world-change-journals.json"
 KEYS = {
     "fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost",
-    "horse_station", "insectoid_invasion", "jungle_camp", "kingsday", "lumberjack",
+    "horse_station", "insectoid_invasion", "jungle_camp", "kingsday", "lumberjack", "spirit_grounds",
 }
 
 

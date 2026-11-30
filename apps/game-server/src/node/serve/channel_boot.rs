@@ -451,6 +451,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         fury_gates: None,
         fury_exit: "fury_gates/abdendriel",
         nightmare_isles: "nightmare_isle/ankrahmun-north",
+        spirit_grounds: None,
         thawing: false,
         their_masters_voice: false,
         oriental_trader: None,

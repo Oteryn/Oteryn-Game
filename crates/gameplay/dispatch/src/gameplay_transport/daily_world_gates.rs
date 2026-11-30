@@ -14,6 +14,10 @@ use crate::map::{
 enum Gate {
     FuryEntry,
     To(u16, u16, i16),
+    Rotating {
+        destination: (u16, u16, i8),
+        premium: bool,
+    },
 }
 
 // Crystal 201189f fury_gates.lua:5–15; values are legacy z, as in movement's sealed proof.
@@ -119,6 +123,40 @@ fn gate(map: &BundleMap, at: MovementLocalPosition) -> Option<Gate> {
     found
 }
 
+fn rotating_gate(map: &BundleMap, at: MovementLocalPosition, epoch: u64) -> Option<Gate> {
+    use oteryn_gameplay_world_change::rotating_passage::passages;
+
+    let base = map.overlay.base();
+    if epoch == 0 || base.layer_epoch() != Some(epoch) {
+        return None;
+    }
+    let x = u16::try_from(at.x).ok()?;
+    let y = u16::try_from(at.y).ok()?;
+    let z = i8::try_from(at.floor).ok()?;
+    let floor = z.checked_neg()?;
+    let pos = TilePos { x, y, floor };
+    let tile = base.tile(x, y, floor)?;
+    let mut matches = passages().iter().filter_map(|passage| {
+        let (destination, entering) =
+            passage.composed_destination(base.active_layers(), (x, y, z))?;
+        let mut markers = (0..tile.depths().iter().filter(|d| **d == 0).count())
+            .filter_map(|ordinal| placement_key(pos, u8::try_from(ordinal).ok()?))
+            .filter(|key| {
+                !map.facts.base_hidden(*key)
+                    && map
+                        .facts
+                        .quest_callback_matches(*key, None, None, Some(passage.marker))
+            });
+        markers.next()?;
+        markers.next().is_none().then_some(Gate::Rotating {
+            destination,
+            premium: entering && passage.requires_premium,
+        })
+    });
+    let selected = matches.next()?;
+    matches.next().is_none().then_some(selected)
+}
+
 fn fury_admitted(premium: bool, promoted: bool, level: u32) -> bool {
     premium && promoted && level >= 60
 }
@@ -138,21 +176,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(selected) = gate(map, entered.position()) else {
             return entered;
         };
+        self.commit_daily_gate(permit, actor, session, origin, entered, selected)
+            .await
+    }
+
+    pub(super) async fn step_rotating_daily_passage(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+    ) -> Option<MovementPositionSnapshot> {
+        let selected = rotating_gate(self.bundle_map()?, entered.position(), self.reset_epoch)?;
+        Some(
+            self.commit_daily_gate(permit, actor, session, origin, entered, selected)
+                .await,
+        )
+    }
+
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "fenced source step and resolved passage"
+    )]
+    async fn commit_daily_gate(
+        &self,
+        permit: &SpellLanePermit,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        origin: MovementPositionSnapshot,
+        entered: MovementPositionSnapshot,
+        selected: Gate,
+    ) -> MovementPositionSnapshot {
+        let Some(map) = self.bundle_map() else {
+            return entered;
+        };
+        let rotating = matches!(selected, Gate::Rotating { .. });
+        let needs_premium = matches!(selected, Gate::Rotating { premium: true, .. });
         // Resolve current durable owners before taking Channel guards; the movement snapshot
         // and the current state are checked again under the mutation owner lock below.
-        let (access, promoted) = if selected == Gate::FuryEntry {
-            let access = self.refresh_and_apply_spell_access(actor, session).await;
-            let promoted = match self.current_quest_fence(session).await {
+        let access = if selected == Gate::FuryEntry || needs_premium {
+            Some(self.refresh_and_apply_spell_access(actor, session).await)
+        } else {
+            None
+        };
+        let promoted = if selected == Gate::FuryEntry {
+            match self.current_quest_fence(session).await {
                 Ok(Some(fence)) => self
                     .root
                     .read_promotion_for_session(self.character, self.holder, fence.item_fence())
                     .await
                     .unwrap_or(false),
                 _ => false,
-            };
-            (Some(access), promoted)
+            }
         } else {
-            (None, false)
+            false
         };
         let policy = self.special_movement_policy(permit, actor, session).await;
         let mut runtime = self.runtime.lock().await;
@@ -160,17 +238,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if runtime.read_actor_position(actor) != Ok(entered)
             || states.is_dead(actor)
             || states.has_pending_spell_commit(actor, session)
-            || gate(map, entered.position()) != Some(selected)
+            || if rotating {
+                rotating_gate(map, entered.position(), self.reset_epoch) != Some(selected)
+            } else {
+                gate(map, entered.position()) != Some(selected)
+            }
         {
             return entered;
         }
         let now = self.owner_now();
+        let premium = !needs_premium
+            || (access
+                .as_ref()
+                .is_some_and(|view| view.premium_gate().premium_current())
+                && states
+                    .get(&runtime, actor, session)
+                    .is_some_and(|state| state.hunting_premium_current(now.get())));
         let destination = match selected {
             Gate::To(x, y, floor) => MovementLocalPosition {
                 x: i32::from(x),
                 y: i32::from(y),
                 floor,
             },
+            Gate::Rotating {
+                destination: (x, y, z),
+                ..
+            } if premium => MovementLocalPosition {
+                x: i32::from(x),
+                y: i32::from(y),
+                floor: i16::from(z),
+            },
+            Gate::Rotating { .. } => origin.position(),
             Gate::FuryEntry => {
                 let admitted = states.get(&runtime, actor, session).is_some_and(|state| {
                     fury_admitted(
@@ -240,6 +338,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 session,
                 "Only Premium promoted players of level 60 or higher are able to enter this portal.",
             );
+        }
+        if needs_premium && !premium {
+            self.states
+                .chat
+                .push_quest_feedback(session, "This entrance requires Premium.");
         }
         snapshot
     }

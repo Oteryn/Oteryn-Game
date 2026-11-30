@@ -1720,8 +1720,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         entered: MovementPositionSnapshot,
     ) -> MovementPositionSnapshot {
         let entered = if origin.position() != entered.position() {
-            self.step_quest_trigger(permit, actor, session, origin, entered, Trigger::StepOut)
-                .await
+            self.step_quest_trigger(
+                permit,
+                actor,
+                session,
+                origin,
+                entered,
+                Trigger::StepOut,
+                false,
+            )
+            .await
         } else {
             entered
         };
@@ -1732,8 +1740,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let entered = self
             .step_dynamic_quest_portal(permit, actor, session, entered)
             .await;
-        self.step_quest_trigger(permit, actor, session, origin, entered, Trigger::StepIn)
+        if let Some(arrived) = self
+            .step_rotating_daily_passage(permit, actor, session, origin, entered)
             .await
+        {
+            if arrived.position() == entered.position() || arrived.position() == origin.position() {
+                return arrived;
+            }
+            return self
+                .step_quest_trigger(
+                    permit,
+                    actor,
+                    session,
+                    entered,
+                    arrived,
+                    Trigger::StepIn,
+                    true,
+                )
+                .await;
+        }
+        self.step_quest_trigger(
+            permit,
+            actor,
+            session,
+            origin,
+            entered,
+            Trigger::StepIn,
+            false,
+        )
+        .await
     }
 
     #[allow(
@@ -1748,6 +1783,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         origin: MovementPositionSnapshot,
         entered: MovementPositionSnapshot,
         trigger: Trigger,
+        daily_passage_arrival: bool,
     ) -> MovementPositionSnapshot {
         let Some(map) = self.bundle_map() else {
             return entered;
@@ -1780,6 +1816,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .filter(move |c| {
                             c.actor_kind == world_callbacks::ActorKind::Player
                                 && c.trigger == trigger
+                                && c.sources
+                                    .iter()
+                                    .any(|s| s == "oteryn-native:daily-passage-arrival:v1")
+                                    == daily_passage_arrival
                                 && matches(map, c, key)
                         })
                         .map(move |c| (c, key)),
@@ -1833,7 +1873,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.select_step_phase(&mut selected, actor, session, entered, &cause);
         // Ambiguous content never chooses one action by incidental registration order.
         if selected.is_empty() {
-            if !had_callbacks && trigger == Trigger::StepIn {
+            if !had_callbacks && trigger == Trigger::StepIn && !daily_passage_arrival {
                 return self
                     .step_daily_world_gate(permit, actor, session, origin, entered)
                     .await;
