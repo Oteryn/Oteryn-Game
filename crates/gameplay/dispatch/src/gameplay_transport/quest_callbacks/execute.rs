@@ -632,6 +632,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) || (matches!(&projection, Some(QuestCallbackProjection::Scene { .. }))
                 && callback.lever.is_some())
                 || super::amphoras::is_strike(callback)
+                || callback.effects.timed_item_placement.is_some()
             {
                 Some(key)
             } else {
@@ -1238,6 +1239,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let timed_placement = if let Some(placement) = callback.effects.timed_item_placement {
+            if !durable
+                || close
+                || projection.is_some()
+                || !passages.is_empty()
+                || !replacements.is_empty()
+            {
+                return UseDisposition::Rejected;
+            }
+            let Some(staged) = map.facts.stage_timed_item_placement(
+                key,
+                expected_revision,
+                after,
+                placement.appearance,
+            ) else {
+                return UseDisposition::Rejected;
+            };
+            Some((staged, u64::from(placement.lifetime_ms) * 1_000))
+        } else {
+            None
+        };
         if durable {
             let (Some(fence), Some(slot), Some(catalogue)) =
                 (fence, slot, self.quest_catalogue.as_ref())
@@ -1773,6 +1795,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             };
             if let Some((scene, delay)) = paid_scene {
                 scene.publish(self.owner_now().get().saturating_add(delay));
+            } else if let Some((placement, delay)) = timed_placement {
+                placement.publish(self.owner_now().get().saturating_add(delay));
+                states.owner_wake.notify_one();
             } else if let Some(proof) = scene_moves {
                 if let Some(publication) = scene_publication {
                     // This stage validates the original census without storing

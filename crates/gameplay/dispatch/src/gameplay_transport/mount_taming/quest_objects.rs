@@ -17,6 +17,7 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                 .is_some_and(|tool| tool.selected_instance)
                 && ((callback.requires_world_admission
                     && callback.quest == "oteryn:quest.the_explorer_society_quest")
+                    || callback.effects.timed_item_placement.is_some()
                     || matches!(
                         callback.key.as_str(),
                         "oteryn:quest-callback/druid-ceiron-waterskin"
@@ -85,7 +86,6 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/ape-city-cask-32503"
                             | "oteryn:quest-callback/ape-city-cask-32505"
                             | "oteryn:quest-callback/ape-city-cask-32507"
-                            | "oteryn:quest-callback/thieves-guild-cathedral-note"
                             | "oteryn:quest-callback/thieves-guild-fish-room-key"
                             | "oteryn:quest-callback/thieves-guild-sarina-vase"
                             | "oteryn:quest-callback/elvenbane-mirror-crystal"

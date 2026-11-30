@@ -190,6 +190,7 @@ pub(super) struct CallbackStates {
     pub(super) creature_visuals: std::collections::VecDeque<(u64, CreatureVisualKind)>,
     movement_speech: std::collections::VecDeque<(u64, MovementSpeech)>,
     movement_decays: BTreeMap<(u64, u64), MovementDecay>,
+    timed_placements: BTreeMap<(u64, EntryId), TilePos>,
     timed_base_items: BTreeMap<u64, u64>,
     portals: BTreeMap<TilePos, DynamicPortal>,
     solid_items: BTreeSet<TilePos>,
@@ -686,6 +687,7 @@ impl CallbackStates {
         self.merchant_barricades.retain(|_, (pos, _)| !cleared(pos));
         self.batch_blockers.retain(|p| !inside(*p));
         self.portals.retain(|p, _| !cleared(p));
+        self.timed_placements.retain(|_, p| !cleared(p));
         self.presences.retain(|_, (p, _)| !cleared(p));
     }
 
@@ -701,6 +703,7 @@ impl CallbackStates {
             + self.actions.len()
             + self.hidden.len()
             + self.movement_decays.len()
+            + self.timed_placements.len()
             + self.timed_base_items.len()
             + self.movement_effects.len()
             + self.creature_visuals.len()
@@ -815,6 +818,59 @@ impl Drop for PreparedTimedScene<'_> {
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner);
         self.release(Arc::make_mut(&mut states));
+    }
+}
+
+/// Holds the source revision, tile and capacity across the selected-item commit.
+pub struct PreparedTimedPlacement<'a> {
+    callbacks: &'a Mutex<Arc<CallbackStates>>,
+    key: u64,
+    after: (u64, EntryFacts),
+    position: TilePos,
+    id: EntryId,
+    facts: EntryFacts,
+    published: bool,
+}
+
+impl PreparedTimedPlacement<'_> {
+    pub fn publish(mut self, due: u64) {
+        let mut states = self
+            .callbacks
+            .lock()
+            .unwrap_or_else(std::sync::PoisonError::into_inner);
+        let states = Arc::make_mut(&mut states);
+        self.release(states);
+        states.changed.insert(self.key, self.after);
+        states
+            .movement_items
+            .entry(self.position)
+            .or_default()
+            .push(view::ComposedEntry {
+                source: view::EntrySource::Added(self.id),
+                facts: self.facts,
+            });
+        states
+            .timed_placements
+            .insert((due, self.id), self.position);
+        self.published = true;
+    }
+
+    fn release(&self, states: &mut CallbackStates) {
+        states.reserved.remove(&self.key);
+        states.reserved_positions.remove(&self.position);
+        states.scene_reserved_capacity -= 1;
+    }
+}
+
+impl Drop for PreparedTimedPlacement<'_> {
+    fn drop(&mut self) {
+        if !self.published {
+            let mut states = self
+                .callbacks
+                .lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner);
+            self.release(Arc::make_mut(&mut states));
+        }
     }
 }
 
@@ -1241,6 +1297,12 @@ impl BundleFacts {
             .map(|((due, _), _)| *due)
             .into_iter()
             .chain(states.portals.values().filter_map(|p| p.expires))
+            .chain(
+                states
+                    .timed_placements
+                    .first_key_value()
+                    .map(|((due, _), _)| *due),
+            )
             .min()
     }
 
@@ -1252,6 +1314,23 @@ impl BundleFacts {
         };
         let states = Arc::make_mut(&mut states);
         let mut changed = 0;
+        while states
+            .timed_placements
+            .first_key_value()
+            .is_some_and(|((due, _), _)| *due <= now)
+        {
+            let Some(((_, id), position)) = states.timed_placements.pop_first() else {
+                break;
+            };
+            if let Some(entries) = states.movement_items.get_mut(&position) {
+                let before = entries.len();
+                entries.retain(|entry| entry.source != view::EntrySource::Added(id));
+                changed += usize::from(before != entries.len());
+                if entries.is_empty() {
+                    states.movement_items.remove(&position);
+                }
+            }
+        }
         let expired: BTreeSet<_> = states
             .portals
             .values()
@@ -2106,6 +2185,51 @@ impl BundleFacts {
             close,
             projection,
         )
+    }
+
+    pub fn stage_timed_item_placement(
+        &self,
+        key: u64,
+        expected: u64,
+        after: EntryFacts,
+        appearance: u16,
+    ) -> Option<PreparedTimedPlacement<'_>> {
+        let (position, _) = view::placement_of(key)?;
+        let facts = self.movement_item_facts(appearance)?;
+        if !matches!(facts.definition, MapDefinition::Item(_))
+            || facts.pickupable
+            || self.house_tile(position)
+        {
+            return None;
+        }
+        let next = expected.checked_add(1)?;
+        let mut states = self.callbacks.lock().ok()?;
+        if states.changed.get(&key).map_or_else(
+            || states.phase_revision(key).unwrap_or(0),
+            |(revision, _)| *revision,
+        ) != expected
+            || states.key_reserved(key)
+            || states.position_reserved(position)
+            || !states.has_capacity(3)
+        {
+            return None;
+        }
+        let sequence = states.movement_sequence.checked_add(1)?;
+        let id = EntryId::callback(sequence)?;
+        let current = Arc::make_mut(&mut states);
+        current.movement_sequence = sequence;
+        current.reserved.insert(key);
+        current.reserved_positions.insert(position);
+        current.scene_reserved_capacity += 1;
+        Some(PreparedTimedPlacement {
+            callbacks: &self.callbacks,
+            key,
+            after: (next, after),
+            position,
+            id,
+            facts,
+            published: false,
+        })
     }
 
     /// Stage a single scene creation and its source reset before charging the offering.
@@ -3129,6 +3253,54 @@ mod door_projection_tests {
 #[cfg(test)]
 mod lifecycle_tests {
     use super::*;
+
+    #[test]
+    fn timed_item_placement_expires_only_its_exact_entry() -> Result<(), &'static str> {
+        let position = TilePos {
+            x: 100,
+            y: 100,
+            floor: -7,
+        };
+        let key = placement_key(position, 1).ok_or("source key")?;
+        let entry = EntryFacts {
+            definition: MapDefinition::Item(NonZeroU32::MIN),
+            terrain_kind: None,
+            appearance_id: 7872,
+            blocks_projectile: false,
+            pickupable: false,
+            bound: false,
+            count: 1,
+            sub_type: 0,
+        };
+        let mut facts = BundleFacts::default();
+        facts
+            .movement_definitions
+            .insert(entry.appearance_id, entry);
+        let stage =
+            |revision| facts.stage_timed_item_placement(key, revision, entry, entry.appearance_id);
+
+        let refused = stage(0).ok_or("reserve placement")?;
+        assert!(stage(0).is_none());
+        assert!(facts.movement_items(position).is_empty());
+        drop(refused);
+        assert_eq!(facts.object_revision(key), 0);
+
+        stage(0).ok_or("first placement")?.publish(20);
+        let first = facts.movement_items(position)[0].source;
+        assert!(stage(0).is_none());
+        stage(1).ok_or("second placement")?.publish(30);
+        let second = facts.movement_items(position)[1].source;
+        assert_ne!(first, second);
+        assert_eq!(facts.next_movement_decay_time(), Some(20));
+        assert_eq!(facts.expire_movement_items(19), 0);
+        assert_eq!(facts.expire_movement_items(20), 1);
+        assert_eq!(facts.movement_items(position)[0].source, second);
+        assert_eq!(facts.next_movement_decay_time(), Some(30));
+        assert_eq!(facts.expire_movement_items(30), 1);
+        assert!(facts.movement_items(position).is_empty());
+        assert_eq!(facts.object_revision(key), 2);
+        Ok(())
+    }
 
     #[test]
     fn remote_source_reset_is_atomic_and_fences_the_target_revision() -> Result<(), String> {
