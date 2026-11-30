@@ -481,13 +481,22 @@ WP5_PORT=18463
 DESCRIPTOR_INSTALLED_AT=1
 NODE_REQUIRED_CAPABILITIES=[]
 '''
-            result = bash(setup + function('write_node_config')
-                          + '\nwrite_node_config launch.json\n',
-                          {'WORK': work, 'BASE': work, 'PIN': str(pin),
-                           'NODE_BOOT_WORLD': '1', 'NODE_BOOT_LIFECYCLE': 'native_reference'})
-            self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
-            config = tomllib.loads(Path(work, 'node.toml').read_text())
-            self.assertIs(config['platform']['world_event_outcomes']['enabled'], False)
+            for selected_row in ('', 'G07.full'):
+                with self.subTest(selected_row=selected_row):
+                    result = bash(setup + function('write_node_config')
+                                  + '\nwrite_node_config launch.json\n',
+                                  {'WORK': work, 'BASE': work, 'PIN': str(pin),
+                                   'NODE_BOOT_WORLD': '1', 'NODE_BOOT_LIFECYCLE': 'native_reference',
+                                   'g07_rows': selected_row})
+                    self.assertEqual(result.returncode, 0, result.stdout + result.stderr)
+                    config = tomllib.loads(Path(work, 'node.toml').read_text())
+                    self.assertIs(config['platform']['world_event_outcomes']['enabled'], False)
+                    if selected_row:
+                        self.assertEqual(config['premium_activation'], {
+                            'activation_id': 'node-boot-fixture-premium', 'switch_over_us': 1
+                        })
+                    else:
+                        self.assertNotIn('premium_activation', config)
 
     def test_spell_manifest_initializes_world_epoch_without_a_bundle(self):
         assignment = function('node_complete_assignment')

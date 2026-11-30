@@ -991,6 +991,13 @@ start_x = 32369
 start_y = 32238
 start_floor = 7''')
 PY_WORLD
+    if [[ -n "${g07_rows:-}" ]]; then
+      cat >> "$WORK/node.toml" <<'TOML'
+[premium_activation]
+activation_id = "node-boot-fixture-premium"
+switch_over_us = 1
+TOML
+    fi
   fi
   if [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
     game_platform_config "$WORK/node.toml"
