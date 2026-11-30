@@ -32,6 +32,7 @@ struct TaskSnapshot {
     lease_generation: u64,
     observed_revision: u64,
     active_tasks: Vec<u8>,
+    organisms: i64,
     native_counters: Vec<NativeCounterCapture>,
     source_objectives: Vec<&'static str>,
     active_goals: Vec<String>,
@@ -53,9 +54,22 @@ fn capture_native(
     tracks: &std::collections::BTreeMap<String, i64>,
 ) -> Vec<NativeCounterCapture> {
     use oteryn_gameplay_quests::quest::{authored_bindings::Trigger, native_kills};
-    let active = native_kills::active_for(catalogue, tracks)
-        .into_iter()
-        .map(|key| (key, true));
+    let mut active = native_kills::active_for(catalogue, tracks);
+    // Only the killer is capped. A peer at the cap can still receive the killer's value.
+    if tracks
+        .get(native_kills::ORGANISMS)
+        .is_some_and(|value| *value >= 50)
+    {
+        active.extend(
+            native_kills::COUNTERS
+                .iter()
+                .filter(|counter| {
+                    counter.track == native_kills::ORGANISMS && tracks.get(counter.gate) == Some(&1)
+                })
+                .map(|counter| counter.transition.to_owned()),
+        );
+    }
+    let active = active.into_iter().map(|key| (key, true));
     // A cleared, repeatable room still needs a fenced roster for its next visit.
     // The capped counter is admission evidence only.
     let value = |key: &str| {
@@ -123,6 +137,14 @@ pub(super) struct FrozenGrizzlyDeath {
 
 impl FrozenGrizzlyDeath {
     /// Only the captured loot principal's eligible objectives may select a corpse drop.
+    fn admits_objective(&self, principal: &[u8; 16], recipient: &[u8; 16]) -> bool {
+        recipient == principal
+            || self
+                .source_party
+                .get()
+                .is_some_and(|roster| roster.contains(recipient))
+    }
+
     pub(super) fn loot_objectives(&self, principal: &[u8; 16]) -> Vec<&str> {
         self.recipients
             .iter()
@@ -205,6 +227,7 @@ fn freeze_at(
     let mut recipients = Vec::new();
     let mut native = Vec::new();
     let native_source = Arc::new(source.clone());
+    let objectives = death_objectives::load().unwrap_or_default();
     // Keep invitation order for ordinary party rewards. Hunts also capture live
     // candidates missed by a stale party view. SQL decides their membership.
     let cached = members
@@ -230,26 +253,50 @@ fn freeze_at(
                 && counter.encounter_source.is_none()
                 && spike.map_or_else(
                     || {
-                        counter.death_area.is_none_or(|area| {
-                            death_position.is_some_and(|position| area.contains(position))
-                        })
+                        oteryn_gameplay_quests::quest::native_kills::death_position_matches(
+                            &counter.transition,
+                            counter.death_area,
+                            death_position,
+                        )
                     },
                     |hunt| corpse.is_some_and(|at| hunt.contains(at.x, at.y, at.floor)),
                 )
             {
                 use crate::durability::quest_state::native_kills::NativeDeathSource;
-                let source = if spike.is_some() {
+                let mut death_source = NativeDeathSource::Party(Arc::clone(&native_source));
+                if oteryn_gameplay_quests::quest::native_kills::organisms_task(&counter.transition)
+                {
+                    let Some(killer) = snapshots
+                        .iter()
+                        .find(|snap| snap.character == principal && snap.observed_revision > 0)
+                    else {
+                        continue;
+                    };
+                    if !(0..50).contains(&killer.organisms) {
+                        continue;
+                    }
+                    if character != principal {
+                        let killer_on_task = killer
+                            .native_counters
+                            .iter()
+                            .any(|k| k.transition == counter.transition);
+                        death_source = NativeDeathSource::OrganismsPeer {
+                            party: Arc::clone(&native_source),
+                            uncredited_killer_value: (!killer_on_task)
+                                .then_some(killer.organisms + 1),
+                        };
+                    }
+                }
+                if spike.is_some() {
                     let Some(at) = corpse.and_then(super::quest_callbacks::native) else {
                         continue;
                     };
-                    NativeDeathSource::PositionedParty {
+                    death_source = NativeDeathSource::PositionedParty {
                         source: Arc::clone(&native_source),
                         position: (at.x, at.y, at.floor),
                         hunt_at,
-                    }
-                } else {
-                    NativeDeathSource::Party(Arc::clone(&native_source))
-                };
+                    };
+                }
                 native.push(super::quest_kills::Recipient {
                     actor: snapshot.actor,
                     session: snapshot.session,
@@ -260,7 +307,7 @@ fn freeze_at(
                         definition_hash: counter.definition_hash,
                         creature: creature.into(),
                         observed_revision: snapshot.observed_revision,
-                        source,
+                        source: death_source,
                     },
                 });
             }
@@ -290,23 +337,18 @@ fn freeze_at(
                 observed_revision: snapshot.observed_revision,
             });
         }
-        let objective_actions: Vec<_> = if character == principal {
-            oteryn_gameplay_quests::quest::death_objectives::load()
-                .ok()
-                .into_iter()
-                .flatten()
-                .filter(|objective| {
-                    !death_objectives::is_grave_boss(&objective.key)
-                        && snapshot.objective_keys.contains(&objective.key)
-                        && corpse.is_some_and(|position| {
-                            objective.matches(creature, position.x, position.y, position.floor)
-                        })
-                })
-                .map(|objective| objective.key.clone())
-                .collect()
-        } else {
-            Vec::new()
-        };
+        let objective_actions: Vec<_> = objectives
+            .iter()
+            .filter(|objective| {
+                (character == principal || (source.party_id.is_some() && objective.party_credit))
+                    && !death_objectives::is_grave_boss(&objective.key)
+                    && snapshot.objective_keys.contains(&objective.key)
+                    && corpse.is_some_and(|position| {
+                        objective.matches(creature, position.x, position.y, position.floor)
+                    })
+            })
+            .map(|objective| objective.key.clone())
+            .collect();
         if !actions.is_empty() || !objective_actions.is_empty() {
             recipients.push(Recipient {
                 actor: snapshot.actor,
@@ -317,6 +359,12 @@ fn freeze_at(
                 objective_actions,
             });
         }
+    }
+    if matches!(
+        creature,
+        "oteryn:creature.deepworm" | "oteryn:creature.diremaw"
+    ) {
+        native.sort_by_key(|recipient| recipient.character != principal);
     }
     FrozenGrizzlyDeath {
         source: Some(source),
@@ -533,9 +581,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// database await holds these guards; a task must be visible before a later death can
     /// capture it. The durable owner also rejects a task run restarted after this revision.
     pub(super) async fn refresh_grizzly_kill_snapshot(&self, session: GameSessionId) {
-        let queue = self.states.attack.lock().await.kills().clone();
-        let runtime = self.runtime.lock().await;
-        self.refresh_grizzly_kill_snapshot_in_runtime(&runtime, session, &queue);
+        let (runtime, attack) = self.quest_turn_with(&self.states.attack).await;
+        self.refresh_grizzly_kill_snapshot_in_runtime(&runtime, session, attack.kills());
     }
 
     /// Publish capture eligibility while the callback already holds the runtime owner.
@@ -609,6 +656,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             character: *lease.character_id().as_bytes(),
                             lease_generation: lease.generation(),
                             observed_revision: revision,
+                            organisms: tracks
+                                .get(oteryn_gameplay_quests::quest::native_kills::ORGANISMS)
+                                .copied()
+                                .unwrap_or(0),
                             active_tasks,
                             native_counters: self
                                 .quest_catalogue
@@ -675,6 +726,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return true;
         };
         let cause = QuestCause::CreatureDeath(occurrence);
+        let principal = entry.facts.principal.character;
+        if frozen
+            .recipients
+            .iter()
+            .any(|r| &r.character != principal.as_bytes() && !r.objective_actions.is_empty())
+            && !super::quest_kills::resolve_source_party(self, entry, frozen).await
+        {
+            return false;
+        }
         for recipient in &frozen.recipients {
             let fence = match self.current_quest_fence(recipient.session).await {
                 Ok(Some(fence)) => fence,
@@ -741,6 +801,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             for transition in &recipient.objective_actions {
+                if !frozen.admits_objective(principal.as_bytes(), &recipient.character) {
+                    continue;
+                }
                 let outcome = slot
                     .commit_quest_transition_with_admission(
                         self.root,

@@ -47,7 +47,7 @@ QUEST_PLAN_PLACEMENT_RELOCATIONS = {
         "86d294671104ff928bc6070e4fab19b68c2f1598fbddbf9e0496ee37eee33197",
     ): (
         "content/world/placements/index.json",
-        "83132dc2d6022c6e603d4de82d7a30c52c8da73382c715596dcef4ea2fbbaf23",
+        "671e6bbc587a97dc35183ab8fd54b863272f355f7dc314cc3b744531a5bf5ea7",
     ),
     (
         "content/world/placements/region-z07-x130-y127.b3",
@@ -196,12 +196,13 @@ RELOCATIONS = {
     ),
     # Numeric17 reuses the Mantra/Bond compiler's source readers. Their behavior
     # is unchanged by the exact Global overlay check on live Mantra/Bond rows.
+    # Content train 7a pins the v11 Mantra/Bond qualification proof and its digest.
     (
         "tools/content-schema/item-authoring/lower_mantra_bond_modifier_packet.py",
         "70b2a00b1fd6512a7ec02b6f0b6ecc4548a29d06bd093a93df607626df05cbea",
     ): (
         "tools/content-schema/item-authoring/lower_mantra_bond_modifier_packet.py",
-        "b56128eee9602582a3020db96e9dd003f733773921b532b2af89be3d3889a30e",
+        "66a571ee5d9d4cf96e661b5e95429c9f2624b49d3c0b1b04d1c896c89883be48",
     ),
     # The closed139 name packet changes only terrain fingerprints. Its Rust
     # consumer changes only that packet's digest; qualification and rows are exact.
@@ -238,12 +239,13 @@ RELOCATIONS = {
         "69bf44d0e7aea723e634f2fba199bdd39b2e5c80a3a64a3d74597d68aafe95aa",
     ),
     # RewardClaim validator gains the bounded multi-item form; Item qualifiers stay unchanged.
+    # Native Item profiles may omit classification capabilities that decode as Unknown.
     (
         "crates/gameplay/content/src/content/reference_playable.rs",
         "f090002566f663b57fae0d37ab0a35e4db1117d8871d8aa021488ad8b90261c2",
     ): (
         "crates/gameplay/content/src/content/reference_playable.rs",
-        "e559f5bdff432d83198bfa4e4d447ec993abcad9ad928a4d86403b8793162593",
+        "b3679f5c39bf3ba56efbd3dd9c1f2bfd85d3b0dbcdd0a0309fd17067ebd2820a",
     ),
     # QMINT3: exact merged geometry footprints and compatibility-only producer
     # changes. Frozen record scopes and current ownership checks remain enforced.

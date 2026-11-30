@@ -1,6 +1,11 @@
 //! One current shared World observation under the existing frozen movement turn.
 use super::*;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static TIMED_GATE_READ: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 pub(super) enum GateObservation {
     Closed,
     Open,
@@ -98,6 +103,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let remaining = std::time::Duration::from_millis(u64::try_from(remaining).ok()?)
                     .saturating_sub(observed.statement_started.elapsed());
                 let due = owner_now.checked_add(u64::try_from(remaining.as_micros()).ok()?)?;
+                #[cfg(test)]
+                if let Ok(barrier) = TIMED_GATE_READ.try_with(std::sync::Arc::clone) {
+                    barrier.0.notify_one();
+                    barrier.1.notified().await;
+                }
                 Some(GateObservation::OpenUntil(due))
             }
             Ok(_) => Some(GateObservation::Closed),

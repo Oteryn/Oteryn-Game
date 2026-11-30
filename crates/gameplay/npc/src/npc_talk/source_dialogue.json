@@ -1,4 +1,39 @@
 {
+  "oteryn:npc.a_behemoth": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
+  "oteryn:npc.a_dragon_lord": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
+  "oteryn:npc.a_drillworm": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
+  "oteryn:npc.a_lost_basher": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
+  "oteryn:npc.a_lost_husher": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
+  "oteryn:npc.a_lost_thrower": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
+  "oteryn:npc.a_nightmare_scion": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
   "oteryn:npc.a_seagull": {
     "greet": [
       "Squawk!"
@@ -46,6 +81,16 @@
       {"key": "elves", "triggers": ["elves"], "reply": ["Me not fight them, they not fight me."]},
       {"key": "excalibug", "triggers": ["excalibug"], "reply": ["Me wish I could make weapon like it."]},
       {"key": "cyclops", "triggers": ["cyclops"], "reply": ["Me people not live here much. Most are far away."]}
+    ]
+  },
+  "oteryn:npc.a_vulcongra": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
+    ]
+  },
+  "oteryn:npc.a_wyrm": {
+    "greet": [
+      "Pssst! Keep it down! <gives you an elaborate report on monster activity>"
     ]
   },
   "oteryn:npc.ajax": {

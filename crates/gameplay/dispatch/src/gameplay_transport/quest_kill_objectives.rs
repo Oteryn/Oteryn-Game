@@ -185,9 +185,8 @@ fn capture_grave_objectives(
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn refresh_native_objective_snapshot(&self, session: GameSessionId) {
-        let queue = self.states.attack.lock().await.kills().clone();
-        let runtime = self.runtime.lock().await;
-        self.refresh_native_objective_snapshot_in_runtime(&runtime, session, &queue);
+        let (runtime, attack) = self.quest_turn_with(&self.states.attack).await;
+        self.refresh_native_objective_snapshot_in_runtime(&runtime, session, attack.kills());
     }
 
     /// Publish capture eligibility while the callback already holds the runtime owner.

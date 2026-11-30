@@ -207,7 +207,12 @@ impl DurabilityRoot {
                             storage::record_end(&mut tx, character, &occurrence, slot, m, now, "EXPIRED").await?;
                             let cost = match slot.option { 1 => 1, 2 => 5, _ => 0 };
                             *m = storage::Metrics::default();
-                            if access[i] && cost > 0 && balance - spend >= cost {
+                            if access[i]
+                                && cost > 0
+                                && balance - spend >= cost
+                                && !catalogue.unsupported_loot.contains(&slot.selected)
+                                && catalogue.creatures.iter().any(|c| c.0 == slot.selected)
+                            {
                                 spend += cost;
                                 if slot.option == 1 { set_bonus(slot, bonus_draw.bonus(bonus(slot))); }
                                 next_selection(slot)?; slot.hunting_seconds = HUNTING_SECONDS;
@@ -288,6 +293,13 @@ impl DurabilityRoot {
                         }
                         Request::BonusReroll {..} => {
                             if slot.state != 2 { return Ok(Err(Error::InvalidInput)); }
+                            if catalogue.unsupported_loot.contains(&slot.selected) || !catalogue.creatures.iter().any(|c| c.0 == slot.selected) {
+                                reply.status = wire::STATUS_CONTENT_UNAVAILABLE;
+                                mask_locked(&mut reply, &access);
+                                write_receipt(&mut tx, character, &occurrence, &binding, &reply, root.revision, ReceiptChange::default()).await?;
+                                tx.commit(deadline).await?;
+                                return Ok(Ok((reply, permanent, None)));
+                            }
                             storage::record_end(&mut tx, character, &occurrence, slot, m, now, "REPLACED").await?;
                             *m = storage::Metrics::default(); spend = 1;
                             set_bonus(slot, bonus_draw.bonus(bonus(slot))); next_selection(slot)?; slot.hunting_seconds = HUNTING_SECONDS;

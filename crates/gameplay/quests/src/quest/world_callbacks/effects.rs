@@ -42,9 +42,31 @@ pub struct ItemDisguiseRequirement {
     pub condition: String,
 }
 
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RandomRelocation {
+    pub minimum: Position,
+    pub maximum: Position,
+    pub chance_percent: u8,
+    pub attempts: u8,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ToolRefusal {
+    pub track: String,
+    pub message: String,
+}
+
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
+    /// Feedback when only this storage guard refuses the selected carried tool.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub tool_refusal: Option<ToolRefusal>,
+    /// Survey tools credit the current player tile inside this inclusive rectangle.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub direct_use_area: Option<[Position; 2]>,
     /// Distinct carried definitions consumed atomically by the Quest receipt owner.
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub carried_inputs: Vec<super::super::reward_callbacks::ItemAmount>,
@@ -97,6 +119,11 @@ pub struct CallbackEffects {
     /// Restore the exact source revision after a transform or selected-tool removal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_after_ms: Option<u32>,
+    /// Draw an inclusive whole-second lockout for each committed Crystal Keeper repair.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub random_reset_seconds: Option<[u16; 2]>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub random_relocation: Option<RandomRelocation>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_transform: Option<TargetTransform>,
     /// Restore remote passage objects independently of the source object.
@@ -269,7 +296,9 @@ impl Serialize for CallbackEffectSet {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct MagicEffect {
-    pub position: Position,
+    /// Direct carried surveys omit this anchor to use the acting player’s tile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub position: Option<Position>,
     pub effect: u16,
 }
 
@@ -315,6 +344,8 @@ pub struct EncounterPlayer {
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct EncounterMonster {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub alternatives: Vec<String>,
     pub position: Position,
     pub creature: String,
 }
@@ -327,6 +358,11 @@ pub struct Encounter {
     pub monsters: Vec<EncounterMonster>,
     pub room_min: Position,
     pub room_max: Position,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub spectator_bounds: Option<[Position; 2]>,
+    /// A personal step-in encounter returns its hunter to the approach tile.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub return_after_ms: Option<u32>,
     /// A value-free source switch schedules native monsters without moving a party.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub timing: Option<EncounterTiming>,
@@ -715,6 +751,48 @@ pub(super) fn valid(callback: &Callback) -> bool {
                                 .all(|b| b.is_ascii_lowercase() || b.is_ascii_digit() || b == b'_')
                     })
         })
+        || effects.random_relocation.is_some_and(|rule| {
+            !callback
+                .key
+                .starts_with("oteryn:quest-callback/spike-daily/middle-charge-")
+                || callback.trigger != Trigger::Use
+                || callback.actor_kind != ActorKind::Player
+                || !callback.requires_world_admission
+                || callback.teleport.is_some()
+                || callback.remote_teleport.is_some()
+                || !callback.item_on_target.as_ref().is_some_and(|tool| {
+                    tool.selected_instance
+                        && (tool.replacement.as_deref() == Some("oteryn:item.tibia.i19216")
+                            || (tool.reusable && tool.item == "oteryn:item.tibia.i19216"))
+                })
+                || rule.minimum.x > rule.maximum.x
+                || rule.minimum.y > rule.maximum.y
+                || rule.minimum.floor > rule.maximum.floor
+                || rule.minimum.floor < -15
+                || rule.maximum.floor > 0
+                || !(1..=100).contains(&rule.chance_percent)
+                || !(1..=20).contains(&rule.attempts)
+        })
+        || effects.random_reset_seconds.is_some_and(|[min, max]| {
+            !callback
+                .key
+                .starts_with("oteryn:quest-callback/bigfoot-daily/crystal-keeper-")
+                || min == 0
+                || min >= max
+                || max > 3600
+                || callback.actor_kind != ActorKind::Player
+                || callback.trigger != Trigger::Use
+                || callback.reversible
+                || callback.lever.is_some()
+                || effects.transform.is_none()
+                || effects.reset_after_ms.is_some()
+                || effects.target_transform.is_some()
+                || effects.portals.is_some()
+                || effects.item_presence.is_some()
+                || effects.item_cycle.is_some()
+                || effects.encounter.is_some()
+                || !callback.passages.is_empty()
+        })
         || effects.magic_repeat_after_ms.is_some_and(|delay| {
             !(1..=3_600_000).contains(&delay) || effects.magic.is_none() || callback.reversible
         })
@@ -815,10 +893,11 @@ pub(super) fn valid(callback: &Callback) -> bool {
         })
         || effects.transform == Some(0)
         || (effects.facing.is_some() && callback.teleport.is_none())
-        || effects
-            .magic
-            .as_ref()
-            .is_some_and(|m| !pos(m.position) || m.effect == 0)
+        || effects.magic.as_ref().is_some_and(|m| {
+            m.effect == 0
+                || m.position
+                    .map_or(effects.direct_use_area.is_none(), |at| !pos(at))
+        })
         || (callback.trigger == Trigger::StepOut && callback.return_on_failure)
     {
         return false;
@@ -1032,12 +1111,17 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && (encounter.room_min.x..=encounter.room_max.x).contains(&p.x)
                 && (encounter.room_min.y..=encounter.room_max.y).contains(&p.y)
         };
+
         let unique_from: BTreeSet<_> = encounter.players.iter().map(|p| p.from).collect();
         let unique_to: BTreeSet<_> = encounter.players.iter().map(|p| p.to).collect();
         let unique_monsters: BTreeSet<_> = encounter.monsters.iter().map(|p| p.position).collect();
         let source_party = encounter.phase.is_some();
         let delayed = encounter.phase == Some(EncounterPhase::CourtWarlock);
-        if (delayed && !super::court_warlock::exact(callback))
+        if encounter.return_after_ms.is_some_and(|delay| {
+            !(1..=3_600_000).contains(&delay)
+                || source_party
+                || callback.personal_room_entry().is_none()
+        }) || (delayed && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
             || (encounter.minimum_level == 0 && !source_party && !callback.starts_merchant_wave())
             || if let Some(timing) = encounter.timing {
@@ -1070,6 +1154,14 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || (unique_to.len() != encounter.players.len() && !source_party)
             || unique_monsters.len() != encounter.monsters.len()
             || !unique_to.is_disjoint(&unique_monsters)
+            || encounter.spectator_bounds.is_some_and(|[min, max]| {
+                !pos(min)
+                    || !pos(max)
+                    || min.floor != encounter.room_min.floor
+                    || max.floor != min.floor
+                    || min.x > max.x
+                    || min.y > max.y
+            })
             || !pos(encounter.room_min)
             || !pos(encounter.room_max)
             || encounter.room_min.floor != encounter.room_max.floor
@@ -1085,6 +1177,20 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 !pos(m.position)
                     || !in_room(m.position)
                     || !super::super::valid_quest_key(&m.creature)
+                    || (!m.alternatives.is_empty()
+                        && (!personal_encounter
+                            || callback.trigger != Trigger::StepIn
+                            || m.alternatives.len() > 3
+                            || m.alternatives
+                                .iter()
+                                .chain([&m.creature])
+                                .collect::<BTreeSet<_>>()
+                                .len()
+                                != m.alternatives.len() + 1
+                            || m.alternatives.iter().any(|key| {
+                                !super::super::valid_quest_key(key)
+                                    || !key.starts_with("oteryn:creature.")
+                            })))
             })
         {
             return false;

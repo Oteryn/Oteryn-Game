@@ -216,7 +216,8 @@ def admit(root, items, order):
         if key not in existing:
             items["records"].append(record)
             continue
-        # Preserve earlier resource owners only when their custody agrees.
+        # Preserve earlier Item owners when their custody agrees, including
+        # Gnomally's Mushroom Backpack from the token exchange.
         prior = existing[key]
         prior_policy = prior["semantics"].copy()
         if key == "oteryn:item.tibia.i5949" and prior_policy["stack"] == known(
@@ -237,6 +238,7 @@ def admit(root, items, order):
                 "oteryn:item.tibia.i5949",
                 "oteryn:item.tibia.i6509",
                 "oteryn:item.tibia.i9605",
+                "oteryn:item.tibia.i16099",
                 "oteryn:item.tibia.i21292",
                 "oteryn:item.tibia.i21411",
             }

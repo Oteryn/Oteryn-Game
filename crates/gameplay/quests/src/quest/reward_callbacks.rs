@@ -318,6 +318,13 @@ pub struct RewardCallback {
     #[serde(default, skip_serializing_if = "is_false")]
     pub fresh_corpse: bool,
     pub keywords: Vec<String>,
+    /// Earlier donor branches consume these words before this reward can match.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub exclude_keywords: Vec<String>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub msg_contains: bool,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub clear_topic_on_refusal: bool,
     pub topic: u16,
     pub next_topic: u16,
     /// Complete this owning quest in the same receipt as its final dialogue.
@@ -516,6 +523,8 @@ impl RewardCallback {
 mod fresh_corpse_tests;
 #[cfg(test)]
 mod ice_paint_tests;
+#[cfg(test)]
+mod token_exchanges_tests;
 
 impl OutfitReward {
     pub fn grant_key(&self, addon: u8) -> String {
@@ -533,6 +542,31 @@ impl OutfitReward {
     }
 }
 impl RewardCallback {
+    /// Jorge scans the donor's souvenir table in source order.
+    pub fn accepts_npc_match(&self, another_match: bool) -> bool {
+        !another_match
+            || (self.npc == "oteryn:npc.jorge"
+                && ((self.topic == 101
+                    && self.key.starts_with("oteryn:quest-reward/jorge-exchange-"))
+                    || (self.topic == 1
+                        && self.give.is_some()
+                        && self.key.starts_with("oteryn:quest-reward/questpc7-tokens-"))))
+    }
+
+    pub fn matches_keyword(&self, text: &str) -> bool {
+        !self
+            .exclude_keywords
+            .iter()
+            .any(|word| super::npc_rules::msg_contains(text, word))
+            && self.keywords.iter().any(|word| {
+                if self.msg_contains {
+                    super::npc_rules::msg_contains(text, word)
+                } else {
+                    word == text
+                }
+            })
+    }
+
     fn valid_carried_inputs(&self) -> bool {
         let selected = |key: &str| {
             self.take
@@ -709,6 +743,8 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/classic-quest-rewards.json"),
     include_str!("../../../../../content/quests/npc-callbacks/classic-quests.json"),
     include_str!("../../../../../content/quests/npc-callbacks/fibula.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/gnome-dailies.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/hunting-tasks.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l13-outfits.json"),
     include_str!("../../../../../content/quests/npc-callbacks/hunter-glove-sales.json"),
     include_str!("../../../../../content/quests/npc-callbacks/hunter-hymn.json"),
@@ -716,6 +752,8 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/forbidden-fruit.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l2-ready-stories.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l6-stories.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/token-exchanges.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/wrath-city.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m09-rookie.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m13-goblin-capture.json"),
     include_str!("../../../../../content/quests/npc-callbacks/m13-guardcatcher.json"),
@@ -1726,7 +1764,12 @@ fn validate_document_with_capacity(
             || (c.keywords.is_empty() && c.world_claim.is_none() && c.carried_item.is_none())
             || c.keywords.len() > 8
             || c.keywords.iter().collect::<BTreeSet<_>>().len() != c.keywords.len()
-            || c.keywords.iter().any(|s| {
+            || c.exclude_keywords.len() > 12
+            || c.exclude_keywords
+                .iter()
+                .any(|word| c.keywords.contains(word))
+            || c.exclude_keywords.iter().collect::<BTreeSet<_>>().len() != c.exclude_keywords.len()
+            || c.keywords.iter().chain(&c.exclude_keywords).any(|s| {
                 s.is_empty() || s.len() > 64 || !s.is_ascii() || s != &s.to_ascii_lowercase()
             })
             || c.experience
@@ -2970,6 +3013,21 @@ mod tests {
     }
 
     #[test]
+    fn djinn_lamp_confirmations_match_yes_in_a_phrase() -> Result<(), String> {
+        let callbacks = super::load()?;
+        for faction in ["efreet", "marid"] {
+            for (action, topic) in [("lamp-mission", 1), ("finish", 2)] {
+                let key = format!("oteryn:quest-reward/l2-{faction}-{action}");
+                let callback = callbacks.iter().find(|row| row.key == key).ok_or(key)?;
+                assert_eq!(callback.topic, topic);
+                assert!(callback.matches_keyword("yes please"));
+                assert!(!callback.matches_keyword("eyes"));
+            }
+        }
+        Ok(())
+    }
+
+    #[test]
     fn fiend_programme_requires_the_forgemaster_reward_at_every_stage() -> Result<(), String> {
         let callbacks = super::load()?;
         let catalogue = super::super::loader::load_embedded_quest_state("content-1")
@@ -3217,15 +3275,16 @@ mod tests {
                 (KILLS, required)
             );
             assert!(catalogue.transition(&objective.key).is_some());
+            let (minimum, maximum) = objective.area().ok_or("defence objective area")?;
             for other in &objectives[index + 1..] {
-                if objective.creature == other.creature
-                    && objective.minimum.floor == other.minimum.floor
-                {
+                let (other_minimum, other_maximum) =
+                    other.area().ok_or("defence objective area")?;
+                if objective.creature == other.creature && minimum.floor == other_minimum.floor {
                     assert!(
-                        objective.maximum.x < other.minimum.x
-                            || other.maximum.x < objective.minimum.x
-                            || objective.maximum.y < other.minimum.y
-                            || other.maximum.y < objective.minimum.y,
+                        maximum.x < other_minimum.x
+                            || other_maximum.x < minimum.x
+                            || maximum.y < other_minimum.y
+                            || other_maximum.y < minimum.y,
                         "{} overlaps {}",
                         objective.key,
                         other.key
@@ -4595,6 +4654,21 @@ mod tests {
         assert_eq!(parse(OUTFIT_COMPLETIONS)?.len(), 18);
         let (qb, legacy): (Vec<_>, Vec<_>) = shared.into_iter().partition(is_qb_outfit_extension);
         assert_eq!(qb.len(), 31);
+        let callbacks = load()?;
+        let gnomally: Vec<_> = callbacks
+            .iter()
+            .filter(|callback| {
+                callback
+                    .key
+                    .starts_with("oteryn:quest-reward/gnomally-exchange-")
+            })
+            .collect();
+        assert_eq!(gnomally.len(), 15);
+        assert!(
+            gnomally
+                .iter()
+                .all(|callback| callback.npc == "oteryn:npc.gnomally")
+        );
         let cave_legacy_keys = [
             "oteryn:quest-reward/l12-cave-explorer-legacy-addon-1",
             "oteryn:quest-reward/l12-cave-explorer-legacy-addon-2",
@@ -4701,7 +4775,7 @@ mod tests {
         }
         assert_eq!(
             programmes.len() - actual_wayland_exchanges.len() - actual_friends_exchanges.len(),
-            168
+            172
         );
         let published = published_markers::keys()?;
         for callback in &programmes {
@@ -4744,7 +4818,6 @@ mod tests {
                 );
             }
         }
-        let callbacks = load()?;
         let completion = callbacks
             .iter()
             .find(|c| c.key == "oteryn:quest-reward/l6-spirit-confession")
@@ -5856,6 +5929,75 @@ mod outfit_reward_predecessor_tests {
         }
         Ok(())
     }
+}
+
+#[cfg(test)]
+mod daily_tests {
+    use super::*;
+
+    #[test]
+    fn matchmaker_package_exchanges_the_exact_carried_package() -> Result<(), String> {
+        let loaded = crate::quest::loader::load_embedded_quest_state("ctdaily")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = load_for(loaded.catalogue())?;
+        let package = callbacks
+            .iter()
+            .find(|callback| callback.key == "oteryn:quest-reward/bigfoot-daily/unpack-crystal")
+            .ok_or("Matchmaker package use")?;
+        assert!(package.carried_exchange);
+        assert!(package.per_occurrence_mint);
+        assert_eq!(
+            package.carried_item.as_deref(),
+            Some("oteryn:item.tibia.i15802")
+        );
+        assert_eq!(
+            package.take.as_slice(),
+            &[ItemAmount {
+                item: "oteryn:item.tibia.i15802".into(),
+                count: 1,
+                fluid_subtype: None
+            }]
+        );
+        assert_eq!(
+            package.give.as_ref().map(|reward| reward.item.as_str()),
+            Some("oteryn:item.tibia.i15801")
+        );
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+#[test]
+fn jorge_selects_the_first_matching_souvenir_from_the_live_catalogue() -> Result<(), String> {
+    let loaded = super::loader::load_embedded_quest_state("jorge-source-order")
+        .map_err(|error| format!("{error:?}"))?;
+    let callbacks = offered_for(loaded.catalogue())?;
+    for (text, expected) in [
+        ("music box or abacus", "oteryn:item.tibia.i19151"),
+        ("music box or assassin doll", "oteryn:item.tibia.i28897"),
+    ] {
+        let mut matches = callbacks.iter().filter(|callback| {
+            callback.npc == "oteryn:npc.jorge"
+                && callback.topic == 101
+                && callback.matches_keyword(text)
+        });
+        let first = matches.next().ok_or("missing first souvenir match")?;
+        assert_eq!(
+            first.give.as_ref().map(|reward| reward.item.as_str()),
+            Some(expected),
+            "{text}"
+        );
+        let another_match = matches.next().is_some();
+        assert!(
+            another_match,
+            "both souvenir names match the same utterance"
+        );
+        assert!(
+            first.accepts_npc_match(another_match),
+            "the first match must win"
+        );
+    }
+    Ok(())
 }
 
 #[cfg(test)]

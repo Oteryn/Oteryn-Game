@@ -434,6 +434,7 @@ async fn call(
             intent,
             source,
             target.map(composed_test_owner::ItemKey::Instance),
+            None,
         )
         .await
         .map(|outcome| outcome.map(|outcome| outcome.disposition))

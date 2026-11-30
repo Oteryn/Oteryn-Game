@@ -227,7 +227,6 @@ fn scenario_case(
         || explorer
         || koshei
         || frontier
-        || pinned_qc_world
         || city_story
         || m03_use
         || qd_world
@@ -510,12 +509,16 @@ fn scenario_case(
     );
     let qengine_reward = name.starts_with("qengine-rewards-");
     let outfit_world = name.starts_with("l1-") && name.ends_with("-wardrobe");
-    let shared_rewards = name == "questpc7-grave"
+    let regional_hunt_dialogue = name.starts_with("regional-hunt-dialogue-");
+    let shared_rewards = regional_hunt_dialogue
+        || name == "questpc7-grave"
         || name == "questpc7-ferumbras"
         || name == "questpc7-hero"
         || name == "questpc7-hydra"
         || name == "questpc7-hoist-story"
         || name == "questpc7-tokens"
+        || name == "regional-hunt-save"
+        || name == "token-exchanges"
         || name.starts_with("questpc7-hidden-")
         || name.starts_with("questpc7-outfits-")
         || name == "l1-warmaster-wardrobe"
@@ -523,7 +526,9 @@ fn scenario_case(
         || name.starts_with("qengine-rewards-")
         || name == "questpc7-golden"
         || name.starts_with("questpc7-friends");
-    let classic_npc = shared_rewards
+    let bigfoot_daily = name.starts_with("bigfoot-daily-");
+    let classic_npc = bigfoot_daily
+        || shared_rewards
         || name.starts_with("engoutfit-")
         || qengine_reward
         || name.starts_with("npcfix-m38-mistrock")
@@ -826,7 +831,7 @@ fn scenario_case(
     {
         callback = super::super::authored_world_rewards_fixtures::placeholder(trigger)?;
     }
-    if name.ends_with("-expiry") {
+    if name == "thais-lighthouse-portals-expiry" {
         callback
             .effects
             .portals
@@ -1311,6 +1316,13 @@ fn scenario_case(
                     .ok_or("classic quest policies")?,
                 route,
                 start,
+            )?
+        } else if bigfoot_daily {
+            super::super::bigfoot_dailies_fixtures::world(
+                name,
+                generation
+                    .native_gameplay()
+                    .ok_or("Bigfoot native content")?,
             )?
         } else if make_believe {
             super::super::qc_pinned_world::world_near(
@@ -1838,6 +1850,8 @@ fn scenario_case(
                 Some(8)
             }
             super::super::classic_quest_parity_fixtures::NPC_CASE => Some(8),
+            "regional-hunt-dialogue-daniel" => Some(29),
+            _ if regional_hunt_dialogue => Some(60),
             "catalogue-npc-calendar" | "catalogue-npc-scoped" => Some(35),
             "questpc7-eligibility-high" | "questpc7-eligibility-outfit-high" => Some(1000),
             MAKE_BELIEVE_CASE => Some(300),
@@ -2070,7 +2084,10 @@ fn scenario_case(
                 8 // Pilgrim, six contacts, and the lever's timed Ghoul.
             } else if native_story
                 || (native_upper && name.ends_with("-complete"))
-                || matches!(name, "catalogue-npc-hero" | "catalogue-npc-scoped")
+                || matches!(
+                    name,
+                    "catalogue-npc-hero" | "catalogue-npc-scoped" | "token-exchanges"
+                )
             {
                 6
             } else if name == "authored-magic-sword" {
@@ -2193,7 +2210,8 @@ fn scenario_case(
                 Some(activation),
                 Some(h.root.clone()),
             );
-        let eligibility_premium = if feaster
+        let eligibility_premium = if regional_hunt_dialogue
+            || feaster
             || cyclops_amulet
             || name == "catalogue-npc-inventory"
             || matches!(
@@ -2363,7 +2381,7 @@ fn scenario_case(
             || lever_fixture
             || target_swap
             || failure_landing
-            || name.ends_with("-expiry")
+            || name == "thais-lighthouse-portals-expiry"
             || name == "triangle-tower-lever"
         {
             assert!(
@@ -2458,6 +2476,17 @@ fn scenario_case(
         }
         owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
+        if matches!(name, "token-exchanges" | "authored-wrath-opening")
+            && matches!(variant, "train-save" | "published-save" | "pre-zlak-save")
+        {
+            // Save pins belong to a character with committed history after creation.
+            super::super::qengine_outfit_stories_fixtures::seed_quest_revision(
+                &owner,
+                admitted.game_session_id,
+                118,
+            )
+            .await?;
+        }
         if let Some(initial_level) = initial_level {
             // Initialization uses common cast fixtures; project the actually seeded
             // durable level before evaluating source NPC eligibility.
@@ -3456,6 +3485,28 @@ fn scenario_case(
         } else if name == "questpc7-hoist-story" {
             super::super::questpc7_hoist_story_fixtures::exercise(&mut owner, &mut admitted, &h)
                 .await?;
+        } else if regional_hunt_dialogue {
+            Box::pin(super::super::regional_hunt_save_fixtures::dialogue(
+                &mut owner,
+                &mut admitted,
+                &h,
+                name,
+            ))
+            .await?;
+        } else if name == "regional-hunt-save" {
+            Box::pin(super::super::regional_hunt_save_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                variant,
+            ))
+            .await?;
+        } else if name == "token-exchanges" {
+            if matches!(variant, "train-save" | "published-save") {
+                super::super::token_exchanges_fixtures::seed_unfinished_exchanges(&h, variant)
+                    .await?;
+            }
+            super::super::token_exchanges_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if hot_cuisine_books {
             super::super::m42_hot_cuisine_fixtures::exercise_books(&mut owner, &mut admitted, &h)
                 .await?;
@@ -3713,6 +3764,7 @@ fn scenario_case(
                 &mut owner,
                 &mut admitted,
                 &h,
+                &deps,
                 past_oberon_objective,
             ))
             .await?;
@@ -3978,6 +4030,14 @@ fn scenario_case(
                 origin,
             ))
             .await?;
+        } else if bigfoot_daily {
+            Box::pin(super::super::bigfoot_dailies_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                name,
+            ))
+            .await?;
         } else if name == "authored-wrath-crystals" {
             super::super::questpc8_wrath_crystals_fixtures::exercise(
                 &mut owner,
@@ -3987,12 +4047,13 @@ fn scenario_case(
             )
             .await?;
         } else if name == "authored-wrath-hunt" {
-            super::super::questpc8_wrath_hunt_fixtures::exercise(
+            Box::pin(super::super::questpc8_wrath_hunt_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
                 &authority,
-            )
+                variant == "legacy",
+            ))
             .await?;
         } else if name == "nx6-wayfarer" {
             Box::pin(super::super::nx6_wayfarer_fixtures::exercise(
@@ -4050,7 +4111,10 @@ fn scenario_case(
                 )
                 .await?;
             }
-        } else if matches!(name, "catalogue-npc-hero" | "catalogue-npc-scoped") {
+        } else if matches!(
+            name,
+            "catalogue-npc-hero" | "catalogue-npc-scoped" | "token-exchanges"
+        ) {
             if sidec_npc {
                 super::super::npc_program_fixtures::exercise_scoped(
                     &mut owner,
@@ -4097,6 +4161,25 @@ fn scenario_case(
             )
             .await?;
         } else if name == "authored-wrath-opening" {
+            if let Some(pin) = match variant {
+                "pre-zlak-save" => {
+                    Some("1b0477703b4e5b6a3b0d31fbbc06f4c3f466db6f41cbca8d10d5935408eb0ea8")
+                }
+                "train-save" => {
+                    Some("542b939eb16b9ce3692470efa448e7a90e5dfc3e409061960aa894cb90fd3ba6")
+                }
+                "published-save" => {
+                    Some("6eaae3ce74eaedd8e8bd32d9714a148691090c7db9ba5be350f4f7bf6584c7b6")
+                }
+                _ => None,
+            } {
+                super::super::qc_pinned_world::seed_unfinished_state(
+                    &h,
+                    "oteryn:quest.wrath_of_the_emperor_quest",
+                    pin,
+                )
+                .await?;
+            }
             super::super::questpc8_wrath_opening_fixtures::exercise(&mut owner, &mut admitted, &h)
                 .await?;
         } else if name == "authored-winterlight" {

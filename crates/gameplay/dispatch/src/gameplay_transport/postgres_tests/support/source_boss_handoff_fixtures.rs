@@ -18,23 +18,233 @@ use crate::gameplay_transport::{
 use std::sync::Arc;
 use std::time::Duration;
 
+pub(super) async fn with_unrelated_admission<T>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    position: crate::foundation::MovementLocalPosition,
+    delivery: impl std::future::Future<Output = T>,
+) -> TestResult<T> {
+    use crate::foundation::{GameSessionId, MovementFacing};
+    use crate::gameplay_transport::quest_callbacks::PRE_SOURCE_BOSS_CHARGE;
+    let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+    let delivery = PRE_SOURCE_BOSS_CHARGE.scope(barrier.clone(), delivery);
+    tokio::pin!(delivery);
+    tokio::select! {
+        _ = &mut delivery => return Err("delivery missed its payment barrier".into()),
+        () = barrier.0.notified() => {}
+    }
+    let (observer, turned) = {
+        let mut runtime = owner.runtime.lock().await;
+        let session = GameSessionId::decode(&id(237)).map_err(debug)?;
+        let slot = runtime.reserve_fresh_session(session).map_err(debug)?;
+        let observer = runtime.commit_fresh_session(slot).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(observer, position)
+            .map_err(debug)?;
+        let before = runtime.read_actor_position(observer).map_err(debug)?;
+        let turned = runtime
+            .borrow_movement_position()
+            .commit_turn(before, MovementFacing::East)
+            .map_err(debug)?;
+        (observer, turned)
+    };
+    barrier.1.notify_one();
+    let result = delivery.await;
+    assert_eq!(
+        owner.runtime.lock().await.read_actor_position(observer),
+        Ok(turned)
+    );
+    Ok(result)
+}
+
+pub(super) struct PaidWireLeverFixture {
+    pub(super) placement: Vec<u8>,
+    pub(super) spare_pad: crate::foundation::MovementLocalPosition,
+    pub(super) destination: crate::foundation::MovementLocalPosition,
+    pub(super) lever: SourceBossLever,
+}
+
+pub(super) async fn recover_paid_wire_use(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    mut admitted: super::AdmittedSession,
+    peer: (
+        crate::foundation::ExactActorRef,
+        crate::foundation::GameSessionId,
+    ),
+    fixture: PaidWireLeverFixture,
+) -> TestResult {
+    use crate::foundation::{AuthenticatedTransportRefV1, GameSessionId};
+    use crate::gameplay_transport::connection::{
+        ControlLossResult, FirstEntryOutcome, FreshAdmissionAuthority, ResumeAttempt,
+    };
+    use oteryn_protocol_oteryn::world_object::{
+        COMMAND_TYPE_USE_INTENT, UseDisposition, WorldObjectTarget, decode_use_result,
+        encode_use_intent,
+    };
+
+    let PaidWireLeverFixture {
+        placement,
+        spare_pad,
+        destination,
+        lever,
+    } = fixture;
+    admitted.first_entry = FirstEntryOutcome::Positioned;
+    let session = admitted.game_session_id;
+    let actor = admitted.runtime_actor.ok_or("lever actor")?;
+    let command = admitted.continuity.next_command_id;
+    let payload = encode_use_intent(&WorldObjectTarget {
+        placement,
+        expected_revision: 0,
+    })
+    .map_err(debug)?;
+    owner
+        .states
+        .quest_callbacks
+        .interrupt_source_boss_before_projection
+        .store(true, std::sync::atomic::Ordering::Release);
+    let after =
+        super::event_object_uncertainty::exchange_uncertain(owner, admitted, &payload).await?;
+    assert!(owner.source_boss_use_unresolved(session));
+    assert!(owner.quest_callback_unresolved(session).await);
+    assert!(!owner.quest_callback_unresolved(peer.1).await);
+    assert!(owner.has_pending_paid_quest_callback(peer.1));
+    let cooldowns = active_cooldowns(h, lever).await?;
+    assert_eq!(cooldowns.len(), 2);
+    let observer = {
+        let mut runtime = owner.runtime.lock().await;
+        let spare = GameSessionId::decode(&id(237)).map_err(debug)?;
+        let slot = runtime.reserve_fresh_session(spare).map_err(debug)?;
+        let observer = runtime.commit_fresh_session(slot).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(observer, spare_pad)
+            .map_err(debug)?;
+        observer
+    };
+
+    super::boss_encounter_fixtures::maintain_ready(owner).await?;
+    let mut holder = owner.root.try_acquire_ready().map_err(debug)?;
+    let input = owner.enter_input(peer.1);
+    tokio::pin!(input);
+    tokio::select! {
+        biased;
+        _ = &mut input => return Err("peer input finished while the receipt holder was busy".into()),
+        () = tokio::task::yield_now() => {}
+    }
+    holder
+        .return_to_pool_observed_until(
+            std::time::Instant::now() + crate::durability::DB_PASS_DEADLINE,
+        )
+        .await;
+    drop(
+        input
+            .await
+            .ok_or("peer input rejected after holder returned")?,
+    );
+    assert!(!owner.has_pending_paid_quest_callback(peer.1));
+    assert!(!owner.source_boss_use_unresolved(session));
+    assert_eq!(
+        owner.lose_control(after, Duration::ZERO, None).await,
+        ControlLossResult::Recorded
+    );
+    let token = super::house_transfer_fixtures::RecoverySource::token(93)?;
+    let mut resumed = owner
+        .resume(ResumeAttempt {
+            game_session_id: session,
+            recovery_material: token.as_bytes(),
+            transport: AuthenticatedTransportRefV1::decode(&[93; 16]).map_err(debug)?,
+            last_applied_server_sequence: after.continuity.server_sequence,
+            supported_capabilities: admitted.continuity.selected_capabilities.as_slice(),
+        })
+        .await
+        .map_err(debug)?;
+    let (status, result) = super::boss_encounter_fixtures::exchange_kind(
+        owner,
+        &mut resumed,
+        command,
+        COMMAND_TYPE_USE_INTENT,
+        &payload,
+    )
+    .await?;
+    assert_eq!(
+        status,
+        oteryn_protocol_oteryn::CommandStatus::DuplicateReplay
+    );
+    assert_eq!(
+        decode_use_result(&result).map_err(debug)?,
+        UseDisposition::Committed
+    );
+    assert_eq!(active_cooldowns(h, lever).await?, cooldowns);
+    assert_paid_receipt(h, &cooldowns[0].1.as_slice().try_into()?).await?;
+    let runtime = owner.runtime.lock().await;
+    for member in [actor, peer.0] {
+        assert_eq!(
+            runtime
+                .read_actor_position(member)
+                .map_err(debug)?
+                .position(),
+            destination
+        );
+    }
+    assert_eq!(
+        runtime
+            .read_actor_position(observer)
+            .map_err(debug)?
+            .position(),
+        spare_pad
+    );
+    assert_eq!(
+        owner
+            .states
+            .spell_states
+            .lock()
+            .await
+            .encounter_phases
+            .active
+            .lock()
+            .map_err(|_| "phases")?
+            .len(),
+        1
+    );
+    Ok(())
+}
+
 pub(super) async fn with_unrelated_login<T>(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
+    operation: impl std::future::Future<Output = T>,
+) -> TestResult<T> {
+    with_unrelated_login_and_admission(owner, None, operation).await
+}
+
+pub(super) async fn with_unrelated_login_and_admission<T>(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    concurrent_admission: Option<crate::foundation::MovementLocalPosition>,
     operation: impl std::future::Future<Output = T>,
 ) -> TestResult<T> {
     use crate::foundation::{GameSessionId, MovementFacing, MovementLocalPosition};
     use crate::gameplay_transport::quest_callbacks::PRE_SOURCE_BOSS_CHARGE;
     let moving_session = GameSessionId::decode(&id(245)).map_err(debug)?;
     let leaving_session = GameSessionId::decode(&id(246)).map_err(debug)?;
-    let outside = MovementLocalPosition { x: 100, y: 100, floor: 0 };
+    let outside = MovementLocalPosition {
+        x: 100,
+        y: 100,
+        floor: 0,
+    };
     let (moving, start, leaving) = {
         let mut runtime = owner.runtime.lock().await;
-        let slot = runtime.reserve_fresh_session(moving_session).map_err(debug)?;
+        let slot = runtime
+            .reserve_fresh_session(moving_session)
+            .map_err(debug)?;
         let moving = runtime.commit_fresh_session(slot).map_err(debug)?;
-        let start = runtime.initialize_pinned_test_position(moving, outside).map_err(debug)?;
-        let slot = runtime.reserve_fresh_session(leaving_session).map_err(debug)?;
+        let start = runtime
+            .initialize_pinned_test_position(moving, outside)
+            .map_err(debug)?;
+        let slot = runtime
+            .reserve_fresh_session(leaving_session)
+            .map_err(debug)?;
         let leaving = runtime.commit_fresh_session(slot).map_err(debug)?;
-        runtime.initialize_pinned_test_position(leaving, outside).map_err(debug)?;
+        runtime
+            .initialize_pinned_test_position(leaving, outside)
+            .map_err(debug)?;
         (moving, start, leaving)
     };
     let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
@@ -45,26 +255,63 @@ pub(super) async fn with_unrelated_login<T>(
         () = barrier.0.notified() => {}
     }
     let session = GameSessionId::decode(&id(247)).map_err(debug)?;
-    let (newcomer, expected, logout_fence) = {
+    let (newcomer, expected, logout_fence, observer) = {
         let mut runtime = owner.runtime.lock().await;
-        let next = MovementLocalPosition { x: outside.x + 1, ..outside };
+        let next = MovementLocalPosition {
+            x: outside.x + 1,
+            ..outside
+        };
         let mut movement = runtime.borrow_movement_position();
         let moved = movement.commit_cardinal(start, next).map_err(debug)?;
-        let expected = movement.commit_turn(moved, MovementFacing::North).map_err(debug)?;
+        let expected = movement
+            .commit_turn(moved, MovementFacing::North)
+            .map_err(debug)?;
         let newcomer = runtime.reserve_fresh_session(session).map_err(debug)?;
         let logout_fence = runtime.mint_transition_fence().map_err(debug)?;
-        runtime.remove_terminal_session(leaving_session, leaving).map_err(debug)?;
-        (newcomer, expected, logout_fence)
+        runtime
+            .remove_terminal_session(leaving_session, leaving)
+            .map_err(debug)?;
+        let observer = if let Some(position) = concurrent_admission {
+            let observer_session = GameSessionId::decode(&id(237)).map_err(debug)?;
+            let slot = runtime
+                .reserve_fresh_session(observer_session)
+                .map_err(debug)?;
+            let observer = runtime.commit_fresh_session(slot).map_err(debug)?;
+            let start = runtime
+                .initialize_pinned_test_position(observer, position)
+                .map_err(debug)?;
+            let turned = runtime
+                .borrow_movement_position()
+                .commit_turn(start, MovementFacing::East)
+                .map_err(debug)?;
+            Some((observer_session, observer, turned))
+        } else {
+            None
+        };
+        (newcomer, expected, logout_fence, observer)
     };
     barrier.1.notify_one();
     let outcome = operation.await;
     let mut runtime = owner.runtime.lock().await;
-    assert_eq!(runtime.read_actor_position(moving).map_err(debug)?, expected);
+    assert_eq!(
+        runtime.read_actor_position(moving).map_err(debug)?,
+        expected
+    );
     assert!(runtime.read_actor_position(leaving).is_err());
     assert!(runtime.mint_transition_fence().map_err(debug)? > logout_fence);
-    runtime.remove_terminal_session(moving_session, moving).map_err(debug)?;
+    if let Some((observer_session, observer, turned)) = observer {
+        assert_eq!(runtime.read_actor_position(observer), Ok(turned));
+        runtime
+            .remove_terminal_session(observer_session, observer)
+            .map_err(debug)?;
+    }
+    runtime
+        .remove_terminal_session(moving_session, moving)
+        .map_err(debug)?;
     let actor = runtime.commit_fresh_session(newcomer).map_err(debug)?;
-    runtime.remove_terminal_session(session, actor).map_err(debug)?;
+    runtime
+        .remove_terminal_session(session, actor)
+        .map_err(debug)?;
     Ok(outcome)
 }
 

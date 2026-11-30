@@ -16,6 +16,7 @@ const fn counter(transition: &'static str, creature: &'static str) -> Counter {
         maximum: i32::MAX as i64,
         authored_stage: false,
         world_change: None,
+        death_area: None,
     }
 }
 

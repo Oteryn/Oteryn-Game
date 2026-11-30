@@ -85,6 +85,8 @@ IDS = {
 }
 # Lower Spike parcels must be portable and stackable for the four outpost deliveries.
 IDS.update({19203, 19205, 19206, 19219})
+# Zizzle hands out the dream potion and the sheet bearing the dragon's word.
+IDS |= {11372, 11426}
 # Knightwatch leader confirmations grant these two shields alongside the documents.
 IDS |= {6390, 6432}
 # Ferumbras chest: the Rift Tapestry and Teddy need portable reward custody.
@@ -127,6 +129,9 @@ IDS |= {9106}
 IDS |= {24966}
 # QN3 Gnomus measurement report (Crystal 201189f gnomus.lua:88-97) grants this jar.
 IDS |= {27654}
+# Crystal 201189f Spike, Bigfoot and Dangerous Depths daily tools and packages.
+# The retained client/Canary physical rows agree with the donor item weights.
+IDS |= {15703, 15801, 15802, 19203, 19204, 19205, 19206, 19207, 19214, 19216, 19218, 19219, 27307, 27308}
 IDS |= qmech_m39.ITEMS
 # Rotem Valos hands out the carried Adventurer's Map for Cartography 101.
 IDS |= {22107}
@@ -390,10 +395,103 @@ IDS |= (
     | WILLI_WASP_DECAY
     | RAID_LOOT_IDS
 )
+# Wrath Mission 5 provisions use the matching Crystal and Canary physical facts.
+IDS |= {10218, 10247}
 
 # Existing Dworc and Merlkin loot yields require portable native custody.
 IDS |= {3348, 3403}
 IDS |= SIDE_IDS
+# Ruprecht's items, existing exchange currencies, and already admitted charged
+# variants retain their native owners. These are the missing portable identities.
+TOKEN_EXCHANGE_ITEMS = {
+    8191,
+    8192,
+    16094,
+    16099,
+    16101,
+    16104,
+    16105,
+    16106,
+    16107,
+    16109,
+    16110,
+    16111,
+    16112,
+    16116,
+    16153,
+    16154,
+    19150,
+    19152,
+    19153,
+    19154,
+    19155,
+    19156,
+    22026,
+    22027,
+    22028,
+    23676,
+    23677,
+    23678,
+    23679,
+    23680,
+    23681,
+    23682,
+    23683,
+    25979,
+    25980,
+    25981,
+    25982,
+    28894,
+    28895,
+    28896,
+    28897,
+    29428,
+    29429,
+    30342,
+    30344,
+    30401,
+    30403,
+    31265,
+    31266,
+    31267,
+    31268,
+    31557,
+    31621,
+    32621,
+    32636,
+    34210,
+    37058,
+    37059,
+    37060,
+    39179,
+    39182,
+    39185,
+    39187,
+    39188,
+    39233,
+    39235,
+    43510,
+    43511,
+    43517,
+}
+# Charged jewelry minted by Cledwyn and its worn views from pinned items.xml.
+CLEDWYN_WORN = {
+    30345: 30344,
+    30343: 30342,
+    31616: 31557,
+    30402: 30403,
+    32635: 32621,
+    50148: 50147,
+    50155: 50154,
+    39178: 39177,
+    39181: 39180,
+    39184: 39183,
+    39234: 39233,
+}
+TOKEN_EXCHANGE_ITEMS.update({50149, 50156})
+TOKEN_EXCHANGE_ITEMS.update(CLEDWYN_WORN)
+TOKEN_EXCHANGE_ITEMS.update(CLEDWYN_WORN.values())
+IDS |= TOKEN_EXCHANGE_ITEMS
 PROOF = "tools/content-schema/native-gameplay/qengine-reward-item-profiles.json"
 PROFILE = "content/items/definitions/spell-native-profiles.json"
 XML = "imports/canary/items-xml/items.xml"
@@ -404,13 +502,35 @@ CLIENT = f"content/assets/files/appearances-{CLIENT_SHA}.dat"
 
 # (Accepted canonical weight, retained source weight).
 CANONICAL_WEIGHTS = {
+    50147: (80, 85),
+    50148: (80, 85),
+    50149: (80, 85),
+    10218: (510, 509),
+    10247: (8000, 7500),
+    32636: (90, 80),
+    39187: (70, 0),
     19361: (150, 850),
     19371: (1700, 170),
     22107: (200, 240),
     23677: (2700, 200),
+    # Crystal ordinary loot uses this same physical-profile admission path.
+    23729: (10, 0),
+    36706: (100, 30),
     32228: (20, 250),
     34210: (6660, 6659),
 }
+
+
+def qualify_ethereal_decay(semantics):
+    # Crystal 201189f8 data/items/items.xml, id 50148. The timed owner checks
+    # that the DECAY transform agrees with the discharged item's temporal target.
+    targets = semantics["use_transform"]["value"]["targets"]
+    (decay,) = [
+        entry["target"]["value"] for entry in targets if entry["kind"] == "DECAY"
+    ]
+    if decay["key"] not in {"oteryn:item.tibia.i39182", "oteryn:item.tibia.i50149"}:
+        raise ValueError("CLEDWYN_ETHEREAL_DECAY_SOURCE_DRIFT")
+    decay["key"] = "oteryn:item.tibia.i50149"
 
 
 def reconcile_canonical_physical(item_id, definition, record):
@@ -542,6 +662,7 @@ def capture(root=ROOT, ids=None, *, item_ids=None):
         | RAID_CORPSE_IDS
         | WILLI_WASP_DECAY
         | MERCHANT_SCENERY
+        | TOKEN_EXCHANGE_ITEMS
         | {4837, 6300}
     )
     for item_id in sorted(selected):
@@ -565,6 +686,14 @@ def capture(root=ROOT, ids=None, *, item_ids=None):
         flags = objects[item_id]["flags"]
         if flags.get("flags.liquidcontainer") or flags.get("flags.liquidpool"):
             raise ValueError("QENGINE_REWARD_ITEM_FLUID_OWNER_REQUIRED")
+        if item_id == 50148:
+            # Crystal 201189f8 items.xml and Cledwyn's Ethereal Ring exchange
+            # return the discharged Ethereal Ring, 50149, after three hours.
+            node = copy.deepcopy(node)
+            decay = next(row for row in node if row.get("key", "").lower() == "decayto")
+            if decay.get("value") != "39182":
+                raise ValueError("Canary Ethereal Ring expiry changed")
+            decay.set("value", "50149")
         record = source.profile(
             item_id, node, objects[item_id], physical[item_id], bindings, None
         )
@@ -593,6 +722,20 @@ def capture(root=ROOT, ids=None, *, item_ids=None):
                     "write_once_target": {"state": "UNKNOWN"},
                 }
             )
+        if item_id in CLEDWYN_WORN:
+            if int(attributes["transformdeequipto"]) != CLEDWYN_WORN[item_id]:
+                raise ValueError(f"TOKEN_EXCHANGE_DEEQUIP_DRIFT:{item_id}")
+            temporal = record["semantics"]["temporal"]["value"]
+            temporal["consumption_mode"] = source.K("AUTHORITATIVE_ACTIVE_TIME_BUDGET")
+            temporal["stop_duration"] = source.K(True)
+        if item_id == 39187:
+            # The donor mints the equipped variant, whose countdown is
+            # suspended when it transforms to 39186 on unequip.
+            temporal = record["semantics"]["temporal"]["value"]
+            if attributes.get("transformdeequipto") != "39186":
+                raise ValueError("TOKEN_EXCHANGE_ARBOREAL_TRANSFORM_DRIFT")
+            temporal["consumption_mode"] = source.K("AUTHORITATIVE_ACTIVE_TIME_BUDGET")
+            temporal["stop_duration"] = source.K(True)
         if flower:
             record = lion_flower.temporal(record, definition, accepted.known_conflict)
         # These exact Ground-only props and corpse stages have canonical
@@ -637,7 +780,9 @@ def capture(root=ROOT, ids=None, *, item_ids=None):
                 semantics, record["semantics"]
             )
         prior = admitted.get(f"oteryn:item.tibia.i{item_id}")
-        if prior is not None:
+        # Cledwyn's worn definitions are owned by this capture. Replay their source
+        # facts independently of any previously emitted native profile.
+        if prior is not None and item_id not in CLEDWYN_WORN:
             refined = accepted.accepted_first(prior["semantics"], record["semantics"])
             record["semantics"] = (
                 accepted.accepted_first(semantics, refined)
@@ -655,6 +800,28 @@ def capture(root=ROOT, ids=None, *, item_ids=None):
             record = questpc7_physical_custody_join.observation(
                 prior, record, accepted.accepted_first
             )
+        # Older native profiles inferred a combat kind from the replica's equip slot.
+        # Replay the canonical field so recapture cannot feed that inference back in.
+        if item_id == 25982:
+            record["semantics"]["weapon"]["value"]["weapon_type"] = copy.deepcopy(
+                semantics["weapon"]["value"]["weapon_type"]
+            )
+        if item_id == 16094:
+            patterns = record["semantics"]["equipment"]["value"]["patterns"]["value"]
+            if (
+                attributes != {"primarytype": "light sources", "weight": "1000"}
+                or len(patterns) != 1
+                or patterns[0]["primary_slot"] != {"state": "KNOWN", "value": "EXTRA"}
+            ):
+                raise ValueError("QENGINE_CRYSTAL_LAMP_EQUIP_SOURCE_DRIFT")
+            for field, value in (("level", 0), ("vocations", [])):
+                wanted = {"state": "KNOWN", "value": value}
+                if patterns[0][field]["state"] == "UNKNOWN":
+                    patterns[0][field] = wanted
+                elif patterns[0][field] != wanted:
+                    raise ValueError(f"QENGINE_CRYSTAL_LAMP_EQUIP_CONFLICT:{field}")
+        if item_id == 50148:
+            qualify_ethereal_decay(record["semantics"])
         if known_speed is not None:
             record["attributes"]["speed_bonus"] = known_speed
         records.append(record)
@@ -745,6 +912,11 @@ def reconcile(existing, observed):
     for key in identity_fields:
         if existing.get(key) != observed.get(key):
             raise ValueError("QENGINE_REWARD_ITEM_NATIVE_CONFLICT:" + key)
+    from native_profile_composition import compact_item_profile
+
+    # Requalifying a compact provider must preserve its existing encoding.
+    if compact_item_profile(merged) == compact_item_profile(existing):
+        return dict(existing)
     return merged
 
 

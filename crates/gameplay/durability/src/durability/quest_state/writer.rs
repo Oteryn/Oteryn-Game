@@ -85,6 +85,39 @@ fn unavailable_personal_event(
 }
 
 impl DurabilityRoot {
+    /// Sample the same transaction timestamp used by quest elapsed-time predicates.
+    pub async fn read_quest_clock(&self) -> StoredResult<i64> {
+        let root = self.clone();
+        self.try_issue_semantic_pass()?
+            .run(move |holder, deadline| {
+                Box::pin(async move {
+                    let mut tx = begin_semantic_transaction(holder, deadline).await?;
+                    let now = root.quest_transaction_seconds(&mut tx).await?;
+                    super::super::db::commit_semantic_read(tx, deadline).await?;
+                    Ok(now)
+                })
+            })
+            .await
+    }
+
+    async fn quest_transaction_seconds(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    ) -> StoredResult<i64> {
+        #[cfg(any(test, feature = "test-support"))]
+        if let Some(clock) = self.quest_test_clock_handle() {
+            let configured = clock.load(std::sync::atomic::Ordering::Acquire);
+            if configured >= 0 {
+                return Ok(configured);
+            }
+        }
+        Ok(
+            sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
+                .fetch_one(&mut **tx)
+                .await?,
+        )
+    }
+
     /// Isolated source fixtures exercise the production reward transaction without adding quest content.
     #[cfg(feature = "test-support")]
     #[allow(
@@ -121,7 +154,7 @@ impl DurabilityRoot {
             None,
             None,
             vec![callback],
-            Vec::new(),
+            &[],
         )
         .await
     }
@@ -167,7 +200,7 @@ impl DurabilityRoot {
             None,
             None,
             Vec::new(),
-            vec![callback],
+            std::slice::from_ref(&callback),
         )
         .await
     }
@@ -210,7 +243,7 @@ impl DurabilityRoot {
             None,
             None,
             Vec::new(),
-            vec![callback],
+            std::slice::from_ref(&callback),
         )
         .await
     }
@@ -615,14 +648,14 @@ impl DurabilityRoot {
         let reward_callbacks =
             oteryn_gameplay_quests::quest::reward_callbacks::load_for(&catalogue)
                 .map_err(|_| CharacterProgressionError::InvalidInput)?;
-        let world_callbacks = oteryn_gameplay_quests::quest::world_callbacks::load_for(&catalogue)
+        let world_callbacks = oteryn_gameplay_quests::quest::world_callbacks::resolved_callbacks(&catalogue)
             .map_err(|_| CharacterProgressionError::InvalidInput)?;
         self.commit_quest_inner_resolved(
             authority,
             node,
             fence,
             request,
-            catalogue,
+            Arc::clone(&catalogue),
             context,
             grizzly_action,
             grizzly_boss,
@@ -677,7 +710,7 @@ impl DurabilityRoot {
         flame: Option<super::rotten_flame::RottenFlameUse>,
         source_action: Option<super::QuestSourceAction>,
         reward_callbacks: Vec<oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback>,
-        world_callbacks: Vec<oteryn_gameplay_quests::quest::world_callbacks::Callback>,
+        world_callbacks: &[oteryn_gameplay_quests::quest::world_callbacks::Callback],
     ) -> Result<QuestTransitionOutcome> {
         use oteryn_gameplay_quests::quest::source_deaths::{HARD_INCREMENT, HARD_UNLOCK};
         use super::native_observation::NativeQuestObservation::Death;
@@ -747,7 +780,7 @@ impl DurabilityRoot {
         }) {
             return Err(CharacterProgressionError::InvalidInput);
         }
-        if oteryn_gameplay_quests::quest::world_callbacks::load()
+        if oteryn_gameplay_quests::quest::world_callbacks::embedded_callbacks()
             .map_err(|_| CharacterProgressionError::InvalidInput)?
             .iter()
             .any(|callback| {
@@ -846,7 +879,7 @@ impl DurabilityRoot {
                 &catalogue,
                 transition,
                 context.is_some(),
-                &world_callbacks,
+                world_callbacks,
             )
             .map_err(|_| CharacterProgressionError::InvalidInput)?;
         }
@@ -1207,8 +1240,7 @@ impl DurabilityRoot {
             reward_admission,
             benevola,
         );
-        #[cfg(any(test, feature = "test-support"))]
-        let test_clock = self.quest_test_clock_handle();
+        let quest_root = self.clone();
         self.try_issue_semantic_pass()?
             .run_with_context(&mut context, move |holder, deadline, (context, grizzly_gate, grizzly_boss, grizzly_policy, reward_admission, benevola)| {
                 Box::pin(async move {
@@ -1383,6 +1415,16 @@ impl DurabilityRoot {
                             if !carrot { return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
                             entrance_premium_denied = true;
                         }
+                    }
+                    let progress_gate = oteryn_gameplay_quests::quest::shared_switches::gate(&request.transition_key)
+                        .filter(|gate| gate.progress.is_some());
+                    if progress_gate.is_some() {
+                        let Some((_, _, Some(native))) = context.as_ref() else {
+                            return Ok(Err(CharacterProgressionError::InvalidInput));
+                        };
+                        super::super::character_equipment::assert_current_equipment_in_transaction(
+                            &mut tx, &recovery, &node, &fence.item_fence(), None, native.source_digest(),
+                        ).await.map_err(|_| DurabilityError::Unavailable)?;
                     }
                     let root = match super::rotten_essence::assert_fence(&mut tx, &fence, &node, essence.is_some() || soul_input).await? {
                         Ok(root) => root,
@@ -1720,6 +1762,9 @@ impl DurabilityRoot {
                         }
                         stored.insert(key, row.try_get("value")?);
                     }
+                    if quest == "oteryn:quest.spike_task" {
+                        super::storage::restore_spike_visits(&mut tx, character, &mut stored).await?;
+                    }
                     // Resolve World authority before planning lifecycle-driven
                     // Character resets. Receipt replay returned above this boundary.
                     let hive_progress = quest == oteryn_gameplay_quests::quest::shared_world_progress::HIVE_QUEST
@@ -1867,10 +1912,7 @@ impl DurabilityRoot {
                         }
                         _ => false,
                     };
-                    let now: i64 =
-                        sqlx::query_scalar("SELECT floor(extract(epoch FROM now()))::bigint")
-                            .fetch_one(&mut *tx)
-                            .await?;
+                    let now = quest_root.quest_transaction_seconds(&mut tx).await?;
                     if let Some(defaults) = oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(&catalogue, quest, &hash) {
                         for key in &keys {
                             if let Some(value) = defaults.get(*key) {
@@ -1878,11 +1920,6 @@ impl DurabilityRoot {
                             }
                         }
                     }
-                    #[cfg(any(test, feature = "test-support"))]
-                    let now = test_clock.as_ref().map_or(now, |clock| {
-                        let configured = clock.load(std::sync::atomic::Ordering::Acquire);
-                        if configured >= 0 { configured } else { now }
-                    });
                     if let Some(super::QuestSourceAction::SoulWar(input))=&source_action
                         && let super::soul_war_source::SoulWarSourceAction::Step(step)=input.as_ref() {
                         step.observe_spite_clock(stored.get(oteryn_gameplay_quests::quest::soul_war::source_items::SPITE_FIRE).copied().unwrap_or(0),now);
@@ -1903,6 +1940,49 @@ impl DurabilityRoot {
                             .fetch_one(&mut *tx).await?;
                         Some(u8::try_from(draw).map_err(|_| DurabilityError::InvalidStoredState)?)
                     } else { None };
+                    // A pre-flag Spike run was admitted against its persisted main counter.
+                    // Materialize its start flag with this first credited kill and receipt.
+                    let legacy_spike = native.as_ref().and_then(|event| {
+                        let Death(death) = event else { return None; };
+                        use oteryn_gameplay_quests::quest::native_kills;
+                        native_kills::spike_task(&death.transition)?;
+                        let counter = native_kills::counter(&death.transition)?;
+                        (stored.get(counter.gate).copied().unwrap_or(0) == 0).then(|| {
+                            let mut adapted = transition.clone();
+                            let gate = &mut adapted.effects[0];
+                            gate.from = oteryn_gameplay_quests::quest::QuestComparison::Eq(0);
+                            gate.effect = oteryn_gameplay_quests::quest::QuestEffectKind::Set(1);
+                            adapted
+                        })
+                    });
+                    let transition = legacy_spike.as_ref().unwrap_or(transition);
+                    // The principal settles first. Its immutable receipt fixes the value
+                    // shared by this death, even if a peer settles on a later retry.
+                    let shared_organisms = if let Some(Death(death)) = &native
+                        && oteryn_gameplay_quests::quest::native_kills::organisms_task(&death.transition)
+                        && let super::native_kills::NativeDeathSource::OrganismsPeer { party, uncredited_killer_value } = &death.source
+                        && party.character != *character.as_bytes()
+                    {
+                        let counter = oteryn_gameplay_quests::quest::native_kills::counter(&death.transition)
+                            .ok_or(DurabilityError::InvalidStoredState)?;
+                        let (cause, ordinal) = request.cause.key();
+                        let shared: Option<i64> = if let Some(value) = uncredited_killer_value {
+                            Some(*value)
+                        } else {
+                            sqlx::query_scalar("SELECT values_after[array_position(track_keys,$4)] FROM game_character_quest_receipts
+                            WHERE character_id=encode($1,'hex')::uuid AND cause_kind='creature_death' AND cause_id=encode($2,'hex')::uuid
+                            AND cause_ordinal=$5::text::numeric AND transition_key=$3 AND $4=ANY(track_keys)")
+                            .bind(party.character.as_slice()).bind(cause.as_slice()).bind(&death.transition)
+                            .bind(counter.track).bind(ordinal.to_string()).fetch_optional(&mut *tx).await?
+                        };
+                        let Some(after) = shared else { return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); };
+                        let mut adapted = transition.clone();
+                        let effect = adapted.effects.iter_mut().find(|effect| effect.track == counter.track).ok_or(DurabilityError::InvalidStoredState)?;
+                        effect.from = oteryn_gameplay_quests::quest::QuestComparison::Any;
+                        effect.effect = oteryn_gameplay_quests::quest::QuestEffectKind::Set(after);
+                        Some(adapted)
+                    } else { None };
+                    let transition = shared_organisms.as_ref().unwrap_or(transition);
                     // Keep the real personal before/after values for the collection receipt.
                     // The receipt trigger checks stock for the active reset epoch under its Channel key.
                     let shared_chest = callback.as_ref().is_some_and(|world|
@@ -1982,7 +2062,10 @@ impl DurabilityRoot {
                     };
 
                     // A native death reads its mission gate; it must not move that mission epoch.
-                    if native.is_some() {changes.retain(|change|change.before!=change.after);}
+                    if native.is_some() {
+                        changes.retain(|change| change.before != change.after || (shared_organisms.is_some()
+                            && change.track == oteryn_gameplay_quests::quest::native_kills::ORGANISMS));
+                    }
                     if !super::rotten_blood_access::validate_access_changes(
                         &request.transition_key,&changes,state.try_get("level")?,
                     )? {
@@ -2050,9 +2133,27 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
-                    if let (Some(callback),Some(admission),Some(tuple))=(&reward_callback,*reward_admission,reward_tuple)
-                        && !super::super::reward_claim_mint::quest::apply(&mut tx,tuple,(&reward_root,&recovery),&node,fence,&request,callback,admission,reward_achievement.as_ref(),&catalogue,stored_state.is_none()).await?
-                    { tx.rollback().await?;return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
+                    if let (Some(callback), Some(admission), Some(tuple)) = (&reward_callback, *reward_admission, reward_tuple)
+                        && let Err(mut reason) = super::super::reward_claim_mint::quest::apply(
+                            &mut tx, tuple, (&reward_root, &recovery), &node, fence, &request,
+                            callback, admission, reward_achievement.as_ref(), &catalogue, stored_state.is_none(),
+                        ).await?
+                    {
+                        // Gnomally reports a missing payment before a destination problem.
+                        // The attempted mint has not consumed any of the customer's tokens.
+                        if matches!(reason, QuestRefusal::RewardInventoryFull | QuestRefusal::RewardTooHeavy) {
+                            let payment: Vec<_> = callback.take.iter().map(|item| {
+                                oteryn_gameplay_quests::quest::reward_callbacks::CarriedItemRequirement {
+                                    item: item.item.clone(), count: item.count, map_source: None,
+                                }
+                            }).collect();
+                            if !super::owned_items::holds(&mut tx, fence, &payment).await? {
+                                reason = QuestRefusal::StageMismatch;
+                            }
+                        }
+                        tx.rollback().await?;
+                        return Ok(Ok(QuestTransitionOutcome::Refused(reason)));
+                    }
                     if let Some(world) = &callback
                         && world.item_reward.is_none() && world.state_operations.is_empty()
                         && !world.storage.iter().any(|storage| storage.add.is_some())
@@ -2479,6 +2580,22 @@ impl DurabilityRoot {
                     if timer_recipe.is_some() { server_timer::audit(&mut tx,&request).await?; }
                     if let Some(callback) = &reward_callback {
                         map_marks::record(&mut tx, fence, callback, committed_revision).await?;
+                    }
+                    // Take the admission snapshot after all potentially blocking progress
+                    // writes. A refusal rolls back the receipt and every track change.
+                    if let Some(gate) = progress_gate {
+                        let Some((permit, world, _)) = context.as_ref() else { return Err(DurabilityError::InvalidStoredState); };
+                        if !super::super::quest_world_callback::context_is_current(&mut tx, permit, fence, world).await? {
+                            tx.rollback().await?;
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
+                        let observed = super::super::quest_world_callback::shared_count::observe(
+                            &mut tx, fence, gate, world,
+                        ).await?;
+                        if !observed.personal_completion && observed.count < gate.required {
+                            tx.rollback().await?;
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
                     }
                     let committed = CommittedQuestTransition {
                         hoard_reward,

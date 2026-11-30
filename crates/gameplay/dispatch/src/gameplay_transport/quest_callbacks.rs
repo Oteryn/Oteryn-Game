@@ -34,11 +34,15 @@ mod rafzane_elevator;
 mod reward_door;
 mod rewards;
 mod rotten_flame;
+#[cfg(test)]
+pub(super) use rotten_flame::INTERRUPT_FLAME_VISUAL;
 mod scene;
 mod scene_actors;
 mod scene_items;
 mod serpentine_lever;
 mod shared_gate;
+#[cfg(test)]
+pub(super) use shared_gate::TIMED_GATE_READ;
 mod soul_war_reward;
 mod source_transforms;
 mod timed_encounter;
@@ -117,6 +121,7 @@ struct ObservedWorldCallback {
 
 #[derive(Default)]
 pub(super) struct PendingCallbacks {
+    source_boss: std::sync::Mutex<Option<court_warlock::PendingSourceBoss>>,
     pub(super) elemental: std::sync::Mutex<std::collections::HashMap<[u8; 16], ExactActorRef>>,
     personal: personal_encounter::Cohorts,
     boss_admissions: std::sync::Mutex<court_warlock::PendingBossAdmissions>,
@@ -174,6 +179,13 @@ pub(super) struct CorpseExpiryProbe {
 pub(super) struct PaidCallbackClose<'a> {
     callbacks: &'a PendingCallbacks,
     session: GameSessionId,
+}
+
+#[derive(Default)]
+pub(super) struct QuestToolUse<'a> {
+    pub(super) direct: bool,
+    pub(super) tool_definition: Option<&'a str>,
+    pub(super) selected_tool: Option<([u8; 16], Vec<u8>)>,
 }
 
 impl Drop for PaidCallbackClose<'_> {
@@ -424,7 +436,7 @@ fn superseded_chest(callback: &Callback, callbacks: &[Callback]) -> bool {
     callbacks.iter().any(|candidate| candidate.key == owner)
 }
 
-fn tile(p: Position) -> TilePos {
+pub(super) fn tile(p: Position) -> TilePos {
     TilePos {
         x: p.x,
         y: p.y,
@@ -1190,6 +1202,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Both a paid occurrence and tomb entry need their original actors for settlement.
     pub(super) fn has_pending_paid_quest_callback(&self, session: GameSessionId) -> bool {
+        if self.has_pending_source_boss(session) {
+            return true;
+        }
         self.states
             .quest_callbacks
             .records
@@ -1224,7 +1239,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .collect::<Vec<_>>(),
             Err(_) => return 1,
         };
-        let mut failed = 0;
+        let mut failed = usize::from(!self.reconcile_source_boss(None).await);
         for session in sessions {
             if !self.settle_paid_quest_callbacks(session).await {
                 failed += 1;
@@ -1400,7 +1415,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// Before further player input, reconcile an interrupted commit with its original cause.
     /// The Channel's existing input gate closes a connection if a result is still unknown.
     pub(super) async fn reconcile_quest_callbacks(&self, session: GameSessionId) -> bool {
-        if !self.reconcile_grizzly_boss(session).await {
+        if !self.reconcile_source_boss(Some(session)).await
+            || !self.reconcile_grizzly_boss(session).await
+        {
             return false;
         }
         let session = match self.states.quest_callbacks.records.lock() {
@@ -1467,16 +1484,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let optional_pvp = self
                 .special_movement_policy(&permit, pending.actor, pending.session)
                 .await;
-            let mut guards = Some(self.lock_callback_guards().await);
-            let Some((runtime, _)) = guards.as_mut() else {
-                return false;
-            };
+            let mut runtime = self.runtime.lock().await;
             // A cancelled replay of an already settled receipt may have parked a
             // new turn. Release it under this owner before revalidating the roster.
             if pending.ingress_settled
                 && let Some(tomb) = &pending.tomb
             {
-                tomb.release(runtime);
+                tomb.release(&mut runtime);
             }
             let at_origin = runtime.read_actor_position(pending.actor) == Ok(pending.expected);
             if pending.ingress_settled
@@ -1490,7 +1504,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 // The receipt is settled. A later life, defender or sundial revision
                 // cannot inherit the interrupted visit.
-                drop(guards);
+                drop(runtime);
                 let Ok(mut records) = self.states.quest_callbacks.records.lock() else {
                     return false;
                 };
@@ -1502,9 +1516,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !at_origin {
                 return false;
             }
+            drop(runtime);
+            let mut guards = Some(self.lock_callback_guards().await);
             let result = match observation {
                 Ok(observation) => {
-                    Box::pin(self.execute_quest_callback(
+                    let execution = Box::pin(self.execute_quest_callback(
                         &permit,
                         &mut guards,
                         Some(pending.expected),
@@ -1525,8 +1541,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         None,
                         pending.ingress_settled,
                         None,
-                    ))
-                    .await
+                    ));
+                    encounter::STEP_ORIGIN
+                        .scope(pending.origin.map(|origin| origin.position()), execution)
+                        .await
                 }
                 Err(disposition) => disposition,
             };
@@ -1614,7 +1632,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     }
 
     async fn lock_callback_guards(&self) -> CallbackGuards<'_> {
-        super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states).await
+        self.quest_turn_with(&self.states.spell_states).await
     }
 
     pub(super) async fn use_quest_callback(
@@ -1624,7 +1642,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         map: &BundleMap,
         target: &WorldObjectTarget,
     ) -> Option<UseOutcome> {
-        self.use_quest_callback_with_tool(actor, command, map, target, None)
+        self.use_quest_callback_with_tool(actor, command, map, target, QuestToolUse::default())
             .await
     }
 
@@ -1634,8 +1652,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         map: &BundleMap,
         target: &WorldObjectTarget,
-        selected_tool: Option<([u8; 16], Vec<u8>)>,
+        tool_use: QuestToolUse<'_>,
     ) -> Option<UseOutcome> {
+        let QuestToolUse {
+            direct,
+            tool_definition,
+            selected_tool,
+        } = tool_use;
         if let Some(outcome) = self.use_rafzane_elevator(actor, command, map, target).await {
             return Some(outcome);
         }
@@ -1687,6 +1710,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .filter(|c| {
                 c.actor_kind == world_callbacks::ActorKind::Player
                     && c.trigger == Trigger::Use
+                    && tool_definition.is_none_or(|key| {
+                        c.item_on_target.as_ref().is_some_and(|tool| {
+                            super::mount_taming::quest_objects::is_required_tool(tool, key)
+                        })
+                    })
+                    && (!direct || c.effects.direct_use_area.is_some())
                     && !superseded_chest(c, callbacks)
                     && !oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&c.key)
                     && matches(map, c, resolved.placement_key)
@@ -1778,7 +1807,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if source_trial && selected.is_empty() {
             return Some(UseOutcome::rejected());
         }
-        if selected.len() > 1
+        let tool_feedback = selected_tool.is_some()
+            && selected
+                .iter()
+                .any(|callback| callback.effects.tool_refusal.is_some());
+        if (selected.len() > 1 || tool_feedback)
             && selected.iter().all(|callback| {
                 callback
                     .item_on_target
@@ -1798,16 +1831,61 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return Some(UseOutcome::rejected());
             };
+            let mut refusal = None;
             selected.retain(|callback| {
-                callback.storage.iter().all(|state| {
-                    snapshot
+                let mut failed = callback.storage.iter().filter(|guard| {
+                    !snapshot
                         .tracks()
-                        .get(&state.track)
+                        .get(&guard.track)
                         .copied()
-                        .or_else(|| catalogue.track(&state.track).map(|track| track.initial))
-                        .is_some_and(|value| (state.minimum..=state.maximum).contains(&value))
-                })
+                        .or_else(|| catalogue.track(&guard.track).map(|track| track.initial))
+                        .map(|value| {
+                            oteryn_gameplay_quests::quest::spike_visits::observed(
+                                &guard.track,
+                                value,
+                            )
+                        })
+                        .is_some_and(|value| (guard.minimum..=guard.maximum).contains(&value))
+                });
+                let Some(guard) = failed.next() else {
+                    return true;
+                };
+                if tool_feedback
+                    && failed.next().is_none()
+                    && let Some(feedback) = &callback.effects.tool_refusal
+                    && feedback.track == guard.track
+                {
+                    refusal = Some((*callback, feedback.message.as_str()));
+                }
+                false
             });
+            if selected.is_empty()
+                && let Some((callback, message)) = refusal
+            {
+                let runtime = self.runtime.lock().await;
+                if let Some(at) = runtime
+                    .read_actor_position(actor)
+                    .ok()
+                    .and_then(|p| native(p.position()))
+                    && callback.reaches(
+                        Position {
+                            x: at.x,
+                            y: at.y,
+                            floor: at.floor,
+                        },
+                        Position {
+                            x: resolved.pos.x,
+                            y: resolved.pos.y,
+                            floor: resolved.pos.floor,
+                        },
+                    )
+                {
+                    self.states
+                        .chat
+                        .push_quest_feedback(command.game_session_id, message);
+                }
+                return Some(UseOutcome::rejected());
+            }
         }
         let mut selection_permit = None;
         let mut selection_deadline = None;
@@ -2069,7 +2147,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(at) = native(expected.position()) else {
                 return UseDisposition::Rejected;
             };
-            if !callback.reaches(Position { x: at.x, y: at.y, floor: at.floor }, Position { x: resolved.pos.x, y: resolved.pos.y, floor: resolved.pos.floor }) {
+            let actor_position = Position { x: at.x, y: at.y, floor: at.floor };
+            let reaches = if callback.effects.direct_use_area.is_some() {
+                callback.admits_direct_use(actor_position)
+            } else {
+                callback.reaches(actor_position, Position { x: resolved.pos.x, y: resolved.pos.y, floor: resolved.pos.floor })
+            };
+            if !reaches {
                 return UseDisposition::TooFar;
             }
             if changes_carried_items(callback)
@@ -2107,16 +2191,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Ok(items) => items,
                 Err(disposition) => return disposition,
             };
-            let mut guards = Some(self.lock_callback_guards().await);
             if scene_items.is_some() || VampireCoffinKind::for_callback(&callback.key).is_some() {
                 publication.store(true, std::sync::atomic::Ordering::Relaxed);
             }
             let mut scene_publication = None;
             let original_use = CommandRef::new(command.game_session_id, id);
+            let mut guards = Some(self.lock_callback_guards().await);
             let execution = Box::pin(self.execute_quest_callback(
                 &permit,
                 &mut guards,
-                None,
+                Some(expected),
                 actor,
                 command.game_session_id,
                 map,
@@ -2553,6 +2637,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             self.apply_spike_transform(callback, result, session).await;
             (result, optional_pvp, final_position)
         };
+        let operation = encounter::STEP_ORIGIN.scope(Some(origin.position()), operation);
         match tokio::time::timeout_at(deadline, operation).await {
             Ok((UseDisposition::Committed, _, Some(position))) => position,
             Ok((result, optional_pvp, _)) => {
@@ -2572,6 +2657,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let (mut runtime, mut states) = self.lock_callback_guards().await;
                 if result != UseDisposition::Committed
                     && !unresolved
+                    && runtime.player_control_facts(actor, session).is_ok()
                     && runtime.read_actor_position(actor) == Ok(entered)
                 {
                     self.refuse_quest_step(

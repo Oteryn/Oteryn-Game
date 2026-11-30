@@ -248,15 +248,27 @@ pub(super) async fn exercise(
             .checked_sub(std::time::Duration::from_secs(2))
             .ok_or("clock")?;
     }
-    assert_eq!(
-        super::quest_world_callbacks_fixtures::with_moving_bystander(owner, h,
-            "LOCK game_pending_vampire_coffin_payments IN SHARE MODE", std::time::Duration::ZERO,
-            async {
-                super::source_boss_handoff_fixtures::with_unrelated_login(owner,
-                    use_coffin(owner, admitted, weakened, if lost_ack { 63 } else { 62 })).await?
-            }).await?,
-        UseDisposition::Committed
-    );
+    let delivery = use_coffin(owner, admitted, weakened, if lost_ack { 63 } else { 62 });
+    let outcome = super::quest_world_callbacks_fixtures::with_moving_bystander(
+        owner,
+        h,
+        "LOCK game_pending_vampire_coffin_payments IN SHARE MODE",
+        std::time::Duration::ZERO,
+        async {
+            super::source_boss_handoff_fixtures::with_unrelated_login_and_admission(
+                owner,
+                lost_ack.then_some(crate::foundation::MovementLocalPosition {
+                    x: 80,
+                    y: 80,
+                    floor: 7,
+                }),
+                delivery,
+            )
+            .await?
+        },
+    )
+    .await?;
+    assert_eq!(outcome, UseDisposition::Committed);
     let expected = if foreign_generation || ordinary_restart {
         let fallback = weakened
             .vampire_coffin_fallback()

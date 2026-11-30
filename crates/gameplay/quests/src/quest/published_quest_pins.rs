@@ -390,6 +390,98 @@ const CITATION_REFRESHES: &[(&str, &[DefinitionHash], DefinitionHash)] = &[
         ],
         hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),
+    // The merged definition shards refreshed citations on unchanged quest plans.
+    (
+        "oteryn:quest.ferumbras_ascension_quest",
+        &[hash(
+            b"3eda6f18b7ba8bd7560ae3d4eb4de5ed735f4f8021e04531dfab984f91c4c235",
+        )],
+        hash(b"e612ad0f379b601b86b10d7c2b46d8e8ac7ce64c828cc12c5e4d686b9bf49620"),
+    ),
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        &[hash(
+            b"521aa6e8f10d26212ae457889fb4bdffe3b4e96727dbea71021fafff51d29a60",
+        )],
+        hash(b"2c3b037dd13d724ea7b0371afc5756318c94d91285bfc6620aa710bb3005899f"),
+    ),
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        &[hash(
+            b"f870f9bd8e845b28554a6cfc7d2b09a917de46b7ae302b7bbc882447806faa59",
+        )],
+        FORGOTTEN_KNOWLEDGE_PREMIUM,
+    ),
+    (
+        "oteryn:quest.formogar_mine_hoist",
+        &[hash(
+            b"5793c69f3f4292f99562de63251de77d79b564b279722c73ed9bc99fbd90f228",
+        )],
+        hash(b"17d1d5c6239e5a9b23e4fdaa6ee89231368e507ced80608c055b9f66ede55ebb"),
+    ),
+    (
+        "oteryn:quest.giant_smithhammer_quest",
+        &[hash(
+            b"31d63448cc3ba6af1d86ae5ea4682621d67d4bdde20120c553a017565ae63870",
+        )],
+        hash(b"4242553063eec3ce16dd533c848c3f6a5cd716943b713c53a713ff42d8c80ce1"),
+    ),
+    (
+        "oteryn:quest.goblin_merchant_quest",
+        &[hash(
+            b"070c30d713634e576dd534b627fab88bf309a04644fc2a6f57c15a70bc35fa01",
+        )],
+        hash(b"52f34079861497c5687b92fc1b02cc48bfd5072af466ca308c112c946c25f81f"),
+    ),
+    (
+        "oteryn:quest.grave_danger_quest",
+        &[hash(
+            b"7922715fa64649c7ca78efb2b0fc7652bcb0bac9f8c53c4dba9100c938ab6c89",
+        )],
+        hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        &[hash(
+            b"cbfafe208ac50b4388b7aa17eaa5bcd00fe8c67f3d69a6c9c7d7edb93816ffc3",
+        )],
+        hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
+    ),
+    (
+        "oteryn:quest.heart_of_destruction_quest",
+        &[hash(
+            b"becbc71413ab034487e7d52d9875296d87b69c56f7c4ed9260285d9b0de6dbc7",
+        )],
+        hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
+    ),
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        &[hash(
+            b"59feeeb13a20845e73fd8391a18e503f7467cf34cd7aa2349ed9d823e5c5fab8",
+        )],
+        hash(b"a124f146976b28bfedba9bf73d43e425fed9267ba60e7c23a523faba0bd11b38"),
+    ),
+    (
+        "oteryn:quest.hidden_threats_quest",
+        &[hash(
+            b"5c9939ebcf500ec027b7a75de3c18e375aab90bc98cdbc27fd7f65e328001863",
+        )],
+        hash(b"0863383d44e7c74131f8d5424156f50df17a5ceb675eeb1be02218b288ebeadc"),
+    ),
+    (
+        "oteryn:quest.hydra_egg_quest",
+        &[hash(
+            b"e5b87a0da5361ca0f22c37557ae458747f6999c0d584cfaad66ea03dc81d8f0e",
+        )],
+        hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
+    ),
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        &[hash(
+            b"93ee1418d94eee361735ab7c37fd1fafe27b48e3f637f19d5c55e7de3f988804",
+        )],
+        HERO_OF_RATHLETON_PRE_NPC,
+    ),
 ];
 
 type GameplayPredecessors = (&'static str, DefinitionHash, &'static [DefinitionHash]);
@@ -972,6 +1064,58 @@ const SOURCE_ROUTE_PREDECESSORS: &[(&str, DefinitionHash)] = &[
     ),
 ];
 
+const BIGFOOT: &str = "oteryn:quest.bigfoot_s_burden_quest";
+const BIGFOOT_DAILY_PIN: DefinitionHash =
+    hash(b"df8620ae335fac321af2ba24877b93a4dd7ba4b410285246f243446e96d1baaf");
+const DANGEROUS_DEPTHS: &str = "oteryn:quest.dangerous_depths_quest";
+const DANGEROUS_DEPTHS_DAILY_PIN: DefinitionHash =
+    hash(b"44415f9239f0ff9b90d2b9b99436c4bcd8a8b53c9dc12bcc00bf849d6d275863");
+const BIGFOOT_CRYSTAL_PACKAGES: &str =
+    "oteryn:quest-progress/bigfoot-daily/crystal-packages-opened";
+const REGIONAL_HUNT_PIN: DefinitionHash =
+    hash(b"8258efcb98b85612008651c44718c938f2f441eaaebd30ec4ce8883ee8de0f99");
+const REGIONAL_HUNT_NPC_PIN: DefinitionHash =
+    hash(b"34f99d4f5307560cceb0221e943d498ef2727242dcffbeef18fc22b5052b63f6");
+const WRATH_PIN: DefinitionHash =
+    hash(b"35444919ad3980650d3f18523963a8e843a7fbbd89d993cf8071a95303a3f177");
+const WRATH_NPC_PIN: DefinitionHash =
+    hash(b"589fe5d1018bdd7251f685421d079895615ac2f9b3db8426aafa90ad48fad457");
+
+const SPIKE_MERGED_PIN: DefinitionHash =
+    hash(b"4882256357664b3fb934eaed28527802aab62faec37084f65f4e6d6daa840193");
+
+// Exact daily successors and predecessor pins captured with quest_definition_hashes.
+const DAILY_PREDECESSORS: &[GameplayPredecessors] = &[
+    (
+        BIGFOOT,
+        BIGFOOT_DAILY_PIN,
+        &[
+            hash(b"0c8dd2347c67d09d85b1ed585625845e70e390a68b1a4b355b8a6684e4da1f2c"),
+            hash(b"91fe6ba3798095b75eed90c90ed2db0985dae1549dd4923ccc53d070f31fe542"),
+            hash(b"5ec0c3c6eb10e5876e39fd742b9fa39905980b2d81cea8077116aef91f873258"),
+        ],
+    ),
+    (
+        DANGEROUS_DEPTHS,
+        DANGEROUS_DEPTHS_DAILY_PIN,
+        &[
+            hash(b"0e54cafb1c5ad445756bf3046d5e08a0f3f081cf0d73672908e927cc795a6e87"),
+            hash(b"b19e1d3f99ecdaf123501f7ba3a54ca184be811b7e4e6a9f8c6f3307f32a0acb"),
+            hash(b"7fa750757e1538451eef088596b846c0bd4369b78b40a0c57efdbcb047ee6830"),
+        ],
+    ),
+    (
+        "oteryn:quest.spike_task",
+        SPIKE_MERGED_PIN,
+        &[
+            hash(b"fd220c834746b9f5fcdcfd205fa1bfe7321f64e78706f960704c68ed6ce4244d"),
+            hash(b"41121c36d67fa82a086a22ec4caa7b1811ece87bfd6c13552210032dbc357de8"),
+            hash(b"5a2063fae29f95f46a05fb17185d0f836cdbbec830f73556f48600dc99527b1e"),
+            hash(b"056a2e30ee5ff71b52331a31967a02804df035b2f8b0befe321d8869809829bb"),
+        ],
+    ),
+];
+
 pub(super) fn retain_source_route_predecessors(catalogue: &mut QuestStateCatalogue) {
     for &(quest, saved) in SOURCE_ROUTE_PREDECESSORS {
         if catalogue
@@ -1111,6 +1255,11 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
     ),
     (
+        "oteryn:quest.hunting_for_tokens",
+        hash(b"2d9c2d53f7ad233d907fd87905dd9686aa5ba0c7b170e9a365b9ec056cec4a4a"),
+        hash(b"2deb412a6f973a5c88e2915f18ca00b092cefb50ca825ac4fc3169759e19ef21"),
+    ),
+    (
         "oteryn:quest.grimvale_quest",
         hash(b"8485475de7287c1d16beffe6e14612fac04e2c8717c5c25ffb49012ea79d4de8"),
         hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
@@ -1200,6 +1349,22 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
         TIBIA_TALES_WITH_LIONS_ROCK,
     ),
+    // The merged loader retains the old quest identities across these extensions.
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        hash(b"4c96930f43d73c762b1f0e546c0f71aa11a24a504fbde760e03327b4e0db74ce"),
+        FORGOTTEN_KNOWLEDGE_PREMIUM,
+    ),
+    (
+        "oteryn:quest.forgotten_knowledge_quest",
+        hash(b"2c3b037dd13d724ea7b0371afc5756318c94d91285bfc6620aa710bb3005899f"),
+        FORGOTTEN_KNOWLEDGE_PREMIUM,
+    ),
+    (
+        "oteryn:quest.spike_task",
+        hash(b"7b897e36d812c3d514522b6ab27fcbb2675797b7b90310147676d4802dc0ba76"),
+        SPIKE_MERGED_PIN,
+    ),
 ];
 
 fn is_content_train_successor(
@@ -1288,7 +1453,8 @@ fn retain_npc_snapshot_predecessors(catalogue: &mut QuestStateCatalogue) {
             "oteryn:quest.hero_of_rathleton_quest" => {
                 let revised =
                     hash(b"ff35b12cadbb49906f18eb3bc278667569849055d3a1ae1ad753720b86fcd025");
-                let Some(defaults) = super::npc_rules::legacy_defaults(catalogue, quest, &revised)
+                let Some(defaults) = super::npc_rules::legacy_defaults(catalogue, quest, &saved)
+                    .or_else(|| super::npc_rules::legacy_defaults(catalogue, quest, &revised))
                 else {
                     continue;
                 };
@@ -1355,10 +1521,376 @@ fn retain<'a>(
     }
 }
 
+pub(super) fn retain_hunt_and_wrath_predecessors(catalogue: &mut QuestStateCatalogue) {
+    // Captured with quest_definition_hashes on the merge base, origin/main,
+    // the reviewed branch tips, and the current catalogue. Existing defaults are unchanged.
+    const PINS: &[GameplayPredecessors] = &[
+        (
+            "oteryn:quest.killing_in_the_name_of_quest",
+            REGIONAL_HUNT_PIN,
+            &[
+                hash(b"70acf81ba8173e19f9932c9b932d80bf41cf6c2f13e63d5587b9dc4a1f96e051"),
+                hash(b"92bf087bc5d571e39874da82ba7e1b8d24d60fdebc569d16420fb5b947b057c0"),
+                hash(b"4a317ee678707134f01b13b2bd781e299c7d781df6bb6efb644259f7b62085d3"),
+                hash(b"dbb0bbd7ead5a280f2085e685637ff0071e3c04013fb937376d89901950e6e61"),
+                hash(b"eec799aef21078c75e2e7ffaabab6e71f8c59f9310d376854f9bbe9ab57ddab5"),
+                hash(b"a7f389a365008c76a903abdf77166d015d73d5824067df9b08a83d89d00d06c2"),
+                hash(b"c52fbe6ca8b4f44b34216ac7f1b1220cf101d4af00d8991fa45cabe4847a3294"),
+                hash(b"0fd0c8c8cc7691bd22cb31db5f67fbdff23d2a452ce2388e08e019739b789f27"),
+            ],
+        ),
+        (
+            "oteryn:quest.wrath_of_the_emperor_quest",
+            WRATH_PIN,
+            &[
+                hash(b"7c993a123fbb6efa4726cc53c5637c2c39fdc5f0ca1108b0ae29462b166922d7"),
+                hash(b"4008c942f4be671e371d178b248ccb8b4c2e4b1abc21a8792d321843074d31dc"),
+                hash(b"1b0477703b4e5b6a3b0d31fbbc06f4c3f466db6f41cbca8d10d5935408eb0ea8"),
+                hash(b"43fbc448d162ab6f6801c1de3b566669a10d2bee97b27b1fc10058a9ff7d99cd"),
+                hash(b"542b939eb16b9ce3692470efa448e7a90e5dfc3e409061960aa894cb90fd3ba6"),
+                hash(b"2956758279011af614d2ef72d62625dfa7532a8788fdc04ac9d9bbbf46c48e86"),
+                hash(b"58e9e5d6281350894a50b1903b1bce8e3bcc0c8f67d20407f7ef73ae8313a7cf"),
+            ],
+        ),
+        (
+            "oteryn:quest.hunting_for_tokens",
+            hash(b"2deb412a6f973a5c88e2915f18ca00b092cefb50ca825ac4fc3169759e19ef21"),
+            &[
+                hash(b"697aa47c5147077c4931644597aefe3ef96698212b6e1f4c84143d90d32a9592"),
+                hash(b"0ef835e4fe57b7f3483e2e3f5b7c88086e5b83e94f09ddbdcd1c276f9155ca83"),
+            ],
+        ),
+        (
+            "oteryn:quest.present_quest",
+            hash(b"50822b5d22b5c9763a4892271213c5f15a332bd9bf56d30ee5e8e750dd5dbd11"),
+            &[hash(
+                b"5d491ab6c563697f5d5318b0b9c3464878c505c7cb10c7a9f116cc712bddc859",
+            )],
+        ),
+        (
+            "oteryn:quest.vampire_hunter_quest",
+            hash(b"8296a12d921ee5e0c5a64636fd14690104160faafa8e0e10f09d6975fac6c7a0"),
+            &[hash(
+                b"1c364b5af97b6e6a9bea86be0e9bed30a8778c234e49af4bf81d23977950931e",
+            )],
+        ),
+    ];
+    retain(catalogue, PINS);
+    retain(catalogue, TOKEN_EXCHANGE_PREDECESSORS);
+}
+
+// Generated with quest_definition_hashes on main and the reviewed exchange catalogue.
+const TOKEN_EXCHANGE_PREDECESSORS: &[GameplayPredecessors] = &[(
+    "oteryn:quest.rift_warrior_outfits_quest",
+    hash(b"59e73314648b213f65869a0b306e35bbe1ad4985c357faec5f79dbdb56155293"),
+    &[
+        hash(b"2bea7fe1165bfca2838ecf0913dee9dbbe253b05e001f367ae19944a020abc49"),
+        hash(b"c78651384e378afe5e740ecccbbd20354a80c4baf1abf6190fae1d21247c1a94"),
+    ],
+)];
+
+pub(super) fn retain_daily_predecessors(catalogue: &mut QuestStateCatalogue) {
+    retain(catalogue, DAILY_PREDECESSORS);
+
+    // Preserve each pre-NPC catalogue's absent-track values. The listed tracks
+    // first appeared after the saved definition (origin/main, e2750951 or 6ed77c6).
+    for (quest, active, current_npc, previous, added_tracks) in [
+        (
+            BIGFOOT,
+            BIGFOOT_DAILY_PIN,
+            hash(b"5b0174c4ef48cb8a07af8b714a8147f12a34c1cad004617791b3ce66f2f25d24"),
+            hash(b"f4aea058bd9f28e4c1f12b44413cc4f37ad6ad8488246bc66626f8d7b497ddc8"),
+            &[BIGFOOT_CRYSTAL_PACKAGES][..],
+        ),
+        (
+            BIGFOOT,
+            BIGFOOT_DAILY_PIN,
+            hash(b"5b0174c4ef48cb8a07af8b714a8147f12a34c1cad004617791b3ce66f2f25d24"),
+            hash(b"dfe6bb5c8b930d54b72eec6ac8092638ec142437e0e9277984770e617641bf6e"),
+            &[],
+        ),
+        (
+            "oteryn:quest.killing_in_the_name_of_quest",
+            REGIONAL_HUNT_PIN,
+            REGIONAL_HUNT_NPC_PIN,
+            hash(b"0e8dbe9c22d927f578ce13cc34422aca2ba6c26d115e16ec5f4efc0559858e3e"),
+            &[],
+        ),
+        (
+            DANGEROUS_DEPTHS,
+            DANGEROUS_DEPTHS_DAILY_PIN,
+            hash(b"7eeeb51a19ab487323a17ca610d6c4add87a0497a2ad0afe6f40c05cd22d1b73"),
+            hash(b"b40749d3d6b71955c959b55b17a6041183beb23d80ac97e6ce96a5997ea25722"),
+            &[],
+        ),
+        (
+            "oteryn:quest.killing_in_the_name_of_quest",
+            REGIONAL_HUNT_PIN,
+            REGIONAL_HUNT_NPC_PIN,
+            hash(b"a93a877941b43d3bd8af8164f1703f9be75d069267f9d507f016097a869494a8"),
+            &[
+                "oteryn:quest-progress/hunting-tasks/blue-djinns/phase",
+                "oteryn:quest-progress/hunting-tasks/green-djinns/phase",
+                "oteryn:quest-progress/hunting-tasks/minotaurs/phase",
+                "oteryn:quest-progress/hunting-tasks/necromancers/phase",
+                "oteryn:quest-progress/hunting-tasks/pirates/boss-visits",
+                "oteryn:quest-progress/hunting-tasks/pirates/phase",
+            ],
+        ),
+        (
+            "oteryn:quest.killing_in_the_name_of_quest",
+            REGIONAL_HUNT_PIN,
+            REGIONAL_HUNT_NPC_PIN,
+            hash(b"3ab25e379c74158e9a2f9a093fd6684084de2e257e6d179ac39f426268768ff1"),
+            &[
+                "oteryn:quest-progress/chosen/killing_in_the_name_of/count",
+                "oteryn:quest-progress/chosen/killing_in_the_name_of/phase",
+                "oteryn:quest-progress/chosen/killing_in_the_name_of/reported",
+                "oteryn:quest-progress/hunting-tasks/blue-djinns/phase",
+                "oteryn:quest-progress/hunting-tasks/green-djinns/phase",
+                "oteryn:quest-progress/hunting-tasks/minotaurs/phase",
+                "oteryn:quest-progress/hunting-tasks/necromancers/phase",
+                "oteryn:quest-progress/hunting-tasks/pirates/boss-visits",
+                "oteryn:quest-progress/hunting-tasks/pirates/phase",
+            ],
+        ),
+        (
+            "oteryn:quest.wrath_of_the_emperor_quest",
+            WRATH_PIN,
+            WRATH_NPC_PIN,
+            hash(b"f3d60b1ad2225008433ceaea7e987126f6303e627da3a332c4ef54d4dedd3adb"),
+            &[
+                "oteryn:quest-progress/wrath-city/completed",
+                "oteryn:quest-progress/wrath-city/crate-collected-at",
+                "oteryn:quest-progress/wrath-city/fish-collected-at",
+                "oteryn:quest-progress/wrath-city/last-report",
+            ],
+        ),
+        (
+            "oteryn:quest.wrath_of_the_emperor_quest",
+            WRATH_PIN,
+            WRATH_NPC_PIN,
+            hash(b"6eaae3ce74eaedd8e8bd32d9714a148691090c7db9ba5be350f4f7bf6584c7b6"),
+            &[
+                "oteryn:quest-progress/1150",
+                "oteryn:quest-progress/chosen/wrath/crystals",
+                "oteryn:quest-progress/chosen/wrath/magistrati",
+                "oteryn:quest-progress/chosen/wrath/nobles",
+                "oteryn:quest-progress/chosen/wrath/stage",
+                "oteryn:quest-progress/wrath-city/completed",
+                "oteryn:quest-progress/wrath-city/crate",
+                "oteryn:quest-progress/wrath-city/crate-collected-at",
+                "oteryn:quest-progress/wrath-city/fish",
+                "oteryn:quest-progress/wrath-city/fish-collected-at",
+                "oteryn:quest-progress/wrath-city/last-report",
+                "oteryn:quest-progress/wrath-city/prisoners",
+                "oteryn:quest-progress/wrath-city/supplies",
+            ],
+        ),
+    ] {
+        if catalogue.definition_hash(quest) != Some(active) {
+            continue;
+        }
+        let Some((_, source_defaults)) = catalogue
+            .npc_legacy
+            .get(quest)
+            .filter(|(pin, _)| *pin == current_npc)
+        else {
+            continue;
+        };
+        let predecessors = catalogue.predecessors.entry(quest.into()).or_default();
+        if predecessors.iter().all(|entry| entry.hash != previous) {
+            let mut defaults = source_defaults.clone();
+            for &track in added_tracks {
+                defaults.remove(track);
+            }
+            predecessors.push(NpcDefinitionPredecessor {
+                hash: previous,
+                defaults,
+            });
+        }
+    }
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;
     use crate::quest::{loader, npc_rules};
+
+    #[test]
+    fn review_batch_loads_merge_base_quest_saves() -> Result<(), String> {
+        let loaded =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let catalogue = loaded.catalogue();
+        // Active production definitions captured on e2750951 and 6ed77c6.
+        let saved = [
+            (
+                "oteryn:quest.bigfoot_s_burden_quest",
+                hash(b"5ec0c3c6eb10e5876e39fd742b9fa39905980b2d81cea8077116aef91f873258"),
+            ),
+            (
+                "oteryn:quest.dangerous_depths_quest",
+                hash(b"b19e1d3f99ecdaf123501f7ba3a54ca184be811b7e4e6a9f8c6f3307f32a0acb"),
+            ),
+            (
+                "oteryn:quest.hunting_for_tokens",
+                hash(b"2d9c2d53f7ad233d907fd87905dd9686aa5ba0c7b170e9a365b9ec056cec4a4a"),
+            ),
+            (
+                "oteryn:quest.killing_in_the_name_of_quest",
+                hash(b"eec799aef21078c75e2e7ffaabab6e71f8c59f9310d376854f9bbe9ab57ddab5"),
+            ),
+            (
+                "oteryn:quest.rift_warrior_outfits_quest",
+                hash(b"c78651384e378afe5e740ecccbbd20354a80c4baf1abf6190fae1d21247c1a94"),
+            ),
+            (
+                "oteryn:quest.spike_task",
+                hash(b"056a2e30ee5ff71b52331a31967a02804df035b2f8b0befe321d8869809829bb"),
+            ),
+            (
+                "oteryn:quest.wrath_of_the_emperor_quest",
+                hash(b"2956758279011af614d2ef72d62625dfa7532a8788fdc04ac9d9bbbf46c48e86"),
+            ),
+            (
+                "oteryn:quest.bigfoot_s_burden_quest",
+                hash(b"91fe6ba3798095b75eed90c90ed2db0985dae1549dd4923ccc53d070f31fe542"),
+            ),
+            (
+                "oteryn:quest.hunting_for_tokens",
+                hash(b"697aa47c5147077c4931644597aefe3ef96698212b6e1f4c84143d90d32a9592"),
+            ),
+            (
+                "oteryn:quest.killing_in_the_name_of_quest",
+                hash(b"4a317ee678707134f01b13b2bd781e299c7d781df6bb6efb644259f7b62085d3"),
+            ),
+            (
+                "oteryn:quest.present_quest",
+                hash(b"5d491ab6c563697f5d5318b0b9c3464878c505c7cb10c7a9f116cc712bddc859"),
+            ),
+            (
+                "oteryn:quest.rift_warrior_outfits_quest",
+                hash(b"2bea7fe1165bfca2838ecf0913dee9dbbe253b05e001f367ae19944a020abc49"),
+            ),
+            (
+                "oteryn:quest.vampire_hunter_quest",
+                hash(b"1c364b5af97b6e6a9bea86be0e9bed30a8778c234e49af4bf81d23977950931e"),
+            ),
+            (
+                "oteryn:quest.wrath_of_the_emperor_quest",
+                hash(b"1b0477703b4e5b6a3b0d31fbbc06f4c3f466db6f41cbca8d10d5935408eb0ea8"),
+            ),
+            (
+                "oteryn:quest.wrath_of_the_emperor_quest",
+                hash(b"542b939eb16b9ce3692470efa448e7a90e5dfc3e409061960aa894cb90fd3ba6"),
+            ),
+        ];
+        let mut refused = Vec::new();
+        for (quest, stored_hash) in saved {
+            if catalogue.definition_hash(quest) != Some(stored_hash)
+                && npc_rules::legacy_defaults(catalogue, quest, &stored_hash).is_none()
+            {
+                refused.push(quest);
+            }
+        }
+        assert!(refused.is_empty(), "merge-base saves refused: {refused:?}");
+        Ok(())
+    }
+
+    #[test]
+    fn daily_bindings_retain_historical_npc_defaults_once() -> Result<(), String> {
+        let loaded =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let mut catalogue = loaded.catalogue().clone();
+        let before = catalogue.predecessors.clone();
+        retain_daily_predecessors(&mut catalogue);
+        assert_eq!(catalogue.predecessors, before);
+
+        for (quest, pin, added_track) in [
+            (
+                BIGFOOT,
+                hash(b"f4aea058bd9f28e4c1f12b44413cc4f37ad6ad8488246bc66626f8d7b497ddc8"),
+                Some(BIGFOOT_CRYSTAL_PACKAGES),
+            ),
+            (
+                DANGEROUS_DEPTHS,
+                hash(b"b40749d3d6b71955c959b55b17a6041183beb23d80ac97e6ce96a5997ea25722"),
+                None,
+            ),
+        ] {
+            let (_, current) = catalogue
+                .npc_legacy
+                .get(quest)
+                .ok_or("daily NPC defaults")?;
+            let actual = npc_rules::legacy_defaults(&catalogue, quest, &pin)
+                .ok_or("historical daily NPC defaults")?;
+            let mut expected = current.clone();
+            if let Some(track) = added_track {
+                assert_eq!(expected.remove(track), Some(0));
+            }
+            assert_eq!(actual, &expected);
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn token_exchanges_keep_unfinished_published_saves_readable() -> Result<(), String> {
+        let loaded =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let catalogue = loaded.catalogue();
+        let mut rejected = Vec::new();
+        for (quest, published) in [
+            (
+                "oteryn:quest.hunting_for_tokens",
+                hash(b"f68593b143c5de45970b3a2375e9264d9781bc7968f59cc67c218b4e66cd05b3"),
+            ),
+            (
+                "oteryn:quest.rift_warrior_outfits_quest",
+                hash(b"c78651384e378afe5e740ecccbbd20354a80c4baf1abf6190fae1d21247c1a94"),
+            ),
+        ] {
+            assert_ne!(catalogue.definition_hash(quest), Some(published));
+            if npc_rules::legacy_defaults(catalogue, quest, &published).is_none() {
+                rejected.push(quest);
+            }
+        }
+        assert!(rejected.is_empty(), "published saves refused: {rejected:?}");
+        Ok(())
+    }
+    #[test]
+    fn hunting_and_wrath_loaders_accept_published_saves() -> Result<(), String> {
+        let loaded =
+            loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
+        let catalogue = loaded.catalogue();
+        for (quest, predecessor) in [
+            (
+                "oteryn:quest.killing_in_the_name_of_quest",
+                hash(b"eec799aef21078c75e2e7ffaabab6e71f8c59f9310d376854f9bbe9ab57ddab5"),
+            ),
+            (
+                "oteryn:quest.killing_in_the_name_of_quest",
+                hash(b"a7f389a365008c76a903abdf77166d015d73d5824067df9b08a83d89d00d06c2"),
+            ),
+            (
+                "oteryn:quest.killing_in_the_name_of_quest",
+                hash(b"c52fbe6ca8b4f44b34216ac7f1b1220cf101d4af00d8991fa45cabe4847a3294"),
+            ),
+            (
+                "oteryn:quest.wrath_of_the_emperor_quest",
+                hash(b"2956758279011af614d2ef72d62625dfa7532a8788fdc04ac9d9bbbf46c48e86"),
+            ),
+            (
+                "oteryn:quest.wrath_of_the_emperor_quest",
+                hash(b"58e9e5d6281350894a50b1903b1bce8e3bcc0c8f67d20407f7ef73ae8313a7cf"),
+            ),
+        ] {
+            assert_ne!(catalogue.definition_hash(quest), Some(predecessor));
+            let defaults = npc_rules::legacy_defaults(catalogue, quest, &predecessor)
+                .ok_or("published predecessor missing")?;
+            assert!(defaults.is_empty());
+        }
+        Ok(())
+    }
 
     #[test]
     fn dragon_corpse_accepts_the_published_cave_pin() -> Result<(), String> {
@@ -1540,6 +2072,16 @@ mod tests {
             loader::load_embedded_quest_state("content-1").map_err(|error| format!("{error:?}"))?;
         let catalogue = loaded.catalogue();
 
+        for &(quest, current, previous) in DAILY_PREDECESSORS {
+            assert_eq!(catalogue.definition_hash(quest), Some(current), "{quest}");
+            for pin in previous {
+                assert_eq!(
+                    npc_rules::legacy_defaults(catalogue, quest, pin),
+                    Some(&Default::default()),
+                    "{quest}"
+                );
+            }
+        }
         for &(quest, refreshed, published) in CITATION_REFRESHES {
             let active = catalogue.definition_hash(quest);
             if active != Some(published)

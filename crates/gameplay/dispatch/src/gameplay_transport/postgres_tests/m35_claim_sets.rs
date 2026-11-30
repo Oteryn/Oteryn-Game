@@ -1072,7 +1072,7 @@ fn scenario(reverse: bool, case: Case) -> TestResult {
                 destination,
             )
             .await?;
-            let key = if fire_axe || skull {
+            let key = if fire_axe || alawar || skull {
                 let key = bound
                     .served
                     .iter()

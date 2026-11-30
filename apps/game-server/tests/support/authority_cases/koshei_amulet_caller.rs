@@ -506,6 +506,7 @@ async fn exercise(
         ).map_err(debug)?,
         Some(composed_test_owner::ItemKey::Instance(id(92))),
         Some(composed_test_owner::ItemKey::Instance(*body.as_bytes())),
+        None,
     ).await.map_err(|_| "quest owner unavailable")?.ok_or("quest owner declined")?.disposition;
     assert_eq!(too_far, UseDisposition::TooFar);
     assert_eq!(

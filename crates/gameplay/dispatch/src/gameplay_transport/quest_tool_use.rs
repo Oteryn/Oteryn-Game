@@ -243,6 +243,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
         source: Option<ItemKey>,
         corpse: Option<[u8; 16]>,
+        views: Option<&super::item_view::SessionItemView>,
     ) -> Result<Option<UseOutcome>, ()> {
         use crate::durability::quest_state::{
             QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
@@ -317,8 +318,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(source) = selected else {
             return self
                 .use_carried_quest_item_selected(
-                    actor,
-                    command,
+                    super::cosmetic_item_use::QuestItemCommand { actor, command },
                     intent,
                     None,
                     corpse.map(ItemKey::Instance),
@@ -328,6 +328,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         encoded,
                         inventory: &inventory,
                     }),
+                    views,
                 )
                 .await;
         };
@@ -346,6 +347,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(catalogue) = self.quest_catalogue.as_deref() else {
             return Ok(None);
         };
+        // Historical exchange commands still reconcile above. Fresh packages use the Item writer.
+        if item.definition.production_key == crate::durability::consume_transform::CRYSTAL_PACKAGE {
+            return Ok(None);
+        }
         let callbacks = reward_callbacks::load_for(catalogue).map_err(|_| ())?;
         let bound = callbacks
             .iter()
@@ -356,8 +361,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .collect::<Vec<_>>();
         let use_selected = || {
             self.use_carried_quest_item_selected(
-                actor,
-                command,
+                super::cosmetic_item_use::QuestItemCommand { actor, command },
                 intent,
                 Some(ItemKey::Instance(source)),
                 corpse.map(ItemKey::Instance),
@@ -367,6 +371,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     encoded: encoded.clone(),
                     inventory: &inventory,
                 }),
+                views,
             )
         };
         if bound.is_empty() {

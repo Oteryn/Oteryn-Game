@@ -4,7 +4,8 @@ use super::*;
 use std::borrow::Cow;
 use std::sync::OnceLock;
 
-const MAX_OFFERS: usize = 640;
+// Bound the full catalogue, including any test fixture overlay.
+const MAX_OFFERS: usize = 750;
 const SHARED_OFFERS: &str =
     include_str!("../../../../../../../content/quests/shared-reward-offers.json");
 const SOURCES: &[&str] = &[
@@ -37,6 +38,7 @@ const SOURCES: &[&str] = &[
     include_str!("../../../../../../../content/quests/npc-offers/tower-defence.json"),
     include_str!("../../../../../../../content/quests/npc-offers/travora-tickets.json"),
     include_str!("../../../../../../../content/quests/npc-offers/vampire-hunter.json"),
+    include_str!("../../../../../../../content/quests/npc-offers/wrath-city.json"),
 ];
 
 pub(super) fn load(
@@ -83,7 +85,8 @@ fn valid(offers: &[Offer]) -> bool {
             // Only the two Explorer Society leaders share these source offers.
             offer.shared_with.as_deref().is_some_and(|other| {
                 offer.npc != "oteryn:npc.angus" || other != "oteryn:npc.mortimer"
-            }) || offer.requires.len() > 8
+            }) || !offer.valid_travora_sharing()
+                || offer.requires.len() > 8
                 || offer.inventory.len() > 8
                 || offer.inventory.iter().any(|rule| {
                     !rule.item.starts_with("oteryn:item.") || rule.minimum > rule.maximum
@@ -102,6 +105,46 @@ fn valid(offers: &[Offer]) -> bool {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn travora_sellers_keep_their_shared_quote_and_cancellation() -> Result<(), String> {
+        let registered = embedded().ok_or("registered quest offers")?;
+        let callbacks = reward_callbacks::load()?;
+        let quotes: Vec<_> = registered
+            .offers
+            .iter()
+            .filter(|offer| offer.shared_travora_ticket_dialogue)
+            .collect();
+        assert_eq!(quotes.len(), 2);
+        let sellers: Vec<_> = callbacks
+            .iter()
+            .filter(|callback| callback.quest == "oteryn:quest.travora_ticket")
+            .map(|callback| callback.npc.as_str())
+            .collect();
+        assert_eq!(sellers.len(), 14);
+        for seller in sellers {
+            let dialogue: Vec<_> = quotes
+                .iter()
+                .filter(|offer| offer.matches_npc(seller))
+                .collect();
+            if seller == "oteryn:npc.captain_tiberius" {
+                // The authored shared quote does not cover Tiberius.
+                assert!(dialogue.is_empty());
+                continue;
+            }
+            assert_eq!(dialogue.len(), 2, "{seller}");
+            assert_eq!((dialogue[0].topic, dialogue[0].next_topic), (0, 3810));
+            assert_eq!((dialogue[1].topic, dialogue[1].next_topic), (3810, 0));
+            assert!(dialogue[0].matches_keyword("ticket"));
+            assert!(dialogue[1].matches_keyword("no"));
+        }
+        assert!(
+            quotes
+                .iter()
+                .all(|offer| !offer.matches_npc("oteryn:npc.gnomally"))
+        );
+        Ok(())
+    }
 
     #[test]
     fn quest_offers_accept_the_train_size_and_both_premium_spellings() -> Result<(), String> {
@@ -195,7 +238,8 @@ fn twenty_miles_assist_is_offered_only_at_the_confirmation_stage()
                     0,
                     "assist",
                     state.catalogue(),
-                    &tracks
+                    &tracks,
+                    None,
                 )),
                 expected,
                 "{npc} at stage {stage:?}"

@@ -104,7 +104,7 @@ fn barbarian_horn_loader_binds_donor_effects_at_the_targets() -> Result<(), Stri
             }
         }
         let magic = callback.effects.magic.as_ref().ok_or(&key)?;
-        assert_eq!(Some(magic.position), callback.selector.position, "{key}");
+        assert_eq!(magic.position, callback.selector.position, "{key}");
         assert_eq!(magic.effect, effect, "{key}");
     }
     Ok(())

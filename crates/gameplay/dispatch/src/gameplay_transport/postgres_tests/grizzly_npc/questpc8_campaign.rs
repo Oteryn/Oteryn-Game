@@ -1,20 +1,44 @@
 //! Native Grizzly progression for the three selected task/boss pairs.
 //! The chosen campaign adds its own once-only 10,000 XP and 5,000 gold completion.
-//! No task counters, boss victories, points or quest receipts are seeded.
 
-use super::super::{TestResult, grizzly_npc_fixtures::scenario};
+use super::super::{
+    TestResult,
+    grizzly_npc_fixtures::questpc8_campaign::{self, Part},
+    kill_reward_e2e_fixtures::scenario_thread,
+};
+
 #[test]
-fn questpc8_hunting_campaign_native_deaths_portals_reports_and_rewards() -> TestResult {
+fn questpc8_hunting_campaign_part_1_first_hunts_and_boss_reports() -> TestResult {
+    run(Part::FirstRound)
+}
+
+#[test]
+fn questpc8_hunting_campaign_part_2_second_hunts() -> TestResult {
+    run(Part::SecondRound)
+}
+
+#[test]
+fn questpc8_hunting_campaign_part_3_third_hunts_and_promotion() -> TestResult {
+    run(Part::ThirdRound)
+}
+
+#[test]
+fn questpc8_hunting_campaign_part_4_hydras_many_and_rewards() -> TestResult {
+    run(Part::Finale)
+}
+
+fn run(part: Part) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
-    super::super::kill_reward_e2e_fixtures::scenario_thread::run("questpc8-hunting-campaign", || {
-        scenario(5)
-    })?;
+    let result = scenario_thread::run("questpc8-hunting-campaign", move || {
+        questpc8_campaign::run_part(part)
+    });
     println!(
-        "POSTGRES_CASE_COMPLETED questpc8_hunting_campaign_native_deaths_portals_reports_and_rewards duration={:?}",
+        "HUNTING_CAMPAIGN_PART {} duration={:?}",
+        part as u8,
         started.elapsed()
     );
-    Ok(())
+    result
 }

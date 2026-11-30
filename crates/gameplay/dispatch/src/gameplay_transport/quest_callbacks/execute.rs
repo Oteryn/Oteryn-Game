@@ -99,6 +99,26 @@ impl CallbackFence {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn quest_turn_with<'a, T>(
+        &'a self,
+        other: &'a tokio::sync::Mutex<T>,
+    ) -> (
+        tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
+        tokio::sync::MutexGuard<'a, T>,
+    ) {
+        loop {
+            let runtime = self.runtime.lock().await;
+            if let Ok(state) = other.try_lock() {
+                return (runtime, state);
+            }
+            drop(runtime);
+            let state = other.lock().await;
+            if let Ok(runtime) = self.runtime.try_lock() {
+                return (runtime, state);
+            }
+        }
+    }
+
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn execute_quest_callback<'a, 'map>(
         &'a self,
@@ -251,23 +271,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some((pos, mut after)) = callback_source_entry(map, callback, key) else {
             return UseDisposition::Rejected;
         };
-        let source_revision = map.facts.object_revision(key);
-        if source_revision != expected_revision {
+        let binding = runtime.binding();
+        let activation = runtime.content_pin().activation_sequence();
+        let accepted_revision = map.facts.object_revision(key);
+        if accepted_revision != expected_revision {
             // A known-commit source visual batch may have published its first
             // fixed object before a retry. Only that retained exact post-CAS
             // revision is replayable; a later party's revision never aliases it.
-            let retained_flame = self
-                .states
-                .quest_callbacks
-                .records
-                .lock()
-                .ok()
-                .and_then(|records| records.get(&session).and_then(|p| p.flame.clone()));
+            let retained_flame =
+                self.states
+                    .quest_callbacks
+                    .records
+                    .lock()
+                    .ok()
+                    .and_then(|records| {
+                        records
+                            .get(&session)
+                            .filter(|p| {
+                                p.actor == actor
+                                    && p.cause == cause
+                                    && p.callback == callback.key
+                                    && p.key == key
+                                    && p.revision == expected_revision
+                            })
+                            .and_then(|p| p.flame.clone())
+                    });
             let replayed_visual = retained_flame.as_ref().is_some_and(|input| {
                 input.current_scope(runtime)
                     && input.visual_changes().iter().flatten().any(|visual| {
                         visual.key == key
-                            && map.facts.object_revision(key) == visual.revision + 1
+                            && visual.revision == expected_revision
+                            && visual.revision.checked_add(1) == Some(accepted_revision)
                             && after.appearance_id == visual.after
                     })
             });
@@ -276,6 +310,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         let mut source_callback = callback;
+        let source_flame =
+            oteryn_gameplay_quests::quest::rotten_blood::flames::by_key(&callback.key).is_some();
         let opening;
         let callback = if callback.key == super::serpentine_lever::JOURNEY
             && map.facts.quest_callback_source_bound(key)
@@ -495,7 +531,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Both lifecycle deadlines belong to this operation, even when preparing
         // its remote object read set takes time.
         let lifecycle_now = self.owner_now().get();
-        if !close && let Some(delay) = callback.effects.reset_after_ms {
+        let random = |purpose, index| {
+            use oteryn_simulation_determinism::{
+                DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+            };
+            let mut occurrence = [0; 16];
+            occurrence[..8].copy_from_slice(&key.to_be_bytes());
+            occurrence[8..].copy_from_slice(&expected_revision.to_be_bytes());
+            let root =
+                GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+            deterministic_decision_u64(
+                &root,
+                DecisionOccurrenceId::from_bytes(occurrence),
+                purpose,
+                index,
+            )
+        };
+        let reset_delay_ms = match callback.effects.random_reset_seconds {
+            Some([minimum, maximum]) => {
+                let Ok(draw) = random("quest.crystal-keeper.reset", 0) else {
+                    return UseDisposition::Rejected;
+                };
+                let seconds =
+                    crate::spell::uniform_draw(draw, i64::from(minimum), i64::from(maximum));
+                let Ok(seconds) = u32::try_from(seconds) else {
+                    return UseDisposition::Rejected;
+                };
+                Some(seconds * 1000)
+            }
+            None => callback.effects.reset_after_ms,
+        };
+        if !close && let Some(delay) = reset_delay_ms {
             let Some(due) = lifecycle_now.checked_add(u64::from(delay) * 1_000) else {
                 return UseDisposition::Exhausted;
             };
@@ -907,6 +973,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 destination = Some(remote.destination);
             }
         }
+        let mut random_relocation = callback.effects.random_relocation;
+        if random_relocation.is_some() && may_debit(callback) {
+            let Ok(records) = self.states.quest_callbacks.records.lock() else {
+                return UseDisposition::Rejected;
+            };
+            if let Some(pending) = records.get(&session).filter(|p| p.context.is_some()) {
+                // A receipt replay must project the same landing (or no landing)
+                // that shared the original payment, even if occupancy changed.
+                destination = match pending.paid_arrivals.as_slice() {
+                    [] => None,
+                    [arrival] => match arrival.destination() {
+                        Some(to) => Some(to),
+                        None => return UseDisposition::Rejected,
+                    },
+                    _ => return UseDisposition::Rejected,
+                };
+                random_relocation = None;
+            }
+        }
         let scene_moves =
             match self.prepare_quest_scene_moves(runtime, states, map, callback, close) {
                 Ok(proof) => proof,
@@ -929,7 +1014,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(3) => Some(MovementFacing::West),
             Some(_) => return UseDisposition::Rejected,
         };
-        let teleport = if let Some(recipe) =
+        let mut teleport = if let Some(recipe) =
             oteryn_gameplay_quests::quest::carried_step::recipe(&callback.key)
         {
             let (Some(fence), QuestCause::Step(command), Some(native)) = (
@@ -1078,6 +1163,48 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return UseDisposition::Rejected;
                 }
             }
+        } else if let Some(rule) = random_relocation {
+            const PURPOSE: &str = "quest.spike-lodestone.relocation";
+            let Ok(draw) = random(PURPOSE, 0) else {
+                return UseDisposition::Rejected;
+            };
+            let refuse_threshold = 100 - i64::from(rule.chance_percent);
+            if crate::spell::uniform_draw(draw, 1, 100) <= refuse_threshold {
+                None
+            } else {
+                let coordinate = |index, minimum, maximum| {
+                    random(PURPOSE, index)
+                        .ok()
+                        .map(|draw| crate::spell::uniform_draw(draw, minimum, maximum))
+                };
+                (0..u64::from(rule.attempts)).find_map(|attempt| {
+                    let next = 1 + 3 * attempt;
+                    let x = coordinate(next, rule.minimum.x.into(), rule.maximum.x.into())?;
+                    let y = coordinate(next + 1, rule.minimum.y.into(), rule.maximum.y.into())?;
+                    let floor = coordinate(
+                        next + 2,
+                        rule.minimum.floor.into(),
+                        rule.maximum.floor.into(),
+                    )?;
+                    crate::map::floor::prepare_scripted_quest_teleport_facing(
+                        runtime,
+                        self.movement_cells(),
+                        actor,
+                        session,
+                        expected,
+                        local(Position {
+                            x: x.try_into().ok()?,
+                            y: y.try_into().ok()?,
+                            floor: floor.try_into().ok()?,
+                        }),
+                        blocked,
+                        &closed,
+                        facing,
+                        false,
+                    )
+                    .ok()
+                })
+            }
         } else {
             match destination {
                 Some(to) => match crate::map::floor::prepare_scripted_quest_teleport_facing(
@@ -1098,8 +1225,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None => None,
             }
         };
-        let source_flame =
-            oteryn_gameplay_quests::quest::rotten_blood::flames::by_key(&callback.key).is_some();
         if !callback.is_read_only()
             && !map.facts.quest_callback_capacity(
                 key,
@@ -1420,24 +1545,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(fence) = fence else {
                 return UseDisposition::Rejected;
             };
-            let sessions = plan.sessions();
+            // Read participant fences without holding the runtime and spell owners.
             drop(guards.take());
-            let mut fences = Vec::new();
-            for member in sessions {
-                let Ok(Some(f)) = self.current_quest_fence(member).await else {
-                    return UseDisposition::Rejected;
-                };
-                fences.push(f);
-            }
+            let Some(fences) = self.party_fences(plan).await else {
+                return UseDisposition::Rejected;
+            };
             *guards = Some(self.lock_callback_guards().await);
             let Some((current_runtime, current_states)) = guards.as_mut() else {
                 return UseDisposition::Rejected;
             };
             (runtime, states) = (&mut **current_runtime, &mut **current_states);
-            if !turn(fence).current(runtime, states, map) {
+            if runtime.binding() != binding
+                || runtime.content_pin().activation_sequence() != activation
+                || !turn(fence).current(runtime, states, map)
+            {
                 return UseDisposition::StaleState;
             }
-            let Some(context) = self.party_context(runtime, plan, &fences, states) else {
+            let Some(context) = plan.context(self, session, callback, runtime, states, fences)
+            else {
                 return UseDisposition::StaleState;
             };
             context
@@ -1904,8 +2029,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && !states.is_dead(actor)
                     && states.spell_idle(runtime, actor, session);
                 if !current_actor
-                    || map.facts.object_revision(key) != source_revision
-                    || (source_revision == expected_revision && !matches(map, source_callback, key))
+                    || map.facts.object_revision(key) != accepted_revision
+                    || (accepted_revision == expected_revision
+                        && !matches(map, source_callback, key))
                 {
                     let disposition = match &outcome {
                         Ok(QuestTransitionOutcome::Committed(receipt)
@@ -1946,7 +2072,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !reserved
                 || runtime.owner_fence().is_err()
                 || runtime.read_actor_position(actor) != Ok(expected)
-                || map.facts.object_revision(key) != source_revision
+                || map.facts.object_revision(key) != accepted_revision
                 || !states.current_cooldown_transport(
                     actor,
                     session,
@@ -2216,6 +2342,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .lock()
             .ok()
             .and_then(|records| records.get(&session).and_then(|p| p.flame.clone()));
+        let mut committed_teleport = None;
         if let Some(input) = flame {
             if !super::rotten_flame::publish(runtime, map, &input) {
                 return UseDisposition::Rejected;
@@ -2241,7 +2368,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Readset projections carry the same timer for the Children lever owner.
             if paid_scene.is_none()
                 && !close
-                && let Some(delay) = callback.effects.reset_after_ms
+                && let Some(delay) = reset_delay_ms
             {
                 let Some(published_due) =
                     self.owner_now().get().checked_add(u64::from(delay) * 1_000)
@@ -2401,9 +2528,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else if !merchant_projected
                 && !callback.is_read_only()
                 && !personal_claim_preserves_object
-                && !apply_scene()
             {
-                return UseDisposition::Rejected;
+                if let Some(proof) = teleport.take() {
+                    let Ok(snapshot) = runtime.commit_source_step_and_project(proof, apply_scene)
+                    else {
+                        return UseDisposition::Rejected;
+                    };
+                    committed_teleport = Some(snapshot);
+                } else if !apply_scene() {
+                    return UseDisposition::Rejected;
+                }
             }
         }
         if matches!(
@@ -2472,6 +2606,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(snapshot) = runtime.commit_source_step(proof) else {
                 return UseDisposition::Rejected;
             };
+            committed_teleport = Some(snapshot);
+        }
+        if let Some(snapshot) = committed_teleport {
             // Crystal 201189f data-global/scripts/actions/other/dryad_garden.lua:18-19:
             // publish at the committed destination, never at the source or on refusal.
             if matches!(
@@ -2509,8 +2646,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if callback.effects.loot_merchant {
             map.facts.emit_movement_effect(pos, 46);
         }
-        if let Some(magic) = &callback.effects.magic {
-            let position = tile(magic.position);
+        if let Some(magic) = &callback.effects.magic
+            && let Some(position) = magic
+                .position
+                .map(tile)
+                .or_else(|| native(expected.position()))
+        {
             map.facts.emit_movement_effect(position, magic.effect);
             // The map publication can follow a recovered durable commit.
             // A repeat belongs to that publication, just like the immediate cue.

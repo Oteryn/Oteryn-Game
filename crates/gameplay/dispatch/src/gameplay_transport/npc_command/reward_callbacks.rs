@@ -40,12 +40,28 @@ pub(super) struct Offer {
     npc: String,
     #[serde(default)]
     shared_with: Option<String>,
+    #[serde(default)]
+    shared_travora_ticket_dialogue: bool,
     keywords: Vec<String>,
+    #[serde(default)]
+    msg_contains: bool,
+    #[serde(default)]
+    exclude_keywords: Vec<String>,
     topic: u16,
     #[serde(default)]
     any_topic: bool,
     #[serde(default)]
     crystal_keyword: bool,
+    #[serde(default)]
+    exclude_topic: Option<u16>,
+    #[serde(default)]
+    preserve_topic: bool,
+    #[serde(default)]
+    open_shop: bool,
+    #[serde(default)]
+    source_dialogue: bool,
+    #[serde(default)]
+    reward_order: Option<RewardOrder>,
     #[serde(default)]
     cooldown: Option<OfferCooldown>,
     next_topic: u16,
@@ -63,11 +79,37 @@ pub(super) struct Offer {
     #[serde(default, alias = "premium")]
     requires_premium: Option<bool>,
     #[serde(default)]
+    elapsed_at_least: Option<ElapsedRequirement>,
+    #[serde(default)]
     maximum_level: Option<u32>,
     #[serde(default)]
     failure_reply: Vec<String>,
     #[serde(default)]
     failure_topic: Option<u16>,
+}
+
+#[derive(Clone, Deserialize)]
+#[serde(deny_unknown_fields)]
+struct ElapsedRequirement {
+    track: String,
+    seconds: u32,
+}
+
+#[derive(Clone, Copy, Deserialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+enum RewardOrder {
+    Before,
+    Alongside,
+}
+
+impl Offer {
+    fn choice(&self) -> Choice {
+        Choice {
+            transition: None,
+            next_topic: (!self.preserve_topic).then(|| Topic::from(self.next_topic)),
+            reply: self.reply.clone(),
+        }
+    }
 }
 
 #[cfg(test)]
@@ -103,6 +145,37 @@ fn twenty_miles_placement(
 pub(super) enum Phase {
     Rewards { skip_opening: Option<&'static str> },
     Offers,
+}
+
+pub(super) struct RewardObservation<'a> {
+    pub(super) inventory: Option<&'a super::reward_facts::RewardFacts>,
+    pub(super) quest_now: Option<i64>,
+}
+
+// Crystal ruprecht.lua:136-149, after the independent offer and exchange branches.
+const RUPRECHT_STORY: &[&str] = &[
+    "Well, he does not really like it if someone tells his story ... but I do! A long, long time ago Santa was nothing but a greedy little dwarf. A real miser, I tell ya ...",
+    "He was greedy even by dwarven standards. He would never share anything or give away the cheapest thing in his possession ...",
+    "One day a woman came to his house and asked him for a cup of water ...",
+    "Of course he refused. He even mocked her for being so naive. But what he did not know was that this woman was some kind of mighty faery or perhaps a goddess in disguise ...",
+    "Be it as it may, the woman cursed old Santa, forcing him to share his fortune with everyone he met ...",
+    "Santa was horrified. Of course, he could not bear the thought of sharing anything at all. So he went into hiding ...",
+    "He hid in the most remote places in the world, but time and again someone found him out, and the curse made him share his wealth ...",
+    "And know something? Old Santa actually came to like it! He saw the joy his presents brought, and this opened his old stony heart ...",
+    "And he learned that this way his fortune gave him more joy and pleasure than it ever did when he locked it away. ...",
+    "Over the years he turned it into a game. He hid somewhere to reward those who found him ...",
+    "But once every year, on a very special day which happens to be his curse's anniversary, he goes out and brings presents to the people, and especially to the children ...",
+    "Well, that is his story ... Nah, that's not a tear in my eye. It's just the wind, you know.",
+];
+
+pub(super) fn cledwyn_silver_trade(npc: &str, text: &str) -> bool {
+    use oteryn_gameplay_quests::quest::npc_rules::msg_contains;
+
+    npc == "oteryn:npc.cledwyn"
+        && msg_contains(text, "silver")
+        && !["token", "tokens", "information", "talk"]
+            .iter()
+            .any(|word| msg_contains(text, word))
 }
 
 pub(super) fn alternate_opening(
@@ -186,7 +259,10 @@ pub(in crate::gameplay_transport) async fn local_iriana_greeting(
             command,
             &intent,
             &runtime,
-            None,
+            RewardObservation {
+                inventory: None,
+                quest_now: None,
+            },
             Phase::Rewards { skip_opening: None },
         )
     };
@@ -212,15 +288,35 @@ pub(in crate::gameplay_transport) async fn local_iriana_greeting(
     ))
 }
 
+pub(super) fn needs_quest_clock(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    command: UseCommand,
+    npc: &str,
+    message: &str,
+) -> bool {
+    let text = callback_keyword(admission, command, npc, message);
+    offers::load(admission).is_some_and(|offers| {
+        offers.iter().any(|offer| {
+            offer.elapsed_at_least.is_some()
+                && offer.matches_npc(npc)
+                && offer.matches_keyword(&text)
+        })
+    })
+}
+
 pub(super) fn prepare(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: UseCommand,
     intent: &NpcTalkIntent,
     runtime: &ChannelRuntimeV1,
-    inventory: Option<&super::reward_facts::RewardFacts>,
+    observation: RewardObservation<'_>,
     phase: Phase,
 ) -> Option<Step> {
+    let RewardObservation {
+        inventory,
+        quest_now,
+    } = observation;
     let catalogue = admission.quest_catalogue.as_deref()?;
     let callbacks = reward_callbacks::offered_for(catalogue).ok()?;
     #[cfg(test)]
@@ -247,11 +343,32 @@ pub(super) fn prepare(
     );
     let text = callback_keyword(admission, command, &context.2, &intent.text);
     let raw_text = intent.text.trim().to_ascii_lowercase();
+    let amount_prompt = context.2 == "oteryn:npc.gnomally"
+        && admission
+            .states
+            .npc_conversations
+            .sessions
+            .lock()
+            .ok()?
+            .get(&command.game_session_id)
+            .is_some_and(|state| {
+                catalogue::awaiting_gnomally_amount(state, &context, actor, intent.npc_actor)
+            });
+    let offers = offers
+        .iter()
+        .filter(|offer| !(amount_prompt && offer.npc == context.2 && offer.keywords == ["items"]));
+    let santa_story = context.2 == "oteryn:npc.ruprecht"
+        && oteryn_gameplay_quests::quest::npc_rules::msg_contains(&raw_text, "santa claus");
     let requests_offer = if matches!(context.2.as_str(), storkus::NPC | offer_topic::CYCLOPS) {
         &text
     } else {
         &raw_text
     };
+    let awaiting_amount = super::catalogue::awaiting_renown_amount(
+        &admission.states.npc_conversations,
+        command.game_session_id,
+        &context,
+    );
     let says_no = raw_text == "no";
     // A passage question replaces the ticket offer, even if travel later refuses.
     if matches!(phase, Phase::Rewards { .. })
@@ -281,26 +398,34 @@ pub(super) fn prepare(
         offer_topic::retire_cyclops_offer(admission, command.game_session_id, &context, &text)?;
     }
     if says_no
-        || (phase == Phase::Offers
+        || (placement
             && !matches!(
                 requests_offer.as_str(),
                 "yes" | "hi" | "hello" | "bye" | "farewell"
             )
-            && placement
-            && offers.iter().any(|offer| {
-                offer.matches_npc(&context.2) && offer.matches_keyword(requests_offer)
+            && offers.clone().any(|offer| {
+                offer.matches_npc(&context.2)
+                    && !(awaiting_amount && offer.next_topic == 5)
+                    && (phase == Phase::Offers || offer.reward_order.is_some())
+                    && offer.matches_keyword(requests_offer)
             }))
     {
         let mut sessions = admission.states.npc_conversations.sessions.lock().ok()?;
         sessions
             .get_mut(&command.game_session_id)?
             .quest_dialogue
-            .reward_request = (!says_no).then_some(context);
+            .reward_request = (!says_no).then_some(context.clone());
     }
     let mut failure_reply = Vec::new();
     let mut failure_topic = None;
     let mut refused = false;
     let mut selected_fish = None;
+    let mut open_shop = false;
+    let mut clear_topic_on_refusal = false;
+    let refusal_topic = |callback: &reward_callbacks::RewardCallback| {
+        callback.clear_topic_on_refusal.then(Topic::default)
+    };
+    let mut append_story = santa_story;
     let step = quest_dialogue::prepare(
         admission,
         actor,
@@ -308,6 +433,13 @@ pub(super) fn prepare(
         intent,
         runtime,
         |context, topic, _, tracks| {
+            // The present-bag confirmation returns before Ruprecht tells his story.
+            if santa_story
+                && topic.number == 116
+                && oteryn_gameplay_quests::quest::npc_rules::msg_contains(&text, "yes")
+            {
+                append_story = false;
+            }
             const EROTH_AUTHORED: &str = "oteryn:quest-reward/to-blind-the-enemy/";
             const EROTH_LEGACY: &str = "oteryn:quest-reward/elvenbane-mirror-";
             const EROTH_LEGACY_TRACK: &str =
@@ -356,7 +488,7 @@ pub(super) fn prepare(
                     _ => &[],
                 };
                 if !report_names.is_empty()
-                    && offers.iter().any(|offer| {
+                    && offers.clone().any(|offer| {
                         offer.matches_npc(&context.2)
                             && offer.cooldown.is_some()
                             && offer.matches_keyword(&text)
@@ -370,7 +502,7 @@ pub(super) fn prepare(
                     });
                 }
             }
-            let offers = offers.iter().filter(|offer| {
+            let offers = offers.filter(|offer| {
                 eroth_uses_authored != Some(true)
                     || !offer.matches_npc(&context.2)
                     || !offer
@@ -411,7 +543,54 @@ pub(super) fn prepare(
                         .is_some_and(|value| (s.minimum..=s.maximum).contains(&value))
                 })
             };
+            let account_matches = |offer: &Offer| {
+                offer.requires_premium.is_none_or(|required| {
+                    let premium = admission
+                        .session_account(command.game_session_id)
+                        .zip(admission.premium_coordinator)
+                        .is_some_and(|(account, owner)| {
+                            owner.view(account).premium_gate().premium_current()
+                        });
+                    premium == required
+                })
+            };
+            let carried_matches = |offer: &Offer| {
+                offer
+                    .inventory
+                    .iter()
+                    .all(|rule| inventory.is_some_and(|facts| rule.holds(&facts.quantities)))
+            };
             if let Phase::Rewards { skip_opening } = phase {
+                let earlier = offers.clone().find(|offer| {
+                    placement
+                        && offer.reward_order.is_some()
+                        && !(awaiting_amount && offer.next_topic == 5)
+                        && offer.admits(
+                            &context.2,
+                            topic.number,
+                            &text,
+                            catalogue,
+                            tracks,
+                            quest_now,
+                        )
+                        && carried_matches(offer)
+                        && account_matches(offer)
+                });
+                if let Some(offer) = earlier {
+                    if !meets_level(offer.minimum_level, offer.maximum_level) {
+                        return refusal(
+                            &offer.failure_reply,
+                            offer.failure_topic.or(failure_topic),
+                        );
+                    }
+                    if offer.source_dialogue {
+                        return None;
+                    }
+                    if offer.reward_order == Some(RewardOrder::Before) {
+                        open_shop = offer.open_shop;
+                        return Some(offer.choice());
+                    }
+                }
                 let amulet = context.2 == offer_topic::CYCLOPS && text == "amulet";
                 if amulet {
                     match track_value("oteryn:quest-progress/qnpcfx/koshei/amulet") {
@@ -448,149 +627,168 @@ pub(super) fn prepare(
                 } else {
                     topic.number
                 };
-                let meets_requirements = |c: &reward_callbacks::RewardCallback| {
-                    c.meets_track_requirements(catalogue, tracks)
-                };
-                let matching_stage = callbacks.filter(|c| {
-                    c.carried_item.is_none()
-                        && (c.quest != TWENTY_MILES || placement)
-                        && c.npc == context.2
-                        && c.topic == topic
-                        && matches_reward_keyword(c, &text)
-                        && skip_opening != Some(c.key.as_str())
-                        // Hairycles continues a saved source journey before
-                        // offering the start of the separate authored route.
-                        && !(c.key == "oteryn:quest-reward/ape-city/start"
-                            && tracks
-                                .get("oteryn:quest-progress/quest/u7_6/the_ape_city/questline")
-                                .is_some_and(|stage| *stage > 0))
-                        && eligible(&c.storage)
-                        && c.state_ops
-                            .iter()
-                            .all(|op| op.advisory_holds(catalogue, tracks))
-                        && c.participants.iter().all(|p| {
-                            eligible(&p.storage)
-                                && p.state_ops
-                                    .iter()
-                                    .all(|op| op.advisory_holds(catalogue, tracks))
-                        })
-                        && (c.quest == TWENTY_MILES || meets_requirements(c))
-                });
-                // Both programmes can teach Melchior's single greeting. The
-                // active Appease stage owns it when its transition is eligible.
-                let appease_greeting = context.2 == "oteryn:npc.melchior"
-                    && matching_stage
-                        .clone()
-                        .any(|c| c.key == "oteryn:quest-reward/tibia-tales/appease-learn-greeting");
-                let matching_stage = matching_stage.filter(|c| {
-                    !appease_greeting || c.key != "oteryn:quest-reward/marid-melchior-greeting"
-                });
-                let mut selected = matching_stage.clone().filter(|c| {
-                    (c.quest != TWENTY_MILES || meets_requirements(c))
-                        && c.inventory.iter().all(|rule| {
-                            inventory.is_some_and(|facts| {
-                                if c.consumes_fish_stack() {
-                                    facts
-                                        .first_fish
-                                        .as_ref()
-                                        .is_some_and(|(_, stack)| rule.holds(stack))
-                                } else {
-                                    rule.holds(&facts.quantities)
-                                }
+                let mut choice = (|| {
+                    let meets_requirements = |c: &reward_callbacks::RewardCallback| {
+                        c.meets_track_requirements(catalogue, tracks)
+                    };
+                    let matching_stage = callbacks.filter(|c| {
+                        c.carried_item.is_none()
+                            && (c.quest != TWENTY_MILES || placement)
+                            && c.npc == context.2
+                            && c.topic == topic
+                            && matches_reward_keyword(c, &text)
+                            && skip_opening != Some(c.key.as_str())
+                            // Hairycles continues a saved source journey before
+                            // offering the start of the separate authored route.
+                            && !(c.key == "oteryn:quest-reward/ape-city/start"
+                                && tracks
+                                    .get("oteryn:quest-progress/quest/u7_6/the_ape_city/questline")
+                                    .is_some_and(|stage| *stage > 0))
+                            && eligible(&c.storage)
+                            && c.state_ops
+                                .iter()
+                                .all(|op| op.advisory_holds(catalogue, tracks))
+                            && c.participants.iter().all(|p| {
+                                eligible(&p.storage)
+                                    && p.state_ops
+                                        .iter()
+                                        .all(|op| op.advisory_holds(catalogue, tracks))
                             })
-                        })
-                });
-                if let Some(callback) = selected.next() {
-                    if selected.next().is_some() {
-                        return None;
+                            && (c.quest == TWENTY_MILES || meets_requirements(c))
+                    });
+                    // Both programmes can teach Melchior's single greeting. The
+                    // active Appease stage owns it when its transition is eligible.
+                    let appease_greeting = context.2 == "oteryn:npc.melchior"
+                        && matching_stage.clone().any(|c| {
+                            c.key == "oteryn:quest-reward/tibia-tales/appease-learn-greeting"
+                        });
+                    let matching_stage = matching_stage.filter(|c| {
+                        !appease_greeting || c.key != "oteryn:quest-reward/marid-melchior-greeting"
+                    });
+                    let mut selected = matching_stage.clone().filter(|c| {
+                        (c.quest != TWENTY_MILES || meets_requirements(c))
+                            && c.inventory.iter().all(|rule| {
+                                inventory.is_some_and(|facts| {
+                                    if c.consumes_fish_stack() {
+                                        facts
+                                            .first_fish
+                                            .as_ref()
+                                            .is_some_and(|(_, stack)| rule.holds(stack))
+                                    } else {
+                                        rule.holds(&facts.quantities)
+                                    }
+                                })
+                            })
+                    });
+                    if let Some(callback) = selected.next() {
+                        if !callback.accepts_npc_match(selected.next().is_some()) {
+                            return None;
+                        }
+                        if !meets_level(callback.minimum_level, callback.maximum_level)
+                            && let Some(mut choice) = refusal(
+                                &callback.failure_reply,
+                                callback.failure_topic.or(failure_topic),
+                            )
+                        {
+                            if choice.next_topic.is_none() {
+                                choice.next_topic = refusal_topic(callback);
+                            }
+                            return Some(choice);
+                        }
+                        // Without a source refusal line, keep the exact selected
+                        // transition: its locked owner must reject the level gate.
+                        // Falling through would return the ordinary dialogue's Ok.
+                        failure_reply = callback.failure_reply.clone();
+                        clear_topic_on_refusal = callback.clear_topic_on_refusal;
+                        failure_topic = callback.failure_topic.or(failure_topic);
+                        if callback.consumes_fish_stack() {
+                            selected_fish = Some(inventory?.first_fish.as_ref()?.0);
+                        }
+                        if callback
+                            .key
+                            .starts_with("oteryn:quest-reward/l2-cael-tome-")
+                            || callback.key
+                                == "oteryn:quest-reward/oramond/native-roots-report-food"
+                        {
+                            failure_topic = Some(0);
+                        }
+                        return Some(Choice {
+                            transition: Some(callback.key.clone()),
+                            next_topic: Some(Topic::from(callback.next_topic)),
+                            reply: if callback.npc == "oteryn:npc.gnome_trooper"
+                                && callback
+                                    .key
+                                    .starts_with("oteryn:quest-reward/l12-spike-parcel-")
+                            {
+                                failure_reply = vec!["But you don't have it...".into()];
+                                failure_topic = Some(0);
+                                let phase = track_value(
+                                    "oteryn:quest-progress/spike/lower/parcel/progress",
+                                )?;
+                                let lines = [
+                                    "It's a pipe! What can be more relaxing for a gnome than to smoke his pipe after a day of duty at the front. At least it's a chance to do something really dangerous after all!",
+                                    "Ah, a letter from home! Oh - I had no idea she felt that way! This is most interesting!",
+                                    "It's a model of the gnomebase Alpha! For self-assembly! With toothpicks...! Yeeaah...! I guess.",
+                                    "A medal of honour! At last they saw my true worth!",
+                                ];
+                                vec![
+                                    lines
+                                        .get(usize::try_from(phase.checked_sub(1)?).ok()?)?
+                                        .to_string(),
+                                ]
+                            } else {
+                                callback.reply.clone()
+                            },
+                        });
                     }
-                    if !meets_level(callback.minimum_level, callback.maximum_level)
-                        && let Some(choice) = refusal(
+                    // Crystal storkus.lua:121-141 displays 20 minus the saved counter
+                    // for an empty deposit and resets the topic.
+                    if context.2 == storkus::NPC
+                        && topic == storkus::COLLECTION_TOPIC
+                        && let Some(saved) = track_value(storkus::DUST)
+                        && let Some(facts) = inventory
+                        && let Some(payment) = matching_stage
+                            .clone()
+                            .find_map(|callback| callback.take.first())
+                        && facts.quantities.get(&payment.item).copied().unwrap_or(0) == 0
+                    {
+                        return Some(Choice {
+                            transition: None,
+                            next_topic: Some(Topic::from(0)),
+                            reply: vec![reward_callbacks::storkus_dust_reply(0, saved)],
+                        });
+                    }
+                    // A later stage with the same keyword cannot hide this stage's
+                    // explicit refusal. Successful branches retain priority.
+                    let mut blocked = matching_stage;
+                    if let Some(callback) = blocked.next()
+                        && callback.accepts_npc_match(blocked.next().is_some())
+                        && let Some(mut choice) = refusal(
                             &callback.failure_reply,
                             callback.failure_topic.or(failure_topic),
                         )
                     {
+                        if callback
+                            .key
+                            .starts_with("oteryn:quest-reward/l2-cael-tome-")
+                        {
+                            choice.next_topic = Some(Topic::default());
+                        } else if choice.next_topic.is_none() {
+                            choice.next_topic = refusal_topic(callback);
+                        }
                         return Some(choice);
                     }
-                    // Without a source refusal line, keep the exact selected
-                    // transition: its locked owner must reject the level gate.
-                    // Falling through would return the ordinary dialogue's Ok.
-                    failure_reply = callback.failure_reply.clone();
-                    failure_topic = callback.failure_topic.or(failure_topic);
-                    if callback.consumes_fish_stack() {
-                        selected_fish = Some(inventory?.first_fish.as_ref()?.0);
+                    None
+                })();
+                if let Some(offer) = earlier {
+                    if let Some(choice) = &mut choice {
+                        choice.reply.splice(..0, offer.reply.iter().cloned());
+                        failure_reply.splice(..0, offer.reply.iter().cloned());
+                    } else {
+                        choice = Some(offer.choice());
                     }
-                    if callback
-                        .key
-                        .starts_with("oteryn:quest-reward/l2-cael-tome-")
-                        || callback.key == "oteryn:quest-reward/oramond/native-roots-report-food"
-                    {
-                        failure_topic = Some(0);
-                    }
-                    return Some(Choice {
-                        transition: Some(callback.key.clone()),
-                        next_topic: Some(Topic::from(callback.next_topic)),
-                        reply: if callback.npc == "oteryn:npc.gnome_trooper"
-                            && callback
-                                .key
-                                .starts_with("oteryn:quest-reward/l12-spike-parcel-")
-                        {
-                            failure_reply = vec!["But you don't have it...".into()];
-                            failure_topic = Some(0);
-                            let phase =
-                                track_value("oteryn:quest-progress/spike/lower/parcel/progress")?;
-                            let lines = [
-                                "It's a pipe! What can be more relaxing for a gnome than to smoke his pipe after a day of duty at the front. At least it's a chance to do something really dangerous after all!",
-                                "Ah, a letter from home! Oh - I had no idea she felt that way! This is most interesting!",
-                                "It's a model of the gnomebase Alpha! For self-assembly! With toothpicks...! Yeeaah...! I guess.",
-                                "A medal of honour! At last they saw my true worth!",
-                            ];
-                            vec![
-                                lines
-                                    .get(usize::try_from(phase.checked_sub(1)?).ok()?)?
-                                    .to_string(),
-                            ]
-                        } else {
-                            callback.reply.clone()
-                        },
-                    });
                 }
-                // Crystal storkus.lua:121-141 displays 20 minus the saved counter
-                // for an empty deposit and resets the topic.
-                if context.2 == storkus::NPC
-                    && topic == storkus::COLLECTION_TOPIC
-                    && let Some(saved) = track_value(storkus::DUST)
-                    && let Some(facts) = inventory
-                    && let Some(payment) = matching_stage
-                        .clone()
-                        .find_map(|callback| callback.take.first())
-                    && facts.quantities.get(&payment.item).copied().unwrap_or(0) == 0
-                {
-                    return Some(Choice {
-                        transition: None,
-                        next_topic: Some(Topic::from(0)),
-                        reply: vec![reward_callbacks::storkus_dust_reply(0, saved)],
-                    });
-                }
-                // A later stage with the same keyword cannot hide this stage's
-                // explicit refusal. Successful branches retain priority.
-                let mut blocked = matching_stage;
-                if let Some(callback) = blocked.next()
-                    && blocked.next().is_none()
-                    && let Some(mut choice) = refusal(
-                        &callback.failure_reply,
-                        callback.failure_topic.or(failure_topic),
-                    )
-                {
-                    if callback
-                        .key
-                        .starts_with("oteryn:quest-reward/l2-cael-tome-")
-                    {
-                        choice.next_topic = Some(Topic::from(0));
-                    }
-                    return Some(choice);
-                }
-                return None;
+                return choice;
             }
             if context.2 == oteryn_gameplay_quests::quest::classic_talk::ROTTIN {
                 return rottin_dialogue(topic, &text, tracks, |lines| refusal(lines, None));
@@ -598,25 +796,16 @@ pub(super) fn prepare(
             if !placement {
                 return None;
             }
-            let account_matches = |offer: &Offer| {
-                offer.requires_premium.is_none_or(|required| {
-                    let premium = admission
-                        .session_account(command.game_session_id)
-                        .zip(admission.premium_coordinator)
-                        .is_some_and(|(account, owner)| {
-                            owner.view(account).premium_gate().premium_current()
-                        });
-                    premium == required
-                })
-            };
-            let carried_matches = |offer: &Offer| {
-                offer
-                    .inventory
-                    .iter()
-                    .all(|rule| inventory.is_some_and(|facts| rule.holds(&facts.quantities)))
-            };
             if let Some(offer) = offers.clone().find(|c| {
-                c.admits(&context.2, topic.number, &text, catalogue, tracks)
+                c.reward_order.is_none()
+                    && c.admits(
+                        &context.2,
+                        topic.number,
+                        &text,
+                        catalogue,
+                        tracks,
+                        quest_now,
+                    )
                     && carried_matches(c)
                     && account_matches(c)
             }) {
@@ -683,19 +872,15 @@ pub(super) fn prepare(
                     failure_reply = offer.failure_reply.clone();
                     failure_topic = offer.failure_topic.or(failure_topic);
                 }
-                return Some(Choice {
-                    transition: offer.transition.clone(),
-                    next_topic: Some(Topic::from(offer.next_topic)),
-
-                    reply: if context.2 == storkus::NPC
-                        && text == "mission"
-                        && offer.next_topic == storkus::COLLECTION_TOPIC
-                    {
-                        storkus::collection_prompt(&offer.reply, inventory?)
-                    } else {
-                        offer.reply.clone()
-                    },
-                });
+                let mut choice = offer.choice();
+                choice.transition.clone_from(&offer.transition);
+                if context.2 == storkus::NPC
+                    && text == "mission"
+                    && offer.next_topic == storkus::COLLECTION_TOPIC
+                {
+                    choice.reply = storkus::collection_prompt(&offer.reply, inventory?);
+                }
+                return Some(choice);
             }
             // Earlier stages may share the terminal reward's keyword. Grizzly's
             // dedicated native dialogue and admitted programmes retain those stages;
@@ -754,11 +939,13 @@ pub(super) fn prepare(
             {
                 return None;
             }
-            if let Some(other) = matching.next() {
+            let other = matching.next();
+            if !callback.accepts_npc_match(other.is_some()) {
                 // Eroth uses "mission" both before accepting and for the terminal
                 // report. When neither stage applies, the terminal source owns
                 // the refusal, including on a new connection after completion.
-                if context.2 == "oteryn:npc.eroth"
+                if let Some(other) = other
+                    && context.2 == "oteryn:npc.eroth"
                     && callback.quest == other.quest
                     && matching.next().is_none()
                     && let Some(terminal) = [callback, other].into_iter().find(|c| c.completes)
@@ -775,15 +962,19 @@ pub(super) fn prepare(
                     .inventory
                     .iter()
                     .all(|rule| inventory.is_some_and(|facts| rule.holds(&facts.quantities))))
-                && let Some(choice) = refusal(
+                && let Some(mut choice) = refusal(
                     &callback.failure_reply,
                     callback.failure_topic.or(failure_topic),
                 )
             {
+                if choice.next_topic.is_none() {
+                    choice.next_topic = refusal_topic(callback);
+                }
                 return Some(choice);
             }
             failure_reply = callback.failure_reply.clone();
             failure_topic = callback.failure_topic;
+            clear_topic_on_refusal = callback.clear_topic_on_refusal;
             Some(Choice {
                 transition: Some(callback.key.clone()),
                 next_topic: Some(Topic::from(callback.next_topic)),
@@ -791,10 +982,27 @@ pub(super) fn prepare(
             })
         },
     );
+    let step = step.or_else(|| {
+        if !append_story || phase != Phase::Offers {
+            return None;
+        }
+        quest_dialogue::prepare(admission, actor, command, intent, runtime, |_, _, _, _| {
+            Some(Choice {
+                transition: None,
+                next_topic: None,
+                reply: Vec::new(),
+            })
+        })
+    });
     step.map(|mut step| {
         step.selected_fish = selected_fish;
-        step.with_failure_reply(failure_reply, failure_topic)
-            .with_refusal(refused)
+        let mut step = step.with_failure_reply(failure_reply, failure_topic);
+        if append_story {
+            step.append_reply(RUPRECHT_STORY);
+        }
+        step.with_refusal(refused)
+            .with_quote_retirement(clear_topic_on_refusal)
+            .with_shop_window(open_shop)
     })
 }
 
@@ -868,7 +1076,7 @@ fn cwdoor_key_dialogue_follows_native_offer_topics()
             let choice = offers
                 .offers
                 .iter()
-                .find(|offer| offer.admits(npc, topic, text, state.catalogue(), &tracks));
+                .find(|offer| offer.admits(npc, topic, text, state.catalogue(), &tracks, None));
             assert_eq!(
                 choice.map(|offer| offer.next_topic),
                 Some(next),
@@ -897,13 +1105,13 @@ fn cwdoor_key_dialogue_follows_native_offer_topics()
         let offer = offers
             .offers
             .iter()
-            .find(|offer| offer.admits(npc, 0, text, state.catalogue(), &tracks));
+            .find(|offer| offer.admits(npc, 0, text, state.catalogue(), &tracks, None));
         assert_eq!(offer.map(|offer| offer.next_topic), Some(3), "{text}");
     }
     tracks.insert("oteryn:quest-progress/l6/mad-mage/prisoner".to_owned(), 1);
     for text in ["key", "riddle"] {
         assert!(offers.offers.iter().all(|offer| {
-            offer.next_topic == 0 || !offer.admits(npc, 0, text, state.catalogue(), &tracks)
+            offer.next_topic == 0 || !offer.admits(npc, 0, text, state.catalogue(), &tracks, None)
         }));
     }
     let callbacks = reward_callbacks::load()?;
@@ -915,6 +1123,77 @@ fn cwdoor_key_dialogue_follows_native_offer_topics()
         assert!(matches_reward_keyword(callback, "oh yes please"));
         assert!(!matches_reward_keyword(callback, "eyes"));
         assert!(!matches_reward_keyword(callback, "yes i need a key"));
+    }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn regional_hunt_dialogue_earlier_offers_admit_mixed_keywords() -> Result<(), String> {
+    let loaded = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("hunt-offers")
+        .map_err(|error| format!("{error:?}"))?;
+    let offers: Offers = serde_json::from_str(include_str!(
+        "../../../../../../content/quests/shared-reward-offers.json"
+    ))
+    .map_err(|error| error.to_string())?;
+    let mut missed = Vec::new();
+    for npc in ["oteryn:npc.lugri", "oteryn:npc.gabel", "oteryn:npc.malor"] {
+        let mut matching = offers
+            .offers
+            .iter()
+            .filter(|offer| offer.npc == npc && offer.topic == 0)
+            .peekable();
+        assert!(matching.peek().is_some(), "missing offers for {npc}");
+        for offer in matching {
+            let tracks = offer
+                .storage
+                .iter()
+                .map(|s| (s.track.clone(), s.minimum))
+                .chain(offer.requires.iter().map(|r| (r.track.clone(), r.minimum)))
+                .collect();
+            for keyword in &offer.keywords {
+                let message = format!("{keyword} task");
+                if !offer.admits(npc, 0, &message, loaded.catalogue(), &tracks, None) {
+                    missed.push((npc, message));
+                }
+            }
+        }
+    }
+    assert!(missed.is_empty(), "earlier offers missed: {missed:?}");
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn supplies_offers_require_premium_and_wait_for_the_daily_reset() -> Result<(), String> {
+    let loaded =
+        oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("supplies-offers")
+            .map_err(|error| format!("{error:?}"))?;
+    let offers = offers::embedded().ok_or("embedded offers")?;
+    let now = 1_000_000;
+    let last_report = "oteryn:quest-progress/wrath-city/last-report";
+    for npc in ["oteryn:npc.zalamon", "oteryn:npc.chartan"] {
+        for topic in [41, 42, 43, 44] {
+            let offer = offers
+                .offers
+                .iter()
+                .find(|offer| offer.npc == npc && offer.next_topic == topic)
+                .ok_or_else(|| format!("missing supplies topic {topic} for {npc}"))?;
+            assert_eq!(offer.requires_premium, Some(true));
+            if topic == 44 {
+                let mut tracks = offer
+                    .requires
+                    .iter()
+                    .map(|r| (r.track.clone(), r.minimum))
+                    .collect::<std::collections::BTreeMap<_, _>>();
+                tracks.insert(last_report.into(), now);
+                assert!(!offer.admits(npc, 0, "supplies", loaded.catalogue(), &tracks, Some(now)));
+                tracks.insert(last_report.into(), now - 86_399);
+                assert!(!offer.admits(npc, 0, "supplies", loaded.catalogue(), &tracks, Some(now)));
+                tracks.insert(last_report.into(), now - 86_400);
+                assert!(offer.admits(npc, 0, "supplies", loaded.catalogue(), &tracks, Some(now)));
+            }
+        }
     }
     Ok(())
 }
@@ -931,7 +1210,7 @@ pub(in crate::gameplay_transport) fn fixture_rafzan_resume(
     let offer = offers
         .offers
         .iter()
-        .find(|o| o.admits(npc, topic, text, catalogue, tracks))?;
+        .find(|o| o.admits(npc, topic, text, catalogue, tracks, None))?;
     Some((offer.next_topic, offer.reply.clone()))
 }
 
@@ -1043,6 +1322,9 @@ fn matches_reward_keyword(callback: &reward_callbacks::RewardCallback, text: &st
             .iter()
             .any(|word| crystal_keyword(text, word));
     }
+    if callback.npc == "oteryn:npc.skjaar" {
+        return matches_menu_or_exact_keyword(&callback.npc, &callback.keywords, text);
+    }
     if callback.quest == "oteryn:quest.spike_task"
         && matches!(
             callback.npc.as_str(),
@@ -1093,7 +1375,7 @@ fn matches_reward_keyword(callback: &reward_callbacks::RewardCallback, text: &st
     }
     if callback.npc == JORGE
         && callback.quest == "oteryn:quest.hunting_for_tokens"
-        && callback.topic == 1
+        && matches!(callback.topic, 1 | 101)
         && callback.give.is_some()
     {
         // Jorge opens the menu before checking item names, even at the purchase topic.
@@ -1103,7 +1385,10 @@ fn matches_reward_keyword(callback: &reward_callbacks::RewardCallback, text: &st
                 .iter()
                 .any(|word| message_contains(text, word));
     }
-    matches_menu_or_exact_keyword(&callback.npc, &callback.keywords, text)
+    callback.matches_keyword(text)
+        || (callback.npc == JORGE
+            && callback.exclude_keywords.is_empty()
+            && matches_menu_or_exact_keyword(&callback.npc, &callback.keywords, text))
 }
 
 #[cfg(test)]
@@ -1180,7 +1465,21 @@ fn jorge_matches_souvenir_and_all_replica_names_in_messages() -> Result<(), Stri
     assert!(!repeat_menu.matches_keyword("xSouvenir souvenir"));
 
     let exchanges = jorge.filter(|callback| callback.give.is_some());
-    assert_eq!(exchanges.clone().count(), 74);
+    assert_eq!(
+        exchanges
+            .clone()
+            .filter(|callback| callback.topic == 1)
+            .count(),
+        78
+    );
+    assert_eq!(
+        exchanges
+            .clone()
+            .filter(|callback| callback.topic == 101)
+            .count(),
+        39
+    );
+    assert_eq!(exchanges.clone().count(), 117);
     for callback in exchanges {
         for word in &callback.keywords {
             assert!(

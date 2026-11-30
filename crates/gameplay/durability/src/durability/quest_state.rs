@@ -314,6 +314,7 @@ pub struct QuestStateCopy {
     character_revision: Option<CharacterRevision>,
     tracks: BTreeMap<String, i64>,
     projected_initials: BTreeSet<String>,
+    pirate_repeat_reported: bool,
     states: BTreeMap<String, QuestStateRecord>,
     obligations: Vec<QuestObligationRecord>,
     xp_obligations: Vec<QuestXpObligation>,
@@ -324,6 +325,8 @@ pub struct QuestStateCopy {
     save_event_snapshot_valid: bool,
     save_event_epoch: Option<u64>,
 }
+
+const PIRATE_REPEAT_REPORT: &str = "oteryn:quest-reward/hunting-tasks/pirates/repeat-report";
 
 impl QuestStateCopy {
     /// Whether this copy contains a save-scoped profile or source-cycle quest.
@@ -368,20 +371,26 @@ impl QuestStateCopy {
     /// Project non-legacy initial values without manufacturing durable storage.
     /// The copy bound is checked before changing the read view.
     fn project_declared_initials(&mut self, catalogue: &QuestStateCatalogue) -> bool {
-        let missing: Vec<_> = catalogue.declared_tracks()
-            .filter(|track| !self.tracks.contains_key(&track.key))
-            .filter_map(|track| {
-                // Read-compatible source activation keeps the predecessor's
-                // absent-row meaning, just as the locked writer does.
-                let initial = self.states.get(&track.quest)
-                    .and_then(|state| oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(
-                        catalogue, &track.quest, &state.definition_hash))
-                    .and_then(|defaults| defaults.get(&track.key))
-                    .copied().unwrap_or(track.initial);
-                let initial = venore_predecessor::inherited_value(&track.key, &self.tracks)
-                    .unwrap_or(initial);
-                (initial != -1).then_some((track.key.clone(), initial))
-            }).collect();
+        // Most declarations use absent storage (-1). Resolve each stored quest's
+        // predecessor once, then look up durable tracks only for visible defaults.
+        let legacy: BTreeMap<_, _> = self.states.iter().filter_map(|(quest, state)| {
+            oteryn_gameplay_quests::quest::npc_rules::legacy_defaults(
+                catalogue, quest, &state.definition_hash,
+            ).filter(|defaults| !defaults.is_empty()).map(|defaults| (quest, defaults))
+        }).collect();
+        let has_venore_stage = self.tracks.contains_key(venore_predecessor::STAGE);
+        let missing: Vec<_> = catalogue.declared_tracks().filter_map(|track| {
+            let declared = legacy.get(&track.quest)
+                .and_then(|defaults| defaults.get(&track.key))
+                .copied().unwrap_or(track.initial);
+            let initial = if has_venore_stage {
+                venore_predecessor::inherited_value(&track.key, &self.tracks).unwrap_or(declared)
+            } else {
+                declared
+            };
+            (initial != -1 && !self.tracks.contains_key(&track.key))
+                .then(|| (track.key.clone(), initial))
+        }).collect();
         if self.tracks.len().saturating_add(missing.len()) > QUESTSTATE0_RL_08_TRACKS {
             return false;
         }
@@ -519,6 +528,7 @@ impl QuestStateCopy {
             return false;
         }
         self.xp_obligations.extend(new_xp);
+        self.pirate_repeat_reported |= committed.transition_key == PIRATE_REPEAT_REPORT;
         self.counter_quests.clear();
         self.save_events.clear();
         self.save_event_snapshot_valid = false;
