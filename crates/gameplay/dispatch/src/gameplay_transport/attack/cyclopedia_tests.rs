@@ -293,6 +293,8 @@ fn p12c_defence_observes_loaded_live_skills_and_owned_equipment() -> Result<(), 
     state.install_equipped_defence(Some(hand));
     let offence = EquippedOffence {
         reflect_flat: 7,
+        helmet_tier: 1,
+        boots_tier: 1,
         ..EquippedOffence::default()
     };
     let wheel = WheelRuntimeEffects {
@@ -307,6 +309,10 @@ fn p12c_defence_observes_loaded_live_skills_and_owned_equipment() -> Result<(), 
         },
         ..Default::default()
     };
+    state
+        .apply_owner_promotion_transition(true, true, Some(u64::MAX))
+        .map_err(|error| format!("{error:?}"))?;
+    state.install_wheel_effects(wheel.clone());
     let observation = Observation {
         state: &state,
         now_micros: 1,
@@ -357,7 +363,7 @@ fn p12c_defence_observes_loaded_live_skills_and_owned_equipment() -> Result<(), 
     observation
         .misc(&mut misc)
         .map_err(|error| format!("{error:?}"))?;
-    assert_eq!(misc.get(Stat::Momentum), Some(3_300));
+    assert_eq!(misc.get(Stat::Momentum), Some(23_800));
     assert_eq!(misc.get(Stat::MomentumWheel), Some(3_300));
     let boosted = Observation {
         battle_instinct: BattleInstinctBonuses {

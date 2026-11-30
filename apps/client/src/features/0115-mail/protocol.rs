@@ -322,8 +322,8 @@ impl Outbox {
                     super::input::edit(&mut properties.mail, 0, handle.get().to_string());
                 }
             }
-            134 => super::super::feature_0134_party_skull::protocol::apply(
-                &mut shared.properties.party_skull,
+            134 => super::super::feature_0134_party_skull::protocol::apply_to_mailbox(
+                &mut shared,
                 command,
                 result,
             ),

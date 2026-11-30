@@ -59,11 +59,22 @@ impl ChannelActorCarrier {
         };
         self.install_tile_entry_order(index, order);
     }
+    #[cfg(test)]
     pub(super) fn top_actor_on_cell(
         &self,
         continuity: &NamespaceContinuityGuard,
         context: PreProductionPositionContext,
         cell: LocalPosition,
+    ) -> Result<Option<ActorRef>, CarrierError> {
+        self.top_actor_on_cell_matching(continuity, context, cell, |_| true)
+    }
+
+    fn top_actor_on_cell_matching(
+        &self,
+        continuity: &NamespaceContinuityGuard,
+        context: PreProductionPositionContext,
+        cell: LocalPosition,
+        includes: impl Fn(ExactActorRef) -> bool,
     ) -> Result<Option<ActorRef>, CarrierError> {
         self.validate_current_continuity(continuity)?;
         self.validate_position_context(context)?;
@@ -104,7 +115,7 @@ impl ChannelActorCarrier {
             if order == 0 || (order == latest && top.is_some()) {
                 return Err(CarrierError::PositionSnapshotMismatch);
             }
-            if order > latest {
+            if order > latest && includes(ExactActorRef(actor)) {
                 latest = order;
                 top = Some(actor);
             }
@@ -120,9 +131,18 @@ impl ChannelRuntimeV1 {
         &self,
         cell: MovementLocalPosition,
     ) -> Result<Option<ExactActorRef>, CarrierError> {
+        self.current_top_actor_on_cell_matching(cell, |_| true)
+    }
+
+    /// Apply the observer's visibility filter within the physical tile stack.
+    pub fn current_top_actor_on_cell_matching(
+        &self,
+        cell: MovementLocalPosition,
+        includes: impl Fn(ExactActorRef) -> bool,
+    ) -> Result<Option<ExactActorRef>, CarrierError> {
         self.owner_fence()?;
         self.carrier
-            .top_actor_on_cell(
+            .top_actor_on_cell_matching(
                 &self.continuity,
                 self.pinned_position_context(),
                 LocalPosition {
@@ -130,6 +150,7 @@ impl ChannelRuntimeV1 {
                     y: cell.y,
                     floor: cell.floor,
                 },
+                includes,
             )
             .map(|actor| actor.map(ExactActorRef))
     }

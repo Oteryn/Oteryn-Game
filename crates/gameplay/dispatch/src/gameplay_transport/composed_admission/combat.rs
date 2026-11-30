@@ -106,15 +106,51 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         game_session_id: GameSessionId,
     ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
+        self.actor_combat_state(actor, game_session_id, false).await
+    }
+
+    pub(super) async fn actor_combat_state(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        advance_momentum: bool,
+    ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
+        // Momentum writes spell cooldowns under the same lane as their other writers.
+        let permit = if advance_momentum {
+            self.spell_lane_permit().await
+        } else {
+            None
+        };
         let now = self.owner_now();
         // ATTACK-1b lock order: runtime, spell states, attack.
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
+        let mut runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
         let mut attack = self.states.attack.lock().await;
         attack.settle_pacified_target(&runtime, &states, actor, game_session_id);
         attack.settle_invisible_target(&runtime, &states, actor, game_session_id, now);
         let mut state = attack.combat_state(actor, game_session_id, now);
         state.in_fight |= pvp_live::logout_blocked(&states, actor, game_session_id, now);
+        if let Some(_permit) = permit {
+            let outside_protection_zone = state.in_fight
+                && actor_spell::qualified_protection_zone(
+                    &mut runtime,
+                    self.movement_cells(),
+                    actor,
+                ) == Some(false);
+            attack.tick_momentum(
+                &runtime,
+                &mut states,
+                (actor, game_session_id),
+                now,
+                outside_protection_zone,
+                |tick| {
+                    let root = oteryn_simulation_determinism::GameplayDecisionRoot::from_bytes(
+                        runtime.content_pin().server_artifact_digest(),
+                    );
+                    super::super::attack::momentum::seeded_roll(&root, actor, tick)
+                },
+            );
+        }
         Some(state)
     }
 
@@ -129,6 +165,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.refresh_attack_weapon(actor, game_session_id).await;
         self.drain_auto_attacks().await;
         let _ = self.drain_kill_rewards(game_session_id).await;
-        self.observe_combat_state(actor, game_session_id).await
+        self.actor_combat_state(actor, game_session_id, true).await
     }
 }
