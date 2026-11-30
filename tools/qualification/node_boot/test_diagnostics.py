@@ -815,6 +815,7 @@ class KnownFailRowsTests(unittest.TestCase):
                 "declare -A STATUS=(); ORDER=()",
                 "evidence() { :; }; start_runtime_diagnostics() { :; }",
                 "stop_runtime_diagnostics() { :; }; pg_observability_dump() { :; }",
+                "row_capture_directory() { :; }; node_boot_required_rows() { :; }; require_s04c_rows() { :; }",
                 helpers,
                 function("node_boot_row_selection"),
                 function("w19a_rows"),
