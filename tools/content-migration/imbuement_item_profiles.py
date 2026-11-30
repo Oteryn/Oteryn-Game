@@ -6,6 +6,9 @@ the committed Crystal facts stops generation. Every other record keeps its imbue
 
     python3 tools/content-migration/imbuement_item_profiles.py --stage-crystal <crystal items.xml>
 rewrites the Crystal facts; register_spell_families.py [--check] applies the overlay.
+
+    python3 -I tools/content-migration/imbuement_item_profiles.py --stage-application-audit <201189f8 items.xml> [--check]
+captures the qualified 15.30 imbuement application policies.
 """
 
 import argparse
@@ -14,6 +17,9 @@ import json
 import sys
 import xml.etree.ElementTree as ET
 from pathlib import Path
+
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from native_profile_composition import encode_native_profile
 
@@ -115,6 +121,32 @@ ORDER = [
 ]
 TIERS = {"2": "Two", "3": "Three", "10": "Ten"}
 
+APPLICATION_FACTS = "imports/crystalserver/facts/items-imbuement-application-201189f8.json"
+APPLICATION_SCHEMA = "OTERYN_ITEM_IMBUEMENT_APPLICATION_AUDIT/v1"
+APPLICATION_COMMUNITY = "tools/content-schema/imbuement-authoring/samples/imbuement-eligibility.json"
+APPLICATION_IDS = {
+    2865, 2866, 2868, 2869, 2870, 2871, 2872, 3553, 5949, 8860, 9602, 9604,
+    9605, 10202, 10324, 10327, 14248, 14249, 14674, 16099, 16100, 19159,
+    21292, 22084, 24393, 24395, 27651, 28571, 28724, 28725, 29419, 29421,
+    29422, 30395, 30396, 31580, 31614, 31625, 32616, 32620, 34155, 34253,
+    34254, 36657, 36658, 36659, 36660, 37536, 37610, 39155, 39156,
+}
+APPLICATION_COMMUNITY_TYPES = {
+    "CRITICAL_HIT": ("strike",),
+    "ELEMENTAL_DAMAGE": ("electrify", "frost", "reap", "scorch", "venom"),
+    "INCREASE_CAPACITY": ("featherweight",),
+    "INCREASE_SPEED": ("swiftness",),
+    "LIFE_LEECH": ("vampirism",),
+    "MANA_LEECH": ("void",),
+    "PARALYSIS_REMOVAL": ("vibrancy",),
+    "SKILL_AXE": ("chop",),
+    "SKILL_CLUB": ("bash",),
+    "SKILL_SWORD": ("slash",),
+}
+# The retained item-level eligibility evidence disputes these donor allowances.
+# See imbuement-application-evidence.md for the source decisions and two held items.
+APPLICATION_WITHHELD = {34155: {"ELEMENTAL_DAMAGE"}, 37610: {"INCREASE_SPEED"}}
+
 
 def slots(xml_bytes, ids):
     """`{id: {'slot_count': n, 'families': {family: tier}}}` for the wanted ids that declare slots."""
@@ -146,6 +178,52 @@ def slots(xml_bytes, ids):
                     "families": families,
                 }
     return found
+
+
+def capture_application_audit(root, crystal_xml):
+    canary_xml = (root / CANARY).read_bytes()
+    if (
+        hashlib.sha256(crystal_xml).hexdigest() != AUDIT_SOURCE["sha256"]
+        or hashlib.sha256(canary_xml).hexdigest() != CANARY_SHA256
+    ):
+        raise ValueError("Imbuement application donor pin differs")
+    crystal = slots(crystal_xml, APPLICATION_IDS)
+    if crystal.keys() != APPLICATION_IDS or crystal != slots(canary_xml, APPLICATION_IDS):
+        raise ValueError("Imbuement application donors disagree")
+    community = json.loads((root / APPLICATION_COMMUNITY).read_bytes())
+    observed = {row["client_id"]: row for row in community["items"]}
+    records = {}
+    for item_id, policy in sorted(crystal.items()):
+        evidence = observed[item_id]
+        if (
+            evidence["item_ref"]["key"] != f"oteryn:item.tibia.i{item_id}"
+            or evidence["slots"] != policy["slot_count"]
+        ):
+            raise ValueError(f"Imbuement application item or slot mismatch: {item_id}")
+        confirmed = {
+            family: tier
+            for family, tier in policy["families"].items()
+            if all(
+                evidence["allowed_types"].get(kind) == int(tier)
+                for kind in APPLICATION_COMMUNITY_TYPES[family]
+            )
+        }
+        if not confirmed or policy["families"].keys() - confirmed.keys() != (
+            APPLICATION_WITHHELD.get(item_id, set())
+        ):
+            raise ValueError(f"Imbuement application eligibility mismatch: {item_id}")
+        records[str(item_id)] = {**policy, "families": confirmed}
+    return {
+        "schema": APPLICATION_SCHEMA,
+        "crystal_source": AUDIT_SOURCE,
+        "canary_source": {
+            "path": CANARY,
+            "sha256": CANARY_SHA256,
+            "revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+        },
+        "community_source": APPLICATION_COMMUNITY,
+        "records": records,
+    }
 
 
 def native_ids(document):
@@ -464,10 +542,14 @@ def main():
     source = parser.add_mutually_exclusive_group(required=True)
     source.add_argument("--stage-crystal", type=Path)
     source.add_argument("--stage-equipment-audit", type=Path)
+    source.add_argument("--stage-application-audit", type=Path)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
-    if args.stage_equipment_audit:
+    if args.stage_application_audit:
+        facts = capture_application_audit(root, args.stage_application_audit.read_bytes())
+        path = root / APPLICATION_FACTS
+    elif args.stage_equipment_audit:
         facts = capture_equipment_audit(root, args.stage_equipment_audit.read_bytes())
         path = root / EQUIPMENT_FACTS
     else:
