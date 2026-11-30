@@ -425,6 +425,14 @@ pub(super) async fn change_active(
     let epoch = epoch
         .parse()
         .map_err(|_| DurabilityError::InvalidStoredState)?;
+    use oteryn_gameplay_world_change::owner::{ContributionBinding, contribution_bindings};
+    if let Some((_, binding)) = contribution_bindings().iter().find(|(change, _)| change == key) {
+        let Some(funding_epoch) = ContributionBinding::funding_epoch(epoch) else {
+            return Ok(false);
+        };
+        return Ok(changes::load(tx, world, epoch).await?.is_some()
+            && binding.funded(changes::tally(tx, world, funding_epoch, binding.resource).await?));
+    }
     if epoch == 0 {
         return Ok(false);
     }

@@ -41,7 +41,6 @@ mod bank_dialogue;
 mod bank_robbery;
 #[path = "benevola.rs"]
 mod benevola;
-mod cake;
 mod cake_brutus;
 pub(super) mod catalogue;
 mod catalogue_track_mutation;
@@ -77,6 +76,7 @@ mod session_transfer;
 mod stag_beaks;
 mod threatened_dreams;
 mod viola;
+mod world_contributions;
 mod wrath_sleeping_dragon;
 #[path = "yeo.rs"]
 mod yeo;
@@ -117,7 +117,7 @@ struct SessionNpc {
     monk: Option<monk::Pending>,
     viola: Option<viola::Pending>,
     seasonal: Option<seasonal::Pending>,
-    cake: Option<cake::Pending>,
+    world_contribution: Option<world_contributions::Pending>,
     quest_dialogue: quest_dialogue::State,
     catalogue: Option<catalogue::Pending>,
     delayed_end: Option<catalogue::DelayedEnd>,
@@ -1162,10 +1162,10 @@ pub(super) async fn npc_bank_talk(
         drop(_trade_permit);
         return cake_brutus::apply(admission, actor, command, intent, context).await;
     }
-    if let Some(step) = cake::prepare(admission, actor, command, &intent, &runtime) {
+    if let Some(step) = world_contributions::prepare(admission, actor, command, &intent, &runtime) {
         drop(runtime);
         drop(_trade_permit);
-        return cake::apply(admission, actor, command, intent, step).await;
+        return world_contributions::apply(admission, actor, command, intent, step).await;
     }
     if let Some(context) = seasonal::prepare(admission, actor, command, &intent, &runtime) {
         drop(runtime);

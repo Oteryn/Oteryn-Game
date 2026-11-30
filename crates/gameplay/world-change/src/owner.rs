@@ -1,5 +1,7 @@
 //! Shared rules for the existing reset/event owner. Channel effects remain in map/daily.
 use crate::daily::DailyWorldChanges;
+use serde::Deserialize;
+use std::sync::OnceLock;
 
 /// Authored evidence/hold inventory. Held source recipes are never selection inputs.
 pub const CATALOGUE_JSON: &str =
@@ -7,7 +9,8 @@ pub const CATALOGUE_JSON: &str =
 
 /// Resource bookkeeping only. A quest must fence and debit its resource in the same
 /// transaction; a tally alone never grants transport, rewards or activation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ContributionKind {
     Coal,
     Medicine,
@@ -28,6 +31,87 @@ pub fn add_contribution(tally: u64, amount: u32) -> Option<u64> {
     (amount > 0)
         .then(|| tally.checked_add(u64::from(amount)))
         .flatten()
+}
+
+/// A funded service opens for the reset immediately after its collection epoch.
+#[derive(Debug, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContributionBinding {
+    pub resource: ContributionKind,
+    pub item: String,
+    pub npc: String,
+    pub keyword: String,
+    pub goal: std::num::NonZeroU32,
+}
+
+impl ContributionBinding {
+    pub fn accepted(&self, tally: u64, carried: u32) -> u32 {
+        self.goal
+            .get()
+            .saturating_sub(u32::try_from(tally).unwrap_or(u32::MAX))
+            .min(carried)
+    }
+
+    pub fn funded(&self, tally: u64) -> bool {
+        tally >= u64::from(self.goal.get())
+    }
+
+    pub fn funding_epoch(reset_epoch: u64) -> Option<u64> {
+        reset_epoch.checked_sub(1)
+    }
+}
+
+/// Only qualified authored contribution services can be invoked by an NPC or gate.
+pub fn contribution_bindings() -> &'static [(String, ContributionBinding)] {
+    static BINDINGS: OnceLock<Vec<(String, ContributionBinding)>> = OnceLock::new();
+    BINDINGS.get_or_init(|| {
+        let Ok(value) = serde_json::from_str::<serde_json::Value>(CATALOGUE_JSON) else {
+            return Vec::new();
+        };
+        value["entries"]
+            .as_array()
+            .into_iter()
+            .flatten()
+            .filter(|entry| {
+                entry["status"] == "QUALIFIED"
+                    && entry["trigger"]["kind"] == "shared_item_contribution"
+            })
+            .filter_map(|entry| {
+                Some((
+                    entry["key"].as_str()?.to_owned(),
+                    serde_json::from_value(entry["binding"].clone()).ok()?,
+                ))
+            })
+            .collect()
+    })
+}
+
+pub fn contribution_for_npc(npc: &str) -> Option<&'static ContributionBinding> {
+    contribution_bindings()
+        .iter()
+        .find_map(|(_, binding)| (binding.npc == npc).then_some(binding))
+}
+
+#[cfg(test)]
+mod contribution_tests {
+    use super::*;
+
+    #[test]
+    fn steamship_world_funding_caps_debit_and_opens_on_following_epoch() -> Result<(), &'static str>
+    {
+        let binding = contribution_for_npc("oteryn:npc.junkar_thais").ok_or("Steamship binding")?;
+        let goal = u64::from(binding.goal.get());
+        assert_eq!(binding.accepted(goal - 1, 100), 1);
+        assert_eq!(binding.accepted(goal, 100), 0);
+        assert_eq!(binding.accepted(u64::MAX, 100), 0);
+        assert_eq!(binding.accepted(0, 0), 0);
+        assert!(!binding.funded(goal - 1));
+        assert!(binding.funded(goal));
+        assert_eq!(ContributionBinding::funding_epoch(0), None);
+        assert_eq!(ContributionBinding::funding_epoch(1), Some(0));
+        assert_eq!(ContributionBinding::funding_epoch(2), Some(1));
+        Ok(())
+    }
 }
 
 /// Annual UTC calendar window, inclusive start and exclusive end.
