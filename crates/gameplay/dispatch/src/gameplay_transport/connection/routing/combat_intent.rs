@@ -25,20 +25,21 @@ pub(in super::super) async fn route_expert_modes<A: FreshAdmissionAuthority>(
             .await
         {
             Ok(disposition) => Dispatch::Attack(disposition),
-            Err(
-                crate::durability::DurabilityError::RootUnavailable
-                | crate::durability::DurabilityError::RootPassDeadlineExceeded,
-            ) => {
-                // An unexecuted command has no combat changes to refresh.
-                use oteryn_protocol_oteryn::attack::{
-                    AttackIntentDisposition, encode_attack_intent_result,
+            Err(error) => {
+                use crate::durability::DurabilityError;
+                let reason = match error {
+                    DurabilityError::RootUnavailable => "holder_busy",
+                    DurabilityError::RootPassDeadlineExceeded => "deadline",
+                    _ => "context_unavailable",
                 };
+                crate::gameplay_transport::transport_diagnostic(&format!(
+                    "expert_fight_modes refused substep=pvp_context reason={reason}"
+                ));
                 Dispatch::Reply(
                     crate::foundation::CommandStatus::Rejected,
-                    encode_attack_intent_result(AttackIntentDisposition::Rejected),
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
                 )
             }
-            Err(_) => Dispatch::Unregistered,
         },
         _ => Dispatch::Unregistered,
     }

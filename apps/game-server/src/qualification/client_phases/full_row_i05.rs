@@ -292,10 +292,11 @@ fn check_shield_hit(
             .ok_or("i05-damage-missing")?
             .parse()?;
         if revision == hit.new_revision {
+            evidence(&format!("I05_SHIELD_HIT swing={swing} revision={revision}"));
             evidence_rows.push(ServerDamageEvidence {
                 key: DamageKey {
                     target: attacker,
-                    command_id: swing,
+                    command_id: None,
                     server_sequence: hit.server_sequence,
                 },
                 value: DamageValue::Hit(damage),
@@ -329,29 +330,12 @@ pub(super) async fn walk_once(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
     path: &[StepDirection],
-    database: &mut sqlx::PgConnection,
 ) -> TestResult {
     for direction in path {
-        let from = tile(client.world_spatial().actor_position)?;
-        let expected = destination(world, from, *direction).ok_or("i05-route-landing-missing")?;
-        // Pace the ordinary walking input before sending each step exactly once.
-        client.service_liveness(Duration::from_millis(750)).await?;
-        let outcome = client.step(*direction).await?;
-        let occupants = client.world_entities().into_iter().flat_map(|entities| {
-            entities
-                .iter()
-                .filter(|entity| tile(entity.position).ok() == Some(expected))
-                .map(|entity| entity.entity)
-        });
-        let observed_at = server_ms(database).await?;
-        harness_support::route_step(
-            &outcome,
-            from,
-            expected,
-            tile(client.world_spatial().actor_position)?,
-            occupants,
-            observed_at,
-        )?;
+        let wait = harness_support::route_step(client, world, *direction).await?;
+        if wait != 0 {
+            client.service_liveness(Duration::from_millis(u64::from(wait))).await?;
+        }
         reject_item_events(client)?;
         verdict::Harness::global().progress("i05-shield-route");
     }
@@ -378,7 +362,7 @@ async fn verify_shield(
             .ok_or("i05-no-protected-expiry-observation-tile".into())
     })
     .await?;
-    walk_once(client, world, &path, database).await?;
+    walk_once(client, world, &path).await?;
     let safe = tile(client.world_spatial().actor_position)?;
     if !is_logout_rest_tile(world, safe) {
         return Err("i05-expiry-observation-tile-not-protected".into());
@@ -407,7 +391,7 @@ async fn verify_shield(
         .ok_or("i05-no-shield-test-ground".into())
     })
     .await?;
-    walk_once(client, world, &path, database).await?;
+    walk_once(client, world, &path).await?;
     let combat_tile = tile(client.world_spatial().actor_position)?;
     let before = *client.actor_vitals().ok_or("i05-shield-prestate-missing")?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
@@ -422,7 +406,7 @@ async fn verify_shield(
     loop {
         client
             .session_mut()
-            .service_one_frame(Duration::from_millis(50))
+            .service_next_frame(Duration::from_millis(50))
             .await?;
         let entities = client
             .world_entities()
@@ -467,7 +451,7 @@ async fn verify_shield(
             .ok_or("i05-no-return-to-protection-zone".into())
     })
     .await?;
-    walk_once(client, world, &path, database).await?;
+    walk_once(client, world, &path).await?;
     if tile(client.world_spatial().actor_position)? != safe {
         return Err("i05-protection-zone-return-mismatch".into());
     }

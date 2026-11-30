@@ -99,6 +99,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(DurabilityError::Unavailable);
         }
         let permit = self.try_spell_lane_permit().await?;
+        let pass = self.root.issue_command_semantic_pass().await?;
         let runtime = self.runtime.lock().await;
         runtime
             .assert_actor_spell_unreserved(actor)
@@ -121,7 +122,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let states = self.states.spell_states.lock().await;
         let attack = self.states.attack.lock().await;
-        let pass = self.root.try_issue_semantic_pass()?;
         let mut context = (self, &*runtime, &*states, &*attack, &permit);
         let result = pass.run_with_context(&mut context, move |holder, deadline, ctx| {
             Box::pin(async move {

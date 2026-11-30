@@ -195,7 +195,7 @@ pub(super) async fn relog_with_capacity(
         let initial_sequence = client.last_server_sequence() + 1;
         client
             .session_mut()
-            .service_one_frame(Duration::from_secs(5))
+            .service_next_frame(Duration::from_secs(5))
             .await?;
         Ok::<_, Box<dyn std::error::Error>>((client, initial_sequence))
     })
@@ -317,8 +317,7 @@ pub(super) async fn acquire_ring(
         .ok_or("i05-loot-route-no-open-ground".into())
     })
     .await?;
-    let mut database = sqlx::PgConnection::connect(clients.url).await?;
-    super::full_row_i05::walk_once(client, world, &path, &mut database).await?;
+    super::full_row_i05::walk_once(client, world, &path).await?;
 
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let previous = client
@@ -535,7 +534,7 @@ async fn loot_frame(
     }
     client
         .session_mut()
-        .service_one_frame(Duration::from_millis(50))
+        .service_next_frame(Duration::from_millis(50))
         .await?;
     verdict::Harness::global().progress("i05-acquisition");
     Ok(())
@@ -783,7 +782,7 @@ pub(super) async fn move_ring<S: native::SessionStream>(
         if tokio::time::Instant::now() >= deadline {
             return Err("i05-ring-move-inventory-delta-missing".into());
         }
-        client.service_one_frame(Duration::from_millis(20)).await?;
+        client.service_next_frame(Duration::from_millis(20)).await?;
     }
 }
 

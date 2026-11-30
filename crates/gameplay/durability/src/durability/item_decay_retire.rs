@@ -81,11 +81,6 @@ const EVENT_TYPE_ID: i64 = mint_audit::EVENT_TYPE_ID as i64;
 /// (the recovery query never returns more live corpses than one scope may
 /// hold) are the owner timer's own decay-family values.
 pub use crate::foundation::owner_timer::{COMBAT01_CORPSES_PER_SCOPE, CORPSE_DECAY_AFTER_MS};
-/// `GAMEITEM01-CORPSE-CONTAINER-ENTRIES-MAX` (D3 §4.2): at most this many
-/// entry steps precede one corpse step.
-const CORPSE_CONTAINER_ENTRIES_MAX: usize =
-    crate::foundation::loot_data::GAMEITEM01_CORPSE_CONTAINER_ENTRIES_MAX;
-
 /// The durable decay deadline of `materialized_at`, or `None` on overflow.
 #[must_use]
 pub const fn corpse_decay_at_unix_ms(materialized_at_unix_ms: i64) -> Option<i64> {
@@ -583,6 +578,29 @@ async fn admit(
         deadline_unix_ms,
         database_now_unix_ms,
     }))
+}
+
+fn corpse_entry(
+    row: &sqlx::postgres::PgRow,
+    item: [u8; 16],
+) -> std::result::Result<(u64, Option<super::world_reset::ground_step::DeathTreeEntry>), DurabilityError> {
+    use super::world_reset::ground_step::{DeathEntryKind, DeathTreeEntry};
+    let ordinal = |field| -> std::result::Result<u64, DurabilityError> {
+        row.try_get::<&str, _>(field)?.parse().map_err(|_| DurabilityError::InvalidStoredState)
+    };
+    let depth: i32 = row.try_get("depth")?;
+    let nested = if depth > 0 {
+        Some(DeathTreeEntry {
+            item,
+            parent: uuid_text(row.try_get("parent_item_instance_id")?)?,
+            ordinal: ordinal("source_ordinal")?,
+            kind: DeathEntryKind::Nested,
+            depth,
+        })
+    } else {
+        None
+    };
+    Ok((ordinal("corpse_ordinal")?, nested))
 }
 
 /// Remove the one location, retire the item, and write the receipt and the

@@ -257,3 +257,15 @@ fn e2e_n07d_rejects_wrong_coordinates_with_the_right_count() {
     minimap.cells.insert((7, 100, 200), 1);
     assert_remembered_cells(&minimap, &BTreeSet::from([(7, 99, 200)]));
 }
+
+#[test]
+fn cgap_0018_world_map_view() -> Result<(), Box<dyn std::error::Error>> {
+    e2e_n07d_replays_admitted_map_into_the_explored_minimap().map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0018-world-map-view", "supported", &[])
+}
+
+#[test]
+fn cgap_0029_map_state() -> Result<(), Box<dyn std::error::Error>> {
+    e2e_n07d_replays_admitted_map_into_the_explored_minimap().map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0029-map-state", "retired", &[])
+}

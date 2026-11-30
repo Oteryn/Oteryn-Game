@@ -77,6 +77,9 @@ pub enum ActivityRefusal {
     Position,
     Level,
     Cooldown,
+    QuestAccess,
+    BossChain,
+    Retryable,
 }
 
 /// Current physical Instance interpretation, resolved from its native content pin.

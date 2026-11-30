@@ -44,7 +44,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             .root
             .read_current_content_activation(world_id, channel_id)
             .await
-            .map_err(|_| ActivityRefusal::AuthorityRejected)?
+            .map_err(|_| ActivityRefusal::Retryable)?
             .ok_or(ActivityRefusal::ContentUnavailable)?;
         if current.activation_sequence != active.activation_sequence()
             || current.server_artifact_digest != active.identity().server_artifact_digest()
@@ -65,7 +65,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             let allocations = owner
                 .ready_allocations(self.character, self.holder, world_id, after)
                 .await
-                .map_err(|_| ActivityRefusal::AuthorityRejected)?;
+                .map_err(|_| ActivityRefusal::Retryable)?;
             for allocation in &allocations {
                 if let Some(registered) = self
                     .activity_runtimes
@@ -136,7 +136,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     .root
                     .read_runtime_scope_assignment(allocation.scope)
                     .await
-                    .map_err(|_| ActivityRefusal::AuthorityRejected)?
+                    .map_err(|_| ActivityRefusal::Retryable)?
                     .ok_or(ActivityRefusal::NoCapacity)?;
                 if assignment.ownership_generation != allocation.generation.get()
                     || assignment.source_revision != allocation.source_revision

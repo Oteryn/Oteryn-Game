@@ -306,6 +306,12 @@ impl Drop for SwitchTradeHold<'_> {
     }
 }
 impl TradeBook {
+    pub(super) fn needs_resolution(&self) -> bool {
+        self.0.try_lock().map_or(true, |book| {
+            book.records.values().any(|record| record.request.is_some())
+        })
+    }
+
     pub(super) fn hold_for_switch(
         &self,
         session: GameSessionId,

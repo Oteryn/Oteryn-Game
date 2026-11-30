@@ -211,7 +211,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.drain_auto_attacks().await;
         let _ = self.drain_kill_rewards(game_session_id).await;
         self.apply_soul_kills(actor, game_session_id).await;
-        self.drain_source_item_deadlines().await;
+        self.drain_other_source_item_deadlines().await;
         self.drain_source_party_deadlines_bounded().await;
         // DEATH-2 §4.5: give the current transport the lethal vitals before settlement
         // can move the actor to the temple and replace them with the respawn vitals.

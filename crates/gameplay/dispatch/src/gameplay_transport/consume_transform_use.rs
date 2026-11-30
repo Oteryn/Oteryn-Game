@@ -18,6 +18,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         target: Option<ItemKey>,
     ) -> Option<UseOutcome> {
+        if !matches!(
+            intent.use_with_map_item,
+            Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Item(_))
+        ) {
+            return None;
+        }
         let native = self.active_generation?.native_gameplay()?;
         let fence = command.item_fence?;
         let command_id = CommandId::new(command.command_id).ok()?;

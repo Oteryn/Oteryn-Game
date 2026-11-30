@@ -97,11 +97,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .item_uses
             .gate(&runtime, actor, command.game_session_id)
             .ok_or(())?;
-        if gate
-            .cube_pending
-            .as_ref()
-            .is_some_and(|pending| pending.request.command_id == command.command_id)
-            || gate.last.is_some_and(|(id, _)| id >= command.command_id)
+        if gate.cube_pending.is_some() || gate.last.is_some_and(|(id, _)| id >= command.command_id)
         {
             return Err(());
         }
@@ -138,6 +134,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(_permit) = self.spell_lane_permit().await else {
             return self.drome_preflight_unavailable(actor, command).await;
         };
+        let pending = {
+            let runtime = self.runtime.lock().await;
+            let mut states = self.states.spell_states.lock().await;
+            states
+                .item_uses
+                .gate(&runtime, actor, command.game_session_id)
+                .and_then(|gate| gate.cube_pending.clone())
+        };
         let budget = AdmissionRetryBudget::for_command(self.root);
         match retry_cube_read(&budget, "drome_cube_receipt", || async {
             self.root
@@ -161,14 +165,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(_) => return Ok(Some(outcome(UseDisposition::Rejected))),
         }
-        let pending = {
-            let runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
-            states
-                .item_uses
-                .gate(&runtime, actor, command.game_session_id)
-                .and_then(|gate| gate.cube_pending.clone())
-        };
         let Some(native) = self
             .active_generation
             .and_then(crate::content::ActiveGeneration::native_gameplay)
