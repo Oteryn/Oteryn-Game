@@ -1139,6 +1139,7 @@ mod tests {
             ),
             include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
+            include_str!("../../../../../content/quests/world-callbacks/troll-sabotage.json"),
             include_str!("../../../../../content/quests/questl2-djinn-world.json"),
         ];
         let mut expected = std::collections::BTreeSet::new();

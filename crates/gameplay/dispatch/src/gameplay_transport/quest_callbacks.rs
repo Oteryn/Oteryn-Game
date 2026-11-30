@@ -1873,7 +1873,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if callback.requires_live_premium() {
             let _ = self.session_premium_gate(session).await;
         }
+        let mut guarded_write_started = false;
         let operation = async {
+            let step_allowed = self.step_requirements_met(callback, origin, session).await;
             let fence = if character_fence_required(callback) {
                 self.current_quest_fence(session).await.ok().flatten()
             } else {
@@ -1955,8 +1957,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if runtime.read_actor_position(actor) != Ok(entered) {
                 return entered;
             }
+            if !step_allowed {
+                self.refuse_quest_step(
+                    optional_pvp,
+                    &mut runtime,
+                    &mut states,
+                    actor,
+                    session,
+                    map,
+                    callback,
+                    entered,
+                    origin,
+                );
+                return runtime.read_actor_position(actor).unwrap_or(entered);
+            }
             let result = match observation {
                 Ok(observation) => {
+                    guarded_write_started =
+                        callback.step_requirements.is_some() && callback.requires_durable_commit();
                     Box::pin(self.execute_quest_callback(
                         permit,
                         &mut runtime,
@@ -2010,9 +2028,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         match tokio::time::timeout(std::time::Duration::from_secs(10), operation).await {
             Ok(snapshot) => snapshot,
-            Err(_) if callback.is_read_only() => {
-                // This path cannot have a durable commit to reconcile. A cancelled
-                // read returns to the step origin rather than reserving a write.
+            Err(_)
+                if callback.is_read_only()
+                    || (callback.step_requirements.is_some() && !guarded_write_started) =>
+            {
+                // A cancelled predicate read has no receipt to reconcile. In
+                // particular, replay must never start a write before STEP admitted it.
                 let optional_pvp = self.special_movement_policy(permit, actor, session).await;
                 let mut runtime = self.runtime.lock().await;
                 let mut states = self.states.spell_states.lock().await;
@@ -2056,6 +2077,58 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 entered
             }
         }
+    }
+
+    async fn step_requirements_met(
+        &self,
+        callback: &Callback,
+        origin: MovementPositionSnapshot,
+        session: GameSessionId,
+    ) -> bool {
+        use super::equipment_move::{
+            equipment_effects_owner::canonical_slot, read_current_equipment,
+        };
+        use oteryn_gameplay_domain::domain::death::EquipmentSlot;
+        use world_callbacks::StepEquipmentSlot;
+
+        let Some(guard) = &callback.step_requirements else {
+            return true;
+        };
+        let previous = native(origin.position()).map(|at| Position {
+            x: at.x,
+            y: at.y,
+            floor: at.floor,
+        });
+        if !guard.matches_previous(previous) {
+            return false;
+        }
+        let Some(required) = &guard.equipped else {
+            return true;
+        };
+        // The caller holds the same lane permit as equipment moves. Read the
+        // fenced equipment owner before locking the Channel for the callback.
+        read_current_equipment(self, session)
+            .await
+            .is_some_and(|equipment| {
+                equipment.items.iter().any(|item| {
+                    let Some((slot, _)) = canonical_slot(item.slot) else {
+                        return false;
+                    };
+                    let slot = match slot {
+                        EquipmentSlot::Head => StepEquipmentSlot::Head,
+                        EquipmentSlot::Necklace => StepEquipmentSlot::Necklace,
+                        EquipmentSlot::Container => StepEquipmentSlot::Container,
+                        EquipmentSlot::Armor => StepEquipmentSlot::Armor,
+                        EquipmentSlot::RightHand => StepEquipmentSlot::RightHand,
+                        EquipmentSlot::LeftHand => StepEquipmentSlot::LeftHand,
+                        EquipmentSlot::Legs => StepEquipmentSlot::Legs,
+                        EquipmentSlot::Feet => StepEquipmentSlot::Feet,
+                        EquipmentSlot::Ring => StepEquipmentSlot::Ring,
+                        EquipmentSlot::Ammo => StepEquipmentSlot::Ammo,
+                    };
+                    required.matches(slot, &item.definition.production_key)
+                })
+            })
     }
 
     #[allow(

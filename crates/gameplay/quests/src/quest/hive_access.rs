@@ -777,6 +777,7 @@ pub fn destination(key: &str, actor: Position) -> Option<Position> {
 }
 pub fn callbacks() -> Vec<Callback> {
     GATES.iter().enumerate().map(|(index,gate)|Callback {
+        step_requirements: None,
         use_range: 1,
         disguise: None,
         state_operations: Vec::new(),

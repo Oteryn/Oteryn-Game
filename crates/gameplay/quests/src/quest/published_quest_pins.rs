@@ -773,6 +773,14 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
             hash(b"26da6d39754ac853af2a65436856b5b6f8b860dbdd5a5db4553b16fe2009ce4e"),
         ],
     ),
+    // Troll Sabotage movement adds transitions and preserves the existing track defaults.
+    (
+        "oteryn:quest.troll_sabotage_quest",
+        hash(b"1592abf19802f1656e1955f09ab70ae45c3b78ada620ea4374e38791b2fb2151"),
+        &[hash(
+            b"2f409e8112005dd200f7c6dcb80bbb77b756e32555b8acc0ce56f25c65d3bb7f",
+        )],
+    ),
 ];
 
 // Published by the production loader on main at 95e63dc1c, before Dread Lord.
@@ -1239,4 +1247,20 @@ mod tests {
         );
         Ok(())
     }
+}
+
+#[cfg(test)]
+#[test]
+fn troll_sabotage_accepts_staging_character_progress() -> Result<(), String> {
+    let loaded = super::loader::load_embedded_quest_state("troll-sabotage-predecessor")
+        .map_err(|error| format!("{error:?}"))?;
+    let saved = hash(b"2f409e8112005dd200f7c6dcb80bbb77b756e32555b8acc0ce56f25c65d3bb7f");
+    let defaults = super::npc_rules::legacy_defaults(
+        loaded.catalogue(),
+        "oteryn:quest.troll_sabotage_quest",
+        &saved,
+    )
+    .ok_or("Troll Sabotage staging predecessor")?;
+    assert!(defaults.is_empty());
+    Ok(())
 }

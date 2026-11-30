@@ -15,7 +15,9 @@ use oteryn_gameplay_items::equipment_effects::{
 };
 
 /// Durable slot codes are neither wire discriminants nor death draw indexes.
-fn canonical_slot(slot: u8) -> Option<(EquipmentSlot, ReferenceEquipmentSlot)> {
+pub(in crate::gameplay_transport) fn canonical_slot(
+    slot: u8,
+) -> Option<(EquipmentSlot, ReferenceEquipmentSlot)> {
     Some(match slot {
         1 => (EquipmentSlot::Head, ReferenceEquipmentSlot::Head),
         7 => (EquipmentSlot::Necklace, ReferenceEquipmentSlot::Amulet),
