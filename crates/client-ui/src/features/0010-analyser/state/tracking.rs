@@ -28,6 +28,7 @@ pub struct DropAlert {
 pub struct PendingDropGroup {
     pub(super) receipt: u64,
     pub(super) received_at: Duration,
+    pub(super) threshold: u64,
     pub(super) race: Option<NonZeroU32>,
     pub(super) items: Vec<u32>,
     // The screenshot counter tracks corpses, including those with more than one tracked item.
@@ -83,22 +84,25 @@ pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64) {
     {
         return;
     }
-    if let Some(info) = panel.item_info.get(&item) {
-        let value = if info.coin_worth > 0 {
-            Some(info.coin_worth)
-        } else {
-            panel.loot_unit_value(item)
-        };
-        if value.is_some_and(|value| value >= threshold) {
+    if panel.item_info.contains_key(&item) {
+        if confirmed_value(panel, item).is_some_and(|value| value >= threshold) {
             panel.loot_tracked.insert(item);
             panel.auto_tracked.insert(item);
         }
+    } else if let Some(previous) = panel.pending_drop_values.get_mut(&item) {
+        // The minimum determines whether the item type gets selected. Each receipt keeps its threshold.
+        *previous = (*previous).min(threshold);
     } else if panel.pending_drop_values.len() < super::state::items::MAX_ITEM_DETAILS {
-        panel
-            .pending_drop_values
-            .entry(item)
-            .and_modify(|old| *old = (*old).min(threshold))
-            .or_insert(threshold);
+        panel.pending_drop_values.insert(item, threshold);
+    }
+}
+
+fn confirmed_value(panel: &Panel, item: u32) -> Option<u64> {
+    let info = panel.item_info.get(&item)?;
+    if info.coin_worth > 0 {
+        Some(info.coin_worth)
+    } else {
+        panel.loot_unit_value(item)
     }
 }
 
@@ -110,25 +114,31 @@ pub(super) fn queue_alert(alerts: &mut VecDeque<DropAlert>, item: u32, race: Opt
 }
 
 pub(super) fn resolve_pending(panel: &mut Panel) {
+    let now = panel.clock.elapsed();
     let mut deadlines = BTreeMap::new();
-    panel.pending_drop_groups.retain_mut(|group| {
+    let mut groups = std::mem::take(&mut panel.pending_drop_groups);
+    groups.retain_mut(|group| {
+        let deadline = group.received_at.saturating_add(TRACKED_DROP_LIFETIME);
         group.items.retain(|&item| {
-            if panel.auto_tracked.contains(&item) {
-                if !group.counted {
-                    panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
-                    group.counted = true;
+            if panel.auto_tracked.contains(&item)
+                && confirmed_value(panel, item).is_some_and(|value| value >= group.threshold)
+            {
+                // Stamp expired rows too, so they do not return as recent tracked drops.
+                deadlines.insert((group.receipt, item), deadline);
+                if now < deadline {
+                    if !group.counted {
+                        panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
+                        group.counted = true;
+                    }
+                    queue_alert(&mut panel.pending_drop_alerts, item, group.race);
                 }
-                queue_alert(&mut panel.pending_drop_alerts, item, group.race);
-                deadlines.insert(
-                    (group.receipt, item),
-                    group.received_at.saturating_add(TRACKED_DROP_LIFETIME),
-                );
                 return false;
             }
             panel.pending_drop_values.contains_key(&item)
         });
         !group.items.is_empty()
     });
+    panel.pending_drop_groups = groups;
     if deadlines.is_empty() {
         return;
     }

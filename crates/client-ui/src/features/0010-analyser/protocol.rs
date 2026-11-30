@@ -21,8 +21,9 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
         } = fact
         {
             receipt = receipt.saturating_add(1);
+            let threshold = panel.auto_track_value;
             for item in corpse_items {
-                tracking::check_value(panel, item.item_type.get(), panel.auto_track_value);
+                tracking::check_value(panel, item.item_type.get(), threshold);
             }
             let mut tracked = corpse_items
                 .iter()
@@ -40,7 +41,9 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
                 .iter()
                 .map(|item| item.item_type.get())
                 .filter(|id| {
-                    panel.pending_drop_values.contains_key(id) && !panel.loot_tracked.contains(id)
+                    threshold != 0
+                        && panel.pending_drop_values.contains_key(id)
+                        && !panel.loot_tracked.contains(id)
                 })
                 .collect();
             if !unresolved.is_empty() {
@@ -52,6 +55,7 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
                     .push_back(tracking::PendingDropGroup {
                         receipt,
                         received_at: now,
+                        threshold,
                         race: *race,
                         items: unresolved,
                         counted,
@@ -275,8 +279,9 @@ pub fn catalogue_request(
     }
     let mut ids = Vec::new();
     for id in panel
-        .loot
+        .pending_drop_values
         .keys()
+        .chain(panel.loot.keys())
         .chain(panel.supply.keys())
         .chain(panel.loot_tracked.iter())
         .chain(

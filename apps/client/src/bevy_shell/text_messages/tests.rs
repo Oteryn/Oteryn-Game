@@ -899,7 +899,7 @@ fn drop_tracker_untracked_kill_loot_shows_no_alert() -> TestResult {
 }
 
 #[test]
-fn drop_tracker_late_catalogue_reply_shows_the_original_creature() -> TestResult {
+fn drop_tracker_queries_and_alerts_with_analyser_closed_and_loot_messages_off() -> TestResult {
     use oteryn_session::{
         CommandStatus, GatedCommandResult,
         analyser_catalogue::{ItemInfo, encode_reply},
@@ -912,7 +912,8 @@ fn drop_tracker_late_catalogue_reply_shows_the_original_creature() -> TestResult
     let (link, mut commands, outbox) = play_channel();
     outbox.bevy_analyser_initialize();
     outbox.bevy_drop_tracker_names();
-    link.analyser_auto_value("100");
+    link.analyser_auto_value("1");
+    assert!(!link.analyser_panel().open);
     host.play = Some(crate::bevy_shell::owner::ActivePlay {
         link,
         view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
@@ -939,12 +940,6 @@ fn drop_tracker_late_catalogue_reply_shows_the_original_creature() -> TestResult
         .world_mut()
         .query_filtered::<&Text, With<TrackedDropAlert>>();
     assert!(texts.single(app.world())?.0.is_empty());
-    let host = app.world().non_send::<HostOwner>();
-    host.play
-        .as_ref()
-        .ok_or("play")?
-        .link
-        .analyser_resolve_items();
     let crate::combat_input::PlayCommand::Feature(command) = commands.try_recv()? else {
         return Err("catalogue request".into());
     };
@@ -959,7 +954,7 @@ fn drop_tracker_late_catalogue_reply_shows_the_original_creature() -> TestResult
         payload: encode_reply(&[ItemInfo {
             item_type: 2,
             name: "Gold coin".into(),
-            coin_worth: 100,
+            coin_worth: 1,
         }])?,
     });
     app.update();

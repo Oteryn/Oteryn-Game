@@ -179,6 +179,17 @@ impl PlayLink {
     pub fn analyser_resolve_items(&self) {
         resolve_items(&mut lock(&self.mailbox), &self.commands);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn analyser_resolve_pending_drops(&self) {
+        let panel = &mut lock(&self.mailbox).analyser;
+        if !panel.pending_drop_values.is_empty()
+            && let Some(command) = oteryn_client_ui::analyser::protocol::catalogue_request(panel)
+            && self.commands.send(PlayCommand::Feature(command)).is_err()
+        {
+            panel.catalogue_pending.clear();
+            panel.feedback = Some(tr!("Session ended"));
+        }
+    }
     pub fn analyser_select(&self, key: &str) -> bool {
         oteryn_client_ui::analyser::select_tool(
             &mut crate::play::mailbox::lock(&self.mailbox).analyser,
