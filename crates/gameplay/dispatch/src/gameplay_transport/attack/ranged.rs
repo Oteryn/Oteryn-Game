@@ -729,15 +729,20 @@ impl ShotGeometry {
     pub(super) fn player_black(
         &mut self,
         runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        trades: &super::super::player_trade::TradeBook,
+        now: SemanticTimeMicros,
         modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
         target: ExactActorRef,
     ) -> Option<bool> {
-        self.players
+        let (prepared, legality) = self
+            .players
             .iter_mut()
-            .find(|(prepared, _)| prepared.target() == target)?
-            .1
-            .as_mut()?
-            .black(runtime, modes)
+            .find(|(prepared, _)| prepared.target() == target)?;
+        if !prepared.allows_combat(runtime, states, trades, now) {
+            return None;
+        }
+        legality.as_mut()?.black(runtime, modes)
     }
 
     pub(super) fn current_for(
@@ -861,7 +866,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || !geometry.current_for(runtime, states, objects, room, entry, selected.swing.at)
                 || primary_pvp.as_ref().is_some_and(|(target, _)| {
                     !target.current_for(runtime, states, room, objects)
-                        || !target.visible_to_source(runtime, states, self.owner_now())
+                        || !target.allows_combat(
+                            runtime,
+                            states,
+                            &self.states.player_trades,
+                            self.owner_now(),
+                        )
                 })
             {
                 return Err(ShotImpact::Stale);

@@ -253,6 +253,70 @@ async fn saturate_splash_harm(
     Ok(())
 }
 
+async fn install_splash_invisibility(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: GameSessionId,
+) -> TestResult {
+    use oteryn_gameplay_domain::domain::condition::ConditionValues;
+    use oteryn_gameplay_foundation::foundation::condition::{ApplicationFacts, ConditionDefinition};
+    use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+
+    let definition = ConditionDefinition::new(
+        "fixture:splash.invisible",
+        1,
+        ConditionValues::Invisible { duration_ms: 200_000 },
+    ).ok_or("invisibility definition")?;
+    let mut runtime = owner.runtime.lock().await;
+    let mut states = owner.states.spell_states.lock().await;
+    let base_speed = u16::try_from(states.get(&runtime, actor, session).ok_or("victim")?.owned_base_speed())?;
+    let stamp = runtime.issue_owner_work().map_err(debug)?;
+    let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+    assert!(states.install_owned_player_self_use_test_condition(
+        &runtime,
+        runtime.owner_fence().map_err(debug)?,
+        stamp,
+        actor,
+        session,
+        &definition,
+        &ApplicationFacts {
+            now: owner.owner_now().get(),
+            base_speed,
+            mana_shield_capacity: 0,
+            target_reentry_protected: false,
+            source_reentry_protected: false,
+            target_is_player: true,
+            decision_root: &root,
+            occurrence: DecisionOccurrenceId::from_bytes(actor.placement_identity()),
+        },
+    ));
+    Ok(())
+}
+
+async fn seed_short_white_skull(h: &Harness) -> TestResult {
+    let updated = sqlx::query("INSERT INTO game_character_pvp_state(character_id,world_id,white_skull_until)
+        VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,clock_timestamp()+interval '2 seconds')
+        ON CONFLICT (character_id) DO UPDATE SET white_skull_until=EXCLUDED.white_skull_until,
+            revision=game_character_pvp_state.revision+1")
+        .bind(id(101).as_slice()).bind(id(42).as_slice()).execute(&h.pool).await?;
+    assert_eq!(updated.rows_affected(), 1);
+    Ok(())
+}
+
+async fn wait_for_white_skull_expiry(h: &Harness) -> TestResult {
+    tokio::time::timeout(Duration::from_secs(5), async {
+        loop {
+            let expired: bool = sqlx::query_scalar("SELECT white_skull_until<=clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid")
+                .bind(id(101).as_slice()).fetch_one(&h.pool).await?;
+            if expired {
+                return Ok::<(), sqlx::Error>(());
+            }
+            tokio::time::sleep(Duration::from_millis(20)).await;
+        }
+    }).await??;
+    Ok(())
+}
+
 async fn paid_splash(
     h: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
@@ -269,7 +333,7 @@ async fn paid_splash(
     use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
 
     let bounty = mode == 18;
-    let arrow = if mode == 17 { 35901 } else { 3449 };
+    let arrow = if matches!(mode, 17 | 52) { 35901 } else { 3449 };
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
     for (character, weapon, projectile, ammo) in
@@ -278,7 +342,7 @@ async fn paid_splash(
         if mode == 37 && character == SPLASH_SECOND_SHOOTER {
             continue;
         }
-        let weapon_id = if mode == 45 && character == 41 { 3071 } else { 3350 };
+        let weapon_id = if matches!(mode, 45 | 49) && character == 41 { 3071 } else { 3350 };
         for (seed, item, count, slot) in [(weapon, weapon_id, 1, 6_i16), (projectile, ammo, 10, 10)] {
             sqlx::raw_sql(sqlx::AssertSqlSafe(
                 crate::durability::item_fee_burn::test_support::item(
@@ -303,13 +367,13 @@ async fn paid_splash(
     }
     tx.commit().await?;
     assert_eq!(owner.expert_fight_modes(actor, session, 1, ExpertFightModes {
-        modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
+        modes: attack::FightModes { secure: mode == 50, ..attack::FightModes::DEFAULT },
         expert: if mode == 38 { ExpertMode::WhiteHand } else { ExpertMode::RedFist },
     }).await.map_err(debug)?, attack::AttackIntentDisposition::Ok);
     const RAT_HEALTH: i64 = 10_000;
     const START: u32 = 10;
     const WAND_MANA: u32 = 50;
-    let (life, mana) = if bounty || mode == 45 { (0, 0) } else { (5_000, 4_000) };
+    let (life, mana) = if bounty || matches!(mode, 45 | 49) { (0, 0) } else { (5_000, 4_000) };
     let (rat, rat_actor, victim_ref) = {
         let mut runtime = owner.runtime.lock().await;
         runtime.install_companion_policies(content.policies().clone()).map_err(debug)?;
@@ -331,11 +395,11 @@ async fn paid_splash(
         let mut states = owner.states.spell_states.lock().await;
         let shooter = states.get_mut(&runtime, actor, session).ok_or("shooter")?;
         shooter.facts.level = 150;
-        if mode == 45 {
+        if matches!(mode, 45 | 49) {
             shooter.facts.vocation = crate::spell::Vocation::Sorcerer;
             shooter.facts.max_mana = WAND_MANA;
         }
-        shooter.restore_saved_vitals(START, if mode == 45 { WAND_MANA } else { START });
+        shooter.restore_saved_vitals(START, if matches!(mode, 45 | 49) { WAND_MANA } else { START });
         let mut offence = EquippedOffence {
             life_leech: life,
             mana_leech: mana,
@@ -355,6 +419,26 @@ async fn paid_splash(
             },
         )
     };
+    if mode == 50 {
+        use crate::gameplay_transport::attack::io_test::{self, Phase};
+        seed_short_white_skull(h).await?;
+        let (entered, resume) = io_test::arm(Phase::Selection);
+        let (disposition, change) = tokio::join!(
+            owner.select_attack_target(actor, session, 2, Some(victim_ref)),
+            async {
+                let expired = async {
+                    tokio::time::timeout(Duration::from_secs(5), entered.notified()).await?;
+                    wait_for_white_skull_expiry(h).await
+                }.await;
+                resume.notify_one();
+                expired
+            }
+        );
+        change?;
+        assert_eq!(disposition, attack::AttackIntentDisposition::Rejected);
+        assert_eq!(owner.observe_actor_combat_state(actor, session).await.ok_or("shooter")?.target, None);
+        return Ok(());
+    }
     if matches!(mode, 43 | 44 | 46) {
         use crate::gameplay_transport::attack::io_test::{self, Phase};
         let command = owner.select_attack_target(actor, session, 2, Some(victim_ref));
@@ -404,7 +488,7 @@ async fn paid_splash(
             actor,
             session,
             command,
-            if bounty || matches!(mode, 21 | 22 | 26 | 33 | 34 | 37 | 38 | 40 | 41) { victim_ref } else { rat },
+            if bounty || matches!(mode, 21 | 22 | 26 | 33 | 34 | 37 | 38 | 40 | 41 | 48 | 49 | 53 | 54) { victim_ref } else { rat },
         ),
         (second_shooter, second_session, 2, rat),
     ] {
@@ -415,6 +499,98 @@ async fn paid_splash(
             attack::AttackIntentDisposition::Ok
         );
         owner.refresh_attack_weapon(source, source_session).await;
+    }
+    if matches!(mode, 48 | 49 | 51..=54) {
+        use crate::gameplay_transport::attack::io_test::{self, Phase};
+        owner.select_attack_target(second_shooter, second_session, 3, None).await;
+        let before = health(owner, victim).await?;
+        let now = owner.owner_now();
+        if matches!(mode, 53 | 54) {
+            let mut busy = arm(Point::ImpactHolderBusy);
+            owner.drain_auto_attacks_at(now).await;
+            assert_eq!(busy.try_recv(), Ok(()), "the old impact is queued");
+            let choose_monster = async {
+                assert_eq!(owner.select_attack_target(actor, session, 3, None).await, attack::AttackIntentDisposition::Ok);
+                assert_eq!(owner.select_attack_target(actor, session, 4, Some(rat)).await, attack::AttackIntentDisposition::Ok);
+                // Keep the new shot from legally splashing the old victim.
+                assert_eq!(
+                    owner.set_fight_modes(actor, session, attack::FightModes {
+                        secure: true, ..attack::FightModes::DEFAULT
+                    }).await,
+                    attack::AttackIntentDisposition::Ok,
+                );
+            };
+            let rat_before = owner.runtime.lock().await.companion_snapshot(rat_actor).map_err(debug)?.health;
+            let interval = oteryn_gameplay_combat_rules::attack::AttackConstants::checked_in()
+                .ok_or("attack constants")?.attack_interval_micros();
+            let next = now.checked_add(interval).map_err(debug)?;
+            owner.refresh_attack_weapon_at(actor, session, next).await;
+            let _busy = arm(Point::ImpactHolderBusy);
+            if mode == 53 {
+                choose_monster.await;
+                owner.drain_auto_attacks_at(next).await;
+            } else {
+                let (entered, resume) = io_test::arm(Phase::PvpQualification);
+                let (_, changed) = tokio::join!(owner.drain_auto_attacks_at(next), async {
+                    let changed = tokio::time::timeout(Duration::from_secs(5), async {
+                        entered.notified().await;
+                        choose_monster.await;
+                    }).await;
+                    resume.notify_one();
+                    changed
+                });
+                changed?;
+            }
+            assert!(owner.runtime.lock().await.companion_snapshot(rat_actor).map_err(debug)?.health < rat_before, "the new PvE target swings even while PvP qualification is busy");
+        } else {
+            if matches!(mode, 48 | 49) {
+                assert_eq!(
+                    owner.set_fight_modes(actor, session, attack::FightModes {
+                        secure: true, ..attack::FightModes::DEFAULT
+                    }).await,
+                    attack::AttackIntentDisposition::Ok,
+                );
+                seed_short_white_skull(h).await?;
+            }
+            let (entered, resume) = io_test::arm(if mode == 49 { Phase::Projectile } else { Phase::Payment });
+            let mut switch = None;
+            let (_, changed) = tokio::join!(owner.drain_auto_attacks_at(now), async {
+                let change = async {
+                    tokio::time::timeout(Duration::from_secs(5), entered.notified()).await?;
+                    match mode {
+                        48 | 49 => wait_for_white_skull_expiry(h).await?,
+                        51 => switch = Some(owner.states.player_trades.hold_for_switch(victim_session).map_err(debug)?),
+                        52 => install_splash_invisibility(owner, victim, victim_session).await?,
+                        _ => return Err("unexpected combat re-proof case".into()),
+                    }
+                    Ok::<(), Box<dyn std::error::Error>>(())
+                }.await;
+                resume.notify_one();
+                change
+            });
+            changed?;
+            if mode == 48 {
+                let ammo: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
+                    .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
+                assert_eq!(ammo, 10, "expired mark cannot spend ammunition");
+            } else {
+                let runtime = owner.runtime.lock().await;
+                let states = owner.states.spell_states.lock().await;
+                let vitals = states.get(&runtime, actor, session).ok_or("shooter")?.vitals();
+                if mode == 49 {
+                    assert_eq!(vitals.mana, WAND_MANA);
+                } else {
+                    let damage = u32::try_from(RAT_HEALTH - runtime.companion_snapshot(rat_actor).map_err(debug)?.health)?;
+                    assert!(damage > 0, "the legal creature still takes damage");
+                    assert_eq!((vitals.health, vitals.mana), (
+                        START + leech_amount_for_targets(damage, life, 1),
+                        START + leech_amount_for_targets(damage, mana, 1),
+                    ));
+                }
+            }
+        }
+        assert_eq!(health(owner, victim).await?, before);
+        return Ok(());
     }
     if matches!(mode, 21..=26 | 32..=34 | 37..=38 | 40..=42 | 45) {
         use crate::gameplay_transport::attack::io_test::{self, Phase};
@@ -985,7 +1161,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             28 => Some(SplashCase::BusyHolder),
             30 => Some(SplashCase::FullLedger),
             31 => Some(SplashCase::FullAggression),
-            17..=26 | 32..=34 | 37..=38 | 40..=46 => Some(SplashCase::LatePayment),
+            17..=26 | 32..=34 | 37..=38 | 40..=46 | 48..=54 => Some(SplashCase::LatePayment),
             _ => None,
         };
         if splash.is_some() {

@@ -195,3 +195,38 @@ fn pvp_paid_splash_departed_retaliation_ally_preserves_ammo() -> TestResult {
 fn pvp_lethal_cleave_primary_keeps_player_impact() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(39))
 }
+
+#[test]
+fn pvp_live_ammo_reproves_expiring_white_skull() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(48))
+}
+
+#[test]
+fn pvp_live_wand_reproves_expiring_white_skull() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(49))
+}
+
+#[test]
+fn pvp_live_selection_reproves_expiring_white_skull() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(50))
+}
+
+#[test]
+fn pvp_live_burst_leech_excludes_switch_held_player() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(51))
+}
+
+#[test]
+fn pvp_live_diamond_leech_excludes_invisible_player() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(52))
+}
+
+#[test]
+fn pvp_live_cancelled_impact_does_not_stall_new_pve_target() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(53))
+}
+
+#[test]
+fn pvp_live_rechecks_cancelled_lineage_when_qualification_is_busy() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(54))
+}

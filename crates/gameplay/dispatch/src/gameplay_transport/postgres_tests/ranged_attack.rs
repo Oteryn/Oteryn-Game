@@ -8,11 +8,11 @@ use crate::foundation::{
 };
 use crate::spell::Vocation;
 use oteryn_gameplay_combat_rules::resolution::{
-    equipped_offence::{CRITICAL_ROLL_MAX, CRITICAL_ROLL_MIN, EquippedOffence, FATAL_ROLL_MAX},
+    equipped_offence::{
+        CRITICAL_ROLL_MAX, CRITICAL_ROLL_MIN, EquippedOffence, FATAL_ROLL_MAX,
+        leech_amount_for_targets,
+    },
     swing_draw,
-};
-use oteryn_gameplay_combat_rules::resolution::equipped_offence::{
-    EquippedOffence, leech_amount_for_targets,
 };
 use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
@@ -173,13 +173,11 @@ fn ranged_scenario(
 ) -> TestResult {
     let scripted = projectile != 3447;
     let area = matches!(projectile, 3449 | 35901) && !black;
-    let check_area_leech = matches!(projectile, 3449 | 35901) && !black;
     const LEECH_START: u32 = 20;
-    let mut area_offence = EquippedOffence::from_sums(0, 0, 1600, 800);
-    if check_area_leech {
-        // Keep both rats in the blast even if the shot's accuracy roll would miss.
-        area_offence.perfect_shot.insert(u16::try_from(distance)?, 1);
-    }
+    let area_offence = EquippedOffence {
+        weapon_tier: 10,
+        ..EquippedOffence::from_sums(0, 0, 1600, 800)
+    };
     let starter_element = match weapon {
         21348 => Some(("fire", ProjectV2RangedElement::Fire)),
         21350 => Some(("ice", ProjectV2RangedElement::Ice)),
@@ -578,10 +576,6 @@ fn ranged_scenario(
             let mut states = owner.states.spell_states.lock().await;
             let state = states.get_mut(&runtime, actor, session).ok_or("player")?;
             state.restore_saved_vitals(1000, mana);
-            if check_area_leech {
-                state.restore_saved_vitals(LEECH_START, LEECH_START);
-                state.install_equipped_offence(area_offence.clone());
-            }
             let build = crate::durability::character_build::DurableBuildState::new(
                 vocation,
                 (0, 0),
@@ -592,10 +586,7 @@ fn ranged_scenario(
                 .enable_owned_training(&build, native.training_formula().ok_or("training formula")?)
                 .map_err(debug)?;
             if area {
-                let offence = EquippedOffence {
-                    weapon_tier: 10,
-                    ..EquippedOffence::default()
-                };
+                state.restore_saved_vitals(LEECH_START, LEECH_START);
                 let (_, neighbour) = splash.ok_or("area targets")?;
                 let digest = runtime.content_pin().server_artifact_digest();
                 let root = GameplayDecisionRoot::from_bytes(digest);
@@ -618,7 +609,7 @@ fn ranged_scenario(
                         let fatal = |root| {
                             draw(root, b"fatal-hit", "attack.fatal-hit", 0, FATAL_ROLL_MAX)
                                 .and_then(|roll| u64::try_from(roll).ok())
-                                .map(|roll| offence.fatal(100, roll))
+                                .map(|roll| area_offence.fatal(100, roll))
                         };
                         draw(&root, b"hit-chance", "attack.hit-chance", 0, 99) == Some(0)
                             && draw(
@@ -628,12 +619,12 @@ fn ranged_scenario(
                                 CRITICAL_ROLL_MIN as i64,
                                 CRITICAL_ROLL_MAX as i64,
                             )
-                            .is_some_and(|roll| roll <= i64::from(offence.player_critical().0))
+                            .is_some_and(|roll| roll <= i64::from(area_offence.player_critical().0))
                             && fatal(&root) == Some(160)
                             && fatal(&neighbour_root) == Some(100)
                     })
                     .ok_or("shared critical and fatal blast command")?;
-                state.install_equipped_offence(offence);
+                state.install_equipped_offence(area_offence.clone());
             }
         }
         if quiver_slot.is_some() || starter {

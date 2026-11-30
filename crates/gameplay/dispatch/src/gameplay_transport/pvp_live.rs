@@ -377,13 +377,16 @@ impl PreparedSwingTarget {
         })
     }
 
-    pub(super) fn visible_to_source(
+    pub(super) fn allows_combat(
         &self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
+        trades: &super::player_trade::TradeBook,
         now: SemanticTimeMicros,
     ) -> bool {
         !states.player_hidden_from(runtime, self.source.0, self.target.0, now)
+            && trades.allows_combat_write(self.source.1, [])
+            && trades.allows_combat_write(self.target.1, [])
     }
 
     pub(super) fn target(&self) -> ExactActorRef {
@@ -493,7 +496,7 @@ impl SwingPvpLegality {
         runtime: &ChannelRuntimeV1,
         modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
     ) -> Option<bool> {
-        self.facts.refresh_group_aggressor(runtime);
+        self.facts.refresh_for_swing(runtime)?;
         check_player_legality(&self.facts, modes, self.source, self.target, false)
             .ok()
             .map(|()| self.facts.target_black)
@@ -646,16 +649,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(false);
         };
         let target = effect.target;
+        let source = batch.caster;
+        let command = batch.command;
+        let source_session = command.game_session_id();
+        let runtime_allows =
+            move |owner: &Self,
+                  (prepared, room): (&PreparedSwingTarget, &QualifiedNativeEntryRoom),
+                  runtime: &ChannelRuntimeV1,
+                  states: &ChannelSpellStates,
+                  objects: &LocalObjectRuntime,
+                  attack: &super::attack::ChannelAttackStates| {
+                !(cleave && attack.expert_modes(source, source_session).modes.secure)
+                    && prepared.current_for(runtime, states, room, objects)
+                    && prepared.allows_combat(
+                        runtime,
+                        states,
+                        &owner.states.player_trades,
+                        owner.owner_now(),
+                    )
+                    && attack.holds_swing(
+                        (runtime, states),
+                        source,
+                        source_session,
+                        primary,
+                        command,
+                        extension,
+                    )
+            };
         // A busy holder happens before there is a physical reservation or an unresolved write.
         // Leave the queued impact available to retry with its original ordinal.
         #[cfg(test)]
         if faults::take(faults::Point::SwingHolderBusy) {
             return Err(DurabilityError::RootUnavailable);
         }
-        let Some(fence) = self
-            .current_quest_fence_durable(batch.command.game_session_id())
-            .await?
-        else {
+        let Some(fence) = self.current_quest_fence_durable(source_session).await? else {
             return Ok(false);
         };
         let pass = self.root.try_issue_semantic_pass()?;
@@ -663,7 +690,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut states = self.states.spell_states.lock().await;
         {
             let objects = self.door.lock().await;
-            if !prepared.current_for(&runtime, &states, room, &objects) {
+            let attack = self.states.attack.lock().await;
+            if !runtime_allows(
+                self,
+                (&prepared, room),
+                &runtime,
+                &states,
+                &objects,
+                &attack,
+            ) {
                 return Ok(false);
             }
         }
@@ -763,8 +798,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         tx.into_inner().rollback().await?;
                         return Ok(SwingWrite::Rejected);
                     };
-                    let source = hit.batch.caster;
-                    let source_session = hit.batch.command.game_session_id();
                     let target_session = prepared.target.1;
                     if legality
                         .protection
@@ -828,6 +861,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     #[cfg(test)]
                     super::attack::io_test::pause(super::attack::io_test::Phase::PvpFinal).await;
                     // Never wait on a Channel lock with a SQL transaction open.
+                    let marked = legality.facts.marked;
+                    let relation = legality.facts.relation;
                     let mut validate = || {
                         let runtime = owner.runtime.try_lock().map_err(|_| {
                             #[cfg(test)]
@@ -851,28 +886,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .try_lock()
                             .map_err(|_| DurabilityError::RootUnavailable)?;
                         let modes = attack.expert_modes(source, source_session);
-                        if (cleave && modes.modes.secure)
-                            || !prepared.current_for(&runtime, &states, room, &objects)
-                            || !prepared.visible_to_source(&runtime, &states, owner.owner_now())
-                            || !attack.holds_swing(
-                                (&runtime, &states),
-                                source,
-                                source_session,
-                                primary,
-                                window.attempt().batch.command,
-                                extension,
-                            )
-                            || !owner
-                                .states
-                                .player_trades
-                                .allows_combat_write(source_session, [])
-                            || !owner.states.player_trades.allows_combat_write(
-                                target_session,
-                                protection.spends.iter().copied(),
-                            )
+                        if !runtime_allows(
+                            owner,
+                            (prepared, room),
+                            &runtime,
+                            &states,
+                            &objects,
+                            &attack,
+                        ) || !owner
+                            .states
+                            .player_trades
+                            .allows_combat_write(target_session, protection.spends.iter().copied())
                             || legality.black(&runtime, modes) != Some(protection.target.black)
                         {
                             return Ok(false);
+                        }
+                        if legality.facts.marked != marked || legality.facts.relation != relation {
+                            return Err(DurabilityError::RootUnavailable);
                         }
                         let hit = window.attempt_mut();
                         if hit

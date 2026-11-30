@@ -148,10 +148,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         if attack.target_selection_revision(actor, game_session_id) != revision
             || !prepared.current_for(&runtime, &states, room, &objects)
-            || !self
-                .states
-                .player_trades
-                .allows_combat_write(game_session_id, [])
+            || !prepared.allows_combat(&runtime, &states, &self.states.player_trades, now)
             || legality
                 .black(&runtime, attack.expert_modes(actor, game_session_id))
                 .is_none()
@@ -169,13 +166,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     ) -> oteryn_protocol_oteryn::attack::AttackIntentDisposition {
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
-        let mut attack = self.states.attack.lock().await;
         if states.get(&runtime, actor, game_session_id).is_some()
-            && attack.set_modes(&runtime, actor, game_session_id, modes)
+            && self
+                .states
+                .attack
+                .lock()
+                .await
+                .set_modes(&runtime, actor, game_session_id, modes)
         {
             oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
         } else {
-            AttackIntentDisposition::Rejected
+            oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected
         }
     }
 

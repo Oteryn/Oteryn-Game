@@ -7,6 +7,7 @@ use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
 use oteryn_gameplay_combat_rules::pvp::{PvpRelation, WorldPvpType};
 use sqlx::{Postgres, Row, Transaction};
+use std::time::Instant;
 
 #[path = "pvp_live_ledger.rs"]
 mod ledger;
@@ -52,7 +53,8 @@ pub struct LivePvpFacts {
     pub marked: bool,
     pub post_login_immune: bool,
     same_party: bool,
-    group_aggressor_placements: Vec<Vec<u8>>,
+    group_aggressors: Vec<(Vec<u8>, f64)>,
+    timing: PvpTiming,
     attacker: [u8; 16],
     target: [u8; 16],
     world_id: [u8; 16],
@@ -60,14 +62,52 @@ pub struct LivePvpFacts {
     target_placement: [u8; 16],
 }
 
+/// Compare database deadlines on the monotonic clock. The SQL statement sampled
+/// its time between send and receive, so either bound can be the actual time.
+#[derive(Debug)]
+struct PvpTiming {
+    sent: Instant,
+    received: Instant,
+    sampled: f64,
+    actor_black: Option<f64>,
+    target_black: Option<f64>,
+    marked: Option<f64>,
+    retaliation: Option<f64>,
+    war: Option<f64>,
+    immune: Option<f64>,
+}
+
 impl LivePvpFacts {
-    pub fn refresh_group_aggressor(&mut self, runtime: &ChannelRuntimeV1) {
-        self.relation.target_aggressor_of_actor_group = !self.group_aggressor_placements.is_empty()
-            && runtime.visible_entities().players.iter().any(|player| {
-                self.group_aggressor_placements.iter().any(|placement| {
-                    placement.as_slice() == player.actor.placement_identity()
-                })
-            });
+    /// Re-evaluate the timed facts and placed allies after the detached read.
+    /// A deadline inside the sampling uncertainty has no commit-time proof.
+    pub fn refresh_for_swing(&mut self, runtime: &ChannelRuntimeV1) -> Option<()> {
+        let now = Instant::now();
+        let earliest = self.timing.sampled + now.duration_since(self.timing.received).as_secs_f64();
+        let latest = self.timing.sampled + now.duration_since(self.timing.sent).as_secs_f64();
+        let active = |until: Option<f64>| match until {
+            Some(until) if until > latest => Some(true),
+            Some(until) if until > earliest => None,
+            _ => Some(false),
+        };
+        self.actor_black = active(self.timing.actor_black)?;
+        self.target_black = active(self.timing.target_black)?;
+        self.relation.war_between = active(self.timing.war)?;
+        self.relation.target_aggressor_of_actor = active(self.timing.retaliation)?;
+        self.marked = self.relation.target_aggressor_of_actor || active(self.timing.marked)?;
+        self.post_login_immune = self.timing.immune.is_none() || active(self.timing.immune)?;
+        self.relation.target_aggressor_of_actor_group = false;
+        if !self.group_aggressors.is_empty() {
+            let players = runtime.visible_entities().players;
+            for (placement, until) in &self.group_aggressors {
+                if players.iter().any(|player| placement.as_slice() == player.actor.placement_identity())
+                    && active(Some(*until))?
+                {
+                    self.relation.target_aggressor_of_actor_group = true;
+                    break;
+                }
+            }
+        }
+        Some(())
     }
 }
 
@@ -177,12 +217,20 @@ pub async fn read_prepared_live_pvp_in_transaction(
         .bind(attacker.as_slice()).bind(target_id.as_slice()).fetch_one(&mut **tx).await?;
     let group: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id) WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=encode($2,'hex')::uuid) OR EXISTS(SELECT 1 FROM game_guild_members a JOIN game_guild_members b USING(guild_id) WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=encode($2,'hex')::uuid)")
         .bind(attacker.as_slice()).bind(target_id.as_slice()).fetch_one(&mut **tx).await?;
-    let retaliation:bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_pvp_aggression WHERE attacker=encode($2,'hex')::uuid AND target=encode($1,'hex')::uuid AND until_at>clock_timestamp() AND scope_generation=$3::text::numeric AND attacker_placement=$4 AND target_placement=$5)")
-        .bind(attacker.as_slice()).bind(target_id.as_slice()).bind(authority.scope_generation().to_string()).bind(target.placement_identity().as_slice()).bind(actor.placement_identity().as_slice()).fetch_one(&mut **tx).await?;
+    let retaliation: Option<f64> = sqlx::query_scalar(
+        "SELECT EXTRACT(EPOCH FROM until_at)::double precision
+         FROM game_character_pvp_aggression
+         WHERE attacker=encode($2,'hex')::uuid AND target=encode($1,'hex')::uuid
+         AND scope_generation=$3::text::numeric AND attacker_placement=$4 AND target_placement=$5",
+    )
+    .bind(attacker.as_slice()).bind(target_id.as_slice())
+    .bind(authority.scope_generation().to_string())
+    .bind(target.placement_identity().as_slice()).bind(actor.placement_identity().as_slice())
+    .fetch_optional(&mut **tx).await?;
     // A protected ally must still occupy its current placement in this Channel. Membership
     // comes from the same durable party/guild rows as rule 5, never a client-supplied id.
-    let group_aggressor_placements: Vec<Vec<u8>> = sqlx::query_scalar(
-        "SELECT DISTINCT ag.target_placement FROM game_character_pvp_aggression ag \
+    let group_aggressors: Vec<(Vec<u8>, f64)> = sqlx::query_as(
+        "SELECT DISTINCT ag.target_placement, EXTRACT(EPOCH FROM ag.until_at)::double precision FROM game_character_pvp_aggression ag \
          WHERE ag.attacker=encode($2,'hex')::uuid AND ag.until_at>clock_timestamp() \
          AND ag.scope_generation=$3::text::numeric AND ag.attacker_placement=$4 \
          AND ag.target_placement=ANY($5::bytea[]) AND (\
@@ -198,24 +246,64 @@ pub async fn read_prepared_live_pvp_in_transaction(
     .bind(&prepared.placements)
     .fetch_all(&mut **tx)
     .await?;
-    let row=sqlx::query("SELECT COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false) AS actor_black, COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid),false) AS target_black, COALESCE((SELECT (skull>0 AND skull_until>clock_timestamp()) OR white_skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid),false) OR EXISTS(SELECT 1 FROM game_character_revenge_marks WHERE victim_character_id=encode($1,'hex')::uuid AND killer_character_id=encode($2,'hex')::uuid AND avenged_at IS NULL AND expires_at>clock_timestamp()) AS marked, (SELECT authorization_decided_at>floor(extract(epoch FROM clock_timestamp()))::bigint-10 FROM game_durability_fresh_admission_receipts r JOIN game_durability_reconnect_sessions s ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key WHERE s.game_session_id=encode($3,'hex')::uuid) AS immune")
-        .bind(attacker.as_slice()).bind(target_id.as_slice()).bind(authority.game_session_id().as_bytes().as_slice()).fetch_one(&mut **tx).await?;
-    let war_between = war_between_in_transaction(tx, &attacker, &target_id).await?;
+    let sent = Instant::now();
+    let row = sqlx::query(
+        "SELECT EXTRACT(EPOCH FROM statement_timestamp())::double precision AS sampled,
+           (SELECT EXTRACT(EPOCH FROM skull_until)::double precision
+            FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid AND skull=2)
+            AS actor_black,
+           (SELECT EXTRACT(EPOCH FROM skull_until)::double precision
+            FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid AND skull=2)
+            AS target_black,
+           EXTRACT(EPOCH FROM GREATEST(
+             (SELECT GREATEST(CASE WHEN skull>0 THEN skull_until END, white_skull_until)
+              FROM game_character_pvp_state WHERE character_id=encode($2,'hex')::uuid),
+             (SELECT MAX(expires_at) FROM game_character_revenge_marks
+              WHERE victim_character_id=encode($1,'hex')::uuid
+                AND killer_character_id=encode($2,'hex')::uuid AND avenged_at IS NULL)
+           ))::double precision AS marked,
+           (SELECT (authorization_decided_at + 10)::double precision
+            FROM game_durability_fresh_admission_receipts r
+            JOIN game_durability_reconnect_sessions s
+              ON COALESCE(s.fresh_replay_key,s.initial_fresh_replay_key)=r.replay_key
+            WHERE s.game_session_id=encode($3,'hex')::uuid) AS immune",
+    )
+    .bind(attacker.as_slice())
+    .bind(target_id.as_slice())
+    .bind(authority.game_session_id().as_bytes().as_slice())
+    .fetch_one(&mut **tx)
+    .await?;
+    let received = Instant::now();
+    let war = war_end_in_transaction(tx, &attacker, &target_id).await?;
+    let timing = PvpTiming {
+        sent,
+        received,
+        sampled: row.try_get("sampled")?,
+        actor_black: row.try_get("actor_black")?,
+        target_black: row.try_get("target_black")?,
+        marked: row.try_get("marked")?,
+        retaliation,
+        war,
+        immune: row.try_get("immune")?,
+    };
+    let active = |until: Option<f64>| until.is_some_and(|until| until > timing.sampled);
+    let retaliating = active(retaliation);
     Ok(LivePvpFacts {
         world,
         relation: PvpRelation {
-            war_between,
+            war_between: active(war),
             same_party_or_guild: Some(group),
             friendly_fire: false,
-            target_aggressor_of_actor: retaliation,
-            target_aggressor_of_actor_group: !group_aggressor_placements.is_empty(),
+            target_aggressor_of_actor: retaliating,
+            target_aggressor_of_actor_group: group_aggressors.iter().any(|(_, until)| active(Some(*until))),
         },
-        actor_black: row.try_get("actor_black")?,
-        target_black: row.try_get("target_black")?,
-        marked: retaliation || row.try_get::<bool, _>("marked")?,
-        post_login_immune: row.try_get::<Option<bool>, _>("immune")?.unwrap_or(true),
+        actor_black: active(timing.actor_black),
+        target_black: active(timing.target_black),
+        marked: retaliating || active(timing.marked),
+        post_login_immune: timing.immune.is_none() || active(timing.immune),
         same_party,
-        group_aggressor_placements,
+        group_aggressors,
+        timing,
         attacker,
         target: target_id,
         world_id,
@@ -229,7 +317,15 @@ async fn war_between_in_transaction(
     attacker: &[u8; 16],
     target: &[u8; 16],
 ) -> std::result::Result<bool, sqlx::Error> {
-    sqlx::query_scalar(concat!("SELECT EXISTS(SELECT 1 FROM game_guild_members a JOIN game_guild_members b ON b.character_id=encode($2,'hex')::uuid JOIN game_guild_wars w ON ", super::guild_war::active_war_predicate!(), " AND ((w.declaring_guild=a.guild_id AND w.opposing_guild=b.guild_id) OR (w.opposing_guild=a.guild_id AND w.declaring_guild=b.guild_id)) JOIN game_character_roots r ON r.character_id=a.character_id AND r.world_id=w.world_id WHERE a.character_id=encode($1,'hex')::uuid)"))
+    Ok(war_end_in_transaction(tx, attacker, target).await?.is_some())
+}
+
+async fn war_end_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    attacker: &[u8; 16],
+    target: &[u8; 16],
+) -> std::result::Result<Option<f64>, sqlx::Error> {
+    sqlx::query_scalar(concat!("SELECT MAX(w.ends_at)::double precision / 1000 FROM game_guild_members a JOIN game_guild_members b ON b.character_id=encode($2,'hex')::uuid JOIN game_guild_wars w ON ", super::guild_war::active_war_predicate!(), " AND ((w.declaring_guild=a.guild_id AND w.opposing_guild=b.guild_id) OR (w.opposing_guild=a.guild_id AND w.declaring_guild=b.guild_id)) JOIN game_character_roots r ON r.character_id=a.character_id AND r.world_id=w.world_id WHERE a.character_id=encode($1,'hex')::uuid"))
         .bind(attacker.as_slice()).bind(target.as_slice()).fetch_one(&mut **tx).await
 }
 
