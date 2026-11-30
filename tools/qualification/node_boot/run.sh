@@ -497,6 +497,7 @@ import sys
 
 work = Path(sys.argv[1])
 world, *accounts = sys.argv[2:]
+row_accounts = {}
 env = json.loads((work / "portal/secrets/env.json").read_text())
 binary = json.loads((work / "identity.json").read_text())["portal_binary"]
 
