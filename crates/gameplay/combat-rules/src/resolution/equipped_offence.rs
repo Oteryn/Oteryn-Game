@@ -20,11 +20,10 @@ pub struct EquippedOffence {
     pub paralysis_deflection_percent: u8,
     /// EQMOD2: hundredths of a percent, before defence; extension hits never crit/leech.
     pub cleave: u64,
-    /// Canary item.cpp:571-583,607-619: installed weapon and boots tiers.
+    /// Forge tiers of the equipped weapon, helmet and boots.
     pub weapon_tier: u8,
-    pub boots_tier: u8,
-    /// Installed tier of the item in the head slot.
     pub helmet_tier: u8,
+    pub boots_tier: u8,
     pub reflect_percent: u64,
     /// Physical reflection points; other elements receive only reflectpercentall.
     pub reflect_flat: u32,
