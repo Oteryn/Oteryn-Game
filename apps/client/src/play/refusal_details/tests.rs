@@ -152,3 +152,10 @@ fn clhud_step_and_use_driver_present_every_detail_and_clear_success() -> Result<
         .join()
         .map_err(|_| "refusal detail driver thread failed")?
 }
+
+#[test]
+fn cgap_0066_refusal_detail() -> Result<(), Box<dyn std::error::Error>> {
+    clhud_step_and_use_driver_present_every_detail_and_clear_success()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0066-refusal-detail", "supported", &[])
+}

@@ -189,22 +189,7 @@ pub(super) async fn walk_to_probe(
     for &direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("planned STEP has no landing")?;
-        let step = harness_support::route_step(
-            client,
-            direction,
-            ActorPosition {
-                x: i32::from(expected.x),
-                y: i32::from(expected.y),
-                floor: -i16::from(expected.floor),
-            },
-        )
-        .await?;
-        if step.step_wait_ms != 0 {
-            client
-                .service_liveness(Duration::from_millis(u64::from(step.step_wait_ms)))
-                .await?;
-        }
-        verdict::Harness::global().progress("walk");
+        harness_support::route_step_expected(client, direction, expected).await?;
         dummy.observe(client)?;
     }
     Ok(())

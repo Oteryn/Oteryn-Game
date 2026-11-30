@@ -636,3 +636,6 @@ fn partner_caption_tracks_the_named_spatial_generation() -> TestResult {
     }
     Ok(())
 }
+
+#[path = "artwork_tests.rs"]
+mod artwork_tests;

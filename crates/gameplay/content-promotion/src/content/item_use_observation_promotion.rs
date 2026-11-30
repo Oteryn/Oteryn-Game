@@ -10,7 +10,7 @@ pub const ITEM_USE_OBSERVATION_PACKET: &[u8] = include_bytes!(
     "../../../../../docs/agents/evidence/OTV2-20261002-item-use-observation-promotion-v1.json"
 );
 pub const ITEM_USE_OBSERVATION_PACKET_SHA256: &str =
-    "26e28db88bf524a27179535ec74ddd47af0c913bd3dd93003436bb45ff77f071";
+    "7cfe16bcec0240d2fbaca9013e87ff2c17ab33354ea3e1c7c067840c2ea6b99d";
 #[derive(Deserialize)]
 struct Packet {
     schema: String,
