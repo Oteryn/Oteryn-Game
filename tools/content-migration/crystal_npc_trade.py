@@ -34,21 +34,27 @@ def regional_additions(root, records):
         offers = []
         identities = set()
         for row in shop["offers"]:
-            identity = row["item"], row["direction"]
+            subtype = row.get("sub_type")
+            identity = row["item"], row["direction"], subtype
             if (
                 identity in identities
                 or row["direction"] not in {"BuyFromPlayer", "SellToPlayer"}
                 or type(row["price"]) is not int
                 or row["price"] <= 0
+                or (subtype is not None and (type(subtype) is not int or not 0 <= subtype <= 65535))
                 or not row["sources"]
             ):
                 raise ValueError(f"{key}: invalid regional addition {row}")
             identities.add(identity)
-            offers.append({
-                "direction": row["direction"],
+            offer = {
                 "item": {"family": "Item", "key": row["item"], "revision": "definition-r1"},
+                "direction": row["direction"],
                 "unit_price": row["price"],
-            })
+            }
+            if subtype is not None:
+                offer["count"] = 1
+                offer["sub_type"] = subtype
+            offers.append(offer)
         if not offers:
             raise ValueError(f"{key}: no regional offers")
         additions[key] = {
