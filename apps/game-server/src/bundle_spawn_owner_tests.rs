@@ -85,6 +85,7 @@ fn a_bundle_spawned_rat_killed_by_a_lethal_hit_respawns_on_the_owner_turn() {
     let realized = executor.block_on(crate::node::serve::realize_bundle_spawns(
         &mut runtime,
         &bundle,
+        0,
         &oteryn_foundation::CancellationToken::new(),
     ));
     assert_eq!(realized.ok(), Some(Some((1, 1))));

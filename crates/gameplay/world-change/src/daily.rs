@@ -183,19 +183,26 @@ pub struct DailyWorldChanges {
     pub fire_from_the_earth: bool,
     #[serde(default)]
     pub world_counters: bool,
+    /// Committed reset selection. Zero is the legacy inactive decision.
+    #[serde(default, skip_serializing_if = "thornfire_inactive")]
+    pub thornfire_stage: u8,
     /// Current counter projection, loaded through the owner; not an immutable daily draw.
     #[serde(skip)]
-    pub counter_stages: [u8; 8],
+    pub counter_stages: [u8; 9],
     #[serde(skip)]
-    pub counter_generations: [u64; 8],
+    pub counter_generations: [u64; 9],
     /// Live personal-quest occurrence IDs for qualified counter lifecycles; zero is unbound.
     /// This projection never changes the immutable daily draw.
     #[serde(skip)]
-    pub counter_quest_occurrences: [u64; 8],
+    pub counter_quest_occurrences: [u64; 9],
     #[serde(skip)]
-    pub counter_progress: [[u64; 3]; 8],
+    pub counter_progress: [[u64; 3]; 9],
     #[serde(skip)]
     pub shared_used_sources_mask: u8,
+}
+
+const fn thornfire_inactive(stage: &u8) -> bool {
+    *stage == 0
 }
 
 impl DailyWorldChanges {
@@ -256,10 +263,11 @@ impl DailyWorldChanges {
             stampede,
             fire_from_the_earth,
             world_counters: true,
-            counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1],
-            counter_generations: [1; 8],
-            counter_quest_occurrences: [0; 8],
-            counter_progress: [[0; 3]; 8],
+            thornfire_stage: 0,
+            counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1, 0],
+            counter_generations: [1; 9],
+            counter_quest_occurrences: [0; 9],
+            counter_progress: [[0; 3]; 9],
             shared_used_sources_mask: 0,
             reset_epoch,
             fury_gates,
@@ -271,6 +279,15 @@ impl DailyWorldChanges {
             grimvale_full_moon: day == GRIMVALE_DAY,
             flower_month: FLOWER_MONTH.contains(month, day),
         }
+    }
+
+    /// Unbound legacy saves omit the new cohort until their first committed reset.
+    pub fn counter_cycles(&self) -> impl Iterator<Item = (&'static str, u64)> + '_ {
+        use crate::counter::CounterKind;
+        CounterKind::ALL
+            .into_iter()
+            .filter(|kind| *kind != CounterKind::Thornfire || self.thornfire_stage != 0)
+            .map(|kind| (kind.key(), self.counter_generations[kind.index()]))
     }
 
     /// Compiled entrance layers selected for this epoch, never paths loaded by the runtime.
@@ -411,10 +428,11 @@ mod tests {
                 stampede: true,
                 fire_from_the_earth: false,
                 world_counters: true,
-                counter_stages: [1, 3, 0, 1, 1, 1, 1, 1],
-                counter_generations: [1; 8],
-                counter_quest_occurrences: [0; 8],
-                counter_progress: [[0; 3]; 8],
+                thornfire_stage: 0,
+                counter_stages: [1, 3, 0, 1, 1, 1, 1, 1, 0],
+                counter_generations: [1; 9],
+                counter_quest_occurrences: [0; 9],
+                counter_progress: [[0; 3]; 9],
                 shared_used_sources_mask: 0,
             }
         );

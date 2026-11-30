@@ -37,6 +37,7 @@ mod harvest;
 pub(crate) mod marriage;
 mod sculpture;
 mod skinning;
+mod thornfire;
 pub mod soulpit;
 pub use crusher::CRUSHER_KEY;
 pub use enchanting::EnchantingCraft;
@@ -441,6 +442,11 @@ async fn write<C: ItemLoopContent>(
             recipe: prepared.conversion.recipe.clone(),
             outputs: prepared.conversion.outputs.clone(),
         })
+    } else if request.gathering.is_some()
+        && let Some(material @ (oteryn_gameplay_world_change::phase::EMPTY_BUCKET
+            | oteryn_gameplay_world_change::phase::FILLED_BUCKET)) = source_item_id(&definition)
+    {
+        thornfire::prepare(tx, fence, request, material, native).await?
     } else if let Some(gathering) = &request.gathering {
         let bait = if gathering.mutation.tool_key == "oteryn:item.tibia.i9306"
             && u16::try_from(gathering.mutation.before).is_ok_and(|target| {
@@ -908,6 +914,12 @@ async fn write<C: ItemLoopContent>(
         } else if let Some((parent, _)) = nested {
             output["nested_parent"] = json!(parent);
         }
+        if conversion.recipe == thornfire::RELEASE {
+            output["scope_generation"] = json!(fence.scope_ownership_generation.get());
+        }
+        if conversion.recipe == thornfire::REFILL {
+            output["decay"] = json!({"duration_millis":3600000,"target":{"family":"Item","key":"oteryn:item.tibia.i12819","revision":"definition-r1"}});
+        }
         outputs.push(output);
     }
     let ingredient_before: Option<Value> = match request.ingredient {
@@ -969,6 +981,10 @@ async fn write<C: ItemLoopContent>(
         .await?
     {
         return Ok(UseDisposition::StaleState);
+    }
+    if matches!(conversion.recipe.as_str(), thornfire::EXTINGUISH | thornfire::RELEASE) {
+        let gathering = request.gathering.as_ref().ok_or(DurabilityError::InvalidStoredState)?;
+        thornfire::record_extinction(tx, fence, gathering, occurred, conversion.recipe == thornfire::RELEASE, &event).await?;
     }
     if let Some(prepared) = &skinning {
         skinning::record(tx, fence, prepared, &transaction).await?;
@@ -1063,6 +1079,11 @@ async fn write<C: ItemLoopContent>(
         } else {
             sqlx::query("INSERT INTO game_item_container_entries(item_instance_id,world_id,character_id,parent_item_instance_id,placement_ordinal,placed_transaction_id) VALUES(($1->>'item')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,($1->>'ordinal')::numeric,$5::uuid)")
             .bind(&output).bind(world.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(&parent).bind(&transaction).execute(&mut ***tx).await?;
+        }
+        if conversion.recipe == thornfire::REFILL {
+            super::spell_item_temporal::schedule_action_item_in_transaction(
+                tx, &transaction, 1, &output, native.source_digest(), occurred,
+            ).await?;
         }
         if let Some(inscription) = &inscription {
             let item = output["item"]

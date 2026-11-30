@@ -255,6 +255,7 @@ fn scenario(
                 checked.with_daily_map(crate::map::daily::DailyMap {
                     seed: [0; 32],
                     fungus: false,
+                thornfire_stage: 0,
                     grimvale_full_moon: false,
                     items: vec![(13842, (target_pos.x, target_pos.y, -target_pos.floor))],
                     trader: None,

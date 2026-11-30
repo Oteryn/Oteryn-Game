@@ -139,6 +139,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // A replay may acknowledge an already-committed gobbler XP award.
             if result == UseDisposition::Committed {
                 self.states.level_refresh.mark([fence.character_id]);
+                if intent.use_with_map_item.is_some() {
+                    self.project_thornfire_release(command, command_ref, &encoded, &permit)
+                        .await?;
+                }
                 // A recovered receipt also repairs the Channel's physical projection.
                 // Release the item lane before the existing snapshot owner reacquires it.
                 drop(permit);
@@ -654,6 +658,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some((pos, _)) = view::placement_of(key) else {
                 return;
             };
+            if let (Ok(appearance), Ok(revision), Some(data)) = (
+                u16::try_from(row.item),
+                u64::try_from(row.revision),
+                oteryn_gameplay_world_change::phase::membership(),
+            ) && data.station((pos.x, pos.y, -pos.floor), appearance)
+                && let Some(after) = map.facts.quest_callback_replacement(key, appearance)
+            {
+                if !map
+                    .facts
+                    .install_gathering_state(key, revision, after, Some(after))
+                {
+                    return;
+                }
+                continue;
+            }
             let facts = map.facts.pinned();
             let Some(tile) = view::compose_tile(&map.overlay, &facts, pos).ok().flatten() else {
                 return;

@@ -28,6 +28,7 @@ mod planting;
 pub(super) mod rope;
 mod skinning;
 mod terrain;
+mod thornfire;
 
 #[cfg(test)]
 tokio::task_local! {
@@ -262,6 +263,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Some(result)) => {
                 if result == UseDisposition::Committed {
                     self.states.loop_ground.invalidate();
+                    if intent.use_with_map_item.is_some() {
+                        self.project_thornfire_release(
+                            command,
+                            request.command,
+                            &request.intent,
+                            &permit,
+                        )
+                        .await
+                        .ok()?;
+                        drop(permit);
+                        self.refresh_terrain_tools().await;
+                    }
                 }
                 return disposition(result);
             }
@@ -269,7 +282,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // A failed receipt lookup leaves the original command eligible for replay.
             Err(_) => return None,
         }
-        let Some(ItemKey::Instance(source)) = source else {
+        let source = match (source, &intent.target) {
+            (Some(ItemKey::Instance(source)), _) => Some(source),
+            (_, UseTarget::ItemByDefinition(wanted)) if intent.use_with_map_item.is_some() => {
+                let index = native.item_index()?;
+                let (key, revision) = index.definition_at(*wanted)?;
+                if !matches!(key, "oteryn:item.tibia.i12722" | "oteryn:item.tibia.i12819") {
+                    return disposition(UseDisposition::StaleState);
+                }
+                let inventory = retry_item_use_holder(&retry, async || {
+                    self.root
+                        .read_item_use_inventory(self.character, self.holder, fence)
+                        .await
+                })
+                .await
+                .ok()?;
+                inventory
+                    .first_unreserved(
+                        &TypedDefinitionRef {
+                            family: "Item".into(),
+                            production_key: key.into(),
+                            revision_ref: revision.into(),
+                        },
+                        &[],
+                    )
+                    .ok()
+            }
+            _ => None,
+        };
+        let Some(source) = source else {
             return disposition(UseDisposition::StaleState);
         };
         request.source = source;
@@ -444,9 +485,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let Some(entry) = tile.entries.iter().find(|e| e.source.key() == key) else {
                     return disposition(UseDisposition::Rejected);
                 };
-                let MapDefinition::Item(reference) = entry.facts.definition else {
-                    return disposition(UseDisposition::NothingToUse);
-                };
                 let map_target = (
                     key,
                     facts.object_revision(match key {
@@ -459,8 +497,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         || entry.facts.sub_type != 0,
                     pos,
                 );
-                let Some(definition) = super::item_look::typed_definition(index, reference) else {
-                    return disposition(UseDisposition::Rejected);
+                let definition = match entry.facts.definition {
+                    MapDefinition::Item(reference) => {
+                        super::item_look::typed_definition(index, reference)?
+                    }
+                    MapDefinition::Terrain(_)
+                        if entry.facts.appearance_id
+                            == oteryn_gameplay_world_change::phase::BOG =>
+                    {
+                        TypedDefinitionRef {
+                            family: "Terrain".into(),
+                            production_key: "oteryn:item.tibia.i12721".into(),
+                            revision_ref: "definition-r1".into(),
+                        }
+                    }
+                    _ => return disposition(UseDisposition::NothingToUse),
                 };
                 (definition, Some(map_target))
             }
@@ -596,25 +647,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .as_ref()
             .and_then(|s| item_id(&s.production_key));
         let tool_id = tool.and_then(|entry| item_id(&entry.item.definition.production_key));
-        if let Some((MapEntryKey::Base(key), revision, invalid, _)) = map_target
+        if let Some((MapEntryKey::Base(key), revision, invalid, position)) = map_target
             && let (Some(tool), Some(tool_id), Some(target_id)) = (tool, tool_id, target_id)
-            && let Some(attempt) = oteryn_gameplay_items::event_planting::planting_attempt(
-                tool_id, target_id,
-            )
-            .or_else(|| {
-                oteryn_gameplay_items::fishing::gathering_attempt(
-                    tool_id,
-                    target_id,
-                    fishing_skill,
-                    catch_roll,
-                    gathering_roll(
-                        native.source_digest(),
-                        command.game_session_id,
-                        command.command_id,
-                        &request.intent,
-                    )?,
-                )
-            })
+            && let Some(attempt) = thornfire::attempt(position, tool_id, target_id)
+                .or_else(|| {
+                    oteryn_gameplay_items::event_planting::planting_attempt(tool_id, target_id)
+                })
+                .or_else(|| {
+                    oteryn_gameplay_items::fishing::gathering_attempt(
+                        tool_id,
+                        target_id,
+                        fishing_skill,
+                        catch_roll,
+                        gathering_roll(
+                            native.source_digest(),
+                            command.game_session_id,
+                            command.command_id,
+                            &request.intent,
+                        )?,
+                    )
+                })
         {
             let seed_attempt =
                 oteryn_gameplay_items::event_planting::planting_attempt(tool_id, target_id);
@@ -754,6 +806,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .await;
         let result = write_disposition(result).ok()?;
         drop(ground_change);
+        if result == UseDisposition::Committed
+            && request
+                .gathering
+                .as_ref()
+                .is_some_and(|g| g.mutation.tool_key == "oteryn:item.tibia.i12722")
+        {
+            self.project_thornfire_release(command, request.command, &request.intent, &permit)
+                .await
+                .ok()?;
+        }
         drop(permit);
         if result == UseDisposition::Committed {
             self.refresh_terrain_tools().await;

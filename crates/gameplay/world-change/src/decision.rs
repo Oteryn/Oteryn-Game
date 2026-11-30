@@ -14,6 +14,8 @@ pub struct NativeDecision {
     oriental_trader: Option<u8>,
     grimvale_full_moon: bool,
     flower_month: bool,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    thornfire_stage: Option<u8>,
 }
 
 impl NativeDecision {
@@ -32,6 +34,7 @@ impl NativeDecision {
             }),
             grimvale_full_moon: day.grimvale_full_moon,
             flower_month: day.flower_month,
+            thornfire_stage: (day.thornfire_stage != 0).then_some(day.thornfire_stage),
         }
     }
     pub fn restore(&self) -> Result<DailyWorldChanges, crate::rules::RuleError> {
@@ -74,10 +77,11 @@ impl NativeDecision {
             stampede: false,
             fire_from_the_earth: false,
             world_counters: false,
-            counter_stages: [0; 8],
-            counter_generations: [0; 8],
-            counter_quest_occurrences: [0; 8],
-            counter_progress: [[0; 3]; 8],
+            thornfire_stage: self.thornfire_stage.unwrap_or_default(),
+            counter_stages: [0; 9],
+            counter_generations: [0; 9],
+            counter_quest_occurrences: [0; 9],
+            counter_progress: [[0; 3]; 9],
             shared_used_sources_mask: 0,
         })
     }
