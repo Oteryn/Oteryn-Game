@@ -462,6 +462,7 @@ fn scenario_case(
                 | "authored-wrath-opening"
                 | "authored-wrath-hunt"
                 | "authored-wrath-crystals"
+                | "authored-colours-intake-claim"
                 | "authored-colours-opening"
                 | "catalogue-npc-father"
                 | "fathers-burden-handins"
@@ -821,7 +822,7 @@ fn scenario_case(
         super::super::questpc8_wrath_source_dragon::world()?
     } else if name == "authored-wrath-hunt" {
         super::super::questpc8_wrath_hunt_fixtures::world()?
-    } else if matches!(name, "authored-wrath-opening" | "authored-colours-opening") {
+    } else if matches!(name, "authored-wrath-opening" | "authored-colours-opening" | "authored-colours-intake-claim") {
         super::super::questpc8_wrath_opening_fixtures::world()?
     } else if name == "authored-winterlight" {
         super::super::questpc8_winterlight_fixtures::world()?
@@ -3632,6 +3633,8 @@ fn scenario_case(
             .await?;
         } else if hunter_hymn {
             super::super::quest_hunter_hymn_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+        } else if name == "authored-colours-intake-claim" {
+            super::super::questpc8_colours_opening_fixtures::intake_and_claim(&mut owner, &mut admitted, &h).await?;
         } else if name == "authored-colours-opening" {
             super::super::questpc8_colours_opening_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name == "authored-wrath-opening" {

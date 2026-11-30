@@ -300,6 +300,7 @@
     "oteryn:npc.frans",
     "oteryn:npc.frederik",
     "oteryn:npc.freezhild",
+    "oteryn:npc.friedolin",
     "oteryn:npc.frodo",
     "oteryn:npc.frosty",
     "oteryn:npc.fynn",
@@ -545,6 +546,7 @@
     "oteryn:npc.nah_bob",
     "oteryn:npc.naji",
     "oteryn:npc.narsai",
+    "oteryn:npc.nathaniel",
     "oteryn:npc.nelliem",
     "oteryn:npc.nelly",
     "oteryn:npc.nezil",
@@ -594,6 +596,7 @@
     "oteryn:npc.parlan",
     "oteryn:npc.partos",
     "oteryn:npc.pat_the_worker",
+    "oteryn:npc.paulette",
     "oteryn:npc.paulie",
     "oteryn:npc.peggy",
     "oteryn:npc.pemaret",
@@ -999,8 +1002,11 @@
   "native_contacts": [
     "oteryn:npc.brodraem_orcbeard",
     "oteryn:npc.chip",
+    "oteryn:npc.friedolin",
     "oteryn:npc.gnomystery",
-    "oteryn:npc.minzy"
+    "oteryn:npc.minzy",
+    "oteryn:npc.nathaniel",
+    "oteryn:npc.paulette"
   ],
   "placement_adjustments": {
     "oteryn:npc.captain_jack": {

@@ -852,6 +852,14 @@ fn the_common_elane_sale_is_the_only_fresh_sale_when_both_are_registered() -> Re
     Ok(())
 }
 
+pub use colours_peer::ColoursFaction;
+
+/// The event vote belongs to a successful native pairing callback.
+pub fn colours_competition_entrant(key: &str) -> Option<ColoursFaction> {
+    colours_peer::entrant(key)
+}
+
+/// Authored reward callbacks and their retained source owners.
 pub fn load() -> Result<Vec<RewardCallback>, String> {
     // The embedded sources do not change between quest receipts.
     static CALLBACKS: OnceLock<Result<Vec<RewardCallback>, String>> = OnceLock::new();
@@ -1776,6 +1784,7 @@ pub fn extend(mut catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue,
     let document = embedded_document()?;
     // These changes preserve every track default.
     for (quest, hash) in [
+        (colours_peer::QUEST, colours_peer::OPENING_PIN),
         (
             "oteryn:quest.citizen_outfits_quest_on_rook",
             ROOK_CITIZEN_BEFORE_NORMA_RESTART,

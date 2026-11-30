@@ -86,7 +86,7 @@
       "quest": "oteryn:quest.authored.the_colours_of_magic",
       "initial": 0,
       "min": 0,
-      "max": 3,
+      "max": 6,
       "sources": [
         "https://tibia.fandom.com/index.php?curid=50851&oldid=844647",
         "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
@@ -1468,6 +1468,447 @@
       ],
       "carried_item": "oteryn:item.tibia.i12208",
       "carried_exchange": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/colours/blue",
+      "quest": "oteryn:quest.authored.the_colours_of_magic",
+      "npc": "oteryn:npc.nathaniel",
+      "keywords": [
+        "colours blue"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/colours/stage",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i12208",
+        "count": 1,
+        "contents": [],
+        "backpack_outputs": [
+          {
+            "item": "oteryn:item.tibia.i12205",
+            "count": 1
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is blue powder and a letter. Use the powder on yourself, then use the remainder on a differently marked player."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
+        "https://www.tibiawiki.com.br/index.php?oldid=428851",
+        "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
+        "https://raw.githubusercontent.com/opentibiabr/canary/47dfd51f45280a59a1d3e50ba7edd573d7234446/data/items/items.xml"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/colours/yellow",
+      "quest": "oteryn:quest.authored.the_colours_of_magic",
+      "npc": "oteryn:npc.nathaniel",
+      "keywords": [
+        "colours yellow"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/colours/stage",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i12207",
+        "count": 1,
+        "contents": [],
+        "backpack_outputs": [
+          {
+            "item": "oteryn:item.tibia.i12205",
+            "count": 1
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is yellow powder and a letter. Use the powder on yourself, then use the remainder on a differently marked player."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
+        "https://www.tibiawiki.com.br/index.php?oldid=428851",
+        "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
+        "https://raw.githubusercontent.com/opentibiabr/canary/47dfd51f45280a59a1d3e50ba7edd573d7234446/data/items/items.xml"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/colours/mark-yellow",
+      "quest": "oteryn:quest.authored.the_colours_of_magic",
+      "npc": "oteryn:npc.nathaniel",
+      "keywords": [
+        "colours mark-yellow"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/colours/stage",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/colours/colour",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 2
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i12207",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i12227",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You are marked yellow. Retain the remaining powder for a differently marked participant."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
+        "https://www.tibiawiki.com.br/index.php?oldid=428851",
+        "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
+        "https://raw.githubusercontent.com/opentibiabr/canary/47dfd51f45280a59a1d3e50ba7edd573d7234446/data/items/items.xml"
+      ],
+      "carried_item": "oteryn:item.tibia.i12207",
+      "carried_exchange": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/colours/red",
+      "quest": "oteryn:quest.authored.the_colours_of_magic",
+      "npc": "oteryn:npc.nathaniel",
+      "keywords": [
+        "colours red"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/colours/stage",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i12206",
+        "count": 1,
+        "contents": [],
+        "backpack_outputs": [
+          {
+            "item": "oteryn:item.tibia.i12205",
+            "count": 1
+          }
+        ]
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Here is red powder and a letter. Use the powder on yourself, then use the remainder on a differently marked player."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
+        "https://www.tibiawiki.com.br/index.php?oldid=428851",
+        "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
+        "https://raw.githubusercontent.com/opentibiabr/canary/47dfd51f45280a59a1d3e50ba7edd573d7234446/data/items/items.xml"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/colours/mark-red",
+      "quest": "oteryn:quest.authored.the_colours_of_magic",
+      "npc": "oteryn:npc.nathaniel",
+      "keywords": [
+        "colours mark-red"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/colours/stage",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/colours/colour",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 4
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i12206",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i12226",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You are marked red. Retain the remaining powder for a differently marked participant."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
+        "https://www.tibiawiki.com.br/index.php?oldid=428851",
+        "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
+        "https://raw.githubusercontent.com/opentibiabr/canary/47dfd51f45280a59a1d3e50ba7edd573d7234446/data/items/items.xml"
+      ],
+      "carried_item": "oteryn:item.tibia.i12206",
+      "carried_exchange": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/colours/claim-green",
+      "quest": "oteryn:quest.authored.the_colours_of_magic",
+      "npc": "oteryn:npc.nathaniel",
+      "keywords": [
+        "chess"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/colours/stage",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/colours/colour",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i18339",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": "oteryn:achievement/i_did_my_part",
+      "reply": [
+        "You did your part. Here is your Zaoan chess box."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
+        "https://www.tibiawiki.com.br/index.php?oldid=428851",
+        "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
+        "https://raw.githubusercontent.com/opentibiabr/canary/47dfd51f45280a59a1d3e50ba7edd573d7234446/data/items/items.xml"
+      ],
+      "completes": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/colours/pair-red",
+      "quest": "oteryn:quest.authored.the_colours_of_magic",
+      "npc": "oteryn:npc.nathaniel",
+      "keywords": [
+        "colours pair-red"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/colours/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/colours/colour",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 5
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i12227",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You have joined a wizard. Ask Friedolin for your chess box."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
+        "https://www.tibiawiki.com.br/index.php?oldid=428851",
+        "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
+        "https://raw.githubusercontent.com/opentibiabr/canary/47dfd51f45280a59a1d3e50ba7edd573d7234446/data/items/items.xml"
+      ],
+      "carried_item": "oteryn:item.tibia.i12227",
+      "peer_requires": {
+        "track": "oteryn:quest-progress/chosen/colours/colour",
+        "minimum": 4,
+        "maximum": 4
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/colours/claim-orange",
+      "quest": "oteryn:quest.authored.the_colours_of_magic",
+      "npc": "oteryn:npc.friedolin",
+      "keywords": [
+        "chess"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/colours/stage",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/colours/colour",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 5
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i18339",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": "oteryn:achievement/i_did_my_part",
+      "reply": [
+        "You did your part. Here is your Zaoan chess box."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
+        "https://www.tibiawiki.com.br/index.php?oldid=428851",
+        "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
+        "https://raw.githubusercontent.com/opentibiabr/canary/47dfd51f45280a59a1d3e50ba7edd573d7234446/data/items/items.xml"
+      ],
+      "completes": true
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/colours/pair-blue",
+      "quest": "oteryn:quest.authored.the_colours_of_magic",
+      "npc": "oteryn:npc.nathaniel",
+      "keywords": [
+        "colours pair-blue"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/colours/stage",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/colours/colour",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 6
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i12226",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You have joined a wizard. Ask Paulette for your chess box."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
+        "https://www.tibiawiki.com.br/index.php?oldid=428851",
+        "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
+        "https://raw.githubusercontent.com/opentibiabr/canary/47dfd51f45280a59a1d3e50ba7edd573d7234446/data/items/items.xml"
+      ],
+      "carried_item": "oteryn:item.tibia.i12226",
+      "peer_requires": {
+        "track": "oteryn:quest-progress/chosen/colours/colour",
+        "minimum": 1,
+        "maximum": 1
+      }
+    },
+    {
+      "key": "oteryn:quest-reward/chosen/colours/claim-violet",
+      "quest": "oteryn:quest.authored.the_colours_of_magic",
+      "npc": "oteryn:npc.paulette",
+      "keywords": [
+        "chess"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/chosen/colours/stage",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 5
+        },
+        {
+          "track": "oteryn:quest-progress/chosen/colours/colour",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 6
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i18339",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": "oteryn:achievement/i_did_my_part",
+      "reply": [
+        "You did your part. Here is your Zaoan chess box."
+      ],
+      "sources": [
+        "https://raw.githubusercontent.com/zimbadev/crystalserver/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml",
+        "https://www.tibiawiki.com.br/index.php?oldid=428851",
+        "https://tibia.fandom.com/index.php?curid=50860&oldid=1128664",
+        "https://raw.githubusercontent.com/opentibiabr/canary/47dfd51f45280a59a1d3e50ba7edd573d7234446/data/items/items.xml"
+      ],
+      "completes": true
     },
     {
       "key": "oteryn:quest-reward/chosen/wrath/imperial-hunt",

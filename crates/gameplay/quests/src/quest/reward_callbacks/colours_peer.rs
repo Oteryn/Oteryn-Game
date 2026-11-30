@@ -1,6 +1,30 @@
 //! M43 adds only the peer step; the frozen opening owner remains its dependency.
 use super::Document;
 
+pub(super) const QUEST: &str = "oteryn:quest.authored.the_colours_of_magic";
+// Exact staging definition before adding the intake and final exchange. Its
+// defaults still match the active definition, so existing progress can finish.
+pub(super) const OPENING_PIN: [u8; 32] = [
+    50, 24, 5, 106, 112, 175, 80, 76, 226, 199, 228, 41, 175, 177, 27, 185, 112, 173, 237, 247, 16,
+    220, 2, 88, 17, 18, 30, 197, 140, 39, 100, 158,
+];
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub enum ColoursFaction {
+    Fern = 1,
+    Furb = 2,
+    Feiz = 3,
+}
+
+pub(super) fn entrant(key: &str) -> Option<ColoursFaction> {
+    match key {
+        KEY => Some(ColoursFaction::Fern),
+        "oteryn:quest-reward/chosen/colours/pair-red" => Some(ColoursFaction::Furb),
+        "oteryn:quest-reward/chosen/colours/pair-blue" => Some(ColoursFaction::Feiz),
+        _ => None,
+    }
+}
+
 pub(super) const KEY: &str = "oteryn:quest-reward/chosen/colours/pair-yellow";
 pub(super) const DATA: &str =
     include_str!("../../../../../../content/quests/npc-callbacks/m43-colours-peer.json");
@@ -8,7 +32,7 @@ pub(super) const DATA: &str =
 pub(super) fn append_after_opening(document: &mut Document) -> Result<(), String> {
     if !document.callbacks.iter().any(|callback| {
         callback.key == "oteryn:quest-reward/chosen/colours/mark-blue"
-            && callback.quest == "oteryn:quest.authored.the_colours_of_magic"
+            && callback.quest == QUEST
             && callback.carried_item.as_deref() == Some("oteryn:item.tibia.i12208")
     }) {
         return Ok(());

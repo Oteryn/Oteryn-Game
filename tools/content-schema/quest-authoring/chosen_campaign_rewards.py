@@ -70,9 +70,41 @@ def generate():
     }
 
 
+def colours_greetings(document):
+    contacts = {"oteryn:npc." + name for name in ("friedolin", "nathaniel", "paulette")}
+    authored = json.loads(Path(__file__).with_name("chosen-route-rewards.json").read_text())
+    retained = [row for row in document["npcs"] if row["npc"] not in contacts]
+    new = [row for row in authored["greetings"] if row["npc"] in contacts]
+    return {**document, "npcs": retained + new}
+
+
+def refresh_colours(document):
+    """Refresh the Colours family in the published, composed callback set."""
+    quest = "oteryn:quest.authored.the_colours_of_magic"
+    authored = json.loads(Path(__file__).with_name("chosen-route-rewards.json").read_text())
+    for section in ("callbacks", "tracks"):
+        new = [row for row in authored[section] if row["quest"] == quest]
+        existing = document[section]
+        index = next(i for i, row in enumerate(existing) if row["quest"] == quest)
+        document[section] = (
+            existing[:index] + new
+            + [row for row in existing[index:] if row["quest"] != quest]
+        )
+    return document
+
+
 if __name__ == "__main__":
     import sys
-    for name, data in generate().items():
+    if "--colours" in sys.argv:
+        name = "content/quests/chosen-reward-callbacks.json"
+        greetings = "content/dialogues/quests/chosen-reward-greetings.json"
+        outputs = {
+            name: refresh_colours(json.loads((ROOT / name).read_text())),
+            greetings: colours_greetings(json.loads((ROOT / greetings).read_text())),
+        }
+    else:
+        outputs = generate()
+    for name, data in outputs.items():
         raw = json.dumps(data, indent=2) + "\n"
         path = ROOT / name
         if "--check" in sys.argv:
