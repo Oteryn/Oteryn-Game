@@ -317,6 +317,57 @@ async fn wait_for_white_skull_expiry(h: &Harness) -> TestResult {
     Ok(())
 }
 
+async fn seed_swing_guild(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> TestResult {
+    let guild = id(81);
+    sqlx::query("INSERT INTO game_guilds(guild_id,world_id,name,state,formation_deadline,revision,created_at)
+        VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Fixture Guard',2,0,1,1)")
+        .bind(guild.as_slice()).bind(id(42).as_slice()).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO game_guild_ranks(guild_id,level,name)
+        VALUES(encode($1,'hex')::uuid,1,'Leader'),(encode($1,'hex')::uuid,2,'Vice'),(encode($1,'hex')::uuid,3,'Member')")
+        .bind(guild.as_slice()).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO game_guild_members(character_id,guild_id,rank_level,joined_at)
+        VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,1)")
+        .bind(id(41).as_slice()).bind(guild.as_slice()).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO game_guild_invitations(guild_id,character_id,inviter,expires_at)
+        VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,
+               (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint + 60000)")
+        .bind(guild.as_slice()).bind(id(101).as_slice()).bind(id(41).as_slice())
+        .execute(&mut **tx).await?;
+    Ok(())
+}
+
+async fn join_swing_guild(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    session: GameSessionId,
+) -> TestResult {
+    use crate::domain::guild::GuildId;
+    use crate::durability::guild::{GuildCommand, GuildOperationIdentity, GuildOutcome, GuildRequest};
+    use crate::foundation::{CommandId, CommandRef};
+
+    let outcome = owner.root.commit_guild_membership(
+        owner.character,
+        owner.holder,
+        current_fence(owner, session).await?.item_fence(),
+        GuildRequest {
+            identity: GuildOperationIdentity {
+                occurrence: id(84),
+                transaction_id: id(85),
+                event_id: id(86),
+                occurred_at_unix_ms: i64::try_from(std::time::SystemTime::now().duration_since(std::time::UNIX_EPOCH)?.as_millis())?,
+                wire_digest: None,
+            },
+            command: CommandRef::new(session, CommandId::new(75).map_err(debug)?),
+            guild_id: GuildId::from_bytes(id(81)).map_err(debug)?,
+            operation: GuildCommand::Accept,
+        }
+    ).await.map_err(debug)?;
+    let GuildOutcome::Committed(receipt) = outcome else {
+        return Err("expected a fresh Guild join".into());
+    };
+    assert_eq!(receipt.result.code(), 0);
+    Ok(())
+}
+
 async fn paid_splash(
     h: &Harness,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
@@ -364,6 +415,12 @@ async fn paid_splash(
     if mode == 38 {
         let generation = owner.runtime.lock().await.binding().scope_generation().get();
         seed_group_retaliation(&mut tx, generation, victim, second_shooter).await?;
+    }
+    if matches!(mode, 57..=59) {
+        seed_swing_guild(&mut tx).await?;
+    }
+    if mode == 56 {
+        mark_pvp_target(&mut tx, 101).await?;
     }
     tx.commit().await?;
     assert_eq!(owner.expert_fight_modes(actor, session, 1, ExpertFightModes {
@@ -419,6 +476,40 @@ async fn paid_splash(
             },
         )
     };
+    if mode == 56 {
+        // The SQL statement's own timestamp precedes white-skull expiry. Hold its
+        // response until after expiry, forcing both states into the bounds on BASE.
+        sqlx::raw_sql("ALTER TABLE game_character_pvp_state RENAME TO fixture_pvp_state;
+            ALTER TABLE fixture_pvp_state RENAME COLUMN white_skull_until TO fixture_white_skull_until;
+            CREATE VIEW game_character_pvp_state AS SELECT s.*,
+                CASE WHEN fixture_white_skull_until > statement_timestamp() THEN
+                    (SELECT statement_timestamp() + interval '650 milliseconds' FROM pg_sleep(1.1))
+                ELSE fixture_white_skull_until END AS white_skull_until
+            FROM fixture_pvp_state s;
+            GRANT SELECT ON game_character_pvp_state TO oteryn_game_runtime;")
+            .execute(&h.pool).await?;
+        assert_eq!(owner.select_attack_target(actor, session, 2, Some(victim_ref)).await,
+            attack::AttackIntentDisposition::Ok, "both possible white-skull states permit Red Fist");
+        return Ok(());
+    }
+    if mode == 57 {
+        use crate::gameplay_transport::attack::io_test::{self, Phase};
+        let (entered, resume) = io_test::arm(Phase::Selection);
+        let (disposition, joined) = tokio::join!(
+            owner.select_attack_target(actor, session, 2, Some(victim_ref)),
+            async {
+                let joined = async {
+                    tokio::time::timeout(Duration::from_secs(5), entered.notified()).await?;
+                    join_swing_guild(owner, victim_session).await
+                }.await;
+                resume.notify_one();
+                joined
+            }
+        );
+        joined?;
+        assert_eq!(disposition, attack::AttackIntentDisposition::Rejected);
+        return Ok(());
+    }
     if mode == 50 {
         use crate::gameplay_transport::attack::io_test::{self, Phase};
         seed_short_white_skull(h).await?;
@@ -488,7 +579,7 @@ async fn paid_splash(
             actor,
             session,
             command,
-            if bounty || matches!(mode, 21 | 22 | 26 | 33 | 34 | 37 | 38 | 40 | 41 | 48 | 49 | 53 | 54) { victim_ref } else { rat },
+            if bounty || matches!(mode, 21 | 22 | 26 | 33 | 34 | 37 | 38 | 40 | 41 | 48 | 49 | 53 | 54 | 55 | 58) { victim_ref } else { rat },
         ),
         (second_shooter, second_session, 2, rat),
     ] {
@@ -499,6 +590,77 @@ async fn paid_splash(
             attack::AttackIntentDisposition::Ok
         );
         owner.refresh_attack_weapon(source, source_session).await;
+    }
+    if matches!(mode, 55 | 58 | 59) {
+        use crate::gameplay_transport::attack::io_test::{self, Phase};
+        owner.select_attack_target(second_shooter, second_session, 3, None).await;
+        let before = health(owner, victim).await?;
+        let now = owner.owner_now();
+        let ammo = || async {
+            sqlx::query_scalar::<_, i64>("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
+                .bind(id(71).as_slice()).fetch_one(&h.pool).await
+        };
+        let _deadline = h.root.boot_pass_deadline(Duration::from_secs(5));
+        if mode == 55 {
+            sqlx::query("INSERT INTO game_character_pvp_state(character_id,world_id,skull,skull_until)
+                VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,2,clock_timestamp()+interval '2 seconds')
+                ON CONFLICT (character_id) DO UPDATE SET skull=EXCLUDED.skull, skull_until=EXCLUDED.skull_until,
+                    revision=game_character_pvp_state.revision+1")
+                .bind(id(101).as_slice()).bind(id(42).as_slice()).execute(&h.pool).await?;
+        }
+        let phase = if mode == 55 { Phase::PvpFinal } else { Phase::Payment };
+        let (entered, resume) = io_test::arm(phase);
+        let (_, changed) = tokio::join!(owner.drain_auto_attacks_at(now), async {
+            let changed = async {
+                tokio::time::timeout(Duration::from_secs(5), entered.notified()).await?;
+                if mode == 55 {
+                    let expired = || async {
+                        sqlx::query_scalar::<_, bool>("SELECT skull_until <= clock_timestamp()
+                            FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid")
+                            .bind(id(101).as_slice()).fetch_one(&h.pool).await
+                    };
+                    assert!(!expired().await?, "the first impact staged during the black skull");
+                    tokio::time::timeout(Duration::from_secs(4), async {
+                        while !expired().await? {
+                            tokio::time::sleep(Duration::from_millis(20)).await;
+                        }
+                        Ok::<(), sqlx::Error>(())
+                    }).await??;
+                } else {
+                    join_swing_guild(owner, victim_session).await?;
+                }
+                Ok::<(), Box<dyn std::error::Error>>(())
+            }.await;
+            resume.notify_one();
+            changed
+        });
+        changed?;
+        if mode == 55 {
+            owner.drain_auto_attacks_at(now).await;
+            let after = health(owner, victim).await?;
+            assert!(after < before, "the paid impact must land after black skull expires");
+            let receipts: Vec<i32> = sqlx::query_scalar("SELECT damage FROM game_character_pvp_harm
+                WHERE victim=encode($1,'hex')::uuid AND game_session_id=encode($2,'hex')::uuid")
+                .bind(id(101).as_slice()).bind(session.as_bytes().as_slice()).fetch_all(&h.pool).await?;
+            assert_eq!(receipts, [i32::try_from(before - after)?]);
+            assert_eq!(ammo().await?, 9);
+            assert_eq!(owner.observe_actor_combat_state(actor, session).await.ok_or("shooter")?.target, Some(victim_ref));
+        } else {
+            assert_eq!(health(owner, victim).await?, before);
+            if mode == 58 {
+                assert_eq!(ammo().await?, 10, "joining the shooter's guild before payment preserves ammunition");
+            } else {
+                assert_eq!(ammo().await?, 9);
+                let runtime = owner.runtime.lock().await;
+                let states = owner.states.spell_states.lock().await;
+                let damage = u32::try_from(RAT_HEALTH - runtime.companion_snapshot(rat_actor).map_err(debug)?.health)?;
+                assert!(damage > 0, "the legal creature still takes damage");
+                let vitals = states.get(&runtime, actor, session).ok_or("shooter")?.vitals();
+                assert_eq!(vitals.health, START + leech_amount_for_targets(damage, life, 1));
+                assert_eq!(vitals.mana, START + leech_amount_for_targets(damage, mana, 1));
+            }
+        }
+        return Ok(());
     }
     if matches!(mode, 48 | 49 | 51..=54) {
         use crate::gameplay_transport::attack::io_test::{self, Phase};
@@ -1161,7 +1323,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             28 => Some(SplashCase::BusyHolder),
             30 => Some(SplashCase::FullLedger),
             31 => Some(SplashCase::FullAggression),
-            17..=26 | 32..=34 | 37..=38 | 40..=46 | 48..=54 => Some(SplashCase::LatePayment),
+            17..=26 | 32..=34 | 37..=38 | 40..=46 | 48..=59 => Some(SplashCase::LatePayment),
             _ => None,
         };
         if splash.is_some() {

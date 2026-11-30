@@ -67,6 +67,29 @@ fn facts() -> LivePvpFacts {
     }
 }
 
+#[test]
+fn swing_clock_bounds_accept_constant_decisions_and_detect_transitions() {
+    use oteryn_gameplay_combat_rules::pvp::{ExpertMode, PvpActor, PvpTarget, check_pvp_legality};
+
+    let mut facts = facts();
+    facts.timing.marked = Some(2.0);
+    facts.timing.target_black = Some(3.0);
+    let legal = |facts: &LivePvpFacts, secure_mode| {
+        check_pvp_legality(facts.world, &PvpActor {
+            level: 150, in_protection_zone: false, on_no_pvp_tile: Some(false),
+            post_login_immune: false, black_skull: facts.actor_black, secure_mode,
+            expert_mode: ExpertMode::RedFist,
+        }, &PvpTarget {
+            level: 150, in_protection_zone: false, on_no_pvp_tile: Some(false),
+            marked: facts.marked,
+        }, &facts.relation).is_ok()
+    };
+    assert_eq!(facts.prove_at_bounds(1.0, 4.0, None, |facts| legal(facts, false)), Some(true));
+    assert_eq!(facts.prove_at_bounds(1.0, 4.0, None, |facts| legal(facts, true)), None);
+    assert_eq!(facts.prove_at_bounds(1.0, 4.0, None, |facts| facts.marked || !facts.target_black), None);
+    assert_eq!(facts.prove_at_bounds(3.0, 4.0, None, |facts| facts.target_black), Some(false));
+}
+
 async fn authority(
     tx: &mut Transaction<'_, Postgres>,
     h: &Harness,

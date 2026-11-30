@@ -19,6 +19,7 @@ use crate::durability::item_mint::{GroundPlacement, TypedDefinitionRef};
 use crate::foundation::CommandRef;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Row, Transaction};
+use std::{future::Future, pin::Pin};
 
 pub mod corpse_target;
 mod corpse_projection;
@@ -234,14 +235,15 @@ impl DurabilityRoot {
         origin: SpellFieldOrigin,
     ) -> Result<WorldItemSpellCommit> {
         self.commit_world_item_spell_checked(
-            window, recovery_authority, node, fence, (request, training, origin), || Ok(())
+            window, recovery_authority, node, fence, (request, training, origin), (&mut (),
+            |_, _| Box::pin(async { Ok(()) }))
         ).await
     }
 
     /// The caller may re-prove its physical authorization after item writes have
     /// been staged and before the transaction can commit. Receipt replay has
     /// already passed that boundary.
-    pub async fn commit_world_item_spell_checked<T: Send + 'static>(
+    pub async fn commit_world_item_spell_checked<T: Send + 'static, C: Send>(
         &self,
         window: &mut super::spell_owner_commit::SpellCommitWindow<'_, T>,
         recovery_authority: &ReconciledCharacterAuthority<'_, '_>,
@@ -252,16 +254,22 @@ impl DurabilityRoot {
             Option<WorldItemTraining>,
             SpellFieldOrigin,
         ),
-        reprove: impl FnOnce() -> std::result::Result<(), DurabilityError> + Send,
+        (context, reprove): (
+            &mut C,
+            impl for<'a, 'tx> FnOnce(
+                &'a mut C,
+                &'a mut Transaction<'tx, Postgres>,
+            ) -> Pin<Box<dyn Future<Output = std::result::Result<(), DurabilityError>> + Send + 'a>> + Send + 'static,
+        ),
     ) -> Result<WorldItemSpellCommit> {
         let recovery = recovery_authority
             .record_for(self)
             .map_err(|_| SpellItemError::Rejected("unbound Character recovery authority"))?;
         let root = self.clone();
         let node = node.clone();
-        let mut context = window;
+        let mut context = (window, context);
         self.try_issue_semantic_pass()?
-            .run_with_context(&mut context, move |holder, deadline, window| {
+            .run_with_context(&mut context, move |holder, deadline, (window, context)| {
                 Box::pin(async move {
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
                     let authority = match assert_spell_item_authority_with_recovery(
@@ -409,7 +417,7 @@ impl DurabilityRoot {
                         Err(error) => return Ok(Err(SpellItemError::Durability(error))),
                     };
                     let committed = super::spell_owner_commit::commit_spell_owner_transaction_checked(
-                        tx, pending, window, reprove,
+                        tx, pending, window, &mut **context, reprove,
                     )
                     .await?;
                     let training = match training

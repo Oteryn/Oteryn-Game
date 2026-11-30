@@ -723,26 +723,39 @@ pub(super) struct ShotGeometry {
     blast: Option<(ScriptedArrow, MovementLocalPosition)>,
     players: Vec<(PreparedSwingTarget, Option<SwingPvpLegality>)>,
     tiles: Vec<PreparedCombatTileRead>,
+    // Player contributions to the blast count are proven with the payment.
+    qualified_players: Vec<ExactActorRef>,
 }
 
 impl ShotGeometry {
-    pub(super) fn player_black(
-        &mut self,
+    pub(super) fn player_allowed(
+        &self,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
         trades: &super::super::player_trade::TradeBook,
         now: SemanticTimeMicros,
-        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
         target: ExactActorRef,
-    ) -> Option<bool> {
-        let (prepared, legality) = self
-            .players
-            .iter_mut()
-            .find(|(prepared, _)| prepared.target() == target)?;
-        if !prepared.allows_combat(runtime, states, trades, now) {
-            return None;
+    ) -> bool {
+        self.qualified_players.contains(&target)
+            && self.players.iter().any(|(prepared, _)| {
+                prepared.target() == target && prepared.allows_combat(runtime, states, trades, now)
+            })
+    }
+
+    async fn refresh_relations(
+        &mut self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        primary: &mut Option<(&PreparedSwingTarget, &mut SwingPvpLegality)>,
+    ) -> Result<(), DurabilityError> {
+        if let Some((prepared, legality)) = primary {
+            legality.refresh_relations(tx, prepared).await?;
         }
-        legality.as_mut()?.black(runtime, modes)
+        for (prepared, legality) in &mut self.players {
+            if let Some(legality) = legality {
+                legality.refresh_relations(tx, prepared).await?;
+            }
+        }
+        Ok(())
     }
 
     pub(super) fn current_for(
@@ -844,11 +857,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 geometry.players.push((read, legality));
             }
         }
-        let mut reprove = |runtime: &ChannelRuntimeV1,
-                           states: &ChannelSpellStates,
-                           objects: &crate::world_runtime::LocalObjectRuntime,
-                           attack: &ChannelAttackStates,
-                           attempt: &PendingShot| {
+        let reprove = |geometry: &mut ShotGeometry,
+                       primary_pvp: &mut Option<(&PreparedSwingTarget, &mut SwingPvpLegality)>,
+                       runtime: &ChannelRuntimeV1,
+                       states: &ChannelSpellStates,
+                       objects: &crate::world_runtime::LocalObjectRuntime,
+                       attack: &ChannelAttackStates,
+                       attempt: &PendingShot| {
             let entry = reservation
                 .current(runtime, states, attack)
                 .ok_or(ShotImpact::Stale)?;
@@ -859,47 +874,106 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|ranged| ranged.projectile.as_ref())
                 .filter(|_| !attempt.request.operations.is_empty())
                 .map(|item| item.item_instance_id);
-            if !self
-                .states
-                .player_trades
-                .allows_combat_write(entry.session, projectile)
+            let now = self.owner_now();
+            let trades = &self.states.player_trades;
+            if !trades.allows_combat_write(entry.session, projectile)
                 || !geometry.current_for(runtime, states, objects, room, entry, selected.swing.at)
                 || primary_pvp.as_ref().is_some_and(|(target, _)| {
                     !target.current_for(runtime, states, room, objects)
-                        || !target.allows_combat(
-                            runtime,
-                            states,
-                            &self.states.player_trades,
-                            self.owner_now(),
-                        )
+                        || !target.allows_combat(runtime, states, trades, now)
                 })
             {
                 return Err(ShotImpact::Stale);
             }
-            if let Some((_, legality)) = primary_pvp.as_mut()
-                && legality
-                    .black(runtime, attack.expert_modes(entry.actor, entry.session))
-                    .is_none()
+            let modes = attack.expert_modes(entry.actor, entry.session);
+            if let Some((_, legality)) = primary_pvp
+                && !legality
+                    .allowed(runtime, modes)
+                    .map_err(|_| ShotImpact::Stale)?
             {
                 return Err(ShotImpact::TargetIllegal);
+            }
+            for (prepared, legality) in &mut geometry.players {
+                if let Some(legality) = legality
+                    && prepared.allows_combat(runtime, states, trades, now)
+                    && legality
+                        .allowed(runtime, modes)
+                        .map_err(|_| ShotImpact::Stale)?
+                {
+                    geometry.qualified_players.push(prepared.target());
+                }
             }
             shot_successor(runtime, states, attempt).ok_or(ShotImpact::Stale)
         };
         if attempt.request.operations.is_empty() {
-            let runtime = self.runtime.lock().await;
-            let mut states = self.states.spell_states.lock().await;
-            let objects = self.door.lock().await;
-            let attack = self.states.attack.lock().await;
-            let paid = match reprove(&runtime, &states, &objects, &attack, &attempt) {
-                Ok(paid) => paid,
-                Err(ShotImpact::TargetIllegal) => {
-                    return Some((ShotImpact::TargetIllegal, geometry));
+            let pay = |geometry: &mut ShotGeometry,
+                       primary_pvp: &mut Option<(&PreparedSwingTarget, &mut SwingPvpLegality)>,
+                       runtime: &ChannelRuntimeV1,
+                       states: &mut ChannelSpellStates,
+                       objects: &crate::world_runtime::LocalObjectRuntime,
+                       attack: &ChannelAttackStates| {
+                match reprove(
+                    geometry,
+                    primary_pvp,
+                    runtime,
+                    states,
+                    objects,
+                    attack,
+                    &attempt,
+                ) {
+                    Ok(paid) => states
+                        .commit(runtime, attempt.actor, attempt.session, paid)
+                        .then(|| attempt.impact.clone()),
+                    Err(ShotImpact::TargetIllegal) => Some(ShotImpact::TargetIllegal),
+                    Err(_) => None,
                 }
-                Err(_) => return None,
             };
-            return states
-                .commit(&runtime, attempt.actor, attempt.session, paid)
-                .then_some((attempt.impact, geometry));
+            let impact = if primary_pvp.is_none() && geometry.players.is_empty() {
+                let runtime = self.runtime.lock().await;
+                let mut states = self.states.spell_states.lock().await;
+                let objects = self.door.lock().await;
+                let attack = self.states.attack.lock().await;
+                pay(
+                    &mut geometry,
+                    &mut primary_pvp,
+                    &runtime,
+                    &mut states,
+                    &objects,
+                    &attack,
+                )
+            } else {
+                let prove = |geometry: &mut ShotGeometry,
+                             primary_pvp: &mut Option<(
+                    &PreparedSwingTarget,
+                    &mut SwingPvpLegality,
+                )>| {
+                    let busy = |_| DurabilityError::RootUnavailable;
+                    let runtime = self.runtime.try_lock().map_err(busy)?;
+                    let mut states = self.states.spell_states.try_lock().map_err(busy)?;
+                    let objects = self.door.try_lock().map_err(busy)?;
+                    let attack = self.states.attack.try_lock().map_err(busy)?;
+                    Ok(pay(
+                        geometry,
+                        primary_pvp,
+                        &runtime,
+                        &mut states,
+                        &objects,
+                        &attack,
+                    ))
+                };
+                self.with_swing_proof(
+                    &mut (&mut geometry, &mut primary_pvp, prove),
+                    |(geometry, primary, prove), tx| {
+                        Box::pin(async move {
+                            geometry.refresh_relations(tx, primary).await?;
+                            prove(geometry, primary)
+                        })
+                    },
+                )
+                .await
+                .ok()?
+            };
+            return impact.map(|impact| (impact, geometry));
         }
         // A wand's cost is runtime-only. An ammunition write never carries a mana debit.
         if attempt.mana != 0 {
@@ -912,6 +986,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         super::io_test::pause(super::io_test::Phase::Payment).await;
         let mut refused = None;
+        let prove =
+            |geometry: &mut ShotGeometry,
+             primary_pvp: &mut Option<(&PreparedSwingTarget, &mut SwingPvpLegality)>| {
+                // Never wait for Channel state inside the SQL transaction.
+                let busy = |_| DurabilityError::RootUnavailable;
+                let runtime = self.runtime.try_lock().map_err(busy)?;
+                let states = self.states.spell_states.try_lock().map_err(busy)?;
+                let objects = self.door.try_lock().map_err(busy)?;
+                let attack = self.states.attack.try_lock().map_err(busy)?;
+                reprove(
+                    geometry,
+                    primary_pvp,
+                    &runtime,
+                    &states,
+                    &objects,
+                    &attack,
+                    &proof_attempt,
+                )
+                .map_err(|impact| {
+                    refused = Some(impact);
+                    DurabilityError::Unavailable
+                })?;
+                Ok(())
+            };
         match self
             .root
             .commit_world_item_spell_checked(
@@ -920,22 +1018,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.holder,
                 fence,
                 (request, None, SpellFieldOrigin::System),
-                || {
-                    use crate::durability::DurabilityError;
-                    // Never wait for Channel state inside the SQL transaction.
-                    let busy = |_| DurabilityError::RootUnavailable;
-                    let runtime = self.runtime.try_lock().map_err(busy)?;
-                    let states = self.states.spell_states.try_lock().map_err(busy)?;
-                    let objects = self.door.try_lock().map_err(busy)?;
-                    let attack = self.states.attack.try_lock().map_err(busy)?;
-                    if let Err(impact) =
-                        reprove(&runtime, &states, &objects, &attack, &proof_attempt)
-                    {
-                        refused = Some(impact);
-                        return Err(DurabilityError::Unavailable);
-                    }
-                    Ok(())
-                },
+                (
+                    &mut (&mut geometry, &mut primary_pvp, prove),
+                    |(geometry, primary, prove), tx| {
+                        Box::pin(async move {
+                            geometry.refresh_relations(tx, primary).await?;
+                            prove(geometry, primary)
+                        })
+                    },
+                ),
             )
             .await
         {
@@ -1094,6 +1185,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             blast: None,
             players: Vec::new(),
             tiles: Vec::new(),
+            qualified_players: Vec::new(),
         };
         drop(attack);
         drop(states);

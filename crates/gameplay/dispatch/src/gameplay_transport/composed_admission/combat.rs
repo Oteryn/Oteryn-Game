@@ -111,51 +111,77 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let command = CommandRef::new(game_session_id, id);
         let budget = AdmissionRetryBudget::for_command(self.root);
-        let read = budget
+        budget
             .retry_command_guard(async || {
-                let permit = self.try_spell_lane_permit().await?;
-                // Return a table-lock miss to the same bounded retry as a busy holder.
-                self.root
-                    .with_periodic_lock_budget(
-                        self.swing_pvp_legality(&permit, room, command, &prepared),
-                    )
-                    .await
-                    .map_err(|error| {
-                        if pvp_live::retryable_swing_contention(&error) {
-                            #[cfg(test)]
-                            super::super::attack::io_test::signal(
-                                super::super::attack::io_test::Phase::SelectionBusy,
-                            );
-                            crate::durability::DurabilityError::RootUnavailable
-                        } else {
-                            error
-                        }
+                use crate::durability::DurabilityError;
+                let result = self
+                    .root
+                    .with_periodic_lock_budget(async {
+                        let permit = self.try_spell_lane_permit().await?;
+                        let Some(legality) = self
+                            .swing_pvp_legality(&permit, room, command, &prepared)
+                            .await?
+                        else {
+                            return Ok(AttackIntentDisposition::Rejected);
+                        };
+                        #[cfg(test)]
+                        super::super::attack::io_test::pause(
+                            super::super::attack::io_test::Phase::Selection,
+                        )
+                        .await;
+                        let prove = |legality: &mut pvp_live::SwingPvpLegality| {
+                            let busy = |_| DurabilityError::RootUnavailable;
+                            let runtime = self.runtime.try_lock().map_err(busy)?;
+                            let states = self.states.spell_states.try_lock().map_err(busy)?;
+                            let objects = self.door.try_lock().map_err(busy)?;
+                            let mut attack = self.states.attack.try_lock().map_err(busy)?;
+                            let now = self.owner_now();
+                            if let Err(disposition) = check_intent(&runtime, &states, now) {
+                                return Ok(disposition);
+                            }
+                            if attack.target_selection_revision(actor, game_session_id) != revision
+                                || !prepared.current_for(&runtime, &states, room, &objects)
+                                || !prepared.allows_combat(
+                                    &runtime,
+                                    &states,
+                                    &self.states.player_trades,
+                                    now,
+                                )
+                                || !legality.allowed(
+                                    &runtime,
+                                    attack.expert_modes(actor, game_session_id),
+                                )?
+                            {
+                                return Ok(AttackIntentDisposition::Rejected);
+                            }
+                            Ok(commit_intent(&runtime, &mut attack, now))
+                        };
+                        self.with_swing_proof(
+                            &mut (&prepared, legality, prove),
+                            |(prepared, legality, prove), tx| {
+                                Box::pin(async move {
+                                    legality.refresh_relations(tx, prepared).await?;
+                                    prove(legality)
+                                })
+                            },
+                        )
+                        .await
                     })
+                    .await;
+                result.map_err(|error| {
+                    if pvp_live::retryable_swing_contention(&error) {
+                        #[cfg(test)]
+                        super::super::attack::io_test::signal(
+                            super::super::attack::io_test::Phase::SelectionBusy,
+                        );
+                        DurabilityError::RootUnavailable
+                    } else {
+                        error
+                    }
+                })
             })
-            .await;
-        let Ok(Some(mut legality)) = read else {
-            return AttackIntentDisposition::Rejected;
-        };
-        #[cfg(test)]
-        super::super::attack::io_test::pause(super::super::attack::io_test::Phase::Selection).await;
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
-        let objects = self.door.lock().await;
-        let mut attack = self.states.attack.lock().await;
-        let now = self.owner_now();
-        if let Err(disposition) = check_intent(&runtime, &states, now) {
-            return disposition;
-        }
-        if attack.target_selection_revision(actor, game_session_id) != revision
-            || !prepared.current_for(&runtime, &states, room, &objects)
-            || !prepared.allows_combat(&runtime, &states, &self.states.player_trades, now)
-            || legality
-                .black(&runtime, attack.expert_modes(actor, game_session_id))
-                .is_none()
-        {
-            return AttackIntentDisposition::Rejected;
-        }
-        commit_intent(&runtime, &mut attack, now)
+            .await
+            .unwrap_or(AttackIntentDisposition::Rejected)
     }
 
     pub(in crate::gameplay_transport) async fn set_fight_modes(

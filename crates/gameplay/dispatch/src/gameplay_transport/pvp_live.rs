@@ -28,6 +28,7 @@ use oteryn_simulation_determinism::SemanticTimeMicros;
 use sha2::{Digest, Sha256};
 use sqlx::{Postgres, Transaction};
 use std::collections::BTreeSet;
+use std::future::Future;
 use std::sync::Arc;
 
 pub(super) const POISON_ARROW_CONDITION: &str = "oteryn:weapon.poison_arrow";
@@ -491,15 +492,43 @@ impl SwingPvpLegality {
             .map(|(_, snapshot, _)| Arc::new(snapshot.clone()))
     }
 
+    pub(super) async fn refresh_relations(
+        &mut self,
+        tx: &mut Transaction<'_, Postgres>,
+        target: &PreparedSwingTarget,
+    ) -> Result<(), DurabilityError> {
+        self.facts
+            .refresh_swing_relations(tx, &target.actors)
+            .await
+            .map_err(swing_read_error)
+    }
+
+    pub(super) fn allowed(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    ) -> Result<bool, DurabilityError> {
+        let (source, target) = (self.source, self.target);
+        self.facts
+            .prove_for_swing(runtime, |facts| {
+                check_player_legality(facts, modes, source, target, false).is_ok()
+            })
+            .ok_or(DurabilityError::RootUnavailable)
+    }
+
     pub(super) fn black(
         &mut self,
         runtime: &ChannelRuntimeV1,
         modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
-    ) -> Option<bool> {
-        self.facts.refresh_for_swing(runtime)?;
-        check_player_legality(&self.facts, modes, self.source, self.target, false)
-            .ok()
-            .map(|()| self.facts.target_black)
+    ) -> Result<Option<bool>, DurabilityError> {
+        let (source, target) = (self.source, self.target);
+        self.facts
+            .prove_for_swing(runtime, |facts| {
+                check_player_legality(facts, modes, source, target, false)
+                    .ok()
+                    .map(|()| facts.target_black)
+            })
+            .ok_or(DurabilityError::RootUnavailable)
     }
 }
 
@@ -550,6 +579,42 @@ fn park(hit: PendingPvpHit) -> Box<dyn std::any::Any + Send> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(super) async fn with_swing_proof<C: Send, T: Send>(
+        &self,
+        context: &mut C,
+        prove: impl for<'a, 'tx> FnOnce(
+            &'a mut C,
+            &'a mut Transaction<'tx, Postgres>,
+        ) -> std::pin::Pin<
+            Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>,
+        > + Send
+        + 'static,
+    ) -> Result<T, DurabilityError> {
+        let mut published = None;
+        let result = self
+            .root
+            .try_issue_semantic_pass()?
+            .run_with_context(
+                &mut (context, &mut published),
+                move |holder, deadline, (context, published)| {
+                    Box::pin(async move {
+                        let mut tx =
+                            item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+                        **published = Some(prove(context, &mut tx).await?);
+                        tx.rollback().await?;
+                        Ok(())
+                    })
+                },
+            )
+            .await;
+        // The read-only transaction fenced a runtime decision that may already be visible.
+        // Cleanup errors must not turn published selection or mana payment into a retry.
+        match published {
+            Some(value) => Ok(value),
+            None => result.and(Err(DurabilityError::InvalidStoredState)),
+        }
+    }
+
     async fn read_charge_protection(
         &self,
         tx: &mut Transaction<'_, Postgres>,
@@ -791,6 +856,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(swing_read_error)?;
                     #[cfg(test)]
                     super::attack::io_test::pause(super::attack::io_test::Phase::Pvp).await;
+                    storage::lock_swing_guild_membership(&mut tx).await?;
                     let Some(mut legality) = prepared
                         .read_legality(&mut tx, owner, &authority, room)
                         .await?
@@ -897,11 +963,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .states
                             .player_trades
                             .allows_combat_write(target_session, protection.spends.iter().copied())
-                            || legality.black(&runtime, modes) != Some(protection.target.black)
                         {
                             return Ok(false);
                         }
-                        if legality.facts.marked != marked || legality.facts.relation != relation {
+                        let (source, target) = (legality.source, legality.target);
+                        let (black, final_marked, final_relation) = legality
+                            .facts
+                            .prove_for_swing(&runtime, |facts| {
+                                (
+                                    check_player_legality(facts, modes, source, target, false)
+                                        .ok()
+                                        .map(|()| facts.target_black),
+                                    facts.marked,
+                                    facts.relation,
+                                )
+                            })
+                            .ok_or(DurabilityError::RootUnavailable)?;
+                        let Some(black) = black else {
+                            return Ok(false);
+                        };
+                        if black != protection.target.black
+                            || final_marked != marked
+                            || final_relation != relation
+                        {
                             return Err(DurabilityError::RootUnavailable);
                         }
                         let hit = window.attempt_mut();

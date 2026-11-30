@@ -505,7 +505,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(attack);
         drop(states);
         drop(runtime);
-        for (actor, session) in attackers {
+        'swings: for (actor, session) in attackers {
             let runtime = self.runtime.lock().await;
             let states = self.states.spell_states.lock().await;
             let objects = self.door.lock().await;
@@ -630,7 +630,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                 })
                 .flatten();
-            let (runtime, states, objects, attack, pvp_black, impact, mut geometry, current_index) =
+            let (runtime, states, objects, attack, pvp_allowed, impact, geometry, current_index) =
                 if player_primary || selected.weapon.ranged.is_some() {
                     drop(attack);
                     drop(objects);
@@ -696,34 +696,47 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                         continue;
                     }
-                    let pvp_black = primary_pvp.as_ref().and_then(|prepared| {
-                        if !prepared.allows_combat(
+                    let Some((impact, geometry)) = impact else {
+                        continue;
+                    };
+                    let mut pvp_allowed = false;
+                    if let Some(prepared) = &primary_pvp
+                        && prepared.allows_combat(
                             &runtime,
                             &states,
                             &self.states.player_trades,
                             self.owner_now(),
-                        ) {
-                            return None;
+                        )
+                        && let Ok(Some(legality)) = &mut legality
+                    {
+                        if ranged {
+                            pvp_allowed = !matches!(impact, ranged::ShotImpact::TargetIllegal);
+                        } else {
+                            match legality.allowed(&runtime, attack.expert_modes(actor, session)) {
+                                Ok(allowed) => pvp_allowed = allowed,
+                                Err(_) => {
+                                    attack.entries[index].state = state_before;
+                                    attack.entries[index].next_ordinal = ordinal_before;
+                                    continue;
+                                }
+                            }
                         }
-                        legality
-                            .as_mut()
-                            .ok()
-                            .and_then(Option::as_mut)
-                            .and_then(|read| {
-                                read.black(&runtime, attack.expert_modes(actor, session))
-                            })
-                    });
-                    let Some((impact, geometry)) = impact else {
-                        continue;
-                    };
+                    }
                     if matches!(impact, ranged::ShotImpact::TargetIllegal)
-                        || (player_primary && !ranged && pvp_black.is_none())
+                        || (player_primary && !ranged && !pvp_allowed)
                     {
                         attack.entries[index].clear_target();
                         continue;
                     }
                     (
-                        runtime, states, objects, attack, pvp_black, impact, geometry, index,
+                        runtime,
+                        states,
+                        objects,
+                        attack,
+                        pvp_allowed,
+                        impact,
+                        geometry,
+                        index,
                     )
                 } else {
                     (
@@ -731,7 +744,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         states,
                         objects,
                         attack,
-                        None,
+                        false,
                         ranged::ShotImpact::Ordinary,
                         None,
                         index,
@@ -825,18 +838,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             };
             // Qualify all player victims before resolving any damage or leech.
-            let mut player_skulls = vec![None; targets.len()];
+            let mut qualified_players = vec![false; targets.len()];
             let mut player_reads = Vec::new();
             for (index, &target) in targets.iter().enumerate() {
                 if target == primary {
-                    player_skulls[index] = pvp_black;
-                } else if let Some(geometry) = &mut geometry {
-                    player_skulls[index] = geometry.player_black(
+                    qualified_players[index] = pvp_allowed;
+                } else if let Some(geometry) = &geometry {
+                    qualified_players[index] = geometry.player_allowed(
                         &runtime,
                         &states,
                         &self.states.player_trades,
                         self.owner_now(),
-                        attack.expert_modes(actor, session),
                         target,
                     );
                 } else if !runtime.contains_live_creature(target)
@@ -897,17 +909,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 let modes = attack.expert_modes(actor, session);
                 if !modes.modes.secure {
-                    for ((index, legality), (_, prepared)) in
+                    for ((target_index, legality), (_, prepared)) in
                         legalities.into_iter().zip(player_reads)
                     {
-                        if prepared.allows_combat(
-                            &runtime,
-                            &states,
-                            &self.states.player_trades,
-                            self.owner_now(),
-                        ) {
-                            player_skulls[index] =
-                                legality.and_then(|mut read| read.black(&runtime, modes));
+                        if let Some(mut read) = legality
+                            && prepared.allows_combat(
+                                &runtime,
+                                &states,
+                                &self.states.player_trades,
+                                self.owner_now(),
+                            )
+                        {
+                            match read.allowed(&runtime, modes) {
+                                Ok(allowed) => qualified_players[target_index] = allowed,
+                                Err(_) => {
+                                    attack.entries[index].state = state_before;
+                                    attack.entries[index].next_ordinal = ordinal_before;
+                                    continue 'swings;
+                                }
+                            }
                         }
                     }
                 }
@@ -924,9 +944,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let leech_targets = if has_area {
                 targets
                     .iter()
-                    .zip(&player_skulls)
-                    .filter(|(target, skull)| {
-                        runtime.contains_live_creature(**target) || skull.is_some()
+                    .zip(&qualified_players)
+                    .filter(|(target, qualified)| {
+                        runtime.contains_live_creature(**target) || **qualified
                     })
                     .count()
             } else {
@@ -1154,7 +1174,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     continue;
                 };
                 if !runtime.contains_live_creature(target) {
-                    if player_skulls[index].is_none() {
+                    if !qualified_players[index] {
                         continue;
                     }
                     // `Combat::CombatHealthFunc` halves a PvP hit before the target's block meets it;
@@ -2279,12 +2299,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(_) => return Some(hit),
         };
         let modes = attack_guard.expert_modes(hit.actor, hit.session);
-        let Some(black) = legality
+        let black = match legality
             .as_mut()
-            .and_then(|read| read.black(&runtime_guard, modes))
-        else {
-            clear_held_pvp_target(&mut attack_guard, &hit);
-            return None;
+            .map(|read| read.black(&runtime_guard, modes))
+            .transpose()
+        {
+            Ok(Some(Some(black))) => black,
+            Ok(_) => {
+                clear_held_pvp_target(&mut attack_guard, &hit);
+                return None;
+            }
+            Err(_) => return Some(hit),
         };
         let target_protection = super::super::pvp_live::PvpSwingTarget {
             black,

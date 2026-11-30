@@ -78,36 +78,55 @@ struct PvpTiming {
 }
 
 impl LivePvpFacts {
-    /// Re-evaluate the timed facts and placed allies after the detached read.
-    /// A deadline inside the sampling uncertainty has no commit-time proof.
-    pub fn refresh_for_swing(&mut self, runtime: &ChannelRuntimeV1) -> Option<()> {
+    /// Prove a decision at every deadline transition inside the clock bounds.
+    /// A deadline that cannot change the decision does not make it uncertain.
+    pub fn prove_for_swing<T: Eq>(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        decide: impl Fn(&Self) -> T,
+    ) -> Option<T> {
         let now = Instant::now();
         let earliest = self.timing.sampled + now.duration_since(self.timing.received).as_secs_f64();
         let latest = self.timing.sampled + now.duration_since(self.timing.sent).as_secs_f64();
-        let active = |until: Option<f64>| match until {
-            Some(until) if until > latest => Some(true),
-            Some(until) if until > earliest => None,
-            _ => Some(false),
-        };
-        self.actor_black = active(self.timing.actor_black)?;
-        self.target_black = active(self.timing.target_black)?;
-        self.relation.war_between = active(self.timing.war)?;
-        self.relation.target_aggressor_of_actor = active(self.timing.retaliation)?;
-        self.marked = self.relation.target_aggressor_of_actor || active(self.timing.marked)?;
-        self.post_login_immune = self.timing.immune.is_none() || active(self.timing.immune)?;
-        self.relation.target_aggressor_of_actor_group = false;
-        if !self.group_aggressors.is_empty() {
+        let group = if self.group_aggressors.is_empty() {
+            None
+        } else {
             let players = runtime.visible_entities().players;
-            for (placement, until) in &self.group_aggressors {
-                if players.iter().any(|player| placement.as_slice() == player.actor.placement_identity())
-                    && active(Some(*until))?
-                {
-                    self.relation.target_aggressor_of_actor_group = true;
-                    break;
-                }
-            }
-        }
-        Some(())
+            self.group_aggressors.iter()
+                .filter(|(placement, _)| players.iter().any(|player| placement.as_slice() == player.actor.placement_identity()))
+                .map(|(_, until)| *until)
+                .max_by(f64::total_cmp)
+        };
+        self.prove_at_bounds(earliest, latest, group, decide)
+    }
+
+    fn prove_at_bounds<T: Eq>(
+        &mut self,
+        earliest: f64,
+        latest: f64,
+        group: Option<f64>,
+        decide: impl Fn(&Self) -> T,
+    ) -> Option<T> {
+        let transitions = [
+            self.timing.actor_black, self.timing.target_black, self.timing.war,
+            self.timing.retaliation, self.timing.marked, self.timing.immune, group,
+        ];
+        let mut at = |time| {
+            let active = |until: Option<f64>| until.is_some_and(|until| until > time);
+            self.actor_black = active(self.timing.actor_black);
+            self.target_black = active(self.timing.target_black);
+            self.relation.war_between = active(self.timing.war);
+            self.relation.target_aggressor_of_actor = active(self.timing.retaliation);
+            self.relation.target_aggressor_of_actor_group = active(group);
+            self.marked = self.relation.target_aggressor_of_actor || active(self.timing.marked);
+            self.post_login_immune = self.timing.immune.is_none() || active(self.timing.immune);
+            decide(self)
+        };
+        let decision = at(earliest);
+        transitions.into_iter().flatten()
+            .filter(|&until| until > earliest && until <= latest)
+            .all(|until| at(until) == decision)
+            .then_some(decision)
     }
 }
 
@@ -213,10 +232,7 @@ pub async fn read_prepared_live_pvp_in_transaction(
     let world_id = *policy.world().as_bytes();
     // PARTY-1's World serialization also qualifies explicit absence of membership.
     super::world_party::read_world_party_in_transaction(tx, authority).await?;
-    let same_party: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id) WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=encode($2,'hex')::uuid)")
-        .bind(attacker.as_slice()).bind(target_id.as_slice()).fetch_one(&mut **tx).await?;
-    let group: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id) WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=encode($2,'hex')::uuid) OR EXISTS(SELECT 1 FROM game_guild_members a JOIN game_guild_members b USING(guild_id) WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=encode($2,'hex')::uuid)")
-        .bind(attacker.as_slice()).bind(target_id.as_slice()).fetch_one(&mut **tx).await?;
+    let social = read_social_facts(tx, prepared, &attacker, &target_id).await?;
     let retaliation: Option<f64> = sqlx::query_scalar(
         "SELECT EXTRACT(EPOCH FROM until_at)::double precision
          FROM game_character_pvp_aggression
@@ -227,25 +243,6 @@ pub async fn read_prepared_live_pvp_in_transaction(
     .bind(authority.scope_generation().to_string())
     .bind(target.placement_identity().as_slice()).bind(actor.placement_identity().as_slice())
     .fetch_optional(&mut **tx).await?;
-    // A protected ally must still occupy its current placement in this Channel. Membership
-    // comes from the same durable party/guild rows as rule 5, never a client-supplied id.
-    let group_aggressors: Vec<(Vec<u8>, f64)> = sqlx::query_as(
-        "SELECT DISTINCT ag.target_placement, EXTRACT(EPOCH FROM ag.until_at)::double precision FROM game_character_pvp_aggression ag \
-         WHERE ag.attacker=encode($2,'hex')::uuid AND ag.until_at>clock_timestamp() \
-         AND ag.scope_generation=$3::text::numeric AND ag.attacker_placement=$4 \
-         AND ag.target_placement=ANY($5::bytea[]) AND (\
-         EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id) \
-         WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=ag.target) OR \
-         EXISTS(SELECT 1 FROM game_guild_members a JOIN game_guild_members b USING(guild_id) \
-         WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=ag.target))",
-    )
-    .bind(attacker.as_slice())
-    .bind(target_id.as_slice())
-    .bind(authority.scope_generation().to_string())
-    .bind(target.placement_identity().as_slice())
-    .bind(&prepared.placements)
-    .fetch_all(&mut **tx)
-    .await?;
     let sent = Instant::now();
     let row = sqlx::query(
         "SELECT EXTRACT(EPOCH FROM statement_timestamp())::double precision AS sampled,
@@ -274,7 +271,7 @@ pub async fn read_prepared_live_pvp_in_transaction(
     .fetch_one(&mut **tx)
     .await?;
     let received = Instant::now();
-    let war = war_end_in_transaction(tx, &attacker, &target_id).await?;
+    let war = social.war;
     let timing = PvpTiming {
         sent,
         received,
@@ -292,17 +289,17 @@ pub async fn read_prepared_live_pvp_in_transaction(
         world,
         relation: PvpRelation {
             war_between: active(war),
-            same_party_or_guild: Some(group),
+            same_party_or_guild: Some(social.group),
             friendly_fire: false,
             target_aggressor_of_actor: retaliating,
-            target_aggressor_of_actor_group: group_aggressors.iter().any(|(_, until)| active(Some(*until))),
+            target_aggressor_of_actor_group: social.group_aggressors.iter().any(|(_, until)| active(Some(*until))),
         },
         actor_black: active(timing.actor_black),
         target_black: active(timing.target_black),
         marked: retaliating || active(timing.marked),
         post_login_immune: timing.immune.is_none() || active(timing.immune),
-        same_party,
-        group_aggressors,
+        same_party: social.same_party,
+        group_aggressors: social.group_aggressors,
         timing,
         attacker,
         target: target_id,
@@ -310,6 +307,76 @@ pub async fn read_prepared_live_pvp_in_transaction(
         actor_placement: actor.placement_identity(),
         target_placement: target.placement_identity(),
     })
+}
+
+struct SocialFacts {
+    same_party: bool,
+    group: bool,
+    group_aggressors: Vec<(Vec<u8>, f64)>,
+    war: Option<f64>,
+}
+
+async fn read_social_facts(
+    tx: &mut Transaction<'_, Postgres>,
+    prepared: &PreparedPvpActors,
+    attacker: &[u8; 16],
+    target_id: &[u8; 16],
+) -> Result<SocialFacts> {
+    let same_party: bool = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id) WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=encode($2,'hex')::uuid)")
+        .bind(attacker.as_slice()).bind(target_id.as_slice()).fetch_one(&mut **tx).await?;
+    let group: bool=sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id) WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=encode($2,'hex')::uuid) OR EXISTS(SELECT 1 FROM game_guild_members a JOIN game_guild_members b USING(guild_id) WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=encode($2,'hex')::uuid)")
+        .bind(attacker.as_slice()).bind(target_id.as_slice()).fetch_one(&mut **tx).await?;
+    // A protected ally must still occupy its current placement in this Channel. Membership
+    // comes from the same durable party/guild rows as rule 5, never a client-supplied id.
+    let group_aggressors: Vec<(Vec<u8>, f64)> = sqlx::query_as(
+        "SELECT DISTINCT ag.target_placement, EXTRACT(EPOCH FROM ag.until_at)::double precision FROM game_character_pvp_aggression ag \
+         WHERE ag.attacker=encode($2,'hex')::uuid AND ag.until_at>clock_timestamp() \
+         AND ag.scope_generation=$3::text::numeric AND ag.attacker_placement=$4 \
+         AND ag.target_placement=ANY($5::bytea[]) AND (\
+         EXISTS(SELECT 1 FROM game_party_members a JOIN game_party_members b USING(party_id) \
+         WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=ag.target) OR \
+         EXISTS(SELECT 1 FROM game_guild_members a JOIN game_guild_members b USING(guild_id) \
+         WHERE a.character_id=encode($1,'hex')::uuid AND b.character_id=ag.target))",
+    )
+    .bind(attacker.as_slice())
+    .bind(target_id.as_slice())
+    .bind(prepared.binding.scope_generation().get().to_string())
+    .bind(prepared.target.0.placement_identity().as_slice())
+    .bind(&prepared.placements)
+    .fetch_all(&mut **tx)
+    .await?;
+    let war = war_end_in_transaction(tx, attacker, target_id).await?;
+    Ok(SocialFacts { same_party, group, group_aggressors, war })
+}
+
+/// Protect both present and absent membership from concurrent join, leave or cleanup.
+/// NOWAIT keeps a guild writer from holding up the combat transaction.
+pub async fn lock_swing_guild_membership(tx: &mut Transaction<'_, Postgres>) -> std::result::Result<(), DurabilityError> {
+    sqlx::query("LOCK TABLE game_guild_members IN SHARE MODE NOWAIT")
+        .execute(&mut **tx).await?;
+    Ok(())
+}
+
+impl LivePvpFacts {
+    pub async fn refresh_swing_relations(
+        &mut self,
+        tx: &mut Transaction<'_, Postgres>,
+        prepared: &PreparedPvpActors,
+    ) -> Result<()> {
+        // Use the World party owner's lock without waiting behind a party writer.
+        let acquired: bool = sqlx::query_scalar("SELECT pg_try_advisory_xact_lock(45,hashtext(encode($1,'hex')))")
+            .bind(self.world_id.as_slice()).fetch_one(&mut **tx).await?;
+        if !acquired {
+            return Err(DurabilityError::RootUnavailable.into());
+        }
+        lock_swing_guild_membership(tx).await?;
+        let social = read_social_facts(tx, prepared, &self.attacker, &self.target).await?;
+        self.same_party = social.same_party;
+        self.relation.same_party_or_guild = Some(social.group);
+        self.group_aggressors = social.group_aggressors;
+        self.timing.war = social.war;
+        Ok(())
+    }
 }
 
 async fn war_between_in_transaction(

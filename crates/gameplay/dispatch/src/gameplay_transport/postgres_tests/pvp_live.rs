@@ -230,3 +230,28 @@ fn pvp_live_cancelled_impact_does_not_stall_new_pve_target() -> TestResult {
 fn pvp_live_rechecks_cancelled_lineage_when_qualification_is_busy() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(54))
 }
+
+#[test]
+fn pvp_live_restages_paid_hit_after_black_skull_expires() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(55))
+}
+
+#[test]
+fn pvp_live_selection_accepts_uncertain_white_skull_in_red_fist() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(56))
+}
+
+#[test]
+fn pvp_live_selection_reproves_guild_membership() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(57))
+}
+
+#[test]
+fn pvp_live_ammo_reproves_guild_membership() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(58))
+}
+
+#[test]
+fn pvp_live_blast_leech_reproves_guild_membership() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(59))
+}

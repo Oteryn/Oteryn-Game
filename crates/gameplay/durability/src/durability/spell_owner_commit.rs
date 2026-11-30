@@ -618,15 +618,18 @@ pub async fn commit_spell_owner_transaction<T: Send + 'static>(
     pending: PendingSpellOwnerTransaction,
     window: &mut SpellCommitWindow<'_, T>,
 ) -> Result<CommittedSpellOwnerTransaction, DurabilityError> {
-    commit_spell_owner_transaction_checked(tx, pending, window, || Ok(())).await
+    commit_spell_owner_transaction_checked(tx, pending, window, &mut (), |_, _| Box::pin(async { Ok(()) })).await
 }
 
-/// Run the owning runtime's synchronous re-proof after the last transaction read.
-pub(super) async fn commit_spell_owner_transaction_checked<T: Send + 'static>(
+/// Prove authorization in this transaction immediately before COMMIT.
+pub(super) async fn commit_spell_owner_transaction_checked<T: Send + 'static, C: Send>(
     mut tx: Transaction<'_, Postgres>,
     pending: PendingSpellOwnerTransaction,
     window: &mut SpellCommitWindow<'_, T>,
-    reprove: impl FnOnce() -> Result<(), DurabilityError> + Send,
+    context: &mut C,
+    reprove: impl for<'a, 'tx> FnOnce(
+        &'a mut C, &'a mut Transaction<'tx, Postgres>,
+    ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Result<(), DurabilityError>> + Send + 'a>> + Send,
 ) -> Result<CommittedSpellOwnerTransaction, DurabilityError> {
     if window.attempt.is_none() {
         return Err(DurabilityError::InvalidStoredState);
@@ -637,7 +640,7 @@ pub(super) async fn commit_spell_owner_transaction_checked<T: Send + 'static>(
     if current != pending.physical_transaction {
         return Err(DurabilityError::InvalidStoredState);
     }
-    reprove()?;
+    reprove(context, &mut tx).await?;
     window.commit_called = true;
     db::commit_semantic_transaction(tx, pending.deadline)
         .await
