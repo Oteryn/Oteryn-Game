@@ -12,6 +12,7 @@ use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::spell_owner_commit::SpellLanePermit;
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::CommandRef;
+use oteryn_gameplay_progression::achievement_granters::{SLIMER, TERRAIN_TOOL_SOURCE_KIND};
 use oteryn_protocol_oteryn::world_object::UseDisposition;
 use sha2::{Digest, Sha256};
 use sqlx::Row;
@@ -160,7 +161,7 @@ impl DurabilityRoot {
                 .bind(fence.character_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).bind(mutation.tool.as_slice()).fetch_optional(&mut **tx).await?;
             if tool.as_ref().map(|(key, revision)| (key.as_str(), revision.as_str())) != Some((mutation.tool_key.as_str(), mutation.tool_revision.as_str())) { return Ok(Some(UseDisposition::StaleState)); }
             let mut voice_period = None;
-            if mutation.tool_key == "oteryn:item.tibia.i12077" {
+            if voice {
                 // Crystal their_masters_voice.lua:43,111-149. Prove the exact physical
                 // operation again at the durable boundary, then consult this World's
                 // committed epoch inside the same fenced resource transaction.
@@ -249,6 +250,13 @@ impl DurabilityRoot {
                 {
                     return Ok(Some(UseDisposition::Rejected));
                 }
+                if voice {
+                    seed_slimer_progress(&mut tx, fence.character_id).await?;
+                    let event = [fence.game_session_id.as_bytes().as_slice(), &command.command_id().get().to_be_bytes()].concat();
+                    super::account_achievement::add_progress(
+                        &mut tx, fence.character_id, SLIMER.key, SLIMER.total, TERRAIN_TOOL_SOURCE_KIND, &event,
+                    ).await?;
+                }
                 tx.commit(deadline).await?;
             }
             Ok(Some(if applied { UseDisposition::Committed } else { UseDisposition::StaleState }))
@@ -327,6 +335,35 @@ pub(super) async fn apply_in_transaction(
         },
     )
     .await
+}
+
+/// Initialize the lifetime projection from pre-existing committed Gobbler receipts. The
+/// Character root lock serializes initialization and progress updates. The indexed 12065
+/// receipt set includes the current use, which the caller counts separately.
+async fn seed_slimer_progress(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: crate::domain::CharacterId,
+) -> Result<(), DurabilityError> {
+    sqlx::query(
+        "INSERT INTO game_character_achievement_progress (character_id, achievement_key, progress)
+         SELECT encode($1,'hex')::uuid, $2, count(*) - 1
+           FROM (
+               SELECT 1 FROM game_terrain_tool_receipts
+                WHERE character_id = encode($1,'hex')::uuid AND transformed_item_id = 12065
+                  AND NOT EXISTS (
+                      SELECT 1 FROM game_character_achievement_progress
+                       WHERE character_id = encode($1,'hex')::uuid AND achievement_key = $2
+                  )
+                LIMIT $3
+           ) AS receipts
+         HAVING count(*) > 1",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(SLIMER.key)
+    .bind(i64::from(SLIMER.total))
+    .execute(&mut **tx)
+    .await?;
+    Ok(())
 }
 
 /// Shared with source map harvesting and world-event consumption. The caller holds the
