@@ -314,7 +314,6 @@ pub enum DurabilityError {
     SchemaIncompatible(SchemaCompatibility),
     InvalidConfiguration,
     RootUnavailable,
-    HolderBusy,
     RootPassDeadlineExceeded,
     CommitRejected,
     CommitTransactionTimeout,
@@ -352,15 +351,15 @@ impl Display for DurabilityError {
                 formatter.write_str("game durability root configuration is invalid")
             }
             Self::RootUnavailable => formatter.write_str("game durability root is not ready"),
-            Self::HolderBusy => formatter.write_str("durability holder checkout timed out"),
             Self::RootPassDeadlineExceeded => {
                 formatter.write_str("game durability semantic pass deadline expired")
             }
             Self::CommitRejected => {
                 formatter.write_str("PostgreSQL rejected durability transaction commit")
             }
-            Self::CommitTransactionTimeout => formatter
-                .write_str("PostgreSQL terminated the durability transaction during commit"),
+            Self::CommitTransactionTimeout => {
+                formatter.write_str("PostgreSQL terminated the durability transaction during commit")
+            }
             Self::CommitOutcomeUnknown => {
                 formatter.write_str("game durability commit outcome is unknown")
             }
@@ -1221,12 +1220,7 @@ async fn insert_candidate_session_v2(
     )
     .bind(retained_attempt_count)
     .bind(V2_RECONNECTABLE)
-    .bind(
-        record
-            .compatibility()
-            .account_security_generation()
-            .to_string(),
-    )
+    .bind(record.compatibility().account_security_generation().to_string())
     .execute(&mut **transaction)
     .await?;
     if inserted.rows_affected() != 1 {
