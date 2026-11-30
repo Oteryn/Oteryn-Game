@@ -66,8 +66,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         let prefix = match prefix {
             Ok(prefix) => prefix,
-            Err(crate::durability::DurabilityError::RootUnavailable) => {
-                return Ok(Err(ActivityRefusal::AuthorityRejected));
+            Err(
+                crate::durability::DurabilityError::RootUnavailable
+                | crate::durability::DurabilityError::RootPassDeadlineExceeded,
+            ) => {
+                return Ok(Err(ActivityRefusal::Busy));
             }
             Err(_) => return Err(()),
         };
@@ -76,6 +79,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         Ok(Ok(Some(prefix)))
     }
+    /// Repeat the whole pad census after qualification. A player joining an
+    /// empty pad (or overlapping an occupied pad) changes the authorized roster.
+    pub(in crate::gameplay_transport) fn source_pad_roster_current(
+        runtime: &ChannelRuntimeV1,
+        definition: &BossRoomDefinition,
+        participants: &[crate::durability::activity_handoff::ActivityParticipant],
+    ) -> bool {
+        let Ok(census) = runtime.positioned_actor_census() else {
+            return false;
+        };
+        let mut count = 0;
+        for (_, position, session) in census {
+            let Some(session) = session else { continue };
+            let position = position.position();
+            let cell = (position.x, position.y, position.floor);
+            if !definition
+                .lever_positions
+                .iter()
+                .any(|pad| (pad.x, pad.y, pad.floor) == cell)
+            {
+                continue;
+            }
+            if !participants.iter().any(|p| {
+                let expected = p.source_position.cell;
+                p.source.game_session_id == session
+                    && (expected.x, expected.y, expected.floor) == cell
+            }) {
+                return false;
+            }
+            count += 1;
+        }
+        count == participants.len()
+    }
+
     pub(in crate::gameplay_transport) fn current_source_extra_actor(
         &self,
         runtime: &ChannelRuntimeV1,

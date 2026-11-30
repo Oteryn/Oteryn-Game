@@ -10,12 +10,21 @@ use crate::gameplay_transport::capabilities::{
 use oteryn_protocol_oteryn::boss_encounter as wire;
 #[test]
 fn srx3_outburst_actual_source_bosslever_enters_private_native_party_room_postgres() -> TestResult {
+    run_outburst_entry(false)
+}
+
+#[test]
+fn srx3_outburst_reproves_pad_roster_after_qualification_wait_postgres() -> TestResult {
+    run_outburst_entry(true)
+}
+
+fn run_outburst_entry(change_pad_roster: bool) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
     let started = std::time::Instant::now();
-    let result = super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-outburst-entry", || {
-        run(async |admin| {
+    let result = super::kill_reward_e2e_fixtures::scenario_thread::run("srx3-outburst-entry", move || {
+        run(async move |admin| {
             super::reset();
             // actions_outburst_lever.lua:7 is the actual first waiting tile, not
             // an invented chamber admission or an administrative actor movement.
@@ -83,6 +92,49 @@ fn srx3_outburst_actual_source_bosslever_enters_private_native_party_room_postgr
             let fence = admitted.item_fence.ok_or("Outburst source fence")?;
             let character = fence.character_id;
             let actor = admitted.runtime_actor.ok_or("Outburst source actor")?;
+            if change_pad_roster {
+                use crate::gameplay_transport::boss_activity::PRE_BOSS_PAD_QUALIFICATION;
+                use crate::gameplay_transport::logout::RetryBarrier;
+                let (reply, barrier) = {
+                let hold = RetryBarrier::default();
+                let mut frames = Vec::new();
+                let enter = PRE_BOSS_PAD_QUALIFICATION.scope(
+                    hold.clone(),
+                    super::boss_activity_fixtures::exchange_capture(
+                        &owner, &mut admitted, "oteryn:boss.outburst", false, &mut frames,
+                    ),
+                );
+                tokio::pin!(enter);
+                tokio::select! {
+                    result = &mut enter => return Err(format!(
+                        "Outburst ended before pad qualification: {result:?}",
+                    ).into()),
+                    () = hold.0.notified() => {}
+                }
+                {
+                    let mut runtime = owner.runtime.lock().await;
+                    let peer = crate::foundation::GameSessionId::decode(&super::fixture::id(110))
+                        .map_err(debug)?;
+                    let reserved = runtime.reserve_fresh_session(peer).map_err(debug)?;
+                    let peer = runtime.commit_fresh_session(reserved).map_err(debug)?;
+                    runtime.initialize_pinned_test_position(peer, MovementLocalPosition {
+                        x: 32207, y: 31285, floor: 14,
+                    }).map_err(debug)?;
+                }
+                hold.1.notify_one();
+                let (_, reply, barrier) = enter.await?;
+                (reply, barrier)
+                };
+                assert_eq!(reply, wire::BossActivityReply::Refused(wire::BossActivityRefusal::Position));
+                assert!(barrier.is_none());
+                let groups: i64 = sqlx::query_scalar("SELECT count(*) FROM game_activity_handoff_groups")
+                    .fetch_one(&h.pool).await?;
+                assert_eq!(groups, 0);
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return h.cleanup().await;
+            }
             super::boss_activity_fixtures::seed_contention_move(&h).await?;
             sqlx::query("INSERT INTO game_character_boss_cooldowns
                          VALUES(encode($1,'hex')::uuid,'oteryn:boss.outburst',1,encode($2,'hex')::uuid,0)")

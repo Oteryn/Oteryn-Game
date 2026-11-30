@@ -502,6 +502,12 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
 fn refusal(reason: ActivityRefusal) -> BossActivityResult {
     use wire::BossActivityRefusal as Refusal;
     let reason = match reason {
+        ActivityRefusal::Busy => {
+            return Some((
+                CommandStatus::Rejected,
+                oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+            ));
+        }
         ActivityRefusal::InvalidInput => Refusal::InvalidInput,
         ActivityRefusal::AuthorityRejected => Refusal::AuthorityRejected,
         ActivityRefusal::NoCapacity => Refusal::NoCapacity,

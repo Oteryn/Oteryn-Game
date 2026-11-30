@@ -8,6 +8,39 @@ use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAut
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::daily_boost::*;
 
+async fn daily_boost_reply_reproves_current_connection(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+) -> TestResult {
+    use crate::gameplay_transport::daily_boost::{DailyBoostReply, PRE_DAILY_BOOST_REPLY};
+    use crate::gameplay_transport::logout::RetryBarrier;
+
+    let mut owner = owner.clone();
+    owner.activity_runtimes = Default::default();
+    assert!(owner.remember_activity_connection(admitted));
+    let barrier = RetryBarrier::default();
+    let reply = PRE_DAILY_BOOST_REPLY.scope(
+        barrier.clone(),
+        owner.daily_boost_wire(admitted, 7, COMMAND_TYPE_DAILY_BOOST_QUERY, &[]),
+    );
+    tokio::pin!(reply);
+    tokio::select! {
+        result = &mut reply => return Err(format!("daily boost finished before the re-proof: {result:?}").into()),
+        () = barrier.0.notified() => {}
+    }
+    let mut newer = admitted;
+    newer.continuity.connection_generation += 1;
+    let mut fence = newer.item_fence.ok_or("daily boost item fence")?;
+    fence.connection_generation =
+        crate::foundation::ConnectionGeneration::new(newer.continuity.connection_generation)
+            .map_err(debug)?;
+    newer.item_fence = Some(fence);
+    assert!(owner.remember_activity_connection(newer));
+    barrier.1.notify_one();
+    assert!(matches!(reply.await, DailyBoostReply::Rejected));
+    Ok(())
+}
+
 async fn assert_parked_trade_query(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
@@ -293,6 +326,11 @@ fn scenario(preadmission: bool) -> TestResult {
                 .bind(pin.frame_binding_digest().as_slice()).execute(&h.pool).await?;
         }
         support::seed(&h, world.base().digest()).await?;
+        let current =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(deps.admitted.game_session_id)
+                .await?
+                .0;
         let make_runtime = || -> TestResult<ChannelRuntimeV1> {
             let mut runtime = ChannelRuntimeV1::from_committed_assignment(
                 deps.admitted.world_id,
@@ -310,6 +348,13 @@ fn scenario(preadmission: bool) -> TestResult {
                 .reserve_fresh_session(deps.admitted.game_session_id)
                 .map_err(debug)?;
             let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+            runtime
+                .bind_attacker_lease(
+                    actor,
+                    deps.admitted.game_session_id,
+                    current.current_character_lease(),
+                )
+                .map_err(debug)?;
             runtime
                 .initialize_first_entry_position(actor)
                 .map_err(debug)?;
@@ -347,11 +392,6 @@ fn scenario(preadmission: bool) -> TestResult {
             h.cleanup().await?;
             return result;
         }
-        let current =
-            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
-                .current_session_at(deps.admitted.game_session_id)
-                .await?
-                .0;
         let mut admitted = deps.admitted;
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
@@ -523,6 +563,7 @@ fn scenario(preadmission: bool) -> TestResult {
             CommandStatus::Rejected
         );
         assert_parked_trade_query(&owner, &mut admitted, &first).await?;
+        daily_boost_reply_reproves_current_connection(&owner, admitted).await?;
         let mut reset_tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *reset_tx)

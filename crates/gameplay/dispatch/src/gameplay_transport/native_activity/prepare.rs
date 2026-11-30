@@ -269,6 +269,13 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         let doors = destination.door.lock().await;
         let mut spells = source.states.spell_states.lock().await;
         let mut destination_spells = destination.states.spell_states.lock().await;
+        if boss_pad_prefix.is_some()
+            && !boss_definition.as_ref().is_some_and(|definition| {
+                Self::source_pad_roster_current(&from, definition, &request.participants)
+            })
+        {
+            return refuse(ActivityRefusal::Position);
+        }
         for (ordinal, participant) in request.participants.iter_mut().enumerate() {
             let Some(admitted) = self
                 .activity_runtimes
