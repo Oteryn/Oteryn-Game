@@ -273,3 +273,47 @@ fn retained_reply_boundary_rejects_changed_actor_or_server_context_before_mutati
     assert_eq!(intent.text, "trade");
     Ok(())
 }
+
+impl crate::play::PlayLink {
+    /// Runs both native clicks against the link owned by the wire-backed repair scenario.
+    pub(crate) fn click_bevy_aldo_repair(self) -> Result {
+        let mut host = HostOwner::new(None)?;
+        self.use_shared_frontend();
+        let mut view = PlayView::new(TileCoord::new(100, 100), 7, &[])?;
+        view.use_shared_frontend();
+        host.play = Some(crate::bevy_shell::owner::ActivePlay { view, link: self });
+        host.phase = crate::bevy_shell::owner::Phase::Playing;
+        let mut app = App::new();
+        app.add_plugins((
+            MinimalPlugins,
+            bevy::asset::AssetPlugin::default(),
+            source::GlobalUiPlugin,
+        ))
+        .init_asset::<Image>()
+        .init_asset::<Font>()
+        .init_resource::<InputFocus>()
+        .insert_non_send(host)
+        .add_systems(Startup, crate::bevy_shell::ui::setup);
+        super::super::super::modal::install(&mut app);
+        super::super::super::feature_forms::install(&mut app);
+        install(&mut app);
+        app.update();
+
+        for label in ["Repair…", "Repair"] {
+            let button = app
+                .world_mut()
+                .query::<(&Text, &ChildOf)>()
+                .iter(app.world())
+                .find_map(|(caption, parent)| (caption.0 == label).then_some(parent.parent()))
+                .ok_or_else(|| format!("native {label} button missing"))?;
+            assert_eq!(
+                app.world().get::<Node>(button).map(|node| node.display),
+                Some(Display::Flex),
+                "{label} must be visible",
+            );
+            app.world_mut().trigger(Activate { entity: button });
+            app.update();
+        }
+        Ok(())
+    }
+}

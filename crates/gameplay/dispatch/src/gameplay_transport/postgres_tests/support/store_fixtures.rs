@@ -43,6 +43,7 @@ pub(super) struct Ledger {
     pub(super) reopened: bool,
     pub(super) restore_conflicts: Vec<String>,
     pub(super) claim_reads: usize,
+    pub(super) claim_checkout_gate: Option<Arc<super::command_holder_wire::CheckoutGate>>,
     pub(super) slow_claim_reads: Option<Arc<SlowClaimReads>>,
     pub(super) receipt_ready: Arc<tokio::sync::Notify>,
     pub(super) malformed: bool,
@@ -164,6 +165,17 @@ impl StoreTransport for FakePlatform {
             Operation::ReadStoreOperationIntentV1 => {
                 let operation = request["operation_id"].as_str().expect("operation");
                 let intent = ledger.intents[operation].clone();
+                if intent["operation_kind"] == "CLAIM"
+                    && let Some(gate) = ledger.claim_checkout_gate.clone()
+                    && ledger.claim_reads < 2
+                {
+                    ledger.claim_reads += 1;
+                    return Box::pin(async move {
+                        gate.ready.notify_one();
+                        gate.proceed.notified().await;
+                        Ok(platform_bytes(&intent))
+                    });
+                }
                 if intent["operation_kind"] == "CLAIM"
                     && let Some(slow) = ledger.slow_claim_reads.clone()
                 {

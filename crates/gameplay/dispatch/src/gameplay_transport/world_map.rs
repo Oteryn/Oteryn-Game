@@ -14,7 +14,7 @@
 //!   the header.
 //! - **Handles.** The handle-bearing entries within the budget are the session handle table's
 //!   map view ([`SessionItemView::map_view`]); an entry that leaves it loses its handle. A movable
-//!   leaf, captured container or exercise dummy handle is bound to `(bundle_digest, placement_key, reset_epoch)`.
+//!   leaf or read-only captured container's handle is bound to `(bundle_digest, placement_key, reset_epoch)`.
 //! - **Targets.** [`resolve_map_target`] resolves the 40-byte `WorldObjectTargetV1` of a
 //!   `base_ordinal` entry (contract §4) and [`resolve_map_handle`] a handle-bearing entry. Command
 //!   9 from a base-entry handle is `ITEM_MOVE_OUTCOME_NOT_SUPPORTED` until MAP-PICKUP-1
@@ -87,6 +87,8 @@ impl<F: MapFacts> MapViewSource<'_, F> {
 
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum MapViewError {
+    /// A retryable read failed before changing the map or item view.
+    HolderBusy,
     /// The actor is not at a native map position.
     Position,
     View(ViewError),
@@ -262,7 +264,7 @@ pub fn plan<F: MapFacts>(
     source: &MapViewSource<'_, F>,
     actor: ActorPosition,
 ) -> Result<MapPlan, MapViewError> {
-    plan_with(source, actor, PlanBuffers::default(), false)
+    plan_with(source, actor, PlanBuffers::default())
 }
 
 /// One original HouseInterior item, with facts from the current content pin.
@@ -279,9 +281,8 @@ fn plan_with<F: MapFacts>(
     source: &MapViewSource<'_, F>,
     actor: ActorPosition,
     buffers: PlanBuffers,
-    training_targets: bool,
 ) -> Result<MapPlan, MapViewError> {
-    plan_with_house(source, actor, buffers, None, training_targets, &[])
+    plan_with_house(source, actor, buffers, None, false, &[])
 }
 
 fn plan_with_house<F: MapFacts>(
@@ -602,6 +603,7 @@ impl SessionMapView {
             Planned::Delta(payload) => {
                 let from = self.revision;
                 Some(MapUpdate::Delta(ItemViewDelta {
+                    npc_purchase_command_ids: Vec::new(),
                     domain_id: STATE_DOMAIN_WORLD_MAP_VIEW,
                     from,
                     to: advance(&mut self.revision)?,

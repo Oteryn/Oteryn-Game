@@ -224,6 +224,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if zones.no_logout {
             return Err(LogoutReply::NoLogout);
         }
+        if crate::durability::DurabilityRoot::command_holder_deadline().is_some()
+            && let Some(fence) = admitted.item_fence
+        {
+            let current = self
+                .root
+                .read_command_gameplay_fence(self.character, session)
+                .await;
+            if crate::durability::DurabilityRoot::command_holder_refused() {
+                return Err(LogoutReply::Result(LogoutResult::Busy));
+            }
+            if !current
+                .is_ok_and(|current| current.is_some_and(|current| current.item_fence() == fence))
+            {
+                return Err(LogoutReply::Unknown);
+            }
+        }
         // The retained owner reconciles its original operation, including a
         // Newhaven travel. Let it settle before the zone and combat recheck.
         let budget = AdmissionRetryBudget::for_root(&session, self.root);
@@ -448,9 +464,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     LogoutReply::Unknown
                 }
                 ReleaseAttempt::Retry(stage) => {
-                    log_release_busy(stage, None);
                     match self.settle_unended(&store, actor, &mut hold).await {
                         UnendedSettle::Lifted => {
+                            if channel_switch
+                                || matches!(
+                                    stage,
+                                    "release_familiar_save" | "release_offline_training"
+                                )
+                            {
+                                log_release_busy(stage, None);
+                                return Ok(LogoutReply::Result(LogoutResult::Busy));
+                            }
                             let remaining = budget
                                 .deadline
                                 .saturating_duration_since(tokio::time::Instant::now());
@@ -465,8 +489,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             )
                             .await
                             {
+                                if let Err(reply) = self.logout_preflight(admitted).await {
+                                    return Ok(reply);
+                                }
                                 continue;
                             }
+                            log_release_busy(stage, None);
                             // The fence is lifted. Wait out any remainder shorter than the
                             // minimum retry interval before reporting exhaustion.
                             tokio::time::sleep_until(budget.deadline).await;
@@ -478,6 +506,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                 .await
                             {
                                 GraceExpiryResult::Released => {
+                                    LogoutFenceWait::recovered(wait);
                                     LogoutReply::Result(LogoutResult::Accepted)
                                 }
                                 _ => {
@@ -500,6 +529,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         operator_event(&format!(
             "event=logout_busy stage=release_retry_exhausted attempts={attempts} waited_ms={}",
             started.elapsed().as_millis()
+        ));
+        operator_event(&format!(
+            "event=logout_busy stage=release_retry_lifted attempts={attempts} elapsed_ms={} bound_ms={}",
+            started.elapsed().as_millis(),
+            super::COMMAND_HOLDER_WINDOW.as_millis(),
         ));
         Ok(LogoutReply::Result(LogoutResult::Busy))
     }
@@ -798,17 +832,12 @@ impl AdmissionRetryBudget<'_> {
     where
         Fut: std::future::Future<Output = Result<T, E>>,
     {
-        loop {
-            let result = step().await;
-            if !result.as_ref().is_err_and(&is_holder_busy)
-                || !self
-                    .retries_unavailable(AdmissionRefusal::Unavailable)
-                    .await
-            {
-                return result;
-            }
-        }
+        self.retry_borrowing_holder(async || step().await, is_holder_busy)
+            .await
     }
+}
+
+impl AdmissionRetryBudget<'_> {
     /// Retry only a holder acquisition failure. Storage and ambiguous commit failures
     /// retain their original outcome; neither is evidence that replay is safe.
     /// Each attempt returns its own future, without borrowing mutable callback

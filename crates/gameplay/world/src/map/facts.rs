@@ -26,6 +26,7 @@ mod journal;
 
 use super::door::{self, DoorBook, DoorStates, PaletteDoor};
 use super::floor::palette_mask;
+use super::floor_catalogue::WALKABLE_TRAVERSAL_FIXTURES;
 use super::overlay::{AddedItem, EntryId, TilePos, pickup};
 use super::view::{self, EntryFacts, MapFacts, placement_key};
 use super::{LoadError, palette_appearance};
@@ -122,11 +123,12 @@ pub struct MonsterStep {
 pub struct ItemDefinition {
     /// The §1.6 index entry of the key: 1 + its Item compact id in the active generation.
     pub reference: NonZeroU32,
-    /// `block_solid`, when the native profile or the source supplies it.
+    /// `block_solid`; `None` when the definition does not say, which blocks.
     pub solid: Option<bool>,
     pub blocks_projectile: bool,
     pub pickupable: bool,
-    /// The native profile or Crystal item loader classifies this Item as a Door.
+    /// The content profile's `item_type` is `Door` (MAP-DOOR-1): the only thing that makes an
+    /// Item a door, whatever its appearance id.
     pub door: bool,
 }
 
@@ -153,6 +155,15 @@ struct PaletteFacts {
     facts: EntryFacts,
     solid: bool,
     door: PaletteDoor,
+    door_predicates: DoorPredicates,
+}
+
+/// Registry-derived properties of an appearance. The placement still supplies its action.
+#[derive(Debug, Clone, Copy, Default)]
+struct DoorPredicates {
+    level: bool,
+    quest: bool,
+    authored_open: bool,
 }
 
 /// The per-placement facts that differ from the palette entry's.
@@ -188,6 +199,7 @@ pub struct BundleFacts {
     ids: Vec<(u32, u32)>,
     /// `(placement key, placement)` ascending by key.
     placements: Vec<(u64, Placement)>,
+    depot_towns: BTreeSet<u16>,
     map_source_items: BTreeMap<u64, CapturedMapItem>,
     map_source_children: BTreeMap<u64, Vec<u64>>,
     unsupported_source_containers: BTreeSet<u64>,
@@ -214,6 +226,7 @@ impl BundleFacts {
             movement_blocks: self.movement_blocks.clone(),
             ids: self.ids.clone(),
             placements: self.placements.clone(),
+            depot_towns: self.depot_towns.clone(),
             map_source_items: self.map_source_items.clone(),
             map_source_children: self.map_source_children.clone(),
             unsupported_source_containers: self.unsupported_source_containers.clone(),
@@ -301,6 +314,7 @@ impl BundleFacts {
             movement_blocks: self.movement_blocks.clone(),
             ids: self.ids.clone(),
             placements,
+            depot_towns: self.depot_towns.clone(),
             map_source_items: self
                 .map_source_items
                 .iter()
@@ -366,6 +380,7 @@ impl BundleFacts {
                 .filter(|(key, _)| view::placement_of(*key).is_some_and(|(pos, _)| inside(pos)))
                 .cloned()
                 .collect(),
+            depot_towns: self.depot_towns.clone(),
             houses: self
                 .houses
                 .iter()
@@ -393,6 +408,19 @@ impl BundleFacts {
         manifest: &Manifest,
         item: impl Fn(&str) -> Option<ItemDefinition>,
     ) -> Result<Self, FactsRefusal> {
+        let item = |key: &str| {
+            let mut definition = item(key)?;
+            if !definition.door
+                && let Some(solid) = palette_appearance(key)
+                    .and_then(super::door_registry::qualified_startup_door_solidity)
+            {
+                definition.door = true;
+                definition.solid = Some(solid);
+                definition.blocks_projectile = solid;
+                definition.pickupable = false;
+            }
+            Some(definition)
+        };
         let palette = manifest
             .palette
             .iter()
@@ -416,6 +444,7 @@ impl BundleFacts {
         // 3682, 12187, 12189: Bushwhacking entrance, laid net and captured merchant.
         // 4851, 4996: Ape City spent statue and jar (Crystal actions_mission9_snake_destroyer.lua).
         // 6473, 6474: the timed Rottin wall repairs.
+        // 167: open Koshei coffin (Crystal 201189f8 action_switch.lua:32).
         // 4851 and 4996: Banuta monument and broken amphora after Snake Destroyer strikes.
         // 7252: painted baby seal (Crystal actions_paint.lua:27), absent from the base palette.
         // 7845: the lava created by Crystal Brotherhood lever 3047.
@@ -423,11 +452,11 @@ impl BundleFacts {
         // 17678 and 17680: Rafzan's smashed trunk and sign, restored by timer.
         let mut movement_solidities = BTreeMap::new();
         let movement_definitions: BTreeMap<_, _> = [
-            188, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5858, 6473, 6474,
-            7181, 7252, 7845, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938, 9939, 10186,
-            10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020, 14053, 14055, 14064,
-            14074, 14076, 14077, 14163, 14164, 14255, 17678, 17680, 17939, 21804, 21805, 21812,
-            22059, 22074, 26077, 26087, 26100, 49362,
+            167, 188, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5858, 6473,
+            6474, 7181, 7252, 7845, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938, 9939,
+            10186, 10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020, 14053, 14055,
+            14064, 14074, 14076, 14077, 14163, 14164, 14255, 17678, 17680, 17939, 21804, 21805,
+            21812, 22059, 22074, 26077, 26087, 26100, 49362,
         ]
         .into_iter()
         .chain(6594..=6608)
@@ -460,6 +489,7 @@ impl BundleFacts {
             movement_blocks,
             ids: unique,
             placements: Vec::new(),
+            depot_towns: BTreeSet::new(),
             map_source_items: BTreeMap::new(),
             map_source_children: BTreeMap::new(),
             unsupported_source_containers: BTreeSet::new(),
@@ -554,18 +584,16 @@ impl BundleFacts {
                     );
                 }
                 let door = palette.map_or(PaletteDoor::No, |entry| entry.door);
-                let (level, quest, authored_open) = palette.map_or((None, None, false), |entry| {
-                    let appearance = u32::from(entry.facts.appearance_id);
-                    let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
-                    let level = super::door_registry::level_door_of(closed);
-                    let quest = super::door_registry::quest_door_of(closed);
-                    (level, quest, level.or(quest) == Some(appearance))
-                });
+                let DoorPredicates {
+                    level,
+                    quest,
+                    authored_open,
+                } = palette.map_or_else(DoorPredicates::default, |entry| entry.door_predicates);
                 let action = item.attrs.action.filter(|action| *action > 0);
-                let required_level = level
-                    .and(action)
+                let required_level = action
+                    .filter(|_| level)
                     .map(|action| u32::from(action).saturating_sub(1000));
-                let required_storage = quest.and(action);
+                let required_storage = action.filter(|_| quest);
                 // Preserve the source House and door numbers before ordinary Channel door
                 // classification deliberately seals House doors.
                 if tile.house != 0
@@ -591,7 +619,7 @@ impl BundleFacts {
                 let quest_action = required_storage.is_some()
                     && item.attrs.unique.is_none()
                     && item.attrs.door.is_none();
-                let missing_predicate = (level.is_some() || quest.is_some()) && action.is_none();
+                let missing_predicate = (level || quest) && action.is_none();
                 let door = if dropped
                     || missing_predicate
                     || (bound(&item.attrs) && !key_action && !level_action && !quest_action)
@@ -707,6 +735,9 @@ impl BundleFacts {
                     .get(item.palette as usize)
                     .is_none_or(|entry| self.unique_index(entry.id) != Some(item.palette));
                 if placement != plain || ambiguous {
+                    if let Some(town) = placement.attrs.depot {
+                        self.depot_towns.insert(town);
+                    }
                     self.placements.push((key, placement));
                 }
             }
@@ -1045,6 +1076,11 @@ impl BundleFacts {
         ))
     }
 
+    /// An authored town compartment in the World containing this map.
+    pub fn has_depot_town(&self, town: u16) -> bool {
+        self.depot_towns.contains(&town)
+    }
+
     /// Authored town binding of this top-level placement in the admitted bundle.
     /// Reach, visibility and current session authority remain dispatch responsibilities.
     pub fn depot_at(&self, pos: TilePos, ordinal: u8) -> Option<u16> {
@@ -1248,6 +1284,8 @@ fn palette_facts(
         .terrain
         .as_ref()
         .is_some_and(|terrain| terrain.walkable == Some(false));
+    let appearance = u32::from(facts.appearance_id);
+    let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
     let mut door = PaletteDoor::No;
     let static_surface = crate::content::qualified_static_surface(&entry.key);
     if let Some(surface) = static_surface {
@@ -1293,6 +1331,7 @@ fn palette_facts(
             // Crystal 201189f8 gives these Library staging bookstands unmove without unpass.
             entry.key != CURSED_CRYSTAL_STAIR
                 && !walkable_floor_change(&entry.key)
+                && !WALKABLE_TRAVERSAL_FIXTURES.contains(&facts.appearance_id)
                 && !terrain_allows_item_passage(entry)
                 && !nonsolid_transition_layer(entry)
                 && !matches!(
@@ -1306,6 +1345,8 @@ fn palette_facts(
         let closed = super::door_registry::closed_of(appearance).unwrap_or(appearance);
         door = palette_door(&entry.key, appearance, closed, item);
     }
+    let level = super::door_registry::level_door_of(closed);
+    let quest = super::door_registry::quest_door_of(closed);
     Ok(PaletteFacts {
         static_surface: static_surface.is_some(),
         family: entry.family,
@@ -1313,6 +1354,11 @@ fn palette_facts(
         facts,
         solid: solid || wall_blocks,
         door,
+        door_predicates: DoorPredicates {
+            level: level.is_some(),
+            quest: quest.is_some(),
+            authored_open: level.or(quest) == Some(appearance),
+        },
     })
 }
 
@@ -1669,8 +1715,30 @@ mod tests {
         let (bytes, _) = fixture::bundle();
         let bundle = oteryn_world_bundle::bundle::read(&bytes).expect("source bundle");
         let mut facts = BundleFacts::palette(&bundle.manifest, fixture::items).expect("palette");
-        let mut push = |x, y, floor, appearance, door| {
-            facts.palette[3].facts.appearance_id = appearance;
+        let door_item = |key: &str| {
+            let id = key
+                .strip_prefix("oteryn:item.tibia.i")?
+                .parse::<u32>()
+                .ok()?;
+            let open = matches!(id, 5099 | 5108 | 5112 | 7713 | 7716);
+            Some(ItemDefinition {
+                reference: NonZeroU32::new(id)?,
+                solid: Some(!open),
+                blocks_projectile: !open,
+                pickupable: false,
+                door: true,
+            })
+        };
+        let mut push = |x, y, floor, appearance: u16, door| {
+            let entry = PaletteEntry {
+                key: format!("oteryn:item.tibia.i{appearance}"),
+                family: Family::Item,
+                id: u32::from(appearance) - 1,
+                terrain: None,
+            };
+            let resolved = palette_facts(&entry, &door_item).expect("source appearance");
+            facts.palette[3].facts.appearance_id = resolved.facts.appearance_id;
+            facts.palette[3].door_predicates = resolved.door_predicates;
             facts.palette[3].door = door;
             facts.push(
                 &bundle.manifest,
@@ -1701,20 +1769,6 @@ mod tests {
                 &mut BTreeSet::new(),
             );
             placement_key(TilePos { x, y, floor }, 1).expect("placement")
-        };
-        let door_item = |key: &str| {
-            let id = key
-                .strip_prefix("oteryn:item.tibia.i")?
-                .parse::<u32>()
-                .ok()?;
-            let open = matches!(id, 5099 | 5108 | 5112 | 7713 | 7716);
-            Some(ItemDefinition {
-                reference: NonZeroU32::new(id)?,
-                solid: Some(!open),
-                blocks_projectile: !open,
-                pickupable: false,
-                door: true,
-            })
         };
         let doors = [
             (32645, 31906, -3, 7714, 3800),
@@ -2131,6 +2185,7 @@ mod tests {
                 facts: before,
                 solid: false,
                 door: PaletteDoor::No,
+                door_predicates: DoorPredicates::default(),
             });
             facts.placements.push((
                 key,

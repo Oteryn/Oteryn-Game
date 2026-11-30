@@ -4,7 +4,9 @@ use super::item_ref_admission::{NativeItemWeights, pinned_index};
 use super::item_view::{ItemKey, SessionItemView};
 use super::{AdmissionRefusal, AdmissionRetryBudget, ComposedFreshAdmission};
 use crate::durability::DurabilityError;
-use crate::durability::item_craft::{GroundSculpture, ItemCraftRequest, SculptureGroundTarget};
+use crate::durability::item_craft::{
+    CRUSHER_KEY, GroundSculpture, ItemCraftRequest, SculptureGroundTarget,
+};
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_use::ItemUseError;
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
@@ -29,6 +31,7 @@ mod terrain;
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(super) static HARVEST_OPERAND_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
     pub(super) static CRAFT_RECEIPT_BARRIER: std::sync::Arc<tokio::sync::Barrier>;
 }
 
@@ -297,13 +300,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             else {
                 return disposition(UseDisposition::Rejected);
             };
-            let entry = inventory
+            let mut carried = inventory
                 .backpack
                 .iter()
                 .flat_map(|bag| &bag.entries)
-                .chain(inventory.nested.iter().map(|(_, entry)| entry))
+                .chain(inventory.nested.iter().map(|(_, entry)| entry));
+            let entry = carried
+                .clone()
                 .find(|entry| entry.item.item_instance_id == ingredient);
-            if let Some(entry) = entry {
+            let crusher = carried.find(|entry| {
+                entry.item.item_instance_id == source
+                    && entry.item.definition.production_key == CRUSHER_KEY
+            });
+            if let Some(crusher) = crusher {
+                if !matches!(intent.use_with_map_item, Some(MapUseTarget::Item(_)))
+                    || intent.use_with.is_some()
+                    || intent.use_with_position.is_some()
+                {
+                    return disposition(UseDisposition::NothingToUse);
+                }
+                if entry.is_none() {
+                    return disposition(UseDisposition::StaleState);
+                }
+                request.source = ingredient;
+                request.tool = Some(source);
+                request.station = Some(crusher.item.definition.clone());
+            } else if let Some(entry) = entry {
                 request.ingredient = Some(ingredient);
                 request.station = Some(entry.item.definition.clone());
             } else {
@@ -323,28 +345,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let facts = map.facts.pinned();
                 let facts = ground.facts(&facts);
-                let tile = view::compose_tile(ground.overlay(), &facts, pos).ok()??;
-                let entry = tile
+                let Some(tile) = view::compose_tile(ground.overlay(), &facts, pos).ok()? else {
+                    return disposition(UseDisposition::StaleState);
+                };
+                let Some(entry) = tile
                     .entries
                     .iter()
-                    .find(|entry| entry.source.key() == MapEntryKey::Ground(ingredient))?;
+                    .find(|entry| entry.source.key() == MapEntryKey::Ground(ingredient))
+                else {
+                    return disposition(UseDisposition::StaleState);
+                };
                 let MapDefinition::Item(reference) = entry.facts.definition else {
-                    return None;
+                    return disposition(UseDisposition::NothingToUse);
                 };
                 let definition = super::item_look::typed_definition(index, reference)?;
-                let tool = inventory
+                let Some(tool) = inventory
                     .backpack
                     .iter()
                     .flat_map(|b| &b.entries)
                     .chain(inventory.nested.iter().map(|(_, entry)| entry))
-                    .find(|entry| entry.item.item_instance_id == source)?;
+                    .find(|entry| entry.item.item_instance_id == source)
+                else {
+                    return disposition(UseDisposition::StaleState);
+                };
                 if !item_id(&tool.item.definition.production_key)
                     .zip(item_id(&definition.production_key))
                     .is_some_and(|(tool, target)| {
                         oteryn_gameplay_items::fishing::is_sculpture(tool, target)
                     })
                 {
-                    return None;
+                    return disposition(UseDisposition::NothingToUse);
                 }
                 let actor_cell = crate::durability::spell_items_abi::decode_ground_cell(
                     &placement.spatial_position,

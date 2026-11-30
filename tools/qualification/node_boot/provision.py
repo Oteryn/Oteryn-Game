@@ -8,13 +8,44 @@ import time
 import uuid
 
 
+NAMED_ITEM = re.compile(r"item-([1-9][0-9]{0,9})-(?:[1-9]|1[0-9]|20)")
 PROFILES = (
-    "explorer", "knight", "paladin", "sorcerer", "druid", "monk", "knight-underlevel",
-    "levitate", "magic-rope",
-    "c05-exiva", "c10-sorcerer", "w10-primal", "w10-primal-full", "w20b-light", "s13-party", "s08-knight", "s08-sorcerer", "f5-c17a", "f5-c17c", "f5-c13", "f5-c18a", "f5-c17d", "c11-unassigned", "c11-knight", "c12-monk", "premium", "i12", "c16c-sorcerer",
+    "house-g01",
+    "house-g01-build",
+    "c05-exiva",
+    "c10-sorcerer",
+    "c11-knight",
+    "c11-unassigned",
+    "c12-monk",
+    "c16c-sorcerer",
+    "c20c-gold",
+    "c20c-knight",
+    "c20c-sorcerer",
+    "druid",
+    "explorer",
+    "f5-c13",
+    "f5-c17a",
+    "f5-c17c",
+    "f5-c17d",
+    "f5-c18a",
+    "i12",
+    "knight",
+    "knight-underlevel",
+    "levitate",
+    "magic-rope",
+    "monk",
+    "paladin",
+    "premium",
+    "s08-knight",
+    "s08-sorcerer",
+    "s13-party",
+    "sorcerer",
+    "w10-primal",
+    "g35-knight",
+    "w11-boss-chains",
+    "w20b-light",
 )
 CREATURE_KEY = re.compile(r"[A-Za-z0-9:._/-]{1,128}")
-NAMED_ITEM = re.compile(r"item-([1-9][0-9]{0,9})-(?:[1-9]|1[0-9]|20)")
 SPAWNED = re.compile(rb"spawned [0-9a-f]{32} [0-9]+\n")
 FORGE_SPAWN = re.compile(
     r"[A-Za-z0-9:._/-]{1,128} -?[0-9]{1,10} -?[0-9]{1,10} -?[0-9]{1,5}"
@@ -45,7 +76,8 @@ def _request(socket_path, line, limit):
 def provision(socket_path, session, profile):
     identifier = uuid.UUID(session)
     item = NAMED_ITEM.fullmatch(profile)
-    valid_profile = profile in PROFILES or (item is not None and int(item[1]) <= 0xFFFFFFFF)
+    valid_profile = (profile in PROFILES or profile == "item-3031-100"
+                     or (item is not None and int(item[1]) <= 0xFFFFFFFF))
     if identifier.version != 7 or str(identifier) != session or not valid_profile:
         raise ValueError("invalid qualification request")
     answer = _request(socket_path, f"qualify {session} {profile}\n", 64)
@@ -139,7 +171,7 @@ if __name__ == "__main__":
     parser.add_argument("--socket", required=True)
     parser.add_argument("--session", required=True)
     group = parser.add_mutually_exclusive_group(required=True)
-    group.add_argument("--profile")
+    group.add_argument("--profile", choices=PROFILES)
     group.add_argument("--spawn", metavar="CREATURE_KEY")
     group.add_argument("--spawn-forge", metavar='"KEY X Y FLOOR {influenced STACKS|fiendish}"')
     group.add_argument("--taming-draw", type=int, metavar="COMMAND_ID")

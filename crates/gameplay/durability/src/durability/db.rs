@@ -147,6 +147,12 @@ pub async fn observe_holder_checkout_refusal<F: Future>(
         .await
 }
 
+/// Return the owner site for a refused checkout, preserving a refusal without an owner.
+pub async fn observe_refused_checkout<F: Future>(future: F) -> (F::Output, Option<Option<Site>>) {
+    let (result, refusal) = observe_holder_checkout_refusal(future).await;
+    (result, refusal.map(|refusal| refusal.owner.map(|owner| owner.caller)))
+}
+
 fn holder_context() -> Option<HolderContext> {
     HOLDER_CONTEXT.try_with(Cell::get).ok()
 }
@@ -1659,6 +1665,81 @@ impl DurabilityRoot {
         })
     }
 
+    /// Give the command's required checkouts one deadline and collect a checkout-only
+    /// refusal for the wire boundary. Optional work uses the ordinary nonblocking API.
+    pub async fn with_command_holder_budget<F: Future>(
+        deadline: TokioInstant,
+        future: F,
+    ) -> (F::Output, Option<Duration>) {
+        COMMAND_HOLDER.scope((deadline, std::cell::Cell::new(None)), async {
+            let result = future.await;
+            (result, COMMAND_HOLDER.with(|(_, refusal)| refusal.get()))
+        }).await
+    }
+
+    /// The existing budget of the live command, when in its wire owner.
+    pub fn command_holder_deadline() -> Option<TokioInstant> {
+        COMMAND_HOLDER.try_with(|(deadline, _)| *deadline).ok()
+    }
+
+    /// True only after a required checkout exhausted this command's holder budget.
+    pub fn command_holder_refused() -> bool {
+        COMMAND_HOLDER.try_with(|(_, refusal)| refusal.get().is_some()).unwrap_or(false)
+    }
+
+    /// Wait before issuing SQL, using the same FIFO tickets and foreground preference as
+    /// admission. Use from required command steps that hold no channel runtime guards.
+    #[track_caller]
+    pub fn issue_command_semantic_pass(
+        &self,
+    ) -> impl Future<Output = Result<IssuedSemanticPass, DurabilityError>> + use<'_> {
+        let caller = std::panic::Location::caller();
+        async move {
+            if holder_queue::is_background() {
+                return self.try_issue_semantic_pass_at(caller);
+            }
+            let budget = COMMAND_HOLDER.try_with(|(deadline, refusal)| (*deadline, refusal.get()));
+            let Ok((deadline, None)) = budget else {
+                return if budget.is_ok() {
+                    Err(DurabilityError::RootUnavailable)
+                } else {
+                    self.try_issue_semantic_pass_at(caller)
+                };
+            };
+            let _foreground = self.foreground_demand()?;
+            let initial = self.try_issue_semantic_pass_at(caller);
+            if !matches!(initial, Err(DurabilityError::RootUnavailable)) {
+                return initial;
+            }
+            let started = TokioInstant::now();
+            let _waiter = self.holder_waiter();
+            loop {
+                let now = TokioInstant::now();
+                if now >= deadline {
+                    COMMAND_HOLDER.with(|(_, refusal)| refusal.set(Some(now - started)));
+                    return Err(DurabilityError::RootUnavailable);
+                }
+                if !self.wait_holder_turn(now, deadline).await {
+                    match tokio::time::timeout_at(deadline, self.await_ready()).await {
+                        Ok(Ok(())) => {}
+                        Ok(Err(DurabilityError::RootUnavailable)) => {
+                            tokio::time::sleep_until(deadline).await;
+                        }
+                        Ok(Err(error)) => return Err(error),
+                        Err(_) => {}
+                    }
+                }
+                if TokioInstant::now() < deadline {
+                    let pass = self.try_issue_semantic_pass_at(caller);
+                    if !matches!(pass, Err(DurabilityError::RootUnavailable)) {
+                        return pass;
+                    }
+                    tokio::task::yield_now().await;
+                }
+            }
+        }
+    }
+
     /// Gives one independently polled future its own holder retry identity. Work it spawns
     /// through this root inherits that identity, even when a listener polls many such futures.
     pub fn with_holder_owner<F: Future>(future: F) -> impl Future<Output = F::Output> {
@@ -2065,7 +2146,10 @@ impl DurabilityRoot {
 
     #[track_caller]
     pub fn try_issue_semantic_pass(&self) -> Result<IssuedSemanticPass, DurabilityError> {
-        let caller = std::panic::Location::caller();
+        self.try_issue_semantic_pass_at(std::panic::Location::caller())
+    }
+
+    fn try_issue_semantic_pass_at(&self, caller: Site) -> Result<IssuedSemanticPass, DurabilityError> {
         let holder = self.try_acquire_ready().inspect_err(|_| {
             record_refused_checkout(&self.holder_owner, caller);
         })?;
@@ -2102,6 +2186,10 @@ impl DurabilityRoot {
             owner: PassOwner::checked_out(&self.holder_owner, caller, issued),
         })
     }
+}
+
+tokio::task_local! {
+    static COMMAND_HOLDER: (TokioInstant, std::cell::Cell<Option<Duration>>);
 }
 
 /// The earlier of the ordinary pass deadline from `now` and an outer `budget`.

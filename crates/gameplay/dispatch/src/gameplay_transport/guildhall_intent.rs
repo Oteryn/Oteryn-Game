@@ -10,7 +10,7 @@ use oteryn_protocol_oteryn::{guild, house};
 use sha2::{Digest, Sha256};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    // Called under guild_wire's current Channel/controller/connection fence.
+    // Called after guild_wire checks the current Channel/controller/connection fence.
     pub(super) async fn guildhall_leadership(
         &self,
         admitted: AdmittedSession,
@@ -61,22 +61,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(request) = GuildResignRequest::new(common, intent.expected_revision) else {
             return GuildReply::Rejected;
         };
-        let budget = super::AdmissionRetryBudget::for_command(self.root);
-        match budget
-            .retry_holder_lending(
-                async || {
-                    self.root
-                        .commit_guild_resign(
-                            self.character,
-                            self.holder,
-                            fence,
-                            request.clone(),
-                            premium,
-                        )
-                        .await
-                },
-                super::guild_intent::guild_holder_busy,
-            )
+        match self
+            .root
+            .commit_guild_resign(self.character, self.holder, fence, request, premium)
             .await
         {
             Ok(GuildOutcome::Committed(receipt) | GuildOutcome::Replayed(receipt)) => {
@@ -90,9 +77,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
                 .map_or(GuildReply::Unavailable, GuildReply::Payload)
             }
-            Err(GuildError::Unavailable(crate::durability::DurabilityError::RootUnavailable)) => {
-                GuildReply::Rejected
-            }
+            Err(GuildError::Unavailable(crate::durability::DurabilityError::RootUnavailable)) => GuildReply::Rejected,
             Err(GuildError::Unavailable(_)) => GuildReply::Unavailable,
             Err(_) => GuildReply::Rejected,
         }

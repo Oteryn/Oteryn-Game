@@ -441,6 +441,7 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 "oteryn:item.tibia.i3002",
                 "oteryn:item.tibia.i3069",
                 "oteryn:item.tibia.i3070",
+                "oteryn:item.tibia.i3116",
                 "oteryn:item.tibia.i7416",
             ] {
                 let facts = loot
@@ -548,6 +549,8 @@ fn reward_boss_test_fixture_preserves_source_loot_and_production_unavailability(
                 assert_eq!(tooth.item.revision, "definition-r1");
                 assert!(tooth.materializable);
                 assert!(tooth.stackable);
+            } else if policy.definition_key == "oteryn:creature.koshei_the_deathless" {
+                assert_eq!(corpse.key, "oteryn:item.tibia.i7535");
             }
             if matches!(
                 policy.definition_key.as_str(),
@@ -1147,6 +1150,29 @@ fn market_crown_polisher_resolves_to_active_inventory_profile() -> Result<(), St
     assert!(
         matches!(&record.semantics.stack, F::Known(stack) if stack.stackable == F::Known(false))
     );
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn golden_box_native_profile_activates_with_its_exact_source_binding() -> Result<(), String> {
+    let world = test_source(1)
+        .map_err(|error| format!("source world: {error:?}"))?
+        .world_id;
+    let (controller, _) =
+        try_activate_input(world, &manifest_input()).map_err(|error| format!("{error:?}"))?;
+    let record = controller
+        .active()
+        .and_then(|generation| generation.native_gameplay())
+        .and_then(|gameplay| gameplay.item_policy("oteryn:item.tibia.i50063", "definition-r1"))
+        .ok_or("missing qualified Golden Box")?
+        .record();
+    assert_eq!(record.production_binding.external_id, "50063");
+    assert_eq!(
+        record.production_binding.identity_namespace,
+        "tibiawiki/item_id"
+    );
+    assert!(record.admission.materializable);
     Ok(())
 }
 

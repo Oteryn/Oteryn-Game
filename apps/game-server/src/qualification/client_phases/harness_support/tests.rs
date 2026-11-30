@@ -178,7 +178,7 @@ async fn drain_keeps_every_frame_through_logout() -> TestResult {
     write_frame(&mut framed_next, &next).await?;
     let mut stream = wire.as_slice();
     assert_eq!(
-        drain_through_logout(
+        drain_through_logout_with_capacity(
             &mut stream,
             9,
             &[AllowedDelta {
@@ -323,6 +323,299 @@ fn exact_actor_requires_identity_generation_kind_and_case_sensitive_name() -> Te
     assert!(exact_visible_actor([&player], npc.entity, "Oressa").is_err());
     assert!(exact_visible_actor([&nameless], npc.entity, "Oressa").is_err());
     assert!(exact_visible_actor([&npc, &npc], npc.entity, "Oressa").is_err());
+    Ok(())
+}
+
+fn capacity_assertions(capabilities: &[u32]) -> TestResult<CapacityAssertions> {
+    CapacityAssertions::new(
+        capabilities,
+        InventoryCapacity {
+            capacity: 600,
+            free: 500,
+        },
+        100,
+        2,
+    )
+}
+
+#[tokio::test]
+async fn drain_rejects_unexplained_capacity_change() -> TestResult {
+    use oteryn_dev_client::native_session::write_frame;
+
+    let frames = [
+        capacity_delta(2, 500)?,
+        delta(3, 18, b"clock")?,
+        capacity_delta(4, 400)?,
+        logout_reply(5)?,
+    ];
+    let mut wire = Vec::new();
+    for frame in &frames {
+        write_frame(&mut wire, frame).await?;
+    }
+    let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
+    let error =
+        drain_through_logout_with_capacity(&mut wire.as_slice(), 9, &[], &mut capacity, None)
+            .await
+            .err()
+            .ok_or("accepted unexplained capacity change")?;
+    assert!(error.to_string().contains("unexplained capacity change"));
+
+    let accepted = encode_command_result(1, 3, 8, CommandStatus::Accepted, b"")?;
+    let change = || CapacityChange::from_command(&accepted, 8, 100);
+    let too_late = encode_command_result(1, 4, 8, CommandStatus::Accepted, b"")?;
+    let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
+    let error = drain_through_logout_with_capacity(
+        &mut wire.as_slice(),
+        9,
+        &[],
+        &mut capacity,
+        Some(CapacityChange::from_command(&too_late, 8, 100)?),
+    )
+    .await
+    .err()
+    .ok_or("accepted a capacity frame at its command barrier")?;
+    assert!(error.to_string().contains("unexplained capacity change"));
+    let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
+    assert_eq!(
+        drain_through_logout_with_capacity(
+            &mut wire.as_slice(),
+            9,
+            &[],
+            &mut capacity,
+            Some(change()?)
+        )
+        .await?,
+        frames
+    );
+
+    let mut wire = Vec::new();
+    write_frame(&mut wire, &capacity_delta(2, 400)?).await?;
+    let error = drain_through_logout_with_capacity(
+        &mut wire.as_slice(),
+        9,
+        &[],
+        &mut capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?,
+        Some(change()?),
+    )
+    .await
+    .err()
+    .ok_or("accepted capacity differing from committed admission")?;
+    assert!(
+        error
+            .to_string()
+            .contains("differs from committed admission capacity")
+    );
+    Ok(())
+}
+
+fn capacity_delta(seq: u64, free: u32) -> TestResult<Vec<u8>> {
+    use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+    use oteryn_protocol_oteryn::world_spatial_entities::{
+        DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar,
+        encode_world_spatial_entities_sidecar_delta,
+    };
+    let payload = encode_world_spatial_entities_sidecar_delta(
+        [1; 32],
+        ActorPosition {
+            x: 7,
+            y: 5,
+            floor: 0,
+        },
+        &DeltaSidecar::InventoryCapacity(InventoryCapacity {
+            capacity: 600,
+            free,
+        }),
+    )
+    .map_err(|error| format!("{error:?}"))?;
+    Ok(encode_state_delta(
+        1,
+        seq,
+        STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+        seq - 1,
+        seq,
+        DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+        &payload,
+    )?)
+}
+
+#[test]
+fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
+    let actor = EntityRef {
+        identity: [7; 16],
+        generation: 4,
+    };
+    assert!(route_occupant(true, []).is_err());
+    assert!(route_occupant(false, [actor]).is_err());
+    assert_eq!(route_occupant(true, [actor])?, actor);
+    Ok(())
+}
+
+#[test]
+fn migrated_rows_keep_shared_logout_and_route_assertions() {
+    for (source, expected) in [
+        (include_str!("../full_row_g01.rs"), 2),
+        (include_str!("../full_row_g07.rs"), 1),
+        (include_str!("../full_row_g17.rs"), 1),
+        (include_str!("../full_row_g27.rs"), 2),
+        (include_str!("../client_row_w10.rs"), 1),
+    ] {
+        assert_eq!(
+            source.matches("harness_support::asserted_logout(").count(),
+            expected
+        );
+        assert!(!source.contains(".logout().await"));
+    }
+    let world = include_str!("../world.rs");
+    let walk = world
+        .split("async fn walk_with_landing_budget(")
+        .nth(1)
+        .and_then(|body| body.split("async fn ").next())
+        .unwrap_or_default();
+    assert!(walk.contains("harness_support::route_occupant("));
+    assert!(!walk.contains("step_retrying("));
+}
+
+#[tokio::test]
+async fn capacity_negotiation_requires_the_admission_frame() -> TestResult {
+    let mut wire = Vec::new();
+    oteryn_dev_client::native_session::write_frame(&mut wire, &logout_reply(2)?).await?;
+    let error = drain_through_logout_with_capacity(
+        &mut wire.as_slice(),
+        9,
+        &[],
+        &mut capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?,
+        None,
+    )
+    .await
+    .err()
+    .ok_or("accepted missing admission capacity")?;
+    assert!(
+        error
+            .to_string()
+            .contains("missing admission capacity frame")
+    );
+    Ok(())
+}
+
+#[test]
+fn recovery_evidence_requires_the_exact_session_and_event() {
+    let line = "trace=abcd-12 event=logout_fence_recovered detail=\"session=specific\"";
+    assert_eq!(logout_recovery_trace(line, "specific"), Some("abcd-12"));
+    assert_eq!(logout_recovery_trace(line, "spec"), None);
+    assert_eq!(
+        logout_recovery_trace("trace=abcd event=other session=specific", "specific"),
+        None
+    );
+}
+
+#[test]
+fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
+    let key = DamageKey {
+        target: EntityRef {
+            identity: [4; 16],
+            generation: 3,
+        },
+        command_id: std::num::NonZeroU64::new(18),
+        server_sequence: 40,
+    };
+    let value = DamageValue::Hp {
+        before: 100,
+        after: 88,
+    };
+    let record = ServerDamageEvidence { key, value };
+    server_damage_oracle(key, value, &[record])?;
+    assert!(server_damage_oracle(key, value, &[record, record]).is_err());
+    assert!(server_damage_oracle(key, DamageValue::Hit(12), &[record]).is_err());
+    for wrong in [
+        DamageKey {
+            command_id: std::num::NonZeroU64::new(19),
+            ..key
+        },
+        DamageKey {
+            server_sequence: 41,
+            ..key
+        },
+        DamageKey {
+            target: EntityRef {
+                generation: 4,
+                ..key.target
+            },
+            ..key
+        },
+    ] {
+        assert!(server_damage_oracle(wrong, value, &[record]).is_err());
+    }
+    Ok(())
+}
+
+#[path = "audit_inventory.rs"]
+mod audit_inventory;
+
+#[tokio::test]
+async fn production_replay_rejects_empty_or_malformed_capture_before_ui() -> TestResult {
+    use oteryn_dev_client::native_session::{Admission, CharacterId};
+    // Unit-test metadata only. The replay helper takes the live admission parameters
+    // from its caller and never generates an identity.
+    let character = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16];
+    let admission = Admission {
+        appearance_items: None,
+        schema_revision: 1,
+        character_id: CharacterId::decode(&character)?,
+        admission_material: b"unit-test",
+        client_build_id: "unit-test",
+        supported_capabilities: &[],
+        deadline: Duration::from_secs(1),
+    };
+    let mut calls = 0;
+    for wire in [&[][..], &[0, 0, 0, 0][..]] {
+        let result = replay_production_path(wire, &[1], admission, async |_| {
+            calls += 1;
+            Ok(())
+        })
+        .await;
+        assert!(result.is_err());
+    }
+    assert_eq!(calls, 0);
+    Ok(())
+}
+
+#[test]
+fn damage_oracle_requires_exact_correlation_and_value_integrated() -> TestResult {
+    let key = DamageKey {
+        target: EntityRef {
+            identity: [4; 16],
+            generation: 3,
+        },
+        command_id: std::num::NonZeroU64::new(18),
+        server_sequence: 40,
+    };
+    let value = DamageValue::Hp {
+        before: 100,
+        after: 88,
+    };
+    let record = ServerDamageEvidence { key, value };
+    server_damage_oracle(key, value, &[record])?;
+    assert!(server_damage_oracle(key, value, &[record, record]).is_err());
+    assert!(server_damage_oracle(key, DamageValue::Hit(12), &[record]).is_err());
+    for wrong in [
+        DamageKey {
+            command_id: std::num::NonZeroU64::new(19),
+            ..key
+        },
+        DamageKey {
+            server_sequence: 41,
+            ..key
+        },
+        DamageKey {
+            target: EntityRef {
+                generation: 4,
+                ..key.target
+            },
+            ..key
+        },
+    ] {
+        assert!(server_damage_oracle(wrong, value, &[record]).is_err());
+    }
     Ok(())
 }
 

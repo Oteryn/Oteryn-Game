@@ -883,16 +883,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             admitted.continuity.world_map_revision,
             admitted.continuity.selected_capabilities,
         );
-        let projected = {
-            let mut runtime = owner.runtime.lock().await;
-            crate::gameplay_transport::bundle_world_map(
-                &mut runtime,
-                owner.movement_cells(),
-                deps.actor,
-                &mut view,
-                &mut items,
-            )
-        };
+        let projected = owner.observe_world_map(deps.actor, &mut view, &mut items).await;
         let Some(MapUpdate::Snapshot(snapshot)) = projected
             .ok_or("exercise actor must have a bundle map position")?
             .map_err(debug)?
@@ -1310,6 +1301,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             spent: 1,
             family: 3,
             gain_per_charge: 7,
+            rate_at_unix_seconds: 0,
         };
         let context = crate::durability::loop_training::TrainingContext {
             rates: owner

@@ -89,11 +89,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let at = CHAIR;
+    if world.facts().house_id(at).is_some() {
+        return Err("I09 fixed chair belongs to a House".into());
+    }
     let mut client = connect_world(clients, 0xc9).await?;
     let path = route(
         world,
         tile(client.world_spatial().actor_position)?,
-        |cell| cell.floor == at.floor && cell.x.abs_diff(at.x).max(cell.y.abs_diff(at.y)) <= 1,
+        |cell| cell.floor == at.floor && cell.x.abs_diff(at.x) <= 1 && cell.y.abs_diff(at.y) <= 1,
     )
     .ok_or("no route to fixed chair 2358")?;
     walk(&mut client, world, &path).await?;
@@ -195,13 +198,21 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .as_bytes(),
     )?;
+    let rotated = MapOrigin::BaseOrdinal {
+        ordinal,
+        object_revision: 1,
+    };
     let tile = delta
         .value
         .tiles
         .iter()
         .find(|tile| tile.position == chair_position)
         .ok_or("rotation delta omitted target tile")?;
-    let item = tile.items.iter().find(|item| matches!(item.origin, MapOrigin::BaseOrdinal { ordinal: value, object_revision: 1 } if value == ordinal)).ok_or("rotation delta omitted revised furniture")?;
+    let item = tile
+        .items
+        .iter()
+        .find(|item| item.origin == rotated)
+        .ok_or("rotation delta omitted revised furniture")?;
     let MapDefinition::Item(definition) = item.definition else {
         return Err("rotated furniture was not an item".into());
     };

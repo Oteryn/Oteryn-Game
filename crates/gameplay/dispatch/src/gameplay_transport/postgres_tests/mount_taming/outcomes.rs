@@ -43,7 +43,7 @@ pub(super) async fn run(
             false,
         )
         .await
-        .map_err(|()| "unrelated item tame_mount failed")?;
+        .map_err(|_| "unrelated item tame_mount failed")?;
     assert!(ignored.is_none());
     assert_eq!(h.count("game_mount_taming_attempts").await?, 0);
     let use_on = |entity| UseIntent {

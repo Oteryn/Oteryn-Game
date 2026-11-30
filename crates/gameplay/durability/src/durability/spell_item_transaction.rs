@@ -22,6 +22,9 @@ use sqlx::{Postgres, Row, Transaction};
 
 pub mod corpse_target;
 mod corpse_projection;
+mod corpse_transform;
+pub use corpse_transform::CorpseTransformCommit;
+use super::spell_item_temporal::{FieldChainSelection, drain_selected_field_chains};
 
 #[derive(Debug)]
 pub enum SpellItemError {
@@ -115,32 +118,34 @@ impl DurabilityRoot {
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
     ) -> Result<usize> {
-        self.drain_spell_item_deadlines_inner(permit, recovery, node, scope, generation, 0)
-            .await
-            .map(|(changed, _)| changed)
+        self.drain_selected_spell_item_deadlines(
+            permit, recovery, node, scope, generation, FieldChainSelection::All,
+        ).await
     }
 
-    pub async fn drain_spell_item_deadlines_with_next(
+    /// The periodic item sweep leaves corpse transforms to their due clock.
+    pub async fn drain_other_spell_item_deadlines(
         &self,
         permit: &SpellLanePermit,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
-    ) -> Result<(usize, Option<u64>)> {
-        self.drain_spell_item_deadlines_inner(permit, recovery, node, scope, generation, 1_000)
-            .await
+    ) -> Result<usize> {
+        self.drain_selected_spell_item_deadlines(
+            permit, recovery, node, scope, generation, FieldChainSelection::Other,
+        ).await
     }
 
-    async fn drain_spell_item_deadlines_inner(
+    async fn drain_selected_spell_item_deadlines(
         &self,
         permit: &SpellLanePermit,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         scope: crate::foundation::RuntimeScopeRefV1,
         generation: u64,
-        lookahead_ms: i64,
-    ) -> Result<(usize, Option<u64>)> {
+        selection: FieldChainSelection,
+    ) -> Result<usize> {
         let record = recovery
             .record_for(self)
             .map_err(|_| SpellItemError::Rejected("due pass recovery authority"))?;
@@ -152,7 +157,7 @@ impl DurabilityRoot {
                 Box::pin(async move {
                     let permit: &SpellLanePermit = permit;
                     let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
-                    let outcome: Result<(usize, Option<u64>)> = async {
+                    let outcome: Result<usize> = async {
                         let authority = assert_spell_item_scope_with_recovery(
                             &mut tx, permit, &record, &node, scope, generation,
                         )
@@ -161,9 +166,9 @@ impl DurabilityRoot {
                             // Crystal 201189f data/items/items.xml:73328-73347:
                             // the Primal corpse has the same absolute source chain
                             // inside its exact Instance, never its origin Channel.
-                            return super::spell_item_temporal::drain_field_chains_in_transaction(
-                                &mut tx, &authority, 500, lookahead_ms,
-                            ).await;
+                            return Ok(drain_selected_field_chains(
+                                &mut tx, &authority, 500, selection,
+                            ).await?.changed);
                         }
                         let restarted =
                             super::field_removal::retire_restarted_fields(&mut tx, &authority, 500)
@@ -177,15 +182,15 @@ impl DurabilityRoot {
                             500 - restarted - fields.len(),
                         )
                         .await?;
-                        let (chained, next_ms) =
-                            super::spell_item_temporal::drain_field_chains_in_transaction(
+                        let chained =
+                            drain_selected_field_chains(
                                 &mut tx,
                                 &authority,
                                 500 - restarted - fields.len() - temporal,
-                                lookahead_ms,
+                                selection,
                             )
                             .await?;
-                        Ok((restarted + fields.len() + temporal + chained, next_ms))
+                        Ok(restarted + fields.len() + temporal + chained.changed)
                     }
                     .await;
                     match outcome {
@@ -3272,8 +3277,52 @@ pub async fn prepare_rune_instance_consumption_in_transaction(
     caster_ground: &GroundPlacement,
     qualify_parent: &(dyn Fn(&TypedDefinitionRef) -> Option<QualifiedItemDefinition> + Send + Sync),
 ) -> Result<DurableRuneUseReservation> {
+    resolve_rune_instance(
+        tx,
+        authority,
+        qualified,
+        item_instance_id,
+        Some(expected_state_revision),
+        caster_ground,
+        qualify_parent,
+    )
+    .await
+}
+
+/// Snapshot the revision using the exact same custody proof as the eventual debit.
+pub async fn current_rune_instance_revision(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    qualified: &QualifiedRuneDefinition,
+    item_instance_id: [u8; 16],
+    caster_ground: &GroundPlacement,
+    qualify_parent: &(dyn Fn(&TypedDefinitionRef) -> Option<QualifiedItemDefinition> + Send + Sync),
+) -> Result<u64> {
+    Ok(resolve_rune_instance(
+        tx,
+        authority,
+        qualified,
+        item_instance_id,
+        None,
+        caster_ground,
+        qualify_parent,
+    )
+    .await?
+    .source
+    .state_revision)
+}
+
+async fn resolve_rune_instance(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    qualified: &QualifiedRuneDefinition,
+    item_instance_id: [u8; 16],
+    expected_state_revision: Option<u64>,
+    caster_ground: &GroundPlacement,
+    qualify_parent: &(dyn Fn(&TypedDefinitionRef) -> Option<QualifiedItemDefinition> + Send + Sync),
+) -> Result<DurableRuneUseReservation> {
     check_transaction(tx, authority).await?;
-    if expected_state_revision == 0
+    if expected_state_revision == Some(0)
         || item_instance_id[6] >> 4 != 7
         || item_instance_id[8] & 192 != 128
         || qualified.source_item_id == 0
@@ -3290,7 +3339,14 @@ pub async fn prepare_rune_instance_consumption_in_transaction(
             "unqualified Rune source definition",
         ));
     }
-    let row=sqlx::query("SELECT i.item_instance_id::text,i.quantity,i.state_revision::text,e.parent_item_instance_id::text AS parent,e.placement_ordinal::text AS ordinal,s.slot,es.revision::text AS equipment_revision FROM game_item_instances i LEFT JOIN game_item_container_entries e ON e.item_instance_id=i.item_instance_id LEFT JOIN game_character_equipment_slots s ON s.item_instance_id=i.item_instance_id LEFT JOIN game_character_equipment_state es ON es.character_id=s.character_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 AND (i.definition_family,i.definition_production_key,i.definition_revision_ref)=($3,$4,$5) AND i.quantity>=1 AND ((e.character_id=encode($6,'hex')::uuid AND e.world_id=i.world_id) OR (s.character_id=encode($6,'hex')::uuid AND s.world_id=i.world_id)) FOR UPDATE OF i")
+    let row=sqlx::query("SELECT i.item_instance_id::text,i.quantity,i.state_revision::text,e.parent_item_instance_id::text AS parent,e.placement_ordinal::text AS ordinal,s.slot,es.revision::text AS equipment_revision FROM game_item_instances i LEFT JOIN LATERAL (
+        SELECT parent_item_instance_id, placement_ordinal, character_id, world_id
+        FROM game_item_container_entries WHERE item_instance_id=i.item_instance_id
+        UNION ALL
+        SELECT n.parent_item_instance_id, n.placement_ordinal, o.owner_character, n.world_id
+        FROM game_item_nested_entries n CROSS JOIN LATERAL game_item_loop_owner(n.parent_item_instance_id) o
+        WHERE n.item_instance_id=i.item_instance_id AND o.depth BETWEEN 1 AND 7
+    ) e ON true LEFT JOIN game_character_equipment_slots s ON s.item_instance_id=i.item_instance_id LEFT JOIN game_character_equipment_state es ON es.character_id=s.character_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 AND (i.definition_family,i.definition_production_key,i.definition_revision_ref)=($3,$4,$5) AND i.quantity>=1 AND ((e.character_id=encode($6,'hex')::uuid AND e.world_id=i.world_id) OR (s.character_id=encode($6,'hex')::uuid AND s.world_id=i.world_id)) FOR UPDATE OF i")
         .bind(item_instance_id.as_slice()).bind(authority.world.as_slice()).bind(&q.definition.family)
         .bind(&q.definition.production_key).bind(&q.definition.revision_ref).bind(authority.character.as_slice())
         .fetch_optional(&mut **tx).await?.ok_or(SpellItemError::Rejected("exact carried Rune absent"))?;
@@ -3331,7 +3387,7 @@ pub async fn prepare_rune_instance_consumption_in_transaction(
         custody,
         caster_ground: caster_ground.clone(),
     };
-    if source.state_revision != expected_state_revision {
+    if expected_state_revision.is_some_and(|expected| source.state_revision != expected) {
         return Err(SpellItemError::Rejected(
             "Rune source state revision changed",
         ));
@@ -3373,7 +3429,14 @@ async fn verify_rune_container_chain(
         if !visited.insert(parent) {
             return Err(SpellItemError::Rejected("Rune container ancestry cycle"));
         }
-        let row=sqlx::query("SELECT i.definition_family,i.definition_production_key,i.definition_revision_ref,bag.item_instance_id::text AS root,e.parent_item_instance_id::text AS parent,(SELECT count(*) FROM game_item_container_entries children WHERE children.parent_item_instance_id=i.item_instance_id) AS children FROM game_item_instances i LEFT JOIN game_item_container_slots bag ON bag.item_instance_id=i.item_instance_id AND bag.character_id=encode($3,'hex')::uuid AND bag.world_id=i.world_id LEFT JOIN game_item_container_entries e ON e.item_instance_id=i.item_instance_id AND e.character_id=encode($3,'hex')::uuid AND e.world_id=i.world_id WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 AND i.quantity=1 FOR UPDATE OF i")
+        let row=sqlx::query("SELECT i.definition_family,i.definition_production_key,i.definition_revision_ref,bag.item_instance_id::text AS root,e.parent_item_instance_id::text AS parent,((SELECT count(*) FROM game_item_container_entries WHERE parent_item_instance_id=i.item_instance_id)
+        + (SELECT count(*) FROM game_item_nested_entries WHERE parent_item_instance_id=i.item_instance_id)) AS children FROM game_item_instances i LEFT JOIN game_item_container_slots bag ON bag.item_instance_id=i.item_instance_id AND bag.character_id=encode($3,'hex')::uuid AND bag.world_id=i.world_id LEFT JOIN LATERAL (
+        SELECT parent_item_instance_id FROM game_item_container_entries
+        WHERE item_instance_id=i.item_instance_id AND character_id=encode($3,'hex')::uuid AND world_id=i.world_id
+        UNION ALL
+        SELECT parent_item_instance_id FROM game_item_nested_entries
+        WHERE item_instance_id=i.item_instance_id AND world_id=i.world_id
+    ) e ON true WHERE i.item_instance_id=encode($1,'hex')::uuid AND i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1 AND i.quantity=1 FOR UPDATE OF i")
             .bind(parent.as_slice()).bind(authority.world.as_slice()).bind(authority.character.as_slice())
             .fetch_optional(&mut **tx).await?.ok_or(SpellItemError::Rejected("Rune ancestor Item not live/current"))?;
         let definition = decoded_definition(&row)?;

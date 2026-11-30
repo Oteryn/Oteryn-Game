@@ -188,7 +188,10 @@ fn house_transfer_guard_busy_budget_preserves_connection_postgres() -> TestResul
                 let mut transport = admitted;
                 // Only durable guard calls are delegated. Snapshot/step fixtures keep
                 // this test at the guard seam, through the production command dispatcher.
-                transport.continuity = SessionContinuity::FRESH;
+                transport.continuity = SessionContinuity {
+                    house_input_pending: Some(true),
+                    ..SessionContinuity::FRESH
+                };
                 transport.first_entry = FirstEntryOutcome::Positioned;
                 let (mut server, mut client) = tokio::io::duplex(1 << 20);
                 let held = h.root.try_issue_semantic_pass()?;

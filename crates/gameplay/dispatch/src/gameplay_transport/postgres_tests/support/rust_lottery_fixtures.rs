@@ -428,6 +428,8 @@ async fn exchange_selected_source(
     let mut end = None;
     let mut result = None;
     let mut maintenance = std::pin::pin!(super::item_craft_fixtures::maintain_ready(owner));
+    // The production node has its own deadline sweep. The connection fixture drives the
+    // same owner while the client remains idle and reads server-pushed frames.
     let stop = oteryn_foundation::CancellationToken::new();
     let mut deadline_sweep =
         std::pin::pin!(crate::durability::DurabilityRoot::with_background_holder(

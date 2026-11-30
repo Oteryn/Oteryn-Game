@@ -157,6 +157,7 @@ pub(super) async fn prepare_activity_fixture(
         command_id: 1,
         initiating_character_id: CharacterId::decode(source.character_id.as_bytes())
             .map_err(debug)?,
+        source_activation_sequence: None,
         activity_key: "oteryn:activity.owner_fixture".into(),
         template_revision: "fixture-template-1".into(),
         content_revision: "content-1".into(),

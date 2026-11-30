@@ -132,7 +132,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         LogoutFenceWait::save_recovered(wait);
                         return MonkSave::FencedOut;
                     }
-                    Err(()) => return MonkSave::Unknown,
+                    Err(()) => continue,
                 };
             let mut slot = self.revision_sequencer.acquire(fence.character_id).await;
             let values = {

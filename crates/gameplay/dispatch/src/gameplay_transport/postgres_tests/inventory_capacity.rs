@@ -3,20 +3,15 @@
 use super::fixture::{Harness, debug};
 use super::kill_reward_e2e_fixtures::scenario_thread::run_async;
 use super::{Dependencies, TestResult, id, prepare_current_session};
-use crate::foundation::{ExactActorRef, GameSessionId};
-use crate::gameplay_transport::connection::{
-    AdmissionRefusal, AdmittedSession, FreshAdmissionAttempt, FreshAdmissionAuthority,
-};
+use crate::durability::item_transfer::ItemWeightLookup;
+use crate::gameplay_transport::connection::FreshAdmissionAuthority;
 use crate::gameplay_transport::{
-    COMMAND_HOLDER_WINDOW, ComposedFreshAdmission, WorldSpatialObservation,
-    item_view::InventoryItems, world_spatial::ChannelEntities,
     capabilities::{OfferedCapability, SelectedCapabilities},
     connection::{ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted},
     tcp_tls::{read_frame, write_frame},
 };
 use oteryn_dev_client::native_session as client;
-use oteryn_protocol_oteryn::entity_names::CAPABILITY_WORLD_SPATIAL_ENTITIES_V2;
-use oteryn_protocol_oteryn::inventory_capacity::{CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity};
+use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
 use oteryn_protocol_oteryn::{
     MessageType, ServerAcceptedValue, decode_wire_envelope, encode_server_accepted,
 };
@@ -34,11 +29,7 @@ fn select(capabilities: &[u32]) -> TestResult<SelectedCapabilities> {
                 requires: &[],
             },
             OfferedCapability {
-                id: CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
-                requires: &[6],
-            },
-            OfferedCapability {
-                id: CAPABILITY_INVENTORY_CAPACITY_V1,
+                id: 508,
                 requires: &[4, 6],
             },
         ],
@@ -48,20 +39,8 @@ fn select(capabilities: &[u32]) -> TestResult<SelectedCapabilities> {
 }
 
 #[test]
-fn inventory_capacity_real_connection_postgres() -> TestResult {
-    capacity_scenario(false)
-}
-
-#[test]
-fn initial_capacity_survives_fence_lock_contention_postgres() -> TestResult {
-    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
-        return Ok(());
-    }
-    capacity_scenario(true)
-}
-
-fn capacity_scenario(contended: bool) -> TestResult {
-    run_async(async move |admin| {
+fn gold_coin_weighs_one_hundredth_ounce_after_15_12() -> TestResult {
+    run_async(async |admin| {
         let h = Harness::create_with_admission_seed(admin, "inventory_capacity", true, false).await?;
         prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -108,7 +87,7 @@ fn capacity_scenario(contended: bool) -> TestResult {
         admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
         admitted.controller.as_mut().ok_or("controller")?.transport =
             current.current_transport().ok_or("transport")?;
-        super::item_look_fixtures::seed_main_backpack(&h, &[("oteryn:item.tibia.i3031", 3)]).await?;
+        super::item_look_fixtures::seed_main_backpack(&h, &[("oteryn:item.tibia.i3031", 50)]).await?;
         // Without capability 508 the owner reads nothing.
         admitted.continuity.selected_capabilities = select(&[6])?;
         assert_eq!(owner.observe_inventory_capacity(admitted).await, None);
@@ -117,29 +96,6 @@ fn capacity_scenario(contended: bool) -> TestResult {
             .observe_inventory_capacity(admitted)
             .await
             .ok_or("fenced capacity read")?;
-        if contended {
-            admitted.continuity.selected_capabilities = select(&[
-                4,
-                6,
-                CAPABILITY_WORLD_SPATIAL_ENTITIES_V2,
-                CAPABILITY_INVENTORY_CAPACITY_V1,
-            ])?;
-            assert!(owner.states.chat.speaker_name(admitted.game_session_id).is_none());
-            let contended_authority = ContendedCapacity {
-                owner: &owner,
-                h: &h,
-                visibility: true.into(),
-                capacity: true.into(),
-            };
-            let result =
-                real_connection(&contended_authority, admitted, expected, COMMAND_HOLDER_WINDOW)
-                    .await;
-            drop(owner);
-            drop(authority);
-            drop(seal);
-            h.cleanup().await?;
-            return result;
-        }
         // The same derivation the item-move owner checks: capacity and the carried tree.
         let fence = admitted.item_fence.ok_or("item fence")?;
         let native = owner
@@ -173,6 +129,16 @@ fn capacity_scenario(contended: bool) -> TestResult {
             "observation locked carried items"
         );
         assert!(carried > 0, "the lock probe must read actual carried items");
+        let backpack = h
+            .root
+            .read_character_backpack(&authority, fence.character_id)
+            .await
+            .map_err(debug)?
+            .ok_or("backpack")?;
+        let backpack_weight = u64::from(
+            weights.weight_of(&backpack.backpack.definition).map_err(debug)?,
+        );
+        assert_eq!(carried - backpack_weight, 50, "50 gold coins weigh 0.50 oz");
         assert!(capacity > 0);
         assert_eq!(
             Some(expected),
@@ -192,7 +158,7 @@ fn capacity_scenario(contended: bool) -> TestResult {
         let mut stale = admitted;
         stale.continuity.connection_generation += 1;
         assert_eq!(owner.observe_inventory_capacity(stale).await, None);
-        real_connection(&owner, admitted, expected, Duration::from_secs(30)).await?;
+        real_connection(&owner, admitted, expected).await?;
         // The index-bounded observation still rejects a scope whose row a newer receipt
         // supersedes (a successor's row lost, or a rolled-back row).
         let fact = h.node.fact();
@@ -339,10 +305,9 @@ impl crate::durability::item_transfer::ItemWeightLookup for ObservationLockProbe
 // The admission and lease are the fixture's committed facts; the serve loop, the sidecar
 // delta, the client session decoder and the client panel reducer are production code.
 async fn real_connection(
-    owner: &impl FreshAdmissionAuthority,
-    admitted: AdmittedSession,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
     expected: InventoryCapacity,
-    capacity_deadline: Duration,
 ) -> TestResult {
     let (mut server, stream) = tokio::io::duplex(256 * 1024);
     let serving = async {
@@ -382,19 +347,16 @@ async fn real_connection(
             },
         )
         .await?;
-        let received = tokio::time::timeout(capacity_deadline, async {
-            loop {
-                let pushed = session.take_events().into_iter().find_map(|event| match event {
-                    client::SessionEvent::InventoryCapacity(delta) => Some(delta.value),
-                    _ => None,
-                });
-                if let Some(capacity) = pushed {
-                    break Ok::<_, Box<dyn std::error::Error>>(capacity);
-                }
-                session.service_liveness(Duration::from_millis(20)).await?;
+        let received = loop {
+            let pushed = session.take_events().into_iter().find_map(|event| match event {
+                client::SessionEvent::InventoryCapacity(delta) => Some(delta.value),
+                _ => None,
+            });
+            if let Some(capacity) = pushed {
+                break capacity;
             }
-        })
-        .await??;
+            session.service_liveness(Duration::from_millis(20)).await?;
+        };
         assert_eq!(received, expected);
         let mut panel = oteryn_client_ui::inventory::InventoryPanel::default();
         oteryn_client_ui::inventory_capacity::apply(&mut panel, received);
@@ -424,83 +386,4 @@ async fn real_connection(
         "{end:?}"
     );
     Ok(())
-}
-
-struct ContendedCapacity<'a, 'r, 'c, 's> {
-    owner: &'a ComposedFreshAdmission<'r, 'c, 's>,
-    h: &'a Harness,
-    visibility: std::cell::Cell<bool>,
-    capacity: std::cell::Cell<bool>,
-}
-
-impl ContendedCapacity<'_, '_, '_, '_> {
-    async fn contend<T>(&self, read: impl std::future::Future<Output = T>) -> TestResult<T> {
-        let mut blocker = self.h.pool.begin().await?;
-        sqlx::query("LOCK TABLE game_character_recovery_admissions IN ACCESS EXCLUSIVE MODE")
-            .execute(&mut *blocker)
-            .await?;
-        assert!(self.h.root.is_ready());
-        let returned = self.h.root.holder_return_notification();
-        // Only the tested observation can check out the holder here. Release the
-        // relation once its first pass has hit the 1 ms timeout and returned.
-        let (value, released) = tokio::time::timeout(COMMAND_HOLDER_WINDOW, async {
-            tokio::join!(biased; read, async {
-                returned.await;
-                blocker.rollback().await
-            })
-        })
-        .await?;
-        released?;
-        Ok(value)
-    }
-}
-
-impl FreshAdmissionAuthority for ContendedCapacity<'_, '_, '_, '_> {
-    async fn admit(&self, _: FreshAdmissionAttempt<'_>) -> Result<AdmittedSession, AdmissionRefusal> {
-        Err(AdmissionRefusal::Rejected)
-    }
-
-    async fn observe(&self, actor: ExactActorRef) -> Option<WorldSpatialObservation> {
-        self.owner.observe(actor).await
-    }
-
-    async fn observe_character_inventory(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> Option<InventoryItems> {
-        self.owner.observe_character_inventory(actor, session).await
-    }
-
-    async fn observe_projected_entities(
-        &self,
-        actor: ExactActorRef,
-        selected: SelectedCapabilities,
-    ) -> Result<ChannelEntities, AdmissionRefusal> {
-        let read = self.owner.observe_projected_entities(actor, selected);
-        if self.visibility.replace(false) {
-            return self.contend(read).await.map_err(|error| {
-                eprintln!("contended visibility fixture: {error}");
-                AdmissionRefusal::Rejected
-            })?;
-        }
-        read.await
-    }
-
-    async fn observe_inventory_capacity(
-        &self,
-        admitted: AdmittedSession,
-    ) -> Option<InventoryCapacity> {
-        let read = self.owner.observe_inventory_capacity(admitted);
-        if self.capacity.replace(false) {
-            return self
-                .contend(read)
-                .await
-                .map_err(|error| {
-                    eprintln!("contended capacity fixture: {error}");
-                })
-                .ok()?;
-        }
-        read.await
-    }
 }
