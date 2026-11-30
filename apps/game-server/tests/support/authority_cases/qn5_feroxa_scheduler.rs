@@ -125,6 +125,7 @@ async fn exercise(h: &fixture::Harness, day: i32, expire_offline: bool) -> fixtu
             firing_id: fixture::id(firing),
             global_margin_ms: if firing == 88 { u32::MAX } else { 0 },
             lua: None,
+            defeat_gate: None,
             calendar_window: None,
         });
     }

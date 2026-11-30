@@ -262,6 +262,8 @@ fn admit_native_bindings(
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     // An empty binding snapshot keeps the predecessor set from the legacy loader.
+    super::reward_callbacks::retain_dream_warden_predecessors(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     Ok(lowered)
 }

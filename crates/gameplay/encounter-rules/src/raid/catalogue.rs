@@ -43,6 +43,25 @@ pub struct CatalogueRaid {
     pub end: CatalogueEnd,
     #[serde(default)]
     pub requires_world_change: Option<CatalogueWorldChange>,
+    #[serde(default)]
+    pub defeat_gate: Option<RaidDefeatGate>,
+}
+
+/// A two-phase raid can use different waves and coordinates in each phase.
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(tag = "phase", rename_all = "snake_case", deny_unknown_fields)]
+pub enum RaidDefeatGate {
+    BeforeFirstDefeat,
+    AfterFirstDefeat { opening_raid: String },
+}
+
+impl RaidDefeatGate {
+    pub fn is_open(&self, defeated: bool, already_fired_this_reset: bool) -> bool {
+        match self {
+            Self::BeforeFirstDefeat => !defeated && !already_fired_this_reset,
+            Self::AfterFirstDefeat { .. } => defeated,
+        }
+    }
 }
 
 #[derive(Debug, Clone, Deserialize)]
@@ -314,6 +333,15 @@ impl RaidCatalogue {
             }
             if record.active {
                 record.validate()?;
+                if let Some(RaidDefeatGate::AfterFirstDefeat { opening_raid }) = &record.defeat_gate
+                    && !catalogue.records.iter().any(|other| {
+                        other.key == *opening_raid
+                            && other.active
+                            && other.defeat_gate == Some(RaidDefeatGate::BeforeFirstDefeat)
+                    })
+                {
+                    return Err(RaidError::InvalidDefinition);
+                }
             }
         }
         Ok(catalogue)
@@ -346,6 +374,14 @@ impl CatalogueRaid {
             if required.key == "grimvale" && self.key != "raid:edron.feroxa" {
                 return Err(RaidError::InvalidDefinition);
             }
+        }
+        if self.defeat_gate.as_ref().is_some_and(|gate| {
+            self.kind != CatalogueKind::Boss
+                || !matches!(self.schedule, CatalogueSchedule::LegacyXml { .. })
+                || matches!(gate, RaidDefeatGate::AfterFirstDefeat { opening_raid }
+                    if opening_raid == &self.key || ProductionKey::new(opening_raid).is_err())
+        }) {
+            return Err(RaidError::InvalidDefinition);
         }
         match &self.schedule {
             CatalogueSchedule::LegacyXml { interval_s: 0, .. } | CatalogueSchedule::Unknown => {
@@ -551,6 +587,38 @@ mod tests {
     use crate::raid::{RaidRunAction, RaidRunCursor};
 
     #[test]
+    fn q115_opening_and_prison_raid_follow_world_defeat() -> Result<(), Box<dyn std::error::Error>>
+    {
+        let catalogue = RaidCatalogue::embedded()?;
+        let opening = catalogue
+            .get(&ProductionKey::new("raid:roshamuul.gaz_haragoth_opening")?)
+            .ok_or("opening raid")?;
+        let prison = catalogue
+            .get(&ProductionKey::new("raid:roshamuul.gaz_haragoth")?)
+            .ok_or("prison raid")?;
+        let first = opening.defeat_gate.as_ref().ok_or("opening gate")?;
+        let later = prison.defeat_gate.as_ref().ok_or("prison gate")?;
+        assert!(opening.active && prison.active);
+        assert_eq!(first, &RaidDefeatGate::BeforeFirstDefeat);
+        assert_eq!(
+            later,
+            &RaidDefeatGate::AfterFirstDefeat {
+                opening_raid: opening.key.clone()
+            }
+        );
+        for (defeated, fired, hill, prison) in [
+            (false, false, true, false),
+            (false, true, false, false),
+            (true, false, false, true),
+            (true, true, false, true),
+        ] {
+            assert_eq!(first.is_open(defeated, fired), hill);
+            assert_eq!(later.is_open(defeated, fired), prison);
+        }
+        Ok(())
+    }
+
+    #[test]
     fn every_active_catalogue_raid_parses_and_inactive_has_reasons()
     -> Result<(), Box<dyn std::error::Error>> {
         let catalogue = RaidCatalogue::embedded()?;
@@ -558,8 +626,8 @@ mod tests {
         // 160 Crystal XML definitions + Sugar Mommy + 78 unresolved wiki identities,
         // plus Crystal a_piece_of_cake_config.lua:394-400's seasonal raid.
         // Regenerate pins: tools/content-migration/refresh_season_creature_inventory.py.
-        assert_eq!(catalogue.records().len(), 240);
-        assert_eq!(catalogue.active().count(), 138);
+        assert_eq!(catalogue.records().len(), 241);
+        assert_eq!(catalogue.active().count(), 140);
         for record in catalogue.records() {
             if record.active {
                 record.select([7; 32], [9; 16])?.definition.validate()?;

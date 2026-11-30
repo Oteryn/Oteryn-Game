@@ -122,6 +122,7 @@ fn candidates(
                 global_margin_ms: 0,
                 lua: None,
                 calendar_window: None,
+                defeat_gate: raid.defeat_gate.clone(),
             };
             match &raid.schedule {
                 CatalogueSchedule::LegacyXml { margin_ms, .. } => {

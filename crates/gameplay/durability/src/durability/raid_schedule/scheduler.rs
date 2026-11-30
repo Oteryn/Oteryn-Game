@@ -14,7 +14,8 @@ use crate::durability::runtime_scope_assignment::{
 use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::foundation::{ChannelId, ScopeOwnershipGeneration};
 use oteryn_gameplay_encounter_rules::raid::{
-    CalendarDay, FiringState, MAX_CANDIDATES, RaidAction, RaidDefinition, RaidPolicy,
+    CalendarDay, FiringState, MAX_CANDIDATES, RaidAction, RaidDefeatGate, RaidDefinition,
+    RaidPolicy,
 };
 use sqlx::Row;
 use std::collections::BTreeSet;
@@ -32,6 +33,7 @@ pub struct RaidScheduleCandidate {
     /// Modern Lua has an independent per-raid gate and persisted adaptive chance.
     pub lua: Option<LuaRaidScheduleCandidate>,
     pub calendar_window: Option<CalendarRaidScheduleCandidate>,
+    pub defeat_gate: Option<RaidDefeatGate>,
 }
 
 #[derive(Debug, Clone)]
@@ -74,6 +76,10 @@ impl DurabilityRoot {
                 .validate()
                 .map_err(|_| DurabilityError::InvalidStoredState)?;
             if !keys.insert(candidate.key.as_str())
+                || (candidate.defeat_gate.is_some()
+                    && (!matches!(candidate.definition.policy, RaidPolicy::Random { .. })
+                        || candidate.calendar.is_some()
+                        || candidate.key.as_str() == super::FEROXA_KEY))
                 || (candidate.lua.is_some() && candidate.calendar_window.is_some())
                 || ((candidate.lua.is_some() || candidate.calendar_window.is_some())
                     != (candidate.definition.policy == RaidPolicy::SourceScheduled))
@@ -149,8 +155,17 @@ impl DurabilityRoot {
                     && !world_changes.as_ref().is_some_and(|day| oteryn_gameplay_world_change::owner::is_active(day, required)) {
                     continue;
                 }
+                let opening = matches!(candidate.defeat_gate, Some(RaidDefeatGate::BeforeFirstDefeat));
+                if let Some(gate) = &candidate.defeat_gate {
+                    let key = match gate {
+                        RaidDefeatGate::BeforeFirstDefeat => candidate.key.as_str(),
+                        RaidDefeatGate::AfterFirstDefeat { opening_raid } => opening_raid,
+                    };
+                    let defeated = super::defeat::first_defeat_epoch(&mut tx, request.world, key).await?.is_some();
+                    if !gate.is_open(defeated, false) { continue; }
+                }
                 let source_kind: i16 = if candidate.lua.is_some() { 2 }
-                    else if candidate.calendar_window.is_some() { 3 } else { 1 };
+                    else if candidate.calendar_window.is_some() || opening { 3 } else { 1 };
                 let legacy = source_kind == 1 && candidate.key.as_str() != super::FEROXA_KEY;
                 if (legacy && legacy_running)
                     || (!legacy && !candidate.eligible)
@@ -189,8 +204,24 @@ impl DurabilityRoot {
                     definition.policy = RaidPolicy::SourceScheduled;
                     definition
                 });
-                let definition = feroxa_definition.as_ref().unwrap_or(&candidate.definition);
-                let action = if feroxa_definition.is_some() {
+                let opening_definition = opening.then(|| {
+                    let mut definition = candidate.definition.clone();
+                    definition.policy = RaidPolicy::SourceScheduled;
+                    definition
+                });
+                let definition = feroxa_definition.as_ref().or(opening_definition.as_ref())
+                    .unwrap_or(&candidate.definition);
+                let action = if opening {
+                    if request.now_ms < before.next_check_at_ms { continue; }
+                    let already_fired = before.latest_firing.as_ref()
+                        .is_some_and(|firing| firing.reset_epoch == request.reset_epoch);
+                    RaidAction::ResolvedCheck {
+                        now_ms: request.now_ms,
+                        selected: RaidDefeatGate::BeforeFirstDefeat.is_open(false, already_fired),
+                        firing_id: candidate.firing_id,
+                        bundle_digest: request.bundle_digest,
+                    }
+                } else if feroxa_definition.is_some() {
                     if request.now_ms < before.next_check_at_ms { continue; }
                     // The runner advances source Active under firing -> occurrence
                     // locks. Match that order before selected() locks the occurrence;

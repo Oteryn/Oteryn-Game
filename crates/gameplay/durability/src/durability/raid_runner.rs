@@ -468,6 +468,12 @@ impl DurabilityRoot {
                     return Ok(None);
                 }
             }
+            sqlx::query(
+                "INSERT INTO game_world_raid_first_defeats(world_id,raid_key,reset_epoch,firing_id)
+                 SELECT world_id,raid_key,reset_epoch,firing_id FROM game_world_raid_firings
+                 WHERE firing_id=encode($1,'hex')::uuid ON CONFLICT (world_id,raid_key) DO NOTHING",
+            )
+            .bind(identity.firing_id.as_slice()).execute(&mut *tx).await?;
             super::world_event_outcomes::capture_raid(&mut tx, identity, "boss-dead", now_ms).await?;
             let action = CommittedRaidAction::Complete { cleanup: true };
             effects::insert(&mut tx, identity, &identity.generation.get().to_string(), &action, now_ms).await?;

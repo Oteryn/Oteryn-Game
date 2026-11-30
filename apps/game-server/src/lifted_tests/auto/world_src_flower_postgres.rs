@@ -95,6 +95,7 @@ async fn exercise(h: &Harness, active_june: bool) -> TestResult {
             firing_id: id(81),
             global_margin_ms: 0,
             lua: None,
+            defeat_gate: None,
             calendar_window: Some(CalendarRaidScheduleCandidate {
                 window: window.ok_or("window")?.window(),
                 interval_ms: interval_ms.ok_or("interval")?,

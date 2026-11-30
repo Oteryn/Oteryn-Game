@@ -93,6 +93,7 @@ async fn exercise(
             firing_id: fixture::id(88),
             global_margin_ms: 0,
             lua: None,
+            defeat_gate: None,
             calendar_window: None,
         }],
     };
@@ -398,6 +399,7 @@ async fn exercise(h: &fixture::Harness, initial_chance: Option<i16>) -> fixture:
             firing_id: fixture::id(88),
             global_margin_ms: 0,
             lua: None,
+            defeat_gate: None,
             calendar_window: None,
         }],
     };

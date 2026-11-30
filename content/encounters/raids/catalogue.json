@@ -39271,10 +39271,15 @@
       ]
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [
         "Gaz'haragoth"
       ],
+      "compatibility_decision": "Crystal prison tile, announcements, 86400 second mean and 720 minute margin.",
+      "defeat_gate": {
+        "opening_raid": "raid:roshamuul.gaz_haragoth_opening",
+        "phase": "after_first_defeat"
+      },
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -39320,10 +39325,7 @@
           "key": "oteryn:raid.roshamuul_raids.gaz_haragoth"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_sequence_conflict:oteryn:raid.roshamuul_raids.gaz_haragoth",
-        "global_schedule_state_unbound:before_first_defeat_server_save_then_rare_prison_raid"
-      ],
+      "inactive_reasons": [],
       "key": "raid:roshamuul.gaz_haragoth",
       "kind": "boss",
       "name": "Gaz'haragoth",
@@ -39456,6 +39458,166 @@
                     "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
                   },
                   "area_anchor": "raid-anchor:33538_32381_12-33538_32381_12",
+                  "boss": true,
+                  "boss_source": null,
+                  "creature": "oteryn:creature.gaz_haragoth",
+                  "source": {
+                    "evidence": "OTS_HYPOTHESIS_ONLY",
+                    "line": 10,
+                    "path": "data-global/raids/roshamuul/gaz_haragoth.xml",
+                    "repository": "zimbadev/crystalserver",
+                    "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+                    "sha256": "48f7a25281746ac461425dea67a87d57f365593bc814c06eda011513adadc583"
+                  },
+                  "source_name": "Gaz'Haragoth",
+                  "spawn_mode": "single"
+                }
+              ],
+              "raw_delay_ms": 80000
+            }
+          ]
+        }
+      ],
+      "wiki_area": "Roshamuul",
+      "wiki_records": [
+        "oteryn:raid.roshamuul_raids.gaz_haragoth"
+      ],
+      "wiki_sources": [
+        "wiki:66063:1089282",
+        "wiki:66065:1181615",
+        "wiki:84386:889809"
+      ]
+    },
+    {
+      "active": true,
+      "boss_names": [
+        "Gaz'haragoth"
+      ],
+      "compatibility_decision": "Spawn at Dreamcatcher Hill once after each reset until the first defeat. https://www.tibiawiki.com.br/index.php?oldid=420666",
+      "defeat_gate": {
+        "phase": "before_first_defeat"
+      },
+      "end": {
+        "despawn_after_ms": null,
+        "kind": "until_reset"
+      },
+      "global_observations": [
+        {
+          "facts": {
+            "broadcast_timeline": {
+              "classification": "DERIVED",
+              "continuity": "LATEST_REVISION_REVALIDATED_AT_FETCH",
+              "note": "Timing/message pairs preserved. Blank messages are unknown/unannounced entries; timestamps are not a proof of spawn-wave composition.",
+              "sources": [
+                {
+                  "selector": "Gaz'haragoth / Raid Message",
+                  "source": "wiki:84386:889809"
+                }
+              ],
+              "target_cut": "2026-10-18",
+              "value": [
+                {
+                  "message": "Gaz'haragoth will shatter your dreams in a barrage of nightmares!",
+                  "offset": "00:00"
+                }
+              ]
+            },
+            "schedule": {
+              "classification": "PROVEN",
+              "continuity": "LATEST_SOURCE_RETRIEVED_AT_FETCH",
+              "note": "Current source observation; native/runtime qualification remains separate.",
+              "sources": [
+                {
+                  "selector": "Infobox Creature / location",
+                  "source": "wiki:66065:1181615"
+                }
+              ],
+              "target_cut": "2026-10-18",
+              "value": {
+                "after_first_defeat": "rare prison raid; exact interval not established here",
+                "before_first_defeat": "every server save at Upper Roshamuul mountain"
+              }
+            }
+          },
+          "key": "oteryn:raid.roshamuul_raids.gaz_haragoth"
+        }
+      ],
+      "inactive_reasons": [],
+      "key": "raid:roshamuul.gaz_haragoth_opening",
+      "kind": "boss",
+      "name": "Gaz'haragoth (Dreamcatcher Hill)",
+      "schedule": {
+        "interval_s": 86400,
+        "kind": "legacy_xml",
+        "margin_ms": 43200000,
+        "repeat": false,
+        "source_order": 107
+      },
+      "sources": [
+        {
+          "evidence": "OTS_HYPOTHESIS_ONLY",
+          "line": 1,
+          "path": "data-global/raids/roshamuul/gaz_haragoth.xml",
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "sha256": "48f7a25281746ac461425dea67a87d57f365593bc814c06eda011513adadc583"
+        },
+        {
+          "evidence": "OTS_HYPOTHESIS_ONLY",
+          "line": 137,
+          "path": "data-global/raids/raids.xml",
+          "repository": "zimbadev/crystalserver",
+          "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+          "sha256": "590841d11807081e7d0a6a39a8e6218b10f8c8932377e5fb87daf13c6958d653"
+        }
+      ],
+      "variant_group": null,
+      "variants": [
+        {
+          "announcements": [],
+          "key": "data-global/raids/roshamuul/gaz_haragoth.xml",
+          "sources": [
+            {
+              "evidence": "OTS_HYPOTHESIS_ONLY",
+              "line": 1,
+              "path": "data-global/raids/roshamuul/gaz_haragoth.xml",
+              "repository": "zimbadev/crystalserver",
+              "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+              "sha256": "48f7a25281746ac461425dea67a87d57f365593bc814c06eda011513adadc583"
+            }
+          ],
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 0,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 1,
+                    "min": 1
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 5,
+                      "x": 33630,
+                      "y": 32371
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z05-x131-y126.b3",
+                        "sha256": "5482b787f94f8276bcd238407c8e37b4d8b8e7a1a1f31e4a31b2bd4f2df7497e"
+                      }
+                    ],
+                    "to": {
+                      "floor": 5,
+                      "x": 33630,
+                      "y": 32371
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:33630_32371_5-33630_32371_5",
                   "boss": true,
                   "boss_source": null,
                   "creature": "oteryn:creature.gaz_haragoth",
@@ -50879,8 +51041,8 @@
       "total": 100
     },
     "boss": {
-      "active": 70,
-      "total": 88
+      "active": 72,
+      "total": 89
     },
     "calendar": {
       "active": 2,

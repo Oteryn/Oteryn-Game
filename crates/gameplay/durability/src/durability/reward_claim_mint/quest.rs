@@ -265,6 +265,29 @@ pub(crate) async fn apply(
             return Ok(false);
         }
     }
+    if let Some(requirement) = &callback.requires_raid_reset {
+        let world = fence.runtime_scope.world_id();
+        let defeat_epoch = super::super::raid_schedule::defeat::first_defeat_epoch(
+            tx, world, &requirement.raid_key,
+        )
+        .await?;
+        let current_epoch: Option<String> = sqlx::query_scalar(
+            "SELECT reset_epoch::text FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid",
+        )
+        .bind(world.as_bytes().as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
+        let current_epoch = current_epoch
+            .map(|epoch| epoch.parse().map_err(|_| DurabilityError::InvalidStoredState))
+            .transpose()?
+            .unwrap_or(0);
+        if !oteryn_gameplay_quests::quest::reward_callbacks::RaidResetRequirement::holds(
+            defeat_epoch,
+            current_epoch,
+        ) {
+            return Ok(false);
+        }
+    }
     if let Some(minimum) = callback.minimum_level {
         let level:Option<i64>=sqlx::query_scalar("SELECT level::bigint FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
             .bind(fence.character_id.as_bytes().as_slice()).fetch_optional(&mut **tx).await?;

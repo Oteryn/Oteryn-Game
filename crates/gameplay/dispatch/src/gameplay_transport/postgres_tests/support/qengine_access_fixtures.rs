@@ -707,6 +707,7 @@ async fn wardrobe(
         magic_effects: vec![],
         carried_item: None,
         carried_exchange: false,
+        requires_raid_reset: None,
         requires_completed_quests: vec![],
         carried_target: None,
         peer_requires: None,
