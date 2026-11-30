@@ -189,7 +189,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let tag = 0xc9 + u8::try_from(ordinal)?;
         let capture = oteryn_dev_client::WireCapture::default();
         let mut first =
-            connect_character_with_capture(&scoped, tag, 0, Some(capture.clone())).await?;
+            connect_character_recording(&scoped, tag, 0, Some(capture.clone())).await?;
         let prior = first.join_snapshot().game_session_id;
         let (vocation, level) = build(&mut database, character).await?;
         if vocation != kit.vocation || level != 1 {
@@ -205,7 +205,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         let baseline = capacity_baseline(&first, kit)?;
         let open_boundary = verify_and_release(&mut first, &expected, arrows, clients.url).await?;
         drop(first);
-        let capture = capture.into_bytes()?;
+        let capture = capture.finish().await?;
         verify_capacity(&capture.0, baseline).await?;
         if let Some(boundary) = open_boundary {
             super::client_row_c19b::write_capture(character, prior.as_bytes(), capture, boundary)?;
@@ -243,14 +243,14 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         }
         let capture = oteryn_dev_client::WireCapture::default();
         let mut fresh =
-            connect_character_with_capture(&scoped, tag, 0, Some(capture.clone())).await?;
+            connect_character_recording(&scoped, tag, 0, Some(capture.clone())).await?;
         if fresh.join_snapshot().game_session_id == prior {
             return Err("C19b reused the first admission".into());
         }
         let baseline = capacity_baseline(&fresh, kit)?;
         verify_and_release(&mut fresh, &expected, arrows, clients.url).await?;
         drop(fresh);
-        let (server_wire, _) = capture.into_bytes()?;
+        let (server_wire, _) = capture.finish().await?;
         verify_capacity(&server_wire, baseline).await?;
         if build(&mut database, character).await? != (vocation, level) {
             return Err(format!("{} character build changed after relog", kit.vocation).into());

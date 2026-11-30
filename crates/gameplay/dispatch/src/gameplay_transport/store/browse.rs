@@ -33,7 +33,7 @@ pub(super) async fn execute(
     q: &Query,
     recent: bool,
 ) -> Option<Page> {
-    super::gameplay_fence(owner, admitted).await?;
+    super::command_fence(owner, admitted).await?;
     {
         let runtime = owner.runtime.lock().await;
         runtime
@@ -108,7 +108,7 @@ pub(super) async fn execute(
     page.transferable = 0;
     page.transferable_known = false;
     drop(client);
-    super::gameplay_fence(owner, admitted).await?;
+    super::command_fence(owner, admitted).await?;
     {
         let runtime = owner.runtime.lock().await;
         runtime
