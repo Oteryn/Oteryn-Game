@@ -4318,9 +4318,12 @@ def validate_callbacks(document):
         if source is not None and (
             (
                 target is None
-                and (
-                    callback["take"] != [{"item": source, "count": 1}]
-                    or callback.get("give") is not None
+                and not (
+                    (callback["take"] == [{"item": source, "count": 1}]
+                     and (callback.get("give") is None or callback.get("creature_target")))
+                    or (callback.get("corpse_target") and callback.get("creature_target")
+                        and not callback["take"]
+                        and callback.get("present") == [{"item": source, "count": 1}])
                 )
             )
             or callback.get("fee") is not None

@@ -108,6 +108,9 @@ struct ObservedWorldCallback {
 
 #[derive(Default)]
 pub(super) struct PendingCallbacks {
+    boreth_deaths: std::sync::Mutex<
+        oteryn_gameplay_encounters::bosses::boreth::native_death::BorethDeathLedger,
+    >,
     pub(super) elemental: std::sync::Mutex<std::collections::HashMap<[u8; 16], ExactActorRef>>,
     personal: personal_encounter::Cohorts,
     scene_item_receipts: scene_items::SceneItemReceipts,

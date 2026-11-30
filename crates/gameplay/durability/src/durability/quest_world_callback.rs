@@ -665,6 +665,22 @@ pub(super) async fn consume(
     {
         return Ok(false);
     }
+    if let Some(required) = callback
+        .effects
+        .encounter_deployment
+        .as_ref()
+        .and_then(|plan| plan.sex())
+    {
+        use crate::domain::appearance::Sex;
+        use oteryn_gameplay_quests::quest::world_callbacks::EncounterSex;
+        let expected = match required {
+            EncounterSex::Female => Sex::Female,
+            EncounterSex::Male => Sex::Male,
+        };
+        if super::character_appearance::item_action_sex(tx, fence.character_id).await? != expected {
+            return Ok(false);
+        }
+    }
     // The Character root and current session are already fenced. Lock the actual
     // carried instances before testing quantities; map objects never prove ownership.
     for evidence in &callback.present {

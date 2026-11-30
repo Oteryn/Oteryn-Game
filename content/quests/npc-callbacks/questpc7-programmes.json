@@ -77,9 +77,538 @@
       "sources": [
         "https://www.tibiawiki.com.br/index.php?title=Task:Rafzan&oldid=401277"
       ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/kala_cooldown",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_fading_memory.lua:57-69"
+      ]
     }
   ],
   "callbacks": [
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-ashes-arthei",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "ashes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/arthei_ashes",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "carried_item": "oteryn:item.tibia.i5942",
+      "creature_target": "oteryn:creature.arthei",
+      "corpse_target": {
+        "appearance": 8109,
+        "maximum_age_ms": 60000
+      },
+      "take": [],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i5942",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i8720",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You collect the ashes."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/skinning.lua:180-225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-ashes-boreth",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "ashes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/boreth_ashes",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "carried_item": "oteryn:item.tibia.i5942",
+      "creature_target": "oteryn:creature.boreth",
+      "corpse_target": {
+        "appearance": 8109,
+        "maximum_age_ms": 60000
+      },
+      "take": [],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i5942",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i8717",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You collect the ashes."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/skinning.lua:180-225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-ashes-lersatio",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "ashes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/lersatio_ashes",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "carried_item": "oteryn:item.tibia.i5942",
+      "creature_target": "oteryn:creature.lersatio",
+      "corpse_target": {
+        "appearance": 8109,
+        "maximum_age_ms": 60000
+      },
+      "take": [],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i5942",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i8718",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You collect the ashes."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/skinning.lua:180-225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-ashes-marziel",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "ashes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/marziel_ashes",
+          "minimum": -1,
+          "maximum": -1,
+          "set": 1
+        }
+      ],
+      "carried_item": "oteryn:item.tibia.i5942",
+      "creature_target": "oteryn:creature.marziel",
+      "corpse_target": {
+        "appearance": 8109,
+        "maximum_age_ms": 60000
+      },
+      "take": [],
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i5942",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i8719",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You collect the ashes."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/tools/skinning.lua:180-225"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-charge-crystal",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.a_wandering_soul",
+      "keywords": [
+        "blood crystal"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission05",
+          "minimum": 2,
+          "maximum": 4,
+          "set": 2,
+          "preserve": true
+        }
+      ],
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i8453",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i8225",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "The crystal absorbs a trace of my grief."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_wandering_soul.lua:83-95"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-ghost-tear",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.a_fading_memory",
+      "keywords": [
+        "awaken"
+      ],
+      "topic": 5,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/kala_cooldown",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 72000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "per_occurrence_mint": true,
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i8746",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Take this tear with you when you awaken him."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_fading_memory.lua:57-69",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/a_fading_memory.lua:108-118"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-report-10",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 33,
+      "next_topic": 0,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i8720",
+          "count": 1
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i9041",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": true,
+      "reply": [
+        "You have completed my investigation. Please accept this crest."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:500-510"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-report-6",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 28,
+      "next_topic": 0,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i28483",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Thank you for bringing that to me."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission06",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/boreth_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/castle_book",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:430-443"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-report-7",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 30,
+      "next_topic": 0,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i8717",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Thank you for bringing that to me."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/lersatio_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:450-463"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-report-8",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 31,
+      "next_topic": 0,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i8718",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Thank you for bringing that to me."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission08",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/arthei_marziel_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:467-480"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-blood-brothers-report-9",
+      "quest": "oteryn:quest.blood_brothers_quest",
+      "npc": "oteryn:npc.julius",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 32,
+      "next_topic": 0,
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i8719",
+          "count": 1
+        }
+      ],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Thank you for bringing that to me."
+      ],
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission09",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_4/blood_brothers/mission10",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_4/blood_brothers/arthei_door",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/julius.lua:484-496"
+      ]
+    },
     {
       "key": "oteryn:quest-reward/questpc7-feaster-mission",
       "quest": "oteryn:quest.feaster_of_souls_quest",

@@ -299,6 +299,27 @@ impl ChannelRuntimeV1 {
         monsters: &[(&str, i64, MovementLocalPosition)],
         bind: impl FnOnce(&mut Self, &[ExactActorRef]) -> Result<T, CarrierError>,
     ) -> Result<StagedQuestEncounter<'_, T>, CarrierError> {
+        if players.is_empty() {
+            return Err(CarrierError::PlanConflict);
+        }
+        self.stage_quest_entry(
+            players,
+            monsters,
+            |runtime, actors, _| bind(runtime, actors),
+            true,
+        )
+    }
+
+    /// Stage a native wave for a source that leaves its admitted players in place.
+    pub fn stage_quest_encounter_in_place<P: SourceStepCommitProof, T>(
+        &mut self,
+        players: Vec<P>,
+        monsters: &[(&str, i64, MovementLocalPosition)],
+        bind: impl FnOnce(&mut Self, &[ExactActorRef]) -> Result<T, CarrierError>,
+    ) -> Result<StagedQuestEncounter<'_, T>, CarrierError> {
+        if !players.is_empty() || monsters.is_empty() || monsters.len() > 8 {
+            return Err(CarrierError::PlanConflict);
+        }
         self.stage_quest_entry(
             players,
             monsters,
@@ -385,6 +406,9 @@ impl ChannelRuntimeV1 {
         publish: bool,
         deferred_spawns: bool,
     ) -> Result<(Vec<MovementPositionSnapshot>, T), CarrierError> {
+        if players.is_empty() {
+            return Err(CarrierError::PlanConflict);
+        }
         let staged = self.stage_quest_entry(players, monsters, bind, deferred_spawns)?;
         if !project() {
             return Err(CarrierError::PlanConflict);
@@ -407,7 +431,8 @@ impl ChannelRuntimeV1 {
         ) -> Result<T, CarrierError>,
         deferred_spawns: bool,
     ) -> Result<StagedQuestEncounter<'_, T>, CarrierError> {
-        if players.is_empty()
+        if (players.is_empty() && !deferred_spawns)
+            || (players.is_empty() && monsters.is_empty())
             || players.len() > 16
             || (!deferred_spawns && monsters.is_empty())
             || monsters.len() > 16

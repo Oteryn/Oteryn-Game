@@ -2,9 +2,11 @@
 use super::*;
 use crate::content::{CollisionClass, LogicalCell};
 use crate::map::{facts::QuestCallbackProjection, view::EntryFacts};
+use oteryn_gameplay_encounters::bosses::boreth::native_death::BorethCarrierExt;
 use oteryn_gameplay_entities::carrier::encounter_access::{
     EncounterDefenders, StagedQuestEncounter,
 };
+use oteryn_gameplay_quests::quest::world_callbacks::{ClearedEncounterWave, EncounterDeployment};
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 struct PreparedPhase {
@@ -25,6 +27,14 @@ pub(super) struct StagedSourceBoss<'owner> {
     visit: Option<EncounterVisit>,
 }
 
+impl StagedSourceBoss<'_> {
+    pub(super) fn participant_sessions(&self) -> impl Iterator<Item = GameSessionId> + '_ {
+        self.visit
+            .iter()
+            .flat_map(|visit| visit.participants.iter().map(|(_, session)| *session))
+    }
+}
+
 pub(in crate::gameplay_transport) fn room_contains(
     encounter: &oteryn_gameplay_quests::quest::world_callbacks::Encounter,
     at: MovementLocalPosition,
@@ -38,6 +48,8 @@ pub(super) struct EncounterVisit {
     room: oteryn_gameplay_quests::quest::world_callbacks::Encounter,
     participants: Vec<(ExactActorRef, GameSessionId)>,
     creatures: Vec<ExactActorRef>,
+    follow_up: Option<ClearedEncounterWave>,
+    defeated: Vec<ExactActorRef>,
 }
 
 impl EncounterVisit {
@@ -49,6 +61,139 @@ impl EncounterVisit {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn settle_quest_encounter_death(
+        &self,
+        target: ExactActorRef,
+        creature: &str,
+        position: MovementLocalPosition,
+    ) -> bool {
+        let boreth = creature == "oteryn:creature.boreth";
+        if !boreth
+            && !self
+                .states
+                .quest_callbacks
+                .encounters
+                .lock()
+                .is_ok_and(|visits| {
+                    visits
+                        .iter()
+                        .any(|visit| visit.follow_up.is_some() && visit.creatures.contains(&target))
+                })
+        {
+            return true;
+        }
+        let mut runtime = self.runtime.lock().await;
+        if boreth {
+            let Ok(mut ledger) = self.states.quest_callbacks.boreth_deaths.lock() else {
+                return false;
+            };
+            return runtime.commit_boreth_death(&mut ledger, target).is_ok();
+        }
+        let mut states = self.states.spell_states.lock().await;
+        let (Ok(mut visits), Some(map)) = (
+            self.states.quest_callbacks.encounters.lock(),
+            self.bundle_map(),
+        ) else {
+            return true;
+        };
+        let Some(visit) = visits.iter_mut().find(|visit| {
+            visit.follow_up.is_some()
+                && visit.creatures.contains(&target)
+                && room_contains(&visit.room, position)
+        }) else {
+            return true;
+        };
+        if !visit.defeated.contains(&target) {
+            visit.defeated.push(target);
+        }
+        if visit.defeated.len() != visit.creatures.len() {
+            return true;
+        }
+        let Some(wave) = visit.follow_up.as_ref() else {
+            return true;
+        };
+        let Ok(census) = runtime.positioned_melee_census() else {
+            return false;
+        };
+        let doors = crate::map::floor::BundleDoors(&map.facts);
+        let mut players = Vec::new();
+        let mut proofs = Vec::new();
+        for &(actor, from, session) in &census {
+            let Some(session) = session else { continue };
+            if !room_contains(&visit.room, from.position()) || states.is_dead(actor) {
+                continue;
+            }
+            let blocked =
+                super::super::pvp_live::pz_blocked(&states, actor, session, self.owner_now());
+            let Ok(proof) = crate::map::floor::prepare_quest_encounter_member(
+                &runtime,
+                self.movement_cells(),
+                actor,
+                session,
+                from,
+                local(wave.destination),
+                blocked,
+                &doors,
+                true,
+            ) else {
+                return false;
+            };
+            players.push((actor, session, from));
+            proofs.push(proof);
+        }
+        if players.is_empty() {
+            visit.follow_up = None;
+            return true;
+        }
+        let mut monsters = Vec::with_capacity(wave.monsters.len());
+        for monster in &wave.monsters {
+            let at = local(monster.position);
+            if self.movement_cells.index().lookup(
+                self.movement_cells.scope(),
+                LogicalCell {
+                    x: at.x,
+                    y: at.y,
+                    z: i32::from(at.floor),
+                },
+            ) != Ok(CollisionClass::Walkable)
+                || map.facts.quest_callback_blocked(
+                    map.overlay.base(),
+                    tile(monster.position),
+                    false,
+                )
+                || census
+                    .iter()
+                    .any(|(_, snapshot, _)| snapshot.position() == at)
+            {
+                return false;
+            }
+            let Ok(policy) = runtime.companion_policy(&monster.creature) else {
+                return false;
+            };
+            monsters.push((monster.creature.as_str(), policy.maximum_health, at));
+        }
+        let Ok((snapshots, actors)) = runtime.commit_quest_encounter_with_phase(
+            proofs,
+            &monsters,
+            |_, actors| Ok(actors.to_vec()),
+            || true,
+        ) else {
+            return false;
+        };
+        visit.room.room_min.floor = wave.destination.floor;
+        visit.room.room_max.floor = wave.destination.floor;
+        visit.participants = players
+            .iter()
+            .map(|(actor, session, _)| (*actor, *session))
+            .collect();
+        visit.creatures = actors;
+        visit.follow_up = None;
+        visit.defeated.clear();
+        drop(visits);
+        self.project_encounter_movements(&mut runtime, &mut states, map, players, snapshots);
+        true
+    }
+
     pub(in crate::gameplay_transport) fn encounter_blocks_channel_switch(
         &self,
         runtime: &ChannelRuntimeV1,
@@ -150,6 +295,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         staged.ok_or(disposition)
     }
 
+    #[allow(
+        clippy::too_many_arguments,
+        reason = "deployment uses the same native and participant staging as source levers"
+    )]
+    pub(super) fn stage_encounter_deployment<'owner>(
+        &self,
+        runtime: &'owner mut ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        map: &BundleMap,
+        callback: &Callback,
+        key: u64,
+        revision: u64,
+        after: EntryFacts,
+        cause: QuestCause,
+        reservation: &mut personal_encounter::Reservation<'_>,
+    ) -> Result<StagedSourceBoss<'owner>, UseDisposition> {
+        let mut staged = None;
+        let disposition = self.quest_encounter(
+            runtime,
+            states,
+            actor,
+            session,
+            map,
+            callback,
+            key,
+            revision,
+            after,
+            false,
+            cause,
+            Some(reservation),
+            None,
+            Some(&mut staged),
+        );
+        staged.ok_or(disposition)
+    }
+
     pub(super) fn publish_source_boss(
         &self,
         staged: StagedSourceBoss<'_>,
@@ -160,7 +343,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.publish_staged_encounter(staged, states, map, lever, None);
     }
 
-    fn publish_staged_encounter(
+    pub(super) fn publish_staged_encounter(
         &self,
         staged: StagedSourceBoss<'_>,
         states: &mut ChannelSpellStates,
@@ -357,8 +540,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(encounter) = &callback.effects.encounter else {
             return UseDisposition::Rejected;
         };
+        let deployment = callback.effects.encounter_deployment.as_ref();
+        let in_place = matches!(deployment, Some(EncounterDeployment::InPlace { .. }));
         let solo_timer = encounter.timing.filter(|timing| timing.eject_to.is_some());
         if staged_source_boss.is_some()
+            && deployment.is_none()
             && (encounter.timing.is_some()
                 || (encounter.phase.is_none()
                     && VampireCoffinKind::for_callback(&callback.key).is_none()))
@@ -421,7 +607,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if census.iter().any(|(who, pos, occupant_session)| {
             occupant_session.is_some()
                 && room_contains(encounter, pos.position())
-                && !(Some(pos.position()) == personal_entry
+                && !((in_place || Some(pos.position()) == personal_entry)
                     && *who == actor
                     && *occupant_session == Some(session))
         }) {
@@ -430,19 +616,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let closed = crate::map::floor::BundleDoors(&map.facts);
         let mut players = Vec::new();
         let mut proofs = Vec::new();
-        for member in &encounter.players {
-            let mut occupants = census
-                .iter()
-                .filter(|(_, pos, _)| pos.position() == local(member.from));
-            let Some(&(who, expected, Some(member_session))) = occupants.next() else {
-                // Crystal party levers collect whoever stands on their staging tiles.
-                if encounter.phase.is_some() {
+        let mut members = Vec::new();
+        if let Some(deployment) = deployment {
+            for &(who, expected, member_session) in &census {
+                let Some(member_session) = member_session else {
                     continue;
+                };
+                let Some(at) = native(expected.position()) else {
+                    continue;
+                };
+                let at = Position {
+                    x: at.x,
+                    y: at.y,
+                    floor: at.floor,
+                };
+                if in_place
+                    && who == actor
+                    && member_session == session
+                    && room_contains(encounter, expected.position())
+                {
+                    members.push((who, expected, member_session, None));
+                } else if let Some(to) = deployment.destination(at) {
+                    members.push((who, expected, member_session, Some(to)));
                 }
-                return UseDisposition::Rejected;
-            };
-            if occupants.next().is_some()
-                || states.is_dead(who)
+            }
+            if members.len() > 16 {
+                return UseDisposition::Exhausted;
+            }
+        } else {
+            for member in &encounter.players {
+                let mut occupants = census
+                    .iter()
+                    .filter(|(_, pos, _)| pos.position() == local(member.from));
+                let Some(&(who, expected, Some(member_session))) = occupants.next() else {
+                    if encounter.phase.is_some() {
+                        continue;
+                    }
+                    return UseDisposition::Rejected;
+                };
+                if occupants.next().is_some() {
+                    return UseDisposition::Rejected;
+                }
+                members.push((who, expected, member_session, Some(member.to)));
+            }
+        }
+        let mut participants = Vec::new();
+        for (who, expected, member_session, destination) in members {
+            if states.is_dead(who)
                 || !states.spell_idle(runtime, who, member_session)
                 || states
                     .get(runtime, who, member_session)
@@ -450,8 +670,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 || runtime.bound_attacker_lease(who, member_session).is_err()
                 || !self.states.player_trades.physical(member_session, None)
                 || (self.has_pending_quest_callback(member_session)
-                    && !(who == actor
-                        && member_session == session
+                    && !(member_session == session
+                        && who == actor
                         && !self.states.grizzly_boss.has_pending(session)
                         && self
                             .states
@@ -477,10 +697,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                         cause,
                                     )
                                 })
-                            })))
+                            })
+                        || deployment.is_some()
+                            && self
+                                .states
+                                .quest_callbacks
+                                .records
+                                .lock()
+                                .is_ok_and(|pending| {
+                                    pending.get(&session).is_some_and(|record| {
+                                        record.actor == actor
+                                            && record.cause == cause
+                                            && record.callback == callback.key
+                                            && record.participants.contains(&member_session)
+                                    })
+                                })))
             {
                 return UseDisposition::Rejected;
             }
+            participants.push((who, member_session));
+            let Some(destination) = destination else {
+                continue;
+            };
             if let Some((stage, _)) = encounter
                 .phase
                 .and_then(oteryn_gameplay_quests::quest::podzilla::room)
@@ -510,7 +748,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     who,
                     member_session,
                     expected,
-                    local(member.to),
+                    local(destination),
                     blocked,
                     &closed,
                 )
@@ -526,20 +764,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 who,
                 member_session,
                 expected,
-                local(member.to),
+                local(destination),
                 blocked,
                 &closed,
-                encounter.phase.is_some(),
+                encounter.phase.is_some() || deployment.is_some(),
             ) else {
                 return UseDisposition::NotPossible;
             };
             players.push((who, member_session, expected));
             proofs.push(proof);
         }
-        if !players
-            .iter()
-            .any(|(who, s, _)| *who == actor && *s == session)
-        {
+        if !participants.contains(&(actor, session)) {
             return UseDisposition::Rejected;
         }
         let mut monsters = Vec::new();
@@ -623,10 +858,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 UseDisposition::Occupied
             };
         }
-        let party: Vec<_> = players
-            .iter()
-            .map(|(actor, session, _)| (*actor, *session))
-            .collect();
+        let party = participants;
         let scoped_hash = self.quest_catalogue.as_deref().and_then(|catalogue| {
             let bindings = catalogue.authored_bindings()?;
             bindings.quests.iter().find(|quest| quest.stages.iter().any(|stage|
@@ -687,7 +919,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(mut visits) = self.states.quest_callbacks.encounters.lock() else {
                 return UseDisposition::Rejected;
             };
-            visits.retain(|visit| visit.active(runtime));
+            visits.retain(|visit| visit.follow_up.is_some() || visit.active(runtime));
             if visits.len() >= super::timed_encounter::MAX_TIMED_ENCOUNTERS
                 || visits.try_reserve(1).is_err()
             {
@@ -727,8 +959,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
         };
         if let Some(staged) = staged_source_boss {
-            let Ok(native) = runtime.stage_quest_encounter_with_phase(proofs, &monsters, bind)
-            else {
+            let result = if in_place {
+                runtime.stage_quest_encounter_in_place(proofs, &monsters, bind)
+            } else {
+                runtime.stage_quest_encounter_with_phase(proofs, &monsters, bind)
+            };
+            let Ok(native) = result else {
                 return UseDisposition::Rejected;
             };
             let capture = prepared.zip(attack.as_ref()).map(|(prepared, attack)| {
@@ -745,6 +981,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     room: encounter.clone(),
                     participants: party,
                     creatures: Vec::new(),
+                    follow_up: match deployment {
+                        Some(EncounterDeployment::InPlace { on_clear, .. }) => on_clear.clone(),
+                        _ => None,
+                    },
+                    defeated: Vec::new(),
                 }),
             });
             return UseDisposition::Committed;
@@ -776,6 +1017,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 room: encounter.clone(),
                 participants: party,
                 creatures: actors.clone(),
+                follow_up: None,
+                defeated: Vec::new(),
             });
         }
         drop(visits);

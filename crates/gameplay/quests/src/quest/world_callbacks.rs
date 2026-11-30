@@ -94,10 +94,10 @@ mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
 pub use effects::{
-    CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
-    EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence,
-    MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
-    RewardDoor, StartupTransform, TargetTransform,
+    CallbackEffectSet, CallbackEffects, ClearedEncounterWave, Encounter, EncounterDeployment,
+    EncounterMonster, EncounterPhase, EncounterPlayer, EncounterSex, EncounterTiming, Facing,
+    ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PartyStation,
+    PartyTransfer, Portal, PortalPair, QuestCompletion, RewardDoor, StartupTransform, TargetTransform,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,

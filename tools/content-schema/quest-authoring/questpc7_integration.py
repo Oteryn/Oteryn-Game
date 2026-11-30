@@ -17,7 +17,7 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
         "questpc7_goblin_programme",
         "tools/content-schema/quest-authoring/questpc7_goblin_programme.py",
     )
-    goblin_tracks = goblin.append(root, lane_callbacks, inputs, pin, offers)
+    programme_tracks = goblin.append(root, lane_callbacks, inputs, pin, offers)
     selected.append_tokens(root, lane_callbacks, offers, inputs)
     selected.append_eligibility_starts(root, lane_callbacks, offers, inputs, pin)
     programmes.append(root, lane_callbacks, inputs, pin)
@@ -42,6 +42,17 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
         "tools/content-schema/quest-authoring/questpc7_goblin_stalkers.py",
     )
     stalker_objectives = stalkers.build(root)
+    blood_brothers = load_module(
+        "questpc7_blood_brothers",
+        "tools/content-schema/quest-authoring/questpc7_blood_brothers.py",
+    )
+    blood_brothers_pin = "201189f871d23597b82caf88fd611454a2ddefb8"
+    formal_worlds.extend(blood_brothers.build(root, blood_brothers_pin))
+    lane_callbacks.extend(blood_brothers.reports(blood_brothers_pin))
+    lane_callbacks.extend(blood_brothers.ashes(blood_brothers_pin))
+    lane_callbacks.extend(blood_brothers.supplies(blood_brothers_pin))
+    programme_tracks.extend(blood_brothers.tracks(blood_brothers_pin))
+    offers.extend(blood_brothers.report_offers())
     encounters = load_module(
         "questpc7_encounters",
         "tools/content-schema/quest-authoring/questpc7_encounters.py",
@@ -134,7 +145,7 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
         + stalker_objectives
         + smith_objectives
     )
-    return formal_worlds, objectives, hoist_bindings, goblin_tracks
+    return formal_worlds, objectives, hoist_bindings, programme_tracks
 
 
 def outputs(root, inputs, pin, load_module, lane):
