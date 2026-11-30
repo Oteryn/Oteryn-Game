@@ -18,6 +18,7 @@ use super::{
     kill_reward::{KillSettlementQueue, PendingKillSettlement, SettleReport, SettleVerdict},
 };
 use crate::durability::{
+    character_equipment::EquipmentSnapshot,
     character_progression::{CharacterProgressionError, ExperienceRewardOccurrence},
     quest_state::{QuestCause, QuestTransitionOutcome},
 };
@@ -45,6 +46,9 @@ struct NativeCounterCapture {
     definition_hash: Option<[u8; 32]>,
     death_area: Option<oteryn_gameplay_quests::quest::authored_bindings::kills::DeathArea>,
     encounter_source: Option<String>,
+    prerequisite_checkpoint: bool,
+    outfit_reward:
+        Option<oteryn_gameplay_quests::quest::authored_bindings::kills::KillOutfitReward>,
 }
 
 fn capture_native(
@@ -67,6 +71,8 @@ fn capture_native(
                 definition_hash,
                 death_area: counter.death_area,
                 encounter_source: counter.encounter_source.map(str::to_owned),
+                outfit_reward: counter.outfit_reward.cloned(),
+                prerequisite_checkpoint: counter.prerequisite_checkpoint,
             })
         })
         .collect()
@@ -112,22 +118,46 @@ impl FrozenGrizzlyDeath {
 pub(super) struct GrizzlyCaptureCache {
     guardians: Vec<guardians::GuardianSlot>,
     sessions: Vec<TaskSnapshot>,
+    equipment: std::collections::HashMap<GameSessionId, (ExactActorRef, EquipmentSnapshot)>,
     deaths: Vec<(ExactActorRef, [u8; 16], Arc<FrozenGrizzlyDeath>)>,
     encounters: Vec<encounters::EncounterRun>,
     pub(super) hits: super::quest_hits::queue::HitQueue,
 }
 
 impl GrizzlyCaptureCache {
+    pub(super) fn install_equipment(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        equipment: EquipmentSnapshot,
+    ) {
+        self.equipment
+            .retain(|session, (actor, _)| runtime.player_control_facts(*actor, *session).is_ok());
+        self.equipment.insert(session, (actor, equipment));
+    }
+
+    pub(super) fn equipment_for(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<EquipmentSnapshot> {
+        self.equipment
+            .get(&session)
+            .filter(|(owner, _)| *owner == actor)
+            .map(|(_, equipment)| equipment.clone())
+    }
+
     fn remember(
         &mut self,
         target: ExactActorRef,
         occurrence: [u8; 16],
-        captured: impl FnOnce(&[TaskSnapshot], &[encounters::EncounterRun]) -> FrozenGrizzlyDeath,
+        captured: impl FnOnce(&Self) -> FrozenGrizzlyDeath,
     ) -> Arc<FrozenGrizzlyDeath> {
         if let Some((_, _, death)) = self.deaths.iter().find(|(_, id, _)| *id == occurrence) {
             return Arc::clone(death);
         }
-        let frozen = Arc::new(captured(&self.sessions, &self.encounters));
+        let frozen = Arc::new(captured(self));
         self.deaths.push((target, occurrence, Arc::clone(&frozen)));
         frozen
     }
@@ -158,7 +188,8 @@ fn freeze_at(
     corpse: Option<crate::foundation::MovementLocalPosition>,
     snapshots: &[TaskSnapshot],
 ) -> FrozenGrizzlyDeath {
-    let death_position = corpse.map(|position| [position.x, position.y, i32::from(position.floor)]);
+    let death_position =
+        corpse.map(|position| [position.x, position.y, i32::from(position.floor).abs()]);
     if !principal_present {
         return FrozenGrizzlyDeath::default();
     }
@@ -370,8 +401,8 @@ pub(super) fn capture(
         .filter(|source| source.world == *runtime.binding().world_id().as_bytes())
         .cloned();
     entry.grizzly = Some(
-        cache.remember(entry.target, entry.facts.occurrence, |snapshots, runs| {
-            let live: Vec<_> = snapshots
+        cache.remember(entry.target, entry.facts.occurrence, |cache| {
+            let live: Vec<_> = cache.sessions
                 .iter()
                 .filter(|snapshot| {
                     runtime
@@ -391,6 +422,38 @@ pub(super) fn capture(
                 Some(entry.facts.corpse),
                 &live,
             );
+            let corpse = entry.facts.corpse;
+            let position = [corpse.x, corpse.y, i32::from(corpse.floor).abs()];
+            frozen.native.retain_mut(|recipient| {
+                let counter = live.iter()
+                    .find(|snapshot| snapshot.session == recipient.session)
+                    .and_then(|snapshot| snapshot.native_counters.iter()
+                        .find(|counter| counter.transition == recipient.death.transition));
+                let Some(counter) = counter else { return true; };
+                if counter.outfit_reward.is_none() && !counter.prerequisite_checkpoint {
+                    return true;
+                }
+                if counter.death_area.is_some_and(|area| {
+                    !runtime.read_actor_position(recipient.actor).is_ok_and(|position| {
+                        let at = position.position();
+                        area.contains([at.x, at.y, i32::from(at.floor).abs()])
+                    })
+                }) {
+                    return false;
+                }
+                use crate::durability::quest_state::native_kills::{NativeDeathSource, QualifiedDeath};
+                let NativeDeathSource::Party(party) = &recipient.death.source else { return false; };
+                let equipment = cache.equipment.get(&recipient.session)
+                    .filter(|(actor, equipment)| *actor == recipient.actor
+                        && equipment.character == recipient.character
+                        && equipment.content_digest == runtime.content_pin().server_artifact_digest())
+                    .map(|(_, equipment)| equipment);
+                let Some(qualified) = QualifiedDeath::capture(
+                    Arc::clone(party), entry.facts.death, position, counter.outfit_reward.as_ref(), equipment,
+                ) else { return false; };
+                recipient.death.source = NativeDeathSource::QualifiedParty(qualified);
+                true
+            });
             frozen.source_party_at_death = frozen.source.as_ref().and_then(|party| {
                 Some(crate::durability::world_party::SourceDeathParty {
                     id: party.party_id?,
@@ -476,7 +539,7 @@ pub(super) fn capture(
                     runtime,
                     entry,
                     &live,
-                    runs,
+                    &cache.encounters,
                     principal_present,
                 ));
             frozen.native_goals = native_goals::freeze(runtime, entry, principal_present, &live);

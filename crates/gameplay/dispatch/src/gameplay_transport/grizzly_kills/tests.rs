@@ -180,24 +180,21 @@ fn grizzly_unknown_or_malformed_party_observation_never_invents_a_solo_award() {
 #[test]
 fn grizzly_party_join_or_task_start_after_death_never_changes_delayed_or_replayed_credit() {
     let mut cache = GrizzlyCaptureCache {
-        guardians: Vec::new(),
         sessions: vec![
             snapshot(1, &[], 10),
             snapshot(2, &[1], 11),
             snapshot(3, &[1], 12),
         ],
-        deaths: Vec::new(),
-        hits: Default::default(),
-        encounters: Vec::new(),
+        ..GrizzlyCaptureCache::default()
     };
     let original_party = party(1, &[1, 2], true);
-    let original = cache.remember(actor(70), id(71), |snapshots, _| {
+    let original = cache.remember(actor(70), id(71), |capture| {
         freeze(
             Some(original_party.clone()),
             id(1),
             true,
             "crocodile",
-            snapshots,
+            &capture.sessions,
         )
     });
     assert_eq!(credited(&original), vec![id(2)]);
@@ -205,13 +202,13 @@ fn grizzly_party_join_or_task_start_after_death_never_changes_delayed_or_replaye
     cache.sessions[0] = snapshot(1, &[1], 20);
     let mut later_party = party(1, &[1, 2, 3], true);
     later_party.revision = Some(2);
-    let replay = cache.remember(actor(70), id(71), |snapshots, _| {
+    let replay = cache.remember(actor(70), id(71), |capture| {
         freeze(
             Some(later_party.clone()),
             id(1),
             true,
             "crocodile",
-            snapshots,
+            &capture.sessions,
         )
     });
     assert!(Arc::ptr_eq(&original, &replay));
@@ -219,8 +216,14 @@ fn grizzly_party_join_or_task_start_after_death_never_changes_delayed_or_replaye
     assert_eq!(replay.source, Some(original_party));
     assert_eq!(cache.deaths.len(), 1);
     // A genuinely later death sees both changes, under a different occurrence.
-    let next = cache.remember(actor(72), id(73), |snapshots, _| {
-        freeze(Some(later_party), id(1), true, "crocodile", snapshots)
+    let next = cache.remember(actor(72), id(73), |capture| {
+        freeze(
+            Some(later_party),
+            id(1),
+            true,
+            "crocodile",
+            &capture.sessions,
+        )
     });
     assert_eq!(credited(&next), vec![id(1), id(2), id(3)]);
 }
@@ -228,29 +231,26 @@ fn grizzly_party_join_or_task_start_after_death_never_changes_delayed_or_replaye
 #[test]
 fn grizzly_death_preserves_original_run_revision_across_cancel_and_restart() {
     let mut cache = GrizzlyCaptureCache {
-        guardians: Vec::new(),
         sessions: vec![snapshot(1, &[1], 10)],
-        deaths: Vec::new(),
-        hits: Default::default(),
-        encounters: Vec::new(),
+        ..GrizzlyCaptureCache::default()
     };
-    let original = cache.remember(actor(70), id(71), |snapshots, _| {
+    let original = cache.remember(actor(70), id(71), |capture| {
         freeze(
             Some(party(1, &[], false)),
             id(1),
             true,
             "crocodile",
-            snapshots,
+            &capture.sessions,
         )
     });
     cache.sessions[0] = snapshot(1, &[1], 30);
-    let replay = cache.remember(actor(70), id(71), |snapshots, _| {
+    let replay = cache.remember(actor(70), id(71), |capture| {
         freeze(
             Some(party(1, &[], false)),
             id(1),
             true,
             "crocodile",
-            snapshots,
+            &capture.sessions,
         )
     });
     assert_eq!(
@@ -317,11 +317,13 @@ fn qn5_grimvale_area_uses_frozen_victim_position_and_retains_first_capture() -> 
         .map(|counter| counter.transition.as_str())
         .collect();
     active.sort_unstable();
-    // QUESTPC3's two source death routes begin at zero. Neither species may
-    // receive the werewolf credit tested below; keep the complete exact census.
+    // Independent boss routes also begin at zero. Preserve the complete census
+    // while the werewolf death selects only its own counter.
     assert_eq!(
         active,
         [
+            "oteryn:quest-transition/native-kills/m01c-ancient-aucar-addon1",
+            "oteryn:quest-transition/native-kills/m01c-ancient-aucar-addon2",
             "oteryn:quest-transition/native-kills/m01c-ancient-aucar-ahau",
             "oteryn:quest-transition/native-kills/m01c-decaying-defender-bakragore",
             "oteryn:quest-transition/native-kills/qn5-grimvale-werewolves",
@@ -360,8 +362,8 @@ fn qn5_grimvale_area_uses_frozen_victim_position_and_retains_first_capture() -> 
         assert_eq!(capture(Some(position)).native.len(), 1);
     }
     let mut cache = GrizzlyCaptureCache::default();
-    let first = cache.remember(actor(1), id(22), |_, _| capture(Some([33420, 31539, 10])));
-    let replay = cache.remember(actor(1), id(22), |_, _| capture(Some([0, 0, 0])));
+    let first = cache.remember(actor(1), id(22), |_| capture(Some([33420, 31539, 10])));
+    let replay = cache.remember(actor(1), id(22), |_| capture(Some([0, 0, 0])));
     assert_eq!(
         first, replay,
         "later movement cannot rewrite eligibility of a queued death"

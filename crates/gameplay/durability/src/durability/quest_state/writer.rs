@@ -1490,7 +1490,8 @@ impl DurabilityRoot {
                             }
                         }
                     }
-                    if !super::authored_admission::prerequisites_hold(&mut tx, id, &catalogue, &transition.quest).await? {
+                    if !matches!(&native, Some(Death(death)) if death.proves_authored_checkpoint(&catalogue))
+                        && !super::authored_admission::prerequisites_hold(&mut tx, id, &catalogue, &transition.quest).await? {
                         tx.rollback().await?;
                         return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                     }
@@ -1930,6 +1931,11 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(refusal)));
                         }
                     };
+
+                    if let Some(Death(death)) = &native
+                        && !death.apply_outfit(&mut tx, fence, &request, &catalogue).await? {
+                        return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                    }
 
                     // A native death reads its mission gate; it must not move that mission epoch.
                     if native.is_some() {changes.retain(|change|change.before!=change.after);}

@@ -40,7 +40,13 @@ pub(super) fn scenario(name: &'static str) -> TestResult {
     let result = super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
         super::quest_world_callbacks_fixtures::scenario(
             name,
-            if name == super::tower_defence_journey_fixtures::NAME {
+            if name.starts_with("qengine-rewards-q115-") {
+                if name.ends_with("-mitmah") {
+                    Position { x: 34066, y: 31409, floor: -11 }
+                } else {
+                    Position { x: 34007, y: 31696, floor: -10 }
+                }
+            } else if name == super::tower_defence_journey_fixtures::NAME {
                 super::tower_defence_journey_fixtures::START
             } else if name.starts_with("qengine-rewards-qworld-phase-") {
                 super::qworld_phase_steps_fixtures::SOURCE
@@ -1039,6 +1045,10 @@ pub(super) async fn exercise(
     name: &str,
 ) -> TestResult {
     // Keep each route's future state out of this shared dispatcher's inline state.
+    if name.starts_with("qengine-rewards-q115-") {
+        return Box::pin(q115_ancient_aucar(owner, admitted, h, name)).await;
+    }
+
     if name == "qengine-rewards-black-bert-arthei" {
         return Box::pin(questl2_djinn_journeys::black_bert(owner, admitted, h)).await;
     }
@@ -2468,5 +2478,96 @@ async fn forbidden_fruit(
     .fetch_one(&h.pool)
     .await?;
     assert_eq!(eaten, 1);
+    Ok(())
+}
+
+async fn q115_ancient_aucar(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &AdmittedSession,
+    h: &Harness,
+    name: &str,
+) -> TestResult {
+    use crate::durability::character_equipment::{EquipmentSnapshot, EquippedItem};
+    use crate::durability::item_mint::TypedDefinitionRef;
+    use crate::foundation::{CharacterId, CharacterLease};
+    use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
+    use sqlx::types::Uuid;
+
+    let session = admitted.game_session_id;
+    let actor = admitted.runtime_actor.ok_or("combat actor")?;
+    let fence = owner.current_quest_fence(session).await.map_err(|_| "fence")?.ok_or("session")?;
+    let character = Uuid::from_bytes(*fence.character_id.as_bytes());
+    let native = owner.active_generation.and_then(|generation| generation.native_gameplay()).ok_or("native")?;
+    let catalogue = owner.quest_catalogue.as_ref().ok_or("quest catalogue")?;
+    let addon = if name.ends_with("-mitmah") { 2 } else { 1 };
+    let transition = format!("oteryn:quest-transition/native-kills/m01c-ancient-aucar-addon{addon}");
+    let counter = oteryn_gameplay_quests::quest::native_kills::counter_for(catalogue, &transition).ok_or("counter")?;
+    let reward = counter.outfit_reward.ok_or("reward")?;
+    let grant = reward.outfit.grant_key(addon);
+    let mut equipment = EquipmentSnapshot {
+        character: *character.as_bytes(),
+        content_digest: native.source_digest(),
+        character_revision: fence.expected_character_revision.get(),
+        revision: 1,
+        combat_mode: None,
+        items: Vec::new(),
+    };
+    let stale = name.ends_with("-stale");
+    if !name.ends_with("-unequipped") && !reward.consume_equipped.is_empty() {
+        // Seed ordinary durable custody; the kill, consumption and grant use real owners.
+        let world = Uuid::from_bytes(*fence.runtime_scope.world_id().as_bytes());
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        let revision: String = sqlx::query_scalar("INSERT INTO game_character_equipment_state(character_id,revision)
+            VALUES($1,1) ON CONFLICT(character_id) DO UPDATE SET revision=game_character_equipment_state.revision
+            RETURNING revision::text").bind(character).fetch_one(&mut *tx).await?;
+        equipment.revision = revision.parse()?;
+        for input in &reward.consume_equipped {
+            let item: Uuid = sqlx::query_scalar("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id)
+                VALUES(game_character_uuid_v7(),$1,'Item',$2,'definition-r1',1,1,game_character_uuid_v7()) RETURNING item_instance_id")
+                .bind(world).bind(&input.item).fetch_one(&mut *tx).await?;
+            sqlx::query("INSERT INTO game_character_equipment_slots(character_id,slot,item_instance_id,world_id,placed_transaction_id)
+                VALUES($1,$2,$3,$4,game_character_uuid_v7())")
+                .bind(character).bind(i16::from(input.slot)).bind(item).bind(world).execute(&mut *tx).await?;
+            equipment.items.push(EquippedItem {
+                tier: 0, slot: input.slot, item_instance_id: *item.as_bytes(),
+                definition: TypedDefinitionRef { family: "Item".into(), production_key: input.item.clone(), revision_ref: "definition-r1".into() },
+                quantity: 1, state_revision: 1,
+            });
+        }
+        tx.commit().await?;
+    }
+    {
+        let mut runtime = owner.runtime.lock().await;
+        runtime.bind_attacker_lease(actor, session, CharacterLease::new(
+            CharacterId::decode(fence.character_id.as_bytes()).map_err(debug)?,
+            fence.character_lease_generation,
+        ).map_err(debug)?).map_err(debug)?;
+        native.install_companion_policies(&mut runtime).map_err(debug)?;
+        let attack = owner.states.attack.lock().await;
+        attack.kills().1.lock().map_err(|_| "capture cache")?
+            .install_equipment(&runtime, actor, session, equipment);
+    }
+    use super::qengine_kill_stories_fixtures::{drain_deaths, queue_death};
+    let target = queue_death(owner, admitted, counter.creature, 60_321).await?;
+    if stale {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        sqlx::query("UPDATE game_character_equipment_state SET revision=revision+1 WHERE character_id=$1")
+            .bind(character).execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
+    drain_deaths(owner, admitted, &[target]).await?;
+    let (grants, consumed, deaths): (i64, i64, i64) = sqlx::query_as(
+        "SELECT
+           (SELECT count(*) FROM game_account_appearance_unlock_receipts WHERE granting_character_id=$1 AND unlock_key=$2),
+           (SELECT count(*) FROM game_quest_callback_consumptions WHERE character_id=$1 AND transition_key=$3),
+           (SELECT count(*) FROM game_character_quest_receipts WHERE character_id=$1 AND transition_key=$3 AND cause_kind='creature_death')",
+    ).bind(character).bind(grant).bind(transition).fetch_one(&h.pool).await?;
+    if stale || name.ends_with("-unequipped") {
+        assert_eq!((grants, consumed, deaths), (0, 0, 0));
+    } else {
+        assert_eq!((grants, consumed, deaths), (1, i64::try_from(reward.consume_equipped.len())?, 1));
+    }
     Ok(())
 }

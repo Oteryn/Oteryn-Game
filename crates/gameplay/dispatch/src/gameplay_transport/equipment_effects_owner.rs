@@ -869,6 +869,14 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             install_prepared_effects(state, effects, armor, defence, mana_shield, offence, mantra);
             state.install_equipped_regeneration(regeneration);
             state.install_equipped_invisibility(invisible);
+            drop(states);
+            let attack = self.states.attack.lock().await;
+            attack
+                .kills()
+                .1
+                .lock()
+                .ok()?
+                .install_equipment(runtime, actor, session, equipment);
         }
         Some(())
     }

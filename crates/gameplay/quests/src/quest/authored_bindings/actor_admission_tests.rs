@@ -215,3 +215,57 @@ fn production_illuminator_shell_entry_preserves_all_actor_requirements() -> Resu
     );
     Ok(())
 }
+
+#[test]
+fn ancient_aucar_addon_rules_extend_existing_saves() -> Result<(), String> {
+    let loaded = crate::quest::loader::load_embedded_quest_state("aucar-addons")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = loaded.catalogue();
+    let quest = "oteryn:quest.ancient_aucar_outfits_quest";
+    let old = crate::quest::published_quest_pins::hash(
+        b"15af870df9b81d3059e7a8d44bd291d726f5ec7675c62e631252aa7d6d90dfdc",
+    );
+    assert!(crate::quest::npc_rules::legacy_defaults(catalogue, quest, &old).is_some());
+    let prefix = "oteryn:quest-transition/native-kills/m01c-ancient-aucar-";
+    let mut state = std::collections::BTreeMap::from([
+        (
+            "oteryn:quest-progress/m01c-ancient-aucar-route".to_owned(),
+            1,
+        ),
+        (
+            "oteryn:quest-progress/m01c-ancient-aucar-kills".to_owned(),
+            1,
+        ),
+    ]);
+    for (addon, species, position, slots) in [
+        (1, "ahau", [34008, 31696, 10], &[1, 2, 3, 4][..]),
+        (2, "mitmah_vanguard", [34067, 31409, 11], &[][..]),
+    ] {
+        let key = format!("{prefix}addon{addon}");
+        let counter = crate::quest::native_kills::counter_for(catalogue, &key).ok_or("counter")?;
+        assert!(counter.prerequisite_checkpoint);
+        assert_eq!(counter.creature, format!("oteryn:creature.{species}"));
+        let area = counter.death_area.ok_or("arena")?;
+        assert!(area.contains(position));
+        assert!(!area.contains([position[0], position[1], position[2] - 1]));
+        let reward = counter.outfit_reward.ok_or("reward")?;
+        assert_eq!(reward.outfit.addons, addon);
+        assert!(
+            reward
+                .consume_equipped
+                .iter()
+                .map(|input| input.slot)
+                .eq(slots.iter().copied())
+        );
+        assert!(crate::quest::native_kills::active_for(catalogue, &state).contains(&key));
+        let transition = catalogue.transition(&key).ok_or("addon transition")?;
+        for change in catalogue
+            .evaluate(transition, &state, 0)
+            .map_err(|error| format!("{error:?}"))?
+        {
+            state.insert(change.track, change.after);
+        }
+        assert!(!crate::quest::native_kills::active_for(catalogue, &state).contains(&key));
+    }
+    Ok(())
+}
