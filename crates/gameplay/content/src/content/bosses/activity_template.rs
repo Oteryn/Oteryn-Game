@@ -766,6 +766,13 @@ impl ContentActivationController {
         // Only this exact captured source world proves the entry cleanup empty.
         // A bundle map cannot borrow that proof from a different map capture.
         let spite = source.and_then(|_| super::spite_closure::qualify(native, candidate));
+        let prepare_reward = (source.is_none())
+            .then(|| {
+                native
+                    .policies()
+                    .native_death_events(creature, "definition-r1")
+            })
+            .flatten();
         if (matches!(
             creature,
             "oteryn:creature.ahau" | "oteryn:creature.mitmah_vanguard"
@@ -787,6 +794,11 @@ impl ContentActivationController {
                     && spite
                         .as_ref()
                         .is_none_or(|closure| !closure.implements(hook))
+                    && !prepare_reward.as_ref().is_some_and(|events| {
+                        events
+                            .prepare_reward()
+                            .is_some_and(|rule| rule.event == hook)
+                    })
                     && (creature, hook) != ("oteryn:creature.lord_retro", "LordRetroMonsterDeath")
             })
         {

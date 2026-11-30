@@ -232,7 +232,7 @@ impl<'a> QuestOutfitGrant<'a> {
 fn identity(
     character: CharacterId,
     occurrence: &[u8],
-    grant: QuestOutfitGrant<'_>,
+    grant_key: &str,
 ) -> Result<([u8; 16], Vec<u8>), DurabilityError> {
     if occurrence.is_empty() || occurrence.len() > 256 {
         return Err(DurabilityError::InvalidStoredState);
@@ -241,7 +241,7 @@ fn identity(
     event.extend_from_slice(character.as_bytes());
     event.extend_from_slice(&(occurrence.len() as u16).to_be_bytes());
     event.extend_from_slice(occurrence);
-    event.extend_from_slice(grant.key().as_bytes());
+    event.extend_from_slice(grant_key.as_bytes());
     let digest = Sha256::digest(&event);
     let mut id = [0; 16];
     id.copy_from_slice(&digest[..16]);
@@ -260,7 +260,17 @@ pub(crate) async fn grant_quest_outfit(
     occurrence: &[u8],
     grant: QuestOutfitGrant<'_>,
 ) -> Result<bool, DurabilityError> {
-    let (id, event) = identity(character, occurrence, grant)?;
+    grant_quest_outfit_mapping(tx, character, occurrence, grant.key(), grant.provenance()).await
+}
+
+pub(crate) async fn grant_quest_outfit_mapping(
+    tx: &mut Transaction<'_, Postgres>,
+    character: CharacterId,
+    occurrence: &[u8],
+    grant_key: &str,
+    provenance: &str,
+) -> Result<bool, DurabilityError> {
+    let (id, event) = identity(character, occurrence, grant_key)?;
     let account: sqlx::types::Uuid = sqlx::query_scalar(
         "SELECT account_id FROM game_character_roots \
          WHERE character_id=encode($1,'hex')::uuid",
@@ -270,7 +280,7 @@ pub(crate) async fn grant_quest_outfit(
     .await?;
     super::lock_account_grants(tx, account).await?;
     sqlx::query("SELECT pg_advisory_xact_lock(hashtextextended($1,0))")
-        .bind(format!("oteryn:quest-appearance:{account}:{}", grant.key()))
+        .bind(format!("oteryn:quest-appearance:{account}:{grant_key}"))
         .execute(&mut **tx)
         .await?;
     let owned: bool = sqlx::query_scalar(
@@ -278,34 +288,41 @@ pub(crate) async fn grant_quest_outfit(
          WHERE account_id=$1 AND unlock_key=$2)",
     )
     .bind(account)
-    .bind(grant.key())
+    .bind(grant_key)
     .fetch_one(&mut **tx)
     .await?;
     if owned {
         return Ok(false);
     }
-    sqlx::query(
+    if sqlx::query(
         "INSERT INTO game_account_appearance_unlock_receipts \
          (grant_occurrence_id,account_id,unlock_key,content_revision,granting_character_id,source_kind,source_event_id) \
          VALUES(encode($1,'hex')::uuid,$2,$3,$4,encode($5,'hex')::uuid,'quest',$6)",
     )
     .bind(id.as_slice())
     .bind(account)
-    .bind(grant.key())
-    .bind(grant.provenance())
+    .bind(grant_key)
+    .bind(provenance)
     .bind(character.as_bytes().as_slice())
     .bind(event)
     .execute(&mut **tx)
-    .await?;
-    sqlx::query(
+    .await?.rows_affected() != 1 {
+        return Err(DurabilityError::InvalidStoredState);
+    }
+    if sqlx::query(
         "INSERT INTO game_account_appearance_unlocks(account_id,unlock_key,grant_occurrence_id) \
          VALUES($1,$2,encode($3,'hex')::uuid)",
     )
     .bind(account)
-    .bind(grant.key())
+    .bind(grant_key)
     .bind(id.as_slice())
     .execute(&mut **tx)
-    .await?;
+    .await?
+    .rows_affected()
+        != 1
+    {
+        return Err(DurabilityError::InvalidStoredState);
+    }
     Ok(true)
 }
 
@@ -323,22 +340,26 @@ mod tests {
     #[test]
     fn quest_outfit_receipt_identity_binds_character_event_and_exact_base_grant()
     -> Result<(), DurabilityError> {
-        let a = identity(character(1)?, &[7; 32], QuestOutfitGrant::Revenant)?;
+        let a = identity(character(1)?, &[7; 32], QuestOutfitGrant::Revenant.key())?;
         assert_eq!(
             a,
-            identity(character(1)?, &[7; 32], QuestOutfitGrant::Revenant)?
+            identity(character(1)?, &[7; 32], QuestOutfitGrant::Revenant.key())?
         );
         for other in [
-            identity(character(2)?, &[7; 32], QuestOutfitGrant::Revenant)?,
-            identity(character(1)?, &[8; 32], QuestOutfitGrant::Revenant)?,
-            identity(character(1)?, &[7; 32], QuestOutfitGrant::DecayingDefender)?,
+            identity(character(2)?, &[7; 32], QuestOutfitGrant::Revenant.key())?,
+            identity(character(1)?, &[8; 32], QuestOutfitGrant::Revenant.key())?,
+            identity(
+                character(1)?,
+                &[7; 32],
+                QuestOutfitGrant::DecayingDefender.key(),
+            )?,
         ] {
             assert_ne!(a.0, other.0);
             assert_ne!(a.1, other.1);
         }
-        assert!(identity(character(1)?, &[], QuestOutfitGrant::Revenant).is_err());
-        assert!(identity(character(1)?, &[1; 257], QuestOutfitGrant::Revenant).is_err());
-        assert!(identity(character(1)?, &[1; 256], QuestOutfitGrant::Revenant).is_ok());
+        assert!(identity(character(1)?, &[], QuestOutfitGrant::Revenant.key()).is_err());
+        assert!(identity(character(1)?, &[1; 257], QuestOutfitGrant::Revenant.key()).is_err());
+        assert!(identity(character(1)?, &[1; 256], QuestOutfitGrant::Revenant.key()).is_ok());
         Ok(())
     }
 }

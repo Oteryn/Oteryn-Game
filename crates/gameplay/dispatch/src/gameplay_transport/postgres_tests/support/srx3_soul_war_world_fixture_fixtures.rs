@@ -29,7 +29,8 @@ pub(super) fn source_world_with_bundle(
     // its compiler allocations are released before the World is booted.
     let (bytes, pin) = if let Some(path) = std::env::var_os("SRX3_DEFAULT_WORLD_BUNDLE") {
         let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
-        let pin = serde_json::from_slice(&std::fs::read(root.join("content/world/pins/oteryn.json"))?)?;
+        let pin =
+            serde_json::from_slice(&std::fs::read(root.join("content/world/pins/oteryn.json"))?)?;
         (std::fs::read(path)?, pin)
     } else {
         super::qc_pinned_world::artifact()?
@@ -139,4 +140,47 @@ pub(super) fn source_world_with_bundle(
         boot,
         baseline.into_channel_pin(),
     ))
+}
+
+pub(super) async fn issue_world_pins(
+    h: &super::fixture::Harness,
+    entry: &ChannelContentPin,
+    current: &ChannelContentPin,
+    world: &crate::map::boot::BundleWorld,
+) -> TestResult {
+    let scope = super::fixture::fence(1)?.runtime_scope;
+    let channel = scope.channel_id().ok_or("current World Channel")?;
+    sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)")
+        .bind(scope.world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
+        .execute(&h.pool).await?;
+    sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
+        .bind(scope.world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
+        .bind(entry.server_artifact_digest().as_slice()).bind(entry.client_artifact_digest().as_slice())
+        .bind(entry.frame_binding_digest().as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,$3,$4,$5,$6,'TIBIA_SERVER_SAVE_BERLIN_06',1,clock_timestamp(),'2026-10')")
+        .bind(scope.world_id().as_bytes().as_slice()).bind(world.base().digest().as_slice())
+        .bind(world.map_revision()).bind(current.server_artifact_digest().as_slice())
+        .bind(current.client_artifact_digest().as_slice()).bind(current.frame_binding_digest().as_slice())
+        .execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,0)")
+        .bind(scope.world_id().as_bytes().as_slice())
+        .execute(&h.pool)
+        .await?;
+    let (old_entry_match, current_world_match): (bool, bool) = sqlx::query_as(
+        "SELECT c.frame_binding_digest=$3, \
+         game_world_reset_map_epoch_current(active.world_id,active.reset_epoch) \
+           AND sha256(convert_to(epoch.map_revision,'UTF8'))=$4 \
+           AND game_elemental_placement_frame_matches(active.world_id,epoch.map_revision,$3,c.frame_binding_digest) \
+         FROM game_content_activations c JOIN game_world_reset_active active ON active.world_id=c.world_id \
+         JOIN game_world_reset_epochs epoch ON epoch.world_id=active.world_id AND epoch.reset_epoch=active.reset_epoch \
+         WHERE c.world_id=encode($1,'hex')::uuid AND c.channel_id=encode($2,'hex')::uuid",
+    )
+    .bind(scope.world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice())
+    .bind(current.frame_binding_digest().as_slice()).bind(current.map_revision_digest().as_slice())
+    .fetch_one(&h.pool).await?;
+    assert!(
+        !old_entry_match && current_world_match,
+        "the old activation-only predicate refuses exactly this independently proven current World frame"
+    );
+    Ok(())
 }

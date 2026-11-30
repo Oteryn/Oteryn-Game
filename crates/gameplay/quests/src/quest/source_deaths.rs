@@ -650,6 +650,112 @@ mod tests {
     }
 }
 
+/// A non-vetoing PrepareDeath callback. Room coordinates use the published
+/// world's source frame and eligibility is frozen at lethal HP publication.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct PrepareDeathReward {
+    pub creature: &'static str,
+    pub event: &'static str,
+    pub corpse_item: &'static str,
+    pub source_path: &'static str,
+    pub source_sha256: [u8; 32],
+    pub room: [i32; 5],
+    pub transition: &'static str,
+    pub received_track: &'static str,
+    pub outfit: &'static str,
+    pub outfit_grant: &'static str,
+    pub outfit_provenance: &'static str,
+    pub achievement: &'static str,
+    pub notification: &'static str,
+}
+
+impl PrepareDeathReward {
+    pub fn valid_transition(&self, catalogue: &QuestStateCatalogue) -> bool {
+        let Some(track) = catalogue.track(self.received_track) else {
+            return false;
+        };
+        catalogue.transition(self.transition).is_some_and(|transition| {
+            transition.quest == track.quest && !transition.completes
+                && transition.experience.is_none() && transition.world_change.is_none()
+                && matches!(&transition.effects[..], [effect]
+                    if effect.track == track.key
+                        && effect.from == QuestComparison::Eq(track.initial)
+                        && matches!(effect.effect, QuestEffectKind::Set(value) if value != track.initial))
+        })
+    }
+
+    pub fn includes(&self, [x, y, z]: [i32; 3]) -> bool {
+        let [x1, y1, x2, y2, floor] = self.room;
+        z == floor && (x1..=x2).contains(&x) && (y1..=y2).contains(&y)
+    }
+}
+
+// Crystal 201189f8 and Canary 47dfd51f, paleWormDeath:1–26.
+// The generated quest-state catalogue already owns the Received transition.
+const PREPARE_DEATH_REWARDS: &[PrepareDeathReward] = &[PrepareDeathReward {
+    creature: "oteryn:creature.the_pale_worm",
+    event: "paleWormDeath",
+    corpse_item: "oteryn:item.tibia.i32702",
+    source_path: "data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua",
+    source_sha256: [
+        0x3e, 0x49, 0x46, 0xec, 0x86, 0x1f, 0x34, 0x76, 0xc8, 0x43, 0x97, 0x6b, 0x29, 0x6f, 0x51,
+        0x06, 0x89, 0x23, 0x89, 0x14, 0x54, 0xa7, 0x5f, 0x63, 0x70, 0x8c, 0x6f, 0x9b, 0x53, 0xc5,
+        0x50, 0xa1,
+    ],
+    room: [33794, 31493, 33816, 31515, 14],
+    transition: "oteryn:quest-transition/quest/u12_30/poltergeist_outfits/received/creature_event_1",
+    received_track: "oteryn:quest-progress/quest/u12_30/poltergeist_outfits/received",
+    outfit: "oteryn:outfit.poltergeist",
+    outfit_grant: "oteryn:item-grant.outfit.1270-1271.base",
+    outfit_provenance: "crystal-item-cosmetics-201189f-v1",
+    achievement: "oteryn:achievement/beyonder",
+    notification: "You unlocked the Poltergeist Outfit.",
+}];
+
+pub fn prepare_death_reward(creature: &str) -> Option<&'static PrepareDeathReward> {
+    PREPARE_DEATH_REWARDS
+        .iter()
+        .find(|rule| rule.creature == creature)
+}
+
+pub fn is_prepare_death_transition(transition: &str) -> bool {
+    PREPARE_DEATH_REWARDS
+        .iter()
+        .any(|rule| rule.transition == transition)
+}
+
+#[cfg(test)]
+#[test]
+fn poltergeist_prepare_death_uses_inclusive_room_and_existing_received_transition()
+-> Result<(), String> {
+    let rule = prepare_death_reward("oteryn:creature.the_pale_worm").ok_or("Pale Worm")?;
+    let [x1, y1, x2, y2, floor] = rule.room;
+    assert!(rule.includes([x1, y1, floor]));
+    assert!(rule.includes([x2, y2, floor]));
+    assert!(!rule.includes([x1 - 1, y1, floor]));
+    assert!(!rule.includes([x2, y2, floor + 1]));
+    assert!(prepare_death_reward("oteryn:creature.the_unwelcome").is_none());
+    let catalogue = super::loader::load_embedded_quest_state("q115-test")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = catalogue.catalogue();
+    assert!(rule.valid_transition(catalogue));
+    let transition = catalogue
+        .transition(rule.transition)
+        .ok_or("Received transition")?;
+    let track = catalogue
+        .track(rule.received_track)
+        .ok_or("Received track")?;
+    assert!(!transition.completes);
+    assert_eq!(transition.effects.len(), 1);
+    assert_eq!(transition.effects[0].track, track.key);
+    assert_eq!(
+        transition.effects[0].from,
+        QuestComparison::Eq(track.initial)
+    );
+    assert_eq!(transition.effects[0].effect, QuestEffectKind::Set(1));
+    Ok(())
+}
+
 #[cfg(test)]
 #[test]
 fn q115_feaster_admits_generated_room_rules_and_poltergeist_base() -> Result<(), String> {

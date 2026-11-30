@@ -5,6 +5,7 @@ use super::{
     ProjectV2AuthoringProfile, ProjectV2AuthoringProfileData, ProjectV2DefinitionRef,
     ProjectV2Family,
 };
+use oteryn_gameplay_quests::quest::source_deaths::{PrepareDeathReward, prepare_death_reward};
 use std::sync::Arc;
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -94,8 +95,14 @@ impl QualifiedNativeDeathEvents {
     pub(crate) fn bind_outer(&mut self, digest: [u8; 32]) {
         self.content_digest = digest;
     }
-    /// Original successful registration order. Indices may have gaps because
-    /// this copied vector contains onDeath callbacks, not other event kinds.
+    /// A non-vetoing PrepareDeath reward runs before copied onDeath callbacks.
+    pub fn prepare_reward(&self) -> Option<&'static PrepareDeathReward> {
+        let rule = prepare_death_reward(&self.profile.target.key)?;
+        self.events.first().filter(|event| {
+            event.name() == rule.event && event.source_sha256() == rule.source_sha256
+        })?;
+        Some(rule)
+    }
     pub fn events(&self) -> &[QualifiedNativeDeathEvent] {
         &self.events
     }
@@ -133,6 +140,42 @@ pub(crate) fn death_event_policies(
     candidates.extend(super::native_rotten_death_events::death_event_policies(
         document, digest,
     ));
+    for record in &document.records {
+        let Some(rule) = prepare_death_reward(&record.profile.target.key) else {
+            continue;
+        };
+        let event = QualifiedNativeDeathEvent::from_qualified_source(
+            0,
+            rule.event.into(),
+            rule.source_path.into(),
+            rule.source_sha256,
+        );
+        let retained = candidates
+            .iter_mut()
+            .filter(|events| events.creature() == &record.profile.target);
+        let mut found = false;
+        for events in retained {
+            let mut merged = Vec::from([event.clone()]);
+            merged.extend_from_slice(events.events());
+            if let Some(policy) = QualifiedNativeDeathEvents::from_qualified_profile(
+                record.profile.clone(),
+                digest,
+                merged,
+            ) {
+                *events = Arc::new(policy);
+            }
+            found = true;
+        }
+        if !found
+            && let Some(policy) = QualifiedNativeDeathEvents::from_qualified_profile(
+                record.profile.clone(),
+                digest,
+                vec![event],
+            )
+        {
+            candidates.push(Arc::new(policy));
+        }
+    }
     candidates.sort_by(|a, b| {
         (&a.creature().key, &a.creature().revision)
             .cmp(&(&b.creature().key, &b.creature().revision))
@@ -157,7 +200,8 @@ pub(crate) fn death_event_policies(
 }
 /// A broken source witness never silently turns a reserved type ordinary.
 pub fn requires_native_death_events(key: &str) -> bool {
-    super::native_w01_death_events::requires_native_death_events(key)
+    prepare_death_reward(key).is_some()
+        || super::native_w01_death_events::requires_native_death_events(key)
         || super::native_soul_war_death_events::requires_native_death_events(key)
         || super::native_rotten_death_events::requires_native_death_events(key)
 }
