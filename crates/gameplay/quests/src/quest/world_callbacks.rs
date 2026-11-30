@@ -491,6 +491,82 @@ pub struct Admission {
     pub premium: bool,
 }
 
+/// Predicates on the committed movement and the current character's equipment.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct StepRequirements {
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub previous_positions: Vec<Position>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub equipped: Option<EquippedRequirement>,
+}
+
+impl StepRequirements {
+    pub fn matches_previous(&self, previous: Option<Position>) -> bool {
+        self.previous_positions.is_empty()
+            || previous.is_some_and(|position| self.previous_positions.contains(&position))
+    }
+
+    fn valid(&self, callback: &Callback) -> bool {
+        callback.trigger == Trigger::StepIn
+            && callback.actor_kind == ActorKind::Player
+            && (!self.previous_positions.is_empty() || self.equipped.is_some())
+            && self.previous_positions.len() <= MAX_SELECTOR_POSITIONS
+            && self
+                .previous_positions
+                .iter()
+                .collect::<BTreeSet<_>>()
+                .len()
+                == self.previous_positions.len()
+            && self
+                .previous_positions
+                .iter()
+                .all(|p| (-15..=0).contains(&p.floor))
+            && self
+                .equipped
+                .as_ref()
+                .is_none_or(EquippedRequirement::valid)
+    }
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(rename_all = "snake_case")]
+pub enum StepEquipmentSlot {
+    Head,
+    Necklace,
+    Container,
+    Armor,
+    RightHand,
+    LeftHand,
+    Legs,
+    Feet,
+    Ring,
+    Ammo,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct EquippedRequirement {
+    pub slot: StepEquipmentSlot,
+    pub items: Vec<String>,
+}
+
+impl EquippedRequirement {
+    pub fn matches(&self, slot: StepEquipmentSlot, item: &str) -> bool {
+        self.slot == slot && self.items.iter().any(|key| key == item)
+    }
+
+    fn valid(&self) -> bool {
+        !self.items.is_empty()
+            && self.items.len() <= MAX_EFFECTS
+            && self.items.iter().collect::<BTreeSet<_>>().len() == self.items.len()
+            && self
+                .items
+                .iter()
+                .all(|item| item.starts_with("oteryn:item.") && super::valid_quest_key(item))
+    }
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct Callback {
@@ -500,6 +576,8 @@ pub struct Callback {
     pub key: String,
     pub quest: String,
     pub trigger: Trigger,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub step_requirements: Option<StepRequirements>,
     #[serde(default, skip_serializing_if = "ActorKind::is_player")]
     pub actor_kind: ActorKind,
     pub selector: Selector,
@@ -1007,6 +1085,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/too-hot-repairs.json"
     ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/troll-sabotage.json"
+    ))?);
     callbacks.extend(super::carried_step::callbacks());
     callbacks.extend(super::children_puzzle::callbacks());
     callbacks.extend(super::shared_switches::callbacks());
@@ -1379,6 +1460,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && !callback.has_personal_state())
             || !effects::valid(callback)
             || !state_operations::valid(callback)
+            || callback.step_requirements.as_ref().is_some_and(|guard| !guard.valid(callback))
             || !solid_repairs::valid(callback)
             || callback
                 .effects
@@ -4282,5 +4364,96 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
             }));
         }
     }
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn troll_sabotage_registers_six_native_steps() -> Result<(), String> {
+    let callbacks = load()?;
+    let steps = callbacks
+        .iter()
+        .filter(|callback| callback.quest == "oteryn:quest.troll_sabotage_quest")
+        .collect::<Vec<_>>();
+    assert_eq!(steps.len(), 6);
+    assert!(steps.iter().all(|callback| {
+        callback.trigger == Trigger::StepIn && callback.selector.native.is_some()
+    }));
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn troll_sabotage_step_requirements_and_jump_clock() -> Result<(), String> {
+    let callbacks = load()?;
+    let jump = callbacks
+        .iter()
+        .find(|c| c.key.ends_with("troll-sabotage/jump-north"))
+        .ok_or("north jump")?;
+    let guard = jump.step_requirements.as_ref().ok_or("step guard")?;
+    let source = jump
+        .selector
+        .native
+        .as_ref()
+        .ok_or("native selector")?
+        .position;
+    assert!(guard.matches_previous(guard.previous_positions.first().copied()));
+    assert!(!guard.matches_previous(Some(source)));
+    assert!(!guard.matches_previous(None));
+    let equipped = guard.equipped.as_ref().ok_or("equipped boots")?;
+    let boots = equipped.items.first().ok_or("boots definition")?;
+    assert!(equipped.matches(StepEquipmentSlot::Feet, boots));
+    assert!(!equipped.matches(StepEquipmentSlot::Head, boots));
+    assert!(!equipped.matches(StepEquipmentSlot::Feet, "oteryn:item.tibia.i5460"));
+
+    let state = super::loader::load_embedded_quest_state("troll-sabotage-rule")
+        .map_err(|error| format!("{error:?}"))?;
+    let jump = state
+        .catalogue()
+        .transition(&jump.key)
+        .ok_or("jump transition")?;
+    let run_up = state
+        .catalogue()
+        .transition("oteryn:quest-callback/troll-sabotage/jump-run-up")
+        .ok_or("run-up transition")?;
+    let [stamp] = run_up.effects.as_slice() else {
+        return Err("run-up stamp".into());
+    };
+    let [check] = jump.effects.as_slice() else {
+        return Err("jump clock check".into());
+    };
+    assert_eq!(stamp.track, check.track);
+    assert!(matches!(
+        stamp.effect,
+        QuestEffectKind::SetNowWithBinding { .. }
+    ));
+    assert_eq!(check.effect, QuestEffectKind::Add(0));
+    assert!(!check.from.holds(0, 100));
+    assert!(!check.from.holds(101, 100));
+    assert!(check.from.holds(100, 100));
+    assert!(check.from.holds(100, 101));
+    assert!(!check.from.holds(100, 102));
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn troll_sabotage_step_requirements_reject_malformed_content() -> Result<(), String> {
+    let rows = load()?;
+    let jump = rows
+        .iter()
+        .find(|c| c.key.ends_with("troll-sabotage/jump-south"))
+        .ok_or("south jump")?;
+    let mut row = serde_json::to_value(jump).map_err(|error| error.to_string())?;
+    let parse_row = |row| parse(&serde_json::json!({"schema": 1, "callbacks": [row]}).to_string());
+    assert!(parse_row(row.clone()).is_ok());
+    row["step_requirements"]["equipped"]["items"] = serde_json::json!([]);
+    assert!(parse_row(row).is_err());
+
+    let mut use_callback = jump.clone();
+    use_callback.trigger = Trigger::Use;
+    assert!(
+        parse_row(serde_json::to_value(use_callback).map_err(|error| error.to_string())?).is_err()
+    );
     Ok(())
 }

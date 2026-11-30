@@ -302,6 +302,7 @@ pub fn callbacks() -> Vec<super::world_callbacks::Callback> {
         let key=if hive {format!("{HIVE_OBJECTIVE_PREFIX}{index}")}else{binding.key.to_owned()};
         let tool=tools.get(index).copied().filter(|tool|*tool!=0);
         Callback {
+        step_requirements: None,
         remote_teleport: None,
         state_operations: Vec::new(),
         failure_teleport: None,
