@@ -142,6 +142,7 @@ fn e2e_g19_replays_live_battle_metadata() -> TestResult {
 
                 link.battle_list_editor_open();
                 let mut fields = link.feature_form_view(form).fields;
+                fields[6] = name.to_owned();
                 fields[8].clear();
                 link.feature_form_submit(form, 0, fields);
                 inspect_peer(&rendered_players());
