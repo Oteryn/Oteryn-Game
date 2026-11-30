@@ -57,13 +57,13 @@ async fn journey(clients: &SeamClients<'_>, directory: &Path) -> TestResult<Stri
     full_row_s07::travel(clients, &mut peer, "step-peer-walk").await?;
     let (occupied, occupied_sha) =
         capture_sleep(&mut peer, directory, "s07-pillow-occupied.frames").await?;
-    full_row_s07::logout(&mut peer, "peer logout").await?;
+    full_row_s07::logout(&mut peer, clients.url, "peer logout").await?;
     if occupied != UseDisposition::BedOccupied {
         return Err(format!("step=occupied observed {occupied:?}, expected BedOccupied").into());
     }
     // Wake the sleeper through an ordinary fresh admission.
     let mut woke = connect_character(clients, 0x62, 0).await?;
-    full_row_s07::logout(&mut woke, "wake logout").await?;
+    full_row_s07::logout(&mut woke, clients.url, "wake logout").await?;
     Ok(format!(
         "sleep={slept:?} occupied={occupied:?} sleep_sha={sleep_sha} occupied_sha={occupied_sha}"
     ))

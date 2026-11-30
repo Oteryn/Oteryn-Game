@@ -53,7 +53,7 @@ pub(super) async fn prepare_house(clients: &SeamClients<'_>) -> TestResult {
         "house-ownership,house-scope,premium",
         "the row exercises sleeping and wake, not property acquisition",
     );
-    full_row_g01::prepare_owned_house(clients).await?;
+    full_row_g01::seed_settled_house(clients).await?;
     full_row_g07::assign_fixture_scope(clients).await
 }
 
@@ -222,7 +222,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if open_bed_reservation(&mut database, &clients.world).await? != reservation {
         return Err("step-3:refused-peer-changed-the-owner-reservation".into());
     }
-    logout(&mut peer, "step-3").await?;
+    logout(&mut peer, clients.url, "step-3").await?;
 
     let mut woke = connect_character(clients, 0xb9, 0).await?;
     if woke.join_snapshot().game_session_id == sleeper.join_snapshot().game_session_id {
@@ -244,7 +244,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             format!("step-4:bed-reservation-still-open-after-relog-{reservation:?}").into(),
         );
     }
-    logout(&mut woke, "step-4").await
+    logout(&mut woke, clients.url, "step-4").await
 }
 
 async fn open_bed_reservation(
@@ -361,22 +361,8 @@ async fn walk_once(
     for direction in path {
         let expected = destination(world, from, direction)
             .ok_or_else(|| format!("{step}:missing-authored-step-from-{from:?}-{direction:?}"))?;
-        let reply = client.step(direction).await?;
-        let observed = tile(client.world_spatial().actor_position)?;
-        if reply.status != CommandStatus::Accepted
-            || reply.disposition != StepDisposition::Moved
-            || observed != expected
-            || observed == from
-        {
-            return Err(format!("{step}:walk-from-{from:?}-{direction:?}-observed-{observed:?}-expected-{expected:?}-reply-{reply:?}").into());
-        }
-        from = observed;
-        verdict::Harness::global().progress("walk-to-bed");
-        if reply.step_wait_ms != 0 {
-            client
-                .service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms)))
-                .await?;
-        }
+        harness_support::route_step_expected(client, direction, expected).await?;
+        from = expected;
     }
     Ok(())
 }
@@ -498,10 +484,10 @@ pub(super) async fn sleep(
     Ok((UseDisposition::OfflineTraining, reply.command_id))
 }
 
-pub(super) async fn logout(client: &mut DevClientSession, step: &str) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("{step}:logout-observed-{:?}", reply.result).into());
+pub(super) async fn logout(client: &mut DevClientSession, url: &str, step: &str) -> TestResult {
+    let (result, detail, _, _) = harness_support::asserted_logout(client, url).await?;
+    if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+        return Err(format!("{step}:logout-observed-{detail}").into());
     }
     Ok(())
 }

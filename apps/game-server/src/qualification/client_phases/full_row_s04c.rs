@@ -1,23 +1,8 @@
-//! E2E S04c — public channels with mute.
-//!
-//! Player scenario derived from the S04c audit/matrix row and the native CHAT/public-channel
-//! owner (`guild_chat/public_channels.rs`):
-//! 1. Open World, English, Help, and Advertising with native `OpenRoom` commands; require an OK
-//!    result and a room-set delta containing each room.
-//! 2. Send a native room line in every open channel; require an OK result and the exact room,
-//!    speaker, and text in a CHAT line delta.
-//! 3. Send a second Advertising line immediately; require `Exhausted` with a positive wait and
-//!    no matching CHAT line delta (the two-minute advertising refusal path).
-//! 4. Close World; require an OK result and a room-set delta removing it, then try to speak there
-//!    and require `RoomNotOpen` with no matching line delta.
-//! 5. Reopen World and send distinct player room lines until the shared spam gate returns `Muted`
-//!    with a positive wait; require every OK reply to have its exact line delta and the refused
-//!    line to produce none.
-//! 6. Log out and freshly admit the same character. Require a new game session with its
-//!    own room membership. Reopen World and verify that the fresh limiter admits speech.
-
 use super::*;
+#[path = "s04c_rate.rs"]
+pub(super) mod rate;
 use oteryn_dev_client::{ChatDisposition, ChatIntent, ChatLine, ChatRoom, DevClientSession};
+use rate::{GateCapture, RateOracle};
 
 const ROOMS: [ChatRoom; 4] = [
     ChatRoom::World,
@@ -26,222 +11,404 @@ const ROOMS: [ChatRoom; 4] = [
     ChatRoom::Advertising,
 ];
 
-fn has_line(client: &DevClientSession, room: ChatRoom, text: &str) -> bool {
-    client.chat_log().is_some_and(|log| {
-        log.lines().any(|line| {
-            matches!(line, ChatLine::Room { room: seen, speaker_name, text: seen_text }
-                if *seen == room && !speaker_name.is_empty() && seen_text == text)
-        })
-    })
-}
+pub(super) async fn connect_speaker(
+    clients: &SeamClients<'_>,
+    row: &str,
+    tag: u8,
+    index: usize,
+    capture: Option<oteryn_dev_client::WireCapture>,
+) -> TestResult<DevClientSession> {
+    const LEVEL: u32 = 100;
+    let mut client = connect_character(clients, tag, index).await?;
+    let old_session = client.join_snapshot().game_session_id;
+    evidence(&format!(
+        "FIXTURE row={row} character={} profile=sorcerer level={LEVEL}",
+        uuid_text(&clients.characters[index])
+    ));
+    request_fixture_control(
+        uuid_text(old_session.as_bytes()),
+        "--profile",
+        "sorcerer".to_owned(),
+    )
+    .await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
+    drop(client);
 
-async fn wait_for(
-    client: &mut DevClientSession,
-    predicate: impl Fn(&DevClientSession) -> bool,
-) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
-    while !predicate(client) {
-        if tokio::time::Instant::now() >= deadline {
-            return Err("step reply had no expected CHAT state delta before timeout".into());
-        }
-        client.service_liveness(Duration::from_millis(20)).await?;
-        client.take_events();
+    let client = connect_character_recording(clients, tag, index, capture).await?;
+    if client.join_snapshot().game_session_id == old_session {
+        return Err("speaker fixture reused its original game session".into());
     }
-    Ok(())
-}
-
-async fn require_no_line(client: &mut DevClientSession, room: ChatRoom, text: &str) -> TestResult {
-    let deadline = tokio::time::Instant::now() + Duration::from_millis(200);
-    while tokio::time::Instant::now() < deadline {
-        client.service_liveness(Duration::from_millis(20)).await?;
-        client.take_events();
-        if has_line(client, room, text) {
-            return Err("refused public-channel command produced a CHAT line delta".into());
-        }
-    }
-    Ok(())
-}
-
-async fn open(client: &mut DevClientSession, room: ChatRoom) -> TestResult {
-    let reply = client.chat(&ChatIntent::OpenRoom(room)).await?;
-    if reply.disposition != ChatDisposition::Ok {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let level: i64 = sqlx::query_scalar(
+        "SELECT level::bigint FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(clients.characters[index].as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
+        "sorcerer",
+        LEVEL,
+        oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL,
+        oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
+    )
+    .ok_or("speaker fixture source vitals are missing")?;
+    if level != i64::from(LEVEL)
+        || !client
+            .actor_vitals()
+            .is_some_and(|vitals| vitals.max_health == max_health && vitals.max_mana == max_mana)
+    {
         return Err(format!(
-            "step 1 open {room:?}: observed reply {reply:?}; server must admit the public room"
-        )
-        .into());
+            "speaker fixture expected level {LEVEL} and maxima {max_health}/{max_mana}, observed level {level:?} and {:?}",
+            client.actor_vitals()
+        ).into());
     }
-    wait_for(client, |client| {
-        client
+    Ok(client)
+}
+
+use oteryn_dev_client::native_session::{
+    ChatOutcome, CommandStatus, Session, SessionEvent, WorldEntities,
+};
+
+#[derive(Clone, Copy)]
+pub(super) enum Action {
+    Open(ChatRoom),
+    Close(ChatRoom),
+    Speak(ChatRoom, &'static str, ChatDisposition, u32),
+    Burst(&'static str),
+}
+
+impl Action {
+    pub(super) fn intent(self) -> ChatIntent {
+        match self {
+            Self::Open(room) => ChatIntent::OpenRoom(room),
+            Self::Close(room) => ChatIntent::CloseRoom(room),
+            Self::Burst(text) => ChatIntent::Room {
+                room: ChatRoom::World,
+                text: text.into(),
+            },
+            Self::Speak(room, text, ..) => ChatIntent::Room {
+                room,
+                text: text.into(),
+            },
+        }
+    }
+
+    pub(super) fn validate(
+        self,
+        reply: &ChatOutcome,
+        now: Option<u64>,
+        rates: &mut RateOracle,
+    ) -> TestResult<Self> {
+        let (disposition, wait) = rates.expects(self, now)?;
+        if let Self::Speak(_, _, expected, _) = self
+            && expected != disposition
+        {
+            return Err(format!("S04c {:?}: reference gate expected {disposition:?} instead of required {expected:?}; observed {reply:?}", self.intent()).into());
+        }
+        if (reply.status, reply.disposition, reply.wait_seconds)
+            != (CommandStatus::Accepted, disposition, wait)
+        {
+            return Err(format!(
+                "S04c {:?}: expected {disposition:?}/{wait}, observed {reply:?}",
+                self.intent()
+            )
+            .into());
+        }
+        Ok(match self {
+            Self::Speak(room, text, ..) => Self::Speak(room, text, disposition, wait),
+            Self::Burst(text) => Self::Speak(ChatRoom::World, text, disposition, wait),
+            _ => self,
+        })
+    }
+
+    pub(super) fn speaks(self) -> bool {
+        matches!(self, Self::Speak(..) | Self::Burst(_))
+    }
+}
+
+use Action::{Burst, Close, Open, Speak};
+use ChatDisposition::{Exhausted, Muted, RoomNotOpen};
+use ChatRoom::{Advertising, English, Help, World};
+
+// Tibia Fandom, Channels, Advertising Channel and Mute. The initial burst is
+// four lines under CHAT0-RL-02. The refusal after the burst is mandatory.
+pub(super) const FIRST: &[Action] = &[
+    Open(World),
+    Open(English),
+    Open(Help),
+    Open(Advertising),
+    Speak(World, "S04c world", ChatDisposition::Ok, 0),
+    Speak(English, "S04c english", ChatDisposition::Ok, 0),
+    Speak(Help, "S04c help", ChatDisposition::Ok, 0),
+    Speak(Advertising, "S04c advertising", ChatDisposition::Ok, 0),
+    Speak(Advertising, "S04c advertising again", Exhausted, 120),
+    Close(World),
+    Speak(World, "S04c closed", RoomNotOpen, 0),
+    Open(World),
+    Burst("S04c burst 1"),
+    Burst("S04c burst 2"),
+    Burst("S04c burst 3"),
+    Burst("S04c burst 4"),
+    Burst("S04c burst 5"),
+    Burst("S04c burst 6"),
+    Burst("S04c burst 7"),
+    Burst("S04c burst 8"),
+    Burst("S04c burst 9"),
+    Burst("S04c burst 10"),
+    Burst("S04c burst 11"),
+    Burst("S04c burst 12"),
+    Burst("S04c burst 13"),
+    Burst("S04c burst 14"),
+    Burst("S04c burst 15"),
+    Burst("S04c burst 16"),
+    Speak(English, "S04c cross-room mute", Muted, 5),
+];
+pub(super) const RELOG: &[Action] = &[Open(World), Speak(World, "S04c relog mute probe", Muted, 5)];
+
+#[derive(Default)]
+pub(super) struct ChatAssertions {
+    rooms: oteryn_dev_client::native_session::ChatRoomSet,
+    next: Option<Expected>,
+    offered_rooms_seen: bool,
+}
+
+enum Expected {
+    Rooms(oteryn_dev_client::native_session::ChatRoomSet),
+    Line(ChatLine),
+}
+
+impl ChatAssertions {
+    pub(super) fn expect(&mut self, action: Action, speaker: &str) -> TestResult {
+        if self.next.is_some() {
+            return Err("previous CHAT publication was not consumed".into());
+        }
+        self.next = match action {
+            Open(room) => {
+                if self.rooms.contains(room) {
+                    return Err("planned room was already open".into());
+                }
+                self.rooms.insert(room);
+                Some(Expected::Rooms(self.rooms))
+            }
+            Close(room) => {
+                if !self.rooms.contains(room) {
+                    return Err("planned room was already closed".into());
+                }
+                self.rooms.remove(room);
+                Some(Expected::Rooms(self.rooms))
+            }
+            Speak(room, text, ChatDisposition::Ok, _) => Some(Expected::Line(ChatLine::Room {
+                room,
+                speaker_name: speaker.to_owned(),
+                text: text.to_owned(),
+            })),
+            _ => None,
+        };
+        Ok(())
+    }
+
+    pub(super) fn inspect(&mut self, events: Vec<SessionEvent>) -> TestResult {
+        for event in events {
+            match event {
+                SessionEvent::ChatSnapshot(snapshot)
+                    if snapshot.value.rooms() == Default::default()
+                        && snapshot.value.lines().next().is_none() => {}
+                SessionEvent::ChatRooms(delta) => {
+                    if !matches!(self.next.take(), Some(Expected::Rooms(rooms)) if rooms == delta.value)
+                    {
+                        return Err(format!("unexpected CHAT room publication {delta:?}").into());
+                    }
+                    evidence(&format!("S04C_ROOMS {delta:?}"));
+                }
+                SessionEvent::ChatLine(delta) => {
+                    if !matches!(self.next.take(), Some(Expected::Line(line)) if line == delta.value)
+                    {
+                        return Err(format!("unexpected CHAT line publication {delta:?}").into());
+                    }
+                    evidence(&format!("S04C_LINE {delta:?}"));
+                }
+                SessionEvent::ChatChannelList(delta) => {
+                    let mut expected = oteryn_dev_client::native_session::ChatRoomSet::default();
+                    for room in ROOMS {
+                        expected.insert(room);
+                    }
+                    if std::mem::replace(&mut self.offered_rooms_seen, true)
+                        || delta.value.public_rooms != expected
+                        || delta.value.own_channel.is_some()
+                        || !delta.value.invited.is_empty()
+                    {
+                        return Err(format!("unexpected CHAT channel list {delta:?}").into());
+                    }
+                    evidence(&format!("S04C_CHANNEL_LIST {delta:?}"));
+                }
+                SessionEvent::ChatSnapshot(_)
+                | SessionEvent::ChatNotice(_)
+                | SessionEvent::Inventory(_)
+                | SessionEvent::ContainerViews(_)
+                | SessionEvent::OpenContainer(_) => {
+                    return Err(format!("unexpected S04c event {event:?}").into());
+                }
+                _ => {}
+            }
+        }
+        Ok(())
+    }
+
+    pub(super) async fn settle<S: tokio::io::AsyncRead + tokio::io::AsyncWrite + Unpin>(
+        &mut self,
+        session: &mut Session<S>,
+    ) -> TestResult {
+        self.inspect(session.take_events())?;
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
+        while self.next.is_some() {
+            if tokio::time::Instant::now() >= deadline {
+                return Err("first required CHAT delta absent before the next command".into());
+            }
+            session
+                .service_next_frame(Duration::from_millis(20))
+                .await?;
+            self.inspect(session.take_events())?;
+        }
+        if !session.take_duplicate_outcomes().is_empty() {
+            return Err("duplicate command outcomes in S04c".into());
+        }
+        Ok(())
+    }
+
+    async fn command(
+        &mut self,
+        client: &mut DevClientSession,
+        action: Action,
+        speaker: &str,
+        rates: &mut RateOracle,
+        gates: &mut GateCapture,
+    ) -> TestResult<Action> {
+        self.settle(client.session_mut()).await?;
+        let reply = client.chat(&action.intent()).await?;
+        evidence(&format!(
+            "S04C_REPLY intent={:?} {reply:?}",
+            action.intent()
+        ));
+        if reply.disposition == ChatDisposition::ChatUnavailable {
+            return Err(format!(
+                "S04c chat unavailable session={} intent={:?} reply={reply:?}",
+                uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+                action.intent()
+            )
+            .into());
+        }
+        let now = if action.speaks() {
+            Some(
+                gates
+                    .observe(client.join_snapshot().game_session_id, reply.command_id)
+                    .await?,
+            )
+        } else {
+            None
+        };
+        let observed = action.validate(&reply, now, rates)?;
+        self.expect(observed, speaker)?;
+        self.settle(client.session_mut()).await?;
+        Ok(observed)
+    }
+}
+
+pub(super) fn speaker_name(entities: Option<&WorldEntities>) -> TestResult<String> {
+    let entities = entities.ok_or("missing speaker entities")?;
+    let name = entities
+        .iter()
+        .find(|entity| entity.entity.identity == *entities.own_identity())
+        .and_then(|entity| entity.display_name.as_ref())
+        .ok_or("missing speaker display name")?;
+    Ok(name
+        .as_str()
+        .map_err(|error| format!("invalid speaker name: {error:?}"))?
+        .to_owned())
+}
+
+async fn logout(
+    client: &mut DevClientSession,
+    state: &mut ChatAssertions,
+    database: &mut sqlx::PgConnection,
+) -> TestResult {
+    harness_support::asserted_logout_on(client, database).await?;
+    state.inspect(client.take_events())
+}
+
+pub(super) async fn journey(clients: &SeamClients<'_>, row: &str) -> TestResult {
+    use sqlx::Connection;
+    let mut database = sqlx::PgConnection::connect(clients.url).await?;
+    let first = oteryn_dev_client::WireCapture::default();
+    let relog = oteryn_dev_client::WireCapture::default();
+    let mut client = connect_speaker(clients, row, 0xc4, 0, Some(first.clone())).await?;
+    let mut peer = connect_character(clients, 0xc6, 1).await?;
+    let speaker = speaker_name(client.world_entities())?;
+    if speaker != "Packet One"
+        || speaker_name(peer.world_entities())? != "Packet Two"
+    {
+        return Err("S04c admission identities do not match the planned speaker and subscriber".into());
+    }
+    let mut sender = ChatAssertions::default();
+    let mut subscriber = ChatAssertions::default();
+    let mut rates = RateOracle::default();
+    let mut first_gates = GateCapture::default();
+    let mut relog_gates = GateCapture::default();
+    for room in ROOMS {
+        subscriber
+            .command(&mut peer, Open(room), "", &mut rates, &mut first_gates)
+            .await?;
+    }
+    for &action in FIRST {
+        if rates.skip(action) {
+            continue;
+        }
+        let outcome = sender
+            .command(&mut client, action, &speaker, &mut rates, &mut first_gates)
+            .await
+            .map_err(|error| format!("{:?} sender: {error}", action.intent()))?;
+        if outcome.speaks() {
+            subscriber.expect(outcome, &speaker)?;
+        }
+        subscriber
+            .settle(peer.session_mut())
+            .await
+            .map_err(|error| format!("{:?} subscriber: {error}", action.intent()))?;
+    }
+
+    let old_session = client.join_snapshot().game_session_id;
+    logout(&mut client, &mut sender, &mut database).await?;
+    drop(client);
+    let mut client = connect_released_character_recording(clients, 0xc5, 0, Some(relog.clone())).await?;
+    if old_session == client.join_snapshot().game_session_id
+        || speaker_name(client.world_entities())? != speaker
+        || client
             .chat_log()
-            .is_some_and(|log| log.rooms().contains(room))
-    })
+            .is_none_or(|log| ROOMS.iter().any(|room| log.rooms().contains(*room)))
+    {
+        return Err(
+            "fresh session failed to bind the same character with closed public rooms".into(),
+        );
+    }
+    let mut fresh = ChatAssertions::default();
+    for &action in RELOG {
+        fresh
+            .command(&mut client, action, &speaker, &mut rates, &mut relog_gates)
+            .await?;
+        subscriber.settle(peer.session_mut()).await?;
+    }
+    logout(&mut client, &mut fresh, &mut database).await?;
+    logout(&mut peer, &mut subscriber, &mut database).await?;
+    drop(client);
+    super::client_row_s04c::save(
+        (first, first_gates),
+        (relog, relog_gates),
+        row,
+        clients.characters[0],
+    )
     .await
 }
 
-async fn send_line(client: &mut DevClientSession, room: ChatRoom, text: &str) -> TestResult {
-    let reply = client
-        .chat(&ChatIntent::Room {
-            room,
-            text: text.to_owned(),
-        })
-        .await?;
-    if reply.disposition != ChatDisposition::Ok {
-        return Err(format!("step 2 send {room:?}: observed reply {reply:?}; server must relay an admitted public line").into());
-    }
-    wait_for(client, |client| has_line(client, room, text)).await
-}
-
-fn same_chat_session(before: &[u8; 16], after: &[u8; 16]) -> bool {
-    before == after
-}
-
-async fn journey(clients: &SeamClients<'_>) -> TestResult {
-    let mut client = connect_character(clients, 0xc4, 0).await?;
-    for room in ROOMS {
-        open(&mut client, room).await?;
-    }
-    for (room, text) in [
-        (ChatRoom::World, "S04c world"),
-        (ChatRoom::English, "S04c english"),
-        (ChatRoom::Help, "S04c help"),
-        (ChatRoom::Advertising, "S04c advertising"),
-    ] {
-        send_line(&mut client, room, text).await?;
-    }
-
-    let refused_text = "S04c advertising refused";
-    let reply = client
-        .chat(&ChatIntent::Room {
-            room: ChatRoom::Advertising,
-            text: refused_text.into(),
-        })
-        .await?;
-    if reply.disposition != ChatDisposition::Exhausted || reply.wait_seconds == 0 {
-        return Err(format!("step 3 advertising refusal: observed reply {reply:?}, line_delta={}; server must return EXHAUSTED with wait and no line", has_line(&client, ChatRoom::Advertising, refused_text)).into());
-    }
-    require_no_line(&mut client, ChatRoom::Advertising, refused_text).await?;
-
-    let reply = client.chat(&ChatIntent::CloseRoom(ChatRoom::World)).await?;
-    if reply.disposition != ChatDisposition::Ok {
-        return Err(format!("step 4 close World: observed reply {reply:?}").into());
-    }
-    wait_for(&mut client, |client| {
-        client
-            .chat_log()
-            .is_some_and(|log| !log.rooms().contains(ChatRoom::World))
-    })
-    .await?;
-    let closed_text = "S04c closed refusal";
-    let reply = client
-        .chat(&ChatIntent::Room {
-            room: ChatRoom::World,
-            text: closed_text.into(),
-        })
-        .await?;
-    if reply.disposition != ChatDisposition::RoomNotOpen {
-        return Err(format!("step 4 closed-room refusal: observed reply {reply:?}, line_delta={}; server must return ROOM_NOT_OPEN and no line", has_line(&client, ChatRoom::World, closed_text)).into());
-    }
-    require_no_line(&mut client, ChatRoom::World, closed_text).await?;
-    open(&mut client, ChatRoom::World).await?;
-
-    let mut muted = None;
-    for index in 0..32 {
-        let text = format!("S04c spam {index}");
-        let reply = client
-            .chat(&ChatIntent::Room {
-                room: ChatRoom::World,
-                text: text.clone(),
-            })
-            .await?;
-        match reply.disposition {
-            ChatDisposition::Ok => wait_for(&mut client, |client| has_line(client, ChatRoom::World, &text)).await?,
-            ChatDisposition::Muted if reply.wait_seconds > 0 => { muted = Some((text, reply)); break; }
-            _ => return Err(format!("step 5 spam attempt {index}: observed reply {reply:?}; server must relay or return MUTED with wait").into()),
-        }
-    }
-    let (muted_text, muted_reply) = muted.ok_or("step 5: 32 real World lines never reached the spam mute; server must expose the shared limiter")?;
-    require_no_line(&mut client, ChatRoom::World, &muted_text)
-        .await
-        .map_err(|error| { verdict::record_error(verdict::IndexedError::as_error(&error)); verdict::context(format!("step 5 muted reply {muted_reply:?}: {error}"), error) })?;
-
-    let old_session = client.join_snapshot().game_session_id;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step 6 logout: server refused native logout".into());
-    }
-    drop(client);
-    let mut client = connect_character(clients, 0xc5, 0).await?;
-    if same_chat_session(
-        old_session.as_bytes(),
-        client.join_snapshot().game_session_id.as_bytes(),
-    ) {
-        return Err("step 6 fresh admission: reused the muted game session".into());
-    }
-    if client
-        .chat_log()
-        .is_none_or(|log| log.rooms().contains(ChatRoom::World))
-    {
-        return Err(
-            "step 6 fresh admission: expected a fresh CHAT room set with World closed".into(),
-        );
-    }
-    open(&mut client, ChatRoom::World).await?;
-    send_line(&mut client, ChatRoom::World, "S04c fresh-session message").await?;
-    if client.session_mut().logout().await?.result
-        != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step 6 logout: server refused fresh-session logout".into());
-    }
-    Ok(())
-}
-
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
-    let started = std::time::Instant::now();
-    let result = verdict::indexed_timeout(Duration::from_secs(90), verdict::observe(journey(clients))).await;
-    match result {
-        Ok(Ok(())) => evidence(&format!(
-            "e2e_all scenario=S04c.full status=PASS seconds={:.3}",
-            started.elapsed().as_secs_f64()
-        )),
-        Ok(Err(error)) => {
-            evidence(&format!("S04C_GAP {error}"));
-            evidence(&format!(
-                "e2e_all scenario=S04c.full status=FAIL seconds={:.3} evidence=observed-runtime-failure",
-                started.elapsed().as_secs_f64()
-            ));
-        }
-        Err(_) => {
-            evidence(
-                "S04C_GAP step=journey observed=timeout server-needed=bounded-public-chat-replies",
-            );
-            evidence(&format!(
-                "e2e_all scenario=S04c.full status=FAIL seconds={:.3} evidence=journey-timeout",
-                started.elapsed().as_secs_f64()
-            ));
-        }
-    }
-}
-
-#[cfg(test)]
-mod tests {
-    use super::*;
-    #[test]
-    fn fresh_chat_session_is_distinct_from_the_muted_session() {
-        assert!(same_chat_session(&[1; 16], &[1; 16]));
-        assert!(!same_chat_session(&[1; 16], &[2; 16]));
-    }
-
-    #[test]
-    fn scenario_covers_all_four_public_rooms() {
-        assert_eq!(ROOMS.len(), 4);
-        for room in [
-            ChatRoom::World,
-            ChatRoom::English,
-            ChatRoom::Help,
-            ChatRoom::Advertising,
-        ] {
-            assert!(ROOMS.contains(&room));
-        }
-    }
+    super::client_row_s04c::run(clients, "S04c.full").await;
 }

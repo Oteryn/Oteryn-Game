@@ -243,6 +243,10 @@ impl PrimalCallbacks {
             .map(|expiry| expiry.source_transaction_id)
             .collect()
     }
+    pub(super) fn needs_step_resolution(&self) -> bool {
+        !self.steps.is_empty()
+    }
+
     pub(super) fn has_pending_step(
         &self,
         actor: ExactActorRef,

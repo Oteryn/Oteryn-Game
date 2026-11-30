@@ -20,6 +20,7 @@ pub(super) struct SnapshotState {
     pub(super) open_container: Option<OpenContainer>,
     pub(super) inventory_revision: u64,
     pub(super) container_revision: u64,
+    pub(super) admission_snapshots: Option<Arc<[GatedSnapshot]>>,
     pub(super) gated_snapshots: Vec<GatedSnapshot>,
     pub(super) actor_cooldown_snapshot: Option<ActorCooldownUpdate>,
     pub(super) gated_revisions: Vec<(u32, u64)>,
@@ -49,6 +50,7 @@ impl SnapshotState {
             state.open_container = item_selected.then(OpenContainer::default);
         }
         let domains = decode_snapshot_body(body)?;
+        let mut trade_update = None;
         for domain in &domains {
             match (domain.domain_id, domain.snapshot_type) {
                 (
@@ -135,6 +137,11 @@ impl SnapshotState {
                         .map_err(SessionError::ItemView)?,
                     );
                     state.inventory_revision = domain.revision;
+                    state.replay.inventory_snapshot = Some((
+                        sequence,
+                        domain.revision,
+                        std::sync::Arc::from(domain.payload),
+                    ));
                 }
                 (STATE_DOMAIN_OPEN_CONTAINER, item_view::SNAPSHOT_TYPE_OPEN_CONTAINER_V1)
                     if item_selected =>
@@ -257,11 +264,22 @@ impl SnapshotState {
                             .map_err(|_| SessionError::SessionUnusable)?;
                         }
                         if domain_id == player_trade::STATE_DOMAIN_PLAYER_TRADE {
-                            player_trade::decode_state_for(
+                            let value = player_trade_transport::decode_trade_state(
                                 domain.payload,
-                                selected_capabilities.contains(&501),
-                            )
-                            .map_err(|_| SessionError::SessionUnusable)?;
+                                selected_capabilities,
+                            )?;
+                            if let Some(previous) = previous {
+                                trade_update = Some(SessionEvent::PlayerTrade(AppliedDelta {
+                                    server_sequence: sequence,
+                                    base_revision: previous
+                                        .gated_revisions
+                                        .iter()
+                                        .find(|(id, _)| *id == domain_id)
+                                        .map_or(0, |(_, revision)| *revision),
+                                    new_revision: domain.revision,
+                                    value,
+                                }));
+                            }
                         }
                         state.gated_revisions.retain(|(id, _)| *id != domain_id);
                         state.gated_revisions.push((domain_id, domain.revision));
@@ -364,6 +382,7 @@ impl SnapshotState {
         if previous.is_some() && !domains.iter().any(|domain| domain.domain_id == 57) {
             state.events.clear();
         }
+        state.events.extend(trade_update);
         if previous.is_none() || domains.iter().any(|domain| domain.domain_id == 17) {
             state.map_header = map_transport::validate_join(
                 selected_capabilities,
@@ -387,6 +406,20 @@ impl SnapshotState {
                 .is_some_and(|value| value.content_generation != old.content_generation)
         {
             return Err(SessionError::ContentGenerationMismatch { domain_id: 1 });
+        }
+        // House handoff clears the baseline but keeps the previous decoded state for validation.
+        if state.admission_snapshots.is_none() {
+            state.admission_snapshots = Some(
+                domains
+                    .iter()
+                    .map(|domain| GatedSnapshot {
+                        domain_id: domain.domain_id,
+                        snapshot_type: domain.snapshot_type,
+                        revision: domain.revision,
+                        payload: domain.payload.to_vec(),
+                    })
+                    .collect(),
+            );
         }
         Ok(state)
     }

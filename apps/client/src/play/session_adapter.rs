@@ -29,6 +29,9 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
     ) -> Result<Option<oteryn_client_runtime::inventory::MoveResponse>, SessionError> {
         oteryn_client_runtime::inventory::send(self, request).await
     }
+    fn open_corpse(&self) -> Option<oteryn_session::OpenContainer> {
+        self.open_container().cloned()
+    }
     fn container_views(&self) -> Option<oteryn_client_runtime::container_tree::ContainerViews> {
         oteryn_client_runtime::container_tree::initial(self)
     }
@@ -79,6 +82,14 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         page: u32,
     ) -> Result<oteryn_client_runtime::account_achievements::Response, SessionError> {
         oteryn_client_runtime::account_achievements::send(self, page).await
+    }
+
+    async fn account_achievements_filtered(
+        &mut self,
+        page: u32,
+        completion: oteryn_client_runtime::account_achievements::AchievementCompletion,
+    ) -> Result<oteryn_client_runtime::account_achievements::Response, SessionError> {
+        Session::account_achievements_filtered(self, page, completion).await
     }
 
     fn inventory(&self) -> Option<oteryn_session::CharacterInventory> {
@@ -330,6 +341,14 @@ impl<S: SessionStream + Send> Stepper for Session<S> {
         raw_wire: bool,
     ) -> Result<String, SessionError> {
         oteryn_client_runtime::world_interaction::send_framed(self, command, raw_wire).await
+    }
+    async fn world_context_response(
+        &mut self,
+        command: &oteryn_client_runtime::world_interaction::Command,
+        raw_wire: bool,
+    ) -> Result<oteryn_client_runtime::world_interaction::Response, SessionError> {
+        oteryn_client_runtime::world_interaction::send_framed_response(self, command, raw_wire)
+            .await
     }
     fn feature_selected(&self, capability: u32) -> bool {
         self.is_selected(capability)

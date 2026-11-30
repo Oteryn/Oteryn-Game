@@ -7,7 +7,7 @@ pub use protocol::{answer, answer_with, apply_result, hireling_store, keyboard_b
 pub use state::{Panel, Pending, TerminalReplies};
 pub use view::panel_text;
 #[cfg(test)]
-mod tests;
-#[cfg(test)]
 #[path = "tests/s07_replay.rs"]
 mod s07_replay;
+#[cfg(test)]
+mod tests;
