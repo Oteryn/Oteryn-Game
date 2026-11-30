@@ -102,7 +102,12 @@ def prepare(baseline,index_path,packet_path,output):
 
 def apply_world(root, packet, check=False):
     """Generate only the creature Loot bindings and canonical Loot shards."""
-    if packet['schema'] != 'OTERYN_T2_LOOT_COMPLETION/v1' or packet['completed_count'] != len(packet['completed']):
+    excluded = [key for keys in packet['excluded'].values() for key in keys]
+    if (packet['schema'] != 'OTERYN_T2_LOOT_COMPLETION/v1'
+            or packet['completed_count'] != len(packet['completed'])
+            or packet['excluded_count'] != len(excluded)
+            or packet['candidate_count'] != len(excluded) + len(packet['completed'])
+            or len(set(excluded)) != len(excluded) or set(excluded) & packet['completed'].keys()):
         raise ValueError('Invalid world loot completion packet')
     loot_root = root / 'content/loot'
     index_path = loot_root / 'index.json'
@@ -126,6 +131,7 @@ def apply_world(root, packet, check=False):
 
     creatures = definitions(creature_shards)
     tables = definitions(loot_shards)
+    loot_owners = Counter(creature['loot']['key'] for _, creature in creatures.values() if creature['loot'])
     if len(tables) != index['record_count']:
         raise ValueError('Loot shard count disagrees with the family index')
     changed = set()
@@ -137,11 +143,15 @@ def apply_world(root, packet, check=False):
                                 revision=creature['identity']['revision'])
         if target['key'] == key or creature['loot'] != (target if check else before):
             raise ValueError(f'Creature Loot binding differs from packet for {key}')
+        if loot_owners[target['key']] != int(bool(before) or check):
+            raise ValueError(f'Loot table is shared or already referenced for {key}')
         additions = []
         for row in completion['entries']:
             item_key = f"oteryn:item.tibia.i{row['item_id']}"
             if item_key not in items:
                 raise ValueError(f'{key} names undefined {item_key}')
+            if row['en_item']['value'] != row['item_id']:
+                raise ValueError(f'Wiki Item identity differs for {key}: {item_key}')
             if not (1 <= row['min_count'] <= row['max_count'] <= 65535 and 1 <= row['probability_ppm'] <= 1000000):
                 raise ValueError(f'Invalid Loot roll for {key}: {item_key}')
             for donor in row['donors']:
