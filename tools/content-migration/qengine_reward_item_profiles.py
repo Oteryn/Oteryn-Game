@@ -510,6 +510,7 @@ TAMING_CUSTODY = {
     17858: (200, "NonStackable"),
     19136: (200, "NonStackable"),
     21439: (200, "NonStackable"),
+    31576: (3400, "NonStackable"),
     39548: (100, "NonStackable"),
 }
 
@@ -529,6 +530,8 @@ CANONICAL_WEIGHTS = {
     23677: (2700, 200),
     # Crystal ordinary loot uses this same physical-profile admission path.
     23729: (10, 0),
+    # Both TibiaWiki observations and the canonical Regalia row give 34.00 oz.
+    31576: (3400, 850),
     36706: (100, 30),
     32228: (20, 250),
     34210: (6660, 6659),
@@ -937,6 +940,9 @@ def reconcile(existing, observed):
 def capture_taming_custody(root):
     """Qualify the carried items for already authored single-item creature rules."""
     rules = json.loads((root / "content/cosmetics/taming-native.json").read_bytes())
+    regalia = next(rule for rule in rules if rule["item_key"] == "oteryn:item.tibia.i31576")
+    if regalia.get("required_equipment") != "oteryn:item.tibia.i31369":
+        raise ValueError("TAMING_REGALIA_MASK_REQUIREMENT_DRIFT")
     creature_items = {
         rule["item_key"]
         for rule in rules

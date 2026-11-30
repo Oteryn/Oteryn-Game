@@ -27,7 +27,15 @@ vocation come from the absence of either clause in both moveevent entries.
 | 17858 Leech | Water Buffalo | 2.00 oz | No | 381083 | 2025-07-26T11:29:42Z | 36126 | 36320 | 48 / 69 |
 | 19136 Nail Case | Gravedigger | 2.00 oz | No | 387902 | 2025-07-26T11:30:42Z | 39110 | 39306 | 16 / 37 |
 | 21439 The Lion's Heart | Noble Lion | 2.00 oz | No | 382648 | 2025-12-08T17:31:18Z | 42519 | 42733 | 38 / 59 |
+| 31576 The Regalia of Suon | Gryphon | 34.00 oz | No | 382657 | 2025-07-26T12:22:46Z | 59035 | 59232 | 17 / 38 |
 | 39548 Colourful Water Lily | Giant Beaver | 1.00 oz | No | 408334 | 2025-07-26T12:28:58Z | 73198 | 73404 | absent / 19 |
+
+For the Regalia, the canonical weight and both wikis agree on 34.00 oz. The
+donors give 8.50 oz. The existing canonical-weight reconciliation verifies the
+discrepancy and carries the corroborated 34.00 oz. Both wikis require the
+Gryphon Mask to be equipped. The native rule already checks that exact mask
+and its native profile admits it in the head slot.
+[BR Mask 388130](https://www.tibiawiki.com.br/index.php?oldid=388130) · [English The Regalia of Suon](https://tibia.fandom.com/wiki/The_Regalia_of_Suon)
 
 - TibiaWiki BR API revision lookup uses `action=query&prop=revisions&rvslots=main&rvprop=ids|timestamp|content&revids=<revision>`. [BR MediaWiki API](https://www.tibiawiki.com.br/api.php)
 - English titles match the table. [Fandom public archive](https://s3.amazonaws.com/wikia_xml_dumps/t/ti/tibiawiki_pages_current.xml.7z)
@@ -38,7 +46,7 @@ vocation come from the absence of either clause in both moveevent entries.
 
 The union of the pinned donor mount action IDs and the native taming source IDs
 has 43 distinct items. The base provider and its item-profile supplements lack
-12 of these. This generator admits eight, leaving four in that measured set.
+12 of these. This generator admits nine, leaving three in that measured set.
 
 - 12802 Sugar Oat. Canary gives a 15% roll with flee or consumption on failure.
   Crystal gives 7% and has a different failure path. Both wikis document
@@ -49,9 +57,6 @@ has 43 distinct items. The base provider and its item-profile supplements lack
   Inert Astral Shaper Rune on failure. The active rule has only the donor
   flee and retry outcomes, and the owner needs a failure-transform path.
   [BR 379069](https://www.tibiawiki.com.br/index.php?oldid=379069) · [English Astral Shaper Rune](https://tibia.fandom.com/wiki/Astral_Shaper_Rune)
-- 31576 The Regalia of Suon. Both donor XMLs give 8.50 oz and both wikis give
-  34.00 oz. A reconciled profile must keep the Gryphon Mask prerequisite.
-  [BR 382657](https://www.tibiawiki.com.br/index.php?oldid=382657) · [English The Regalia of Suon](https://tibia.fandom.com/wiki/The_Regalia_of_Suon)
 - 43901 Toy Ball. BR and Canary give 1.00 oz, English and Crystal give 1.50 oz.
   Both wiki creature pages also document a Were-curse gate that is absent
   from the native Foxmouse rule.

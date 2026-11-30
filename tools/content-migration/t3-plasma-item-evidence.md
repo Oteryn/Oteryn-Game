@@ -41,3 +41,26 @@ worn view's matching custody and physical facts.
   twice through the equipment effects owner. [BR 438241](https://www.tibiawiki.com.br/index.php?oldid=438241)
 - Star Ring (12669 → 12670) lacks a corroborated regeneration rate in the
   donor XML entries. [BR 382471](https://www.tibiawiki.com.br/index.php?oldid=382471)
+
+## Remaining gap audit
+
+A structural audit of the base and the 13 newly generated Item IDs starts with
+canonical IDs present in both pinned XMLs. It overlays the base native spell,
+starting-loadout and SRX-1 Item rows, and counts agreeing XML fields that lack
+a corresponding native fact. Imbuement scroll IDs 53751–53774, Etcher, Blank
+Scroll and the named rings are excluded. The audit reads no forge tier fields.
+The separate taming count comes from the donor action/active rule union.
+
+| Missing native profile fact | Base IDs | Remaining after these generators |
+| --- | ---: | ---: |
+| Taming source with no portable Item admission | 12 | 3 |
+| Matching duration and decay target with no known native temporal fact | 915 | 911 |
+| Matching rotate/use/equip/de-equip edge with no known native target for that kind | 339 | 335 |
+| Matching attack, defense, armor or weapon type with no corresponding known native value | 22 | 22 |
+| Both donors classify as a quest item/object with no materializable native profile | 436 | 436 |
+| Distinct IDs across all rows | 1,685 | 1,672 |
+
+This is a triage count. The XML includes map, corpse and alternate forms with
+specialized owners, so the structural candidates require individual retail
+and runtime verification. No closed programme-wide list was supplied for the
+roughly 1,240 figure. No quest-only profiles were promoted in this pass.
