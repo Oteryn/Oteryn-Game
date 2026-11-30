@@ -21,7 +21,7 @@ pub const RETENTION_PROFILE_ID: &str = "DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V
 /// The successor tuple of event type 2 (ARCH-BATCH-ROOT-PACKETS-V1 §1.7): revision 2 under
 /// `DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V2`, whose purpose adds the bank part of a fee.
 /// Phase 1 (GOLD-FEE-2) reads and verifies it; every production writer still emits
-/// [`EVENT_SCHEMA_REVISION`] and [`RETENTION_PROFILE_ID`] until GOLD-FEE-ACT-2.
+/// [`EVENT_SCHEMA_REVISION`] and [`RETENTION_PROFILE_ID`] before migration 3836.
 pub const EVENT_SCHEMA_REVISION_V2: u32 = 2;
 pub const RETENTION_PROFILE_ID_V2: &str = "DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V2";
 /// DUR03-AUDIT-RETENTION-S (P90D) in milliseconds; expiry = occurred_at + this.
@@ -1496,8 +1496,8 @@ pub(super) mod tests {
             .find(|event| event["id"] == EVENT_TYPE_ID)
             .unwrap();
         assert_eq!(event["name"], "DUR03_NATIVE_ONE_ITEM_TRANSACTION");
-        assert_eq!(event["current_schema_revision"], EVENT_SCHEMA_REVISION);
-        assert_eq!(event["retention_profile_id"], RETENTION_PROFILE_ID);
+        assert_eq!(event["current_schema_revision"], EVENT_SCHEMA_REVISION_V2);
+        assert_eq!(event["retention_profile_id"], RETENTION_PROFILE_ID_V2);
         assert_eq!(event["durability_class"], "DURABLE_AUDIT");
         assert_eq!(event["privacy_class_floor"], "RESTRICTED_PLAYER_LINKED");
     }
@@ -2146,15 +2146,15 @@ pub(super) mod tests {
         );
         assert_eq!(v2["privacy_class"], v1["privacy_class"]);
         assert!(v2["policy_revision"].as_u64().unwrap() > v1["policy_revision"].as_u64().unwrap());
-        // Phase 1: event type 2 stays bound to (1, V1) until GOLD-FEE-ACT-2.
+        // GOLD-FEE-ACT-2 puts the successor tuple in the current type-2 registry binding.
         let event = registry["event_types"]
             .as_array()
             .unwrap()
             .iter()
             .find(|event| event["id"] == EVENT_TYPE_ID)
             .unwrap();
-        assert_eq!(event["current_schema_revision"], EVENT_SCHEMA_REVISION);
-        assert_eq!(event["retention_profile_id"], RETENTION_PROFILE_ID);
+        assert_eq!(event["current_schema_revision"], EVENT_SCHEMA_REVISION_V2);
+        assert_eq!(event["retention_profile_id"], RETENTION_PROFILE_ID_V2);
     }
 
     #[test]
@@ -2450,6 +2450,14 @@ pub(super) mod tests {
                 .count()
         );
         assert_eq!(migration.matches(&key).count(), 3);
+        let activation =
+            std::fs::read_to_string(root.join("migrations/3836_type2_audit_activate_v2.sql"))
+                .unwrap();
+        assert!(activation.contains(&format!("pg_advisory_xact_lock({key})")));
+        assert!(
+            activation.find("pg_advisory_xact_lock(").unwrap()
+                < activation.find("INSERT INTO game_type2_audit_activation").unwrap()
+        );
         // §2.1, grandfather coverage: every reservation table with an `envelope` column.
         let mut persisted = Vec::new();
         let mut paths: Vec<_> = std::fs::read_dir(root.join("migrations"))
