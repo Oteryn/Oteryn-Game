@@ -40,6 +40,7 @@ mod serpentine_lever;
 mod shared_gate;
 mod soul_war_reward;
 mod source_transforms;
+pub(super) mod temporary_portal;
 mod timed_encounter;
 mod timed_passages;
 

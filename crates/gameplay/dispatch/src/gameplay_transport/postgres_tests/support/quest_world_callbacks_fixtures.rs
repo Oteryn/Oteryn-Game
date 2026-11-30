@@ -1249,6 +1249,9 @@ pub(super) mod stateless;
 #[path = "quest_world_callbacks/unnatural_selection.rs"]
 pub(super) mod unnatural_selection;
 
+#[path = "quest_world_callbacks/vortex.rs"]
+mod vortex;
+
 pub(super) fn world_with_objects(
     callback: &Callback,
     trigger: Position,

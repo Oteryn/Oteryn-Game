@@ -160,6 +160,7 @@ fn scenario_case(
         || super::super::qc_lizard_sanctuary_fixtures::matches_world(name);
     let tibia_tales_hallowed = name == "qengine-rewards-tibia-tales-hallowed";
     let ghost_cliff = name == "waterfall-cliff" && variant == "ghost";
+    let cursed_crystal_vortex = name == "cursed-crystal-vortex";
     let cursed_crystal_stairs = name.starts_with("crystal-stairs-");
     let eroth_mirror = matches!(name, "qengine-rewards-eroth-start" | "qengine-rewards-eroth-legacy");
     let hot_cuisine_books = name == "m42-hot-cookbooks";
@@ -171,6 +172,7 @@ fn scenario_case(
         || eroth_mirror
         || sarina_vine
         || cursed_crystal_stairs
+        || cursed_crystal_vortex
         || tibia_tales_hallowed
         || explorer
         || koshei
@@ -215,7 +217,9 @@ fn scenario_case(
         || native_story
         || native_upper
         || paradox_journey;
-    let start = if vampire_coffin {
+    let start = if cursed_crystal_vortex {
+        trigger
+    } else if vampire_coffin {
         super::super::inquisition_coffin_recovery_fixtures::staging(name)?
     } else if sarina_vine {
         let reverse = if name.ends_with("-climb") {
@@ -492,6 +496,8 @@ fn scenario_case(
     let draconia_escape = name.starts_with("draconia-escape-");
     let mut callback = if name == "authored-voodoo-south-first" {
         callback("authored-voodoo")?
+    } else if cursed_crystal_vortex {
+        callback("crystal-stairs-29")?
     } else if alawars_vault {
         callback("alawars-vault-entrance")?
     } else if explorer {
@@ -1741,6 +1747,14 @@ fn scenario_case(
                 },
                 generation.native_gameplay().ok_or("Elvenbane policies")?,
             )?
+        } else if cursed_crystal_vortex {
+            use crate::map::overlay::TilePos;
+            let at = TilePos { x: start.x, y: start.y, floor: start.floor };
+            let landing = crate::gameplay_transport::quest_callbacks::temporary_portal::CARRIED_PORTALS[0].portal.destination;
+            super::super::source_world_crop::compiled_step_passage(
+                [at, TilePos { x: at.x - 1, ..at }, landing],
+                generation.native_gameplay().ok_or("Cursed Crystal policies")?,
+            )?
         } else if cursed_crystal_stairs {
             let landing = stateless_destination.ok_or("Cursed Crystal stair landing")?;
             let tile = |position: Position| crate::map::overlay::TilePos {
@@ -2259,7 +2273,11 @@ fn scenario_case(
             assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
         }
         owner.admit_quest_session(&admitted).await;
-        if koshei {
+        if cursed_crystal_vortex {
+            Box::pin(super::vortex::exercise(
+                &owner, &mut admitted, &h, trigger,
+            )).await?;
+        } else if koshei {
             Box::pin(super::super::koshei_the_deathless_journey_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;
         } else if explorer {
             Box::pin(super::super::explorer_society_journey_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;
