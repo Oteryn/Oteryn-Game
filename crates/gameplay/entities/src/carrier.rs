@@ -117,6 +117,7 @@ pub mod house_custody;
 pub mod arbaziloth;
 #[path = "carrier/encounter_access.rs"]
 pub mod encounter_access;
+mod encounter_wards;
 
 mod elemental_boss_spawns;
 

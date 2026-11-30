@@ -842,6 +842,7 @@
     "oteryn:npc.brodraem_orcbeard",
     "oteryn:npc.costello",
     "oteryn:npc.dalbrect",
+    "oteryn:npc.gnomevisor",
     "oteryn:npc.gnomystery",
     "oteryn:npc.gustavo_the_guard"
   ],
@@ -999,6 +1000,7 @@
   "native_contacts": [
     "oteryn:npc.brodraem_orcbeard",
     "oteryn:npc.chip",
+    "oteryn:npc.gnomevisor",
     "oteryn:npc.gnomystery",
     "oteryn:npc.minzy"
   ],

@@ -215,11 +215,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 _ => crate::player_lethal::PlayerHitKind::Mitigated,
             };
-            // PAR-M10: environment drown has no source actor; it is dealt like a creature hit.
+            // These encounter and terrain conditions use the source-less damage owner.
             if !agony
-                && crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
+                && (crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
                     &tick.provenance,
-                )
+                ) || crate::gameplay_transport::encounter_phases::is_curse(&tick.provenance))
             {
                 next = crate::spell::actor_conditions::stage_typed_hit_in_world(
                     runtime, actor, &next, amount, hit_kind, now_us,
