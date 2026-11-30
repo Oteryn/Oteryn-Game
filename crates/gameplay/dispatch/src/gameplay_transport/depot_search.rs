@@ -48,6 +48,27 @@ macro_rules! composed_methods {
 }
 pub(super) use composed_methods;
 
+async fn locker_access(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> bool {
+    let mut runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    runtime.player_control_facts(actor, session)
+        .is_ok_and(|facts| facts.control_loss.is_none())
+        && super::equipment_move::native_for_move(
+            &runtime,
+            owner.active_generation,
+            states.is_dead(actor),
+            states.has_pending_spell_commit(actor, session),
+        ).is_some()
+        && super::bundle_map_position(&mut runtime, owner.movement_cells(), actor)
+            .as_ref()
+            .and_then(super::depot::locker)
+            .is_some()
+}
+
 pub(super) async fn execute(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: crate::foundation::ExactActorRef,
@@ -78,23 +99,8 @@ pub(super) async fn execute(
     let Some(_permit) = owner.spell_lane_permit().await else {
         return rejected();
     };
-    {
-        let mut runtime = owner.runtime.lock().await;
-        let states = owner.states.spell_states.lock().await;
-        if super::equipment_move::native_for_move(
-            &runtime,
-            owner.active_generation,
-            states.is_dead(actor),
-            states.has_pending_spell_commit(actor, admitted.game_session_id),
-        )
-        .is_none()
-            || super::bundle_map_position(&mut runtime, owner.movement_cells(), actor)
-                .as_ref()
-                .and_then(super::depot::locker)
-                .is_none()
-        {
-            return rejected();
-        }
+    if !locker_access(owner, actor, admitted.game_session_id).await {
+        return rejected();
     }
     if let Request::Retrieve { client_id, all } = request {
         let Ok(command_id) = CommandId::new(command) else {
@@ -154,6 +160,10 @@ pub(super) async fn execute(
         let Some(amount) = retrieval_amount(row.quantity, all) else {
             return rejected();
         };
+        let weights = NativeItemWeights(native).for_pickup(owner, admitted.game_session_id).await;
+        if !locker_access(owner, actor, admitted.game_session_id).await {
+            return rejected();
+        }
         let receipt = owner
             .root
             .stash_conversion(
@@ -175,7 +185,7 @@ pub(super) async fn execute(
                     access_refusal: None,
                 },
                 native,
-                &NativeItemWeights(native).with_wheel(owner.premium_coordinator),
+                &weights,
                 false,
             )
             .await;

@@ -147,6 +147,45 @@ fn inventory_capacity_real_connection_postgres() -> TestResult {
         let mut stale = admitted;
         stale.continuity.connection_generation += 1;
         assert_eq!(owner.observe_inventory_capacity(stale).await, None);
+        // The snapshot starts before control is lost; stop it inside the real
+        // carried-weight query to exercise the post-read authority check.
+        let mut blocker = h.pool.begin().await?;
+        let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *blocker).await?;
+        sqlx::query("LOCK TABLE game_item_instances IN ACCESS EXCLUSIVE MODE")
+            .execute(&mut *blocker).await?;
+        let invalidate = async {
+            tokio::time::timeout(Duration::from_secs(5), async {
+                loop {
+                    let waiting: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity \
+                         WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)))",
+                    )
+                    .bind(blocker_pid)
+                    .fetch_one(&h.pool).await?;
+                    if waiting {
+                        break Ok::<_, sqlx::Error>(());
+                    }
+                    tokio::time::sleep(Duration::from_millis(5)).await;
+                }
+            }).await??;
+            let clocks_available = owner.states.timed_items.imbuements.try_lock().is_ok();
+            deps.runtime.lock().await.record_control_loss(
+                deps.actor,
+                admitted.game_session_id,
+                crate::foundation::ControlLossMark { epoch: 1, grace_deadline: 100 },
+            ).map_err(debug)?;
+            blocker.rollback().await?;
+            Ok::<_, Box<dyn std::error::Error>>(clocks_available)
+        };
+        let (stale, clocks_available) = tokio::join!(
+            owner.observe_inventory_capacity(admitted),
+            invalidate,
+        );
+        assert_eq!(stale, None, "a snapshot taken before control loss cannot be published");
+        assert!(clocks_available?, "a blocked read held the channel imbuement clocks");
+        deps.runtime.lock().await.restore_control(deps.actor, admitted.game_session_id, 1)
+            .map_err(debug)?;
         real_connection(&owner, admitted, expected).await?;
         // The index-bounded observation still rejects a scope whose row a newer receipt
         // supersedes (a successor's row lost, or a rolled-back row).

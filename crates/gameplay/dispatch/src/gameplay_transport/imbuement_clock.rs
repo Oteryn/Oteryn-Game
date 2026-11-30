@@ -13,6 +13,15 @@ pub(super) struct ImbuementClock {
     serial: u64,
 }
 
+impl ImbuementClock {
+    pub(super) fn checkpoint_version(&self) -> (u64, Option<[u8; 16]>) {
+        (
+            self.serial,
+            self.pending.as_ref().map(|request| request.transaction_id),
+        )
+    }
+}
+
 fn uuid(bytes: &[u8; 16]) -> String {
     let h: String = bytes.iter().map(|b| format!("{b:02x}")).collect();
     format!(
@@ -123,7 +132,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 });
             }
         }
-        if let Some(request) = clock.pending.clone() {
+        let pending = clock.pending.clone();
+        if pending.is_none() {
+            clock.observed = observed.clone();
+            clock.at_ms = now;
+        }
+        drop(clocks);
+        if let Some(request) = pending {
             if self
                 .root
                 .checkpoint_imbuements_in_scope(
@@ -138,6 +153,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return false;
             }
+            let mut clocks = self.states.timed_items.imbuements.lock().await;
+            let Some(clock) = clocks.get_mut(&session).filter(|clock| {
+                clock
+                    .pending
+                    .as_ref()
+                    .is_some_and(|pending| pending.transaction_id == request.transaction_id)
+            }) else {
+                return false;
+            };
             // Replay is resolved before accepting a new baseline. Failure time is paused;
             // a successful but unacknowledged write cannot consume a second interval.
             clock.observed = observed;
@@ -151,11 +175,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             clock.pending = None;
-        } else {
-            clock.observed = observed;
+            clock.at_ms = now;
         }
-        clock.at_ms = now;
-        drop(clocks);
         if !has_combat_effects {
             return true;
         }

@@ -133,7 +133,7 @@ fn analyser_supply_usage_requests_npc_sell_quotes_through_play() -> Result<(), E
 }
 
 #[test]
-fn analyser_supply_quotes_stop_after_repeated_empty_refusals_through_play() -> Result<(), Error> {
+fn analyser_supply_quotes_back_off_then_recover_through_play() -> Result<(), Error> {
     scenario(async {
         let caps = &[10, CAPABILITY_ANALYSER_NPC_PRICES_V1];
         let (client, mut peer) = tokio::io::duplex(64 * 1024);
@@ -201,7 +201,9 @@ fn analyser_supply_quotes_stop_after_repeated_empty_refusals_through_play() -> R
             while !link.analyser_panel().supply_quote_pending.is_empty() {
                 tokio::task::yield_now().await;
             }
-            if let Some(retry_at) = link.analyser_panel().supply_quote_retry_at {
+            if sequence == 3
+                && let Some(retry_at) = link.analyser_panel().supply_quote_retry_at
+            {
                 tokio::time::sleep_until(retry_at.into()).await;
             }
         }
@@ -211,6 +213,34 @@ fn analyser_supply_quotes_stop_after_repeated_empty_refusals_through_play() -> R
             link.analyser_panel().supply_quote_pending.is_empty(),
             "repeated empty refusals must stop automatic supply quote requests"
         );
+        {
+            let mut mailbox = lock(&link.mailbox);
+            let retry_at =
+                mailbox.analyser.supply_quote_retry_at.as_mut().ok_or(
+                    "the quote resolver never schedules recovery after the second refusal",
+                )?;
+            *retry_at = std::time::Instant::now();
+        }
+        link.analyser_resolve_items();
+        let frame = read_frame(&mut peer).await?;
+        let query = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(query.command_type, COMMAND_TYPE_ANALYSER_NPC_PRICES);
+        assert_eq!(decode_npc_price_request(query.payload)?, (vec![1], true));
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(
+                1,
+                5,
+                query.command_id,
+                wire::CommandStatus::Accepted,
+                &encode_npc_prices(&[(1, Some(50))])?,
+            )?,
+        )
+        .await?;
+        while !link.analyser_panel().supply_quote_pending.is_empty() {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(link.analyser_panel().supply_cost(), 50);
         drop(link);
         task.await?;
         Ok(())

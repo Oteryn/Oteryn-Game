@@ -408,7 +408,6 @@ const MAX_SUPPLY_QUOTE_REFUSALS: u8 = 2;
 pub fn needs_supply_quotes(panel: &Panel) -> bool {
     panel.selected
         && panel.supply_quotes_selected
-        && panel.supply_quote_refusals < MAX_SUPPLY_QUOTE_REFUSALS
         && panel.supply_quote_pending.is_empty()
         && panel
             .supply_quote_retry_at
@@ -465,8 +464,13 @@ pub fn supply_quote_result(
     } else if result.status == CommandStatus::Rejected && result.payload.is_empty() {
         // An empty refusal can be transient, but older servers always refuse sell quotes.
         panel.supply_quote_refusals += 1;
-        panel.supply_quote_retry_at = (panel.supply_quote_refusals < MAX_SUPPLY_QUOTE_REFUSALS)
-            .then(|| Instant::now() + Duration::from_secs(1));
+        let delay = if panel.supply_quote_refusals >= MAX_SUPPLY_QUOTE_REFUSALS {
+            panel.supply_quote_refusals = 0;
+            Duration::from_secs(5)
+        } else {
+            Duration::from_secs(1)
+        };
+        panel.supply_quote_retry_at = Some(Instant::now() + delay);
     }
 }
 
