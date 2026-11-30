@@ -352,6 +352,16 @@ impl ItemHandleTable {
         Some(self.slots[slot as usize].key)
     }
 
+    pub(super) fn resolve_ground_use(&self, handle: ItemHandle) -> Option<ItemKey> {
+        let slot = &self.slots[*self.by_handle.get(&handle)? as usize];
+        let admitted = match slot.key {
+            ItemKey::Entity(_) => slot.views & (1 << View::Spatial as u8) != 0,
+            ItemKey::Instance(_) => slot.views & (1 << View::Map as u8) != 0,
+            _ => false,
+        };
+        admitted.then_some(slot.key)
+    }
+
     pub fn handle(&self, key: &ItemKey) -> Option<ItemHandle> {
         let slot = *self.by_key.get(key)?;
         Some(self.slots[slot as usize].handle)
