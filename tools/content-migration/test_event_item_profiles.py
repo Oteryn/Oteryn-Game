@@ -90,10 +90,12 @@ class EventItemProfilePrecedence(unittest.TestCase):
             self.assertIn({'key': 'type', 'value': 'door'}, physical[item]['xml_attributes'])
 
     def test_every_pinned_world_layer_item_has_a_physical_profile_or_explicit_gap(self):
-        layers = json.loads((ROOT / 'content/encounters/world-changes/layers.json').read_bytes())
-        expected = {entry[0] for layer in layers['layers']
+        layers = event_item_profiles.world_layers(ROOT)
+        donor_layers = [layer for layer in layers if 'blob' in layer]
+        expected = {entry[0] for layer in donor_layers
                     for tile in layer['tiles'] for entry in tile['entries']}
-        self.assertEqual(len(layers['layers']), 16)
+        self.assertEqual(len(layers), 18)
+        self.assertEqual(len(donor_layers), 16)
         self.assertEqual(len(expected), 492)
         source = json.loads((ROOT / 'tools/content-schema/native-gameplay/event-item-profiles.json').read_bytes())
         self.assertEqual(source['world_layer_item_ids'], sorted(expected))

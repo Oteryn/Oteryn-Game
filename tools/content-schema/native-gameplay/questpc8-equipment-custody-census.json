@@ -5,11 +5,11 @@
   "inputs": [
     {
       "path": "content/items/definitions/spell-native-profiles.json",
-      "sha256": "c18ce235edfc5d318f193eb1787ab3f7783e6050ba1aea5aa4ed9b6012a7011d"
+      "sha256": "ae9f9b8f62a17e8228a0cffd087afc2519ffae5d281fb3cac65f520d430ddb42"
     },
     {
       "path": "content/items/definitions/srx1-item-updates.json",
-      "sha256": "6270896d7b4f7bcb0b51d4cba932ab94cc9dcb3390e5a3c30525ea7c518f768c"
+      "sha256": "bd3fc6d6bd796eb4345a49f56dde9e7c8fb1189cbd2bfe7e73325e9e365288dc"
     },
     {
       "path": "content/items/definitions/starting-loadout-profiles.json",
@@ -196,6 +196,10 @@
     "oteryn:item.tibia.i14163",
     "oteryn:item.tibia.i14164",
     "oteryn:item.tibia.i14172",
+    "oteryn:item.tibia.i14173",
+    "oteryn:item.tibia.i14174",
+    "oteryn:item.tibia.i14175",
+    "oteryn:item.tibia.i14176",
     "oteryn:item.tibia.i14248",
     "oteryn:item.tibia.i14249",
     "oteryn:item.tibia.i14253",
@@ -2776,7 +2780,9 @@
     "oteryn:item.tibia.i36753",
     "oteryn:item.tibia.i36754",
     "oteryn:item.tibia.i36756",
+    "oteryn:item.tibia.i36810",
     "oteryn:item.tibia.i36811",
+    "oteryn:item.tibia.i36813",
     "oteryn:item.tibia.i36833",
     "oteryn:item.tibia.i36838",
     "oteryn:item.tibia.i36844",
@@ -4464,6 +4470,7 @@
     "oteryn:item.tibia.i7866",
     "oteryn:item.tibia.i7870",
     "oteryn:item.tibia.i7871",
+    "oteryn:item.tibia.i7872",
     "oteryn:item.tibia.i7873",
     "oteryn:item.tibia.i7874",
     "oteryn:item.tibia.i7882",
@@ -4609,6 +4616,8 @@
     "oteryn:item.tibia.i9106",
     "oteryn:item.tibia.i9108",
     "oteryn:item.tibia.i9109",
+    "oteryn:item.tibia.i9114",
+    "oteryn:item.tibia.i9115",
     "oteryn:item.tibia.i9125",
     "oteryn:item.tibia.i9126",
     "oteryn:item.tibia.i9172",

@@ -222,6 +222,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         std::sync::Arc::clone(self.quest_catalogue.as_ref()?),
                         permit,
                         context.clone(),
+                        Some(native_state),
                     )
                     .await,
                 Ok(true)
@@ -241,7 +242,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     key,
                     fence.item_fence(),
                     &context,
-                    items,
+                    items
+                        .into_iter()
+                        .map(|(item, from, to)| (item, from, to, None))
+                        .collect(),
+                    false,
                 )
                 .await
                 .ok()?;
@@ -328,6 +333,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             original_use: None,
             command: last.command,
             request: last.request.clone(),
+            opening: None,
         };
         let Ok(Some(mut attempt)) = self
             .states

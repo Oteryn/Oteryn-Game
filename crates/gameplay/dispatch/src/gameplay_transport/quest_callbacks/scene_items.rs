@@ -377,7 +377,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         key: u64,
         fence: crate::durability::item_transfer::CurrentCharacterItemFence,
         context: &QuestWorldContext,
-        items: Vec<(ItemKey, TilePos, TilePos, Option<crate::durability::item_transfer::ItemDefinitionRef>)>,
+        items: Vec<(
+            ItemKey,
+            TilePos,
+            TilePos,
+            Option<crate::durability::item_mint::TypedDefinitionRef>,
+        )>,
         close: bool,
     ) -> Result<PreparedSceneItems, UseDisposition> {
         let refusal = UseDisposition::Rejected;

@@ -753,6 +753,14 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         TIBIA_TALES_WITH_ARITO_ENTRANCE,
         &[TIBIA_TALES_WITHOUT_ARITO_REFERRAL],
     ),
+    (
+        "oteryn:quest.tibia_tales",
+        TIBIA_TALES_COMPOSED_Q115,
+        &[
+            TIBIA_TALES_WITH_ARITO_ENTRANCE,
+            TIBIA_TALES_WITH_PHYSICAL_JOURNEYS,
+        ],
+    ),
     // The native crypt and parcel extensions preserve saves from 3e0991642.
     (
         "oteryn:quest.too_hot_to_handle_quest",
@@ -827,9 +835,10 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     (
         "oteryn:quest.troll_sabotage_quest",
         hash(b"1592abf19802f1656e1955f09ab70ae45c3b78ada620ea4374e38791b2fb2151"),
-        &[hash(
-            b"2f409e8112005dd200f7c6dcb80bbb77b756e32555b8acc0ce56f25c65d3bb7f",
-        )],
+        &[
+            hash(b"2f409e8112005dd200f7c6dcb80bbb77b756e32555b8acc0ce56f25c65d3bb7f"),
+            hash(b"f20fac3b939f0dbc0553079fd2894eb82c2e098e82944370cfecf0c150c49d96"),
+        ],
     ),
 ];
 
@@ -850,6 +859,9 @@ const TIBIA_TALES_WITH_PHYSICAL_JOURNEYS: DefinitionHash =
 const TIBIA_TALES_WITH_ARITO_ENTRANCE: DefinitionHash =
     hash(b"7c8efa7c7c9a9e179c8d3f8690b8a41ce8b3ebc27b6365912f8384a04a9d8b8e");
 
+const TIBIA_TALES_COMPOSED_Q115: DefinitionHash =
+    hash(b"effdea1f13c1a9852262699013c732ac81959626b03bd3123f237b145dd3e420");
+
 // Exact successors captured from the integrated production loader. The unit
 // hashes remain valid predecessors for their own quest.
 const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
@@ -864,6 +876,11 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"fca492eb36c2318f4633a8aae3d68b6e32e5943b2717ddfee7933fe6857dfd4f"),
     ),
     // Umar's passage extends the published Factions definition.
+    (
+        "oteryn:quest.demon_oak",
+        hash(b"4a22d6fc365d36435dd7805abddc6c90fd88ac273cd39fb3d2f4aa98e5aa7201"),
+        hash(b"92fd5c588ad988a33bcd5712874c665d5e8d35ee0c05aa5057223d2c4cddaf4a"),
+    ),
     (
         "oteryn:quest.factions",
         hash(b"16a0ebe1810d54cdaa467424e4e3f0ab02fa4a4b8a728d7aea33706c9957d738"),
@@ -910,6 +927,11 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
         hash(b"ae002be99d3196b93a23087bd929766e6160482da9fc3f36e054d91e5acc32e6"),
     ),
     (
+        "oteryn:quest.nightmare_outfits_quest",
+        hash(b"dc94a505cae469502aacecb2886cf794f483a0a5082583c9c9fdf505f592bca2"),
+        hash(b"03cb9086b70431c8864b610ad9cc5576067edd75052d0ec223ca76490dd9b283"),
+    ),
+    (
         "oteryn:quest.outfit_and_addon_quests",
         hash(b"f9785be106728cc026d6515c8e092eb08965d3d8e65bcb3a54f0816041a4d9dc"),
         hash(b"a9f70bb9fb2d498c4b82ff905d5b51dc774eb99e51d4701d651971dc15fb5831"),
@@ -944,11 +966,25 @@ fn is_content_train_successor(
 fn is_successor(quest: &str, current: DefinitionHash, active: Option<DefinitionHash>) -> bool {
     active == Some(current)
         || (quest == "oteryn:quest.tibia_tales"
-            && ((current != TIBIA_TALES_WITH_PHYSICAL_JOURNEYS && active == Some(TIBIA_TALES_WITH_ARITO_ENTRANCE))
-                || (current != TIBIA_TALES_WITH_ARITO_ENTRANCE && active == Some(TIBIA_TALES_WITH_PHYSICAL_JOURNEYS))
-                || active == Some(TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
-                || (current != TIBIA_TALES_WITHOUT_ARITO_REFERRAL
-                    && active == Some(TIBIA_TALES_TRAIN_SUCCESSOR))))
+            && match active {
+                Some(TIBIA_TALES_COMPOSED_Q115) => true,
+                _ if matches!(
+                    current,
+                    TIBIA_TALES_WITH_ARITO_ENTRANCE
+                        | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
+                        | TIBIA_TALES_COMPOSED_Q115
+                ) =>
+                {
+                    false
+                }
+                Some(
+                    TIBIA_TALES_WITH_ARITO_ENTRANCE
+                    | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
+                    | TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
+                ) => true,
+                Some(TIBIA_TALES_TRAIN_SUCCESSOR) => current != TIBIA_TALES_WITHOUT_ARITO_REFERRAL,
+                _ => false,
+            })
         || is_content_train_successor(quest, current, active)
 }
 
@@ -1041,7 +1077,7 @@ mod tests {
         let main = hash(b"8d75517e41359a25abea653c8fd44fa5b4d2768c1470d9acaa9442b73f543065");
         assert_eq!(
             catalogue.definition_hash(quest),
-            Some(TIBIA_TALES_WITH_PHYSICAL_JOURNEYS)
+            Some(TIBIA_TALES_COMPOSED_Q115)
         );
         assert!(
             npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
@@ -1052,6 +1088,7 @@ mod tests {
             (TIBIA_TALES_WITHOUT_ARITO_REFERRAL, true),
             (TIBIA_TALES_WITH_PHYSICAL_JOURNEYS, true),
             (TIBIA_TALES_WITH_ARITO_ENTRANCE, true),
+            (TIBIA_TALES_COMPOSED_Q115, true),
             ([0x5a; 32], false),
         ] {
             catalogue.predecessors.remove(quest);
@@ -1066,13 +1103,21 @@ mod tests {
                     .is_some(),
                 matches!(
                     successor,
-                    TIBIA_TALES_WITHOUT_ARITO_REFERRAL | TIBIA_TALES_WITH_ARITO_ENTRANCE | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
+                    TIBIA_TALES_WITHOUT_ARITO_REFERRAL
+                        | TIBIA_TALES_WITH_ARITO_ENTRANCE
+                        | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
+                        | TIBIA_TALES_COMPOSED_Q115
                 )
             );
             assert_eq!(
                 npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
                     .is_some(),
-                matches!(successor, TIBIA_TALES_WITH_ARITO_ENTRANCE | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS)
+                matches!(
+                    successor,
+                    TIBIA_TALES_WITH_ARITO_ENTRANCE
+                        | TIBIA_TALES_WITH_PHYSICAL_JOURNEYS
+                        | TIBIA_TALES_COMPOSED_Q115
+                )
             );
         }
         Ok(())

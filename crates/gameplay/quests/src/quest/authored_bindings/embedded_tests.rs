@@ -675,7 +675,8 @@ mod main_native_contract {
         // Knightwatch adds the shared tower permit and the diamond lever claim.
         // Main contributes its 44 native tracks, including the two Vampire Hunter tracks.
         // Hairycles' missing-moss reply owns one recovery counter.
-        assert_eq!(before.tracks.len(), 2_237 + 44 + 1);
+        // The composed Q115 catalogue includes the integrated quest tracks.
+        assert_eq!(before.tracks.len(), 2_323);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(
@@ -741,6 +742,24 @@ mod main_native_contract {
             native_kills::extend(before.clone())?,
         )?)?;
         crate::quest::published_quest_pins::retain_predecessors(&mut expected);
+        // Empty bindings retain the published Alyxo and pre-arrival definitions.
+        for (quest, digest) in [
+            (
+                "oteryn:quest.kilmaresh_quest",
+                b"5b8386517ba891022a4ae8d48cbb3b08f4a783e7d0e1d6820e8e3d9e5ebdbfb2",
+            ),
+            (
+                "oteryn:quest.targuna_quest",
+                b"b4e97aa5a3b853dc763c71393bb5676534fe2015362217ccf0ef62becc3d2397",
+            ),
+        ] {
+            expected.predecessors.entry(quest.into()).or_default().push(
+                crate::quest::NpcDefinitionPredecessor {
+                    hash: crate::quest::published_quest_pins::hash(digest),
+                    defaults: Default::default(),
+                },
+            );
+        }
         assert_eq!(expected.tracks, after.tracks);
         assert_eq!(expected.transitions, after.transitions);
         assert_eq!(expected.hashes, after.hashes);

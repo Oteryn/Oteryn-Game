@@ -19,6 +19,8 @@ sys.path.insert(0, str(ROOT / 'tools/content-schema/world-authoring'))
 from build_world_change_layers import BLOBS as WORLD_LAYER_BLOBS
 from build_world_change_layers import PREFIX as WORLD_LAYER_PREFIX
 from build_world_change_layers import REVISION as WORLD_LAYER_REVISION
+from project_reset_variants import SOURCE as RESET_VARIANT_SOURCE
+from project_reset_variants import variants as reset_variants
 
 PATH = 'tools/content-schema/native-gameplay/event-item-profiles.json'
 ACTIONS = 'tools/content-schema/native-gameplay/event-item-actions.json'
@@ -37,12 +39,19 @@ APPEARANCE_ONLY = {48227}
 def world_layers(root):
     document = json.loads((root / WORLD_LAYERS).read_bytes())
     layers = document.get('layers', [])
+    reset_source = json.loads((root / RESET_VARIANT_SOURCE.relative_to(ROOT)).read_bytes())
+    expected_variants = {
+        layer['key']: layer
+        for layer in json.loads(json.dumps(list(reset_variants(reset_source))))
+    }
+    by_key = {layer['key']: layer for layer in layers}
     if (document.get('schema') != 'OTERYN_WORLD_CHANGE_LAYERS/v1'
             or document.get('source_revision') != WORLD_LAYER_REVISION
-            or len(layers) != len(WORLD_LAYER_BLOBS)
-            or {layer['key'] for layer in layers} != WORLD_LAYER_BLOBS.keys()
-            or any(layer['source'] != WORLD_LAYER_PREFIX + layer['key'] + '.otbm'
-                   or layer['blob'] != WORLD_LAYER_BLOBS[layer['key']] for layer in layers)):
+            or len(layers) != len(by_key)
+            or by_key.keys() != WORLD_LAYER_BLOBS.keys() | expected_variants.keys()
+            or any(by_key[key].get('source') != WORLD_LAYER_PREFIX + key + '.otbm'
+                   or by_key[key].get('blob') != blob for key, blob in WORLD_LAYER_BLOBS.items())
+            or any(by_key[key] != layer for key, layer in expected_variants.items())):
         raise ValueError('EVENT_WORLD_LAYER_SOURCE_DRIFT')
     for layer in layers:
         for tile in layer['tiles']:
@@ -53,7 +62,8 @@ def world_layers(root):
 
 
 def world_layer_item_ids(root):
-    return {entry[0] for layer in world_layers(root)
+    # The reset projection uses map-owned ground, outside the Crystal event Item cohort.
+    return {entry[0] for layer in world_layers(root) if 'blob' in layer
             for tile in layer['tiles'] for entry in tile['entries']}
 
 

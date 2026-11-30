@@ -1095,8 +1095,14 @@ mod tests {
         let registries = [
             crate::quest::world_callbacks::EMBEDDED,
             // QMECH source cohorts retain their separate registration owners.
+            include_str!("../../../../../content/quests/world-callbacks/ancient-tomb-wall.json"),
+            include_str!("../../../../../content/quests/world-callbacks/beregar-railway.json"),
+            include_str!("../../../../../content/quests/world-callbacks/calassa-comb-door.json"),
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/demon-oak.json"),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
@@ -1104,6 +1110,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/ice-islands-seals.json"),
             include_str!("../../../../../content/quests/world-callbacks/insectoid-outfits.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-dreamer-levers.json"),
+            include_str!("../../../../../content/quests/world-callbacks/m07-dreamer-riddle.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-lion-offerings.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-machinery-burn.json"),
             include_str!(
@@ -1290,6 +1297,8 @@ mod tests {
             "rottin-wood/place-net",
             "srv7-reliable-ram",
             "uneasy-alliance-crystal",
+            "worldchg-m31/down_the_drain/egress",
+            "worldchg-m31/down_the_drain/entry",
             "worldchg-m31/fire_from_the_earth/volcano",
             "worldchg-m31/fury_gates/dungeon",
             "worldchg-m31/fury_gates/egress",
@@ -1306,7 +1315,7 @@ mod tests {
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 81);
+        assert_eq!(expected.len() - before_qmech_native, 83);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",

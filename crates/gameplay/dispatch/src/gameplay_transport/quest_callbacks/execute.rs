@@ -1005,13 +1005,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return UseDisposition::Exhausted;
         }
         let direct_placement = if callback.effects.direct_use_area.is_some() {
-            let Some(staged) = map.facts.stage_scene_close(
+            let Some(staged) = map.facts.stage_scene(
                 key,
                 expected_revision,
                 after,
                 &[],
                 &[],
                 projection.as_ref(),
+                false,
             ) else {
                 return UseDisposition::Exhausted;
             };

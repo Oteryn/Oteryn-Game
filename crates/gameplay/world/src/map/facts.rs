@@ -54,8 +54,8 @@ pub use feroxa_map_phases::{FeroxaPhaseTile, prepare_feroxa_phase};
 use quest_callbacks::CallbackStates;
 pub use quest_callbacks::{
     ArenaPillarProjection, CapturedMovementItem, ElementalArrivalReservation, PreparedSceneClose,
-    PreparedTimedPlacement, PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove, QuestSceneMutation,
-    QuestTimedPassage, RafzaneElevator, SourceBossLeverProjection,
+    PreparedTimedPlacement, PreparedTimedScene, QuestCallbackProjection, QuestMapItemMove,
+    QuestSceneMutation, QuestTimedPassage, RafzaneElevator, SourceBossLeverProjection,
 };
 
 type RotationStates = BTreeMap<u64, (u64, EntryFacts)>;
@@ -432,10 +432,10 @@ impl BundleFacts {
         let mut movement_solidities = BTreeMap::new();
         let movement_definitions: BTreeMap<_, _> = [
             188, 430, 435, 1025, 1841, 1949, 3145, 3146, 3682, 4851, 4996, 5022, 5658, 5687, 5858,
-            6473, 6474, 7181, 7252, 7845, 7872, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937, 9938,
-            9939, 10186, 10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020, 14053,
-            14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255, 17678, 17680, 17939, 21804,
-            21805, 21812, 22059, 22074, 26077, 26087, 26100, 49362,
+            6473, 6474, 7181, 7252, 7845, 7872, 9125, 9126, 9929, 9933, 9934, 9935, 9936, 9937,
+            9938, 9939, 10186, 10187, 12187, 12189, 12369, 13842, 13843, 13976, 14018, 14020,
+            14053, 14055, 14064, 14074, 14076, 14077, 14163, 14164, 14255, 17678, 17680, 17939,
+            21804, 21805, 21812, 22059, 22074, 26077, 26087, 26100, 49362,
         ]
         .into_iter()
         .chain(6594..=6608)

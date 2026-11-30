@@ -2512,6 +2512,10 @@ impl BundleFacts {
                             positions.insert(position);
                         }
                         QuestSceneMutation::Create {
+                            destination: Some(_),
+                            ..
+                        } => return None,
+                        QuestSceneMutation::Create {
                             position, passable, ..
                         } => {
                             positions.insert(position);

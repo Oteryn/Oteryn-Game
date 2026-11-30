@@ -1,7 +1,7 @@
 {
   "approval": {
     "path": "tools/content-schema/quest-authoring/samples/completion242/source-fix-approval.json",
-    "sha256": "6c79dee19d6855845951c55b2402ea397ca955bbd17c180924611fb83961ce43"
+    "sha256": "57d39672be99d7385da313c246544a0ab4f51ee878545d9f248f99b200ee3e49"
   },
   "changes": [
     {
@@ -315021,7 +315021,7 @@
     },
     {
       "path": "content/quests/world-callbacks.json",
-      "sha256": "d50b8f226d47c0aef45abe1ebaa0f6c86b2babf1d626b5a3a683c33bd90eebda"
+      "sha256": "3a93225e357d05803289e6230ee98dfb4a73cfe14ca36935eab8038c4f18d227"
     },
     {
       "path": "tools/content-schema/quest-authoring/samples/comment-write-fix/evidence.json",
