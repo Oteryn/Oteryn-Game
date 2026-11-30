@@ -234,8 +234,8 @@ pub const CLIENT_SUPPORTED_CAPABILITIES: &[u32] = &[
     oteryn_protocol_oteryn::house::CAPABILITY_HOUSE_AUCTION_ORDER_V1,
     oteryn_protocol_oteryn::presentation::CAPABILITY_ACTOR_COOLDOWN_DELTAS_V1,
     npc_service::CAPABILITY_NPC_PURCHASE_ATTRIBUTION_V1,
-    property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
     property_services::character_info::CAPABILITY_TITLE_SELECTION_REFUSAL_V1,
+    property_services::timed_item::CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1,
 ];
 
 /// Capabilities supported by the raw command/snapshot/delta routes, including opt-in
@@ -488,7 +488,11 @@ mod native_advertisement_tests {
             CLIENT_SUPPORTED_CAPABILITIES
                 .windows(2)
                 .all(|pair| pair[0] < pair[1]),
-            "native capabilities must be strictly ascending without duplicates"
+            "native capabilities must be strictly ascending without duplicates: {:?}",
+            CLIENT_SUPPORTED_CAPABILITIES
+                .windows(2)
+                .filter(|pair| pair[0] >= pair[1])
+                .collect::<Vec<_>>()
         );
         let id = |last: u8| {
             let mut bytes = [1; 16];
