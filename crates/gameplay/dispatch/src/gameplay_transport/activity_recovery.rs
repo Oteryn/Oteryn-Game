@@ -35,20 +35,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (Some(fence), Some(controller)) = (admitted.item_fence, admitted.controller) else {
             return Err(crate::durability::DurabilityError::Unavailable);
         };
-        // The ingress receipt is idempotent. A cancelled SQL statement or a lost
-        // commit acknowledgement can retry with the original transport and fences.
-        let budget = super::AdmissionRetryBudget::for_foreground_command(self.root)?;
+        if admitted.continuity.non_activity_session == Some(fence.game_session_id)
+            && fence.game_session_id == admitted.game_session_id
+        {
+            return Ok(());
+        }
+        // Re-prove the same transport/fences on every idempotent attempt, retaining
+        // the distinction between a transient holder failure and a lost fence.
+        let budget =
+            super::AdmissionRetryBudget::for_foreground_root(&admitted.game_session_id, self.root)?;
+        let handoffs = ActivityHandoffOwner::new(self.root.clone());
+        let mut attempted = false;
         budget
-            .retry_command_guard(async || {
-                ActivityHandoffOwner::new(self.root.clone())
-                    .note_transfer_input(self.holder, fence, controller.transport)
-                    .await
-                    .map_err(|error| match error {
-                        DurabilityError::Database(SqlxFailureClass::RetryableStatement)
-                        | DurabilityError::CommitOutcomeUnknown => DurabilityError::RootUnavailable,
-                        _ => error,
-                    })
-            })
+            .retry_borrowing_holder(
+                async || {
+                    if attempted {
+                        super::transport_diagnostic(
+                            "activity_transfer_input Retry substep=durable_guard reason=holder_busy",
+                        );
+                    }
+                    attempted = true;
+                    handoffs.note_transfer_input(self.holder, fence, controller.transport).await
+                },
+                |error| super::root_holder_busy(error)
+                    || matches!(error, DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+                        | DurabilityError::CommitOutcomeUnknown),
+            )
             .await
     }
 
@@ -57,7 +69,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     /// a live handoff; initial projection never resets its new stream twice.
     pub(super) async fn project_activity_scope(
         &self,
-        admitted: AdmittedSession,
+        admitted: &mut AdmittedSession,
     ) -> Result<Option<Vec<u8>>, ()> {
         if !admitted
             .continuity
@@ -92,6 +104,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|_| ())?
         else {
+            // Activity entry and return mint new GameSessions. This lookup's
+            // absence of an activity origin is stable for the exact admitted ID.
+            admitted.continuity.non_activity_session = Some(admitted.game_session_id);
             return Ok(None);
         };
         if candidate.current_session != admitted.game_session_id
@@ -123,7 +138,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(());
         }
-        let scoped = self.resolve_runtime_view(admitted).await?;
+        let scoped = self.resolve_runtime_view(*admitted).await?;
         let owner = scoped.as_ref().unwrap_or(self);
         if !owner.required_capabilities.matches_current(
             fence.runtime_scope,

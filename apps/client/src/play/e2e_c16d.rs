@@ -12,7 +12,7 @@ use oteryn_session::{
 };
 use std::{path::Path, time::Duration};
 
-type TestResult = Result<(), Box<dyn std::error::Error>>;
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
 // Global item IDs 3003, 3178 and 3197 resolve to these pinned definition references.
 const ROPE: u32 = 17_492;
@@ -254,16 +254,25 @@ async fn replay(directory: &Path) -> TestResult {
                         "chameleon" => {
                             rope_on_ground && own_item && scene.native_own_item_rendered(ROPE)
                         }
-                        "expired" => !rope_on_ground
-                            && !scene.native_item_rendered_at(position, ROPE)
-                            && !scene.native_own_item_rendered(ROPE)
-                            && scene.native_own_rendered()
-                            && view.appearances.iter().any(|entry| {
-                                entry.entity.entity.identity == own
-                                    && matches!(entry.look, Some(wire::appearance::Look::Outfit { .. }))
-                            }),
-                        _ => !rope_on_ground && !scene.native_item_rendered_at(position, ROPE)
-                            && own_item && scene.native_own_item_rendered(ROPE),
+                        "expired" => {
+                            !rope_on_ground
+                                && !scene.native_item_rendered_at(position, ROPE)
+                                && !scene.native_own_item_rendered(ROPE)
+                                && scene.native_own_rendered()
+                                && view.appearances.iter().any(|entry| {
+                                    entry.entity.entity.identity == own
+                                        && matches!(
+                                            entry.look,
+                                            Some(wire::appearance::Look::Outfit { .. })
+                                        )
+                                })
+                        }
+                        _ => {
+                            !rope_on_ground
+                                && !scene.native_item_rendered_at(position, ROPE)
+                                && own_item
+                                && scene.native_own_item_rendered(ROPE)
+                        }
                     }
                 {
                     return Err(format!(

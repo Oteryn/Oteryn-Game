@@ -2,16 +2,24 @@
   {
     "mechanic": "0006-world-spatial-entities",
     "kind": "handlers",
-    "id": "0006-world-spatial-entities-unsupported",
-    "status": "unsupported",
-    "reason": "CLIENT-STRUCT-1 installs guards only; feature migration is pending.",
+    "id": "0006-world-spatial-entities-handler",
+    "status": "supported",
     "commands": [],
+    "direction": "server_to_client",
+    "capability": 6,
+    "entry_owner": "native",
+    "entry": "features/0006-world-spatial-entities/view.rs::PlayView::set_presentations",
+    "test": "features/0006-world-spatial-entities/tests/native_icons_play.rs::cgap_0006_world_spatial_entities",
+    "push_messages": [
+      "WorldSpatialEntities"
+    ],
+    "reducer": "features/0006-world-spatial-entities/protocol.rs::entities",
     "not_applicable": {
-      "state": "Unsupported until the owning mechanic migration.",
-      "protocol": "Unsupported until the owning mechanic migration.",
-      "view": "Unsupported until the owning mechanic migration.",
-      "input": "Unsupported until the owning mechanic migration.",
-      "settings": "Unsupported until the owning mechanic migration."
+      "state": "Session tracks entity generations and spatial visibility revisions.",
+      "protocol": "The spatial entity stream carries admitted snapshots and deltas.",
+      "view": "The shared world scene renders the visible entities.",
+      "input": "Selection and context actions use existing entity targets.",
+      "settings": "This capability adds no client settings."
     }
   }
 ]

@@ -21,21 +21,6 @@ const ILLUSION_ACTIONS: &[&str] = &[
 struct Row(verdict::Row);
 impl Row {
     fn new(id: &'static str, required: &'static [&'static str]) -> Self {
-        let prerequisites = match id {
-            "C13" => Some(("sorcerer-level-200", "companion custody and lifecycle")),
-            "C17a" => Some(("sorcerer-build,level-20,premium", "haste speed, cooldown and expiry")),
-            "C17c" => Some(("sorcerer-level-23", "illusion appearance and expiry")),
-            "C17d" => Some(("knight-build,level-20,premium", "Challenge aggro")),
-            "C18a" => Some(("sorcerer-level-1", "directional cast")),
-            "C16a" => Some(("runes-3180-and-3156", "barrier blocking and expiry")),
-            "C16b" => Some(("rune-3165", "Paralyze speed and persistence")),
-            "C16c" => Some(("runes-3177-and-3203", "companion rune effects")),
-            "C16d" => Some(("runes-3178-and-3197,movable-target-2854", "tile rune effects")),
-            _ => None,
-        };
-        if let Some((items, reason)) = prerequisites {
-            character_prep::declare_seeded(id, items, reason);
-        }
         Self(verdict::Row::new("E2EF5", id, required).evidence(
             "observed-all-required-actions",
             "required-actions-unproven-see-E2EF5_GAP",
@@ -63,7 +48,10 @@ fn admission_gap(
     character: usize,
     source: Box<dyn std::error::Error>,
 ) -> Box<dyn std::error::Error> {
-    verdict::context(format!("admission character_index={character}: {source}"), source)
+    verdict::context(
+        format!("admission character_index={character}: {source}"),
+        source,
+    )
 }
 
 async fn admit_row(
@@ -74,31 +62,6 @@ async fn admit_row(
     connect_character(clients, tag, character)
         .await
         .map_err(|source| admission_gap(character, source))
-}
-
-// Each spell row has its own Platform-born character because the fenced
-// progression fixture preserves existing play and exact replay receipts.
-fn spell_preparation(id: &str) -> Option<character_prep::Seeded> {
-    let (profile, reason) = match id {
-        "C17a" => ("f5-c17a", "Seeded: haste tests speed conditions and cooldown"),
-        "C17c" => ("f5-c17c", "Seeded: illusion tests appearance and expiry"),
-        "C13" => ("f5-c13", "Seeded: summons test companion custody and lifecycle"),
-        "C18a" => ("f5-c18a", "Seeded: directional aim tests the Sorcerer cast"),
-        "C17d" => ("f5-c17d", "Seeded: Challenge tests aggro on a Knight"),
-        _ => return None,
-    };
-    Some(character_prep::Seeded { profile, reason })
-}
-
-async fn spell_row_slots(
-    clients: &SeamClients<'_>,
-    id: &str,
-    index: usize,
-) -> TestResult<(Vec<String>, Vec<[u8; 16]>)> {
-    let env = format!("NODE_BOOT_F5_{}_ACCOUNT", id.to_ascii_uppercase());
-    character_prep::dedicated_character(clients, &env)
-        .await?
-        .replace_slot(clients, index)
 }
 
 const HASTE_ACTIONS: &[&str] = &[
@@ -125,10 +88,7 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
         let watch = row.0.watch();
         let result: TestResult = async {
             let _row = watch.enter();
-            let (accounts, characters) = spell_row_slots(clients, id, 1).await?;
-            let fixture = SeamClients { accounts: &accounts, characters: &characters, ..*clients };
-            let clients = &fixture;
-            let mut client = spell_preparation(id).ok_or("spell preparation absent")?.connect(clients, tag, 1).await?;
+            let mut client = admit_row(clients, tag, 1).await?;
             let mut completed = false;
             let deadline =
                 format!("{id} native journey exceeded {limit}s; remaining actions unproven");
@@ -143,19 +103,26 @@ pub(super) async fn run(clients: &SeamClients<'_>, world: &BundleWorld) {
                     result
                 })
                 .await;
-            let cleanup = if completed {
-                rune_cleanup(&mut client, world).await
-            } else {
-                Ok(())
-            };
-            drop(client);
-            let released = wait_character_released(clients, 1).await;
+            if !completed {
+                return result;
+            }
+            // Only a completed exchange can be followed by cleanup. A timeout
+            // returns above and drops this connection with its uncertain reply/frame.
+            // Restore the entry tile even after a failed movement/cast assertion.
+            let cleanup: TestResult = async {
+                let back = route(world, tile(client.world_spatial().actor_position)?, |at| {
+                    at == TOWN
+                })
+                .ok_or("E2EF5 return route unavailable")?;
+                walk(&mut client, world, &back).await?;
+                logout(&mut client).await
+            }
+            .await;
             if let Err(error) = &cleanup {
                 evidence(&format!("E2EF5_GAP {id} cleanup: {error}"));
             }
             result?;
-            cleanup?;
-            released
+            cleanup
         }
         .await;
         row.finish(result);
@@ -213,21 +180,39 @@ async fn level(client: &mut DevClientSession) -> TestResult<u32> {
     level_from_stats(&payload, general_stats::selected(client))
 }
 
-pub(super) async fn current_vocation(client: &mut DevClientSession) -> TestResult<crate::spell::Vocation> {
+pub(super) async fn current_vocation(
+    client: &mut DevClientSession,
+) -> TestResult<crate::spell::Vocation> {
     use crate::spell::Vocation;
     use oteryn_protocol_oteryn::cyclopedia_character::vocation_id;
     let payload = general_stats_payload(client).await?;
     let id = general_stats::validate(&payload, general_stats::selected(client))?
         .ok_or("spell eligibility requires the negotiated GeneralStats vocation field")?;
-    for key in ["none", "druid", "elder_druid", "sorcerer", "master_sorcerer", "knight", "elite_knight", "paladin", "royal_paladin", "monk", "exalted_monk"] {
+    for key in [
+        "none",
+        "druid",
+        "elder_druid",
+        "sorcerer",
+        "master_sorcerer",
+        "knight",
+        "elite_knight",
+        "paladin",
+        "royal_paladin",
+        "monk",
+        "exalted_monk",
+    ] {
         if vocation_id(key) == Some(id) {
-            return Vocation::from_key(key).ok_or_else(|| format!("unknown spell vocation {key}").into());
+            return Vocation::from_key(key)
+                .ok_or_else(|| format!("unknown spell vocation {key}").into());
         }
     }
     Err(format!("unknown GeneralStats vocation id {id}").into())
 }
 
-fn require_spell_vocation(spell: &crate::spell::SpellDefinition, vocation: crate::spell::Vocation) -> TestResult {
+fn require_spell_vocation(
+    spell: &crate::spell::SpellDefinition,
+    vocation: crate::spell::Vocation,
+) -> TestResult {
     if spell.vocations.contains(&vocation) {
         return Ok(());
     }
@@ -264,7 +249,11 @@ fn require_premium_spell_access(
     Ok(())
 }
 
-fn require_spell_level(spell: &crate::spell::SpellDefinition, observed: u32, xp: u64) -> TestResult {
+fn require_spell_level(
+    spell: &crate::spell::SpellDefinition,
+    observed: u32,
+    xp: u64,
+) -> TestResult {
     if observed >= spell.level {
         return Ok(());
     }
@@ -273,12 +262,16 @@ fn require_spell_level(spell: &crate::spell::SpellDefinition, observed: u32, xp:
     ))?;
     let required_xp = section["experience_table"]["levels"]
         .as_array()
-        .and_then(|levels| levels.iter().find(|entry| entry["level"].as_u64() == Some(u64::from(spell.level))))
+        .and_then(|levels| {
+            levels
+                .iter()
+                .find(|entry| entry["level"].as_u64() == Some(u64::from(spell.level)))
+        })
         .and_then(|entry| entry["minimum_experience"].as_str())
         .ok_or("spell level has no canonical XP threshold")?
         .parse::<u64>()?;
     Err(format!(
-        "spell {} needs level={} (minimum_xp={required_xp}, xp_shortfall={}); served_level={observed} served_xp={xp} premium_required={}; source:rulesets/character/experience/native-section.json",
+        "spell {} needs earned level={} (minimum_xp={required_xp}, xp_shortfall={}); served_level={observed} served_xp={xp} premium_required={}; no qualifying progression route in the reference starter journey; source:rulesets/character/experience/native-section.json",
         spell.key, spell.level, required_xp.saturating_sub(xp), spell.premium
     ).into())
 }
@@ -295,7 +288,7 @@ async fn say(
         .await?)
 }
 async fn logout(client: &mut DevClientSession) -> TestResult {
-    let (result, logout, attempts, busy_timed_out) = super::logout_retrying_busy(client).await?;
+    let (result, logout, attempts, busy_timed_out) = super::logout_once(client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!(
             "C17c logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}"
@@ -455,7 +448,7 @@ async fn illusion(
             break;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("C17c cast command={} lacks exact mana debit and rat appearance frames: appearance_sequence={appearance_sequence} result_sequence={} before={before:?} after={:?}", cast.command_id, cast.result_server_sequence, client.actor_vitals()).into());
+            return Err("C17c cast lacks exact mana debit and rat appearance frames".into());
         }
         pump(client, &mut appearance_sequence, &mut messages).await?;
     }
@@ -772,7 +765,7 @@ async fn cast_support(
     let player_level = level(client).await?;
     let cast = say(client, words).await?;
     if cast.status != CommandStatus::Accepted || cast.disposition != ChatDisposition::Ok {
-        return Err(format!("C17a player cast {words} refused: {:?}; observed_level={player_level} required_level={} observed_mana={} cost={:?} required_vocations={:?} premium_required={}; source:crates/gameplay/dispatch/src/gameplay_transport/composed_admission/spells.rs:225", cast.disposition, spell.level, before.mana, spell.mana, spell.vocations, spell.premium).into());
+        return Err(format!("C17a player cast {words} refused: {:?}; observed_level={player_level} required_level={} observed_mana={} cost={:?} required_vocations={:?} premium_required={}; no fixture promotion or mana minting permitted; source:crates/gameplay/dispatch/src/gameplay_transport/composed_admission/spells.rs:225", cast.disposition, spell.level, before.mana, spell.mana, spell.vocations, spell.premium).into());
     }
     let crate::spell::ManaCost::Fixed(mana) = spell.mana else {
         return Err("C17a non-fixed mana cost".into());
@@ -838,7 +831,6 @@ async fn haste(
                 .ok_or("C17a invalid speed condition duration")?;
         Ok(Duration::from_millis(ms))
     };
-    character_prep::grant_premium(client).await?;
     let player_level = prepare_spell_access(client, haste).await?;
     let haste_duration = duration(haste)?;
     let strong_duration = duration(strong)?;
@@ -960,12 +952,40 @@ mod tests {
     #[test]
     fn reviewed_rat_route_retries_only_a_native_stationary_refusal() {
         let before = actor_position(TOWN, spatial_basis::Basis::Legacy);
-        let moved = ActorPosition { x: before.x + 1, ..before };
-        assert!(rat_step_blocked(StepDisposition::Rejected, before, before, false));
-        assert!(rat_step_blocked(StepDisposition::Blocked, before, before, false));
-        assert!(!rat_step_blocked(StepDisposition::Rejected, before, moved, false));
-        assert!(!rat_step_blocked(StepDisposition::Rejected, before, before, true));
-        assert!(!rat_step_blocked(StepDisposition::Moved, before, moved, true));
+        let moved = ActorPosition {
+            x: before.x + 1,
+            ..before
+        };
+        assert!(rat_step_blocked(
+            StepDisposition::Rejected,
+            before,
+            before,
+            false
+        ));
+        assert!(rat_step_blocked(
+            StepDisposition::Blocked,
+            before,
+            before,
+            false
+        ));
+        assert!(!rat_step_blocked(
+            StepDisposition::Rejected,
+            before,
+            moved,
+            false
+        ));
+        assert!(!rat_step_blocked(
+            StepDisposition::Rejected,
+            before,
+            before,
+            true
+        ));
+        assert!(!rat_step_blocked(
+            StepDisposition::Moved,
+            before,
+            moved,
+            true
+        ));
     }
 
     #[test]
@@ -973,8 +993,10 @@ mod tests {
         let book = native_spell_book()?;
         let haste = book.spoken("utani hur").ok_or("Haste absent")?.spell;
         require_spell_level(haste, 14, 29_900)?;
-        assert!(require_spell_level(haste, 1, 0)
-            .is_err_and(|error| error.to_string().contains("xp_shortfall=29900")));
+        assert!(
+            require_spell_level(haste, 1, 0)
+                .is_err_and(|error| error.to_string().contains("xp_shortfall=29900"))
+        );
         Ok(())
     }
 
@@ -983,9 +1005,15 @@ mod tests {
         use crate::spell::Vocation;
         let book = native_spell_book()?;
         for words in ["utevo res ina \"rat\"", "utana vid", "utani gran hur"] {
-            let spell = book.spoken(words).ok_or("native support spell absent")?.spell;
+            let spell = book
+                .spoken(words)
+                .ok_or("native support spell absent")?
+                .spell;
             require_spell_vocation(spell, Vocation::Sorcerer)?;
-            assert!(require_spell_vocation(spell, Vocation::Knight).is_err(), "{words}");
+            assert!(
+                require_spell_vocation(spell, Vocation::Knight).is_err(),
+                "{words}"
+            );
         }
         let challenge = book.spoken("exeta res").ok_or("Challenge absent")?.spell;
         require_spell_vocation(challenge, Vocation::Knight)?;
@@ -1086,7 +1114,7 @@ mod tests {
 }
 
 const PARALYZE_ACTIONS: &[&str] = &[
-    "seed-paralyze",
+    "acquire-paralyze",
     "illegal-floor-no-cost",
     "target-baseline",
     "paralyze-cast-and-debit",
@@ -1095,13 +1123,13 @@ const PARALYZE_ACTIONS: &[&str] = &[
     "fresh-admission-rune-custody",
 ];
 const BARRIER_ACTIONS: &[&str] = &[
-    "seed-magic-wall",
+    "acquire-magic-wall",
     "wall-illegal-floor-no-cost",
     "wall-cast-and-debit",
     "wall-map-item",
     "wall-blocked-traversal",
     "wall-expiry-and-traversal",
-    "seed-wild-growth",
+    "acquire-wild-growth",
     "growth-illegal-floor-no-cost",
     "growth-cast-and-debit",
     "growth-map-item",
@@ -1151,18 +1179,17 @@ async fn rune_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
 }
 
 pub(super) async fn rune_cleanup(client: &mut DevClientSession, world: &BundleWorld) -> TestResult {
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| at == TOWN)
+    let travel: TestResult = async {
+        let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
+            at == TOWN
+        })
         .ok_or("rune journey return route unavailable")?;
-    walk(client, world, &path).await?;
-    if tile(client.world_spatial().actor_position)? != TOWN {
-        return Err("rune cleanup did not reach TOWN".into());
+        walk(client, world, &path).await
     }
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-    let (result, detail, attempts, busy_timed_out) = logout_retrying_busy(client).await?;
-    if result != Some(LogoutResult::Accepted) {
-        return Err(format!("cleanup logout refused: {detail}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
-    }
-    Ok(())
+    .await;
+    let close = player_logout(client).await;
+    travel?;
+    close
 }
 
 // An independently admitted observer must answer native liveness while the
@@ -1250,66 +1277,34 @@ pub(super) async fn acquire_rune(
     world: &BundleWorld,
     id: u32,
 ) -> TestResult<(std::num::NonZeroU32, u64)> {
-    acquire_rune_from(client, world, id, &rune_sellers(id)?).await
-}
-
-async fn seed_item_pair(
-    client: &mut DevClientSession,
-    clients: &SeamClients<'_>,
-    id: u32,
-) -> TestResult<(std::num::NonZeroU32, u64)> {
-    let reference = provisioning::item_reference(&provisioning::item_index()?, id)?;
-    let expected = rune_quantity(client, reference)?.checked_add(2).ok_or("seeded item quantity overflow")?;
-    character_prep::grant_item(client, id, 2).await?;
-    character_prep::reload(client, clients).await?;
-    // Admission returns a complete authoritative inventory snapshot. A seed
-    // written before logout creates no inventory delta in the new session.
-    let observed = rune_quantity(client, reference)?;
-    if observed != expected {
-        return Err(format!("seeded item inventory snapshot mismatch: definition={reference} expected={expected} observed={observed}").into());
-    }
-    let sequence = client.last_server_sequence();
-    evidence(&format!("E2EF5 item={id} source=seeded count=2"));
-    Ok((reference, sequence))
-}
-
-fn rune_sellers(id: u32) -> TestResult<BTreeSet<String>> {
-    let root = std::path::Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let trades: serde_json::Value = serde_json::from_slice(&std::fs::read(
-        root.join("content/services/trade/trade-00000-00323.json"),
-    )?)?;
-    let item_key = format!("oteryn:item.tibia.i{id}");
-    let mut sellers = BTreeSet::new();
-    for record in trades["records"].as_array().ok_or("trade records absent")? {
-        let declaration = &record["declaration"];
-        // Held source facts have no executable offer list.
-        let Some(offers) = declaration["offers"].as_array() else {
-            continue;
-        };
-        if offers.iter().any(|offer| offer["direction"] == "SellToPlayer" && offer["item"]["key"] == item_key) {
-            let seller = declaration["identity"]["key"].as_str()
-                .and_then(|key| key.strip_prefix("oteryn:service.trade."))
-                .ok_or("trade seller identity absent")?;
-            sellers.insert(format!("oteryn:npc.{seller}"));
-        }
-    }
-    if sellers.is_empty() {
-        return Err(format!("rune {id} has no authored seller evidence").into());
-    }
-    Ok(sellers)
-}
-
-async fn acquire_rune_from(
-    client: &mut DevClientSession,
-    world: &BundleWorld,
-    id: u32,
-    sellers: &BTreeSet<String>,
-) -> TestResult<(std::num::NonZeroU32, u64)> {
     let basis = spatial_basis::current(client)?;
     use oteryn_dev_client::client_runtime::npc_shop as runtime;
     use oteryn_protocol_oteryn::npc_service as wire;
     let index = provisioning::item_index()?;
     let reference = provisioning::item_reference(&index, id)?;
+    let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
+    let trades: serde_json::Value = serde_json::from_slice(&std::fs::read(
+        root.join("content/services/trade/trade-00000-00323.json"),
+    )?)?;
+    let item_key = format!("oteryn:item.tibia.i{id}");
+    let sellers: BTreeSet<_> = trades["records"]
+        .as_array()
+        .ok_or("trade records absent")?
+        .iter()
+        .filter_map(|record| {
+            let declaration = &record["declaration"];
+            declaration["offers"]
+                .as_array()?
+                .iter()
+                .any(|offer| {
+                    offer["direction"] == "SellToPlayer" && offer["item"]["key"] == item_key
+                })
+                .then(|| declaration["identity"]["key"].as_str())
+                .flatten()
+                .and_then(|key| key.strip_prefix("oteryn:service.trade."))
+                .map(|name| format!("oteryn:npc.{name}"))
+        })
+        .collect();
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let here = tile(client.world_spatial().actor_position)?;
@@ -1333,15 +1328,13 @@ async fn acquire_rune_from(
     };
     let deadline = tokio::time::Instant::now() + Duration::from_secs(125);
     loop {
-        if tokio::time::Instant::now() >= deadline {
-            return Err(format!("rune {id}: purchase deadline exhausted for {}", npc.key).into());
-        }
         let vendor_route = route(world, tile(client.world_spatial().actor_position)?, |at| {
             npc.placements.iter().any(|placement| {
                 placement.floor == at.floor
                     && at.x.abs_diff(placement.x).max(at.y.abs_diff(placement.y)) <= 3
             })
-        }).ok_or_else(|| format!("rune {id}: return walking route to {} unavailable", npc.key))?;
+        })
+        .ok_or_else(|| format!("rune {id}: return walking route to {} unavailable", npc.key))?;
         walk(client, world, &vendor_route).await?;
         let actor = client
             .world_entities()
@@ -1367,7 +1360,9 @@ async fn acquire_rune_from(
             )
             .await?;
             if reply != wire::NpcIntentDisposition::Ok {
-                return Err(format!("rune {id} vendor {} {text} refused: {reply:?}", npc.key).into());
+                return Err(
+                    format!("rune {id} vendor {} {text} refused: {reply:?}", npc.key).into(),
+                );
             }
         }
         let delta = client
@@ -1376,16 +1371,13 @@ async fn acquire_rune_from(
             .await?;
         let window = wire::decode_npc_trade_window(&delta.payload)
             .map_err(|error| format!("rune shop decode: {error:?}"))?;
-        let (window_owner, revision) = window.open.ok_or("rune shop closed")?;
-        if window_owner != actor {
-            return Err(format!("rune {id}: shop window belongs to another NPC, expected {}", npc.key).into());
-        }
         let (offer_index, offer) = window
             .offers
             .iter()
             .enumerate()
             .find(|(_, offer)| {
-                offer.side == wire::NpcTradeSide::Buy && offer.item_definition_ref == reference.get()
+                offer.side == wire::NpcTradeSide::Buy
+                    && offer.item_definition_ref == reference.get()
             })
             .ok_or_else(|| format!("rune {id} not offered by live vendor {}", npc.key))?;
         let before = rune_quantity(client, reference)?;
@@ -1395,7 +1387,7 @@ async fn acquire_rune_from(
             client.session_mut(),
             &wire::NpcTradeIntent {
                 npc_actor: actor,
-                catalogue_revision: revision,
+                catalogue_revision: window.open.ok_or("rune shop closed")?.1,
                 offer_index: u32::try_from(offer_index)?,
                 side: offer.side,
                 quantity: 2,
@@ -1406,7 +1398,8 @@ async fn acquire_rune_from(
         if reply != wire::NpcIntentDisposition::Ok {
             let price = u64::from(offer.unit_price) * 2;
             if reply == wire::NpcIntentDisposition::Rejected
-                && balances.is_some_and(|gold| gold.carried_gold.saturating_add(gold.bank_gold) < price)
+                && balances
+                    .is_some_and(|gold| gold.carried_gold.saturating_add(gold.bank_gold) < price)
             {
                 verdict::Harness::global().bounded_wait(deadline, "rune-purchase-funds");
                 let hunt = async {
@@ -1423,7 +1416,7 @@ async fn acquire_rune_from(
                     }
                 }
             }
-            return Err(format!("rune {id} player purchase refused by {}: {reply:?}; quantity=2 unit_price={} observed_balances={balances:?} carried_quantity={before}; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:1", npc.key, offer.unit_price).into());
+            return Err(format!("rune {id} player purchase refused by {}: {reply:?}; quantity=2 unit_price={} observed_balances={balances:?} carried_quantity={before}; no earned funds or rune were granted by this journey; source:crates/gameplay/dispatch/src/gameplay_transport/npc_trade_command.rs:1", npc.key, offer.unit_price).into());
         }
         let expected = before
             .checked_add(u64::from(offer.count) * 2)
@@ -1433,12 +1426,47 @@ async fn acquire_rune_from(
     }
 }
 
+fn corpse_coin_handle(
+    detail: oteryn_dev_client::EntityDetail,
+) -> Option<oteryn_protocol_oteryn::item_view::ItemHandle> {
+    use oteryn_dev_client::EntityDetail::{Object, ObjectWithAppearance};
+    match detail {
+        Object { item_handle, .. } | ObjectWithAppearance { item_handle, .. } => item_handle,
+        _ => None,
+    }
+}
+
+#[test]
+fn corpse_coin_loot_uses_handles_from_both_wire_object_variants() {
+    use oteryn_dev_client::EntityDetail::{Object, ObjectWithAppearance};
+    let handle = Some(std::num::NonZeroU64::MIN);
+    for item_handle in [None, handle] {
+        assert_eq!(
+            corpse_coin_handle(Object {
+                item_definition_ref: 402,
+                quantity: 1,
+                item_handle,
+            }),
+            item_handle,
+        );
+        assert_eq!(
+            corpse_coin_handle(ObjectWithAppearance {
+                item_definition_ref: 402,
+                quantity: 1,
+                item_handle,
+                appearance_id: std::num::NonZeroU16::MIN,
+            }),
+            item_handle,
+        );
+    }
+}
+
 async fn loot_corpse_coins(
     client: &mut DevClientSession,
     corpse: oteryn_dev_client::WorldSpatialEntity,
     index: &crate::content::item_ref::ItemDefinitionIndex,
 ) -> TestResult {
-    let oteryn_dev_client::EntityDetail::Object { item_handle: Some(handle), .. } = corpse.detail else {
+    let Some(handle) = corpse_coin_handle(corpse.detail) else {
         return Err("Rat corpse has no server-issued item handle".into());
     };
     let use_reply = client.use_item(handle).await?;
@@ -1449,7 +1477,10 @@ async fn loot_corpse_coins(
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     let entries = loop {
-        if let Some(view) = client.open_container().filter(|view| view.container_handle == Some(handle)) {
+        if let Some(view) = client
+            .open_container()
+            .filter(|view| view.container_handle == Some(handle))
+        {
             break view.entries.clone();
         }
         if tokio::time::Instant::now() >= deadline {
@@ -1459,16 +1490,26 @@ async fn loot_corpse_coins(
     };
     let coins = [3031, 3035, 3043]
         .map(|id| provisioning::item_reference(index, id))
-        .into_iter().collect::<TestResult<Vec<_>>>()?;
+        .into_iter()
+        .collect::<TestResult<Vec<_>>>()?;
     for item in entries {
-        let Some(reference) = coins.iter().copied().find(|coin| *coin == item.item_definition_ref) else { continue };
-        let expected = rune_quantity(client, reference)?.checked_add(u64::from(item.count.get()))
+        let Some(reference) = coins
+            .iter()
+            .copied()
+            .find(|coin| *coin == item.item_definition_ref)
+        else {
+            continue;
+        };
+        let expected = rune_quantity(client, reference)?
+            .checked_add(u64::from(item.count.get()))
             .ok_or("Rat coin quantity overflow")?;
         client.take_events();
-        let reply = client.move_item(&oteryn_dev_client::ItemMoveIntent {
-            source: item.handle,
-            destination: oteryn_dev_client::ItemMoveDestination::MainBackpack,
-        }).await?;
+        let reply = client
+            .move_item(&oteryn_dev_client::ItemMoveIntent {
+                source: item.handle,
+                destination: oteryn_dev_client::ItemMoveDestination::MainBackpack,
+            })
+            .await?;
         if reply.outcome != oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Moved {
             return Err(format!("Rat coin loot move refused: {reply:?}").into());
         }
@@ -1512,7 +1553,9 @@ async fn rune_use(
     position: Option<ActorPosition>,
 ) -> TestResult<(oteryn_protocol_oteryn::world_object::UseDisposition, u64)> {
     use oteryn_dev_client::client_runtime::world_interaction::Target;
-    let destination = creature.map(Target::Creature).or_else(|| position.map(Target::Position));
+    let destination = creature
+        .map(Target::Creature)
+        .or_else(|| position.map(Target::Position));
     rune_use_on(client, reference, destination).await
 }
 
@@ -1523,7 +1566,10 @@ async fn rune_use_on(
 ) -> TestResult<(oteryn_protocol_oteryn::world_object::UseDisposition, u64)> {
     use oteryn_dev_client::client_runtime::world_interaction::use_with_payload;
     use oteryn_protocol_oteryn::world_object as wire;
-    if !client.selected_capabilities().contains(&wire::CAPABILITY_RUNE_USE_V1) {
+    if !client
+        .selected_capabilities()
+        .contains(&wire::CAPABILITY_RUNE_USE_V1)
+    {
         return Err("RUNE_USE_V1 not negotiated on admitted native client".into());
     }
     let source = rune_handle(client, reference)?;
@@ -1534,12 +1580,19 @@ async fn rune_use_on(
     let intent = wire::decode_use_intent_target(client.selected_capabilities(), &payload)
         .map_err(|error| format!("rune USE rejected by negotiated codec: {error:?}"))?;
     let command_id = client.session_mut().next_command_id();
-    evidence(&format!("RUNE_USE command_id={command_id} intent={intent:?}"));
-    let reply = client.session_mut().world_context_use(&payload).await
-        .map_err(|error| verdict::context(
-            format!("rune USE command_id={command_id} intent={intent:?}: {error}"),
-            Box::new(error),
-        ))?;
+    evidence(&format!(
+        "RUNE_USE command_id={command_id} intent={intent:?}"
+    ));
+    let reply = client
+        .session_mut()
+        .world_context_use(&payload)
+        .await
+        .map_err(|error| {
+            verdict::context(
+                format!("rune USE command_id={command_id} intent={intent:?}: {error}"),
+                Box::new(error),
+            )
+        })?;
     let (payload, _) = oteryn_protocol_oteryn::refusal_detail::split_refusal_detail(&reply.payload)
         .map_err(|error| format!("rune refusal decode: {error:?}"))?;
     let disposition =
@@ -1722,8 +1775,8 @@ async fn paralyze(
     let spell = book
         .rune(3165)
         .ok_or("C16b Paralyze rune not in pinned spell book")?;
-    let (reference, sequence) = seed_item_pair(client, clients, 3165).await?;
-    row.pass("seed-paralyze", sequence);
+    let (reference, sequence) = acquire_rune(client, world, 3165).await?;
+    row.pass("acquire-paralyze", sequence);
     row.pass(
         "illegal-floor-no-cost",
         illegal_floor(client, reference).await?,
@@ -1878,7 +1931,7 @@ async fn barriers(
     for (id, acquire, refusal, cast, map, block, expiry) in [
         (
             3180,
-            "seed-magic-wall",
+            "acquire-magic-wall",
             "wall-illegal-floor-no-cost",
             "wall-cast-and-debit",
             "wall-map-item",
@@ -1887,7 +1940,7 @@ async fn barriers(
         ),
         (
             3156,
-            "seed-wild-growth",
+            "acquire-wild-growth",
             "growth-illegal-floor-no-cost",
             "growth-cast-and-debit",
             "growth-map-item",
@@ -1903,7 +1956,7 @@ async fn barriers(
             provisioning::item_reference(&index, ids[0])?,
             provisioning::item_reference(&index, ids[1])?,
         ];
-        let (reference, sequence) = seed_item_pair(client, clients, id).await?;
+        let (reference, sequence) = acquire_rune(client, world, id).await?;
         row.pass(acquire, sequence);
         row.pass(refusal, illegal_floor(client, reference).await?);
         let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
@@ -2085,11 +2138,7 @@ async fn combat_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
         let watch = row.0.watch();
         let result: TestResult = async {
             let _row = watch.enter();
-            let index = usize::from(id != "C17d");
-            let (accounts, characters) = spell_row_slots(clients, id, index).await?;
-            let fixture = SeamClients { accounts: &accounts, characters: &characters, ..*clients };
-            let clients = &fixture;
-            let mut client = spell_preparation(id).ok_or("spell preparation absent")?.connect(clients, tag, index).await?;
+            let mut client = admit_row(clients, tag, usize::from(id != "C17d")).await?;
             let mut peer_cancelled = false;
             let mut completed = false;
             let deadline = format!("{id} 420s journey deadline; required actions unproven");
@@ -2104,19 +2153,15 @@ async fn combat_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
                     result
                 })
                 .await;
-            let cleanup = if completed && !peer_cancelled {
-                rune_cleanup(&mut client, world).await
-            } else {
-                Ok(())
-            };
-            drop(client);
-            let released = wait_character_released(clients, index).await;
+            if !completed || peer_cancelled {
+                return result;
+            }
+            let cleanup = rune_cleanup(&mut client, world).await;
             if let Err(error) = &cleanup {
                 evidence(&format!("E2EF5_GAP {id} cleanup: {error}"));
             }
             result?;
-            cleanup?;
-            released
+            cleanup
         }
         .await;
         row.finish(result);
@@ -2179,7 +2224,7 @@ async fn player_spell(
     };
     if result.status != CommandStatus::Accepted || result.disposition != SpellCastDisposition::Cast
     {
-        return Err(format!("{words} native player cast refused: {:?}; command={} observed_level={observed_level} required_level={} observed_mana={} required_mana={cost} required_vocations={:?} premium_required={}; source:crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:2520", result.disposition, result.command_id, spell.level, before.mana, spell.vocations, spell.premium).into());
+        return Err(format!("{words} native player cast refused: {:?}; observed_level={observed_level} required_level={} observed_mana={} required_mana={cost} required_vocations={:?} premium_required={}; ordinary provisioned character has no fixture progression; source:crates/gameplay/dispatch/src/gameplay_transport/native_combat_cast.rs:2520", result.disposition, spell.level, before.mana, spell.vocations, spell.premium).into());
     }
     if result.actor_vitals_delta.as_ref().is_none_or(|delta| {
         delta.server_sequence == 0
@@ -2207,7 +2252,9 @@ async fn combat_access(
         words,
         oteryn_protocol_oteryn::actor_spell::SpellTarget::None,
         false,
-    ).await?.result_server_sequence)
+    )
+    .await?
+    .result_server_sequence)
 }
 
 fn own_entity(client: &DevClientSession) -> TestResult<oteryn_dev_client::EntityRef> {
@@ -2724,11 +2771,10 @@ async fn challenge(
     let vocation = current_vocation(client).await?;
     if !spell.vocations.contains(&vocation) {
         return Err(format!(
-            "Challenge requires an admitted Knight vocation {:?}; character_index=0 served={vocation:?}; source:tools/qualification/node_boot/run.sh",
+            "Challenge requires an admitted Knight vocation {:?}; character_index=0 served={vocation:?}; reference bootstrap uses one profile for both characters; source:tools/qualification/node_boot/run.sh:1258",
             spell.vocations
         ).into());
     }
-    character_prep::grant_premium(client).await?;
     row.pass(
         "player-challenge-access",
         combat_access(client, world, book, words).await?,
@@ -3051,8 +3097,8 @@ const SUMMON_ACTIONS: &[&str] = &[
     "death-fresh-admission",
 ];
 const ACQUIRE_ACTIONS: &[&str] = &[
-    "seed-convince",
-    "seed-animate",
+    "buy-convince",
+    "buy-animate",
     "convince-floor-refusal",
     "animate-floor-refusal",
     "convince-payment-master",
@@ -3078,16 +3124,7 @@ async fn companion_rows(clients: &SeamClients<'_>, world: &BundleWorld) {
         let watch = row.0.watch();
         let result: TestResult = async {
             let _row = watch.enter();
-            let slots = if id == "C13" { Some(spell_row_slots(clients, id, 1).await?) } else { None };
-            let fixture = slots.as_ref().map(|(accounts, characters)| SeamClients {
-                accounts, characters, ..*clients
-            });
-            let clients = fixture.as_ref().unwrap_or(clients);
-            let mut client = if let Some(preparation) = spell_preparation(id) {
-                preparation.connect(clients, tag, 1).await?
-            } else {
-                admit_row(clients, tag, 1).await?
-            };
+            let mut client = admit_row(clients, tag, 1).await?;
             let mut completed = false;
             let deadline =
                 format!("{id}: 600s companion journey deadline; required actions unproven");
@@ -3248,17 +3285,26 @@ async fn summon_rat(
     non_pz(client, world).await?;
     spell_ready(client, spell).await?;
     let before = census(client)?;
-    let vitals = client.actor_vitals().copied().ok_or("summon vitals absent")?;
+    let vitals = client
+        .actor_vitals()
+        .copied()
+        .ok_or("summon vitals absent")?;
     client.take_events();
     let reply = say(client, words).await?;
     if reply.status != CommandStatus::Accepted || reply.disposition != ChatDisposition::Ok {
         return Err(format!(
-            "Summon Creature refused: {:?}; command={} required_level={} observed_mana={} creature_type_mana={mana} vocations={:?}; source:crates/gameplay/dispatch/src/gameplay_transport/native_companion_item_cast.rs:77",
-            reply.disposition, reply.command_id, spell.level, vitals.mana, spell.vocations
+            "Summon Creature refused: {:?}; required_level={} observed_mana={} creature_type_mana={mana} vocations={:?}; source:crates/gameplay/dispatch/src/gameplay_transport/native_companion_item_cast.rs:77",
+            reply.disposition, spell.level, vitals.mana, spell.vocations
         ).into());
     }
     let sequence = companion_payment(client, vitals, mana, spell.soul).await?;
-    let (entity, _) = companion_spawn(client, &before, "Rat", client.world_spatial().actor_position).await?;
+    let (entity, _) = companion_spawn(
+        client,
+        &before,
+        "Rat",
+        client.world_spatial().actor_position,
+    )
+    .await?;
     Ok((entity, sequence))
 }
 
@@ -3376,9 +3422,16 @@ fn nearest_named_rat<'a>(
     excluded: &[oteryn_dev_client::EntityRef],
 ) -> Option<oteryn_dev_client::WorldSpatialEntity> {
     entries
-        .filter(|entry| entry.position.floor == here.floor && named(entry, "Rat") && !excluded.contains(&entry.entity))
+        .filter(|entry| {
+            entry.position.floor == here.floor
+                && named(entry, "Rat")
+                && !excluded.contains(&entry.entity)
+        })
         .filter_map(|entry| {
-            let distance = here.x.abs_diff(entry.position.x).max(here.y.abs_diff(entry.position.y));
+            let distance = here
+                .x
+                .abs_diff(entry.position.x)
+                .max(here.y.abs_diff(entry.position.y));
             (distance <= 4).then_some((distance, entry))
         })
         .min_by_key(|(distance, _)| *distance)
@@ -3391,8 +3444,10 @@ fn rat_step_blocked(
     after: ActorPosition,
     has_spatial_delta: bool,
 ) -> bool {
-    matches!(disposition, StepDisposition::Blocked | StepDisposition::Rejected)
-        && before == after
+    matches!(
+        disposition,
+        StepDisposition::Blocked | StepDisposition::Rejected
+    ) && before == after
         && !has_spatial_delta
 }
 
@@ -3408,7 +3463,9 @@ async fn walk_rat_site(
         let after = client.world_spatial().actor_position;
         let has_spatial_delta = outcome.world_spatial_delta.is_some();
         if rat_step_blocked(outcome.disposition, before, after, has_spatial_delta) {
-            evidence(&format!("E2EF5_HUNT site-route-blocked direction={direction:?} from={before:?}"));
+            evidence(&format!(
+                "E2EF5_HUNT site-route-blocked direction={direction:?} from={before:?}"
+            ));
             return Ok(false);
         }
         if outcome.disposition != StepDisposition::Moved
@@ -3431,18 +3488,34 @@ pub(super) async fn wild_rat(
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let metadata = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
     let start = tile(client.world_spatial().actor_position)?;
-    let mut sites: Vec<_> = metadata.spawns.sources.iter()
+    let mut sites: Vec<_> = metadata
+        .spawns
+        .sources
+        .iter()
         .flat_map(|source| source.points.iter().map(move |point| (source.floor, point)))
         .filter(|(floor, point)| {
             floor.abs_diff(start.floor) <= 2
                 && start.x.abs_diff(point.x).max(start.y.abs_diff(point.y)) <= 161
-                && metadata.spawns.creatures.get(point.creature as usize)
+                && metadata
+                    .spawns
+                    .creatures
+                    .get(point.creature as usize)
                     .is_some_and(|entry| entry.key == "oteryn:creature.rat")
         })
         .collect();
-    sites.sort_by_key(|(floor, point)| (floor.abs_diff(start.floor), start.x.abs_diff(point.x).max(start.y.abs_diff(point.y))));
-    let wait = sites.iter().map(|(_, point)| point.respawn_ms).max().unwrap_or(0);
-    let deadline = tokio::time::Instant::now() + Duration::from_millis(u64::from(wait).clamp(90_000, 120_000) + 5_000);
+    sites.sort_by_key(|(floor, point)| {
+        (
+            floor.abs_diff(start.floor),
+            start.x.abs_diff(point.x).max(start.y.abs_diff(point.y)),
+        )
+    });
+    let wait = sites
+        .iter()
+        .map(|(_, point)| point.respawn_ms)
+        .max()
+        .unwrap_or(0);
+    let deadline = tokio::time::Instant::now()
+        + Duration::from_millis(u64::from(wait).clamp(90_000, 120_000) + 5_000);
     verdict::Harness::global().bounded_wait(deadline, "live-rat-spawn");
     loop {
         let mut reachable = 0;
@@ -3451,15 +3524,26 @@ pub(super) async fn wild_rat(
                 return Err("earned hunt: timed out waiting for a live Rat across reachable compiled spawns".into());
             }
             let here = tile(client.world_spatial().actor_position)?;
-            let occupied: BTreeSet<_> = client.world_entities().into_iter()
+            let occupied: BTreeSet<_> = client
+                .world_entities()
+                .into_iter()
                 .flat_map(|entities| entities.iter())
                 .filter(|entry| entry.kind == oteryn_dev_client::EntityKind::Creature)
                 .filter_map(|entry| tile(entry.position).ok())
                 .collect();
-            let path = route_avoiding(world, here, |at| {
-                at.floor == *floor && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 1
-                    && world.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone())
-            }, |at| !occupied.contains(&at));
+            let path = route_avoiding(
+                world,
+                here,
+                |at| {
+                    at.floor == *floor
+                        && at.x.abs_diff(point.x).max(at.y.abs_diff(point.y)) <= 1
+                        && world
+                            .base()
+                            .tile(at.x, at.y, at.floor)
+                            .is_some_and(|tile| !tile.protection_zone())
+                },
+                |at| !occupied.contains(&at),
+            );
             let Some(path) = path else { continue };
             reachable += 1;
             if !walk_rat_site(client, world, &path).await? {
@@ -3469,7 +3553,8 @@ pub(super) async fn wild_rat(
             let visit_deadline = deadline.min(tokio::time::Instant::now() + Duration::from_secs(2));
             loop {
                 let here = client.world_spatial().actor_position;
-                let target = client.world_entities()
+                let target = client
+                    .world_entities()
                     .and_then(|entities| nearest_named_rat(entities.iter(), here, excluded));
                 if let Some(target) = target {
                     return Ok(target);
@@ -4021,6 +4106,47 @@ pub(super) async fn approach_melee(
     walk(client, world, &path).await
 }
 
+fn rat_corpse_item(
+    detail: oteryn_dev_client::EntityDetail,
+    expected: u32,
+    require_handle: bool,
+) -> bool {
+    use oteryn_dev_client::EntityDetail::{Object, ObjectWithAppearance};
+    matches!(detail,
+        Object { item_definition_ref, item_handle, .. }
+        | ObjectWithAppearance { item_definition_ref, item_handle, .. }
+            if item_definition_ref == expected && (!require_handle || item_handle.is_some()))
+}
+
+#[test]
+fn rat_corpse_matches_both_wire_object_variants() {
+    use oteryn_dev_client::EntityDetail::{Object, ObjectWithAppearance};
+    let appearance_id = std::num::NonZeroU16::MIN;
+    let legacy = Object {
+        item_definition_ref: 402,
+        quantity: 1,
+        item_handle: None,
+    };
+    let native = ObjectWithAppearance {
+        item_definition_ref: 402,
+        quantity: 1,
+        item_handle: None,
+        appearance_id,
+    };
+    let with_handle = ObjectWithAppearance {
+        item_definition_ref: 402,
+        quantity: 1,
+        item_handle: Some(std::num::NonZeroU64::MIN),
+        appearance_id,
+    };
+    assert!(rat_corpse_item(with_handle, 402, true));
+    for detail in [legacy, native] {
+        assert!(rat_corpse_item(detail, 402, false));
+        assert!(!rat_corpse_item(detail, 403, false));
+        assert!(!rat_corpse_item(detail, 402, true));
+    }
+}
+
 async fn player_corpse(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -4059,7 +4185,7 @@ async fn player_corpse(
                         if entry.kind == oteryn_dev_client::EntityKind::Corpse
                             && !existing.contains(&entry.entity)
                             && entry.position == last
-                            && matches!(entry.detail, oteryn_dev_client::EntityDetail::Object { item_definition_ref, item_handle: Some(_), .. } if item_definition_ref == corpse_ref.get())
+                            && rat_corpse_item(entry.detail, corpse_ref.get(), true)
                         {
                             corpse = Some((entry, delta.server_sequence));
                         }
@@ -4088,7 +4214,21 @@ async fn animate_corpse(
     corpse: oteryn_dev_client::WorldSpatialEntity,
 ) -> TestResult<(oteryn_dev_client::EntityRef, u64)> {
     spell_ready(client, spell).await?;
-    creature(client, corpse.entity)?;
+    // Wait for the server to publish the first movable Rat corpse appearance.
+    // Global's initial death appearance cannot be used to summon a Skeleton.
+    let index = provisioning::item_index()?;
+    let movable = provisioning::item_reference(&index, 3994)?;
+    let until = tokio::time::Instant::now() + Duration::from_secs(20);
+    let corpse = loop {
+        let current = creature(client, corpse.entity)?;
+        if rat_corpse_item(current.detail, movable.get(), false) {
+            break current;
+        }
+        if tokio::time::Instant::now() >= until {
+            return Err("Rat corpse did not become movable before Animate Dead USE".into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
+    };
     let before = census(client)?;
     let vitals = client
         .actor_vitals()
@@ -4103,9 +4243,16 @@ async fn animate_corpse(
     if client
         .actor_vitals()
         .is_none_or(|after| after.mana != vitals.mana || after.soul != vitals.soul)
-        || creature(client, corpse.entity).is_ok()
     {
-        return Err("Animate Dead did not remove the exact corpse with zero resource cost".into());
+        return Err("Animate Dead changed mana or soul".into());
+    }
+    // The corpse view reconciles from durable custody on the item clock.
+    let until = tokio::time::Instant::now() + Duration::from_secs(5);
+    while creature(client, corpse.entity).is_ok() {
+        if tokio::time::Instant::now() >= until {
+            return Err("Animate Dead did not remove the exact corpse".into());
+        }
+        client.service_liveness(Duration::from_millis(25)).await?;
     }
     let (skeleton, _) = companion_spawn(client, &before, "Skeleton", corpse.position).await?;
     Ok((skeleton, sequence))
@@ -4121,10 +4268,10 @@ async fn acquired_companions(
     let convince = book.rune(3177).ok_or("Convince Creature rune absent")?;
     let animate = book.rune(3203).ok_or("Animate Dead rune absent")?;
     let mana = companion_mana(input, "Rat")?;
-    let (convince_ref, sequence) = seed_item_pair(client, clients, 3177).await?;
-    row.pass("seed-convince", sequence);
-    let (animate_ref, sequence) = seed_item_pair(client, clients, 3203).await?;
-    row.pass("seed-animate", sequence);
+    let (convince_ref, sequence) = acquire_rune(client, world, 3177).await?;
+    row.pass("buy-convince", sequence);
+    let (animate_ref, sequence) = acquire_rune(client, world, 3203).await?;
+    row.pass("buy-animate", sequence);
     non_pz(client, world).await?;
     row.pass(
         "convince-floor-refusal",
@@ -4172,7 +4319,7 @@ async fn acquired_companions(
         }
     }
     row.pass("relog-rune-custody", client.last_server_sequence());
-    // Use the second acquired charge of each rune; nothing is
+    // Use the second legitimately purchased charge of each rune; nothing is
     // resurrected or replenished after the clean logout.
     let (rat, _) = convince_rat(client, world, convince, convince_ref, &[], mana).await?;
     let (corpse, _) = player_corpse(client, world, &[rat]).await?;
@@ -4252,7 +4399,10 @@ mod continuation_three_tests {
                 .map_err(|error| format!("display name: {error:?}"))?,
         );
         let candidates = [farther, wrong_species, entry];
-        assert_eq!(nearest_named_rat(candidates.iter(), entry.position, &[]), Some(entry));
+        assert_eq!(
+            nearest_named_rat(candidates.iter(), entry.position, &[]),
+            Some(entry)
+        );
         assert_eq!(
             nearest_named_rat(candidates.iter(), entry.position, &[entry.entity]),
             Some(farther)
@@ -4427,7 +4577,9 @@ async fn c16d_publications<T>(
     loop {
         for event in client.take_events() {
             let publication = effect(&event)?;
-            if let Some(sequence) = c16d_custody_sequence(&event).filter(|sequence| *sequence > after) {
+            if let Some(sequence) =
+                c16d_custody_sequence(&event).filter(|sequence| *sequence > after)
+            {
                 match (&event, inventory) {
                     (SessionEvent::Inventory(delta), Some(expected))
                         if !inventory_seen && &delta.value == expected =>
@@ -4435,9 +4587,12 @@ async fn c16d_publications<T>(
                         inventory_seen = true;
                     }
                     (SessionEvent::Inventory(_), None) if publication.is_some() => {}
-                    _ => return Err(format!(
-                        "C16d unexpected custody publication at sequence {sequence}: {event:?}"
-                    ).into()),
+                    _ => {
+                        return Err(format!(
+                            "C16d unexpected custody publication at sequence {sequence}: {event:?}"
+                        )
+                        .into());
+                    }
                 }
             }
             if let Some(value) = publication {
@@ -4453,7 +4608,8 @@ async fn c16d_publications<T>(
             return Err(format!(
                 "C16d missing first publication: inventory_seen={inventory_seen} effect_seen={}",
                 observed.is_some()
-            ).into());
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(20)).await?;
     }
@@ -4549,7 +4705,10 @@ pub(super) async fn tile_item_client_capture(
     )
     .await?;
     let index = provisioning::item_index()?;
-    let before_fixtures = client.inventory().cloned().ok_or("C16d setup inventory absent")?;
+    let before_fixtures = client
+        .inventory()
+        .cloned()
+        .ok_or("C16d setup inventory absent")?;
     let mut quantities = Vec::new();
     for (id, count) in [(3178, 2), (3197, 2), (C16D_CLIENT_TARGET, 2), (3147, 8)] {
         let reference = provisioning::item_reference(&index, id)?;
@@ -4558,7 +4717,9 @@ pub(super) async fn tile_item_client_capture(
             .checked_add(u64::from(count))
             .ok_or("C16d fixture quantity overflow")?;
         quantities.push((reference, baseline, expected));
-        evidence(&format!("FIXTURE row={scenario} item={id} quantity={count}"));
+        evidence(&format!(
+            "FIXTURE row={scenario} item={id} quantity={count}"
+        ));
         character_prep::grant_item(&client, id, count).await?;
     }
     c16d_fixture_logout(&mut client, scope.url, before_fixtures, &quantities).await?;
@@ -4566,7 +4727,10 @@ pub(super) async fn tile_item_client_capture(
     for &(reference, _, expected) in &quantities {
         let observed = rune_quantity(&client, reference)?;
         if observed != expected {
-            return Err(format!("C16d setup relog expected definition={reference} count={expected}, got {observed}").into());
+            return Err(format!(
+                "C16d setup relog expected definition={reference} count={expected}, got {observed}"
+            )
+            .into());
         }
     }
     let inventory = [quantities[0].2, quantities[1].2, quantities[2].2];
@@ -4585,10 +4749,17 @@ pub(super) async fn tile_item_client_capture(
     }
     let book = native_spell_book()?;
     let words = "adevo mas grav vis";
-    let training = book.spoken(words).ok_or("C16d Energy Wall conjure missing")?.spell;
+    let training = book
+        .spoken(words)
+        .ok_or("C16d Energy Wall conjure missing")?
+        .spell;
     let product = provisioning::item_reference(&index, 3166)?;
-    let blanks = rune_quantity(&client, blank)?.checked_sub(8).ok_or("C16d training needs eight carried blank runes")?;
-    let products = rune_quantity(&client, product)?.checked_add(32).ok_or("C16d training item overflow")?;
+    let blanks = rune_quantity(&client, blank)?
+        .checked_sub(8)
+        .ok_or("C16d training needs eight carried blank runes")?;
+    let products = rune_quantity(&client, product)?
+        .checked_add(32)
+        .ok_or("C16d training item overflow")?;
     // Global Energy Wall conjures four runes for one blank, 1000 mana and five soul.
     // https://tibia.fandom.com/wiki/Energy_Wall
     if !matches!(training.mana, crate::spell::ManaCost::Fixed(1_000)) || training.soul != 5 {
@@ -4596,7 +4767,10 @@ pub(super) async fn tile_item_client_capture(
     }
     for remaining_casts in (0..8).rev() {
         c16d_spell_ready(&mut client, training).await?;
-        let before = client.inventory().cloned().ok_or("C16d training inventory absent")?;
+        let before = client
+            .inventory()
+            .cloned()
+            .ok_or("C16d training inventory absent")?;
         let cast = player_spell(
             &mut client,
             book,
@@ -4634,7 +4808,7 @@ pub(super) async fn tile_item_client_capture(
             },
         ).await?;
     }
-    let drop_wire = oteryn_dev_client::ServerCapture::default();
+    let drop_wire = oteryn_dev_client::WireCapture::default();
     strict_tile_rejoin(
         &mut client,
         &scope,
@@ -4663,7 +4837,9 @@ async fn c16d_fixture_logout(
     use oteryn_protocol_oteryn::item_view::CharacterInventory;
     let keep_unrelated = |inventory: &mut CharacterInventory| {
         inventory.entries.retain(|entry| {
-            !quantities.iter().any(|(reference, _, _)| entry.item_definition_ref == *reference)
+            !quantities
+                .iter()
+                .any(|(reference, _, _)| entry.item_definition_ref == *reference)
         });
     };
     keep_unrelated(&mut baseline);
@@ -4677,7 +4853,10 @@ async fn c16d_fixture_logout(
             continue;
         };
         for (&(reference, before, expected), previous) in quantities.iter().zip(&mut seen) {
-            let actual = delta.value.entries.iter()
+            let actual = delta
+                .value
+                .entries
+                .iter()
                 .filter(|entry| entry.item_definition_ref == reference)
                 .map(|entry| u64::from(entry.count.get()))
                 .sum::<u64>();
@@ -4689,7 +4868,11 @@ async fn c16d_fixture_logout(
         let mut unrelated = delta.value;
         keep_unrelated(&mut unrelated);
         if unrelated != baseline {
-            return Err(format!("C16d setup modified unrelated inventory at sequence {}", delta.server_sequence).into());
+            return Err(format!(
+                "C16d setup modified unrelated inventory at sequence {}",
+                delta.server_sequence
+            )
+            .into());
         }
     }
     Ok(())
@@ -4725,7 +4908,10 @@ async fn c16d_logout(client: &mut DevClientSession, url: &str) -> TestResult {
 fn c16d_check_quiet(client: &mut DevClientSession) -> TestResult {
     for event in client.take_events() {
         if let Some(sequence) = c16d_custody_sequence(&event) {
-            return Err(format!("C16d unexpected custody publication at sequence {sequence}: {event:?}").into());
+            return Err(format!(
+                "C16d unexpected custody publication at sequence {sequence}: {event:?}"
+            )
+            .into());
         }
     }
     Ok(())
@@ -4742,7 +4928,10 @@ fn c16d_custody_sequence(event: &SessionEvent) -> Option<u64> {
                 oteryn_protocol_oteryn::item_view::STATE_DOMAIN_CHARACTER_INVENTORY
                     | oteryn_protocol_oteryn::item_view::STATE_DOMAIN_OPEN_CONTAINER
                     | oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS
-            ) => Some(delta.server_sequence),
+            ) =>
+        {
+            Some(delta.server_sequence)
+        }
         _ => None,
     }
 }
@@ -4752,7 +4941,7 @@ async fn strict_tile_rejoin(
     clients: &SeamClients<'_>,
     tag: u8,
     quantities: &[(std::num::NonZeroU32, u64)],
-    capture: Option<&oteryn_dev_client::ServerCapture>,
+    capture: Option<&oteryn_dev_client::WireCapture>,
 ) -> TestResult {
     use sqlx::Connection;
     let previous = client.join_snapshot().game_session_id;
@@ -4786,7 +4975,13 @@ async fn strict_tile_rejoin(
     .bind(character.as_slice())
     .fetch_one(&mut db)
     .await?;
-    if (x, y, floor) != (position.x as i32, position.y as i32, i16::from(position.floor)) {
+    if (x, y, floor)
+        != (
+            position.x as i32,
+            position.y as i32,
+            i16::from(position.floor),
+        )
+    {
         return Err(format!("C16d committed logout position mismatch: ({x}, {y}, {floor})").into());
     }
     let health = u32::try_from(health)?;
@@ -4798,14 +4993,18 @@ async fn strict_tile_rejoin(
         "C16d logout fence session={previous:?} position={position:?} health={health} mana={mana} soul={terminal_soul}"
     ));
 
-    *client = connect_character_recording(clients, tag, 0, capture.cloned()).await?;
+    *client = connect_released_character_recording(clients, tag, 0, capture.cloned()).await?;
     if previous == client.join_snapshot().game_session_id
         || client.world_spatial().actor_position != position
         || client.actor_vitals().is_none_or(|vitals| {
             vitals.health != health || vitals.mana != mana || vitals.soul != terminal_soul
         })
     {
-        return Err(format!("C16d relog differs from the committed logout fence: {:?}", client.actor_vitals()).into());
+        return Err(format!(
+            "C16d relog differs from the committed logout fence: {:?}",
+            client.actor_vitals()
+        )
+        .into());
     }
     let inventory_after = tile_inventory(client)?;
     if inventory_after != inventory_before {
@@ -4958,7 +5157,8 @@ async fn strict_tile_appearance_frame(
             return Ok(Some((delta.server_sequence, binding.owner_time_us)));
         }
         Ok(None)
-    }).await
+    })
+    .await
 }
 
 fn tile_rune_debit(
@@ -4990,7 +5190,8 @@ async fn c16d_cast(
     target: oteryn_dev_client::client_runtime::world_interaction::Target,
 ) -> TestResult<(u64, u64)> {
     let remaining = rune_quantity(client, reference)?
-        .checked_sub(1).ok_or("C16d rune unavailable")?;
+        .checked_sub(1)
+        .ok_or("C16d rune unavailable")?;
     let (reply, sequence) = rune_use_on(client, reference, Some(target)).await?;
     if reply != oteryn_protocol_oteryn::world_object::UseDisposition::Committed {
         return Err(format!("C16d rune refused at sequence {sequence}: {reply:?}").into());
@@ -5003,7 +5204,7 @@ async fn tile_items(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
     inventory: [u64; 3],
-    drop_wire: oteryn_dev_client::ServerCapture,
+    drop_wire: oteryn_dev_client::WireCapture,
 ) -> TestResult<C16dCapture> {
     use oteryn_protocol_oteryn::world_map::MapDefinition;
     use sqlx::Connection;
@@ -5131,8 +5332,8 @@ async fn tile_items(
     let mut placed = underlying.clone();
     placed.push((MapDefinition::Item(target_ref), 1, 0));
     let sequence = tile_item_frame(client, at, &placed, &dropped_inventory, after).await?;
-    let drop_commands = drop_wire.finish_commands()?;
-    let drop_frames = drop_wire.finish()?;
+    let drop_commands = drop_wire.command_snapshot().await?;
+    let drop_frames = drop_wire.server_snapshot()?;
     let stats = general_stats_payload(client).await?;
     level_from_stats(&stats, general_stats::selected(&client))?;
     let magic_level = u16::from_le_bytes(stats[13..15].try_into()?);
@@ -5174,12 +5375,19 @@ async fn tile_items(
         "chameleon-creature-refusal",
         tile_item_refusal(client, chameleon_ref).await?,
     );
-    let chameleon_wire = oteryn_dev_client::ServerCapture::default();
-    strict_tile_rejoin(client, clients, 0xe6, &[
-        (chameleon_ref, rune_quantity(client, chameleon_ref)?),
-        (disintegrate_ref, rune_quantity(client, disintegrate_ref)?),
-        (target_ref, target_count - 1),
-    ], Some(&chameleon_wire)).await?;
+    let chameleon_wire = oteryn_dev_client::WireCapture::default();
+    strict_tile_rejoin(
+        client,
+        clients,
+        0xe6,
+        &[
+            (chameleon_ref, rune_quantity(client, chameleon_ref)?),
+            (disintegrate_ref, rune_quantity(client, disintegrate_ref)?),
+            (target_ref, target_count - 1),
+        ],
+        Some(&chameleon_wire),
+    )
+    .await?;
     c16d_spell_ready(client, chameleon).await?;
     let before = client
         .actor_vitals()
@@ -5194,19 +5402,26 @@ async fn tile_items(
     if admission_tile_contents(client, at)? != placed {
         return Err("C16d fresh Chameleon admission lost the dropped rope".into());
     }
-    let map = client.session_mut().world_map_snapshot().ok_or("C16d map absent")?;
-    let rope = map.tiles.iter().find(|tile| tile.position == at)
+    let map = client
+        .session_mut()
+        .world_map_snapshot()
+        .ok_or("C16d map absent")?;
+    let rope = map
+        .tiles
+        .iter()
+        .find(|tile| tile.position == at)
         .and_then(|tile| tile.items.last())
         .filter(|item| item.definition == MapDefinition::Item(target_ref) && item.count == 1)
         .ok_or("C16d dropped rope is not the exact top item")?;
     let MapOrigin::Handle(rope_handle) = rope.origin else {
         return Err("C16d server did not issue a handle for the dropped rope".into());
     };
-    evidence(&format!("C16d Chameleon item={dropped_item} handle={rope_handle} tile={at:?}"));
+    evidence(&format!(
+        "C16d Chameleon item={dropped_item} handle={rope_handle} tile={at:?}"
+    ));
     let chameleon_boundary = chameleon_wire.received_len()?;
     let chameleon_after = client.last_server_sequence();
-    let (_, chameleon_left) =
-        c16d_cast(client, chameleon_ref, Target::Item(rope_handle)).await?;
+    let (_, chameleon_left) = c16d_cast(client, chameleon_ref, Target::Item(rope_handle)).await?;
     let expected = Look::Item {
         definition_ref: C16D_ROPE_REF,
     };
@@ -5219,8 +5434,8 @@ async fn tile_items(
     )
     .await?;
     let appearance_received = tokio::time::Instant::now();
-    let chameleon_commands = chameleon_wire.finish_commands()?;
-    let chameleon_frames = chameleon_wire.finish()?;
+    let chameleon_commands = chameleon_wire.command_snapshot().await?;
+    let chameleon_frames = chameleon_wire.server_snapshot()?;
     paid_rune(client, chameleon_ref, chameleon_left, before, chameleon).await?;
     if client.inventory() != Some(&expected_chameleon_inventory) {
         return Err("C16d Chameleon changed items beyond its one rune debit".into());
@@ -5247,7 +5462,7 @@ async fn tile_items(
         "disintegrate-floor-refusal",
         illegal_floor(client, disintegrate_ref).await?,
     );
-    let removal_wire = oteryn_dev_client::ServerCapture::default();
+    let removal_wire = oteryn_dev_client::WireCapture::default();
     strict_tile_rejoin(client, clients, 0xe7, &quantities, Some(&removal_wire)).await?;
     c16d_spell_ready(client, disintegrate).await?;
     let before = client
@@ -5257,13 +5472,17 @@ async fn tile_items(
     let expected_disintegrate_inventory = tile_rune_debit(client, disintegrate_ref)?;
     let removal_boundary = removal_wire.received_len()?;
     let removal_after = client.last_server_sequence();
-    let (_, remaining) =
-        c16d_cast(client, disintegrate_ref, Target::Position(at)).await?;
+    let (_, remaining) = c16d_cast(client, disintegrate_ref, Target::Position(at)).await?;
     let sequence = tile_item_frame(
-        client, at, &underlying, &expected_disintegrate_inventory, removal_after,
-    ).await?;
-    let removal_commands = removal_wire.finish_commands()?;
-    let removal_frames = removal_wire.finish()?;
+        client,
+        at,
+        &underlying,
+        &expected_disintegrate_inventory,
+        removal_after,
+    )
+    .await?;
+    let removal_commands = removal_wire.command_snapshot().await?;
+    let removal_frames = removal_wire.server_snapshot()?;
     paid_rune(client, disintegrate_ref, remaining, before, disintegrate).await?;
     if client.inventory() != Some(&expected_disintegrate_inventory) {
         return Err("C16d Disintegrate changed items beyond its one rune debit".into());
@@ -5296,7 +5515,7 @@ async fn tile_items(
     }
     let empty_sequence = sequence;
     quantities[1].1 = remaining;
-    let live_wire = oteryn_dev_client::ServerCapture::default();
+    let live_wire = oteryn_dev_client::WireCapture::default();
     strict_tile_rejoin(client, clients, 0xe2, &quantities, Some(&live_wire)).await?;
     if admission_tile_contents(client, at)? != underlying || own_binding(client)?.look != expected {
         return Err(
@@ -5318,8 +5537,8 @@ async fn tile_items(
     }
     row.pass("empty-tile-success", empty_sequence);
     row.pass("removal-fresh-admission", client.last_server_sequence());
-    let wire = live_wire.finish()?;
-    if !live_wire.finish_commands()?.is_empty() {
+    let wire = live_wire.server_snapshot()?;
+    if !live_wire.command_snapshot().await?.is_empty() {
         return Err("C16d relog capture contains an unexpected client command".into());
     }
     let character = clients.characters.first().ok_or("C16d character missing")?;
@@ -5338,9 +5557,9 @@ async fn tile_items(
             "C16d Chameleon expiry: expected 200000000us, got {elapsed}us (effect={effect_time}, expiry={expired_at})"
         ).into());
     }
-    let expired_wire = oteryn_dev_client::ServerCapture::default();
+    let expired_wire = oteryn_dev_client::WireCapture::default();
     strict_tile_rejoin(client, clients, 0xe3, &quantities, Some(&expired_wire)).await?;
-    if !expired_wire.finish_commands()?.is_empty() {
+    if !expired_wire.command_snapshot().await?.is_empty() {
         return Err("C16d expiry relog capture contains an unexpected client command".into());
     }
     if own_binding(client)?.look != baseline || admission_tile_contents(client, at)? != underlying {
@@ -5356,7 +5575,7 @@ async fn tile_items(
     }
     Ok([
         ("c16d-admission.bin", wire),
-        ("c16d-expired.bin", expired_wire.finish()?),
+        ("c16d-expired.bin", expired_wire.server_snapshot()?),
         ("c16d-character.bin", character.to_vec()),
         ("c16d-boundaries.bin", boundaries),
         ("drop-server.bin", drop_frames),

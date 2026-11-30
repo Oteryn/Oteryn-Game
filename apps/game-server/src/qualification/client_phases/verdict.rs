@@ -337,10 +337,16 @@ impl Watch {
                 format!("not run: blocked by {root}"),
             ));
         }
-        let _active = Active::enter(self);
+        // An indexed caller already owns the idle deadline for the whole row.
+        // Keep its progress sink active inside the legacy reporter's wall-clock bound.
+        let enclosing = self.harness.active().clone();
+        let indexed = enclosing
+            .as_ref()
+            .filter(|watch| self.scenario.is_none() && watch.scenario.is_some());
+        let _active = indexed.is_none().then(|| Active::enter(self));
         self.touch("start");
         let watchdog = async {
-            let Some(limit) = self.harness.no_progress else {
+            let Some(limit) = self.harness.no_progress.filter(|_| indexed.is_none()) else {
                 return std::future::pending().await;
             };
             loop {
@@ -384,7 +390,7 @@ impl Watch {
             } => match result {
                 Ok(result) => result,
                 Err(_) => {
-                    let phase = self.state().phase;
+                    let phase = indexed.unwrap_or(self).state().phase;
                     Err(self.stall(Cause::Deadline { phase }, deadline.into()))
                 }
             },
@@ -816,6 +822,12 @@ impl Groups {
             }
         }
         Ok(Self(Some(selected)))
+    }
+
+    pub(super) fn only(&self, group: &str) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|selected| selected.len() == 1 && selected.contains(group))
     }
 
     pub(super) fn runs(&self, group: &str) -> bool {

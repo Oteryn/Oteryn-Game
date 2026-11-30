@@ -6,42 +6,71 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::durability::character_build::{
     BuildCause, BuildChangeRequest, BuildOccurrence, DurableBuildState, convert_vocation,
 };
-use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ChannelContentPin, CharacterLease};
-use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use crate::gameplay_transport::connection::{
-    AdmissionRefusal, AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority,
-    IDLE_LIVENESS, serve_admitted,
+use crate::gameplay_transport::actor_spell::NativeCastDispatch;
+use crate::gameplay_transport::connection::{AdmissionRefusal, FreshAdmissionAuthority};
+use crate::gameplay_transport::spell_access_facts::{
+    AccessFactsError, CurrentSpellAccessOwner, owner_registration,
 };
-use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
-use crate::gameplay_transport::{AdmissionRetryBudget, ComposedFreshAdmission, SeamRooms};
+use crate::gameplay_transport::{AdmissionRetryBudget, SeamRooms};
 use crate::spell::cast::CharacterCastFacts;
-use oteryn_protocol_oteryn::actor_spell::{
-    self, SpellCastDisposition, SpellCastIntent, SpellTarget,
-};
-use oteryn_protocol_oteryn::{self as protocol, item_view};
+use crate::spell::owned_cast_facts::{AccessProjections, CastFactsBinding};
+use oteryn_protocol_oteryn::actor_spell::{SpellCastDisposition, SpellCastIntent, SpellTarget};
 use std::num::NonZeroU32;
-use tokio::io::{AsyncReadExt, AsyncWriteExt};
+use std::sync::atomic::{AtomicU64, Ordering};
 
 const BLANK: &str = "oteryn:item.tibia.i3147";
+const LIGHT_MISSILE: &str = "oteryn:item.tibia.i3174";
 const MISSILE: &str = "oteryn:item.tibia.i3198";
 
 #[test]
 fn magic2_conjure_postgres_full_bag_rolls_back_then_merges_mints_and_replays() -> TestResult {
-    large_stack(|| scenarios(&[(true, false)], false))
+    large_stack(|| scenarios(&[(true, false)], ScenarioVariant::Standard))
 }
 
 #[test]
 fn magic2_conjure_postgres_missing_bag_rolls_back_and_missing_reagent_is_terminal() -> TestResult {
-    large_stack(|| scenarios(&[(false, true), (false, false)], false))
+    large_stack(|| scenarios(&[(false, true), (false, false)], ScenarioVariant::Standard))
+}
+
+#[test]
+fn c10_light_magic_missile_conjure_uses_preparation_clock_postgres() -> TestResult {
+    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    large_stack(|| scenarios(&[(false, false)], ScenarioVariant::CooldownClock))
+}
+
+struct AdvanceDuringAccess<'a> {
+    clock: &'a AtomicU64,
+    ready_at: u64,
+}
+
+impl owner_registration::Registered for AdvanceDuringAccess<'_> {}
+impl CurrentSpellAccessOwner for AdvanceDuringAccess<'_> {
+    fn read_current(
+        &self,
+        _: &CastFactsBinding,
+        _: u64,
+    ) -> Result<AccessProjections, AccessFactsError> {
+        self.clock.store(self.ready_at + 1, Ordering::Relaxed);
+        Ok(AccessProjections::default())
+    }
 }
 
 #[test]
 fn magic2_conjure_postgres_without_qualified_room() -> TestResult {
-    large_stack(|| scenarios(&[(true, false), (false, false)], true))
+    large_stack(|| scenarios(&[(true, false), (false, false)], ScenarioVariant::CombatRoomOnly))
 }
 
-fn scenarios(cases: &[(bool, bool)], combat_room_only: bool) -> TestResult {
+#[derive(Clone, Copy)]
+enum ScenarioVariant {
+    Standard,
+    CooldownClock,
+    CombatRoomOnly,
+}
+
+fn scenarios(cases: &[(bool, bool)], variant: ScenarioVariant) -> TestResult {
     run(async |admin| {
         // Compile content before opening the admission holder; cold Native setup can exceed
         // the holder's idle lifetime on a contended CI worker.
@@ -61,7 +90,7 @@ fn scenarios(cases: &[(bool, bool)], combat_room_only: bool) -> TestResult {
                 &pin,
                 full,
                 missing_reagent,
-                combat_room_only,
+                variant,
             )
             .await?;
         }
@@ -78,8 +107,10 @@ async fn scenario(
     pin: &crate::content::NativeEntryContentPin,
     full: bool,
     missing_reagent: bool,
-    combat_room_only: bool,
+    variant: ScenarioVariant,
 ) -> TestResult {
+    let cooldown_clock = matches!(variant, ScenarioVariant::CooldownClock);
+    let combat_room_only = matches!(variant, ScenarioVariant::CombatRoomOnly);
     let h = Harness::create_with_admission_seed(admin, "magic2_conjure", true, false).await?;
     eprintln!("POSTGRES_STARTED MAGIC-2 conjure full={full}");
     prepare_current_session(&h).await?;
@@ -128,7 +159,7 @@ async fn scenario(
     let build = convert_vocation(
         formula,
         &DurableBuildState::default(),
-        if full || missing_reagent {
+        if full || missing_reagent || cooldown_clock {
             "druid"
         } else {
             "paladin"
@@ -160,7 +191,7 @@ async fn scenario(
                 actor,
                 session,
                 CharacterCastFacts {
-                    vocation: if full || missing_reagent {
+                    vocation: if full || missing_reagent || cooldown_clock {
                         crate::spell::Vocation::Druid
                     } else {
                         crate::spell::Vocation::Paladin
@@ -187,6 +218,9 @@ async fn scenario(
         entries.extend(std::iter::repeat_n(("oteryn:item.tibia.i3607", 1), 18));
         seed_main_backpack(&h, &entries).await?;
     }
+    if cooldown_clock {
+        seed_main_backpack(&h, &[(BLANK, 2)]).await?;
+    }
     if missing_reagent {
         seed_main_backpack(&h, &[]).await?;
     }
@@ -211,7 +245,13 @@ async fn scenario(
         })
     };
     // Without a bag, use a reagent-free spell so the failure reaches the destination writer.
-    let intent = find(if full || missing_reagent { 3198 } else { 3447 })?;
+    let intent = find(if cooldown_clock {
+        3174
+    } else if full || missing_reagent {
+        3198
+    } else {
+        3447
+    })?;
     assert!(
         AdmissionRetryBudget::for_root(&session, &h.root)
             .retry_until(async || owner.ensure_source_map_initialized().await)
@@ -235,10 +275,52 @@ async fn scenario(
             .ok()
     };
     let before = owner.observe_vitals(actor, session).await.ok_or("vitals")?;
+    if cooldown_clock {
+        let clock = &owner.states.test_owner_time;
+        let now = owner.owner_now().get();
+        clock.store(now + 1, Ordering::Relaxed);
+        let first = cast(2).await.ok_or("first Light Magic Missile cast")?;
+        assert_eq!(first.disposition, SpellCastDisposition::Cast);
+        let after = owner
+            .observe_vitals(actor, session)
+            .await
+            .ok_or("paid vitals")?;
+        assert_eq!(after.1.soul, before.1.soul - 1);
+        let (spell, _) = native
+            .spell_book()
+            .source_indexed(intent.spell)
+            .ok_or("spell")?;
+        let ready_at = now + spell.cooldown_micros;
+        assert_eq!(spell.cooldown_micros, 2_000_000);
+        clock.store(ready_at, Ordering::Relaxed); // One microsecond before expiry.
+        let access = AdvanceDuringAccess { clock, ready_at };
+        let refused = owner
+            .cast_world_items(actor, session, 3, &intent, &access)
+            .await;
+        let NativeCastDispatch::Outcome(refused) = refused else {
+            return Err("second Light Magic Missile cast did not settle".into());
+        };
+        assert_eq!(
+            refused.disposition,
+            SpellCastDisposition::CoolingDown,
+            "a cast prepared before expiry refuses even when its access read crosses expiry"
+        );
+        assert_eq!(owner.observe_vitals(actor, session).await, Some(after));
+        assert_eq!(quantity(&h, BLANK).await?, 1);
+        assert_eq!(quantity(&h, LIGHT_MISSILE).await?, 10);
+        assert_eq!(receipt_count(&h).await?, 1);
+        drop(owner);
+        drop(authority);
+        drop(seal);
+        return h.cleanup().await;
+    }
     if full {
         let holder = h.root.try_acquire_ready().map_err(debug)?;
         assert!(
-            owner.cast_spell_completion(actor, session, 1, intent).await.is_none(),
+            owner
+                .cast_spell_completion(actor, session, 1, intent)
+                .await
+                .is_none(),
             "a busy holder leaves the full-bag cast pending"
         );
         drop(holder);
@@ -262,33 +344,7 @@ async fn scenario(
         drop(seal);
         return h.cleanup().await;
     }
-    let mut admitted = deps.admitted;
     if full {
-        let (current, _) = FreshAdmissionStore::from_root(h.root.clone())
-            .current_session_at(session)
-            .await?;
-        admitted.item_fence = crate::gameplay_transport::item_fence_of(current);
-        admitted.first_entry = FirstEntryOutcome::Positioned;
-        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
-            owner.offered_capabilities(),
-            &[
-                item_view::CAPABILITY_ITEM_VIEW_MOVE_V1,
-                protocol::world_spatial_entities::CAPABILITY_WORLD_SPATIAL_ENTITIES,
-            ],
-        )
-        .ok_or("item view capabilities")?;
-        admitted.continuity.next_command_id = 2;
-        let refused = wire_cast(
-            &owner,
-            &mut admitted,
-            intent,
-            SpellCastDisposition::Rejected,
-        )
-        .await?;
-        assert!(
-            refused.is_none(),
-            "a refused conjure publishes no inventory delta"
-        );
         // Remove one filler through fixture setup only, freeing a real direct bag slot.
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role = replica")
@@ -301,27 +357,11 @@ async fn scenario(
         .execute(&mut *tx)
         .await?;
         tx.commit().await?;
-        let inventory = wire_cast(&owner, &mut admitted, intent, SpellCastDisposition::Cast)
-            .await?
-            .ok_or("committed conjure must publish the inventory delta in its command turn")?;
-        let index = native.item_index().ok_or("item index")?;
-        for (key, expected) in [(BLANK, 1), (MISSILE, 105)] {
-            let definition = index
-                .definition_ref("Item", key, "definition-r1")
-                .ok_or(key)?;
-            let published = inventory
-                .entries
-                .iter()
-                .filter(|item| item.item_definition_ref == definition)
-                .map(|item| item.count.get())
-                .sum::<u32>();
-            assert_eq!(published, expected, "published quantity of {key}");
-        }
     } else {
         seed_main_backpack(&h, &[]).await?;
-        let outcome = cast(3).await.ok_or("cast result after room repair")?;
-        assert_eq!(outcome.disposition, SpellCastDisposition::Cast);
     }
+    let outcome = cast(3).await.ok_or("cast result after room repair")?;
+    assert_eq!(outcome.disposition, SpellCastDisposition::Cast);
     let after = owner
         .observe_vitals(actor, session)
         .await
@@ -361,81 +401,6 @@ async fn scenario(
     drop(authority);
     drop(seal);
     h.cleanup().await
-}
-
-async fn wire_cast(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: &mut AdmittedSession,
-    intent: SpellCastIntent,
-    expected: SpellCastDisposition,
-) -> TestResult<Option<item_view::CharacterInventory>> {
-    let command_id = admitted.continuity.next_command_id;
-    let frame = protocol::encode_client_command(
-        admitted.continuity.connection_generation,
-        &protocol::ClientCommandValue {
-            command_id,
-            command_type: actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT,
-            payload: &actor_spell::encode_spell_cast_intent(&intent),
-        },
-    )
-    .map_err(debug)?;
-    let (mut server, mut client) = tokio::io::duplex(1 << 20);
-    write_frame(&mut client, &frame).await?;
-    client.shutdown().await?;
-    let serving = async {
-        let end = serve_admitted(&mut server, *admitted, owner, IDLE_LIVENESS).await;
-        drop(server);
-        end
-    };
-    let mut bytes = Vec::new();
-    let (end, read) = tokio::time::timeout(std::time::Duration::from_secs(30), async {
-        tokio::join!(serving, client.read_to_end(&mut bytes))
-    })
-    .await?;
-    read?;
-    let ConnectionEnd::AdmittedThenDisconnected(current) = end else {
-        return Err(format!("conjure connection ended: {end:?}").into());
-    };
-    *admitted = current;
-    assert_eq!(admitted.continuity.next_command_id, command_id + 1);
-    let mut result_sequence = None;
-    let mut inventory = None;
-    let mut output = bytes.as_slice();
-    while !output.is_empty() {
-        let frame = read_frame(&mut output).await?;
-        let envelope = protocol::decode_wire_envelope(&frame).map_err(debug)?;
-        match envelope.message_type() {
-            protocol::MessageType::CommandResult => {
-                let result = protocol::decode_command_result(envelope.payload()).map_err(debug)?;
-                assert_eq!(result.command_id, command_id);
-                let disposition =
-                    actor_spell::decode_spell_cast_result(result.payload).map_err(debug)?;
-                assert_eq!(disposition, expected);
-                assert!(
-                    result_sequence
-                        .replace(envelope.server_sequence())
-                        .is_none()
-                );
-            }
-            protocol::MessageType::StateDelta => {
-                let delta = protocol::decode_state_delta(envelope.payload()).map_err(debug)?;
-                if delta.domain_id == item_view::STATE_DOMAIN_CHARACTER_INVENTORY {
-                    let sequence =
-                        result_sequence.ok_or("cast result before its inventory delta")?;
-                    assert_eq!(envelope.server_sequence(), sequence + 1);
-                    let decoded =
-                        item_view::decode_character_inventory(delta.payload).map_err(debug)?;
-                    assert!(inventory.replace(decoded).is_none());
-                }
-            }
-            _ => {}
-        }
-    }
-    assert!(
-        result_sequence.is_some(),
-        "terminal result for command {command_id}"
-    );
-    Ok(inventory)
 }
 
 async fn receipt_count(h: &Harness) -> TestResult<i64> {

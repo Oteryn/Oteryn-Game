@@ -22,7 +22,7 @@ impl Outbox {
     pub(in crate::play) fn inventory_end(&self) {
         self.equipment_initialize(false);
         let mut mailbox = lock(&self.0);
-        mailbox.world_context.targeting = None;
+        mailbox.world_context.clear_targeting();
         mailbox.use_with_pending = false;
         mailbox.inventory = Default::default();
         mailbox.item_movement = Default::default();
@@ -35,6 +35,16 @@ impl Outbox {
 }
 
 impl PlayLink {
+    #[cfg(bevy_shell)]
+    pub(crate) fn main_backpack_handle(&self) -> Option<oteryn_session::ItemHandle> {
+        lock(&self.mailbox)
+            .inventory
+            .inventory
+            .as_ref()?
+            .main_backpack
+            .map(|item| item.handle)
+    }
+
     #[must_use]
     pub fn inventory_panel(&self) -> oteryn_client_ui::inventory::InventoryPanel {
         lock(&self.mailbox).inventory.clone()
@@ -134,3 +144,7 @@ impl crate::play::mailbox::Mailbox {
         }
     }
 }
+
+#[cfg(test)]
+#[path = "tests/e2e_c20b.rs"]
+mod e2e_c20b;
