@@ -230,6 +230,7 @@ fn documents() -> Result<Vec<Document>, String> {
             })
             .collect(),
     });
+    documents.push(feaster_of_souls_deaths());
     // Reuse the published Mission57 transition for each damaging player.
     documents.push(Document {
         schema: 1,
@@ -299,6 +300,58 @@ fn documents() -> Result<Vec<Document>, String> {
     });
     Ok(documents)
 }
+
+fn feaster_of_souls_deaths() -> Document {
+    let (tracks, rules) = [
+        ("the_dread_maiden", "dread_maiden_killed"),
+        ("the_fear_feaster", "fear_feaster_killed"),
+        ("the_pale_worm", "pale_worm_killed"),
+        ("the_unwelcome", "unwelcome_killed"),
+    ]
+    .into_iter()
+    .map(|(creature, flag)| {
+        let track =
+            format!("oteryn:quest-progress/crystalserver/quest/u12_30/feaster_of_souls/{flag}");
+        (
+            Track {
+                key: track.clone(),
+                initial: -1,
+                min: -1,
+                max: 1,
+            },
+            Rule {
+                creature: format!("oteryn:creature.{creature}"),
+                creature_aliases: Vec::new(),
+                transition: format!("oteryn:quest-transition/feaster-of-souls/{creature}-death"),
+                effects: vec![Effect {
+                    track,
+                    default: -1,
+                    from: Comparison {
+                        kind: "any".into(),
+                        value: 0,
+                    },
+                    set: Some(1),
+                    add: None,
+                }],
+                room: None,
+                top_damage_only: false,
+                top_damage_party: false,
+                define_transition: true,
+                epoch_tracks: None,
+                quest: String::new(),
+            },
+        )
+    })
+    .unzip();
+    Document {
+        schema: 1,
+        runtime_enabled: true,
+        quest: "oteryn:quest.feaster_of_souls_quest".into(),
+        rules,
+        tracks,
+    }
+}
+
 pub const ARBAZILOTH_ENRAGED: &str = "oteryn:creature.enraged_arbaziloth";
 const ARBAZILOTH_QUEST: &str = "oteryn:quest.no_rest_for_the_wicked_quest";
 const HARD_KILLS: &str =
@@ -672,6 +725,47 @@ pub(super) fn retain_overlord_predecessor(
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn feaster_of_souls_kill_credit_advances_stage() -> Result<(), String> {
+        let book = crate::quest::loader::load_embedded_quest_state("feaster-of-souls-death-credit")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = book.catalogue();
+        let quest = "oteryn:quest.feaster_of_souls_quest";
+        let mut tracks = BTreeMap::new();
+        for (creature, flag) in [
+            ("the_dread_maiden", "dread_maiden_killed"),
+            ("the_fear_feaster", "fear_feaster_killed"),
+            ("the_pale_worm", "pale_worm_killed"),
+            ("the_unwelcome", "unwelcome_killed"),
+        ] {
+            let key = format!("oteryn:quest-transition/feaster-of-souls/{creature}-death");
+            let track =
+                format!("oteryn:quest-progress/crystalserver/quest/u12_30/feaster_of_souls/{flag}");
+            let rule = rule(&key).ok_or_else(|| format!("missing {creature} death binding"))?;
+            assert!(rule.matches_creature(&format!("oteryn:creature.{creature}")));
+            assert!(rule.recipient([0, 0, 0], true));
+            assert!(!rule.recipient([0, 0, 0], false));
+            assert!(active(&tracks).contains(&key.as_str()));
+            let changes = catalogue
+                .evaluate(
+                    catalogue.transition(&key).ok_or("missing transition")?,
+                    &tracks,
+                    0,
+                )
+                .map_err(|error| format!("{error:?}"))?;
+            assert_eq!(changes.len(), 1);
+            assert_eq!(changes[0].track, track);
+            assert_eq!(changes[0].before, -1);
+            assert_eq!(changes[0].after, 1);
+            tracks.insert(track, changes[0].after);
+        }
+        let prior = crate::quest::published_quest_pins::hash(
+            b"8acd6fe89881104501808fa833169fcd09e67d205bb507260ace598c0760fdb5",
+        );
+        assert!(crate::quest::npc_rules::legacy_defaults(catalogue, quest, &prior).is_some());
+        Ok(())
+    }
 
     #[test]
     fn the_gravedigger_of_drefia_kill_credit_advances_stage() -> Result<(), String> {

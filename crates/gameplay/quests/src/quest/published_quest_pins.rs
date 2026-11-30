@@ -515,6 +515,13 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         )],
     ),
     (
+        "oteryn:quest.feaster_of_souls_quest",
+        hash(b"7c08681102af71573c120d922e239bcc2670ca46bf255779feeb84bc715cece2"),
+        &[hash(
+            b"8acd6fe89881104501808fa833169fcd09e67d205bb507260ace598c0760fdb5",
+        )],
+    ),
+    (
         "oteryn:quest.the_gravedigger_of_drefia_quest",
         hash(b"35fe5d0a0cff3a0feee0c14d2d1c8a81bc1c86a3f676a450a33903202d0c7586"),
         &[hash(
