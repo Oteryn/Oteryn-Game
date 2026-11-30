@@ -123,7 +123,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // Exhaustion fails this session closed; never reuse an observed version.
                 entry.copy = entry.version.checked_add(1).and_then(|version| {
                     entry.version = version;
-                    copy
+                    let mut copy = copy?;
+                    // Arena commits can publish after this reload read its snapshot.
+                    if let Some(previous) = &entry.copy {
+                        copy.merge_arena_journal(previous);
+                    }
+                    Some(copy)
                 });
             }
             entry.retry_at = retry_at;

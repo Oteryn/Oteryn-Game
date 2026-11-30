@@ -332,6 +332,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 
+    fn publish_arena_journal(&self, session: GameSessionId, state: &MatchState) {
+        if let Ok(mut sessions) = self.states.quest_sessions.lock()
+            && let Some(entry) = sessions.get_mut(&session)
+            && let Some(copy) = entry.copy.as_mut()
+            && copy.observe_arena_journal(state)
+        {
+            if let Some(version) = entry.version.checked_add(1) {
+                entry.version = version;
+            } else {
+                entry.copy = None;
+            }
+        }
+    }
+
     async fn arena_match_native(
         &self,
         caller: ArenaCaller,
@@ -403,6 +417,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_arena_match(self.character, self.holder, fence, cause, payload)
             .await
             .ok()?;
+        self.publish_arena_journal(session, &read.state);
         if let Some(replay) = read.replay {
             return Some(replay);
         }
@@ -655,6 +670,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // The fee owner can refuse the proposed entry atomically. Project only
         // the state it committed, never the unpaid proposal.
         after.reconcile_arena_refusal(&before, result.disposition, &result.state);
+        if result.disposition == D::Applied {
+            self.publish_arena_journal(session, &after);
+        }
         if result.disposition != D::Applied
             && !matches!(result.disposition, D::TimedOut)
             && after == before

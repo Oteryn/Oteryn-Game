@@ -253,6 +253,7 @@ impl DurabilityRoot {
                     .bind(id)
                     .fetch_one(&mut *tx)
                     .await?;
+                    let arena_journal = super::super::arena_match::journal::read(&mut tx, character).await?;
                     commit_semantic_read(tx, deadline).await?;
                     if over(&tracks, QUESTSTATE0_RL_01.min(QUESTSTATE0_RL_08_TRACKS))
                         || over(&states, QUESTSTATE0_RL_05.min(QUESTSTATE0_RL_08_STATES))
@@ -272,6 +273,7 @@ impl DurabilityRoot {
                                     .map_err(|_| DurabilityError::InvalidStoredState)
                             })
                             .transpose()?,
+                        arena_journal,
                         save_event_snapshot_valid: true,
                         save_event_epoch: root.as_ref().map(|row|row.try_get::<Option<String>,_>("save_event_epoch"))
                             .transpose()?.flatten().map(|epoch|epoch.parse::<u64>().map_err(|_|DurabilityError::InvalidStoredState)).transpose()?,
@@ -620,7 +622,12 @@ impl oteryn_gameplay_quests::quest::log::QuestLogFacts for QuestStateCopy {
                 });
             }
         }
-        self.tracks().get(track).copied()
+        self.arena_journal.track_value(track).or_else(|| self.tracks().get(track).copied())
+    }
+
+    fn native_completion(&self, quest: &str) -> Option<bool> {
+        (quest == oteryn_gameplay_quests::quest::barbarian_arena::journal::QUEST)
+            .then_some(self.arena_journal.is_complete())
     }
 
     fn quest_state(

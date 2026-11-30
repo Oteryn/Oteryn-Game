@@ -310,6 +310,7 @@ pub struct SaveEventQuestProgress {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct QuestStateCopy {
     character_revision: Option<CharacterRevision>,
+    arena_journal: oteryn_gameplay_quests::quest::barbarian_arena::journal::RankProgress,
     tracks: BTreeMap<String, i64>,
     projected_initials: BTreeSet<String>,
     states: BTreeMap<String, QuestStateRecord>,
@@ -324,6 +325,14 @@ pub struct QuestStateCopy {
 }
 
 impl QuestStateCopy {
+    pub fn observe_arena_journal(&mut self, state: &super::arena_match::MatchState) -> bool {
+        self.arena_journal.observe(state.rank, state.completed)
+    }
+
+    pub fn merge_arena_journal(&mut self, previous: &Self) {
+        self.arena_journal.merge(previous.arena_journal);
+    }
+
     /// Whether this copy contains a save-scoped profile or source-cycle quest.
     #[must_use]
     pub fn has_save_event_scope(&self) -> bool {

@@ -6,6 +6,8 @@
 //! These are proposals, not write authority. The production owner must separately
 //! retain the current exclusive pit lease and native most-damage attribution.
 
+pub mod journal;
+
 pub const KICK_AFTER_SECONDS: u64 = 600;
 pub const KICK_POSITION: [i32; 3] = [32251, 31098, -6];
 pub const REWARD_POSITION: [i32; 3] = [32222, 31080, -6];

@@ -120,6 +120,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 continue;
             };
+            self.publish_arena_journal(session, &state);
             let already_left = {
                 let mut runtime = self.runtime.lock().await;
                 if !self.arena_poll_current(&runtime, actor, fence) {

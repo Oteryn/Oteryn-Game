@@ -128,3 +128,39 @@ fn quest_log_content_rejects_corrupt_captured_prose() {
     texts["texts"][0]["text"] = "corrupted".into();
     assert!(parse(QUESTS, &texts.to_string(), &lowered).is_err());
 }
+
+#[test]
+fn arena_journal_admits_all_three_retained_missions() -> Result<(), String> {
+    let lowered = super::super::super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| format!("{error:?}"))?;
+    let loaded = load_embedded_quest_log(&lowered)?;
+    let journal = loaded
+        .content
+        .active()
+        .quests()
+        .iter()
+        .find(|quest| quest.key == "oteryn:quest.the_ultimate_challenges")
+        .ok_or("missing arena journal")?;
+    assert_eq!(journal.missions.len(), 3);
+    assert_eq!(
+        journal.start.as_ref(),
+        Some(&(journal.missions[0].track.clone(), 1))
+    );
+    let mut progress = crate::quest::barbarian_arena::journal::RankProgress::default();
+    for (index, mission) in journal.missions.iter().enumerate() {
+        let rank = u8::try_from(index + 1).map_err(|error| error.to_string())?;
+        assert_eq!(progress.track_value(&mission.track), Some(0));
+        progress.observe(rank, rank - 1);
+        assert_eq!(
+            progress.track_value(&mission.track),
+            Some(mission.start_value)
+        );
+        progress.observe(rank, rank);
+        assert_eq!(
+            progress.track_value(&mission.track),
+            Some(mission.end_value)
+        );
+        assert!(matches!(&mission.journal, QuestJournal::PerStage(stages) if stages.len() == 2));
+    }
+    Ok(())
+}
