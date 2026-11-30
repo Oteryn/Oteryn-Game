@@ -106,7 +106,11 @@ class CanonicalVariantTests(unittest.TestCase):
         seen = set()
         for row in self.records:
             d = row['definition']; original = d['source_variant']['source_claim']
-            self.assertEqual(d['claim'], original['claim'])
+            expected = copy.deepcopy(original['claim'])
+            if d['identity']['key'] == 'oteryn:reward-claim.quest.u8_6.an_interest_in_botany.botany_almanach':
+                self.assertEqual(expected['repeat'], {'kind': 'once'})
+                expected['repeat'] = {'kind': 'cooldown', 'hours': 168}
+            self.assertEqual(d['claim'], expected)
             for p, old in zip(d['placements'], original['placements']):
                 self.assertEqual(p['reward'].keys(), old['reward'].keys())
                 for field in ('key_binding', 'written_text'):

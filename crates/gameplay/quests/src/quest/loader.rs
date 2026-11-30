@@ -262,6 +262,8 @@ fn admit_native_bindings(
         super::completion_sets::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::world_callbacks::retain_tinder_box_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_shadows_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     // An empty binding snapshot keeps the predecessor set from the legacy loader.
@@ -285,6 +287,8 @@ pub(super) fn lower_embedded_quest_state(
         super::lions_rock::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::world_change_journals::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    lowered.catalogue =
+        super::carried_demand::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::last_creep_native::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =

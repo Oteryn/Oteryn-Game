@@ -105,7 +105,7 @@ fn map_item_mint_loop_pickup_recovers_after_mint_and_replays_once() -> TestResul
                 .root
                 .read_item_loop_move_receipt(&authority, fence()?.character_id, command(20)?)
                 .await?,
-            LoopMoveReplay::Moved
+            (LoopMoveReplay::Moved, None)
         );
         let before = harness.footprint().await?;
         assert!(

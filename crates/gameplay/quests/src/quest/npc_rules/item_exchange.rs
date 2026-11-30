@@ -59,6 +59,16 @@ impl NpcRuleCatalog {
                     | NpcRuleEffect::Experience { .. }
                     | NpcRuleEffect::DamagePlayer { .. }
                     | NpcRuleEffect::Achievement { .. } => {}
+                    // Transit uses the dedicated placement proof and is never
+                    // evaluated by the plain inventory planner.
+                    NpcRuleEffect::Teleport { .. } => {}
+                    NpcRuleEffect::MagicEffect { effect }
+                        if effect == "CONST_ME_TELEPORT"
+                            && rule
+                                .effects
+                                .iter()
+                                .any(|effect| matches!(effect, NpcRuleEffect::Teleport { .. })) => {
+                    }
                     NpcRuleEffect::Outfit { .. } | NpcRuleEffect::OutfitAddon { .. } => {
                         items = true;
                     }

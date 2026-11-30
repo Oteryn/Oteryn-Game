@@ -150,10 +150,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(pos) = native(entered.position()) else {
             return entered;
         };
-        let Some(to) = map
-            .facts
-            .quest_portal_destination(pos, self.owner_now().get())
-        else {
+        let Some(portal) = map.facts.quest_portal_step(pos, self.owner_now().get()) else {
             return entered;
         };
         let optional_pvp = self.special_movement_policy(permit, actor, session).await;
@@ -182,13 +179,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         // The policy lookup awaited outside the owner. A lever/expiry may have
         // removed the pair while it was in flight; never teleport through that stale read.
-        if map
-            .facts
-            .quest_portal_destination(pos, self.owner_now().get())
-            != Some(to)
-        {
+        if map.facts.quest_portal_step(pos, self.owner_now().get()) != Some(portal) {
             return entered;
         }
+        let to = portal.destination;
         let closed = crate::map::floor::BundleDoors(&map.facts);
         let blocked = super::super::pvp_live::pz_blocked(&states, actor, session, self.owner_now());
         let Ok(proof) = crate::map::floor::prepare_quest_callback_teleport(
@@ -210,7 +204,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(snapshot) = runtime.commit_source_step(proof) else {
             return entered;
         };
-        if pos == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::SOURCE)
+        if let Some(effect) = portal.arrival_effect {
+            map.facts.emit_movement_effect(to, effect);
+        } else if pos == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::SOURCE)
             && to == tile(oteryn_gameplay_quests::quest::dreamer_fire_bug::DESTINATION)
         {
             map.facts.emit_movement_effect(to, 11);

@@ -30,6 +30,7 @@ pub mod barbarian_mead;
 #[cfg(test)]
 pub mod batch3_a;
 pub mod capture_pickup;
+pub mod carried_demand;
 pub mod carried_step;
 pub mod children_puzzle;
 pub mod classic_dialogue;
@@ -84,6 +85,7 @@ pub mod reward_callbacks;
 pub mod rotten_blood;
 pub mod rottin_walls;
 pub mod schrodinger_island;
+pub mod sea_serpent;
 pub mod shared_switches;
 pub mod shared_world_progress;
 pub mod soul_war;

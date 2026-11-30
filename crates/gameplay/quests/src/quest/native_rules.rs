@@ -5,7 +5,7 @@
 
 use super::{
     QuestEffect, QuestEffectKind, QuestRefusal, barbarian_mead, cults_of_tibia, ice_islands_seals,
-    unnatural_selection,
+    sea_serpent, unnatural_selection,
 };
 use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
@@ -18,6 +18,7 @@ pub enum NativeRule {
     LionTrial { trial: u8 },
     UnnaturalDance { tile: u8 },
     IceSealPaint { seal: u16 },
+    SeaSerpentTelescope,
     SoulWarRemorse,
     SoulWarEnergy,
 }
@@ -27,6 +28,7 @@ impl NativeRule {
         match self {
             Self::LionTrial { .. } => super::lions_rock::QUEST,
             Self::BarbarianMead => barbarian_mead::QUEST,
+            Self::SeaSerpentTelescope => sea_serpent::QUEST,
             Self::CultsSymbol { .. } => cults_of_tibia::QUEST,
             Self::UnnaturalDance { .. } => unnatural_selection::QUEST,
             Self::IceSealPaint { .. } => ice_islands_seals::QUEST,
@@ -37,6 +39,7 @@ impl NativeRule {
     pub fn tracks(self) -> Vec<&'static str> {
         match self {
             Self::BarbarianMead => barbarian_mead::NATIVE_TRACKS.to_vec(),
+            Self::SeaSerpentTelescope => sea_serpent::TRACKS.to_vec(),
             Self::LionTrial { trial: 0 } => super::lions_rock::TRACKS[0].to_vec(),
             Self::LionTrial { trial: 1 } => super::lions_rock::TRACKS[1].to_vec(),
             Self::LionTrial { .. } => super::lions_rock::TRACKS[2].to_vec(),
@@ -63,6 +66,7 @@ impl NativeRule {
                 out.push(5);
                 out.extend_from_slice(&seal.to_be_bytes());
             }
+            Self::SeaSerpentTelescope => out.push(7),
             Self::SoulWarRemorse => out.push(6),
             Self::SoulWarEnergy => out.push(4),
         }
@@ -70,7 +74,7 @@ impl NativeRule {
 
     const fn valid_id(self) -> bool {
         match self {
-            Self::BarbarianMead => true,
+            Self::BarbarianMead | Self::SeaSerpentTelescope => true,
             Self::LionTrial { trial } => trial < 3,
             Self::CultsSymbol { symbol } => symbol < cults_of_tibia::SYMBOL_COUNT,
             Self::UnnaturalDance { tile } => tile >= 1 && tile <= 9,
@@ -94,6 +98,25 @@ impl NativeRule {
                     .count()
                     == 1
             })
+    }
+
+    /// The writer requests entropy after receipt lookup from the locked source snapshot.
+    pub fn roll_sides(self, values: &BTreeMap<String, i64>) -> Option<u8> {
+        let value = |key: &str, initial| values.get(key).copied().unwrap_or(initial);
+        match self {
+            Self::BarbarianMead => barbarian_mead::needs_draw(
+                value(barbarian_mead::TRACKS[0], -1),
+                value(barbarian_mead::TRACKS[3], 0),
+            )
+            .then_some(5),
+            Self::SeaSerpentTelescope => sea_serpent::roll_sides(
+                value(sea_serpent::TRACKS[0], -1),
+                value(sea_serpent::TRACKS[1], 0),
+                value(sea_serpent::TRACKS[2], 0),
+                value(sea_serpent::TRACKS[3], 0),
+            ),
+            _ => None,
+        }
     }
 
     /// Evaluate once from a complete locked snapshot; missing and extra tracks
@@ -136,6 +159,18 @@ impl NativeRule {
                 after.push(if random { i64::from(roll) } else { 0 });
                 after
             }
+            Self::SeaSerpentTelescope => sea_serpent::evaluate(
+                [
+                    read(tracks[0])?,
+                    read(tracks[1])?,
+                    read(tracks[2])?,
+                    read(tracks[3])?,
+                    read(tracks[4])?,
+                    read(tracks[5])?,
+                ],
+                roll,
+            )?
+            .to_vec(),
             Self::CultsSymbol { symbol } => {
                 let snapshot = cults_of_tibia::apply_symbol(
                     symbol,

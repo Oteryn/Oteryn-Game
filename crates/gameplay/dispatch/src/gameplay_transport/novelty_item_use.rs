@@ -43,6 +43,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         source: Option<ItemKey>,
         visible_target: bool,
     ) -> Result<Option<UseOutcome>, ()> {
+        if intent.use_with_map_item.is_none()
+            && let Some(outcome) = self
+                .use_carried_demand(actor, command, &intent, source, None)
+                .await?
+        {
+            return Ok(Some(outcome));
+        }
         if intent.use_with.is_none()
             && intent.use_with_map_item.is_none()
             && intent.use_with_position.is_none()
@@ -198,6 +205,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(rule) = novelty_items::rule_for_key(&item.definition.production_key) else {
             return Ok(None);
         };
+        if rule.carried_disguise()
+            && (intent.use_with.is_some()
+                || intent.use_with_map_item.is_some()
+                || intent.use_with_position.is_some())
+        {
+            return Ok(Some(outcome(UseDisposition::Rejected)));
+        }
         if rule.kind == NoveltyKind::Dice {
             let mut runtime = self.runtime.lock().await;
             if bundle_map_position(&mut runtime, self.movement_cells(), actor)

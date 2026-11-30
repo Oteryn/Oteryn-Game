@@ -33,9 +33,10 @@ def variants(source):
 
 def render_layers(document):
     lines = ["{", '  "schema": ' + json.dumps(document["schema"]) + ",",
-             '  "source_revision": ' + json.dumps(document["source_revision"]) + ",",
-             '  "spawn_gates": ' + json.dumps(document["spawn_gates"], separators=(",", ":")) + ",",
-             '  "layers": [']
+             '  "source_revision": ' + json.dumps(document["source_revision"]) + ","]
+    if "spawn_gates" in document:
+        lines.append('  "spawn_gates": ' + json.dumps(document["spawn_gates"], separators=(",", ":")) + ",")
+    lines.append('  "layers": [')
     for index, layer in enumerate(document["layers"]):
         lines.append("    {" + ", ".join(
             json.dumps(key) + ": " + json.dumps(layer[key])
@@ -49,8 +50,8 @@ def render_layers(document):
     return "\n".join([*lines, "  ]", "}", ""])
 
 
-def project(document):
-    source = json.loads(SOURCE.read_text())
+def project(document, root=ROOT):
+    source = json.loads((root / SOURCE.relative_to(ROOT)).read_text())
     document["layers"] = sorted([
         *(layer for layer in document["layers"] if not layer["key"].startswith("down_the_drain/")),
         *variants(source),

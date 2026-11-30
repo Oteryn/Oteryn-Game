@@ -43,6 +43,7 @@ mod bank_robbery;
 mod benevola;
 mod cake;
 mod cake_brutus;
+mod carried_demand;
 pub(super) mod catalogue;
 mod catalogue_track_mutation;
 mod classic_quests;
@@ -120,6 +121,7 @@ struct SessionNpc {
     viola: Option<viola::Pending>,
     seasonal: Option<seasonal::Pending>,
     cake: Option<cake::Pending>,
+    carried_demand: Option<carried_demand::Pending>,
     quest_dialogue: quest_dialogue::State,
     catalogue: Option<catalogue::Pending>,
     delayed_end: Option<catalogue::DelayedEnd>,
@@ -423,6 +425,7 @@ impl NpcConversations {
             && let Some(state) = sessions.get_mut(&session)
         {
             state.quest_dialogue.restart_topic();
+            state.carried_demand = None;
         }
         let opened = (outcome.disposition == NpcIntentDisposition::Ok
             && talking_to.is_some_and(|npc| npc.placement_identity() == intent.npc_actor.identity))
@@ -1199,6 +1202,11 @@ pub(super) async fn npc_bank_talk(
             _trade_permit.as_ref(),
         )
         .await;
+    }
+    if let Some(contact) = carried_demand::prepare(admission, actor, command, &intent, &runtime) {
+        drop(runtime);
+        drop(_trade_permit);
+        return carried_demand::apply(admission, actor, command, intent, contact).await;
     }
     if let Some(context) = cake_brutus::prepare(admission, actor, command, &intent, &runtime) {
         drop(runtime);

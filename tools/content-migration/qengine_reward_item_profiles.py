@@ -22,6 +22,7 @@ import qmech_m39
 import questl2_ready
 
 IDS = {
+    27263, 27264, 27265, 27266, 27267, 27268, 27269,
     21897,
     21898,
     21899,
@@ -87,6 +88,8 @@ IDS = {
 IDS |= {6390, 6432}
 # Ferumbras chest: the Rift Tapestry and Teddy need portable reward custody.
 IDS |= {22731, 22775}
+# Demons Lullaby carried infant and the seven return dolls.
+IDS |= {12178, 12575, 12576, 12577, 12578, 30362, 30363, 30364}
 # M51 arena trophy custody is qualified from the same pinned physical sources.
 CUSTODY_PROMOTIONS = {5805, 5806}
 CUSTODY_PROMOTION_KEYS = {f"oteryn:item.tibia.i{item}" for item in CUSTODY_PROMOTIONS}
@@ -98,6 +101,8 @@ IDS |= {3460, 12171, 12173}
 IDS |= {12186, 12260}
 # M12 selected daily harvest: existing Juicy Roots identity, exact portable facts.
 IDS |= {21291}
+# Captain Haba sells the portable bait consumed at the Sea Serpent crane.
+IDS |= {939}
 # Black Bert sells the source-priced portable Dust of Arthei.
 IDS |= {8720}
 # Storkus takes stackable lord tokens and grants a portable Vampire Doll.

@@ -65,7 +65,7 @@ CALLBACK_FIELDS = {
     'teleport', 'storage', 'minimum_level', 'experience', 'monk_reward',
     'offerings', 'item_on_target', 'return_on_failure', 'failure_message',
     'success_message', 'native_rule', 'failure_teleport', 'remote_teleport',
-    'sources', 'facing', 'effects', 'requires_world_admission', 'opening_only', 'world_requirements', 'track_initials', 'state_operations',
+    'sources', 'facing', 'effects', 'requires_world_admission', 'opening_only', 'world_requirements', 'track_initials', 'state_operations', 'character_requirements',
 }
 CALLBACK_REQUIRED = {
     'key', 'quest', 'trigger', 'selector', 'reversible', 'passages',
@@ -242,8 +242,17 @@ def validate_effects(callback, context):
             require(integer(effect['effect'],1,65535), context + ': invalid effect')
         require(callback.get('native_rule') is None or not effects, context + ': native rule has unrelated effects')
         effects = {}
-    allowed = {'transform', 'facing', 'magic', 'portals', 'item_cycle', 'encounter', 'outfit_reward', 'reward_door', 'party_transfer', 'quest_completion', 'scripted_teleport', 'paired_transform', 'shared_latch', 'scene', 'base_vocation', 'teleport_effect', 'player_speech', 'return_home'}
+    allowed = {'transform', 'facing', 'magic', 'portals', 'item_cycle', 'encounter', 'outfit_reward', 'reward_door', 'party_transfer', 'quest_completion', 'scripted_teleport', 'paired_transform', 'shared_latch', 'scene', 'base_vocation', 'teleport_effect', 'failure_teleport_effect', 'player_speech', 'return_home'}
     fields(effects, set(), allowed, context + ': effects')
+    if 'teleport_effect' in effects:
+        require(integer(effects['teleport_effect'], 1, 255)
+                and (callback.get('teleport') is not None or effects.get('return_home') is True),
+                context + ': invalid teleport_effect')
+    if 'failure_teleport_effect' in effects:
+        require(integer(effects['failure_teleport_effect'], 1, 255)
+                and callback.get('teleport') is not None
+                and callback['trigger'] == 'step_in' and callback['return_on_failure'],
+                context + ': failure effect requires a returning STEP')
     if 'return_home' in effects:
         require(effects['return_home'] is True
                 and callback['trigger'] == 'step_in'
@@ -497,6 +506,17 @@ def validate_callback(callback, directory):
         nullable_id(selector.get(field), key + ': selector ' + field)
     require(type(callback.get('requires_world_admission', False)) is bool,
             key + ': invalid world admission')
+    if 'character_requirements' in callback:
+        requirements = callback['character_requirements']
+        fields(requirements, {'equipped_head_any_of'}, {'equipped_head_any_of'},
+               key + ': character requirements')
+        items = requirements['equipped_head_any_of']
+        require(isinstance(items, list) and 1 <= len(items) <= 8
+                and all(integer(item, 1, 65535) for item in items)
+                and len(set(items)) == len(items)
+                and callback['trigger'] == 'step_in' and callback['return_on_failure']
+                and callback.get('teleport') is not None
+                and not callback.get('requires_world_admission'), key + ': invalid equipped head gate')
     native = selector.get('native')
     if native is not None:
         fields(native, {'position', 'ordinal', 'appearance'},

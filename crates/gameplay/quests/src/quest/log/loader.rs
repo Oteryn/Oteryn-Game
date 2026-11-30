@@ -85,6 +85,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
     let texts = SourceTexts::parse(texts)?;
     let mut entries = Vec::new();
     let mut exclusions = Vec::new();
+    let mut sea_serpent_missions = Vec::new();
     for quest in document.quests {
         let source = quest
             .identity
@@ -148,6 +149,30 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
                 missions.push(native);
                 continue;
             }
+            if key == "oteryn:quest.tibia_tales"
+                && let Some(source_track) = mission
+                    .progress
+                    .strip_prefix("canary:quest-progress/quest/u8_2/the_hunt_for_the_sea_serpent/")
+            {
+                let track = match source_track {
+                    "fish_for_aserpent" => Some(super::super::sea_serpent::FISH),
+                    "quest_line" => Some(super::super::sea_serpent::TRACKS[0]),
+                    _ => None,
+                };
+                if let Some(track) = track
+                    && lowered.catalogue().track(track).is_some()
+                    && let Some(journal) = mission.journal.lower(lowered, &texts)?
+                {
+                    sea_serpent_missions.push(QuestLogMission {
+                        name: mission.name,
+                        track: track.into(),
+                        start_value: mission.start_value,
+                        end_value: mission.end_value,
+                        journal,
+                    });
+                    continue;
+                }
+            }
             let binding = track(lowered, &mission.progress);
             let journal = mission.journal.lower(lowered, &texts)?;
             let (Some(track), Some(journal)) = (binding, journal) else {
@@ -176,6 +201,20 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
             missions,
         });
     }
+    if !sea_serpent_missions.is_empty() {
+        let key = super::super::sea_serpent::QUEST;
+        entries.retain(|entry| entry.key != key);
+        exclusions.retain(|entry| entry.quest != key);
+        entries.push(QuestLogQuest {
+            key: key.into(),
+            title: "The Hunt for the Sea Serpent".into(),
+            kind: QuestLogKind::Storyline,
+            shown_in_quest_log: true,
+            start: Some((super::super::sea_serpent::FISH.into(), 1)),
+            hide_when_completed: false,
+            missions: sea_serpent_missions,
+        });
+    }
     entries.retain(|entry| entry.key != super::super::monk_shrines::QUEST);
     entries.push(super::super::monk_shrines::journal());
     entries.retain(|entry| entry.key != super::super::kill_objectives::QUEST);
@@ -184,6 +223,9 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    let carried = super::super::carried_demand::journal();
+    entries.retain(|entry| entry.key != carried.key);
+    entries.push(carried);
     let costume_journal = super::super::hive_access::costume_journal();
     if lowered
         .catalogue()

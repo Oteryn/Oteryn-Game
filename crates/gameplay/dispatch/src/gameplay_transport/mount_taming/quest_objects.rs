@@ -10,6 +10,8 @@ pub(crate) const TOP_OF_THE_CITY_DIG: &str = "oteryn:quest-callback/authored-top
 pub(crate) fn accepts(callback: &Callback) -> bool {
     callback.item_on_target.is_some()
         && (callback.effects.pour_fluid.is_some()
+            || callback.effects.random_outcome.is_some()
+            || callback.effects.target_decay.is_some()
             || callback.effects.actor_relative_spawn.is_some()
             || callback.key == targuna_ram::KEY
             || callback.key == TOP_OF_THE_CITY_DIG
@@ -73,6 +75,13 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                             | "oteryn:quest-callback/rafzan-swamp-gas-33026-32183"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33067-32121"
                             | "oteryn:quest-callback/rafzan-swamp-gas-33092-32061"
+                            | "oteryn:quest-callback/hidden-threats/heat-first"
+                            | "oteryn:quest-callback/hidden-threats/heat-second"
+                            | "oteryn:quest-callback/hidden-threats/hammer"
+                            | "oteryn:quest-callback/hidden-threats/quench"
+                            | "oteryn:quest-callback/hidden-threats/works-door-1"
+                            | "oteryn:quest-callback/hidden-threats/works-door-2"
+                            | "oteryn:quest-callback/hidden-threats/works-door-3"
                             | "oteryn:quest-callback/questpc7-goblin-sign-1"
                             | "oteryn:quest-callback/questpc7-goblin-sign-2"
                             | "oteryn:quest-callback/questpc7-goblin-sign-3"
@@ -114,47 +123,6 @@ pub(crate) fn accepts(callback: &Callback) -> bool {
                 callback.native_rule,
                 Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::IceSealPaint { .. })
             ))
-}
-
-/// Resolve a bare-ground click only for an exact authored fluid-pour selector.
-pub(super) fn fluid_pour_target(
-    map: &crate::map::boot::BundleMap,
-    callbacks: &[Callback],
-    position: oteryn_protocol_oteryn::actor_spell::SpellTargetPosition,
-) -> Option<oteryn_protocol_oteryn::world_object::WorldObjectTarget> {
-    use crate::map::{
-        overlay::TilePos,
-        view::{MapFacts, placement_key},
-    };
-    use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
-    let floor = i8::try_from(position.floor)
-        .ok()?
-        .checked_abs()?
-        .checked_neg()?;
-    let at = TilePos {
-        x: position.x.try_into().ok()?,
-        y: position.y.try_into().ok()?,
-        floor,
-    };
-    let mut candidates = callbacks.iter().filter_map(|callback| {
-        callback.effects.pour_fluid?;
-        let source = callback.selector.native.as_ref()?;
-        if (source.position.x, source.position.y, source.position.floor) != (at.x, at.y, at.floor) {
-            return None;
-        }
-        let key = placement_key(at, source.ordinal)?;
-        super::super::quest_callbacks::matches(map, callback, key).then_some(key)
-    });
-    let key = candidates.next()?;
-    if candidates.any(|other| other != key) {
-        return None;
-    }
-    let mut placement = map.overlay.base().digest().to_vec();
-    placement.extend_from_slice(&key.to_be_bytes());
-    Some(WorldObjectTarget {
-        placement,
-        expected_revision: map.facts.object_revision(key),
-    })
 }
 
 /// Match the exact production key of the required tool or an authored alternative.

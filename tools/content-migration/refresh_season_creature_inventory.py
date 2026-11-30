@@ -318,16 +318,16 @@ def generated(root):
     if outputs[raid_catalogue.INDEX] != (root / raid_catalogue.INDEX).read_bytes():
         raise ValueError("Regenerate the source-qualified raid index first")
     raids = json.loads(outputs[raid_catalogue.CATALOGUE])["records"]
-    active = sum(row["active"] for row in raids)
+    active_keys = {row["key"] for row in raids if row["active"]}
+    active = len(active_keys)
     held = raid_catalogue.GLOBAL_RAID_HOLDS.keys() | raid_catalogue.HALLOWEEN.keys()
     inactive = {row["key"] for row in raids if not row["active"]}
-    backpack_raid = [row for row in raids if row["key"] == "raid:venore.orcsambackpack"]
+    required_active = {"raid:porthope.chakoya_iceberg", "raid:venore.orcsambackpack"}
     if (
-        len(raids) != 239 + 1
-        or active != 136 + 1 + 1
+        len(raids) != 241
+        or active != 139
         or not held <= inactive
-        or len(backpack_raid) != 1
-        or not backpack_raid[0]["active"]
+        or not required_active <= active_keys
     ):
         raise ValueError("Non-seasonal raid inventory changed; review its source first")
     path = "crates/gameplay/encounter-rules/src/raid/catalogue.rs"

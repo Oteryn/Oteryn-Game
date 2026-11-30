@@ -6,6 +6,9 @@ use super::{
 use serde::Deserialize;
 use std::collections::BTreeSet;
 
+const MAX_ITEM_UPDATES: usize = 140;
+const MAX_ITEM_UPDATE_BYTES: usize = 225_000;
+
 #[derive(Deserialize)]
 #[serde(deny_unknown_fields)]
 struct Updates {
@@ -23,7 +26,7 @@ pub(super) fn merge(
     };
     let base = base.ok_or_else(|| invalid("Item updates require the native provider"))?;
     qualify(&base, super::MAX_ITEM_PROFILES)?;
-    qualify(&updates, 200_000)?;
+    qualify(&updates, MAX_ITEM_UPDATE_BYTES)?;
     let updates: Updates =
         serde_json::from_slice(&updates.bytes).map_err(|_| invalid("Item updates document"))?;
     let mut items: ItemProfilesDocument =
@@ -32,7 +35,7 @@ pub(super) fn merge(
         || items.schema != "OTERYN_NATIVE_ITEM_PROFILES/v1"
         || updates.base_sha256 != base.sha256
         || updates.records.is_empty()
-        || updates.records.len() > 128
+        || updates.records.len() > MAX_ITEM_UPDATES
     {
         return Err(invalid("Item updates discriminator, bounds or base pin"));
     }
@@ -71,6 +74,36 @@ mod tests {
             sha256: hex(sha256(bytes)),
         }
     }
+
+    #[test]
+    fn srx1_item_updates_enforce_the_record_limit() -> Result<(), ContentError> {
+        let base = pin(include_bytes!(
+            "../../../../../../content/items/definitions/spell-native-profiles.json"
+        ));
+        let original: serde_json::Value =
+            serde_json::from_slice(&base.bytes).map_err(|_| invalid("base"))?;
+        let mut records: Vec<_> = original["records"]
+            .as_array()
+            .ok_or_else(|| invalid("base records"))?
+            .iter()
+            .collect();
+        records.sort_by_cached_key(|record| record.to_string().len());
+        for count in [MAX_ITEM_UPDATES, MAX_ITEM_UPDATES + 1] {
+            let updates = serde_json::json!({
+                "schema": "OTERYN_NATIVE_ITEM_UPDATES/v1",
+                "base_sha256": base.sha256,
+                "records": &records[..count],
+            });
+            let encoded = serde_json::to_vec(&updates).map_err(|_| invalid("updates"))?;
+            assert!(encoded.len() <= MAX_ITEM_UPDATE_BYTES);
+            assert_eq!(
+                merge(Some(base.clone()), Some(pin(&encoded))).is_ok(),
+                count == MAX_ITEM_UPDATES
+            );
+        }
+        Ok(())
+    }
+
     #[test]
     fn srx1_item_updates_bind_base_and_preserve_untouched_records() -> Result<(), ContentError> {
         let base = pin(include_bytes!(

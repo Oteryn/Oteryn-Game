@@ -22,6 +22,11 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
     selected.append_eligibility_starts(root, lane_callbacks, offers, inputs, pin)
     programmes.append(root, lane_callbacks, inputs, pin)
     formal_worlds = programmes.append_formal(root, lane_callbacks, inputs, pin)
+    hidden = load_module(
+        "questpc7_hidden_threats",
+        "tools/content-schema/quest-authoring/questpc7_hidden_threats.py",
+    )
+    formal_worlds.extend(hidden.build(root))
     signs = load_module(
         "questpc7_goblin_signs",
         "tools/content-schema/quest-authoring/questpc7_goblin_signs.py",

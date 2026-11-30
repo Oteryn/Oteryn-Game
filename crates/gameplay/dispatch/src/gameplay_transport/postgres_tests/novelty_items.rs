@@ -14,6 +14,7 @@ use oteryn_protocol_oteryn::world_object::{
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 enum Case {
+    SecretServiceKit,
     Costume,
     Dice,
     DiceStreak,
@@ -42,6 +43,7 @@ enum Case {
 impl Case {
     fn key(self) -> &'static str {
         match self {
+            Self::SecretServiceKit => "oteryn:item.tibia.i397",
             Self::Costume | Self::NestedCostume | Self::GroundCostume => "oteryn:item.tibia.i653",
             Self::Dice | Self::DiceStreak | Self::GroundDice => "oteryn:item.tibia.i5792",
             Self::Trumpet | Self::LiveTrumpet | Self::GroundTrumpet | Self::NestedTrumpet => "oteryn:item.tibia.i6572",
@@ -97,6 +99,11 @@ impl Case {
 fn qn5_feroxa_trap_ground_use_is_fenced_and_replay_safe() -> TestResult { run_case(Case::FeroxaTrap) }
 #[test]
 fn qn5_feroxa_trap_ground_use_checks_actor_room_boundary() -> TestResult { run_case(Case::FeroxaTrapOutside) }
+#[test]
+fn secret_service_carried_kit_consumes_once_and_projects_timed_source_colours() -> TestResult {
+    run_case(Case::SecretServiceKit)
+}
+
 #[test]
 fn novelty_costume_commits_condition_once() -> TestResult {
     run_case(Case::Costume)

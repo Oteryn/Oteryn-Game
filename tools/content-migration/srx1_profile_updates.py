@@ -6,6 +6,8 @@ import json
 
 PATH = "content/items/definitions/srx1-item-updates.json"
 MAX_ITEM_PROFILES = 16 * 1024 * 1024  # native_gameplay::MAX_ITEM_PROFILES
+MAX_ITEM_UPDATES = 140  # native_gameplay::item_profile_updates::MAX_ITEM_UPDATES
+MAX_ITEM_UPDATE_BYTES = 225_000  # native_gameplay::item_profile_updates::MAX_ITEM_UPDATE_BYTES
 
 
 def compact_item_record(row):
@@ -138,7 +140,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
         for row in enriched["records"]
         if original.get(row["production_definition"]["production_key"]) != row
     ]
-    if not updates or len(updates) > 128:
+    if not updates or len(updates) > MAX_ITEM_UPDATES:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
     # Ground-only decoration records can omit unknown field conditions.
     # Keep the separate source records used by exact policy witnesses intact.
@@ -186,7 +188,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
         ).encode()
 
     data = encode_updates()
-    if len(data) > 200_000:
+    if len(data) > MAX_ITEM_UPDATE_BYTES:
         # The provider and its supplements use the same native Item decoder.
         # Omit decode-equivalent defaults and keep only rows that still change
         # the base provider after that normalization.
@@ -202,7 +204,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
                 records.append(row)
         document["records"] = records
         data = encode_updates()
-    if len(data) > 200_000:
+    if len(data) > MAX_ITEM_UPDATE_BYTES:
         raise ValueError("SRX1_ITEM_UPDATE_SIZE")
     manifest = json.loads(generated[manifest_path])
     manifest["item_profiles"]["sha256"] = hashlib.sha256(base).hexdigest()

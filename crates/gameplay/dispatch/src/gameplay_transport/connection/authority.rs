@@ -748,6 +748,16 @@ pub trait FreshAdmissionAuthority {
         async { false }
     }
 
+    /// Plain USE on a server-resolved spatial or map Item.
+    fn use_quest_corpse(
+        &self,
+        _actor: ExactActorRef,
+        _command: UseCommand,
+        _target: ItemKey,
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+        async { Ok(None) }
+    }
+
     /// Explicit quest owner for a carried tool and a resolved map-item handle.
     fn use_quest_tool(
         &self,

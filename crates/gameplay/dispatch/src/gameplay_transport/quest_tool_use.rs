@@ -8,6 +8,7 @@ use super::{
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent};
 use std::sync::atomic::{AtomicBool, Ordering};
+mod carried_demand;
 
 pub(super) mod corpse_transform;
 
@@ -94,8 +95,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .chain(inventory.nested.iter().map(|(_, entry)| &entry.item))
             .find(|item| item.item_instance_id == source)
         else {
-            return Ok(None);
+            return self
+                .use_survey_tool(actor, command, intent, source, None)
+                .await;
         };
+        if let Some(outcome) = self
+            .use_survey_tool(
+                actor,
+                command,
+                intent,
+                source,
+                Some(&item.definition.production_key),
+            )
+            .await?
+        {
+            return Ok(Some(outcome));
+        }
         let Some(catalogue) = self.quest_catalogue.as_deref() else {
             return Ok(None);
         };

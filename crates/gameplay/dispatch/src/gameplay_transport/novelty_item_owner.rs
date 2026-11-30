@@ -111,12 +111,25 @@ impl ChannelSpellStates {
             .ok_or(UseDisposition::StaleState)?;
         let before_revision = current.revision();
         let after = if let Some(costume) = &effects.costume {
+            let selection = costume
+                .colours
+                .map(|colours| {
+                    crate::gameplay_transport::quest_disguise::carried_disguise_selection(
+                        native,
+                        &costume.monster,
+                        costume.look_type,
+                        colours,
+                    )
+                    .ok_or(UseDisposition::NotPossible)
+                })
+                .transpose()?;
             Some(
-                crate::spell::actor_conditions::stage_item_costume(
+                crate::spell::actor_conditions::stage_timed_outfit(
                     current,
                     costume.look_type,
                     costume.duration_ms,
                     now_us / 1000,
+                    selection,
                 )
                 .map_err(|_| UseDisposition::NotPossible)?,
             )

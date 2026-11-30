@@ -428,6 +428,7 @@ pub(super) fn prepare(
             p.source.quest.as_str(),
             "oteryn:quest.in_service_of_yalahar_quest"
                 | "oteryn:quest.the_ape_city_quest"
+                | "oteryn:quest.the_hunt_for_the_sea_serpent"
                 | "oteryn:quest.the_paradox_tower_quest"
         )
     }) {

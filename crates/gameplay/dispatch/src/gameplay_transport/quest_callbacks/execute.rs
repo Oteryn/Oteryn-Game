@@ -386,6 +386,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return UseDisposition::Occupied;
         }
+        if callback.effects.random_outcome.is_some()
+            && (selected_tool.is_none()
+                || callback.selector.appearance != Some(after.appearance_id))
+        {
+            return UseDisposition::StaleState;
+        }
         let before = after;
         if let Some(pair) = callback.lever {
             let appearance = pair[usize::from(!close)];
@@ -410,6 +416,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return UseDisposition::Rejected;
             };
             after = replacement;
+            if callback.monk_reward.is_some() {
+                after.bound = before.bound;
+                after.count = before.count;
+                after.sub_type = before.sub_type;
+            }
         }
         let mut projection = match self.prepare_quest_projection(map, callback, close, &mut after) {
             Ok(projection) => projection,
@@ -424,15 +435,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Both lifecycle deadlines belong to this operation, even when preparing
         // its remote object read set takes time.
         let lifecycle_now = self.owner_now().get();
+        if callback.effects.random_outcome.is_some()
+            && callback.effects.reset_after_ms.is_some()
+            && expected_revision.checked_add(2).is_none()
+        {
+            return UseDisposition::Exhausted;
+        }
         if !close && let Some(delay) = callback.effects.reset_after_ms {
             let Some(due) = lifecycle_now.checked_add(u64::from(delay) * 1_000) else {
                 return UseDisposition::Exhausted;
             };
+            let restore =
+                if let Some(outcome) = &callback.effects.random_outcome {
+                    let Some(restore) = map
+                        .facts
+                        .quest_callback_replacement(key, outcome.base_appearance)
+                    else {
+                        return UseDisposition::Rejected;
+                    };
+                    restore
+                } else if callback.monk_reward.is_some() && before == after {
+                    // A second pilgrim can honour the same lit shrine. Refresh the
+                    // timer without turning the lit form into its own decay target.
+                    let Some(mut unlit) = callback.selector.appearance.and_then(|appearance| {
+                        map.facts.quest_callback_replacement(key, appearance)
+                    }) else {
+                        return UseDisposition::Rejected;
+                    };
+                    unlit.bound = before.bound;
+                    unlit.count = before.count;
+                    unlit.sub_type = before.sub_type;
+                    unlit
+                } else {
+                    before
+                };
             if let Some(crate::map::facts::QuestCallbackProjection::Scene {
                 source_reset, ..
             }) = projection.as_mut()
             {
-                *source_reset = Some((due, before));
+                *source_reset = Some((due, restore));
             } else {
                 projection = Some(
                     if callback
@@ -440,18 +481,19 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .as_ref()
                         .is_some_and(|tool| tool.target_remove)
                     {
-                        crate::map::facts::QuestCallbackProjection::TimedRemoval {
-                            due,
-                            restore: before,
-                        }
+                        crate::map::facts::QuestCallbackProjection::TimedRemoval { due, restore }
                     } else {
-                        crate::map::facts::QuestCallbackProjection::TimedTransform {
-                            due,
-                            restore: before,
-                        }
+                        crate::map::facts::QuestCallbackProjection::TimedTransform { due, restore }
                     },
                 );
             }
+        }
+        if let Some(decay) = &callback.effects.target_decay {
+            projection =
+                match super::source_transforms::prepare_decay(map, key, pos, after, decay.to) {
+                    Ok(projection) => Some(projection),
+                    Err(disposition) => return disposition,
+                };
         }
         if super::amphoras::is_strike(callback) {
             projection = match super::amphoras::prepare(
@@ -738,6 +780,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) || (matches!(&projection, Some(QuestCallbackProjection::Scene { .. }))
                 && callback.lever.is_some())
                 || super::amphoras::is_strike(callback)
+                || callback.effects.random_outcome.is_some()
             {
                 Some(key)
             } else {
@@ -1017,6 +1060,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .is_some_and(|scene| scene.portable_output)
                     || callback.effects.place_item.is_some()
                     || callback.effects.loot_merchant
+                    || (callback.effects.random_outcome.is_some() && projection.is_some())
                     || matches!(
                         &projection,
                         Some(crate::map::facts::QuestCallbackProjection::Scene {
@@ -1281,6 +1325,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && !callback.is_read_only()
             && !(close && callback.opening_only);
         let mut fresh_effects = !durable;
+        let mut committed_effect = None;
         let mut success_message = if !durable {
             callback.success_message.clone()
         } else {
@@ -1641,6 +1686,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.publish_transient_spawn(runtime, states, map, callback, prepared);
                     }
                     if fresh {
+                        committed_effect = callback.committed_effect(&committed.changes);
                         success_message = callback.committed_message(&committed.changes).map(str::to_owned);
                         // Crystal action_mead.lua:8-11 says both lines on the winning sip.
                         if callback.native_rule == Some(oteryn_gameplay_quests::quest::native_rules::NativeRule::BarbarianMead)
@@ -1859,7 +1905,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Readset projections carry the same timer for the Children lever owner.
             if paid_scene.is_none()
                 && !close
-                && let Some(delay) = callback.effects.reset_after_ms
+                && let Some(delay) = callback.effects.reset_after_ms.or_else(|| {
+                    callback
+                        .effects
+                        .target_decay
+                        .as_ref()
+                        .map(|decay| decay.after_ms)
+                })
             {
                 let Some(published_due) =
                     self.owner_now().get().checked_add(u64::from(delay) * 1_000)
@@ -2153,7 +2205,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         for position in restored_trees {
             map.facts.emit_movement_effect(position, 13);
         }
-        for effect in &callback.effects {
+        for effect in (&callback.effects)
+            .into_iter()
+            .chain(committed_effect.as_ref())
+        {
             // Presentation uses the existing bounded movement occurrence stream;
             // it cannot turn a committed movement into a failed command.
             map.facts

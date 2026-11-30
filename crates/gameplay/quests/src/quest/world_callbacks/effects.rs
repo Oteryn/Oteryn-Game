@@ -147,11 +147,51 @@ pub struct TargetTransform {
     pub reset_after_ms: u32,
 }
 
+/// Replace the selected nonportable fixture once its decay timer expires.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct TargetDecay {
+    pub to: u16,
+    pub after_ms: u32,
+}
+
+/// Transform the exact carried item selected as the USE target.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct CarriedTargetTransform {
+    pub from: String,
+    pub to: String,
+}
+
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct ItemDisguiseRequirement {
     pub item: String,
     pub condition: String,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct AnnualWindow {
+    pub start: [u8; 2],
+    pub end: [u8; 2],
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub outside: bool,
+}
+
+impl AnnualWindow {
+    pub fn admits(self, date: [u8; 2]) -> bool {
+        ((self.start..=self.end).contains(&date)) != self.outside
+    }
+
+    fn valid(self) -> bool {
+        let valid_date = |[month, day]: [u8; 2]| {
+            [31, 29, 31, 30, 31, 30, 31, 31, 30, 31, 30, 31]
+                .get(usize::from(month.wrapping_sub(1)))
+                .is_some_and(|days| (1..=*days).contains(&day))
+        };
+        valid_date(self.start) && valid_date(self.end) && self.start <= self.end
+    }
 }
 
 /// The other fixed placement toggled with the selected lever.
@@ -232,6 +272,14 @@ impl SharedLatch {
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
 pub struct CallbackEffects {
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub annual_window: Option<AnnualWindow>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub add_item: Option<GroundAddItem>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub offering_fluid_subtype: Option<u8>,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub offering_accepts_splash: bool,
     /// Channel-local access earned by defeating every member of a native encounter.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub combat_gate: Option<CombatGate>,
@@ -250,6 +298,9 @@ pub struct CallbackEffects {
     /// Current native occupants must be absent before a previously started stage commits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clear_area: Option<ClearArea>,
+    /// Once claims that must already belong to this character.
+    #[serde(default, skip_serializing_if = "Vec::is_empty")]
+    pub required_claimed_rewards: Vec<String>,
     /// Finish this quest only through its bound, irreversible native trial.
     #[serde(default, skip_serializing_if = "is_false")]
     pub completes_quest: bool,
@@ -284,13 +335,22 @@ pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub player_speech: Option<String>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub survey: Option<super::survey::SurveyTool>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
     pub startup_transform: Option<StartupTransform>,
     pub transform: Option<u16>,
+    /// One of two mutually exclusive effects for an exact live tool target.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub random_outcome: Option<RandomOutcome>,
     /// Restore the exact source revision after a transform or selected-tool removal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub reset_after_ms: Option<u32>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub target_transform: Option<TargetTransform>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub target_decay: Option<TargetDecay>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub carried_target_transform: Option<CarriedTargetTransform>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub paired_transform: Option<PairedTransform>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -317,6 +377,9 @@ pub struct CallbackEffects {
     /// One cue at a committed landing, or at the restored STEP origin on refusal.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub teleport_effect: Option<u16>,
+    /// Override the visual cue at the restored origin of a refused StepIn.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub failure_teleport_effect: Option<u16>,
     pub portals: Option<PortalPair>,
     pub item_cycle: Option<ItemCycle>,
     /// Create one volatile trap at the selected world target after its item debit.
@@ -806,6 +869,79 @@ impl Callback {
     }
 }
 
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct GroundAddItem {
+    pub item: String,
+    pub fluid_subtype: u8,
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub accepts_splash: bool,
+    pub magic: Vec<CallbackEffect>,
+}
+
+pub(super) fn valid_ground_item_triggers(callback: &Callback) -> bool {
+    if callback.effects.offering_accepts_splash && callback.effects.offering_fluid_subtype.is_none()
+    {
+        return false;
+    }
+    if let Some(subtype) = callback.effects.offering_fluid_subtype
+        && (subtype == 0
+            || callback.trigger != Trigger::StepIn
+            || !callback.requires_world_admission
+            || !callback.return_on_failure
+            || !matches!(callback.offerings.as_slice(), [offering] if offering.count == 1))
+    {
+        return false;
+    }
+    let Some(add) = &callback.effects.add_item else {
+        return callback.trigger != Trigger::AddItem;
+    };
+    callback.trigger == Trigger::AddItem
+        && callback.actor_kind == ActorKind::Player
+        && callback.selector.position.is_some()
+        && callback.selector.appearance.is_some_and(|id| id != 0)
+        && !callback.has_state()
+        && !callback.requires_durable_commit()
+        && callback.passages.is_empty()
+        && callback.teleport.is_none()
+        && callback.lever.is_none()
+        && callback.item_on_target.is_none()
+        && callback.effects.shared
+            == CallbackEffects {
+                add_item: Some(add.clone()),
+                ..CallbackEffects::default()
+            }
+        && super::super::valid_quest_key(&add.item)
+        && add.fluid_subtype != 0
+        && (1..=MAX_EFFECTS).contains(&add.magic.len())
+        && add
+            .magic
+            .iter()
+            .all(|cue| (1..=255).contains(&cue.effect) && (-15..=0).contains(&cue.position.floor))
+}
+
+/// Two rules sharing a selector can differ by exact carried operands.
+pub(super) fn disjoint_operands(left: &Callback, right: &Callback) -> bool {
+    let (Some(a), Some(b)) = (&left.item_on_target, &right.item_on_target) else {
+        return false;
+    };
+    if !a.selected_instance || !b.selected_instance {
+        return false;
+    }
+    match (
+        &left.effects.carried_target_transform,
+        &right.effects.carried_target_transform,
+    ) {
+        (Some(left), Some(right)) if left.from != right.from => return true,
+        (None, None) => {}
+        (Some(_), Some(_)) => {}
+        _ => return false,
+    }
+    std::iter::once(&a.item)
+        .chain(&a.alternatives)
+        .all(|key| key != &b.item && !b.alternatives.contains(key))
+}
+
 pub(super) fn valid(callback: &Callback) -> bool {
     if callback
         .effects
@@ -816,6 +952,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
         return false;
     }
     let effects = &callback.effects;
+    if effects.annual_window.is_some_and(|window| !window.valid()) {
+        return false;
+    }
+
     if effects
         .transient_spawn
         .as_ref()
@@ -905,6 +1045,99 @@ pub(super) fn valid(callback: &Callback) -> bool {
     });
     if callback.key == super::arbaziloth::KEY && !exact_arbaziloth {
         return false;
+    }
+    if let Some(decay) = &effects.target_decay
+        && (decay.to == 0
+            || !(1..=3_600_000).contains(&decay.after_ms)
+            || !callback.requires_world_admission
+            || callback.trigger != Trigger::Use
+            || callback.actor_kind != ActorKind::Player
+            || callback.reversible
+            || callback.lever.is_some()
+            || !callback.passages.is_empty()
+            || callback.teleport.is_some()
+            || callback.selector.position.is_none() && callback.selector.native.is_none()
+            || callback
+                .selector
+                .appearance
+                .or_else(|| {
+                    callback
+                        .selector
+                        .native
+                        .as_ref()
+                        .map(|site| site.appearance)
+                })
+                .is_none_or(|appearance| appearance == decay.to)
+            || callback.item_on_target.as_ref().is_none_or(|tool| {
+                !tool.selected_instance
+                    || tool.replacement.is_none()
+                    || tool.target_replacement.is_some()
+                    || tool.target_remove
+            })
+            || effects.transform.is_some()
+            || effects.target_transform.is_some()
+            || effects.reset_after_ms.is_some()
+            || effects.scene.is_some()
+            || effects.item_cycle.is_some()
+            || effects.portals.is_some()
+            || effects.item_presence.is_some()
+            || effects.encounter.is_some())
+    {
+        return false;
+    }
+    let required_claims = &effects.required_claimed_rewards;
+    if !required_claims.is_empty()
+        && (!callback.requires_world_admission
+            || required_claims.len() > 8
+            || required_claims.iter().collect::<BTreeSet<_>>().len() != required_claims.len()
+            || required_claims.iter().any(|key| {
+                !key.starts_with("oteryn:reward-claim.") || !super::super::valid_quest_key(key)
+            }))
+    {
+        return false;
+    }
+    if let Some(target) = &effects.carried_target_transform {
+        let item =
+            |key: &str| key.starts_with("oteryn:item.") && super::super::valid_quest_key(key);
+        // A carried pair has no world projection. The normal world writer still
+        // provides the session, content and quest admission fences.
+        let isolated = CallbackEffects {
+            carried_target_transform: Some(target.clone()),
+            ..CallbackEffects::default()
+        };
+        if !item(&target.from)
+            || !item(&target.to)
+            || target.from == target.to
+            || callback.trigger != Trigger::Use
+            || callback.actor_kind != ActorKind::Player
+            || !callback.requires_world_admission
+            || !callback.has_state_writes()
+            || callback.reversible
+            || callback.lever.is_some()
+            || callback.teleport.is_some()
+            || callback.selector.position.is_some()
+            || callback.selector.native.is_some()
+            || callback.selector.unique.is_some()
+            || callback.selector.action.is_some()
+            || callback.selector.appearance.is_some()
+            || callback.failure_teleport.is_some()
+            || callback.experience.is_some()
+            || callback.monk_reward.is_some()
+            || !callback.passages.is_empty()
+            || !callback.offerings.is_empty()
+            || !callback.world_requirements.is_empty()
+            || **effects != isolated
+            || callback.item_on_target.as_ref().is_none_or(|source| {
+                !source.selected_instance
+                    || source.count != 1
+                    || source.replacement.is_some()
+                    || source.target_replacement.is_some()
+                    || source.target_remove
+                    || !source.ingredients.is_empty()
+            })
+        {
+            return false;
+        }
     }
     let inputs = &effects.carried_inputs;
     let unique: BTreeSet<_> = inputs.iter().map(|input| &input.item).collect();
@@ -1918,6 +2151,114 @@ mod phase_tests {
         }))?;
         let encoded = serde_json::to_value(encounter)?;
         assert_eq!(encoded["phase"], "cults_boss_phase_closures");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod hidden_threats_tests {
+    use super::*;
+
+    #[test]
+    fn q115_hidden_threats_carried_transforms_are_disjoint_and_fenced() -> Result<(), String> {
+        let callbacks = super::super::load()?;
+        let find = |name: &str| {
+            callbacks
+                .iter()
+                .find(|callback| {
+                    callback
+                        .key
+                        .strip_prefix("oteryn:quest-callback/hidden-threats/")
+                        == Some(name)
+                })
+                .ok_or_else(|| format!("missing Hidden Threats callback {name}"))
+        };
+        let left = find("merge-27265")?;
+        let right = find("merge-27266")?;
+        assert!(disjoint_operands(left, right));
+        assert!(!disjoint_operands(left, left));
+        assert!(valid(left));
+        for change in 0..4 {
+            let mut invalid = left.clone();
+            match change {
+                0 => invalid.requires_world_admission = false,
+                1 => {
+                    invalid
+                        .item_on_target
+                        .as_mut()
+                        .ok_or("tool")?
+                        .selected_instance = false
+                }
+                2 => invalid.item_on_target.as_mut().ok_or("tool")?.count = 2,
+                _ => invalid.effects.transform = Some(7823),
+            }
+            assert!(!valid(&invalid));
+        }
+        let mut heat = find("heat-first")?.clone();
+        assert!(disjoint_operands(&heat, find("heat-second")?));
+        assert!(
+            heat.effects.target_decay.is_none(),
+            "the donor lava has no decay definition"
+        );
+        heat.effects.target_decay = Some(TargetDecay {
+            to: 7824,
+            after_ms: 1000,
+        });
+        assert!(valid(&heat));
+        heat.effects.target_decay.as_mut().ok_or("decay")?.after_ms = 0;
+        assert!(!valid(&heat));
+        Ok(())
+    }
+
+    #[test]
+    fn q115_hidden_threats_has_both_questline_claims_and_retained_room_routes() -> Result<(), String>
+    {
+        let callbacks = super::super::load()?;
+        let catalogue = super::super::super::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        for callback in callbacks
+            .iter()
+            .filter(|c| c.key.contains("/hidden-threats/"))
+        {
+            assert_eq!(callback.quest, "oteryn:quest.tibia_tales");
+            assert!(
+                catalogue.catalogue().transition(&callback.key).is_some(),
+                "{}",
+                callback.key
+            );
+        }
+        let old_pin = crate::quest::published_quest_pins::hash(
+            b"3e47096ea96ec29008c3666724672aeea3489bcd8e02ce3131c5be0a2837f05f",
+        );
+        assert!(
+            crate::quest::npc_rules::legacy_defaults(
+                catalogue.catalogue(),
+                "oteryn:quest.tibia_tales",
+                &old_pin,
+            )
+            .is_some(),
+            "an existing Tibia Tales character must still be admitted"
+        );
+        let exits: Vec<_> = callbacks
+            .iter()
+            .filter(|c| c.key.contains("/hidden-threats/fragments-"))
+            .collect();
+        assert_eq!(exits.len(), 5);
+        assert!(
+            exits
+                .iter()
+                .all(|exit| exit.effects.required_claimed_rewards.len() == 2)
+        );
+        let rooms: Vec<_> = callbacks
+            .iter()
+            .filter(|c| c.key.contains("/hidden-threats/cave-spider-"))
+            .collect();
+        assert_eq!(rooms.len(), 2);
+        assert!(
+            rooms
+                .iter()
+                .all(|room| room.personal_room_entry().is_some())
+        );
         Ok(())
     }
 }

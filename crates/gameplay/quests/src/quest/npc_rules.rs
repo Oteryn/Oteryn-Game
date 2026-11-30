@@ -574,12 +574,14 @@ impl NpcRuleCatalog {
                                 | "oteryn:quest.the_beginning_quest"
                                 | "oteryn:quest.the_paradox_tower_quest"
                                 | "oteryn:quest.marlin_trophy_quest"
+                                | "oteryn:quest.oramond_quest"
                                 | "oteryn:quest.the_djinn_war_efreet_faction"
                                 | "oteryn:quest.the_djinn_war_marid_faction"
                                 | "oteryn:quest.the_white_raven_monastery_quest"
                                 | "oteryn:quest.the_dream_courts_quest"
                                 | "oteryn:quest.the_hidden_city_of_beregar_quest"
                                 | "oteryn:quest.the_order_of_the_stag_quest"
+                                | "oteryn:quest.the_hunt_for_the_sea_serpent"
                                 | "oteryn:quest.the_postman_missions_quest"
                                 | "oteryn:quest.tower_defence_quest"
                                 | "oteryn:quest.troll_sabotage_quest"
@@ -811,7 +813,9 @@ pub(super) fn extend(
         if program.document.schema == 1
             && !matches!(
                 quest.as_str(),
-                "oteryn:quest.draconia_quest" | "oteryn:quest.the_order_of_the_stag_quest"
+                "oteryn:quest.draconia_quest"
+                    | "oteryn:quest.the_order_of_the_stag_quest"
+                    | super::sea_serpent::QUEST
             )
             && (program
                 .document
@@ -851,6 +855,13 @@ pub(super) fn extend(
                             && source_tracks.get(&track.key) == original.as_ref()))
                 {
                     return Err(format!("NPC source track conflict: {}", track.key));
+                }
+                // The Cave Spider entry is lowered before the NPC programme.
+                // Keep the programme's previously published rescue track range.
+                if program.document.program_key.as_deref() == Some(hidden_threats::PROGRAM)
+                    && track.key == hidden_threats::RESCUE_MISSION
+                {
+                    native.max = native.max.max(track.max);
                 }
                 // Keep the old catalogue's absent value for every existing native
                 // consumer. Only source NPC planning uses its donor absent value.
