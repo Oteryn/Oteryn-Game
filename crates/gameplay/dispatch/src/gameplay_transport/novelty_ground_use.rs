@@ -154,7 +154,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             context
         };
-        let content = NativeItemWeights(native);
+        let content = NativeItemWeights(native).with_suspended_imbuements(self, None);
         let receipt = self
             .root
             .consume_transform_on_ground(

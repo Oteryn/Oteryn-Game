@@ -236,6 +236,15 @@ fn scenario() -> TestResult {
         owner.active_generation = Some(active);
         deps.initialize(&owner).await;
         let session = deps.admitted.game_session_id;
+        let (current, _) =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(h.root.clone())
+                .current_session_at(session)
+                .await?;
+        deps.runtime
+            .lock()
+            .await
+            .bind_attacker_lease(deps.actor, session, current.current_character_lease())
+            .map_err(debug)?;
         let fence = owner
             .current_quest_fence(session)
             .await

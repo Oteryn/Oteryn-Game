@@ -185,8 +185,7 @@ pub(super) async fn move_item(
         return refused(LoopMoveRefusal::Rejected);
     };
     let weights = super::super::item_ref_admission::NativeItemWeights(native)
-        .for_pickup(admission, fence.game_session_id)
-        .await;
+        .for_pickup(admission, fence.game_session_id);
     let result = admission
         .root
         .commit_house_item_loop_move_at(

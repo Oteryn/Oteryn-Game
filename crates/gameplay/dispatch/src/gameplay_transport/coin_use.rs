@@ -270,7 +270,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 CommandRef::new(session, command_id),
                 Some(request),
                 Some(source),
-                Some(&NativeItemWeights(native).with_wheel(self.premium_coordinator)),
+                Some(&NativeItemWeights(native).for_admission(self)),
                 coins,
                 Some((CoinConverter::Magic(converter.item.item_instance_id), facts)),
             )
@@ -359,7 +359,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     reference,
                     None,
                     Some(coin_item),
-                    Some(&NativeItemWeights(native).with_wheel(self.premium_coordinator)),
+                    Some(&NativeItemWeights(native).for_admission(self)),
                     coins,
                     Some((CoinConverter::Gold(converter), facts)),
                 )
@@ -425,7 +425,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(Ok(UseOutcome::rejected()));
             }
         }
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let content = NativeItemWeights(native).for_admission(self);
         let coins =
             super::npc_command::bank_coin_definitions(self, &runtime).map(|(a, b, c)| [a, b, c]);
         let request = CoinExchangeRequest {
@@ -489,7 +489,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.spell_lane_permit().await else {
             return Some(None);
         };
-        let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
+        let content = NativeItemWeights(native).for_admission(self);
         let outcome = |changed| {
             Some(Some(UseOutcome {
                 disposition: if changed {

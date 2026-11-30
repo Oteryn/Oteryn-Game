@@ -293,7 +293,12 @@ pub(super) fn render(
     if panel.details.pending.is_some() || panel.pending.is_some() {
         label(commands, skin, root, "Waiting for the server…");
     }
-    if let Some(feedback) = panel.details.feedback.or(panel.feedback) {
+    if let Some(feedback) = panel.details.feedback {
+        label(commands, skin, root, feedback);
+    }
+    if let Some(feedback) = panel.feedback
+        && (panel.view != MarketView::Browse || panel.details.feedback.is_none())
+    {
         label(commands, skin, root, feedback);
     }
     let services = row(commands, root);
