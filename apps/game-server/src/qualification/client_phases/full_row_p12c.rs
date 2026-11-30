@@ -363,13 +363,20 @@ async fn prepare_pvp_player(
         "P12C_FIXTURE mode=seeded profile={profile} level=8 reason=ordinary-leveling-exceeds-row-budget"
     ));
     if let Some(item) = gold {
+        request_fixture_control_at(
+            "NODE_BOOT_PVP_CONTROL_SOCKET",
+            uuid_text(session.as_bytes()),
+            "--profile",
+            "item-3035-3".to_owned(),
+        )
+        .await?;
+        evidence("P12C_FIXTURE role=attacker platinum=3 gold_value=300 purpose=npc_purchase");
         full_row_p05::wait_for_inventory(&mut player, "p12c-await-fixture-gold", |player| {
             player.inventory().is_some_and(|current| {
                 inventory_adds_exact_stack(&original_inventory, current, item, 3)
             })
         })
         .await?;
-        evidence("P12C_FIXTURE role=attacker platinum=3 gold_value=300 purpose=npc_purchase");
     }
     let character = clients.characters[index];
     let committed = client_row_p12c::committed_inventory(clients.url, character).await?;
@@ -1226,7 +1233,8 @@ async fn earn_pvp_kill(
         );
     }
     use harness_support::{DamageKey, DamageValue, ServerDamageEvidence, server_damage_oracle};
-    let attack_id = std::num::NonZeroU64::new(attack.command_id).ok_or("P12c attack command ID is zero")?;
+    let attack_id =
+        std::num::NonZeroU64::new(attack.command_id).ok_or("P12c attack command ID is zero")?;
     for ((observed, server_sequence), (damage, at_us)) in damage_frames.into_iter().zip(harm) {
         let key = DamageKey {
             target,
