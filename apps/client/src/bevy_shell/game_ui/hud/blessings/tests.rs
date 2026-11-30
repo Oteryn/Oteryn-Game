@@ -405,7 +405,14 @@ fn tutorial_vocation_server_capture_buttons_submit_and_close_in_bevy() -> TestRe
 }
 
 #[test]
-fn blessing_premium_button_browses_premium_time() -> TestResult {
+fn blessings_store_button_browses_blessing_offers() -> TestResult {
+    use oteryn_client_runtime::{
+        cui3::store::{self as wire, StoreCataloguePage, StoreOffer},
+        server_mechanic::{CommandStatus, ServerMechanicResponse},
+    };
+    use oteryn_client_ui::store::StorePage;
+
+    const CATEGORY: &str = "consumables.blessings";
     let (mut app, mut commands, outbox) = super::super::tests::app().map_err(|e| e.to_string())?;
     outbox.bevy_store_initialize();
     outbox.bevy_cyclopedia_initialize(true, false, false);
@@ -415,8 +422,96 @@ fn blessing_premium_button_browses_premium_time() -> TestResult {
         .world_mut()
         .query::<(Entity, &Name)>()
         .iter(app.world())
-        .find_map(|(entity, name)| (name.as_str() == "blessings.premium").then_some(entity))
-        .ok_or("premium offers control")?;
+        .find_map(|(entity, name)| (name.as_str() == "blessings.store").then_some(entity))
+        .ok_or("blessings Store control")?;
+    app.world_mut().trigger(Activate { entity: button });
+    let link = &app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link;
+    let store = link.store_panel();
+    assert!(store.open);
+    assert_eq!(store.page, StorePage::Catalogue);
+    assert_eq!(store.browser.category, CATEGORY);
+    let request = std::iter::from_fn(|| commands.try_recv().ok())
+        .find_map(|cmd| match cmd {
+            crate::combat_input::PlayCommand::ServerMechanic(command)
+                if command.capability == 154 =>
+            {
+                Some(command)
+            }
+            _ => None,
+        })
+        .ok_or("blessings Store request")?;
+    assert_eq!(
+        request.command_type,
+        wire::COMMAND_TYPE_STORE_CATALOGUE_PAGE
+    );
+    let query = wire::decode_catalogue_request(&request.payload).map_err(|e| format!("{e:?}"))?;
+    assert_eq!(query.category, CATEGORY);
+    assert!(query.page_cursor.is_empty());
+
+    let offers = [
+        StoreOffer {
+            offer_key: "store:blessing:the_spiritual_shielding".into(),
+            title: "The Spiritual Shielding".into(),
+            price: 10,
+            currency: "TIBIA_COIN".into(),
+        },
+        StoreOffer {
+            offer_key: "store:blessing:twist_of_fate".into(),
+            title: "Twist of Fate".into(),
+            price: 10,
+            currency: "TIBIA_COIN".into(),
+        },
+    ];
+    let catalogue = StoreCataloguePage {
+        catalog_revision: "blessings-revision".into(),
+        offers: offers.to_vec(),
+        next_page_cursor: String::new(),
+        total_coins: 100,
+        transferable_coins: 100,
+    };
+    outbox.bevy_store_reply(&ServerMechanicResponse {
+        command_id: 1,
+        server_sequence: 1,
+        status: CommandStatus::Accepted,
+        payload: wire::encode_catalogue_page(&catalogue).map_err(|e| format!("{e:?}"))?,
+    });
+    let store = link.store_panel();
+    let page = store.browser.page.ok_or("blessings Store products")?;
+    assert_eq!(
+        page.products
+            .iter()
+            .map(|product| &product.offer)
+            .collect::<Vec<_>>(),
+        offers.iter().collect::<Vec<_>>()
+    );
+    assert!(link.store_select_product(1));
+    let quote = link
+        .store_panel()
+        .catalogue
+        .ok_or("selected blessing quote")?;
+    assert_eq!(quote.catalog_revision, catalogue.catalog_revision);
+    assert_eq!(quote.offers, [offers[1].clone()]);
+    Ok(())
+}
+
+#[test]
+fn xp_boost_store_button_still_browses_featured_products() -> TestResult {
+    use oteryn_client_runtime::cui3::store::browse;
+
+    let (mut app, mut commands, outbox) = super::super::tests::app().map_err(|e| e.to_string())?;
+    outbox.bevy_store_initialize();
+    let button = app
+        .world_mut()
+        .query::<(Entity, &Name)>()
+        .iter(app.world())
+        .find_map(|(entity, name)| (name.as_str() == "status-xp-boost").then_some(entity))
+        .ok_or("XP Boost control")?;
     app.world_mut().trigger(Activate { entity: button });
     let store = app
         .world()
@@ -427,10 +522,16 @@ fn blessing_premium_button_browses_premium_time() -> TestResult {
         .link
         .store_panel();
     assert!(store.open);
-    assert_eq!(store.browser.category, "premium-time");
-    assert!(
-        std::iter::from_fn(|| commands.try_recv().ok()).any(|cmd| matches!(cmd,
-        crate::combat_input::PlayCommand::ServerMechanic(command) if command.capability == 154))
+    assert_eq!(store.browser.category, "featured");
+    let crate::combat_input::PlayCommand::ServerMechanic(request) = commands.try_recv()? else {
+        return Err("featured Store request".into());
+    };
+    assert_eq!(
+        (request.capability, request.command_type),
+        (154, browse::COMMAND_TYPE)
     );
+    let query = browse::Query::decode(&request.payload).map_err(|e| format!("{e:?}"))?;
+    assert_eq!(query.category, "featured");
+    assert!(query.cursor.is_empty());
     Ok(())
 }

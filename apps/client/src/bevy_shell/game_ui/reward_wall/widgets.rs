@@ -199,6 +199,17 @@ pub(super) fn build(
             ),
         );
     }
+    if panel.access_selected
+        && panel.access.is_none()
+        && panel.wall.is_some_and(|wall| wall.claimed)
+    {
+        label(
+            commands,
+            skin,
+            window,
+            "Instant Reward Access token balance pending. Refresh to check.",
+        );
+    }
     if !panel.remote_claim_available()
         && panel
             .wall

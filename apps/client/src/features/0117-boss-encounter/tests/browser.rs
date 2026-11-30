@@ -41,3 +41,54 @@ fn bosstiary_browser_actions_select_details_and_enter_confirmed_record()
     );
     Ok(())
 }
+
+#[test]
+fn browsing_a_pity_boss_requests_server_progress() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::boss_difficulty as wire;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.boss_encounter_initialize(true);
+    outbox.boss_difficulty_initialize(true, true);
+    let key = "oteryn:creature.phosphorus";
+    {
+        let mut mailbox = crate::play::mailbox::lock(&link.mailbox);
+        mailbox.boss_encounter.snapshot = Some(oteryn_client_runtime::boss_encounter::Snapshot {
+            progress: vec![(key.to_owned(), 1)],
+            ..Default::default()
+        });
+    }
+    link.boss_encounter_browse(key, BossCategory::Progress, false);
+    assert_eq!(link.boss_encounter_panel().fields[0], key);
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("expected boss difficulty command".into());
+    };
+    assert_eq!(command.capability, wire::CAPABILITY_BOSS_DIFFICULTY_V1);
+    assert_eq!(command.kind, wire::COMMAND_TYPE_BOSS_DIFFICULTY);
+    assert_eq!(wire::decode_request(&command.payload).map_err(|err| format!("{err:?}"))?,
+        wire::Request::OpenWithProgress { boss_key: "oteryn:boss.phosphorus".into() });
+    Ok(())
+}
+
+#[cfg(bevy_shell)]
+#[test]
+fn confirmed_catalogue_selection_requests_pity_on_bosstiary_update()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::boss_difficulty as wire;
+    let (link, mut commands, outbox) = play_channel();
+    outbox.boss_encounter_initialize(true);
+    outbox.boss_difficulty_initialize(true, true);
+    // The catalogue reducer writes the confirmed selected row to the shared panel.
+    crate::play::mailbox::lock(&link.mailbox).boss_encounter.fields[0] =
+        "oteryn:creature.maior_domus".into();
+    link.tracked_boss_continue();
+    let PlayCommand::Feature(command) = commands.try_recv()? else {
+        return Err("expected boss difficulty command".into());
+    };
+    assert_eq!(
+        wire::decode_request(&command.payload).map_err(|err| format!("{err:?}"))?,
+        wire::Request::OpenWithProgress { boss_key: "oteryn:boss.maior_domus".into() },
+    );
+    crate::play::mailbox::lock(&link.mailbox).boss_difficulty.pending = false;
+    link.tracked_boss_continue();
+    assert!(commands.try_recv().is_err(), "a frame update must not retry the same boss");
+    Ok(())
+}
