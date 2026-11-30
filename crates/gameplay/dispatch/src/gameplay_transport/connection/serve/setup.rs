@@ -8,14 +8,13 @@ struct LiveSetup {
     items: snapshot::ItemSnapshot,
     sessions: snapshot::SessionSnapshot,
     world: snapshot::WorldSnapshot,
+    ordinary_activity_session: Option<GameSessionId>,
 }
 
-/// Why the join did not complete: before its snapshot reached the transport, while writing it,
-/// or after the client already holds it.
+/// Why the join did not complete before its snapshot reached the transport.
 enum JoinFailure {
     Unprepared(ServeEnd, &'static str),
     Transport,
-    Delivered(ServeEnd),
 }
 
 impl JoinFailure {
@@ -44,22 +43,50 @@ where
     A: FreshAdmissionAuthority,
 {
     let generation = admitted.continuity.connection_generation;
-    match join(
-        stream, admitted, authority, policy, actor, baseline, integrity,
-    )
-    .await
-    {
-        Ok(state) => Ok(state),
+    let revision = admitted.continuity.spatial_revision;
+    let mut staged = *admitted;
+    let mut snapshot_started = false;
+    let setup = join(
+        stream,
+        &mut staged,
+        authority,
+        actor,
+        baseline,
+        integrity,
+        &mut snapshot_started,
+    );
+    let result = match crate::durability::holder_deadline() {
+        Some(deadline) => match tokio::time::timeout_at(deadline, setup).await {
+            Ok(result) => result,
+            Err(_) => Err(JoinFailure::Unprepared(
+                ServeEnd::Disconnected,
+                "holder_deadline",
+            )),
+        },
+        None => setup.await,
+    };
+    match result {
+        Ok(setup) => {
+            *admitted = staged;
+            if setup.sessions.npc_active {
+                recovered_npc_reply(stream, authority, admitted).await?;
+            }
+            live(
+                authority, admitted, policy, actor, generation, revision, setup,
+            )
+            .await
+        }
         Err(JoinFailure::Unprepared(end, cause)) => {
-            operator_event(&format!(
-                "event=join_preparation_refused reason_code={} cause={cause}",
-                FoundationProtocolError::SessionJoinUnavailable.code(),
-            ));
-            send_join_unavailable(stream, generation).await;
+            if !snapshot_started {
+                operator_event(&format!(
+                    "event=join_preparation_refused reason_code={} cause={cause}",
+                    FoundationProtocolError::SessionJoinUnavailable.code(),
+                ));
+                send_join_unavailable(stream, generation).await;
+            }
             Err(end)
         }
         Err(JoinFailure::Transport) => Err(ServeEnd::Disconnected),
-        Err(JoinFailure::Delivered(end)) => Err(end),
     }
 }
 
@@ -67,11 +94,11 @@ async fn join<S, A>(
     stream: &mut S,
     admitted: &mut AdmittedSession,
     authority: &A,
-    policy: LivenessPolicy,
     actor: ExactActorRef,
     baseline: WorldSpatialObservation,
     integrity: integrity::Integrity,
-) -> Result<ServeState, JoinFailure>
+    snapshot_started: &mut bool,
+) -> Result<LiveSetup, JoinFailure>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
@@ -246,10 +273,14 @@ where
     };
     record_join_progress("snapshot_write", admitted.first_entry);
     for frame in &snapshot {
-        if write_frame(stream, frame).await.is_err() {
+        if write_frame_with_progress(stream, frame, snapshot_started)
+            .await
+            .is_err()
+        {
             return Err(JoinFailure::Transport);
         }
     }
+    join_published();
     record_join_progress("snapshot_flushed", admitted.first_entry);
     zones_nologout_transport::delivered(admitted);
     if let Some(trade) = payloads
@@ -271,30 +302,14 @@ where
     if let Some((revision, state)) = &sessions.combat_sent {
         admitted.continuity.combat.snapshot_sent(*revision, *state);
     }
-    if sessions.npc_active {
-        recovered_npc_reply(stream, authority, admitted)
-            .await
-            .map_err(JoinFailure::Delivered)?;
-    }
-    let mut state = live(
-        authority,
-        admitted,
-        policy,
-        actor,
-        generation,
-        revision,
-        LiveSetup {
-            integrity,
-            initial,
-            items,
-            sessions,
-            world,
-        },
-    )
-    .await
-    .map_err(JoinFailure::Delivered)?;
-    state.ordinary_activity_session = ordinary_activity_session;
-    Ok(state)
+    Ok(LiveSetup {
+        integrity,
+        initial,
+        items,
+        sessions,
+        world,
+        ordinary_activity_session,
+    })
 }
 
 /// A reconnect closes focus in the snapshot. Deliver the committed command's
@@ -346,8 +361,10 @@ async fn live<A: FreshAdmissionAuthority>(
         items,
         sessions,
         world,
+        ordinary_activity_session,
     } = setup;
     let snapshot::InitialSnapshot {
+        tracker_revision,
         cooldowns,
         spell_catalog,
         overlay_served,
@@ -528,7 +545,7 @@ async fn live<A: FreshAdmissionAuthority>(
         input_after_refresh: false,
         next_periodic_refresh: 0,
         activity_ack: None,
-        ordinary_activity_session: None,
+        ordinary_activity_session,
         cast_chat_revision: u64::from(cast_chat_active),
         require_session_binding: false,
         spell_catalog,
@@ -571,7 +588,7 @@ async fn live<A: FreshAdmissionAuthority>(
         inventory_capacity_vitals_max: vitals_max,
         team_finder_view: Default::default(),
         market_revision: 1,
-        cyclopedia_tracker_revision: 1,
+        cyclopedia_tracker_revision: tracker_revision,
         item_view,
         visibility,
         appearances,

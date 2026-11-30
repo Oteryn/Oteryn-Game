@@ -1278,22 +1278,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
     /// Opens (or keeps) the chat state of `session` and answers its open rooms (the snapshot).
     pub(super) async fn chat_open(&self, session: GameSessionId) -> ChatRoomSet {
-        let name = if self.states.chat.knows(session) {
-            None
+        if self.states.chat.knows(session) {
+            self.states.chat.refresh(session);
         } else {
-            self.chat_speaker_name(session).await
-        };
-        // Without a readable name and level the session is not admitted: it neither speaks nor
-        // hears.
-        if let Some((name, character, level)) = name {
+            let _ = self.ensure_chat_open(session).await;
+        }
+        self.states.chat.show_rooms(session)
+    }
+
+    pub(super) async fn ensure_chat_open(
+        &self,
+        session: GameSessionId,
+    ) -> Result<(), super::connection::AdmissionRefusal> {
+        if !self.states.chat.knows(session) {
+            let retry = super::AdmissionRetryBudget::for_foreground_command(self.root)
+                .map_err(|_| super::connection::AdmissionRefusal::Unavailable)?;
+            let (name, character, level) =
+                self.chat_speaker_name_with_budget(session, &retry).await?;
             self.states
                 .chat
                 .admit_as(session, &name, Some(character), self.owner_now());
             self.states.chat.admit_level(session, level);
-        } else if self.states.chat.knows(session) {
-            self.states.chat.refresh(session);
         }
-        self.states.chat.show_rooms(session)
+        Ok(())
     }
     pub(super) async fn chat_speak(
         &self,
