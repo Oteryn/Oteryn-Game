@@ -1,4 +1,5 @@
 pub mod party_target_binding;
+pub(crate) use party_target_binding::ColocatedPartyCharacterRead;
 mod prepare;
 pub mod spell_reconnect;
 #[cfg(any(test, feature = "test-support"))]

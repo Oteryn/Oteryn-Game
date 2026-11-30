@@ -399,6 +399,116 @@ async fn prepare_spatial(
     owned: &OwnedCastFacts,
     before: &PlayerSpellState,
 ) -> Result<SpatialPhase, SpellCastDisposition> {
+    let cast = SpatialCast {
+        spell,
+        intent,
+        parameters,
+        actor,
+        saved,
+    };
+    let plan = plan_spatial(
+        runtime,
+        states,
+        cast,
+        now,
+        roster,
+        SpatialAim {
+            aim,
+            equipment_plan,
+            attack_target,
+        },
+    )?;
+    let mut tiles = BTreeMap::new();
+    for &p in &plan.candidates {
+        tiles.insert(
+            p,
+            read_tile(tx, authority, room, runtime, objects, p).await?,
+        );
+    }
+    resolve_spatial(
+        plan,
+        tiles,
+        runtime,
+        cast,
+        SpatialFormula {
+            stage,
+            elemental,
+            now,
+            caster,
+            owned,
+            before,
+        },
+    )
+}
+
+#[derive(Clone, Copy)]
+struct SpatialCast<'a> {
+    spell: &'a SpellDefinition,
+    intent: &'a SpellCastIntent,
+    parameters: &'a Value,
+    actor: ExactActorRef,
+    saved: Option<&'a crate::spell::delayed_execution::SavedStrike>,
+}
+
+struct SpatialAim<'a> {
+    aim: Option<super::ordinary_combat::Aim>,
+    equipment_plan: Option<&'a EquipmentAttackPlan>,
+    attack_target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+}
+
+struct SpatialFormula<'a> {
+    stage: u8,
+    elemental: ElementalStance,
+    now: SemanticTimeMicros,
+    caster: &'a crate::spell::CasterState,
+    owned: &'a OwnedCastFacts,
+    before: &'a PlayerSpellState,
+}
+
+type SpatialSightPaths = BTreeMap<(TilePosition, TilePosition), Vec<(TilePosition, bool)>>;
+
+struct SpatialReadPlan {
+    position: TilePosition,
+    sight_origin: TilePosition,
+    origin: TilePosition,
+    facing_direction: Direction,
+    direction_available: bool,
+    aimed: bool,
+    is_delayed: bool,
+    is_divine_grenade: bool,
+    held: Option<u64>,
+    candidates: BTreeSet<TilePosition>,
+    paths: SpatialSightPaths,
+    bindings: Vec<LiveActorBinding>,
+    targets: Vec<NativeTargetFact>,
+    attackable: BTreeSet<u64>,
+    equipment_geometry: Vec<BTreeSet<TilePosition>>,
+}
+
+fn plan_spatial(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    cast: SpatialCast<'_>,
+    now: SemanticTimeMicros,
+    roster: &[(
+        ExactActorRef,
+        MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )],
+    aim: SpatialAim<'_>,
+) -> Result<SpatialReadPlan, SpellCastDisposition> {
+    let SpatialCast {
+        spell,
+        intent,
+        parameters,
+        actor,
+        saved,
+    } = cast;
+    let SpatialAim {
+        aim,
+        equipment_plan,
+        attack_target,
+    } = aim;
     let current = runtime
         .read_actor_position(actor)
         .map_err(|_| SpellCastDisposition::Rejected)?;
@@ -509,7 +619,7 @@ async fn prepare_spatial(
     let TargetPhase {
         bindings,
         attackable,
-        mut targets,
+        targets,
     } = collect_targets(
         runtime,
         states,
@@ -521,7 +631,6 @@ async fn prepare_spatial(
         roster,
         &mut candidates,
     )?;
-    let caster_id = u64::from(actor.actor_local_id());
     if saved.is_none() && !bindings.iter().any(|b| b.actor == actor) {
         return reject();
     }
@@ -564,13 +673,68 @@ async fn prepare_spatial(
     if candidates.len() > MAX_WORLD_TILES {
         return reject();
     }
-    let mut tiles = BTreeMap::new();
-    for p in candidates {
-        tiles.insert(
-            p,
-            read_tile(tx, authority, room, runtime, objects, p).await?,
-        );
+    Ok(SpatialReadPlan {
+        position,
+        sight_origin,
+        origin,
+        facing_direction,
+        direction_available: facing.is_some() || aimed.is_some(),
+        aimed: aimed.is_some(),
+        is_delayed,
+        is_divine_grenade,
+        held: held.map(|(a, _)| u64::from(a.actor_local_id())),
+        candidates,
+        paths,
+        bindings,
+        targets,
+        attackable,
+        equipment_geometry,
+    })
+}
+
+fn resolve_spatial(
+    plan: SpatialReadPlan,
+    tiles: BTreeMap<TilePosition, TileFlags>,
+    runtime: &ChannelRuntimeV1,
+    cast: SpatialCast<'_>,
+    formula: SpatialFormula<'_>,
+) -> Result<SpatialPhase, SpellCastDisposition> {
+    let SpatialCast {
+        spell,
+        intent,
+        parameters,
+        actor,
+        saved,
+    } = cast;
+    let SpatialFormula {
+        stage,
+        elemental,
+        now,
+        caster,
+        owned,
+        before,
+    } = formula;
+    let SpatialReadPlan {
+        position,
+        sight_origin,
+        origin,
+        facing_direction,
+        direction_available,
+        aimed,
+        is_delayed,
+        is_divine_grenade,
+        held,
+        candidates,
+        paths,
+        bindings,
+        mut targets,
+        attackable,
+        equipment_geometry,
+    } = plan;
+    if !tiles.keys().eq(candidates.iter()) {
+        return reject();
     }
+    let caster_id = u64::from(actor.actor_local_id());
     let caster_tile = tiles.get(&position).ok_or(SpellCastDisposition::Rejected)?;
     if !caster_tile.present {
         return reject();
@@ -598,7 +762,7 @@ async fn prepare_spatial(
         );
     }
     let target_position = match intent.target {
-        _ if aimed.is_some() => None,
+        _ if aimed => None,
         _ if is_delayed
             && spell
                 .authored
@@ -616,7 +780,7 @@ async fn prepare_spatial(
         target: None,
         line_of_sight_clear: target_position
             .map(|p| p == position || clear_sight.contains(&(position, p))),
-        direction_available: facing.is_some() || aimed.is_some(),
+        direction_available,
         wheel_unlocked: (parameters.get("wheel").is_some()
             || spell
                 .authored
@@ -684,7 +848,7 @@ async fn prepare_spatial(
             spell,
             &facts,
             &tiles,
-            held.map(|(a, _)| u64::from(a.actor_local_id())),
+            held,
             saved,
             is_divine_grenade,
         )?)
@@ -1352,28 +1516,10 @@ fn prepare_payment(
     })
 }
 
-/// Due-only planning has no payment anchor and cannot consume a second resource cost.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "fresh due SQL and physical owner inputs"
-)]
-pub(in crate::gameplay_transport) async fn prepare_strike_due(
-    tx: &mut Transaction<'_, Postgres>,
-    authority: &SpellItemAuthority,
-    runtime: &mut ChannelRuntimeV1,
-    states: &mut ChannelSpellStates,
-    room: &QualifiedNativeEntryRoom,
-    objects: &LocalObjectRuntime,
-    content: &NativeGameplayState,
-    charms: &crate::content::charm_source::CanonicalCharmCatalogue,
-    owned: &OwnedCastFacts,
-    book: &SpellBook,
+fn due_strike_spell<'a>(
+    book: &'a SpellBook,
     saved: &crate::spell::delayed_execution::SavedStrike,
-    now: SemanticTimeMicros,
-    talisman: &crate::durability::task_board::BountyTalismanSnapshot,
-    decision: oteryn_simulation_determinism::DecisionOccurrenceId,
-    draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
-) -> Result<Option<crate::spell::delayed_execution::ResolvedStrike>, SpellCastDisposition> {
+) -> Result<(std::num::NonZeroU32, &'a SpellDefinition), SpellCastDisposition> {
     let index = (1_u32..)
         .map_while(std::num::NonZeroU32::new)
         .take_while(|i| book.source_indexed(*i).is_some())
@@ -1385,7 +1531,94 @@ pub(in crate::gameplay_transport) async fn prepare_strike_due(
             })
         })
         .ok_or(SpellCastDisposition::Rejected)?;
-    let spell = book.indexed(index).ok_or(SpellCastDisposition::Rejected)?;
+    Ok((
+        index,
+        book.indexed(index).ok_or(SpellCastDisposition::Rejected)?,
+    ))
+}
+
+fn due_strike_spatial_plan(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    cast: SpatialCast<'_>,
+    now: SemanticTimeMicros,
+) -> Result<SpatialReadPlan, SpellCastDisposition> {
+    let roster = runtime
+        .positioned_actor_census()
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    plan_spatial(
+        runtime,
+        states,
+        cast,
+        now,
+        &roster,
+        SpatialAim {
+            aim: None,
+            equipment_plan: None,
+            attack_target: None,
+        },
+    )
+}
+
+impl<'a> SpatialCast<'a> {
+    fn due_strike(
+        spell: &'a SpellDefinition,
+        intent: &'a SpellCastIntent,
+        saved: &'a crate::spell::delayed_execution::SavedStrike,
+    ) -> Self {
+        Self {
+            spell,
+            intent,
+            parameters: &saved.binding.spell.spell()["execution"]["native_behavior"]["parameters"],
+            actor: saved.binding.caster,
+            saved: Some(saved),
+        }
+    }
+}
+
+pub(in crate::gameplay_transport) fn strike_tile_positions(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    book: &SpellBook,
+    saved: &crate::spell::delayed_execution::SavedStrike,
+    now: SemanticTimeMicros,
+) -> Result<BTreeSet<TilePosition>, SpellCastDisposition> {
+    let (index, spell) = due_strike_spell(book, saved)?;
+    let intent = SpellCastIntent {
+        spell: index,
+        target: SpellTarget::None,
+        aim_at_target: false,
+    };
+    Ok(due_strike_spatial_plan(
+        runtime,
+        states,
+        SpatialCast::due_strike(spell, &intent, saved),
+        now,
+    )?
+    .candidates)
+}
+
+/// Due-only planning has no payment anchor and cannot consume a second resource cost.
+#[allow(
+    clippy::too_many_arguments,
+    reason = "qualified timer cast and physical owner inputs"
+)]
+pub(in crate::gameplay_transport) fn prepare_strike_due(
+    tiles: BTreeMap<TilePosition, TileFlags>,
+    runtime: &mut ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+    content: &NativeGameplayState,
+    charms: &crate::content::charm_source::CanonicalCharmCatalogue,
+    owned: &OwnedCastFacts,
+    book: &SpellBook,
+    saved: &crate::spell::delayed_execution::SavedStrike,
+    now: SemanticTimeMicros,
+    talisman: &crate::durability::task_board::BountyTalismanSnapshot,
+    decision: oteryn_simulation_determinism::DecisionOccurrenceId,
+    draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
+) -> Result<Option<crate::spell::delayed_execution::ResolvedStrike>, SpellCastDisposition> {
+    let (index, spell) = due_strike_spell(book, saved)?;
     let before = states
         .get(
             runtime,
@@ -1403,7 +1636,6 @@ pub(in crate::gameplay_transport) async fn prepare_strike_due(
             now.get(),
         )
         .map_err(|_| SpellCastDisposition::Rejected)?;
-    let parameters = &saved.binding.spell.spell()["execution"]["native_behavior"]["parameters"];
     let stage = if spell
         .authored
         .as_ref()
@@ -1415,38 +1647,27 @@ pub(in crate::gameplay_transport) async fn prepare_strike_due(
     } else {
         0
     };
-    let roster = runtime
-        .positioned_actor_census()
-        .map_err(|_| SpellCastDisposition::Rejected)?;
     let intent = SpellCastIntent {
         spell: index,
         target: SpellTarget::None,
         aim_at_target: false,
     };
-    let spatial = prepare_spatial(
-        tx,
-        authority,
+    let cast = SpatialCast::due_strike(spell, &intent, saved);
+    let plan = due_strike_spatial_plan(runtime, states, cast, now)?;
+    let spatial = resolve_spatial(
+        plan,
+        tiles,
         runtime,
-        states,
-        room,
-        objects,
-        spell,
-        &intent,
-        None,
-        parameters,
-        None,
-        saved.binding.caster,
-        stage,
-        ElementalStance::None,
-        now,
-        &caster,
-        &roster,
-        None,
-        Some(saved),
-        owned,
-        &before,
-    )
-    .await?;
+        cast,
+        SpatialFormula {
+            stage,
+            elemental: ElementalStance::None,
+            now,
+            caster: &caster,
+            owned,
+            before: &before,
+        },
+    )?;
     let facts = spatial
         .delayed
         .as_ref()
@@ -1556,24 +1777,10 @@ pub(in crate::gameplay_transport) async fn prepare_strike_due(
         decision,
     )
     .map_err(|_| SpellCastDisposition::Rejected)?;
-    let (candidates, children) = if strike.suppress_charms {
-        (
-            Vec::new(),
-            std::sync::OnceLock::from(DueSpellChildren::default()),
-        )
+    let children = if strike.suppress_charms {
+        std::sync::OnceLock::from(DueSpellChildren::default())
     } else {
-        (
-            super::outgoing_charms::due_candidates(
-                tx,
-                authority,
-                runtime,
-                room,
-                objects,
-                &lowered.batch,
-            )
-            .await?,
-            std::sync::OnceLock::new(),
-        )
+        std::sync::OnceLock::new()
     };
     let bounty_leech =
         crate::gameplay_transport::task_board::bounty_talisman::apply_spell_bonuses_with_leech(
@@ -1613,7 +1820,7 @@ pub(in crate::gameplay_transport) async fn prepare_strike_due(
     Ok(Some(crate::spell::delayed_execution::ResolvedStrike {
         augments: crate::spell::delayed_execution::DueSpellAugments {
             leech,
-            candidates,
+            candidates: Vec::new(),
             talisman: talisman.clone(),
             children: children.into(),
         },

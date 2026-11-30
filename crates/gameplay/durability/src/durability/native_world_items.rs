@@ -9,6 +9,14 @@ impl SpellGroundTarget {
         runtime: &crate::foundation::ChannelRuntimeV1,
         position: crate::foundation::MovementLocalPosition,
     ) -> Result<Self, &'static str> {
+        Self::validate_tile_read_room(room, runtime)?;
+        Self::for_qualified_tile_read(room, position)
+    }
+
+    pub(super) fn validate_tile_read_room(
+        room: &crate::content::QualifiedNativeEntryRoom,
+        runtime: &crate::foundation::ChannelRuntimeV1,
+    ) -> Result<(), &'static str> {
         let pin = runtime.content_pin();
         if room.movement_cells().scope().world_id != pin.world_id()
             || room.frame_binding().digest() != pin.frame_binding_digest()
@@ -17,6 +25,14 @@ impl SpellGroundTarget {
         {
             return Err("native tile read generation mismatch");
         }
+        Ok(())
+    }
+
+    // Callers must first bind the room to the runtime's immutable content pin.
+    pub(super) fn for_qualified_tile_read(
+        room: &crate::content::QualifiedNativeEntryRoom,
+        position: crate::foundation::MovementLocalPosition,
+    ) -> Result<Self, &'static str> {
         let cell = crate::content::LogicalCell {
             x: position.x,
             y: position.y,
@@ -56,7 +72,7 @@ impl SpellGroundTarget {
         Ok(Self {
             spatial_position,
             map_revision: format!("sha256:{}", hex(room.map_revision_digest())),
-            content_revision: format!("sha256:{}", hex(pin.server_artifact_digest())),
+            content_revision: format!("sha256:{}", hex(room.compiled().server_digest())),
             placement_context: room.frame_binding().digest().to_vec(),
             item_profile_source: room.item_profile_source(),
         })

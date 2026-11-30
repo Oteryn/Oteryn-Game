@@ -126,22 +126,29 @@ impl<O: NativeWorldObjectRead + ?Sized> WorldStaticOwnerBorrow<'_, O> {
         }
     }
 }
+fn room_matches_pin(
+    room: &crate::content::QualifiedNativeEntryRoom,
+    runtime: &ChannelRuntimeV1,
+) -> bool {
+    let pin = runtime.content_pin();
+    let cells = room.movement_cells();
+    cells.scope().world_id == runtime.binding().world_id()
+        && room.compiled().server_digest() == pin.server_artifact_digest()
+        && room.compiled().client_digest() == pin.client_artifact_digest()
+        && room.frame_binding().digest() == pin.frame_binding_digest()
+        && room.map_revision_digest() == pin.map_revision_digest()
+        && cells.scope().generation_digest == pin.server_artifact_digest()
+}
+
 pub fn qualified_static_owner<'owner, O: NativeWorldObjectRead + ?Sized>(
     room: &'owner crate::content::QualifiedNativeEntryRoom,
     runtime: &ChannelRuntimeV1,
     objects: &'owner O,
 ) -> Result<WorldStaticOwnerBorrow<'owner, O>, NativeWorldReadError<O::Error>> {
-    let pin = runtime.content_pin();
-    let cells = room.movement_cells();
-    if cells.scope().world_id != runtime.binding().world_id()
-        || room.compiled().server_digest() != pin.server_artifact_digest()
-        || room.compiled().client_digest() != pin.client_artifact_digest()
-        || room.frame_binding().digest() != pin.frame_binding_digest()
-        || room.map_revision_digest() != pin.map_revision_digest()
-        || cells.scope().generation_digest != pin.server_artifact_digest()
-    {
+    if !room_matches_pin(room, runtime) {
         return Err(NativeWorldReadError::AuthorityMismatch);
     }
+    let cells = room.movement_cells();
     if let Some(world) = cells.source_world() {
         if world.scope() != cells.scope() {
             return Err(NativeWorldReadError::AuthorityMismatch);
@@ -178,20 +185,130 @@ pub fn tile<E>(
     }
 }
 
+/// Immutable address and scope evidence captured from the live Channel. SQL
+/// readers still require independently issued transaction authority.
+pub struct NativeTileReadContext<'room> {
+    room: &'room crate::content::QualifiedNativeEntryRoom,
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+    world: crate::foundation::WorldId,
+    channel: Option<crate::foundation::ChannelId>,
+}
+
+impl<'room> NativeTileReadContext<'room> {
+    pub fn capture<O: NativeWorldObjectRead + ?Sized>(
+        room: &'room crate::content::QualifiedNativeEntryRoom,
+        runtime: &ChannelRuntimeV1,
+        objects: &O,
+    ) -> Result<Self, NativeWorldReadError<O::Error>> {
+        qualified_static_owner(room, runtime, objects)?;
+        Ok(Self::from_qualified_room(room, runtime))
+    }
+
+    pub fn for_step(
+        room: &'room crate::content::QualifiedNativeEntryRoom,
+        runtime: &ChannelRuntimeV1,
+    ) -> Result<Self, &'static str> {
+        crate::durability::native_world_items::SpellGroundTarget::validate_tile_read_room(
+            room, runtime,
+        )?;
+        if let Some(world) = room.source_world()
+            && (!room_matches_pin(room, runtime) || world.scope() != room.movement_cells().scope())
+        {
+            return Err("native source step read generation mismatch");
+        }
+        Ok(Self::from_qualified_room(room, runtime))
+    }
+
+    fn from_qualified_room(
+        room: &'room crate::content::QualifiedNativeEntryRoom,
+        runtime: &ChannelRuntimeV1,
+    ) -> Self {
+        let binding = runtime.binding();
+        Self {
+            room,
+            scope: binding.runtime_scope(),
+            generation: binding.scope_generation().get(),
+            world: binding.world_id(),
+            channel: binding.channel_id(),
+        }
+    }
+
+    pub fn room(&self) -> &'room crate::content::QualifiedNativeEntryRoom {
+        self.room
+    }
+
+    pub fn target(
+        &self,
+        position: MovementLocalPosition,
+    ) -> Result<crate::durability::native_world_items::SpellGroundTarget, &'static str> {
+        crate::durability::native_world_items::SpellGroundTarget::for_qualified_tile_read(
+            self.room, position,
+        )
+    }
+
+    pub async fn read_combat_tile<E>(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        authority: &crate::durability::spell_item_transaction::SpellItemAuthority,
+        position: MovementLocalPosition,
+    ) -> Result<std::borrow::Cow<'room, crate::content::QualifiedSpellTile>, NativeWorldReadError<E>>
+    {
+        crate::durability::spell_item_transaction::check_transaction(tx, authority)
+            .await
+            .map_err(NativeWorldReadError::Items)?;
+        if authority.runtime_scope() != self.scope
+            || authority.scope_generation() != self.generation
+            || authority.compatible_content_digest() != self.room.compiled().server_digest()
+        {
+            return Err(NativeWorldReadError::AuthorityMismatch);
+        }
+        initialized_tile_in_transaction(tx, self, position)
+            .await?
+            .ok_or(NativeWorldReadError::MissingTileMetadata)
+    }
+
+    pub async fn read_source_step_probe<E>(
+        &self,
+        tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+        read: &crate::durability::spell_item_transaction::StandingTileRead,
+        position: MovementLocalPosition,
+    ) -> Result<std::borrow::Cow<'room, crate::content::QualifiedSpellTile>, NativeWorldReadError<E>>
+    {
+        read.check_transaction(tx)
+            .await
+            .map_err(NativeWorldReadError::Items)?;
+        if read.fence().runtime_scope != self.scope
+            || read.fence().scope_ownership_generation.get() != self.generation
+            || read.content_digest() != self.room.compiled().server_digest()
+            || self.room.source_world().is_none()
+            || read.target()
+                != &self
+                    .target(position)
+                    .map_err(NativeWorldReadError::GroundAddress)?
+        {
+            return Err(NativeWorldReadError::AuthorityMismatch);
+        }
+        initialized_tile_in_transaction(tx, self, position)
+            .await?
+            .ok_or(NativeWorldReadError::MissingTileMetadata)
+    }
+}
+
 /// Qualifies the immutable part of a captured mutable cell only after each
 /// authored placement has an actual committed map-initialization cause in the
 /// same current scope/content. Current Item rows must still be read under this
 /// transaction; receipts never assert that a picked-up item is still present.
 async fn initialized_tile_in_transaction<'owner, E>(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
-    room: &'owner crate::content::QualifiedNativeEntryRoom,
-    runtime: &ChannelRuntimeV1,
+    context: &NativeTileReadContext<'owner>,
     position: MovementLocalPosition,
 ) -> Result<
     Option<std::borrow::Cow<'owner, crate::content::QualifiedSpellTile>>,
     NativeWorldReadError<E>,
 > {
     use sqlx::Row;
+    let room = context.room;
     match tile(room, position) {
         Ok(tile) => return Ok(tile),
         Err(NativeWorldReadError::MissingTileMetadata) => {}
@@ -200,13 +317,11 @@ async fn initialized_tile_in_transaction<'owner, E>(
     let world = room
         .source_world()
         .ok_or(NativeWorldReadError::MissingTileMetadata)?;
-    let target = crate::durability::native_world_items::SpellGroundTarget::for_native_tile_read(
-        room, runtime, position,
-    )
-    .map_err(NativeWorldReadError::GroundAddress)?;
-    let channel = runtime
-        .binding()
-        .channel_id()
+    let target = context
+        .target(position)
+        .map_err(NativeWorldReadError::GroundAddress)?;
+    let channel = context
+        .channel
         .ok_or(NativeWorldReadError::MissingTileMetadata)?;
     let mut count = 0;
     for placement in world
@@ -232,7 +347,7 @@ async fn initialized_tile_in_transaction<'owner, E>(
             placement.ordinal()
         );
         let row=sqlx::query("SELECT r.source_binding,r.spatial_position,r.map_revision,r.content_revision,r.placement_context,COALESCE((SELECT MAX(ad.ownership_generation) FROM game_native_map_scope_adoptions ad WHERE ad.source_transaction_id=r.transaction_id),r.scope_generation)::text FROM game_native_map_item_receipts r JOIN game_native_map_item_audit a USING(transaction_id) JOIN game_item_instances i ON i.item_instance_id=r.item_instance_id WHERE r.world_id=encode($1,'hex')::uuid AND r.channel_id=encode($2,'hex')::uuid AND r.content_digest=$3 AND r.placement_key=$4 AND a.envelope=r.source_intent FOR SHARE OF i")
-            .bind(runtime.binding().world_id().as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(runtime.content_pin().server_artifact_digest().as_slice()).bind(key).fetch_optional(&mut **tx).await.map_err(crate::durability::spell_item_transaction::SpellItemError::from).map_err(NativeWorldReadError::Items)?
+            .bind(context.world.as_bytes().as_slice()).bind(channel.as_bytes().as_slice()).bind(room.compiled().server_digest().as_slice()).bind(key).fetch_optional(&mut **tx).await.map_err(crate::durability::spell_item_transaction::SpellItemError::from).map_err(NativeWorldReadError::Items)?
             .ok_or(NativeWorldReadError::MissingTileMetadata)?;
         let expected = serde_json::to_vec(placement.binding())
             .map_err(|_| NativeWorldReadError::AuthorityMismatch)?;
@@ -242,8 +357,7 @@ async fn initialized_tile_in_transaction<'owner, E>(
                 && row.try_get::<String, _>(2)? == target.map_revision
                 && row.try_get::<String, _>(3)? == target.content_revision
                 && row.try_get::<Vec<u8>, _>(4)? == target.placement_context
-                && row.try_get::<String, _>(5)?
-                    == runtime.binding().scope_generation().get().to_string())
+                && row.try_get::<String, _>(5)? == context.generation.to_string())
         };
         if !matches()
             .map_err(crate::durability::spell_item_transaction::SpellItemError::from)
@@ -282,7 +396,12 @@ pub async fn tile_in_transaction<'owner, E>(
     {
         return Err(NativeWorldReadError::AuthorityMismatch);
     }
-    initialized_tile_in_transaction(tx, room, runtime, position).await
+    initialized_tile_in_transaction(
+        tx,
+        &NativeTileReadContext::from_qualified_room(room, runtime),
+        position,
+    )
+    .await
 }
 
 /// A STEP consumer must first obtain the actual low-level standing read in this
@@ -312,9 +431,13 @@ pub async fn qualified_standing_tile_in_transaction<'owner, O: NativeWorldObject
         return Err(NativeWorldReadError::AuthorityMismatch);
     }
     let owner = qualified_static_owner(room, runtime, objects)?;
-    let tile = initialized_tile_in_transaction::<O::Error>(tx, room, runtime, position)
-        .await?
-        .ok_or(NativeWorldReadError::MissingTileMetadata)?;
+    let tile = initialized_tile_in_transaction::<O::Error>(
+        tx,
+        &NativeTileReadContext::from_qualified_room(room, runtime),
+        position,
+    )
+    .await?
+    .ok_or(NativeWorldReadError::MissingTileMetadata)?;
     if owner.blocks_movement(position) {
         return Err(NativeWorldReadError::MissingDynamicProjectileFlags);
     }
@@ -367,9 +490,13 @@ pub async fn qualified_source_step_probe_in_transaction<
         return Err(NativeWorldReadError::AuthorityMismatch);
     }
     let owner = qualified_static_owner(room, runtime, objects)?;
-    let tile = initialized_tile_in_transaction::<O::Error>(tx, room, runtime, position)
-        .await?
-        .ok_or(NativeWorldReadError::MissingTileMetadata)?;
+    let tile = initialized_tile_in_transaction::<O::Error>(
+        tx,
+        &NativeTileReadContext::from_qualified_room(room, runtime),
+        position,
+    )
+    .await?
+    .ok_or(NativeWorldReadError::MissingTileMetadata)?;
     // Preserve solidity for the unchanged source algorithm. It rejects a solid
     // final destination, but legitimately queries solid neighbour flags first.
     Ok(QualifiedSourceStepProbe {
@@ -503,9 +630,13 @@ pub async fn qualified_creature_source_tile_in_transaction<
         return Err(NativeWorldReadError::AuthorityMismatch);
     }
     let owner = qualified_static_owner(room, runtime, objects)?;
-    let tile = initialized_tile_in_transaction::<O::Error>(tx, room, runtime, position)
-        .await?
-        .ok_or(NativeWorldReadError::MissingTileMetadata)?;
+    let tile = initialized_tile_in_transaction::<O::Error>(
+        tx,
+        &NativeTileReadContext::from_qualified_room(room, runtime),
+        position,
+    )
+    .await?
+    .ok_or(NativeWorldReadError::MissingTileMetadata)?;
     // Source/Bundle collision flags are already qualified in the tile.
     // Only Entry can add movement-only blockers without projectile metadata.
     if matches!(&owner, WorldStaticOwnerBorrow::Entry(_)) && owner.blocks_movement(position) {

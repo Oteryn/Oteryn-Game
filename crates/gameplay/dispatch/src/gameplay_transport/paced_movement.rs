@@ -133,8 +133,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Err(crate::gameplay_transport::connection::AdmissionRefusal::Rejected)
         };
         // Lock order (§1.2): the lane before any Channel guard.
-        let mut runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        let (mut runtime, states) = self.field_actors().await;
         // A periodic condition turn may finish while this step waits for the
         // lane or Channel locks. Sample time only after acquiring its owners;
         // field entry must not predate the condition predecessor it observes.
@@ -352,11 +351,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .binary_search(&30)
                 .is_err()
         {
+            drop((runtime, states));
             if Self::return_unused_field_step_pass(field_pass)
                 .await
                 .is_err()
             {
                 operator_event("event=step_rejected_field_pass_return");
+                return (StepOutcome::rejected(), None);
+            }
+            let (mut runtime, mut states) = self.field_actors().await;
+            if runtime.read_actor_position(actor).ok() != origin {
                 return (StepOutcome::rejected(), None);
             }
             let outcome = states.step_with_non_player_field_contact(
@@ -387,8 +391,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     equipped_speed_delta,
                 )
                 .await;
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
+            let (runtime, states) = self.field_actors().await;
             (outcome, runtime, states)
         };
         if hicks

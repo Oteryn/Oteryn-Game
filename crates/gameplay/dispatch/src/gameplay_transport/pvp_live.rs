@@ -60,25 +60,21 @@ pub(super) async fn legal_player(
     .map_err(|_| SpellCastDisposition::TargetIllegal)
 }
 
-#[allow(clippy::too_many_arguments)]
 pub(super) async fn legal_player_field(
     tx: &mut Transaction<'_, Postgres>,
-    root: &crate::durability::DurabilityRoot,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
     authority: &item_tx::SpellItemAuthority,
-    runtime: &ChannelRuntimeV1,
-    states: &ChannelSpellStates,
     room: &QualifiedNativeEntryRoom,
-    objects: &LocalObjectRuntime,
     actor: ExactActorRef,
     target: ExactActorRef,
     destination: crate::foundation::MovementLocalPosition,
 ) -> Result<Option<storage::LivePvpFacts>, DurabilityError> {
-    // Fields bypass secure mode, but retain current World, protection, relation,
-    // skull, tile, equipment and identity qualification on every application.
+    // Fields bypass secure mode but still require current world, relation, skull,
+    // tile and identity evidence. Only detached observations cross SQL.
     let Some(policy) =
         crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
             tx,
-            root,
+            owner.root,
             authority.runtime_scope(),
             authority.scope_generation(),
         )
@@ -87,38 +83,89 @@ pub(super) async fn legal_player_field(
         return Ok(None);
     };
     let level = policy.bind(tx).protection_level();
-    if states
-        .get(runtime, actor, authority.game_session_id())
-        .is_none_or(|state| state.character_facts().level < level)
-        || states
-            .actors
-            .iter()
-            .find(|(candidate, _, _)| *candidate == target)
-            .is_none_or(|(_, _, state)| state.character_facts().level < level)
-    {
-        return Ok(None);
-    }
-    match legal_player_at(
-        tx,
-        root,
+    let (runtime, states) = owner.field_actors().await;
+    let Ok(preflight) = pvp_preflight(
+        &runtime,
+        &states,
         authority,
-        runtime,
-        states,
-        room,
-        objects,
         actor,
         target,
-        oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
-            modes: oteryn_protocol_oteryn::attack::FightModes {
-                secure: false,
-                ..oteryn_protocol_oteryn::attack::FightModes::DEFAULT
+        Some(destination),
+    ) else {
+        return Ok(None);
+    };
+    if preflight.source_level < level || preflight.target_level < level {
+        return Ok(None);
+    }
+    let Ok(read) =
+        storage::LivePvpRead::capture(authority, &runtime, actor, target, preflight.session)
+    else {
+        return Ok(None);
+    };
+    let tiles = {
+        let objects = owner
+            .door
+            .try_lock()
+            .map_err(|_| DurabilityError::Unavailable)?;
+        match super::actor_spell::native_combat_cast::CombatTileReads::capture(
+            room, &runtime, &objects,
+        )
+        .map_err(pvp_tile_refusal)
+        {
+            Ok(tiles) => tiles,
+            Err(PvpRefusal::Illegal) => return Ok(None),
+            Err(PvpRefusal::Unavailable(error)) => return Err(error),
+        }
+    };
+    drop((runtime, states));
+    let qualified = async {
+        let from = tiles
+            .read_static(tx, authority, preflight.from)
+            .await
+            .map_err(pvp_tile_refusal)?;
+        let to = tiles
+            .read_static(tx, authority, preflight.to)
+            .await
+            .map_err(pvp_tile_refusal)?;
+        let facts = read.read_in_transaction(tx, owner.root, authority).await?;
+        check_live_legality(
+            preflight,
+            (&from, &to),
+            &facts,
+            oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
+                modes: oteryn_protocol_oteryn::attack::FightModes {
+                    secure: false,
+                    ..oteryn_protocol_oteryn::attack::FightModes::DEFAULT
+                },
+                expert: oteryn_protocol_oteryn::pvp_expert::ExpertMode::RedFist,
             },
-            expert: oteryn_protocol_oteryn::pvp_expert::ExpertMode::RedFist,
-        },
-        PvpDamage::Field(destination),
-    )
-    .await
+            PvpDamage::Field(destination),
+        )?;
+        Ok(facts)
+    }
+    .await;
+    let (runtime, states) = owner.field_actors().await;
+    let objects = owner
+        .door
+        .try_lock()
+        .map_err(|_| DurabilityError::Unavailable)?;
+    if !tiles.door_current(&objects)
+        || pvp_preflight(
+            &runtime,
+            &states,
+            authority,
+            actor,
+            target,
+            Some(destination),
+        )
+        .ok()
+            != Some(preflight)
+        || !storage::LivePvpRead::capture(authority, &runtime, actor, target, preflight.session)
+            .is_ok_and(|current| current == read)
     {
+        return Err(DurabilityError::Unavailable);
+    }
+    match qualified {
         Ok(facts) => Ok(Some(facts)),
         Err(PvpRefusal::Illegal) => Ok(None),
         Err(PvpRefusal::Unavailable(error)) => Err(error),
@@ -165,24 +212,24 @@ fn pvp_tile_refusal(error: crate::spell::world_execution::WorldRelocationError) 
     }
 }
 
-#[allow(clippy::too_many_arguments)]
-async fn legal_player_at(
-    tx: &mut Transaction<'_, Postgres>,
-    root: &crate::durability::DurabilityRoot,
-    authority: &item_tx::SpellItemAuthority,
+#[derive(Clone, Copy, PartialEq, Eq)]
+struct PvpPreflight {
+    session: GameSessionId,
+    from: crate::foundation::MovementLocalPosition,
+    to: crate::foundation::MovementLocalPosition,
+    target_position: crate::foundation::MovementLocalPosition,
+    source_level: u32,
+    target_level: u32,
+}
+
+fn pvp_preflight(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
-    room: &QualifiedNativeEntryRoom,
-    objects: &LocalObjectRuntime,
+    authority: &item_tx::SpellItemAuthority,
     actor: ExactActorRef,
     target: ExactActorRef,
-    modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
-    damage: PvpDamage,
-) -> Result<storage::LivePvpFacts, PvpRefusal> {
-    let field_destination = match damage {
-        PvpDamage::Field(position) => Some(position),
-        _ => None,
-    };
+    field_destination: Option<crate::foundation::MovementLocalPosition>,
+) -> Result<PvpPreflight, PvpRefusal> {
     let reject = || PvpRefusal::Illegal;
     if runtime.actor_staff_visibility(actor).is_ok_and(|f| f.0)
         || runtime.actor_staff_visibility(target).is_ok_and(|f| f.0)
@@ -211,39 +258,108 @@ async fn legal_player_at(
         .read_actor_position(actor)
         .map_err(|_| reject())?
         .position();
-    let to = field_destination.unwrap_or(
-        runtime
-            .read_actor_position(target)
-            .map_err(|_| reject())?
-            .position(),
-    );
+    let target_position = runtime
+        .read_actor_position(target)
+        .map_err(|_| reject())?
+        .position();
+    let to = field_destination.unwrap_or(target_position);
     if field_destination.is_none() && !super::attack::sees(from, to) {
         return Err(reject());
     }
+    Ok(PvpPreflight {
+        session: *session,
+        from,
+        to,
+        target_position,
+        source_level: source.character_facts().level,
+        target_level: state.character_facts().level,
+    })
+}
+
+#[allow(clippy::too_many_arguments)]
+async fn legal_player_at(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &crate::durability::DurabilityRoot,
+    authority: &item_tx::SpellItemAuthority,
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    room: &QualifiedNativeEntryRoom,
+    objects: &LocalObjectRuntime,
+    actor: ExactActorRef,
+    target: ExactActorRef,
+    modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    damage: PvpDamage,
+) -> Result<storage::LivePvpFacts, PvpRefusal> {
+    let field_destination = match damage {
+        PvpDamage::Field(position) => Some(position),
+        _ => None,
+    };
+    let preflight = pvp_preflight(runtime, states, authority, actor, target, field_destination)?;
     let source_tile = crate::spell::world_execution::qualified_combat_tile_in_transaction(
-        tx, authority, room, runtime, objects, from,
+        tx,
+        authority,
+        room,
+        runtime,
+        objects,
+        preflight.from,
     )
     .await
     .map_err(pvp_tile_refusal)?;
     let target_tile = crate::spell::world_execution::qualified_combat_tile_in_transaction(
-        tx, authority, room, runtime, objects, to,
+        tx,
+        authority,
+        room,
+        runtime,
+        objects,
+        preflight.to,
     )
     .await
     .map_err(pvp_tile_refusal)?;
     let facts = storage::read_live_pvp_in_transaction(
-        tx, root, authority, runtime, actor, target, *session,
+        tx,
+        root,
+        authority,
+        runtime,
+        actor,
+        target,
+        preflight.session,
     )
     .await?;
+    check_live_legality(
+        preflight,
+        (source_tile.qualified_tile(), target_tile.qualified_tile()),
+        &facts,
+        modes,
+        damage,
+    )?;
+    if matches!(damage, PvpDamage::Spell)
+        && !storage::unarmoured_pvp_target_in_transaction(tx, &facts).await?
+    {
+        return Err(PvpRefusal::Illegal);
+    }
+    Ok(facts)
+}
+
+fn check_live_legality(
+    preflight: PvpPreflight,
+    (source_tile, target_tile): (
+        &crate::content::QualifiedSpellTile,
+        &crate::content::QualifiedSpellTile,
+    ),
+    facts: &storage::LivePvpFacts,
+    modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    damage: PvpDamage,
+) -> Result<(), PvpRefusal> {
     let a = PvpActor {
-        level: source.character_facts().level,
-        in_protection_zone: source_tile.protection_zone(),
+        level: preflight.source_level,
+        in_protection_zone: source_tile.flags().protection_zone,
         on_no_pvp_tile: source_tile.no_pvp_zone(),
         post_login_immune: facts.post_login_immune,
         black_skull: facts.actor_black,
         secure_mode: modes.modes.secure,
         // Field contact is incidental damage, independent of the caster's fight modes.
         // The common legality check still enforces black-skull and relation rules.
-        expert_mode: if field_destination.is_some() {
+        expert_mode: if matches!(damage, PvpDamage::Field(_)) {
             oteryn_gameplay_combat_rules::pvp::ExpertMode::RedFist
         } else {
             // A newly committed black skull removes Red Fist before its state refresh.
@@ -251,18 +367,12 @@ async fn legal_player_at(
         },
     };
     let t = PvpTarget {
-        level: state.character_facts().level,
-        in_protection_zone: target_tile.protection_zone(),
+        level: preflight.target_level,
+        in_protection_zone: target_tile.flags().protection_zone,
         on_no_pvp_tile: target_tile.no_pvp_zone(),
         marked: facts.marked,
     };
-    check_pvp_legality(facts.world, &a, &t, &facts.relation).map_err(|_| reject())?;
-    if matches!(damage, PvpDamage::Spell)
-        && !storage::unarmoured_pvp_target_in_transaction(tx, &facts).await?
-    {
-        return Err(reject());
-    }
-    Ok(facts)
+    check_pvp_legality(facts.world, &a, &t, &facts.relation).map_err(|_| PvpRefusal::Illegal)
 }
 
 #[derive(Debug, Clone)]

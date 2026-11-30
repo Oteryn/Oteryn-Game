@@ -711,16 +711,17 @@ async fn scenario_with_harness(
             .ok_or("clock")?;
         if charm == "cripple" {
             let attack = owner.states.attack.lock().await;
+            for relation in ["game_spell_item_receipts", "game_item_ground_locations"] {
             let mut blocker = h.pool.begin().await?;
-            sqlx::query("LOCK TABLE game_spell_item_receipts IN ACCESS EXCLUSIVE MODE")
+            sqlx::query(sqlx::AssertSqlSafe(format!("LOCK TABLE {relation} IN ACCESS EXCLUSIVE MODE")))
                 .execute(&mut *blocker).await?;
             let observe_while_blocked = async {
                 tokio::time::timeout(std::time::Duration::from_secs(2), async {
                     loop {
                         let blocked: bool = sqlx::query_scalar(
                             "SELECT EXISTS (SELECT 1 FROM pg_locks
-                             WHERE relation = 'game_spell_item_receipts'::regclass AND NOT granted)",
-                        ).fetch_one(&mut *blocker).await?;
+                             WHERE relation = $1::text::regclass AND NOT granted)",
+                        ).bind(relation).fetch_one(&mut *blocker).await?;
                         if blocked {
                             break Ok::<_, sqlx::Error>(());
                         }
@@ -734,13 +735,16 @@ async fn scenario_with_harness(
                 }).await;
                 blocker.rollback().await?;
                 assert!(matches!(observed, std::task::Poll::Ready(Some(_))),
-                    "due SQL must leave the Channel available for position reads");
+                    "due SQL must leave the Channel available while waiting on {relation}");
                 Ok::<_, Box<dyn std::error::Error>>(())
             };
-            let (deferred, observed) = tokio::join!(owner.drain_native_ai_timers(), observe_while_blocked);
+            let (deferred, observed) = tokio::time::timeout(std::time::Duration::from_secs(5), async {
+                tokio::join!(owner.drain_native_ai_timers(), observe_while_blocked)
+            }).await?;
             observed?;
             let deferred = deferred.map_err(debug)?;
             assert!(deferred.receipts.is_empty(), "a busy combat owner leaves the hit due");
+            }
             drop(attack);
             {
                 let runtime = deps.runtime.lock().await;

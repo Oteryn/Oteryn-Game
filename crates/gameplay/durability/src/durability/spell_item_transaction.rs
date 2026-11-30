@@ -7,7 +7,7 @@
 )]
 
 mod movement_read;
-pub use movement_read::read_player_step_tile_in_transaction;
+pub use movement_read::PlayerStepTileRead;
 
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::item_transfer::CurrentCharacterItemFence;

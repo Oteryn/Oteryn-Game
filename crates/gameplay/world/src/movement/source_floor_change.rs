@@ -1080,18 +1080,18 @@ pub async fn collect_current_source_step<'room>(
     root: &crate::durability::DurabilityRoot,
     recovery: &crate::durability::character_authority::ReconciledCharacterAuthority<'_, '_>,
     node: &crate::durability::runtime_scope_assignment::NodeIncarnationProof,
-    fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
-    room: &'room crate::content::QualifiedNativeEntryRoom,
-    runtime: &ChannelRuntimeV1,
-    objects: &crate::world_runtime::LocalObjectRuntime,
+    tile_reader: &crate::durability::spell_item_transaction::PlayerStepTileRead,
+    tile_context: &crate::native_world_read::NativeTileReadContext<'room>,
     content: &crate::content::native_gameplay::NativeGameplayState,
     actor: ExactActorRef,
     session: GameSessionId,
     expected: MovementPositionSnapshot,
     direction: CardinalStep,
 ) -> Result<PreparedCurrentSourceStep<'room>, MovementError> {
-    let cells = room.movement_cells();
-    qualify_origin(runtime, cells, actor, session, expected, direction)?;
+    if !tile_reader.matches_mover(actor, session) {
+        return Err(MovementError::NotQualified);
+    }
+    let cells = tile_context.room().movement_cells();
     let mut tiles = std::collections::BTreeMap::new();
     for _ in 0..128 {
         let requested = std::cell::Cell::new(None);
@@ -1121,24 +1121,13 @@ pub async fn collect_current_source_step<'room>(
         let Some(position) = requested.get() else {
             return Err(result.err().unwrap_or(MovementError::NotQualified));
         };
-        let target = crate::native_world_items::SpellGroundTarget::for_native_tile_read(
-            room, runtime, position,
-        )
-        .map_err(|_| MovementError::NotQualified)?;
-        let read = crate::durability::spell_item_transaction::read_player_step_tile_in_transaction(
-            tx,
-            permit,
-            root,
-            recovery,
-            node,
-            fence,
-            runtime.content_pin().server_artifact_digest(),
-            &target,
-            runtime,
-            actor,
-        )
-        .await
-        .map_err(|_| MovementError::NotQualified)?;
+        let target = tile_context
+            .target(position)
+            .map_err(|_| MovementError::NotQualified)?;
+        let read = tile_reader
+            .read_in_transaction(tx, permit, root, recovery, node, &target)
+            .await
+            .map_err(|_| MovementError::NotQualified)?;
         let logical = LogicalCell {
             x: position.x,
             y: position.y,
@@ -1154,13 +1143,13 @@ pub async fn collect_current_source_step<'room>(
                 None
             }
             _ => Some(
-                crate::native_world_read::qualified_source_step_probe_in_transaction(
-                    tx, &read, room, runtime, objects, position,
-                )
-                .await
-                .map_err(|_| MovementError::NotQualified)?
-                .qualified_tile()
-                .clone(),
+                tile_context
+                    .read_source_step_probe::<crate::world_runtime::WorldRuntimeError>(
+                        tx, &read, position,
+                    )
+                    .await
+                    .map_err(|_| MovementError::NotQualified)?
+                    .into_owned(),
             ),
         };
         let solid = tile.as_ref().is_some_and(|t| t.flags().block_solid)
@@ -1179,7 +1168,7 @@ pub async fn collect_current_source_step<'room>(
                     &item.definition.revision_ref,
                 )
                 .ok_or(MovementError::NotQualified)?;
-            if policy.source_digest() != runtime.content_pin().server_artifact_digest() {
+            if policy.source_digest() != content.source_digest() {
                 return Err(MovementError::NotQualified);
             }
             if policy
@@ -1203,7 +1192,6 @@ pub async fn collect_current_source_step<'room>(
 
 pub async fn bind_current_source_step<'owner>(
     tx: &'owner mut sqlx::Transaction<'_, sqlx::Postgres>,
-    runtime: &ChannelRuntimeV1,
     prepared: PreparedCurrentSourceStep<'owner>,
 ) -> Result<SourceStepProof<'owner>, MovementError> {
     let current: String = sqlx::query_scalar("SELECT pg_current_xact_id()::text")
@@ -1213,7 +1201,6 @@ pub async fn bind_current_source_step<'owner>(
     if current != prepared.transaction_id {
         return Err(MovementError::NotQualified);
     }
-    prepared.validate_current(runtime)?;
     Ok(SourceStepProof {
         cells: prepared.cells,
         actor: prepared.actor,

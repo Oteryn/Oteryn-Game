@@ -122,6 +122,20 @@ fn field_runes_postgres_player_contact_ticks_and_incidental_skull() -> TestResul
 }
 
 #[test]
+fn field_runes_postgres_step_tile_wait_leaves_peer_position_available() -> TestResult {
+    large_stack(|| run(async |admin| {
+        field_scenario(admin, 3188, 1, 2118, true, false, false, Scenario::StepTileContended).await
+    }))
+}
+
+#[test]
+fn field_runes_postgres_step_waits_for_peer_position_reader() -> TestResult {
+    large_stack(|| run(async |admin| {
+        field_scenario(admin, 3188, 1, 2118, true, false, false, Scenario::StepActorContended).await
+    }))
+}
+
+#[test]
 fn field_runes_postgres_parked_player_entry_retries_contended_replacement() -> TestResult {
     large_stack(|| {
         run(async |admin| {
@@ -353,6 +367,8 @@ enum Scenario {
     Ordinary,
     HolderBusy,
     EntryRecoveryContended,
+    StepActorContended,
+    StepTileContended,
     EntryRecoveryStale,
     DestroyField,
     DestroyFar,
@@ -3123,6 +3139,66 @@ async fn drive_player_field(
                 },
             )
             .map_err(debug)?;
+    }
+    if matches!(scenario, Scenario::StepActorContended | Scenario::StepTileContended) {
+        let before = player_health(owner, target, session).await?;
+        let peer = owner.states.spell_states.lock().await.actors.iter()
+            .find(|(_, session, _)| *session == creator_session).map(|(actor, _, _)| *actor)
+            .ok_or("field creator")?;
+        let step = owner.ordinary_paced_step(target, session, StepDirection::West, None, None);
+        let watchdog = std::time::Duration::from_secs(5);
+        let (outcome, _) = if scenario == Scenario::StepActorContended {
+            use crate::gameplay_transport::actor_spell::BEFORE_STEP_ACTOR_REACQUIRE;
+            let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+            let step = BEFORE_STEP_ACTOR_REACQUIRE.scope(barrier.clone(), step);
+            tokio::pin!(step);
+            tokio::time::timeout(watchdog, async {
+                tokio::select! {
+                    () = barrier.0.notified() => {}
+                    result = &mut step => return Err(format!("STEP did not reach session read: {result:?}")),
+                }
+                // The real peer position read uses this mutex. Keep it through
+                // exactly one poll of STEP's post-SQL owner reacquisition.
+                let runtime = owner.runtime.lock().await;
+                assert!(runtime.read_actor_position(peer).is_ok());
+                barrier.1.notify_one();
+                let polled = std::future::poll_fn(|cx| {
+                    std::task::Poll::Ready(std::future::Future::poll(step.as_mut(), cx))
+                }).await;
+                assert!(polled.is_pending(), "STEP rejected a busy position reader: {polled:?}");
+                drop(runtime);
+                Ok(step.await)
+            }).await??
+        } else {
+            let mut blocker = harness.pool.begin().await?;
+            sqlx::query("LOCK TABLE game_item_ground_locations IN ACCESS EXCLUSIVE MODE")
+                .execute(&mut *blocker).await?;
+            let observe = async {
+                loop {
+                    let blocked: bool = sqlx::query_scalar(
+                        "SELECT EXISTS (SELECT 1 FROM pg_locks
+                         WHERE relation = 'game_item_ground_locations'::regclass AND NOT granted)",
+                    ).fetch_one(&mut *blocker).await?;
+                    if blocked { break; }
+                    tokio::task::yield_now().await;
+                }
+                let position = owner.observe_actor_position(peer);
+                tokio::pin!(position);
+                let polled = std::future::poll_fn(|cx| {
+                    std::task::Poll::Ready(std::future::Future::poll(position.as_mut(), cx))
+                }).await;
+                blocker.rollback().await?;
+                assert!(matches!(polled, std::task::Poll::Ready(Some(_))),
+                    "peer position waited behind STEP tile SQL");
+                Ok::<_, sqlx::Error>(())
+            };
+            let (outcome, observed) = tokio::time::timeout(watchdog, async { tokio::join!(step, observe) }).await?;
+            observed?;
+            outcome
+        };
+        assert_eq!(outcome.disposition, StepDisposition::Moved);
+        assert_eq!(player_health(owner, target, session).await?, before - equipped_hit(scenario, output, 0));
+        return Ok(());
     }
     if scenario == Scenario::HolderBusy {
         use std::time::{Duration, Instant};

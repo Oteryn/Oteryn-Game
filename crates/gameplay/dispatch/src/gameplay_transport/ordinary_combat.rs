@@ -2623,13 +2623,11 @@ mod tests {
 /// The timer retains this resulting typed effect before a potentially committing
 /// retry; it never requests another resource debit or cooldown successor.
 #[allow(clippy::too_many_arguments)]
-pub(in crate::gameplay_transport) async fn prepare_due(
-    tx: &mut Transaction<'_, Postgres>,
+pub(in crate::gameplay_transport) fn prepare_due(
     authority: &SpellItemAuthority,
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
-    room: &QualifiedNativeEntryRoom,
-    objects: &LocalObjectRuntime,
+    tiles: &BTreeMap<TilePosition, TileFlags>,
     content: &NativeGameplayState,
     charms: &crate::content::charm_source::CanonicalCharmCatalogue,
     owned: &OwnedCastFacts,
@@ -2691,7 +2689,7 @@ pub(in crate::gameplay_transport) async fn prepare_due(
             .position(),
     );
     for position in [caster_position, target_position] {
-        let tile = read_tile(tx, authority, room, runtime, objects, position).await?;
+        let tile = tiles.get(&position).ok_or(SpellCastDisposition::Rejected)?;
         if !tile.present || tile.protection || tile.floor_change || tile.solid {
             return Err(SpellCastDisposition::TargetIllegal);
         }
@@ -2846,65 +2844,72 @@ pub(in crate::gameplay_transport) async fn prepare_due(
 /// Selection preserves its original `from`; the source reads the recipient's
 /// current position at callback, then emits the target effect even without a path.
 #[allow(clippy::too_many_arguments)]
-pub(in crate::gameplay_transport) async fn due_chain_presentations(
+pub(in crate::gameplay_transport) async fn read_due_chain_walk(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
-    runtime: &ChannelRuntimeV1,
-    room: &QualifiedNativeEntryRoom,
-    objects: &LocalObjectRuntime,
+    reads: &CombatTileReads<'_>,
     spell: &SpellDefinition,
     from: TilePosition,
+    to: TilePosition,
+    bond: Option<Element>,
+) -> Result<Vec<TilePosition>, SpellCastDisposition> {
+    let spec = spell.chain.as_ref().ok_or(SpellCastDisposition::Rejected)?;
+    if bond
+        .and_then(|element| monk_bond_impact(spell, element))
+        .or(spec.asset_binding.as_deref())
+        .is_none()
+    {
+        return Ok(Vec::new());
+    }
+    let mut tiles = BTreeMap::new();
+    if from.floor == to.floor {
+        let radius = i32::try_from(crate::spell::chain::CHAIN_PATH_SEARCH_TILES)
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        for y in -radius..=radius {
+            for x in -radius..=radius {
+                let p = offset(from, x, y)?;
+                tiles.insert(p, reads.read(tx, authority, p).await?);
+            }
+        }
+    }
+    let world = World {
+        origin: from,
+        sight_origin: from,
+        direction: Direction::North,
+        caster: ChainCreature {
+            id: 0,
+            actor: String::new(),
+            position: from,
+        },
+        creatures: Vec::new(),
+        legal: BTreeSet::new(),
+        sight: BTreeSet::new(),
+        tiles,
+    };
+    let mut path = world.path(from, to).unwrap_or_default();
+    path.push(to);
+    for &position in &path {
+        // The recipient may have moved outside the original selector footprint.
+        if !reads.read(tx, authority, position).await?.present {
+            return Err(SpellCastDisposition::TargetIllegal);
+        }
+    }
+    Ok(path)
+}
+
+pub(in crate::gameplay_transport) fn due_chain_presentations(
+    runtime: &ChannelRuntimeV1,
+    room: &QualifiedNativeEntryRoom,
+    spell: &SpellDefinition,
+    path: Vec<TilePosition>,
     target: ExactActorRef,
     bond: Option<Element>,
 ) -> Result<Vec<LocatedCueRequest>, SpellCastDisposition> {
     let spec = spell.chain.as_ref().ok_or(SpellCastDisposition::Rejected)?;
-    let to = tile(
-        runtime
-            .read_actor_position(target)
-            .map_err(|_| SpellCastDisposition::TargetIllegal)?
-            .position(),
-    );
     let mut cues = Vec::new();
     let bond_cue = bond.and_then(|element| monk_bond_impact(spell, element));
     if let Some(binding) = bond_cue.or(spec.asset_binding.as_deref()) {
-        let mut tiles = BTreeMap::new();
-        if from.floor == to.floor {
-            let radius = i32::try_from(crate::spell::chain::CHAIN_PATH_SEARCH_TILES)
-                .map_err(|_| SpellCastDisposition::Rejected)?;
-            for y in -radius..=radius {
-                for x in -radius..=radius {
-                    let p = offset(from, x, y)?;
-                    tiles.insert(
-                        p,
-                        read_tile(tx, authority, room, runtime, objects, p).await?,
-                    );
-                }
-            }
-        }
-        let world = World {
-            origin: from,
-            sight_origin: from,
-            direction: Direction::North,
-            caster: ChainCreature {
-                id: 0,
-                actor: String::new(),
-                position: from,
-            },
-            creatures: Vec::new(),
-            legal: BTreeSet::new(),
-            sight: BTreeSet::new(),
-            tiles,
-        };
-        let mut path = world.path(from, to).unwrap_or_default();
-        path.push(to);
         for position in path {
-            // The recipient may have moved outside the original selector footprint.
-            if !read_tile(tx, authority, room, runtime, objects, position)
-                .await?
-                .present
-            {
-                return Err(SpellCastDisposition::TargetIllegal);
-            }
             cues.push(LocatedCueRequest {
                 binding: binding.into(),
                 target: CueTarget::Tile(

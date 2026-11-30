@@ -65,23 +65,24 @@ fn lineage(origin: &DurableFieldOrigin) -> ConditionLineage {
     }
 }
 
-pub(super) type FieldActorGuards<'a> = (
+pub(in crate::gameplay_transport) type FieldActorGuards<'a> = (
     tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
     tokio::sync::MutexGuard<'a, ChannelSpellStates>,
 );
 
 impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) fn try_field_actors(&self) -> Result<FieldActorGuards<'_>, DurabilityError> {
-        let runtime = self
-            .runtime
-            .try_lock()
-            .map_err(|_| DurabilityError::Unavailable)?;
-        let states = self
-            .states
-            .spell_states
-            .try_lock()
-            .map_err(|_| DurabilityError::Unavailable)?;
-        Ok((runtime, states))
+    // The issued semantic pass bounds this wait. A peer position read owns
+    // the same mutex briefly and must not turn a valid STEP into a refusal.
+    pub(in crate::gameplay_transport) async fn field_actors(&self) -> FieldActorGuards<'_> {
+        loop {
+            let runtime = self.runtime.lock().await;
+            if let Ok(states) = self.states.spell_states.try_lock() {
+                return (runtime, states);
+            }
+            // Let the state owner finish without putting position readers behind it.
+            drop(runtime);
+            drop(self.states.spell_states.lock().await);
+        }
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -191,7 +192,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 drop(states);
                 drop(runtime);
                 let result = $work.await;
-                (runtime, states) = self.try_field_actors()?;
+                (runtime, states) = self.field_actors().await;
                 if states.get(&runtime, actor, session) != Some(&before)
                     || field_players(actor, session, &ticks, &runtime, &states) != players
                 {
@@ -471,17 +472,26 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     && before.character_facts().level >= policy.protection_level();
                 if permitted {
                     let tile_allows_harm = {
+                        let tiles = {
+                            let objects = self
+                                .door
+                                .try_lock()
+                                .map_err(|_| DurabilityError::Unavailable)?;
+                            super::native_combat_cast::CombatTileReads::capture(
+                                room, &runtime, &objects,
+                            )
+                            .map_err(|_| DurabilityError::Unavailable)?
+                        };
+                        let tile = without_actors!(tiles.read_static(tx, &authority, position))
+                            .map_err(|_| DurabilityError::Unavailable)?;
                         let objects = self
                             .door
                             .try_lock()
                             .map_err(|_| DurabilityError::Unavailable)?;
-                        let tile =
-                            crate::spell::world_execution::qualified_combat_tile_in_transaction(
-                                tx, &authority, room, &runtime, &objects, position,
-                            )
-                            .await
-                            .map_err(|_| DurabilityError::Unavailable)?;
-                        !tile.protection_zone() && tile.no_pvp_zone() == Some(false)
+                        if !tiles.door_current(&objects) {
+                            return Err(DurabilityError::Unavailable);
+                        }
+                        !tile.flags().protection_zone && tile.no_pvp_zone() == Some(false)
                     };
                     if tile_allows_harm {
                         let black:bool=without_actors!(sqlx::query_scalar("SELECT COALESCE((SELECT skull=2 AND skull_until>clock_timestamp() FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid),false)").bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut ***tx))?;
@@ -513,17 +523,9 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 continue;
             }
-            let facts = {
-                let objects = self
-                    .door
-                    .try_lock()
-                    .map_err(|_| DurabilityError::Unavailable)?;
-                crate::gameplay_transport::pvp_live::legal_player_field(
-                    tx, self.root, &authority, &runtime, &states, room, &objects, source, actor,
-                    position,
-                )
-                .await?
-            };
+            let facts = without_actors!(crate::gameplay_transport::pvp_live::legal_player_field(
+                tx, self, &authority, room, source, actor, position,
+            ))?;
             let Some(facts) = facts else {
                 continue;
             };
@@ -762,7 +764,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         return Ok(true);
                     }
 
-                    let actors = owner.try_field_actors()?;
+                    let actors = owner.field_actors().await;
                     if !pending.matches_current(&actors.0, &actors.1) {
                         return Ok(false);
                     }
@@ -784,8 +786,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                     }
                     replacement.record_cycle(&mut tx, &read).await?;
                     {
-                        let runtime = owner.runtime.try_lock().map_err(|_| DurabilityError::Unavailable)?;
-                        let states = owner.states.spell_states.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                        let (runtime, states) = owner.field_actors().await;
                         if !replacement.matches_current(&runtime, &states)
                             || !replacement.staging_players_current(&runtime, &states)
                         {
@@ -803,9 +804,11 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
             .await;
         match result {
             Ok(true) => {
-                let mut runtime = self.runtime.lock().await;
-                let mut states = self.states.spell_states.lock().await;
-                if window.attempt().matches_current(&runtime, &states) {
+                let (mut runtime, mut states) = self.field_actors().await;
+                if window
+                    .attempt()
+                    .matches_committed_predecessor(&runtime, &states)
+                {
                     window.install().install(&mut runtime, &mut states);
                 }
             }
@@ -915,14 +918,24 @@ impl PendingPlayerField {
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
     ) -> bool {
+        self.matches_committed_predecessor(runtime, states)
+            && runtime
+                .player_control_facts(self.actor, self.session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+    }
+
+    /// A confirmed hit linearized while the durable session was current. A
+    /// subsequently published control-loss mark does not replace its actor.
+    pub(super) fn matches_committed_predecessor(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+    ) -> bool {
         self.before
             .wheel_battle_instinct(runtime, self.actor, self.now_us)
             .map(|bonus| bonus.shielding)
             == Some(self.wheel_shielding)
             && states.get(runtime, self.actor, self.session) == Some(&self.before)
-            && runtime
-                .player_control_facts(self.actor, self.session)
-                .is_ok_and(|facts| facts.control_loss.is_none())
             && runtime
                 .read_actor_position(self.actor)
                 .is_ok_and(|current| {
@@ -934,7 +947,7 @@ impl PendingPlayerField {
             && runtime.content_pin().server_artifact_digest() == self.content
     }
     pub(super) fn install(self, runtime: &mut ChannelRuntimeV1, states: &mut ChannelSpellStates) {
-        if !self.matches_current(runtime, states) {
+        if !self.matches_committed_predecessor(runtime, states) {
             return;
         }
         if !states.commit(runtime, self.actor, self.session, self.next) {

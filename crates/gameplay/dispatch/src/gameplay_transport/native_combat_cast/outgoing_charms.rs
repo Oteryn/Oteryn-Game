@@ -382,16 +382,8 @@ impl PreparedOutgoingCharms {
 }
 
 /// SQL-qualified cardinal candidate tiles, retained alongside the first due numbers.
-#[allow(
-    clippy::too_many_arguments,
-    reason = "the existing fenced tile reader's inputs"
-)]
-pub(in crate::gameplay_transport) async fn due_candidates(
-    tx: &mut Transaction<'_, Postgres>,
-    authority: &SpellItemAuthority,
+pub(in crate::gameplay_transport) fn capture_due_candidates(
     runtime: &ChannelRuntimeV1,
-    room: &QualifiedNativeEntryRoom,
-    objects: &LocalObjectRuntime,
     batch: &OwnerCombatBatch,
 ) -> Result<Vec<(crate::foundation::CompanionSnapshot, bool)>, SpellCastDisposition> {
     let mut candidates = Vec::new();
@@ -416,27 +408,39 @@ pub(in crate::gameplay_transport) async fn due_candidates(
                             || (at.y == p.y && at.x.abs_diff(p.x) == 1))
                 })
         });
-        let legal = if cardinal {
-            let flags = read_tile(
-                tx,
-                authority,
-                room,
-                runtime,
-                objects,
-                TilePosition {
-                    x: at.x,
-                    y: at.y,
-                    floor: at.floor,
-                },
-            )
-            .await?;
+        candidates.push((snapshot, cardinal));
+    }
+    Ok(candidates)
+}
+
+pub(in crate::gameplay_transport) async fn read_due_candidates(
+    tx: &mut Transaction<'_, Postgres>,
+    authority: &SpellItemAuthority,
+    reads: &CombatTileReads<'_>,
+    candidates: &[(crate::foundation::CompanionSnapshot, bool)],
+) -> Result<Vec<(crate::foundation::CompanionSnapshot, bool)>, SpellCastDisposition> {
+    let mut qualified = Vec::with_capacity(candidates.len());
+    for (snapshot, cardinal) in candidates {
+        let at = snapshot.position;
+        let legal = if *cardinal {
+            let flags = reads
+                .read(
+                    tx,
+                    authority,
+                    TilePosition {
+                        x: at.x,
+                        y: at.y,
+                        floor: at.floor,
+                    },
+                )
+                .await?;
             flags.present && !flags.floor_change && !flags.solid && !flags.protection
         } else {
             false
         };
-        candidates.push((snapshot, legal));
+        qualified.push((snapshot.clone(), legal));
     }
-    Ok(candidates)
+    Ok(qualified)
 }
 
 /// Called only after the real timer has sealed this exact due batch.

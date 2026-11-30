@@ -20,45 +20,54 @@ fn forced_fence_current(
             })
 }
 
-/// The usual active-session tile read, with a bounded physical-push exception.
-/// The runtime owner stays borrowed across SQL and the push proof is rechecked
-/// before returning detached evidence. Existing command readers remain active-only.
-#[allow(clippy::too_many_arguments)]
-pub async fn read_player_step_tile_in_transaction(
-    tx: &mut Transaction<'_, Postgres>,
-    permit: &SpellLanePermit,
-    root: &DurabilityRoot,
-    recovery: &ReconciledCharacterAuthority<'_, '_>,
-    node: &NodeIncarnationProof,
-    fence: &CurrentCharacterItemFence,
-    content_digest: [u8; 32],
-    target: &SpellGroundTarget,
-    runtime: &ChannelRuntimeV1,
+/// Runtime evidence for the bounded physical-push exception. It allows a
+/// detached read only; the movement owner revalidates it before applying STEP.
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub struct PlayerStepTileRead {
     actor: ExactActorRef,
-) -> Result<StandingTileRead> {
-    let forced = runtime.forced_player_step_current(actor, fence.game_session_id);
-    if forced && !forced_fence_current(runtime, actor, fence, content_digest) {
-        return Err(SpellItemError::Rejected("physical step fence mismatch"));
+    fence: CurrentCharacterItemFence,
+    content: [u8; 32],
+    forced: bool,
+}
+
+impl PlayerStepTileRead {
+    pub fn capture(
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        fence: CurrentCharacterItemFence,
+        content: [u8; 32],
+    ) -> Result<Self> {
+        let forced = runtime.forced_player_step_current(actor, fence.game_session_id);
+        if forced && !forced_fence_current(runtime, actor, &fence, content) {
+            return Err(SpellItemError::Rejected("physical step fence mismatch"));
+        }
+        Ok(Self { actor, fence, content, forced })
     }
-    let record = recovery
-        .record_for(root)
-        .map_err(|_| SpellItemError::Rejected("standing read recovery authority"))?;
-    let read = read_standing_player_tile_with_recovery(
-        tx,
-        permit,
-        root,
-        &record,
-        node,
-        fence,
-        content_digest,
-        target,
-        forced,
-    )
-    .await?;
-    if forced && !forced_fence_current(runtime, actor, fence, content_digest) {
-        return Err(SpellItemError::Rejected(
-            "physical step proof expired during read",
-        ));
+
+    pub fn matches_mover(&self, actor: ExactActorRef, session: crate::foundation::GameSessionId) -> bool {
+        self.actor == actor && self.fence.game_session_id == session
     }
-    Ok(read)
+
+    pub fn current_for(&self, runtime: &ChannelRuntimeV1) -> bool {
+        Self::capture(runtime, self.actor, self.fence, self.content)
+            .is_ok_and(|current| current == *self)
+    }
+
+    pub async fn read_in_transaction(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        permit: &SpellLanePermit,
+        root: &DurabilityRoot,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        target: &SpellGroundTarget,
+    ) -> Result<StandingTileRead> {
+        let record = recovery
+            .record_for(root)
+            .map_err(|_| SpellItemError::Rejected("standing read recovery authority"))?;
+        read_standing_player_tile_with_recovery(
+            tx, permit, root, &record, node, &self.fence, self.content, target, self.forced,
+        )
+        .await
+    }
 }

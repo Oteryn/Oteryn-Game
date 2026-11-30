@@ -127,29 +127,62 @@ pub async fn current_colocated_party_character_in_transaction(
     actor: ExactActorRef,
     session: GameSessionId,
 ) -> Result<Option<[u8; 16]>, DurabilityError> {
-    check_transaction(tx, authority)
-        .await
-        .map_err(|_| DurabilityError::Unavailable)?;
-    let binding = runtime.binding();
-    if runtime.owner_fence().is_err()
-        || authority.runtime_scope() != binding.runtime_scope()
-        || authority.scope_generation() != binding.scope_generation().get()
-        || !runtime
-            .player_control_facts(actor, session)
-            .is_ok_and(|p| p.control_loss.is_none())
-    {
+    let Some(read) = ColocatedPartyCharacterRead::capture(authority, runtime, actor, session) else {
         return Ok(None);
+    };
+    read.read_in_transaction(tx, root, authority).await
+}
+
+/// Detached exact-actor observation. The durable reader independently proves
+/// its active session, scope and canonical admission.
+#[derive(PartialEq, Eq)]
+pub(crate) struct ColocatedPartyCharacterRead {
+    scope: crate::foundation::RuntimeScopeRefV1,
+    generation: u64,
+    session: GameSessionId,
+}
+
+impl ColocatedPartyCharacterRead {
+    pub(crate) fn capture(
+        authority: &SpellItemAuthority,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<Self> {
+        let binding = runtime.binding();
+        (runtime.owner_fence().is_ok()
+            && authority.runtime_scope() == binding.runtime_scope()
+            && authority.scope_generation() == binding.scope_generation().get()
+            && runtime.player_control_facts(actor, session).is_ok_and(|p| p.control_loss.is_none()))
+            .then_some(Self {
+                scope: binding.runtime_scope(),
+                generation: binding.scope_generation().get(),
+                session,
+            })
     }
-    let Some(row) = load_session_for_update(tx, session.as_bytes()).await? else {
+
+    pub(crate) async fn read_in_transaction(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        root: &DurabilityRoot,
+        authority: &SpellItemAuthority,
+    ) -> Result<Option<[u8; 16]>, DurabilityError> {
+        check_transaction(tx, authority)
+            .await
+            .map_err(|_| DurabilityError::Unavailable)?;
+        if authority.runtime_scope() != self.scope || authority.scope_generation() != self.generation {
+            return Ok(None);
+        }
+    let Some(row) = load_session_for_update(tx, self.session.as_bytes()).await? else {
         return Ok(None);
     };
     if row.try_get::<i16, _>("session_state")? != ACTIVE
-        || row.try_get::<Vec<u8>, _>("world_id")? != binding.world_id().as_bytes()
-        || row.try_get::<Vec<u8>, _>("runtime_scope_world_id")? != binding.world_id().as_bytes()
-        || !row_matches_scope(&row, binding.runtime_scope())?
+        || row.try_get::<Vec<u8>, _>("world_id")? != self.scope.world_id().as_bytes()
+        || row.try_get::<Vec<u8>, _>("runtime_scope_world_id")? != self.scope.world_id().as_bytes()
+        || !row_matches_scope(&row, self.scope)?
         || row.try_get::<String, _>("scope_ownership_generation")?
-            != binding.scope_generation().get().to_string()
-        || !canonical_current_party_session(tx, root, session, &row, authority.runtime_scope())
+            != self.generation.to_string()
+        || !canonical_current_party_session(tx, root, self.session, &row, authority.runtime_scope())
             .await?
     {
         return Ok(None);
@@ -158,6 +191,7 @@ pub async fn current_colocated_party_character_in_transaction(
         .try_into()
         .map(Some)
         .map_err(|_| DurabilityError::InvalidStoredState)
+}
 }
 
 /// Commandless periodic source reader. The genuine independently fenced scope authority

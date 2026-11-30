@@ -10,6 +10,21 @@ pub(super) fn validate_numeric(
     saved: &SavedStrike,
 ) -> Result<(), Error> {
     let resolved = saved.resolved.as_ref().ok_or(Error::InvalidPayload)?;
+    validate_resolved_numeric(runtime, states, saved, resolved)?;
+    states
+        .presentations
+        .as_ref()
+        .ok_or(Error::InvalidPayload)?
+        .validate_prepared(runtime, &resolved.presentation, &resolved.batch)
+        .map_err(|_| Error::StaleOwner)
+}
+
+fn validate_resolved_numeric(
+    runtime: &ChannelRuntimeV1,
+    states: &super::super::ChannelSpellStates,
+    saved: &SavedStrike,
+    resolved: &crate::spell::delayed_execution::ResolvedStrike,
+) -> Result<(), Error> {
     let state = states
         .get(
             runtime,
@@ -31,12 +46,6 @@ pub(super) fn validate_numeric(
                     .map(|(_, _, s)| s)
             },
         )
-        .map_err(|_| Error::StaleOwner)?;
-    states
-        .presentations
-        .as_ref()
-        .ok_or(Error::InvalidPayload)?
-        .validate_prepared(runtime, &resolved.presentation, &resolved.batch)
         .map_err(|_| Error::StaleOwner)
 }
 
@@ -195,8 +204,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-            let (mut runtime_guard, mut states_guard) = owner.try_field_actors()?;
-            let objects = owner.door.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+            use super::super::native_combat_cast::{self, CombatTileReads};
+            let mut actors = owner.field_actors().await;
+            let tile_reads = {
+                let objects = owner.door.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                CombatTileReads::capture(room, &actors.0, &objects).map_err(|_| DurabilityError::Unavailable)?
+            };
+            if observe(&actors.0, &actors.1)? != *evidence {
+                return Err(DurabilityError::Unavailable);
+            }
+            let mut tiles = std::collections::BTreeMap::new();
+            if talisman.is_some() {
+                let positions = native_combat_cast::strike_tile_positions(&actors.0, &actors.1, owner.spells, saved, owner.owner_now())
+                    .map_err(|_| DurabilityError::Unavailable)?;
+                drop(actors);
+                for position in positions {
+                    tiles.insert(position, tile_reads.read(&mut tx, authority.read_authority(), position)
+                        .await.map_err(|_| DurabilityError::Unavailable)?);
+                }
+                actors = owner.field_actors().await;
+            }
+            let (mut runtime_guard, mut states_guard) = actors;
+            {
+                let objects = owner.door.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                if !tile_reads.door_current(&objects) {
+                    return Err(DurabilityError::Unavailable);
+                }
+            }
             let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
             if observe(runtime, states)? != *evidence {
                 return Err(DurabilityError::Unavailable);
@@ -207,7 +241,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 state, active, access, owner.owner_now().get(),
             ).map_err(|_| DurabilityError::Unavailable)?;
             owned.set_native_health_observations(native_health_observations.to_vec());
-            let prepared = if let Some(resolved) = &saved.resolved {
+            let mut prepared = if let Some(resolved) = &saved.resolved {
                 if resolved.owned.binding() != owned.binding() || resolved.owned.durable_build() != owned.durable_build()
                     || resolved.owned.equipment() != owned.equipment() || resolved.owned.magnitude() != owned.magnitude() {
                     return Err(DurabilityError::Unavailable);
@@ -228,19 +262,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     _ => { invalid = true; min },
                 };
                 let talisman = talisman.as_ref().ok_or(DurabilityError::Unavailable)?;
-                let resolved = super::super::native_combat_cast::prepare_strike_due(&mut tx, authority.read_authority(), runtime, states,
-                    room, &objects, content, owner.imported_charms, &owned, owner.spells, saved, owner.owner_now(), talisman, decision, &mut draw).await.map_err(|_|DurabilityError::Unavailable)?;
+                let resolved = native_combat_cast::prepare_strike_due(tiles, runtime, states,
+                    room, content, owner.imported_charms, &owned, owner.spells, saved, owner.owner_now(), talisman, decision, &mut draw).map_err(|_|DurabilityError::Unavailable)?;
                 if invalid { return Err(DurabilityError::Unavailable); }
                 let Some(resolved) = resolved else {
                     cancel(runtime, states, saved.binding.command).map_err(|_|DurabilityError::Unavailable)?;
                     **accepted = Some(FireReport { dropped: vec![crate::spell::delayed_execution::SpellTimerOccurrence {
                         command: saved.binding.command, phase: 0 }], ..FireReport::default() });
-                    drop((objects, states_guard, runtime_guard));
+                    drop((states_guard, runtime_guard));
                     tx.rollback().await.map_err(|_|DurabilityError::Unavailable)?;
                     return Ok(());
                 };
                 Some(resolved)
             };
+            if let Some(resolved) = &mut prepared && resolved.augments.children.get().is_none() {
+                let caster_position = runtime.read_actor_position(saved.binding.caster).map_err(|_| DurabilityError::Unavailable)?;
+                let candidates = native_combat_cast::capture_due_candidates(runtime, &resolved.batch)
+                    .map_err(|_| DurabilityError::Unavailable)?;
+                drop((runtime_guard, states_guard));
+                resolved.augments.candidates = native_combat_cast::read_due_candidates(
+                    &mut tx, authority.read_authority(), &tile_reads, &candidates,
+                ).await.map_err(|_| DurabilityError::Unavailable)?;
+                (runtime_guard, states_guard) = owner.field_actors().await;
+                let objects = owner.door.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                if !tile_reads.door_current(&objects)
+                    || runtime_guard.read_actor_position(saved.binding.caster).ok() != Some(caster_position)
+                    || observe(&runtime_guard, &states_guard)? != *evidence
+                    || native_combat_cast::capture_due_candidates(&runtime_guard, &resolved.batch)
+                        .map_err(|_| DurabilityError::Unavailable)? != candidates
+                {
+                    return Err(DurabilityError::Unavailable);
+                }
+                validate_resolved_numeric(&runtime_guard, &states_guard, saved, resolved)
+                    .map_err(|_| DurabilityError::Unavailable)?;
+            }
+            let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
             let Ok(mut attack) = owner.states.attack.try_lock() else {
                 **accepted = Some(FireReport::default());
                 return Ok(());
@@ -254,7 +310,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_|DurabilityError::Unavailable)?;
             }
             **accepted = Some(apply_due_under_current_owners(owner, runtime, states, casters, owner.owner_now(), content, &mut attack).map_err(|_|DurabilityError::Unavailable)?);
-            drop((attack, objects, states_guard, runtime_guard));
+            drop((attack, states_guard, runtime_guard));
             tx.rollback().await.map_err(|_|DurabilityError::Unavailable)?;
             Ok(())
         })).await.map_err(|_|Error::StaleOwner)?;

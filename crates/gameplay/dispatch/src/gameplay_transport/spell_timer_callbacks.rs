@@ -470,11 +470,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let mut runtime = self.runtime.lock().await;
+        let (mut runtime, mut states) = self.field_actors().await;
         let native_health_observations = self
             .seal_native_health_observations(&runtime, health_names)
             .map_err(|_| Error::StaleOwner)?;
-        let mut states = self.states.spell_states.lock().await;
         let Some(timer) = states.spell_timers.as_ref() else {
             return Ok(FireReport::default());
         };
@@ -766,9 +765,52 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     } else {
                         None
                     };
-                    let (mut runtime_guard, mut states_guard) = owner.try_field_actors()?;
+                    let mut actors = owner.field_actors().await;
+                    let tile_reads = {
+                        let objects = owner.door.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                        super::native_combat_cast::CombatTileReads::capture(room, &actors.0, &objects)
+                            .map_err(|_| DurabilityError::Unavailable)?
+                    };
+                    if !saved.binding.active(owner.spells, &actors.0) || observe(&actors.0, &actors.1)? != *evidence {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    let mut prepared_geometry = None;
+                    if talisman.is_some() {
+                        let caster = actors.0.read_actor_position(saved.binding.caster).map_err(|_| DurabilityError::Unavailable)?;
+                        let target = actors.0.read_actor_position(saved.target).map_err(|_| DurabilityError::Unavailable)?;
+                        let source: serde_json::Value = serde_json::from_slice(&saved.binding.parent_binding)
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        use crate::spell::native_combat::Element;
+                        let bond = match source["source_monk_chain_bond"].as_str() {
+                            Some("earth") => Some(Element::Earth),
+                            Some("energy") => Some(Element::Energy),
+                            Some("physical") => Some(Element::Physical),
+                            _ => None,
+                        };
+                        drop(actors);
+                        let to = super::native_combat_cast::tile(target.position());
+                        let path = super::native_combat_cast::ordinary_combat::read_due_chain_walk(
+                            &mut tx, authority, &tile_reads, &saved.binding.source, saved.from, to, bond,
+                        ).await.map_err(|_| DurabilityError::Unavailable)?;
+                        let mut tiles = std::collections::BTreeMap::new();
+                        for position in [super::native_combat_cast::tile(caster.position()), to] {
+                            tiles.insert(position, tile_reads.read(&mut tx, authority, position)
+                                .await.map_err(|_| DurabilityError::Unavailable)?);
+                        }
+                        actors = owner.field_actors().await;
+                        if actors.0.read_actor_position(saved.binding.caster).ok() != Some(caster)
+                            || actors.0.read_actor_position(saved.target).ok() != Some(target)
+                        {
+                            return Err(DurabilityError::Unavailable);
+                        }
+                        prepared_geometry = Some((source, bond, path, tiles));
+                    }
+                    let (mut runtime_guard, mut states_guard) = actors;
                     let objects_guard = owner.door.try_lock().map_err(|_| DurabilityError::Unavailable)?;
-                    let (runtime, states, objects) = (&mut *runtime_guard, &mut *states_guard, &*objects_guard);
+                    if !tile_reads.door_current(&objects_guard) {
+                        return Err(DurabilityError::Unavailable);
+                    }
+                    let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
                     if !saved.binding.active(owner.spells, runtime) || observe(runtime, states)? != *evidence {
                         return Err(DurabilityError::Unavailable);
                     }
@@ -779,34 +821,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         state, active, access.as_ref(), owner.owner_now().get(),
                     ).map_err(|_| DurabilityError::Unavailable)?;
                     owned.set_native_health_observations(native_health_observations.to_vec());
-                    let prepared = if let Some(talisman) = talisman {
+                    let mut prepared = if let (Some(talisman), Some((mut source, bond, path, tiles))) = (talisman, prepared_geometry) {
                         let phase_now = owner.owner_now();
                         let leech_rates = super::super::item_spell_augments::leech(
                             &owned, &saved.binding.source, state, phase_now,
                         );
-                        let mut source: serde_json::Value =
-                            serde_json::from_slice(&saved.binding.parent_binding)
-                                .map_err(|_| DurabilityError::Unavailable)?;
-                        use crate::spell::native_combat::Element;
-                        let bond = match source["source_monk_chain_bond"].as_str() {
-                            Some("earth") => Some(Element::Earth),
-                            Some("energy") => Some(Element::Energy),
-                            Some("physical") => Some(Element::Physical),
-                            _ => None,
-                        };
                         let requests = super::prepare_ordinary_due_presentations(
-                            &mut tx,
-                            authority,
-                            runtime,
-                            room,
-                            objects,
-                            &saved.binding.source,
-                            saved.from,
-                            saved.target,
-                            bond,
-                        )
-                        .await
-                        .map_err(|_| DurabilityError::Unavailable)?;
+                            runtime, room, &saved.binding.source, path, saved.target, bond,
+                        ).map_err(|_| DurabilityError::Unavailable)?;
                         let index = (1_u32..)
                             .map_while(std::num::NonZeroU32::new)
                             .take_while(|index| content.spell_book().indexed(*index).is_some())
@@ -892,12 +914,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             }
                         };
                         let (mut effect, mut magnitude) = super::prepare_ordinary_due_from_owners(
-                            &mut tx,
                             authority,
                             runtime,
                             states,
-                            room,
-                            objects,
+                            &tiles,
                             content,
                             owner.imported_charms,
                             &owned,
@@ -910,7 +930,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             phase_now,
                             &mut draw,
                         )
-                        .await
                         .map_err(|_| DurabilityError::Unavailable)?;
                         if invalid_draw {
                             return Err(DurabilityError::Unavailable);
@@ -922,9 +941,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             leech_rates,
                             Some(&magnitude), &stream, decision,
                         ).map_err(|_| DurabilityError::Unavailable)?;
-                        let candidates = super::native_combat_cast::due_candidates(
-                            &mut tx, authority, runtime, room, objects, &batch,
-                        ).await.map_err(|_| DurabilityError::Unavailable)?;
                         let bounty_leech = crate::gameplay_transport::task_board::bounty_talisman::apply_spell_bonuses_with_leech(
                             runtime, &mut batch, &talisman, &stream, decision, &mut leech, (states, Some(&mut magnitude)),
                         ).ok_or(DurabilityError::Unavailable)?;
@@ -943,7 +959,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .map_err(|_| DurabilityError::Unavailable)?;
                         Some(crate::spell::ordinary_timer::ResolvedOrdinaryCombat {
                             augments: crate::spell::delayed_execution::DueSpellAugments {
-                                leech, candidates, talisman:talisman.clone(), children:Default::default(),
+                                leech, candidates: Vec::new(), talisman:talisman.clone(), children:Default::default(),
                             },
                             batch,
                             bounty_leech,
@@ -988,6 +1004,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             )
                             .map_err(|_| DurabilityError::Unavailable)?;
                     }
+                    drop(objects_guard);
+                    if let Some(resolved) = &mut prepared {
+                        let caster_position = runtime.read_actor_position(saved.binding.caster).map_err(|_| DurabilityError::Unavailable)?;
+                        let candidates = super::native_combat_cast::capture_due_candidates(runtime, &resolved.batch)
+                            .map_err(|_| DurabilityError::Unavailable)?;
+                        drop((runtime_guard, states_guard));
+                        resolved.augments.candidates = super::native_combat_cast::read_due_candidates(
+                            &mut tx, authority, &tile_reads, &candidates,
+                        ).await.map_err(|_| DurabilityError::Unavailable)?;
+                        (runtime_guard, states_guard) = owner.field_actors().await;
+                        let objects = owner.door.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                        if !tile_reads.door_current(&objects)
+                            || runtime_guard.read_actor_position(saved.binding.caster).ok() != Some(caster_position)
+                            || observe(&runtime_guard, &states_guard)? != *evidence
+                            || super::native_combat_cast::capture_due_candidates(&runtime_guard, &resolved.batch)
+                                .map_err(|_| DurabilityError::Unavailable)? != candidates
+                        {
+                            return Err(DurabilityError::Unavailable);
+                        }
+                        let current = states_guard.get(&runtime_guard, saved.binding.caster, saved.binding.command.game_session_id())
+                            .ok_or(DurabilityError::Unavailable)?;
+                        resolved.magnitude.validate_current_with_lookup(
+                            &runtime_guard, current, owned.magnitude().ok_or(DurabilityError::Unavailable)?,
+                            &|actor| states_guard.actors.iter()
+                                .find(|(a, s, _)| *a == actor && states_guard.get(&runtime_guard, *a, *s).is_some())
+                                .map(|(_, _, state)| state),
+                        ).map_err(|_| DurabilityError::Unavailable)?;
+                    }
+                    let (runtime, states) = (&mut *runtime_guard, &mut *states_guard);
                     // Defer with the original due payload if the combat owner is busy.
                     let Ok(mut attack) = owner.states.attack.try_lock() else {
                         **accepted = Some(FireReport::default());
@@ -1013,7 +1058,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         )
                         .map_err(|_| DurabilityError::Unavailable)?,
                     );
-                    drop((attack, objects_guard, states_guard, runtime_guard));
+                    drop((attack, states_guard, runtime_guard));
                     tx.rollback()
                         .await
                         .map_err(|_| DurabilityError::Unavailable)?;

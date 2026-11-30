@@ -609,13 +609,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     )
                     .await?;
                 pending.record_cycle(&mut tx, &read).await?;
-                let (mut runtime, mut states) = owner.try_field_actors()?;
+                let (runtime, states) = owner.field_actors().await;
                 if !pending.matches_current(&runtime, &states)
                     || !pending.staging_players_current(&runtime, &states)
                 {
                     return Ok(None);
                 }
                 let mut window = permit.open_commit_window(pending, super::player_field::park);
+                drop((runtime, states));
                 #[cfg(test)]
                 if super::super::field_removal::faults::take(
                     super::super::field_removal::faults::PLAYER,
@@ -638,7 +639,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 ) {
                     return Err(DurabilityError::Unavailable);
                 }
-                if !window.attempt().matches_current(&runtime, &states) {
+                let (mut runtime, mut states) = owner.field_actors().await;
+                if !window
+                    .attempt()
+                    .matches_committed_predecessor(&runtime, &states)
+                {
                     return Err(DurabilityError::Unavailable);
                 }
                 window.install().install(&mut runtime, &mut states);

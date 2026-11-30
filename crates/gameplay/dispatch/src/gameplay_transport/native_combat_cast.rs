@@ -520,7 +520,9 @@ impl ChannelSpellStates {
 
 #[path = "native_combat_cast/outgoing_charms.rs"]
 mod outgoing_charms;
-pub(in crate::gameplay_transport) use outgoing_charms::{due_candidates, prepare_due_children};
+pub(in crate::gameplay_transport) use outgoing_charms::{
+    capture_due_candidates, prepare_due_children, read_due_candidates,
+};
 
 #[derive(Debug)]
 pub struct PreparedNativeCombatCast {
@@ -1557,7 +1559,7 @@ fn cell(p: TilePosition) -> MovementLocalPosition {
         floor: p.floor,
     }
 }
-fn tile(p: MovementLocalPosition) -> TilePosition {
+pub(super) fn tile(p: MovementLocalPosition) -> TilePosition {
     TilePosition {
         x: p.x,
         y: p.y,
@@ -1714,6 +1716,124 @@ async fn refusal_on_live_transaction(
         .map_err(|_| crate::durability::DurabilityError::Unavailable)
 }
 
+/// Native combat geometry that can be read while the Channel owner is free.
+pub(in crate::gameplay_transport) struct CombatTileReads<'room> {
+    room: &'room QualifiedNativeEntryRoom,
+    context: crate::durability::native_world_read::NativeTileReadContext<'room>,
+    entry_blockers: Option<std::collections::BTreeSet<crate::content::LogicalCell>>,
+    door_revision: u64,
+}
+
+impl<'room> CombatTileReads<'room> {
+    pub(in crate::gameplay_transport) fn capture(
+        room: &'room QualifiedNativeEntryRoom,
+        runtime: &ChannelRuntimeV1,
+        objects: &LocalObjectRuntime,
+    ) -> Result<Self, crate::spell::world_execution::WorldRelocationError> {
+        use crate::durability::native_world_read::{
+            NativeTileReadContext, WorldStaticOwnerBorrow, qualified_static_owner,
+        };
+        let entry_blockers = match qualified_static_owner(room, runtime, objects)? {
+            WorldStaticOwnerBorrow::Entry(_) => Some(objects.blocking_cells().clone()),
+            _ => None,
+        };
+        Ok(Self {
+            room,
+            context: NativeTileReadContext::capture(room, runtime, objects)?,
+            entry_blockers,
+            door_revision: objects.revision(),
+        })
+    }
+
+    pub(in crate::gameplay_transport) fn door_current(&self, objects: &LocalObjectRuntime) -> bool {
+        self.entry_blockers.is_none() || self.door_revision == objects.revision()
+    }
+
+    pub(in crate::gameplay_transport) async fn read_static(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        authority: &SpellItemAuthority,
+        position: crate::foundation::MovementLocalPosition,
+    ) -> Result<
+        std::borrow::Cow<'room, crate::content::QualifiedSpellTile>,
+        crate::spell::world_execution::WorldRelocationError,
+    > {
+        let tile = self
+            .context
+            .read_combat_tile::<crate::world_runtime::WorldRuntimeError>(tx, authority, position)
+            .await?;
+        if self.entry_blockers.as_ref().is_some_and(|cells| {
+            cells.contains(&crate::content::LogicalCell {
+                x: position.x,
+                y: position.y,
+                z: i32::from(position.floor),
+            })
+        }) {
+            return Err(
+                crate::spell::world_execution::WorldRelocationError::MissingDynamicProjectileFlags,
+            );
+        }
+        Ok(tile)
+    }
+
+    pub(in crate::gameplay_transport) async fn read(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+        authority: &SpellItemAuthority,
+        position: TilePosition,
+    ) -> Result<TileFlags, SpellCastDisposition> {
+        let cells = self.room.movement_cells();
+        match cells.spell_tiles().lookup(
+            cells.scope(),
+            crate::content::LogicalCell {
+                x: position.x,
+                y: position.y,
+                z: i32::from(position.floor),
+            },
+        ) {
+            Err(SpellTileLookupError::Absent) => return Ok(absent_tile_flags()),
+            Err(SpellTileLookupError::ScopeMismatch) => return reject(),
+            Err(SpellTileLookupError::Unknown) | Ok(_) => {}
+        }
+        let static_tile = self
+            .read_static(tx, authority, cell(position))
+            .await
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        let target = self
+            .context
+            .target(cell(position))
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        let items = read_spell_tile_in_transaction(tx, authority, &target)
+            .await
+            .map_err(|_| SpellCastDisposition::Rejected)?;
+        Ok(combat_tile_flags(&static_tile, &items))
+    }
+}
+
+fn absent_tile_flags() -> TileFlags {
+    TileFlags {
+        projectile: false,
+        solid: false,
+        floor_change: false,
+        protection: false,
+        present: false,
+    }
+}
+
+fn combat_tile_flags(
+    tile: &crate::content::QualifiedSpellTile,
+    actual: &crate::durability::native_world_items::DurableTileItems,
+) -> TileFlags {
+    TileFlags {
+        projectile: tile.flags().block_projectile
+            || actual.items.iter().any(|i| i.blocks_projectile),
+        solid: tile.flags().block_solid || actual.items.iter().any(|i| i.blocks_movement),
+        floor_change: tile.flags().floor_change,
+        protection: tile.flags().protection_zone,
+        present: tile.ground_present(),
+    }
+}
+
 pub(in crate::gameplay_transport) async fn read_tile(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
@@ -1749,16 +1869,7 @@ pub(in crate::gameplay_transport) async fn read_projectile_tile(
     };
     match cells.spell_tiles().lookup(cells.scope(), logical) {
         Err(SpellTileLookupError::Absent) => {
-            return Ok(Some((
-                TileFlags {
-                    projectile: false,
-                    solid: false,
-                    floor_change: false,
-                    protection: false,
-                    present: false,
-                },
-                false,
-            )));
+            return Ok(Some((absent_tile_flags(), false)));
         }
         Err(SpellTileLookupError::ScopeMismatch) => return reject(),
         // Mutable source placements require same-transaction initialization receipts.
@@ -1787,14 +1898,7 @@ pub(in crate::gameplay_transport) async fn read_projectile_tile(
         .await
         .map_err(|_| SpellCastDisposition::Rejected)?;
     Ok(Some((
-        TileFlags {
-            projectile: static_tile.block_projectile()
-                || actual.items.iter().any(|i| i.blocks_projectile),
-            solid: static_tile.block_solid() || actual.items.iter().any(|i| i.blocks_movement),
-            floor_change: static_tile.floor_change(),
-            protection: static_tile.protection_zone(),
-            present: static_tile.ground_present(),
-        },
+        combat_tile_flags(static_tile.qualified_tile(), &actual),
         static_tile.qualified_tile().flags().immovable_block_solid,
     )))
 }
@@ -1844,7 +1948,7 @@ mod monk_equipment;
 #[path = "native_combat_cast/prepare.rs"]
 mod preparation;
 pub use preparation::prepare_from_owners;
-pub(in crate::gameplay_transport) use preparation::prepare_strike_due;
+pub(in crate::gameplay_transport) use preparation::{prepare_strike_due, strike_tile_positions};
 
 fn presentation_requests(
     room: &QualifiedNativeEntryRoom,
