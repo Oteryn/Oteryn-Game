@@ -5618,6 +5618,42 @@ mod tests {
     }
 
     #[test]
+    fn forge_profile_corrections_are_served() -> Result<(), Box<dyn std::error::Error>> {
+        #[derive(Deserialize)]
+        struct Correction {
+            item: ProjectV2DefinitionRef,
+            forge: crate::content::ProjectV2ItemForgeProfile,
+        }
+
+        let expected: Vec<Correction> = serde_json::from_slice(include_bytes!(
+            "../../../../../tools/content-migration/forge-item-profile-corrections.json"
+        ))?;
+        assert!(!expected.is_empty());
+        let manifest = std::env::var_os("OTERYN_FORGE_TEST_MANIFEST")
+            .map(std::path::PathBuf::from)
+            .unwrap_or_else(|| {
+                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json")
+            });
+        let mut supplied = NativeGameplayInput::from_manifest(&manifest)?;
+        supplied.source_world = None;
+        let room = qualify_native_entry_room(test_source(1)?.world_id)?;
+        let artifact = compile_native_gameplay(room.compiled(), &supplied)?;
+        let state = decode(&artifact.server_artifact)?.state;
+        for row in expected {
+            let policy = state
+                .item_policy(&row.item.key, &row.item.revision)
+                .ok_or_else(|| format!("missing native Item policy for {}", row.item.key))?;
+            assert_eq!(
+                policy.record().authoring.forge,
+                Some(row.forge),
+                "{}",
+                row.item.key
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
     fn itemglob3_loaded_item_stats() {
         let world = test_source(1).unwrap().world_id;
         let (controller, _) = activated_with_loot_tables(world, None);

@@ -11,6 +11,7 @@ import copy
 import csv
 import hashlib
 import json
+from itertools import chain
 from pathlib import Path
 
 
@@ -71,31 +72,15 @@ def apply_native(root, generated, path, manifest_path, canonical):
     generated[manifest_path] = canonical(manifest)
 
 
-def correction_rows(root):
-    with (root / EVIDENCE).open(encoding='utf-8', newline='') as source:
-        evidence = list(csv.DictReader((line for line in source if not line.startswith('#')),
-                                       delimiter='\t'))
-    expected = {}
-    for fact in evidence:
-        key = f"oteryn:item.tibia.i{int(fact['item_id'])}"
-        profile = {field: int(fact[field]) for field in ('classification', 'max_tier')}
-        if key in expected or fact['previous'] != 'missing':
-            raise ValueError(f'FORGE_CORRECTION_EVIDENCE:{key}')
-        expected[key] = profile
-
-    admitted = owners(root)
-    content = root / 'content'
-    manifest = json.loads((content / 'spells.manifest.json').read_bytes())
+def project_corrections(records, admitted, expected):
     active = {}
-    for field in NATIVE_FIELDS:
-        pin = manifest[field]
-        raw = (content / pin['path']).read_bytes()
-        if hashlib.sha256(raw).hexdigest() != pin['sha256']:
-            raise ValueError(f'FORGE_CORRECTION_PROVIDER_PIN:{field}')
-        for record in json.loads(raw)['records']:
-            key = record['production_definition']['production_key']
-            if key in expected:
-                active[key] = record  # SRX1 records replace their base records.
+    for record in records:
+        key = record['production_definition']['production_key']
+        if key not in expected:
+            continue
+        if key in active:
+            raise ValueError(f'FORGE_CORRECTION_DUPLICATE:{key}')
+        active[key] = record
 
     rows = []
     for key, profile in expected.items():
@@ -112,6 +97,42 @@ def correction_rows(root):
         rows.append({'item': record['production_binding']['target'],
                      'forge': record['authoring']['forge']})
     return rows
+
+
+def apply_corrections(root, *documents):
+    corrections = json.loads((root / CORRECTIONS).read_bytes())
+    expected = {row['item']['key']: row['forge'] for row in corrections}
+    records = chain.from_iterable(document['records'] for document in documents)
+    if project_corrections(records, owners(root), expected) != corrections:
+        raise ValueError('FORGE_CORRECTION_BINDING_CONFLICT')
+
+
+def correction_rows(root):
+    with (root / EVIDENCE).open(encoding='utf-8', newline='') as source:
+        evidence = list(csv.DictReader((line for line in source if not line.startswith('#')),
+                                       delimiter='\t'))
+    expected = {}
+    for fact in evidence:
+        key = f"oteryn:item.tibia.i{int(fact['item_id'])}"
+        profile = {field: int(fact[field]) for field in ('classification', 'max_tier')}
+        if key in expected or fact['previous'] != 'missing':
+            raise ValueError(f'FORGE_CORRECTION_EVIDENCE:{key}')
+        expected[key] = profile
+
+    content = root / 'content'
+    manifest = json.loads((content / 'spells.manifest.json').read_bytes())
+    active = {}
+    for field in NATIVE_FIELDS:
+        pin = manifest[field]
+        raw = (content / pin['path']).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != pin['sha256']:
+            raise ValueError(f'FORGE_CORRECTION_PROVIDER_PIN:{field}')
+        for record in json.loads(raw)['records']:
+            key = record['production_definition']['production_key']
+            if key in expected:
+                active[key] = record  # SRX1 records replace their base records.
+
+    return project_corrections(active.values(), owners(root), expected)
 
 
 def main():
