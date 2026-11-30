@@ -755,3 +755,83 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         Err(_) => evidence("e2e_all scenario=W17.client status=FAIL evidence=timeout"),
     }
 }
+
+#[tokio::test]
+async fn refusal_movement_is_rejected_even_if_position_is_restored() -> TestResult {
+    use oteryn_protocol_oteryn::{
+        encode_state_delta,
+        inventory_capacity::{CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity},
+        world_spatial::{
+            STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, WorldSpatialObservation, encode_world_spatial,
+        },
+        world_spatial_entities::{
+            DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar,
+            encode_world_spatial_entities_sidecar_delta,
+        },
+    };
+
+    let original = ActorPosition {
+        x: 7,
+        y: 5,
+        floor: 0,
+    };
+    let moved = ActorPosition { x: 8, ..original };
+    for sidecar in [false, true] {
+        let frame = |sequence, actor_position| -> TestResult<Vec<u8>> {
+            let (delta_type, payload) = if sidecar {
+                (
+                    DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2,
+                    encode_world_spatial_entities_sidecar_delta(
+                        [1; 32],
+                        actor_position,
+                        &DeltaSidecar::InventoryCapacity(InventoryCapacity {
+                            capacity: 600,
+                            free: 400,
+                        }),
+                    )
+                    .map_err(|error| format!("{error:?}"))?,
+                )
+            } else {
+                (
+                    1,
+                    encode_world_spatial(&WorldSpatialObservation {
+                        content_generation: [1; 32],
+                        actor_position,
+                    }),
+                )
+            };
+            Ok(encode_state_delta(
+                1,
+                sequence,
+                STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                sequence - 1,
+                sequence,
+                delta_type,
+                &payload,
+            )?)
+        };
+        let capabilities = if sidecar {
+            &[CAPABILITY_INVENTORY_CAPACITY_V1][..]
+        } else {
+            &[]
+        };
+        use oteryn_dev_client::native_session::write_frame;
+        let mut stationary = Vec::new();
+        write_frame(&mut stationary, &frame(2, original)?).await?;
+        assert_spatial_frames_unchanged(&stationary, capabilities, original).await?;
+        let mut transient = Vec::new();
+        write_frame(&mut transient, &frame(2, moved)?).await?;
+        write_frame(&mut transient, &frame(3, original)?).await?;
+        let error = assert_spatial_frames_unchanged(&transient, capabilities, original)
+            .await
+            .err()
+            .ok_or("transient refusal movement passed")?;
+        assert!(
+            error
+                .to_string()
+                .contains("W17 refusal moved the actor: server_sequence=2"),
+            "{error}"
+        );
+    }
+    Ok(())
+}

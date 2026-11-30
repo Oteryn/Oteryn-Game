@@ -275,28 +275,12 @@ fn e2e_w17_arena_replies_replay_into_the_arena_panel() -> Result<(), BoxError> {
 
     request_action(&mut panel, ArenaAction::Drome(arena::DromeAction::Status))?;
     assert!(apply_result(&mut panel, &capture.drome_status));
-    let status = panel
-        .drome
-        .ok_or("Drome Status did not populate the panel")?;
-    assert_eq!(
-        status,
-        DromeResult {
-            disposition: 1,
-            level: 0,
-            start: 0,
-            points: 0,
-            phase: 0,
-            wave: 0,
-            remaining: 0,
-            cooldown: 0,
-            rank: 0,
-            potions: 0,
-            rotation_ends: capture.rotation_ends,
-        },
-        "W17 Drome Status command_id={} server_sequence={}",
-        capture.drome_status.command_id,
-        capture.drome_status.server_sequence,
-    );
+    let status = assert_initial_drome_status(&panel, capture.rotation_ends).map_err(|error| {
+        format!(
+            "W17 Drome Status command_id={} server_sequence={}: {error}",
+            capture.drome_status.command_id, capture.drome_status.server_sequence
+        )
+    })?;
     let hazards = panel.hazards.clone();
     assert!(hazards.entries.is_empty());
     let hazard_clock = panel.hazards_received_at;
@@ -336,6 +320,54 @@ fn e2e_w17_arena_replies_replay_into_the_arena_panel() -> Result<(), BoxError> {
     )?;
     assert!(apply_result(&mut fresh_panel, &capture.relog_drome));
     assert_eq!(fresh_panel.drome, Some(status));
+    Ok(())
+}
+
+fn assert_initial_drome_status(
+    panel: &ArenaPanel,
+    rotation_ends: u32,
+) -> Result<DromeResult, BoxError> {
+    let expected = DromeResult {
+        disposition: 1,
+        rotation_ends,
+        ..Default::default()
+    };
+    match panel.drome {
+        Some(status) if status == expected => Ok(status),
+        observed => Err(format!("expected {expected:?}, observed {observed:?}").into()),
+    }
+}
+
+#[test]
+fn drome_status_rejects_the_observed_unix_epoch_deadline() -> Result<(), BoxError> {
+    // Server clock from the audited Status exchange on Nov 29, 2026.
+    let expected = global_rotation_end(1_795_986_532)?;
+    assert_eq!(expected, 1_796_803_200);
+    let mut panel = ArenaPanel {
+        selected: true,
+        ..Default::default()
+    };
+    for deadline in [1_796_256_000, expected] {
+        request_action(&mut panel, ArenaAction::Drome(arena::DromeAction::Status))?;
+        assert!(apply_result(
+            &mut panel,
+            &GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: DromeResult {
+                    disposition: 1,
+                    rotation_ends: deadline,
+                    ..Default::default()
+                }
+                .encode(),
+            }
+        ));
+        assert_eq!(
+            assert_initial_drome_status(&panel, expected).is_ok(),
+            deadline == expected
+        );
+    }
     Ok(())
 }
 
