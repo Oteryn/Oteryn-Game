@@ -678,7 +678,7 @@ Barbarian Test storage 41174 threshold 8. No wire protocol change is required.
 
 ## 17. Optional epoch layers (format v7)
 
-The manifest's optional `layers` list contains at most 24 named, sorted and unique layers.
+The manifest's optional `layers` list contains at most 32 named, sorted and unique layers.
 Each layer has its own native palette and at most 64 sectors, 4096 tiles and 65536 entries.
 The normal palette, extent, tile and sector validators apply. The compiler refuses an
 unresolved native reference or an intersection with a base House. The runtime selects

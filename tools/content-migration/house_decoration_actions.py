@@ -398,6 +398,7 @@ def capture(crystal, canary):
     # Crystal items.cpp:203-208 and item.hpp:553-555 establish auto-carpet eligibility.
     top = {str(item): next((order for flag, order in (('clip', 1), ('top', 3), ('bottom', 2))
                            if obj['flags'].get('flags.' + flag, False)), 0) for item, obj in objects.items()}
+    catalogue = with_golden_display(catalogue, (crystal / GOLDEN_DISPLAY).read_bytes())
     profiles = {'schema': 'OTERYN_HOUSE_DECORATION_PROFILES/v1', 'crystal_commit': PIN,
                 'canary_commit': CANARY,
                 'catalogue_sha256': hashlib.sha256(encode(catalogue)).hexdigest(),
@@ -409,7 +410,7 @@ def capture(crystal, canary):
                             {'reference': 'canary', 'revision': CANARY, 'path': 'data/items/appearances.dat',
                              'sha256': hashlib.sha256(appearance_raw).hexdigest()}],
                 'always_on_top': top, 'records': bound['records']}
-    return with_golden_display(catalogue, (crystal / GOLDEN_DISPLAY).read_bytes()), profiles
+    return catalogue, profiles
 
 
 def apply_source_beds(records, xml, bindings):
@@ -681,7 +682,10 @@ if __name__ == '__main__':
     if args.golden_display:
         catalogue = with_golden_display(json.loads((ROOT / CATALOGUE).read_bytes()),
                                         args.golden_display.read_bytes())
-        outputs = ((CATALOGUE, encode(catalogue)), (GATED_SQL, gated_sql(catalogue)))
+        profiles = json.loads((ROOT / PROFILES).read_bytes())
+        profiles['catalogue_sha256'] = hashlib.sha256(encode(catalogue)).hexdigest()
+        outputs = ((CATALOGUE, encode(catalogue)), (PROFILES, encode(profiles)),
+                   (GATED_SQL, gated_sql(catalogue)))
     else:
         if not (args.crystal and args.canary):
             parser.error('--crystal and --canary are required for a full capture')

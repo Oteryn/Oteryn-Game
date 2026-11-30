@@ -11282,6 +11282,222 @@
       ]
     },
     {
+      "active": true,
+      "boss_names": [],
+      "end": {
+        "despawn_after_ms": 3600000,
+        "kind": "despawn_after"
+      },
+      "inactive_reasons": [],
+      "key": "oteryn:raid.timed_hatch.spring_nest_1",
+      "kind": "calendar",
+      "name": "Spring into Life nest",
+      "schedule": {
+        "interval_ms": 3600000,
+        "kind": "calendar",
+        "window": {
+          "end_day": 22,
+          "end_month": 4,
+          "start_day": 16,
+          "start_month": 4
+        }
+      },
+      "sources": [
+        {
+          "evidence": "OTERYN_AUTHORED_POLICY",
+          "policy": "content/encounters/world-changes/owner-catalogue.json",
+          "sha256": "0dd74787cc6180ba54cee5de87e6a789cc89d17b4cc61a2eb0935ee21b96f980"
+        }
+      ],
+      "variant_group": null,
+      "variants": [
+        {
+          "announcements": [],
+          "key": "oteryn:raid.timed_hatch.spring_nest_1",
+          "sources": [
+            {
+              "evidence": "OTERYN_AUTHORED_POLICY",
+              "policy": "content/encounters/world-changes/owner-catalogue.json",
+              "sha256": "0dd74787cc6180ba54cee5de87e6a789cc89d17b4cc61a2eb0935ee21b96f980"
+            }
+          ],
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 0,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 1,
+                    "min": 1
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 32342,
+                      "y": 31602
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x126-y123.b3",
+                        "sha256": "1d806e1732b6f958c33bf75e8981a730603fda4959c2bea4b0fa9b90a9d9c4ac"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 32346,
+                      "y": 31606
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:32342_31602_6-32346_31606_6",
+                  "boss": false,
+                  "creature": "oteryn:creature.dragon_hatchling",
+                  "source": {
+                    "evidence": "OTERYN_AUTHORED_POLICY",
+                    "policy": "content/encounters/world-changes/owner-catalogue.json",
+                    "sha256": "0dd74787cc6180ba54cee5de87e6a789cc89d17b4cc61a2eb0935ee21b96f980"
+                  },
+                  "source_name": "Dragon Hatchling",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "wiki_area": "Public dragon nest",
+      "wiki_records": [],
+      "wiki_sources": [
+        {
+          "content_sha256": "f140039686a5ba9d1f95bced72d01927b794bd5e6e310eb1b28d582745fb9f60",
+          "pageid": 58901,
+          "provider": "tibia_fandom",
+          "relation": "base",
+          "revid": 845338,
+          "url": "https://tibia.fandom.com/index.php?curid=58901&oldid=845338"
+        },
+        {
+          "content_sha256": "accf6e1779a1ead105020838ca1c779f46a4bede6fd42353bf738facd9365a9a",
+          "pageid": 59009,
+          "provider": "tibia_fandom",
+          "relation": "spoiler",
+          "revid": 1099118,
+          "url": "https://tibia.fandom.com/index.php?curid=59009&oldid=1099118"
+        }
+      ]
+    },
+    {
+      "active": true,
+      "boss_names": [],
+      "end": {
+        "despawn_after_ms": 3600000,
+        "kind": "despawn_after"
+      },
+      "inactive_reasons": [],
+      "key": "oteryn:raid.timed_hatch.spring_nest_2",
+      "kind": "calendar",
+      "name": "Spring into Life nest",
+      "schedule": {
+        "interval_ms": 3600000,
+        "kind": "calendar",
+        "window": {
+          "end_day": 22,
+          "end_month": 4,
+          "start_day": 16,
+          "start_month": 4
+        }
+      },
+      "sources": [
+        {
+          "evidence": "OTERYN_AUTHORED_POLICY",
+          "policy": "content/encounters/world-changes/owner-catalogue.json",
+          "sha256": "0dd74787cc6180ba54cee5de87e6a789cc89d17b4cc61a2eb0935ee21b96f980"
+        }
+      ],
+      "variant_group": null,
+      "variants": [
+        {
+          "announcements": [],
+          "key": "oteryn:raid.timed_hatch.spring_nest_2",
+          "sources": [
+            {
+              "evidence": "OTERYN_AUTHORED_POLICY",
+              "policy": "content/encounters/world-changes/owner-catalogue.json",
+              "sha256": "0dd74787cc6180ba54cee5de87e6a789cc89d17b4cc61a2eb0935ee21b96f980"
+            }
+          ],
+          "unresolved": [],
+          "waves": [
+            {
+              "delay_ms": 0,
+              "entries": [
+                {
+                  "amount": {
+                    "max": 1,
+                    "min": 1
+                  },
+                  "area": {
+                    "binding_source": "content/world/placements/index.json",
+                    "coordinate_frame": "global-target-2026-09-27",
+                    "from": {
+                      "floor": 6,
+                      "x": 33975,
+                      "y": 32644
+                    },
+                    "regions": [
+                      {
+                        "path": "content/world/placements/region-z06-x132-y127.b3",
+                        "sha256": "4e1ea1caa375784daad020cad4d706fed1bb4c832585316962a2e790ab54ce04"
+                      }
+                    ],
+                    "to": {
+                      "floor": 6,
+                      "x": 33979,
+                      "y": 32648
+                    },
+                    "transform_source": "tools/world-bundle-compiler/convert_spawns.py:88-104"
+                  },
+                  "area_anchor": "raid-anchor:33975_32644_6-33979_32648_6",
+                  "boss": false,
+                  "creature": "oteryn:creature.dragon_hatchling",
+                  "source": {
+                    "evidence": "OTERYN_AUTHORED_POLICY",
+                    "policy": "content/encounters/world-changes/owner-catalogue.json",
+                    "sha256": "0dd74787cc6180ba54cee5de87e6a789cc89d17b4cc61a2eb0935ee21b96f980"
+                  },
+                  "source_name": "Dragon Hatchling",
+                  "spawn_mode": "area"
+                }
+              ]
+            }
+          ]
+        }
+      ],
+      "wiki_area": "Public dragon nest",
+      "wiki_records": [],
+      "wiki_sources": [
+        {
+          "content_sha256": "f140039686a5ba9d1f95bced72d01927b794bd5e6e310eb1b28d582745fb9f60",
+          "pageid": 58901,
+          "provider": "tibia_fandom",
+          "relation": "base",
+          "revid": 845338,
+          "url": "https://tibia.fandom.com/index.php?curid=58901&oldid=845338"
+        },
+        {
+          "content_sha256": "accf6e1779a1ead105020838ca1c779f46a4bede6fd42353bf738facd9365a9a",
+          "pageid": 59009,
+          "provider": "tibia_fandom",
+          "relation": "spoiler",
+          "revid": 1099118,
+          "url": "https://tibia.fandom.com/index.php?curid=59009&oldid=1099118"
+        }
+      ]
+    },
+    {
       "active": false,
       "boss_names": [],
       "end": {
@@ -51147,8 +51363,8 @@
       "total": 88
     },
     "calendar": {
-      "active": 3,
-      "total": 7
+      "active": 5,
+      "total": 9
     },
     "city": {
       "active": 2,

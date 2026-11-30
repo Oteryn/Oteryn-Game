@@ -461,7 +461,13 @@ pub async fn commit_in_transaction_at_rate<const N: usize>(
                     member.party_id,
                     member.party_revision,
                     member.shared,
-                    (cake_applied, event_xp_rate, neutral, bewitched_percent, colours_percent),
+                    (
+                        cake_applied,
+                        event_xp_rate,
+                        neutral,
+                        bewitched_percent,
+                        colours_percent,
+                    ),
                 )),
             )
             .await??;
@@ -494,7 +500,13 @@ fn hunting_binding(
     party_id: Option<[u8; 16]>,
     party_revision: Option<u64>,
     shared: bool,
-    (cake_applied, event_xp_rate, event_neutral_share, bewitched_percent, colours_percent): (bool, u32, i64, i64, i64),
+    (cake_applied, event_xp_rate, event_neutral_share, bewitched_percent, colours_percent): (
+        bool,
+        u32,
+        i64,
+        i64,
+        i64,
+    ),
 ) -> [u8; 32] {
     let mut binding = Vec::new();
     binding.extend_from_slice(death);

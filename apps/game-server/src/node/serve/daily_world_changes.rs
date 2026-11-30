@@ -61,13 +61,19 @@ fn map_changes(
             })
             .collect(),
         trader: changes.oriental_trader.map(|town| town.layer()),
-        variants: Some(
-            oteryn_gameplay_world_change::variants::nomads(changes.nomads).map_err(|reason| {
-                crate::map::boot::BootRefusal::Load(crate::map::LoadError::Bundle(
-                    oteryn_world_bundle::Error::Format(reason.into()),
-                ))
-            })?,
-        ),
+        variants: if changes.reset_epoch == 0 {
+            None
+        } else {
+            Some(
+                oteryn_gameplay_world_change::variants::nomads(changes.nomads).map_err(
+                    |reason| {
+                        crate::map::boot::BootRefusal::Load(crate::map::LoadError::Bundle(
+                            oteryn_world_bundle::Error::Format(reason.into()),
+                        ))
+                    },
+                )?,
+            )
+        },
     })
 }
 

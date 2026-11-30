@@ -50,7 +50,14 @@ fn worldchg_catalogue_covers_content_and_held_titles_never_qualify()
         assert!(!entry["evidence"].as_array().ok_or("evidence")?.is_empty());
         if entry["status"] == "READY" {
             ready += 1;
-            assert!(is_active(&all, key), "{key}");
+            use oteryn_gameplay_world_change::counter::ordered_use::mummy;
+            if key == mummy::KEY {
+                let bindings = mummy::bindings().ok_or("Mummy's Curse bindings")?;
+                assert_eq!(bindings.jars.len(), usize::from(mummy::RULES.steps));
+                assert!(!is_active(&all, key), "{key} is driven by ordered use");
+            } else {
+                assert!(is_active(&all, key), "{key}");
+            }
         } else if entry["status"] == "QUALIFIED" {
             qualified += 1;
             assert!(entry["binding"].is_object(), "{key}");

@@ -70,6 +70,16 @@ def profile(root, original):
     return mamma
 
 
+def inventory_extension(root, records):
+    sources = [row for row in records
+               if row['profile']['target']['key'] == 'oteryn:creature.giant_spider']
+    successors = [row for row in records if row['profile']['target']['key'] == CREATURE]
+    if len(sources) != 1 or len(successors) != 1 or successors[0] != profile(root, sources[0]):
+        raise ValueError('SPIDER_NEST_MAMMA_INVENTORY_DRIFT')
+    behavior = successors[0]['behavior']['data']['profile']
+    return len(successors), sum(len(behavior.get(group, [])) for group in ('attacks', 'defenses'))
+
+
 def admit(root, generated):
     creatures = json.loads(generated[CREATURES])
     original = next(row for row in creatures['records']

@@ -40,6 +40,11 @@ const PUBLISHED_GRAVE_DANGER_LIVE: DefinitionHash =
 // edited. For these exact citation-only refreshes, keep the published save identity.
 const CITATION_REFRESHES: &[(&str, DefinitionHash, DefinitionHash)] = &[
     (
+        "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+        hash(b"d20d2fb66a9c844a6b8cc18e4d752dfa567812d0cb646e7dcbf7d026ce57952f"),
+        hash(b"7fe3e9a53f0506dce4db177fbffbf995d3a7b5c30f6ae1650910ecff9acf05ce"),
+    ),
+    (
         "oteryn:quest.factions",
         hash(b"443998012475d3e1daf6d0f0decc60f51d56fc03408583c6fd5c4927f86f5106"),
         hash(b"16a0ebe1810d54cdaa467424e4e3f0ab02fa4a4b8a728d7aea33706c9957d738"),
@@ -61,8 +66,23 @@ const CITATION_REFRESHES: &[(&str, DefinitionHash, DefinitionHash)] = &[
     ),
     (
         "oteryn:quest.grave_danger_quest",
+        hash(b"0149c40d94a189160636776c3eaeb92844dc6883c7388b02bd0ee83c3f235956"),
+        hash(b"d1cdf6655a94744e239e485b9051f8e7d073be20d228a64e2fd1e19eda40840a"),
+    ),
+    (
+        "oteryn:quest.grave_danger_quest",
+        hash(b"ea0a6d7a154a8541f4706063afac7c684d2ab39b8f158cd6dbabef79b2c47761"),
+        GRAVE_DANGER_PRE_ZELOS,
+    ),
+    (
+        "oteryn:quest.grave_danger_quest",
         hash(b"5c6e9bc04b7dc5881f879e073bf3165d452e599d3633b64416cf1f611ac9523d"),
         GRAVE_DANGER_PRE_ZELOS,
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        hash(b"ae4cb622311ef949509f21131e04d755e8664e1569095336315b2f517ff9fcac"),
+        hash(b"d5d2674b5443b88874c4b864bc012815adc5ef6d89d99da93f00e72dc63525cd"),
     ),
     (
         "oteryn:quest.grimvale_quest",
@@ -89,6 +109,11 @@ const CITATION_REFRESHES: &[(&str, DefinitionHash, DefinitionHash)] = &[
         "oteryn:quest.heart_of_destruction_quest",
         hash(b"d562a2963056485a18d5066552f7ece897ef7642bc2d4c703baebea8cfd45c88"),
         hash(b"4d4d919cff9c211b7996f838cf149b5ce8ea2437509eb323b65eaf8535d3cb5f"),
+    ),
+    (
+        "oteryn:quest.hero_of_rathleton_quest",
+        hash(b"5eb6af3e19c7b4f16cf7299281989d400c31e25fd4d04de7f2db4c27af3300b1"),
+        hash(b"64adbc090f3a6fb5d23717f20df5a460637154420ef736f9c01d710d5f4a0867"),
     ),
     (
         "oteryn:quest.hero_of_rathleton_quest",

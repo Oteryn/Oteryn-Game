@@ -4318,6 +4318,52 @@
       {"position":[33426,31551,11],"flags":8,"entries":[[13989,null,null],[4459,null,null]]},
       {"position":[33432,31551,11],"flags":8,"entries":[[13989,null,null],[4462,null,null]]},
       {"position":[33433,31551,11],"flags":8,"entries":[[13989,null,null]]}
-    ]}
-  ]
+    ]},
+    {"key":"spider_nest/open","tiles":[{"position":[32817,32280,7],"flags":null,"entries":[[432,null,null]]},{"position":[32816,32280,8],"flags":null,"entries":[[432,null,null]]},{"position":[32818,32280,8],"flags":null,"entries":[[432,null,null]]},{"position":[32818,32280,7],"flags":null,"entries":[[432,null,null]]},{"position":[32817,32280,8],"flags":null,"entries":[[355,null,null]]}]},
+    {"key":"spider_nest/sealed","tiles":[{"position":[32817,32280,7],"flags":null,"entries":[[12747,null,null]]},{"position":[32816,32280,8],"flags":null,"entries":[[432,null,null]]},{"position":[32818,32280,8],"flags":null,"entries":[[432,null,null]]},{"position":[32818,32280,7],"flags":null,"entries":[[432,null,null]]},{"position":[32817,32280,8],"flags":null,"entries":[[355,null,null]]}]}
+  ],
+  "encounters": [
+  {
+    "key": "spider_nest",
+    "slot": 0,
+    "open_permille": 500,
+    "open_layer": "spider_nest/open",
+    "sealed_layer": "spider_nest/sealed",
+    "entry": [
+      [
+        32817,
+        32280,
+        7
+      ],
+      [
+        32816,
+        32280,
+        8
+      ]
+    ],
+    "exit": [
+      [
+        32818,
+        32280,
+        8
+      ],
+      [
+        32818,
+        32280,
+        7
+      ]
+    ],
+    "home": [
+      32817,
+      32280,
+      8
+    ],
+    "creature": "oteryn:creature.mamma_longlegs",
+    "respawn_ms": 90000,
+    "achievement": "oteryn:achievement/nestling",
+    "kill_goal": 3,
+    "source": "Crystal 201189f871d23597b82caf88fd611454a2ddefb8 data-global/world/world-monster.xml and world.otbm; TibiaWiki EN 76262@887154 and Nestling 62573@845584",
+    "assumption": "Reuse the recovered WVAR Giant Spider home and adjacent walkable pads (982d52b00). The prior recipe uses equal open/sealed weights and a 90-second respawn."
+  }
+]
 }

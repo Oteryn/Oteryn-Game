@@ -93,6 +93,11 @@ def validate_inventory(root, rows, native, schedules):
 
     _, nrwicked_schedules = nrwicked_inventory(root, native)
     extra_schedules += nrwicked_schedules
+    from spider_nest_profile import inventory_extension as spider_nest_inventory
+
+    spider_native, spider_schedules = spider_nest_inventory(root, native)
+    extra_native += spider_native
+    extra_schedules += spider_schedules
     additions, added_schedules, _, _ = cyclopedia_inventory(root, rows, native)
     from crystal_spawn_creatures import qualify
 
@@ -322,9 +327,16 @@ def generated(root):
     held = raid_catalogue.GLOBAL_RAID_HOLDS.keys() | raid_catalogue.HALLOWEEN.keys()
     inactive = {row["key"] for row in raids if not row["active"]}
     backpack_raid = [row for row in raids if row["key"] == "raid:venore.orcsambackpack"]
+    added_raid_keys = {
+        "oteryn:raid.bewitched",
+        "oteryn:raid.timed_hatch.spring_nest_1",
+        "oteryn:raid.timed_hatch.spring_nest_2",
+    }
+    added_raids = [row for row in raids if row["key"] in added_raid_keys]
     if (
-        len(raids) != 239 + 1 + 1
-        or active != 136 + 1 + 1 + 1
+        len(raids) - len(added_raids) != 239 + 1 + 1
+        or active - len(added_raids) != 136 + 1 + 1 + 1
+        or {row["key"] for row in added_raids if row["active"]} != added_raid_keys
         or not held <= inactive
         or len(backpack_raid) != 1
         or not backpack_raid[0]["active"]

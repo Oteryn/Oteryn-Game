@@ -16,11 +16,15 @@ use oteryn_protocol_oteryn::world_event::{
 use sqlx::{Postgres, Row, Transaction};
 
 pub mod bank_robbery;
+pub mod changes;
 pub mod competition;
+pub mod creature_cycle;
 pub(super) mod minigame;
 
 #[path = "world_event/occurrence.rs"]
 mod occurrence;
+
+pub(crate) mod rounds;
 
 #[path = "world_event/scenario.rs"]
 pub(super) mod scenario;
@@ -30,10 +34,6 @@ pub(super) fn prepare_catalogue()
     oteryn_gameplay_world_change::rules::Catalogue::embedded()
         .map_err(|_| DurabilityError::InvalidStoredState)
 }
-
-pub mod changes;
-pub(crate) mod rounds;
-pub mod creature_cycle;
 
 async fn seasonal_for_epoch(
     tx: &mut Transaction<'_, Postgres>,

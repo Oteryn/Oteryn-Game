@@ -15,8 +15,6 @@ pub struct Layer {
     pub sectors: Vec<Sector>,
 }
 
-pub const MAX_LAYERS: usize = 24;
-
 pub const MAX_LAYERS: usize = 32;
 
 pub fn validate(manifest: &Manifest, layers: &[Layer]) -> Result<(), Error> {

@@ -123,9 +123,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let target = match (&intent.use_with_map_item, intent.use_with_position) {
             (Some(MapUseTarget::Object(target)), None) => target,
             (None, Some(position)) if source.is_some() => {
-                let Some(target) =
-                    quest_objects::fluid_pour_target(map, self.callback_content(), position)
-                else {
+                let Some(target) = fluid_pour_target(map, self.callback_content(), position) else {
                     return Ok(None);
                 };
                 authored_target = target;
@@ -595,4 +593,45 @@ pub(super) mod test_draw {
     pub(super) fn take() -> Option<u64> {
         NEXT.take()
     }
+}
+
+/// Resolve a bare-ground click only for an exact authored fluid-pour selector.
+fn fluid_pour_target(
+    map: &crate::map::boot::BundleMap,
+    callbacks: &[oteryn_gameplay_quests::quest::world_callbacks::Callback],
+    position: oteryn_protocol_oteryn::actor_spell::SpellTargetPosition,
+) -> Option<oteryn_protocol_oteryn::world_object::WorldObjectTarget> {
+    use crate::map::{
+        overlay::TilePos,
+        view::{MapFacts, placement_key},
+    };
+    use oteryn_protocol_oteryn::world_object::WorldObjectTarget;
+    let floor = i8::try_from(position.floor)
+        .ok()?
+        .checked_abs()?
+        .checked_neg()?;
+    let at = TilePos {
+        x: position.x.try_into().ok()?,
+        y: position.y.try_into().ok()?,
+        floor,
+    };
+    let mut candidates = callbacks.iter().filter_map(|callback| {
+        callback.effects.pour_fluid?;
+        let source = callback.selector.native.as_ref()?;
+        if (source.position.x, source.position.y, source.position.floor) != (at.x, at.y, at.floor) {
+            return None;
+        }
+        let key = placement_key(at, source.ordinal)?;
+        super::quest_callbacks::matches(map, callback, key).then_some(key)
+    });
+    let key = candidates.next()?;
+    if candidates.any(|other| other != key) {
+        return None;
+    }
+    let mut placement = map.overlay.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    Some(WorldObjectTarget {
+        placement,
+        expected_revision: map.facts.object_revision(key),
+    })
 }

@@ -1019,7 +1019,10 @@ fn embedded_document() -> Result<Document, String> {
     document
         .callbacks
         .extend(super::world_change_journals::npc_callbacks()?);
-    validate_document_with_capacity(document, 256 * DOCUMENTS.len())
+    validate_document_with_capacity(
+        document,
+        questpc7_registry_bounds::combined_capacity(DOCUMENTS.len())?,
+    )
 }
 
 pub(super) fn item_disguises() -> Result<Vec<super::item_disguises::Rule>, String> {
@@ -1034,14 +1037,8 @@ fn parse_documents(sources: &[&str]) -> Result<Document, String> {
         tracks: Vec::new(),
         callbacks: Vec::new(),
     };
-    if sources.is_empty() || sources.len() > DOCUMENTS.len() {
-        return Err("reward callback source bounds".into());
-    }
     for source in sources {
         let document: Document = serde_json::from_str(source).map_err(|e| e.to_string())?;
-        if document.callbacks.len() > 256 || document.tracks.len() > 256 {
-            return Err("reward callback bounds".into());
-        }
         if document.schema != 1 {
             return Err("reward callback schema".into());
         }

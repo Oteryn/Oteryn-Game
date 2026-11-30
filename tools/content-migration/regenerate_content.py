@@ -142,8 +142,6 @@ AUTHORING_TOOLS = (
     "tools/content-schema/charm-authoring/charm_authoring.py",
     "tools/content-schema/proficiency-authoring/proficiency_authoring.py",
     "tools/content-schema/reward-claim-authoring/reward_claim_authoring.py",
-    "tools/content-schema/encounters/kilmaresh_activity.py",
-    "tools/content-schema/quest-authoring/kilmaresh_investigation.py",
     "tools/content-schema/quest-authoring/first_dragon_activity.py",
     "tools/content-schema/starter-kit-authoring/starter_kit_authoring.py",
     "tools/content-migration/qengine_equipment_audit.py",
@@ -1063,7 +1061,6 @@ def main() -> int:
         )
         run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
         run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
-    run(["python3", NOMADS_CAMPS_GENERATOR])
         refresh_quest_callback_proof()
         run(["python3", "tools/content-migration/register_spell_families.py"])
         run(["python3", "tools/content-migration/qengine_equipment_audit.py", "content"])
@@ -1145,6 +1142,7 @@ def main() -> int:
         )
     run(["python3", "tools/content-schema/quest-authoring/last_creep_native.py"])
     run(["python3", "tools/content-schema/npc-authoring/convert_placements.py"])
+    run(["python3", NOMADS_CAMPS_GENERATOR])
     run(
         [
             "python3",
@@ -1204,6 +1202,8 @@ def main() -> int:
             )
         if (ROOT / tool).is_file():
             run(["python3", tool, "content"])
+    run(["python3", "tools/content-schema/encounters/kilmaresh_activity.py"])
+    run(["python3", "tools/content-schema/quest-authoring/kilmaresh_investigation.py"])
     # Lower the final Quest tree before its kill bindings and container closure
     # are consumed by native qualification. Completion evidence must see the
     # branch-owned chest transitions in the resulting Claim bodies.
