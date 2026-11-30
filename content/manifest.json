@@ -942,10 +942,10 @@
             "dependencies": "tools/content-schema/spell-authoring/spell-dependencies.schema.json",
             "manifest": "tools/content-schema/monster-authoring/monster-import-readiness.schema.json"
           },
-          "sha256": "c23a1eadd812e0644cd5e2e183527a42a01fb62f5b374f96f0eb4f7725a5b905",
+          "sha256": "2472f76fc314bb0ec8508d24eece72f3959452813ec48dde0bd3a118c858a9e7",
           "source_selection": {
             "path": "content/abilities/definitions/player-spell-selection.json",
-            "sha256": "7b7a7fac10410f7fd9b4a80f6a22e92c0e5368490f09e2e05655916e9664464f"
+            "sha256": "c50f407966b4e473b35865d5fa38d20c93f923e787977748f2aa03ffc427cff0"
           }
         },
         {
@@ -1060,7 +1060,7 @@
             "collection": "tools/content-schema/spell-authoring/spell-family-import.schema.json",
             "records": "tools/content-schema/spell-authoring/spell-dependencies.schema.json#/properties/formulas/items"
           },
-          "sha256": "5ff20b7deb5c7b3d4c6239a2b7f521a4bfef65cfb0caeb737b194ec241094a82"
+          "sha256": "ce45d8ce9872bc663c2d34dd342db9df28bd4dd1d8a3908c2dcc5128eb602307"
         }
       ],
       "Item": [
@@ -1075,7 +1075,7 @@
             "kind": "rust_serde",
             "path": "apps/game-server/src/content/native_gameplay.rs#ItemProfilesDocument"
           },
-          "sha256": "c231d904b13ff183e1698b897db08cb3330c306b308d37d49436c8e353299317"
+          "sha256": "c18ce235edfc5d318f193eb1787ab3f7783e6050ba1aea5aa4ed9b6012a7011d"
         },
         {
           "creates_canonical_identities": false,

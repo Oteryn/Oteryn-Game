@@ -20,13 +20,25 @@ pub fn world_with_rope_spot(
         distant_target,
         covered_spot,
         gate,
-        false,
+        None,
     )
 }
 
-/// A Crystal i385 open hole above regular ground, with a south landing.
-pub fn world_with_rope_hole(world: WorldId, channel: ChannelId) -> BundleWorld {
-    vertical_world(world, channel, 385, false, false, false, true)
+/// A Crystal i385 open hole with a dry or swimming south landing.
+pub fn world_with_rope_hole(world: WorldId, channel: ChannelId, swimming: bool) -> BundleWorld {
+    vertical_world(
+        world,
+        channel,
+        385,
+        false,
+        false,
+        false,
+        Some(if swimming {
+            "oteryn:terrain.tibia.i629"
+        } else {
+            "oteryn:item.tibia.i103"
+        }),
+    )
 }
 
 fn vertical_world(
@@ -36,7 +48,7 @@ fn vertical_world(
     distant_target: bool,
     covered_spot: bool,
     gate: bool,
-    hole: bool,
+    hole_landing: Option<&str>,
 ) -> BundleWorld {
     use oteryn_world_bundle::sector::{Attrs, Item, Tile};
     use oteryn_world_bundle::writer::{Extent, Sector};
@@ -60,12 +72,12 @@ fn vertical_world(
             })
             .collect(),
     };
-    let mut lower = if hole {
+    let mut lower = if hole_landing.is_some() {
         sector(-8, &[(11, 10, 0)])
     } else {
         sector(-8, &[(10, 10, 4)])
     };
-    let upstairs = if hole {
+    let upstairs = if hole_landing.is_some() {
         sector(-7, &[(10, 10, 0), (11, 10, 4), (11, 11, 0)])
     } else {
         sector(-7, &[(10, 9, 0), (10, 11, 0)])
@@ -116,13 +128,32 @@ fn vertical_world(
         &spot,
         None,
     );
-    if gate {
+    let swimming_landing = hole_landing.filter(|&key| key != "oteryn:item.tibia.i103");
+    if gate || swimming_landing.is_some() {
         let mut data = oteryn_world_bundle::bundle::read(&bytes).expect("fixture bundle");
-        data.manifest.palette[8].key = "oteryn:item.tibia.i1648".into();
+        if gate {
+            data.manifest.palette[8].key = "oteryn:item.tibia.i1648".into();
+        }
+        if let Some(key) = swimming_landing {
+            let mut water = data.manifest.palette[0].clone();
+            water.key = key.into();
+            water.family = oteryn_world_bundle::bundle::Family::Terrain;
+            water.id = 0;
+            for sector in data.sectors.iter_mut().filter(|sector| sector.floor == -7) {
+                for tile in sector
+                    .tiles
+                    .iter_mut()
+                    .filter(|tile| (tile.x, tile.y) == (11, 11))
+                {
+                    tile.items[0].palette = data.manifest.palette.len() as u32;
+                }
+            }
+            data.manifest.palette.push(water);
+        }
         bytes = oteryn_world_bundle::writer::write(&data.manifest, &data.sectors, &data.spawns)
-            .expect("gated fixture bundle");
+            .expect("updated vertical movement fixture bundle");
         bundle.digest = oteryn_world_bundle::bundle::read(&bytes)
-            .expect("gated bundle")
+            .expect("updated vertical movement bundle")
             .digest;
     }
     let revision = format!(
