@@ -8,8 +8,21 @@ pub(super) fn valid(key: &str) -> bool {
             && !city.is_empty()
             && city.bytes().all(|byte| byte.is_ascii_lowercase());
     }
-    key.bytes()
-        .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
+    let key = match key.split_once('@') {
+        Some((key, stage))
+            if stage
+                .parse::<u8>()
+                .is_ok_and(|value| value > 0 && value.to_string() == stage) =>
+        {
+            key
+        }
+        Some(_) => return false,
+        None => key,
+    };
+    !key.is_empty()
+        && key
+            .bytes()
+            .all(|byte| byte.is_ascii_lowercase() || byte.is_ascii_digit() || byte == b'_')
 }
 
 #[cfg(test)]

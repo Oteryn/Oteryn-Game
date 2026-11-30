@@ -1998,6 +1998,22 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
+                    use super::super::world_event::changes::counters::{self, breach};
+                    if let Some((binding, action)) = breach::Binding::for_callback(&request.transition_key) {
+                        let Some((_, world, _)) = &context else {
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        };
+                        let Some(authority) = counters::authorize(&mut tx, &recovery, &node,
+                            fence.runtime_scope, fence.scope_ownership_generation, world.reset_epoch).await?
+                        else {
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        };
+                        let participant = crate::foundation::CharacterId::decode(fence.character_id.as_bytes())
+                            .map_err(|_| DurabilityError::InvalidStoredState)?;
+                        if !binding.settle(&mut tx, &authority, participant, action, request.cause).await? {
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
+                    }
                     if let (Some(callback),Some(admission),Some(tuple))=(&reward_callback,*reward_admission,reward_tuple)
                         && !super::super::reward_claim_mint::quest::apply(&mut tx,tuple,(&reward_root,&recovery),&node,fence,&request,callback,admission,reward_achievement.as_ref(),&catalogue,stored_state.is_none()).await?
                     { tx.rollback().await?;return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }

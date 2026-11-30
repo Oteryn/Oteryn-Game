@@ -185,15 +185,15 @@ pub struct DailyWorldChanges {
     pub world_counters: bool,
     /// Current counter projection, loaded through the owner; not an immutable daily draw.
     #[serde(skip)]
-    pub counter_stages: [u8; 8],
+    pub counter_stages: [u8; 9],
     #[serde(skip)]
-    pub counter_generations: [u64; 8],
+    pub counter_generations: [u64; 9],
     /// Live personal-quest occurrence IDs for qualified counter lifecycles; zero is unbound.
     /// This projection never changes the immutable daily draw.
     #[serde(skip)]
-    pub counter_quest_occurrences: [u64; 8],
+    pub counter_quest_occurrences: [u64; 9],
     #[serde(skip)]
-    pub counter_progress: [[u64; 3]; 8],
+    pub counter_progress: [[u64; 3]; 9],
     #[serde(skip)]
     pub shared_used_sources_mask: u8,
 }
@@ -256,10 +256,10 @@ impl DailyWorldChanges {
             stampede,
             fire_from_the_earth,
             world_counters: true,
-            counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1],
-            counter_generations: [1; 8],
-            counter_quest_occurrences: [0; 8],
-            counter_progress: [[0; 3]; 8],
+            counter_stages: [1, 3, u8::from(fire_from_the_earth), 1, 1, 1, 1, 1, 0],
+            counter_generations: [1; 9],
+            counter_quest_occurrences: [0; 9],
+            counter_progress: [[0; 3]; 9],
             shared_used_sources_mask: 0,
             reset_epoch,
             fury_gates,
@@ -411,10 +411,10 @@ mod tests {
                 stampede: true,
                 fire_from_the_earth: false,
                 world_counters: true,
-                counter_stages: [1, 3, 0, 1, 1, 1, 1, 1],
-                counter_generations: [1; 8],
-                counter_quest_occurrences: [0; 8],
-                counter_progress: [[0; 3]; 8],
+                counter_stages: [1, 3, 0, 1, 1, 1, 1, 1, 0],
+                counter_generations: [1; 9],
+                counter_quest_occurrences: [0; 9],
+                counter_progress: [[0; 3]; 9],
                 shared_used_sources_mask: 0,
             }
         );

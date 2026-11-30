@@ -383,6 +383,8 @@ fn shared_added_source(
             || oteryn_gameplay_quests::quest::fire_feathered_native::callbacks()
                 .iter()
                 .any(|expected| expected == callback)
+            || oteryn_gameplay_quests::quest::nimmersatt::callbacks()
+                .is_ok_and(|expected| expected.iter().any(|expected| expected == callback))
             || oteryn_gameplay_quests::quest::deepling_boss_access::matches(
                 &callback.key,
                 Position {
@@ -1244,6 +1246,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         source: Option<super::item_view::ItemKey>,
         target: Option<super::item_view::ItemKey>,
+        intent: Option<&oteryn_protocol_oteryn::world_object::UseIntent>,
     ) -> Option<UseOutcome> {
         use super::item_view::ItemKey;
         use crate::map::view::MapFacts;
@@ -1261,10 +1264,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if callback.item_on_target.is_some() != target.is_some() {
             return Some(UseOutcome::rejected());
         }
+        let selected_tool = if callback
+            .item_on_target
+            .as_ref()
+            .is_some_and(|item| item.selected_instance)
+        {
+            let (Some(ItemKey::Instance(instance)), Some(intent)) = (source, intent) else {
+                return Some(UseOutcome::rejected());
+            };
+            let Ok(encoded) = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
+            else {
+                return Some(UseOutcome::rejected());
+            };
+            Some((instance, encoded))
+        } else {
+            None
+        };
         let mut placement = map.overlay.base().digest().to_vec();
         placement.extend_from_slice(&key.to_be_bytes());
         let _ = pos;
-        self.use_quest_callback(
+        self.use_quest_callback_with_tool(
             actor,
             command,
             map,
@@ -1272,6 +1291,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 placement,
                 expected_revision: map.facts.object_revision(key),
             },
+            selected_tool,
         )
         .await
     }

@@ -5,7 +5,13 @@ pub(super) fn admitted(callback: &Callback) -> bool {
     let effects = &callback.effects;
     effects.item_reward_per_use
         && callback.requires_world_admission
-        && callback.selector.native.is_some()
+        && (callback.selector.native.is_some()
+            || !callback.reversible
+                && callback.selector.position.is_some()
+                && matches!(
+                    callback.key.as_str(),
+                    super::super::nimmersatt::CLAIM | super::super::nimmersatt::SNOW
+                ))
         && callback.actor_kind == ActorKind::Player
         && callback.trigger == Trigger::Use
         && !callback.reversible

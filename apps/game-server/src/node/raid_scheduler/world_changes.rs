@@ -213,6 +213,22 @@ pub(in crate::node) fn project_map_parts(
         }
         Ok(())
     };
+    if counter_admitted(K::Nimmersatt) {
+        use oteryn_gameplay_quests::quest::nimmersatt;
+        let stage = day.counter_stages[K::Nimmersatt.index()];
+        for callback in nimmersatt::callbacks().map_err(|_| refused())? {
+            let active = match callback.key.as_str() {
+                nimmersatt::SNOW | nimmersatt::WALL => stage == 1,
+                nimmersatt::CLAIM => stage == 2,
+                _ => continue,
+            };
+            install(
+                callback.selector.position.ok_or_else(refused)?,
+                callback.selector.appearance.ok_or_else(refused)?,
+                active,
+            )?;
+        }
+    }
     for callback in shared::callbacks() {
         let hive = callback.quest == shared::HIVE_QUEST;
         let kind = if hive { K::HiveBorn } else { K::Deeplings };

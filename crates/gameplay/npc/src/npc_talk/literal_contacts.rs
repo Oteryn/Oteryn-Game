@@ -418,7 +418,7 @@ mod tests {
     }
 
     #[test]
-    fn m38_rascalio_event_contact_answers_literal_topics_without_granting_travel() {
+    fn nimmersatt_rascalio_keeps_literal_topics_and_exposes_event_passage() {
         let model = model();
         let book = NpcTalkBook::from_model(&model);
         let entry = book
@@ -427,7 +427,11 @@ mod tests {
         assert!(entry.admitted_dialogue);
         assert!(!entry.bank);
         assert!(entry.offers.is_empty());
-        assert!(entry.travel_routes.is_empty());
+        assert_eq!(entry.travel_routes.len(), 1);
+        let route = &entry.travel_routes[0];
+        assert!(route.route.premium);
+        assert_eq!(route.world_changes, ["nimmersatts_lair"]);
+        assert!(route.matches_keyword("passage"));
         assert_eq!(
             entry.render_source_text(&entry.greeting_reply, "Quest witness"),
             "Be greeted, Quest witness!"
