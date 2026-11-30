@@ -113,6 +113,8 @@ pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_presence: Option<ItemPresence>,
     pub encounter: Option<Encounter>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub shared_trial: Option<SharedTrial>,
 }
 
 /// The original wire shapes retain distinct owners: a child quest or the current quest.
@@ -426,6 +428,14 @@ impl Callback {
 }
 
 pub(super) fn valid(callback: &Callback) -> bool {
+    if callback
+        .effects
+        .shared_trial
+        .as_ref()
+        .is_some_and(|trial| !trial.valid(callback))
+    {
+        return false;
+    }
     let effects = &callback.effects;
     let exact_arbaziloth = super::arbaziloth::exact(callback);
     if callback.key == super::arbaziloth::KEY && !exact_arbaziloth {

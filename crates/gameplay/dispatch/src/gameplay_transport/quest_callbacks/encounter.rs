@@ -68,6 +68,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }) {
             return true;
         }
+        if callbacks.shared_trials.lock().map_or(true, |trials| {
+            trials.blocks_switch((actor, session), position)
+        }) {
+            return true;
+        }
         self.bundle_map().is_some_and(|map| {
             let now = self.owner_now().get();
             callbacks.timed.lock().map_or(true, |visits| {
@@ -713,7 +718,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         UseDisposition::Committed
     }
 
-    fn project_encounter_movements(
+    pub(super) fn project_encounter_movements(
         &self,
         runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,

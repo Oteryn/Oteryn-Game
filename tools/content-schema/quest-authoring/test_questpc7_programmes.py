@@ -221,7 +221,7 @@ class QuestPc7QuestRewards(unittest.TestCase):
 
     def test_hero_selected_bindings_exist_in_unchanged_source_map(self):
         rows = json.loads(self.outputs["content/quests/questpc7-world-callbacks.json"])["callbacks"]
-        rows = [r for r in rows if r["quest"] == "oteryn:quest.hero_of_rathleton_quest"]
+        rows = [r for r in rows if r["key"].startswith("oteryn:quest-callback/questpc7-hero-")]
         codec = q.load_module(
             "questpc7_hero_test_codec",
             "tools/content-schema/world-authoring/world_region_codec.py",

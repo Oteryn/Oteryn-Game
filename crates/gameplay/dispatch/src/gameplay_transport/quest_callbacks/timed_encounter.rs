@@ -8,6 +8,8 @@ use crate::map::{
 };
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
+pub(super) mod shared_trial;
+
 pub(super) const MAX_TIMED_ENCOUNTERS: usize = 64;
 const MERCHANT_CLEANUP_RETRY_US: u64 = 100_000;
 
@@ -216,6 +218,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 })
         {
             return;
+        }
+        if let Ok(mut states) = self.states.spell_states.try_lock() {
+            self.drain_shared_trials(&mut runtime, &mut states, map, self.owner_now().get());
         }
         let Ok(mut pending) = self.states.quest_callbacks.timed.lock() else {
             return;

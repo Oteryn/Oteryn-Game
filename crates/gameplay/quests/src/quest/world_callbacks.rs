@@ -82,8 +82,10 @@ mod questpc7_compat;
 mod scripted_teleport_tests;
 #[cfg(test)]
 mod selected_tool_tests;
+mod shared_trial;
 #[cfg(test)]
 mod solid_repair_tests;
+pub use shared_trial::{SharedTrial, Trial, TrialWave};
 mod solid_repairs;
 mod state_operations;
 mod treasure_source;
@@ -1294,7 +1296,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             || ((callback.legacy_phantom_army_passage()
                 || callback.storage.iter().any(|storage| storage.read_only))
                 && (!callback.is_read_only()
-                    || callback.teleport.is_none()
+                    || (callback.teleport.is_none()
+                        && !matches!(callback.effects.shared_trial, Some(SharedTrial::Entry { .. })))
                     || (callback.trigger == Trigger::StepIn && !callback.return_on_failure)
                     || callback.lever.is_some()
                     || !callback.passages.is_empty()

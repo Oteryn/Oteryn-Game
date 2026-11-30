@@ -65,6 +65,11 @@ def extend(root, callbacks, offers, inputs, pin, load_module):
     )
     hero_worlds, hero_objectives = hero.build(root)
     formal_worlds.extend(hero_worlds)
+    hero_shared = load_module(
+        "questpc7_hero_shared",
+        "tools/content-schema/quest-authoring/questpc7_hero_shared.py",
+    )
+    formal_worlds.extend(hero_shared.build(root, load_module))
     ferumbras = load_module(
         "questpc7_ferumbras_programme",
         "tools/content-schema/quest-authoring/questpc7_ferumbras_programme.py",
