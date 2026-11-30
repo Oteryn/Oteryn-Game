@@ -543,7 +543,11 @@ fn scenario_case(
     } else if name == "qengine-rewards-heart-story" {
         callback("questpc7-heart-entry")?
     } else if name == "qengine-rewards-grimvale-story" {
-        callback("questpc7-grimvale-entry")?
+        if variant == "ancient-feud" {
+            super::super::questpc7_grimvale_story_fixtures::ancient_feud_entry()?
+        } else {
+            callback("questpc7-grimvale-entry")?
+        }
     } else if hot_cuisine_books {
         callback("hot-cuisine-cookbook-1")?
     } else if name == "questpc7-grave" {
@@ -1625,6 +1629,9 @@ fn scenario_case(
         };
 
         let initial_level: Option<u32> = match name {
+            "qengine-rewards-grimvale-story" if variant == "ancient-feud" => {
+                callback.effects.encounter.as_ref().map(|room| room.minimum_level)
+            }
             super::super::koshei_the_deathless_journey_fixtures::NAME => Some(150),
             // The settlement journey includes combat with a classed starter loadout.
             new_frontier_journey_fixtures::NAME | new_frontier_journey_fixtures::POLISHER_RETRY => Some(8),
@@ -3056,7 +3063,13 @@ fn scenario_case(
         } else if name == "qengine-rewards-heart-story" {
             super::super::questpc7_heart_story_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name == "qengine-rewards-grimvale-story" {
-            super::super::questpc7_grimvale_story_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            if variant == "ancient-feud" {
+                super::super::questpc7_grimvale_story_fixtures::exercise_ancient_feud(
+                    &mut owner, &mut admitted, &callback,
+                ).await?;
+            } else {
+                super::super::questpc7_grimvale_story_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            }
         } else if name == "qengine-rewards-grimvale-contacts" {
             super::super::questpc7_grimvale_fixtures::contacts(&mut owner, &mut admitted, &h).await?;
         } else if name == "questpc7-grave" {
