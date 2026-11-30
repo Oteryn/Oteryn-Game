@@ -215,6 +215,13 @@ fn a_resume_never_changes_the_selected_set() {
 }
 
 #[test]
+fn default_client_bootstrap_capabilities_are_strictly_ordered() {
+    for pair in CLIENT_SUPPORTED_CAPABILITIES.windows(2) {
+        assert!(pair[0] < pair[1], "out-of-order capabilities: {pair:?}");
+    }
+}
+
+#[test]
 fn p17c_client_advertises_exiva_and_field_prerequisites() {
     for id in [140, 147, 91, 4, 6, 11, 15, 18, 22, 30] {
         assert!(CLIENT_SUPPORTED_CAPABILITIES.contains(&id), "missing {id}");
