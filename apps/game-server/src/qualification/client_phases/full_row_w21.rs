@@ -242,12 +242,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if retained != locked_context {
         return Err("step=preview-retained observed=replaced-context".into());
     }
-    let logout = client.session_mut().logout().await?;
-    if logout.status != oteryn_protocol_oteryn::CommandStatus::Accepted
-        || logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted)
-    {
-        return Err("step=logout observed=refused".into());
-    }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     let mut relog = connect_world(clients, 0xd2).await?;
     if relog.join_snapshot().game_session_id == client.join_snapshot().game_session_id
         || context_row(clients, context).await? != closed_preview
