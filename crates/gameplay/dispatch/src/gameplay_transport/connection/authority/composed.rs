@@ -1414,6 +1414,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return true;
         }
+        if self.states.command_ingress.crystal_use_pending(session) {
+            return true;
+        }
         let states = self.states.spell_states.lock().await;
         states
             .pending_gourmet
@@ -1435,6 +1438,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         intent: oteryn_protocol_oteryn::world_object::UseIntent,
         source: Option<item_view::ItemKey>,
         target: Option<item_view::ItemKey>,
+        views: Option<&item_view::SessionItemView>,
     ) -> Result<Option<UseOutcome>, ()> {
         if intent.use_with.is_none()
             && intent.use_with_map_item.is_none()
@@ -1459,11 +1463,19 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         };
         if corpse.is_some() || matches!(source, Some(item_view::ItemKey::Instance(_))) {
             return self
-                .use_carried_quest_item(actor, command, &intent, source, corpse)
+                .use_carried_quest_item(actor, command, &intent, source, corpse, views)
                 .await;
         }
-        self.use_carried_quest_item_with_target(actor, command, &intent, source, target)
-            .await
+        self.use_carried_quest_item_selected(
+            cosmetic_item_use::QuestItemCommand { actor, command },
+            &intent,
+            source,
+            target,
+            false,
+            None,
+            views,
+        )
+        .await
     }
 
     async fn use_event_item(
@@ -1523,6 +1535,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(Some(outcome));
         }
+        if intent.use_with_map_item.is_none()
+            && let Some(outcome) = self
+                .use_quest_tool_object(actor, command, &intent, source)
+                .await?
+        {
+            return Ok(Some(outcome));
+        }
         if let Some(outcome) = self
             .use_carried_item_disguise(actor, command, &intent, source)
             .await?
@@ -1530,7 +1549,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
-            .use_carried_quest_item(actor, command, &intent, source, None)
+            .use_carried_quest_item(actor, command, &intent, source, None, None)
             .await?
         {
             return Ok(Some(outcome));
@@ -1677,7 +1696,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     /// C2: a `USE` naming the injected entry chest is routed to [`Self::use_chest`] instead;
     /// every other placement takes the unchanged door path.
     async fn quest_callback_unresolved(&self, session: GameSessionId) -> bool {
-        self.has_pending_quest_callback(session) || self.states.dawnport_departures.held(session)
+        self.source_boss_use_unresolved(session)
+            || self.has_pending_quest_callback(session)
+            || self.states.dawnport_departures.held(session)
     }
 
     async fn prepare_quest_callback_resume(&self, admitted: &mut AdmittedSession) -> bool {

@@ -106,7 +106,7 @@ fn scenario() -> TestResult {
             pin.identity().server_artifact_digest(),
             pin.identity().client_artifact_digest(),
             pin.frame_binding().digest(),
-            pin.qualified_room().map_revision_digest(),
+            map.map_revision_digest(),
             (6, 0, 7),
         );
         let mut runtime = ChannelRuntimeV1::from_committed_assignment(

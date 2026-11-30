@@ -18,6 +18,7 @@ pub(super) struct Prompt {
     opened: u64,
     route: TravelRoute,
     fare: u64,
+    introduce_passage: bool,
     storm_roll: Option<bool>,
     departure_confirmed: bool,
 }
@@ -36,9 +37,14 @@ fn open_conversation(npc: EntityRef) -> NpcConversation {
     }
 }
 
-fn departure_line(platform: bool) -> &'static str {
-    if platform {
+fn departure_line(route: &TravelRoute) -> &'static str {
+    if route.is_transfer_platform() {
         "Log out on the departure platform when you are ready for your world transfer."
+    } else if matches!(
+        route.service.as_str(),
+        "oteryn:service.travel.harlow" | "oteryn:service.travel.harlow_vengoth"
+    ) {
+        "Okay. Enjoy."
     } else {
         "Set the sails!"
     }
@@ -127,19 +133,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         command: connection::UseCommand,
     ) -> Option<npc_command::NpcTalkOutcome> {
-        let (fare, npc, platform) = {
+        let (fare, npc, line) = {
             let holds = self.states.newhaven_travel.holds.lock().ok()?;
             let held = holds.get(&command.game_session_id)?;
-            if held.frozen.command.command_id().get() != command.command_id
-                || !matches!(held.route, Departure::Paid(_))
-            {
+            if held.frozen.command.command_id().get() != command.command_id {
                 return None;
             }
-            (
-                held.frozen.fare,
-                held.npc,
-                held.frozen.npc == "oteryn:npc.sharon",
-            )
+            let Departure::Paid(request) = &held.route else {
+                return None;
+            };
+            (held.frozen.fare, held.npc, departure_line(&request.route))
         };
         let result = self
             .reconcile_newhaven_travel(actor, command.game_session_id)
@@ -150,10 +153,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         Some(match result {
             Some(true) => {
-                let mut outcome = npc_command::NpcConversations::bank_reply(
-                    &intent,
-                    departure_line(platform).into(),
-                );
+                let mut outcome = npc_command::NpcConversations::bank_reply(&intent, line.into());
                 outcome.inventory_changed = fare > 0;
                 if let Some(conversation) = outcome.conversation.as_mut() {
                     conversation.open = None;
@@ -265,6 +265,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(fence) = command.item_fence else {
                 return ordinary;
             };
+            if let Some(prompt) = &previous
+                && prompt.introduce_passage
+                && text.contains("no")
+                && prompt.matches_confirmation(intent.npc_actor, &context, fence, received_at.get())
+            {
+                return npc_command::NpcConversations::reply_with_state(
+                    intent,
+                    "Oh well.".into(),
+                    NpcConversationState::Open,
+                );
+            }
             let source_confirmation = previous
                 .as_ref()
                 .is_some_and(|prompt| prompt.matches_source_confirmation(&text));
@@ -416,6 +427,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     NpcConversationState::Confirming,
                 );
             }
+            if prompt.introduce_passage {
+                prompt.introduce_passage = false;
+                prompt.opened = received_at.get();
+                let line = format!(
+                    "I could do that, it's not far from here. I don't run a charity organisation, though. Tell you what. Give me {} gold pieces, and me and my boat are yours for the trip. Okay?",
+                    prompt.fare
+                );
+                let Ok(mut prompts) = self.states.newhaven_travel.paid_prompts.lock() else {
+                    return ordinary;
+                };
+                prompts.insert(session, prompt);
+                return npc_command::NpcConversations::reply_with_state(
+                    intent,
+                    line,
+                    NpcConversationState::Confirming,
+                );
+            }
             if prompt.route.service == "oteryn:service.travel.jack_fate"
                 && prompt.route.route.key == "thais"
             {
@@ -511,8 +539,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     };
                 }
             };
+            let harlow = route.service == "oteryn:service.travel.harlow";
+            let introduce_passage = harlow && text.contains("vengoth");
             let line = if route.is_transfer_platform() {
                 "You meet all in-game requirements for a character world transfer. Have you also paid in the Store and set the character and world in your account on the Tibia website?".into()
+            } else if introduce_passage {
+                "So you are saying you're looking for someone to take you to Vengoth?".into()
+            } else if harlow {
+                format!("Want me to bring you to Vengoth again for {fare} gold?")
             } else {
                 format!(
                     "Do you seek a passage to {} for {fare} gold?",
@@ -541,6 +575,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     opened: self.owner_now().get(),
                     route,
                     fare,
+                    introduce_passage,
                     storm_roll: None,
                     departure_confirmed: false,
                 },
@@ -630,7 +665,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Some(true) => {
                 let mut result = npc_command::NpcConversations::bank_reply(
                     intent,
-                    departure_line(prompt.route.is_transfer_platform()).into(),
+                    departure_line(&prompt.route).into(),
                 );
                 result.inventory_changed = prompt.fare > 0;
                 if let Some(conversation) = result.conversation.as_mut() {

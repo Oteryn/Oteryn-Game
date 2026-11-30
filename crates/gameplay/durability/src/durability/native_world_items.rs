@@ -338,7 +338,22 @@ fn qualify_field_class(
     }
 }
 impl DurableCorpseReservation {
-    pub fn cell(&self) -> Result<crate::content::LogicalCell, &'static str> {
+    pub fn cell(
+        &self,
+        native_map_digest: &[u8; 32],
+    ) -> Result<crate::content::LogicalCell, &'static str> {
+        if self
+            .placement
+            .corpse_ref
+            .strip_prefix(super::item_loop_move::ITEM_LOOP_DROP_REF_PREFIX)
+            .is_some_and(|receipt| receipt.len() == 16)
+        {
+            return decode_corpse_action_cell(
+                &self.placement.spatial_position,
+                &self.placement.map_revision,
+                native_map_digest,
+            );
+        }
         decode_ground_cell(&self.placement.spatial_position)
     }
 }
@@ -349,6 +364,24 @@ pub fn decode_ground_cell(bytes: &[u8]) -> Result<crate::content::LogicalCell, &
         y: cell.y,
         z: cell.z,
     })
+}
+
+/// The pinned death owner encodes runtime floors. Loop and legacy Ground rows
+/// store map floors, so their current addresses are converted before reach checks.
+pub(crate) fn decode_corpse_action_cell(
+    position: &[u8],
+    map_revision: &str,
+    native_map_digest: &[u8; 32],
+) -> Result<crate::content::LogicalCell, &'static str> {
+    use sha2::{Digest, Sha256};
+    let mut cell = decode_ground_cell(position)?;
+    if map_revision != super::map_item_mint_audit::map_revision_of(native_map_digest) {
+        if Sha256::digest(map_revision.as_bytes()).as_slice() != native_map_digest {
+            return Err("corpse map revision differs from the active pin");
+        }
+        cell.z = -cell.z;
+    }
+    Ok(cell)
 }
 
 impl QualifiedRuneDefinition {
@@ -520,4 +553,29 @@ fn qualify_source_chain(
             "field decay chain bound",
         ),
     )
+}
+
+#[cfg(test)]
+mod tests {
+    use super::decode_corpse_action_cell;
+
+    #[test]
+    fn corpse_reach_uses_the_native_death_or_loop_floor_codec() -> Result<(), &'static str> {
+        use sha2::{Digest, Sha256};
+        let map_digest: [u8; 32] = Sha256::digest(b"map-1").into();
+        let native_map = super::super::map_item_mint_audit::map_revision_of(&map_digest);
+        for (map, stored_floor) in [(native_map.as_str(), 7_i16), ("map-1", -7)] {
+            let position = [
+                3_i32.to_be_bytes().as_slice(),
+                4_i32.to_be_bytes().as_slice(),
+                stored_floor.to_be_bytes().as_slice(),
+            ]
+            .concat();
+            let cell = decode_corpse_action_cell(&position, map, &map_digest)?;
+            assert_eq!((cell.x, cell.y, cell.z), (3, 4, 7));
+            let repinned = Sha256::digest(b"map-2").into();
+            assert!(decode_corpse_action_cell(&position, map, &repinned).is_err());
+        }
+        Ok(())
+    }
 }

@@ -88,6 +88,7 @@ pub mod soul_war;
 pub mod soul_war_dialogue;
 pub mod source_deaths;
 pub mod source_world_objects;
+pub mod spike_visits;
 pub mod targuna_ram;
 pub mod task_board;
 pub mod threatened_dreams;
@@ -252,6 +253,11 @@ pub enum QuestEffectKind {
         delta: i64,
         minimum: i64,
     },
+    /// Crystal hunt journals start at stage two on the first kill and stop at completion.
+    HuntMissionProgress {
+        kill_counter: u8,
+        maximum: u16,
+    },
     /// Checked addition while pinning physical admission terms.
     AddWithBinding {
         delta: i64,
@@ -312,6 +318,13 @@ impl QuestEffectKind {
                 out.push(13);
                 out.extend_from_slice(&delta.to_be_bytes());
                 out.extend_from_slice(&minimum.to_be_bytes());
+            }
+            Self::HuntMissionProgress {
+                kill_counter,
+                maximum,
+            } => {
+                out.extend_from_slice(&[14, kill_counter]);
+                out.extend_from_slice(&maximum.to_be_bytes());
             }
             Self::AddWithBinding { delta, binding } => {
                 out.push(8);
@@ -374,6 +387,8 @@ pub enum QuestRefusal {
     SourceOfferingMissing,
     /// A carried source offering exists, but current Premium admission denied entry.
     SourceOfferingPremiumRequired,
+    RewardInventoryFull,
+    RewardTooHeavy,
     /// The quest state is pinned to another definition hash (§6).
     RevisionMismatch,
     /// A result leaves the track's bounds, or `ADD` overflows.
@@ -391,6 +406,8 @@ impl QuestRefusal {
         match self {
             Self::StageMismatch
             | Self::SourceOfferingMissing
+            | Self::RewardInventoryFull
+            | Self::RewardTooHeavy
             | Self::SourceOfferingPremiumRequired => "STAGE_MISMATCH",
             Self::RevisionMismatch => "REVISION_MISMATCH",
             Self::OutOfRange => "OUT_OF_RANGE",
@@ -549,6 +566,17 @@ impl QuestStateCatalogue {
                         usize::from(other_effect) < transition.effects.len()
                             && usize::from(other_effect) != index
                             && (track.min..=track.max).contains(&value)
+                    }
+                    QuestEffectKind::HuntMissionProgress {
+                        kill_counter,
+                        maximum,
+                    } => {
+                        maximum >= 2
+                            && (track.min..=track.max).contains(&i64::from(maximum))
+                            && transition
+                                .effects
+                                .get(usize::from(kill_counter))
+                                .is_some_and(|counter| counter.effect == QuestEffectKind::Add(1))
                     }
                     QuestEffectKind::AddAtLeast { minimum, .. } => {
                         (track.min..=track.max).contains(&minimum)
@@ -819,7 +847,10 @@ impl QuestStateCatalogue {
                 .copied()
                 .or_else(|| venore_predecessor::inherited_value(&effect.track, stored))
                 .unwrap_or(track.initial);
-            if !effect.from.holds(value, now) {
+            if !effect
+                .from
+                .holds(spike_visits::observed(&effect.track, value), now)
+            {
                 return Err(QuestRefusal::StageMismatch);
             }
             current.push((track, value));
@@ -852,13 +883,24 @@ impl QuestStateCatalogue {
                     QuestEffectKind::RaiseTo(value)
                     | QuestEffectKind::RaiseToWithBinding { value, .. } => Some(before.max(value)),
                     QuestEffectKind::Set(value) | QuestEffectKind::SetWithBinding { value, .. } => {
-                        Some(value)
+                        Some(spike_visits::record(&effect.track, value))
                     }
                     QuestEffectKind::Add(delta) | QuestEffectKind::AddWithBinding { delta, .. } => {
                         before.checked_add(delta)
                     }
                     QuestEffectKind::AddAtLeast { delta, minimum } => {
                         before.checked_add(delta).map(|value| value.max(minimum))
+                    }
+                    QuestEffectKind::HuntMissionProgress {
+                        kill_counter,
+                        maximum,
+                    } => {
+                        // The locked counter also carries kills earned before journal mirroring.
+                        current.get(usize::from(kill_counter)).map(|(_, kills)| {
+                            (kills.saturating_add(2))
+                                .max(before.saturating_add(1))
+                                .min(i64::from(maximum))
+                        })
                     }
                     QuestEffectKind::SetNow | QuestEffectKind::SetNowWithBinding { .. } => {
                         Some(now)

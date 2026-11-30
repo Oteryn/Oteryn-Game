@@ -738,6 +738,7 @@ pub trait FreshAdmissionAuthority {
         _intent: UseIntent,
         _source: Option<ItemKey>,
         _target: Option<ItemKey>,
+        _views: Option<&SessionItemView>,
     ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
         async { Ok(None) }
     }

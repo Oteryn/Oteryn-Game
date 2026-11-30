@@ -5,10 +5,21 @@ use std::collections::BTreeMap;
 
 impl Offer {
     pub(super) fn matches_keyword(&self, text: &str) -> bool {
+        if self
+            .exclude_keywords
+            .iter()
+            .any(|word| oteryn_gameplay_quests::quest::npc_rules::msg_contains(text, word))
+        {
+            return false;
+        }
         if self.crystal_keyword {
             self.keywords
                 .iter()
                 .any(|word| super::crystal_keyword(text, word))
+        } else if self.msg_contains {
+            self.keywords
+                .iter()
+                .any(|word| oteryn_gameplay_quests::quest::npc_rules::msg_contains(text, word))
         } else {
             super::matches_menu_or_exact_keyword(&self.npc, &self.keywords, text)
         }
@@ -21,6 +32,7 @@ impl Offer {
         text: &str,
         catalogue: &QuestStateCatalogue,
         tracks: &BTreeMap<String, i64>,
+        quest_now: Option<i64>,
     ) -> bool {
         self.npc == npc
             && self.matches_topic(topic)
@@ -31,6 +43,13 @@ impl Offer {
                     .copied()
                     .or_else(|| catalogue.track(&s.track).map(|track| track.initial))
                     .is_some_and(|value| (s.minimum..=s.maximum).contains(&value))
+            })
+            && self.elapsed_at_least.as_ref().is_none_or(|gate| {
+                let Some(track) = catalogue.track(&gate.track) else {
+                    return false;
+                };
+                let last = tracks.get(&gate.track).copied().unwrap_or(track.initial);
+                quest_now.is_some_and(|now| now.saturating_sub(last) >= i64::from(gate.seconds))
             })
             && self.requires.iter().all(|r| r.holds(catalogue, tracks))
     }

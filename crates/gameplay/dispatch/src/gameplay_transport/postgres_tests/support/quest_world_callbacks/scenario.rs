@@ -70,7 +70,10 @@ fn scenario_case(
     let sidec_npc = name.starts_with("sidec-");
     let name = name.strip_prefix("sidec-").unwrap_or(name);
     use super::super::koshei_the_deathless_journey_fixtures as koshei_cases;
-    let koshei = matches!(name, koshei_cases::NAME | koshei_cases::SPATIAL | koshei_cases::KICK | koshei_cases::LOSS);
+    let koshei = matches!(
+        name,
+        koshei_cases::NAME | koshei_cases::SPATIAL | koshei_cases::KICK | koshei_cases::LOSS
+    );
     let cyclops_amulet = matches!(
         name,
         "questpc7-friends-draconian-amulet-replaces-steel"
@@ -94,13 +97,13 @@ fn scenario_case(
         name
     };
     let classic_access = super::super::classic_quest_parity_fixtures::access(name);
-    let classic_ice = classic_access.is_some_and(|access|
+    let classic_ice = classic_access.is_some_and(|access| {
         super::super::classic_quest_parity_fixtures::ICE_DELIVERY.contains(&access.name)
-    );
+    });
     let engenc_asura = name.starts_with("engenc-asura-native-");
     let carrot = name.starts_with("m07-carrot-");
-    let ring_offering =
-        name == "m07-ring-offering" || name == super::super::m07_dreamer_ring_lost_ack_fixtures::NAME;
+    let ring_offering = name == "m07-ring-offering"
+        || name == super::super::m07_dreamer_ring_lost_ack_fixtures::NAME;
     let tower_defence = name == super::super::tower_defence_journey_fixtures::NAME;
     let too_hot_research = name == super::super::too_hot_research_fixtures::NAME;
     let m07_too_hot = name.starts_with("m07/too-hot-column-") || too_hot_research;
@@ -152,7 +155,8 @@ fn scenario_case(
         || name.starts_with("qengine-rewards-questpc4-admission-");
     let native_switch = name.starts_with("l6-tomb-switch-native-");
     let paradox_forfeit = name == super::super::paradox_tower_journey_fixtures::FORFEIT;
-    let paradox_journey = paradox_forfeit || name == super::super::paradox_tower_journey_fixtures::NAME;
+    let paradox_journey =
+        paradox_forfeit || name == super::super::paradox_tower_journey_fixtures::NAME;
     let native_upper = name.starts_with("qengine-rewards-questpc4-paradox-upper-");
     let native_story = name.starts_with("qengine-rewards-questpc4-paradox-story-");
     let diprath_room = name.starts_with("l6-diprath-room-");
@@ -163,22 +167,37 @@ fn scenario_case(
     let native_gate = name.starts_with("l6-tomb-gate-native-");
     let last_creep = name == "qengine-rewards-m23-last-creep";
     let twenty_miles = super::super::qc_twenty_miles_fixtures::matches(name);
-    let pinned_qc_world = twenty_miles || classic_access.is_some() || name.starts_with("m09-treasure-")
+    let pinned_qc_world = twenty_miles
+        || classic_access.is_some()
+        || name.starts_with("m09-treasure-")
         || super::super::qc_lizard_sanctuary_fixtures::matches_world(name);
-    let city_story = matches!(name, super::super::qh_authored_cases_fixtures::TOP_OF_THE_CITY | super::super::qh_authored_cases_fixtures::AMBUSH);
+    let city_story = matches!(
+        name,
+        super::super::qh_authored_cases_fixtures::TOP_OF_THE_CITY
+            | super::super::qh_authored_cases_fixtures::AMBUSH
+    );
     if city_story {
         let callback = super::super::qh_authored_cases_fixtures::callback(name)?;
-        assert_eq!(callback.selector.position, Some(trigger), "cellar crate scenario trigger");
+        assert_eq!(
+            callback.selector.position,
+            Some(trigger),
+            "cellar crate scenario trigger"
+        );
     }
     let tibia_tales_hallowed = name == "qengine-rewards-tibia-tales-hallowed";
     let cursed_crystal_stairs = name.starts_with("crystal-stairs-");
-    let eroth_mirror = matches!(name, "qengine-rewards-eroth-start" | "qengine-rewards-eroth-legacy");
+    let eroth_mirror = matches!(
+        name,
+        "qengine-rewards-eroth-start" | "qengine-rewards-eroth-legacy"
+    );
     let hot_cuisine_books = name == "m42-hot-cookbooks";
     let katana_lever = name == "katana-hidden-lever";
     let hunter_hymn = name == "hunter-hymn-piano";
     use super::super::questpc7_eligibility_fixtures::{MAKE_BELIEVE_CASE, POCARO, WAYLAND};
     let make_believe = name == MAKE_BELIEVE_CASE;
-    let native_crop = make_believe || hot_cuisine_books || pinned_qc_world
+    let native_crop = make_believe
+        || hot_cuisine_books
+        || pinned_qc_world
         || katana_lever
         || hunter_hymn
         || eroth_mirror
@@ -240,13 +259,22 @@ fn scenario_case(
         } else {
             "thieves-guild-sarina-vine-climb"
         };
-        callback(reverse)?.teleport.ok_or("Sarina vine starting tile")?
+        callback(reverse)?
+            .teleport
+            .ok_or("Sarina vine starting tile")?
     } else if tibia_tales_hallowed {
         super::super::tibia_tales_fixtures::HALLOWED_START
     } else if hot_cuisine_books {
-        Position { x: 33066, y: 32529, floor: -5 }
+        Position {
+            x: 33066,
+            y: 32529,
+            floor: -5,
+        }
     } else if hunter_hymn {
-        Position { x: trigger.x + 1, ..trigger }
+        Position {
+            x: trigger.x + 1,
+            ..trigger
+        }
     } else if katana_lever {
         super::super::classic_katana_lever_fixtures::START
     } else if let Some(access) = classic_access {
@@ -438,12 +466,16 @@ fn scenario_case(
     );
     let qengine_reward = name.starts_with("qengine-rewards-");
     let outfit_world = name.starts_with("l1-") && name.ends_with("-wardrobe");
-    let shared_rewards = name == "questpc7-grave"
+    let regional_hunt_dialogue = name.starts_with("regional-hunt-dialogue-");
+    let shared_rewards = regional_hunt_dialogue
+        || name == "questpc7-grave"
         || name == "questpc7-ferumbras"
         || name == "questpc7-hero"
         || name == "questpc7-hydra"
         || name == "questpc7-hoist-story"
         || name == "questpc7-tokens"
+        || name == "regional-hunt-save"
+        || name == "token-exchanges"
         || name.starts_with("questpc7-hidden-")
         || name.starts_with("questpc7-outfits-")
         || name == "l1-warmaster-wardrobe"
@@ -451,7 +483,9 @@ fn scenario_case(
         || name.starts_with("qengine-rewards-")
         || name == "questpc7-golden"
         || name.starts_with("questpc7-friends");
-    let classic_npc = shared_rewards
+    let bigfoot_daily = name.starts_with("bigfoot-daily-");
+    let classic_npc = bigfoot_daily
+        || shared_rewards
         || name.starts_with("engoutfit-")
         || qengine_reward
         || name.starts_with("npcfix-m38-mistrock")
@@ -748,7 +782,7 @@ fn scenario_case(
     {
         callback = super::super::authored_world_rewards_fixtures::placeholder(trigger)?;
     }
-    if name.ends_with("-expiry") {
+    if name == "thais-lighthouse-portals-expiry" {
         callback
             .effects
             .portals
@@ -1120,7 +1154,8 @@ fn scenario_case(
         world(&callback, trigger)?
     };
     run(async |admin| {
-        let h = if twenty_miles || shared_rewards
+        let h = if twenty_miles
+            || shared_rewards
             || qengine_reward
             || outfit_world
             || matches!(
@@ -1207,7 +1242,8 @@ fn scenario_case(
             super::super::house_transfer_fixtures::prepare_owned_session(&h).await?;
             Some(source)
         } else {
-            prepare_current_session(&h).await
+            prepare_current_session(&h)
+                .await
                 .map_err(|e| format!("callback session: {e}"))?;
             None
         };
@@ -1224,36 +1260,79 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if make_believe {
+        let world = if bigfoot_daily {
+            super::super::bigfoot_dailies_fixtures::world(
+                name,
+                generation
+                    .native_gameplay()
+                    .ok_or("Bigfoot native content")?,
+            )?
+        } else if make_believe {
             super::super::qc_pinned_world::world_near(
-                generation.native_gameplay().ok_or("Make Believe native policies")?,
+                generation
+                    .native_gameplay()
+                    .ok_or("Make Believe native policies")?,
                 &[(WAYLAND.x, WAYLAND.y), (POCARO.x, POCARO.y)],
             )?
         } else if hot_cuisine_books {
             use crate::map::overlay::TilePos;
             super::super::source_world_crop::world(
-                TilePos { x: 33064, y: 32529, floor: -5 },
-                TilePos { x: 33066, y: 32531, floor: -5 },
-                TilePos { x: start.x, y: start.y, floor: start.floor },
-                generation.native_gameplay().ok_or("native cookbook policies")?,
+                TilePos {
+                    x: 33064,
+                    y: 32529,
+                    floor: -5,
+                },
+                TilePos {
+                    x: 33066,
+                    y: 32531,
+                    floor: -5,
+                },
+                TilePos {
+                    x: start.x,
+                    y: start.y,
+                    floor: start.floor,
+                },
+                generation
+                    .native_gameplay()
+                    .ok_or("native cookbook policies")?,
             )?
         } else if let Some(access) = classic_access {
-            let native = generation.native_gameplay().ok_or("native pinned world policies")?;
+            let native = generation
+                .native_gameplay()
+                .ok_or("native pinned world policies")?;
             if super::super::classic_quest_parity_fixtures::ICE_DELIVERY.contains(&access.name) {
                 super::super::classic_quest_parity_fixtures::ice_delivery_world(native, access)?
             } else {
-                super::super::qc_pinned_world::crop(native, access.start, &[access.source, access.destination])?
+                super::super::qc_pinned_world::crop(
+                    native,
+                    access.start,
+                    &[access.source, access.destination],
+                )?
             }
         } else if alawars_vault {
-            super::super::alawars_vault_journey_fixtures::world(generation.native_gameplay().ok_or("Alawar native content")?)?
+            super::super::alawars_vault_journey_fixtures::world(
+                generation
+                    .native_gameplay()
+                    .ok_or("Alawar native content")?,
+            )?
         } else if koshei {
-            super::super::koshei_the_deathless_journey_fixtures::world(generation.native_gameplay().ok_or("Koshei native content")?)?
+            super::super::koshei_the_deathless_journey_fixtures::world(
+                generation
+                    .native_gameplay()
+                    .ok_or("Koshei native content")?,
+            )?
         } else if explorer {
             super::super::explorer_society_journey_fixtures::world(
-                generation.native_gameplay().ok_or("Explorer native policies")?,
+                generation
+                    .native_gameplay()
+                    .ok_or("Explorer native policies")?,
             )?
         } else if frontier {
-            super::super::new_frontier_journey_fixtures::world(generation.native_gameplay().ok_or("Frontier native policies")?)?
+            super::super::new_frontier_journey_fixtures::world(
+                generation
+                    .native_gameplay()
+                    .ok_or("Frontier native policies")?,
+            )?
         } else if pinned_qc_world {
             super::super::qc_pinned_world::world(
                 generation
@@ -1365,7 +1444,9 @@ fn scenario_case(
             )?
         } else if paradox_journey {
             super::super::paradox_tower_journey_fixtures::world(
-                generation.native_gameplay().ok_or("Paradox native policies")?,
+                generation
+                    .native_gameplay()
+                    .ok_or("Paradox native policies")?,
             )?
         } else if native_upper {
             super::super::l6_paradox_upper_fixtures::world(
@@ -1484,7 +1565,9 @@ fn scenario_case(
             )?
         } else if dread_lord {
             super::super::m07_dreamer_levers_fixtures::dread_lord_world(
-                generation.native_gameplay().ok_or("native Dreamer policies")?,
+                generation
+                    .native_gameplay()
+                    .ok_or("native Dreamer policies")?,
                 &callback,
             )?
         } else if m07_dreamer {
@@ -1495,7 +1578,9 @@ fn scenario_case(
             )?
         } else if outlaw_treasure {
             super::super::outlaw_camp_treasure_fixtures::world(
-                generation.native_gameplay().ok_or("native Outlaw Camp policies")?,
+                generation
+                    .native_gameplay()
+                    .ok_or("native Outlaw Camp policies")?,
             )?
         } else if mead {
             super::super::l6_mead_fixtures::world(
@@ -1651,8 +1736,12 @@ fn scenario_case(
             _ if koshei => Some(150),
             // The starter staff still has to land a real hit through the mine leader's
             // physical resistance, defence and armor, independent of the content digest's rolls.
-            new_frontier_journey_fixtures::NAME | new_frontier_journey_fixtures::POLISHER_RETRY => Some(300),
+            new_frontier_journey_fixtures::NAME | new_frontier_journey_fixtures::POLISHER_RETRY => {
+                Some(300)
+            }
             super::super::classic_quest_parity_fixtures::NPC_CASE => Some(8),
+            "regional-hunt-dialogue-daniel" => Some(29),
+            _ if regional_hunt_dialogue => Some(60),
             "catalogue-npc-calendar" | "catalogue-npc-scoped" => Some(35),
             "questpc7-eligibility-high" | "questpc7-eligibility-outfit-high" => Some(1000),
             MAKE_BELIEVE_CASE => Some(300),
@@ -1739,7 +1828,9 @@ fn scenario_case(
 
         let world = if katana_lever {
             super::super::classic_katana_lever_fixtures::world(
-                generation.native_gameplay().ok_or("Katana native policies")?,
+                generation
+                    .native_gameplay()
+                    .ok_or("Katana native policies")?,
             )?
         } else if name == "questpc7-outfits-fiend" {
             super::super::quest_container_chests_fixtures::forgemaster::production_chests(
@@ -1777,7 +1868,9 @@ fn scenario_case(
             };
             super::super::source_world_crop::compiled_step_passage(
                 [tile(start), tile(trigger), tile(landing)],
-                generation.native_gameplay().ok_or("Cursed Crystal policies")?,
+                generation
+                    .native_gameplay()
+                    .ok_or("Cursed Crystal policies")?,
             )?
         } else if sarina_vine {
             let landing = callback.teleport.ok_or("Sarina vine landing")?;
@@ -1799,7 +1892,9 @@ fn scenario_case(
                     y: start.y,
                     floor: start.floor,
                 },
-                generation.native_gameplay().ok_or("Cursed Crystal policies")?,
+                generation
+                    .native_gameplay()
+                    .ok_or("Cursed Crystal policies")?,
             )?
         } else if name == "qengine-rewards-l2-white-raven" {
             super::super::questl2_white_raven_world::world(
@@ -1816,7 +1911,11 @@ fn scenario_case(
         } else {
             activated.frame_binding().digest()
         };
-        let entry_floor = if city_story { start.floor } else { trigger.floor };
+        let entry_floor = if city_story {
+            start.floor
+        } else {
+            trigger.floor
+        };
         let bundle_room = Some(
             activated
                 .qualified_room()
@@ -1875,7 +1974,10 @@ fn scenario_case(
                 8 // Pilgrim, six contacts, and the lever's timed Ghoul.
             } else if native_story
                 || (native_upper && name.ends_with("-complete"))
-                || matches!(name, "catalogue-npc-hero" | "catalogue-npc-scoped")
+                || matches!(
+                    name,
+                    "catalogue-npc-hero" | "catalogue-npc-scoped" | "token-exchanges"
+                )
             {
                 6
             } else if name == "authored-magic-sword" {
@@ -1998,7 +2100,8 @@ fn scenario_case(
                 Some(activation),
                 Some(h.root.clone()),
             );
-        let eligibility_premium = if feaster
+        let eligibility_premium = if regional_hunt_dialogue
+            || feaster
             || cyclops_amulet
             || name == "catalogue-npc-inventory"
             || matches!(
@@ -2018,8 +2121,7 @@ fn scenario_case(
             || name.starts_with("qengine-rewards-qb-")
             || name == "questpc7-friends-draconian-other-services"
             || name.starts_with("qengine-rewards-l1-warmaster")
-            || (name.starts_with("qengine-rewards-l1-wayfarer")
-                && !name.ends_with("-free"))
+            || (name.starts_with("qengine-rewards-l1-wayfarer") && !name.ends_with("-free"))
             || name == "qengine-rewards-elane-gloves-completed"
         {
             use crate::gameplay_transport::spell_premium_coordinator::{
@@ -2084,18 +2186,18 @@ fn scenario_case(
         }
         .map_err(debug)?;
         owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
-        if koshei || alawars_vault || (frontier && !recover_bait)
-            || make_believe
-        {
-            let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
+        if koshei || alawars_vault || (frontier && !recover_bait) || make_believe {
+            let journal =
+                oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
             owner.quest_log_content = Some(
                 crate::gameplay_transport::quest_log::QuestLogLines::new(journal.content)
                     .ok_or("journey journal line bounds")?,
             );
         }
         if draconia_escape {
-            owner.quest_catalogue =
-                Some(super::super::draconia_escape_fixtures::catalogue(&callback, name)?);
+            owner.quest_catalogue = Some(super::super::draconia_escape_fixtures::catalogue(
+                &callback, name,
+            )?);
         }
         if engenc_asura {
             owner.quest_catalogue = Some(std::sync::Arc::new(
@@ -2134,17 +2236,20 @@ fn scenario_case(
             ));
         }
         if qm48 {
-            owner.quest_catalogue =
-                Some(std::sync::Arc::new(super::super::qm48_mammoth_fixtures::catalogue(
+            owner.quest_catalogue = Some(std::sync::Arc::new(
+                super::super::qm48_mammoth_fixtures::catalogue(
                     owner.quest_catalogue.as_ref().ok_or("mammoth catalogue")?,
                     &callback,
-                )?));
+                )?,
+            ));
         }
         if mead {
-            owner.quest_catalogue = Some(std::sync::Arc::new(super::super::l6_mead_fixtures::catalogue(
-                owner.quest_catalogue.as_ref().ok_or("Mead catalogue")?,
-                &callback,
-            )?));
+            owner.quest_catalogue = Some(std::sync::Arc::new(
+                super::super::l6_mead_fixtures::catalogue(
+                    owner.quest_catalogue.as_ref().ok_or("Mead catalogue")?,
+                    &callback,
+                )?,
+            ));
         }
         if name.starts_with("qengine-rewards-qworld-phase-") {
             owner.quest_catalogue = Some(std::sync::Arc::new(
@@ -2158,7 +2263,7 @@ fn scenario_case(
             || lever_fixture
             || target_swap
             || failure_landing
-            || name.ends_with("-expiry")
+            || name == "thais-lighthouse-portals-expiry"
             || name == "triangle-tower-lever"
         {
             assert!(
@@ -2232,8 +2337,13 @@ fn scenario_case(
             ..crate::durability::starter_grant::StarterTemplate::main()
         };
         if frontier && !recover_bait {
-            let build = h.root.read_character_build_state(&authority, fence.character_id).await.map_err(debug)?;
-            super::super::annihilator_combat::prepare_supplies(&owner, &admitted, &build, false).await?;
+            let build = h
+                .root
+                .read_character_build_state(&authority, fence.character_id)
+                .await
+                .map_err(debug)?;
+            super::super::annihilator_combat::prepare_supplies(&owner, &admitted, &build, false)
+                .await?;
         } else {
             h.root
                 .grant_starter_items(
@@ -2248,6 +2358,17 @@ fn scenario_case(
         }
         owner.admit_progression_session(&mut admitted).await;
         deps.initialize(&owner).await;
+        if matches!(name, "token-exchanges" | "authored-wrath-opening")
+            && matches!(variant, "train-save" | "published-save" | "pre-zlak-save")
+        {
+            // Save pins belong to a character with committed history after creation.
+            super::super::qengine_outfit_stories_fixtures::seed_quest_revision(
+                &owner,
+                admitted.game_session_id,
+                118,
+            )
+            .await?;
+        }
         if let Some(initial_level) = initial_level {
             // Initialization uses common cast fixtures; project the actually seeded
             // durable level before evaluating source NPC eligibility.
@@ -2288,15 +2409,32 @@ fn scenario_case(
             owner.admit_premium(id(40), admitted.game_session_id);
         }
         if classic_ice || name.contains("l8-hunter-") || paradox_journey {
-            assert!(owner.session_premium_gate(admitted.game_session_id).await.premium_current());
+            assert!(
+                owner
+                    .session_premium_gate(admitted.game_session_id)
+                    .await
+                    .premium_current()
+            );
         }
         owner.admit_quest_session(&admitted).await;
         if koshei {
-            Box::pin(super::super::koshei_the_deathless_journey_fixtures::exercise(
-                &mut owner, &mut admitted, &h, &world, name,
-            )).await?;
+            Box::pin(
+                super::super::koshei_the_deathless_journey_fixtures::exercise(
+                    &mut owner,
+                    &mut admitted,
+                    &h,
+                    &world,
+                    name,
+                ),
+            )
+            .await?;
         } else if explorer {
-            Box::pin(super::super::explorer_society_journey_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;
+            Box::pin(super::super::explorer_society_journey_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+            ))
+            .await?;
         } else if m03_use {
             Box::pin(super::super::qengine_m03_use_fixtures::exercise(
                 &mut owner,
@@ -2401,9 +2539,18 @@ fn scenario_case(
             ))
             .await?;
         } else if qm50 {
-            Box::pin(super::super::qm50_elevator_fixtures::exercise(&owner, &mut admitted)).await?;
+            Box::pin(super::super::qm50_elevator_fixtures::exercise(
+                &owner,
+                &mut admitted,
+            ))
+            .await?;
         } else if alawars_vault {
-            Box::pin(super::super::alawars_vault_journey_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;
+            Box::pin(super::super::alawars_vault_journey_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+            ))
+            .await?;
         } else if m01b_explore {
             Box::pin(super::super::m01b_explore_fixtures::exercise(
                 &mut owner,
@@ -2475,15 +2622,17 @@ fn scenario_case(
             ))
             .await?;
         } else if dread_lord {
-            Box::pin(super::super::m07_dreamer_levers_fixtures::exercise_dread_lord(
-                &mut owner,
-                &mut admitted,
-                &h,
-                fence.item_fence(),
-                &callback,
-                dread_lord_retirement,
-                dread_lord_rebuild,
-            ))
+            Box::pin(
+                super::super::m07_dreamer_levers_fixtures::exercise_dread_lord(
+                    &mut owner,
+                    &mut admitted,
+                    &h,
+                    fence.item_fence(),
+                    &callback,
+                    dread_lord_retirement,
+                    dread_lord_rebuild,
+                ),
+            )
             .await?;
         } else if m07_dreamer {
             Box::pin(super::super::m07_dreamer_levers_fixtures::exercise(
@@ -2530,12 +2679,20 @@ fn scenario_case(
             )
             .await?;
         } else if elvenbane {
-            super::super::elvenbane_native_goals_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
-        } else if name == "questpc2-rotten-source-items" {
-            super::super::questpc2_rotten_source_items_fixtures::exercise(&mut owner, &mut admitted, &h)
+            super::super::elvenbane_native_goals_fixtures::exercise(&mut owner, &mut admitted, &h)
                 .await?;
+        } else if name == "questpc2-rotten-source-items" {
+            super::super::questpc2_rotten_source_items_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+            )
+            .await?;
         } else if outlaw_treasure {
-            Box::pin(super::super::outlaw_camp_treasure_fixtures::exercise(&owner, admitted, &h)).await?;
+            Box::pin(super::super::outlaw_camp_treasure_fixtures::exercise(
+                &owner, admitted, &h,
+            ))
+            .await?;
         } else if mead {
             Box::pin(super::super::l6_mead_fixtures::exercise(
                 &mut owner,
@@ -2645,7 +2802,8 @@ fn scenario_case(
                 drop(seal);
                 return h.cleanup().await;
             }
-        } else if let Some(source_id) = super::super::l6_treasure_rewards_fixtures::source_id(name) {
+        } else if let Some(source_id) = super::super::l6_treasure_rewards_fixtures::source_id(name)
+        {
             Box::pin(super::super::l6_treasure_rewards_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
@@ -2851,7 +3009,8 @@ fn scenario_case(
                 if tomb_native {
                     Box::pin(super::super::l6_tomb_native_fixtures::hunt_pass(
                         &owner, &admitted, &h, recipe,
-                    )).await?;
+                    ))
+                    .await?;
                 } else {
                     super::input_item(
                         &owner,
@@ -3032,12 +3191,14 @@ fn scenario_case(
             ))
             .await?;
         } else if name == super::super::engitem_seal_paint_lost_ack_fixtures::NAME {
-            Box::pin(super::super::engitem_seal_paint_lost_ack_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                &callback,
-            ))
+            Box::pin(
+                super::super::engitem_seal_paint_lost_ack_fixtures::exercise(
+                    &mut owner,
+                    &mut admitted,
+                    &h,
+                    &callback,
+                ),
+            )
             .await?;
         } else if name == "engitem-targuna-selected-tool" {
             Box::pin(super::super::srv7_reliable_ram_fixtures::exercise_selected(
@@ -3060,39 +3221,70 @@ fn scenario_case(
         } else if name == "qengine-rewards-smith-story" {
             super::super::questpc7_smith_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name == "qengine-rewards-hot-corpses" {
-            super::super::questpc7_hot_corpses_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
-        } else if name == "qengine-rewards-goblin-slug" {
-            super::super::questpc7_goblin_slug_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
-        } else if name == "qengine-rewards-goblin-perfume-finish" {
-            Box::pin(super::super::questpc7_goblin_fixtures::exercise_perfume_finish(&mut owner, &mut admitted, &h)).await?;
-        } else if name == "qengine-rewards-goblin-perfume-items" {
-            super::super::questpc7_goblin_fixtures::exercise_perfume_items(&mut owner, &mut admitted, &h)
+            super::super::questpc7_hot_corpses_fixtures::exercise(&mut owner, &mut admitted, &h)
                 .await?;
+        } else if name == "qengine-rewards-goblin-slug" {
+            super::super::questpc7_goblin_slug_fixtures::exercise(&mut owner, &mut admitted, &h)
+                .await?;
+        } else if name == "qengine-rewards-goblin-perfume-finish" {
+            Box::pin(
+                super::super::questpc7_goblin_fixtures::exercise_perfume_finish(
+                    &mut owner,
+                    &mut admitted,
+                    &h,
+                ),
+            )
+            .await?;
+        } else if name == "qengine-rewards-goblin-perfume-items" {
+            super::super::questpc7_goblin_fixtures::exercise_perfume_items(
+                &mut owner,
+                &mut admitted,
+                &h,
+            )
+            .await?;
         } else if matches!(
             name,
             "qengine-rewards-goblin-stalkers" | "qengine-rewards-goblin-slug"
         ) {
-            super::super::questpc7_goblin_fixtures::exercise_stalkers(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc7_goblin_fixtures::exercise_stalkers(
+                &mut owner,
+                &mut admitted,
+                &h,
+            )
+            .await?;
         } else if name == "qengine-rewards-goblin-trunks" {
-            super::super::questpc7_goblin_fixtures::exercise_trunks(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc7_goblin_fixtures::exercise_trunks(&mut owner, &mut admitted, &h)
+                .await?;
         } else if name == "qengine-rewards-goblin-pond" {
-            super::super::questpc7_goblin_fixtures::exercise_pond(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc7_goblin_fixtures::exercise_pond(&mut owner, &mut admitted, &h)
+                .await?;
         } else if name == "qengine-rewards-goblin-signs" {
-            super::super::questpc7_goblin_fixtures::exercise_signs(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc7_goblin_fixtures::exercise_signs(&mut owner, &mut admitted, &h)
+                .await?;
         } else if name == "qengine-rewards-goblin-intro" {
             super::super::questpc7_goblin_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name == "qengine-rewards-feaster-thaian" {
-            super::super::questpc7_feaster_thaian_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc7_feaster_thaian_fixtures::exercise(&mut owner, &mut admitted, &h)
+                .await?;
         } else if feaster {
-            super::super::questpc7_feaster_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc7_feaster_fixtures::exercise(&mut owner, &mut admitted, &h)
+                .await?;
         } else if name == "qengine-rewards-forgotten-story" {
-            super::super::questpc7_forgotten_story_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc7_forgotten_story_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+            )
+            .await?;
         } else if name == "qengine-rewards-heart-story" {
-            super::super::questpc7_heart_story_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc7_heart_story_fixtures::exercise(&mut owner, &mut admitted, &h)
+                .await?;
         } else if name == "qengine-rewards-grimvale-story" {
-            super::super::questpc7_grimvale_story_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc7_grimvale_story_fixtures::exercise(&mut owner, &mut admitted, &h)
+                .await?;
         } else if name == "qengine-rewards-grimvale-contacts" {
-            super::super::questpc7_grimvale_fixtures::contacts(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc7_grimvale_fixtures::contacts(&mut owner, &mut admitted, &h)
+                .await?;
         } else if name == "questpc7-grave" {
             super::super::questpc7_grave_fixtures::exercise(
                 &mut owner,
@@ -3103,7 +3295,8 @@ fn scenario_case(
             )
             .await?;
         } else if name == "questpc7-ferumbras" {
-            super::super::questpc7_ferumbras_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc7_ferumbras_fixtures::exercise(&mut owner, &mut admitted, &h)
+                .await?;
         } else if name == "questpc7-hero" {
             super::super::questpc7_hero_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name == "questpc7-hydra" {
@@ -3119,24 +3312,65 @@ fn scenario_case(
                 .execute(&h.pool)
                 .await?;
             owner.reset_epoch = hydra_reset_drain.epoch();
-            super::super::questpc7_hydra_fixtures::replenishment(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc7_hydra_fixtures::replenishment(&mut owner, &mut admitted, &h)
+                .await?;
         } else if name == "questpc7-hoist-story" {
-            super::super::questpc7_hoist_story_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc7_hoist_story_fixtures::exercise(&mut owner, &mut admitted, &h)
+                .await?;
+        } else if regional_hunt_dialogue {
+            Box::pin(super::super::regional_hunt_save_fixtures::dialogue(
+                &mut owner,
+                &mut admitted,
+                &h,
+                name,
+            ))
+            .await?;
+        } else if name == "regional-hunt-save" {
+            Box::pin(super::super::regional_hunt_save_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                variant,
+            ))
+            .await?;
+        } else if name == "token-exchanges" {
+            if matches!(variant, "train-save" | "published-save") {
+                super::super::token_exchanges_fixtures::seed_unfinished_exchanges(&h, variant)
+                    .await?;
+            }
+            super::super::token_exchanges_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if hot_cuisine_books {
-            super::super::m42_hot_cuisine_fixtures::exercise_books(&mut owner, &mut admitted, &h).await?;
+            super::super::m42_hot_cuisine_fixtures::exercise_books(&mut owner, &mut admitted, &h)
+                .await?;
         } else if name == "questpc7-tokens" {
             super::super::questpc7_tokens_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name.starts_with("questpc7-hidden-") {
-            super::super::questpc7_native_deaths_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc7_native_deaths_fixtures::exercise(&mut owner, &mut admitted, &h)
+                .await?;
             if name == "questpc7-hidden-story" {
-                super::super::questpc7_native_deaths_fixtures::reward(&mut owner, &mut admitted, &h).await?;
+                super::super::questpc7_native_deaths_fixtures::reward(
+                    &mut owner,
+                    &mut admitted,
+                    &h,
+                )
+                .await?;
             }
         } else if name == "questpc7-outfits-formal" {
-            super::super::questpc7_formal_fixtures::exercise(&mut owner, &mut admitted, &h, &callback)
-                .await?;
+            super::super::questpc7_formal_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &callback,
+            )
+            .await?;
         } else if name.starts_with("questpc7-outfits-") {
-            super::super::questpc7_outfit_items_fixtures::exercise(&mut owner, &mut admitted, &h, name)
-                .await?;
+            super::super::questpc7_outfit_items_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                name,
+            )
+            .await?;
         } else if name == "l1-warmaster-wardrobe" {
             super::super::questpc7_world_outfit_fixtures::exercise(
                 &mut owner,
@@ -3147,8 +3381,13 @@ fn scenario_case(
             )
             .await?;
         } else if name.starts_with("questpc7-eligibility-") {
-            super::super::questpc7_eligibility_fixtures::exercise(&mut owner, &mut admitted, &h, name)
-                .await?;
+            super::super::questpc7_eligibility_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                name,
+            )
+            .await?;
         } else if name == super::super::questpc7_friends_fixtures::LEGACY_CASE {
             super::super::questpc7_friends_fixtures::exercise_legacy(&mut owner, &mut admitted, &h)
                 .await?;
@@ -3156,21 +3395,47 @@ fn scenario_case(
             super::super::qc_npc_programmes_fixtures::exercise(&mut owner, &mut admitted, &h, case)
                 .await?;
         } else if name == "questpc7-friends" {
-            super::super::questpc7_friends_fixtures::exercise(&mut owner, &mut admitted, &h, &authority)
-                .await?;
+            super::super::questpc7_friends_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &authority,
+            )
+            .await?;
         } else if twenty_miles {
-            Box::pin(super::super::qc_twenty_miles_fixtures::exercise(&mut owner, &mut admitted, &h, name)).await?;
+            Box::pin(super::super::qc_twenty_miles_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                name,
+            ))
+            .await?;
         } else if super::super::qc_lizard_sanctuary_fixtures::matches_world(name) {
             Box::pin(super::super::qc_lizard_sanctuary_fixtures::exercise(
-                &mut owner, &mut admitted, &h, &callback, trigger,
+                &mut owner,
+                &mut admitted,
+                &h,
+                &callback,
+                trigger,
             ))
             .await?;
         } else if name == "questpc7-golden" {
             if variant == "legacy" {
-                super::super::questpc7_golden_fixtures::legacy(&mut owner, &mut admitted, &h, &authority).await?;
+                super::super::questpc7_golden_fixtures::legacy(
+                    &mut owner,
+                    &mut admitted,
+                    &h,
+                    &authority,
+                )
+                .await?;
             } else {
-                super::super::questpc7_golden_fixtures::exercise(&mut owner, &mut admitted, &h, &authority)
-                    .await?;
+                super::super::questpc7_golden_fixtures::exercise(
+                    &mut owner,
+                    &mut admitted,
+                    &h,
+                    &authority,
+                )
+                .await?;
             }
         } else if outfit_world {
             Box::pin(super::super::qengine_access_fixtures::exercise(
@@ -3203,16 +3468,31 @@ fn scenario_case(
             .await?;
         } else if paradox_journey {
             Box::pin(super::super::paradox_tower_journey_fixtures::exercise(
-                &mut owner, &mut admitted, &h, &authority, paradox_forfeit,
-            )).await?;
+                &mut owner,
+                &mut admitted,
+                &h,
+                &authority,
+                paradox_forfeit,
+            ))
+            .await?;
         } else if name.starts_with("qengine-rewards-tibia-tales-") {
             Box::pin(super::super::tibia_tales_fixtures::exercise(
-                name, &mut owner, &mut admitted, &h, trigger,
-            )).await?;
-        } else if let Some(access) = classic_access {
-            Box::pin(super::super::classic_quest_parity_fixtures::access_exercise(
-                &mut owner, &mut admitted, &h, access,
+                name,
+                &mut owner,
+                &mut admitted,
+                &h,
+                trigger,
             ))
+            .await?;
+        } else if let Some(access) = classic_access {
+            Box::pin(
+                super::super::classic_quest_parity_fixtures::access_exercise(
+                    &mut owner,
+                    &mut admitted,
+                    &h,
+                    access,
+                ),
+            )
             .await?;
         } else if qengine_reward || shared_rewards {
             Box::pin(super::super::qengine_rewards_fixtures::exercise(
@@ -3304,14 +3584,19 @@ fn scenario_case(
             ))
             .await?;
         } else if frontier {
-            Box::pin(
-                new_frontier_journey_fixtures::exercise(&mut owner, &mut admitted, &h, name),
-            ).await?;
+            Box::pin(new_frontier_journey_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                name,
+            ))
+            .await?;
         } else if name == "authored-secret-library" {
             Box::pin(super::super::questpc8_secret_library_fixtures::exercise(
                 &mut owner,
                 &mut admitted,
                 &h,
+                &deps,
                 past_oberon_objective,
             ))
             .await?;
@@ -3323,11 +3608,13 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "authored-torch" {
-            Box::pin(super::super::questpc8_bridge_routes_fixtures::exercise_torch(
-                &mut owner,
-                &mut admitted,
-                &h,
-            ))
+            Box::pin(
+                super::super::questpc8_bridge_routes_fixtures::exercise_torch(
+                    &mut owner,
+                    &mut admitted,
+                    &h,
+                ),
+            )
             .await?;
         } else if name == "authored-life-ring-entry" {
             Box::pin(super::super::questpc8_life_ring_fixtures::exercise(
@@ -3395,7 +3682,11 @@ fn scenario_case(
             use crate::map::view::{MapFacts, placement_key};
             use oteryn_protocol_oteryn::world_object::{decode_use_result, encode_use_intent};
 
-            let selector = callback.selector.native.as_ref().ok_or("Sarina vine selector")?;
+            let selector = callback
+                .selector
+                .native
+                .as_ref()
+                .ok_or("Sarina vine selector")?;
             let landing = local(callback.teleport.ok_or("Sarina vine landing")?);
             let cells = owner.movement_cells();
             let destination = crate::content::LogicalCell {
@@ -3407,10 +3698,15 @@ fn scenario_case(
                 .spell_tiles()
                 .lookup(cells.scope(), destination)
                 .map_err(debug)?;
-            assert!(!tile.flags().protection_zone, "Sarina vine landing has ordinary zone facts");
+            assert!(
+                !tile.flags().protection_zone,
+                "Sarina vine landing has ordinary zone facts"
+            );
             let key = placement_key(
                 crate::map::overlay::TilePos {
-                    x: trigger.x, y: trigger.y, floor: trigger.floor,
+                    x: trigger.x,
+                    y: trigger.y,
+                    floor: trigger.floor,
                 },
                 selector.ordinal,
             )
@@ -3421,15 +3717,15 @@ fn scenario_case(
             {
                 let mut states = owner.states.spell_states.lock().await;
                 let now = owner.owner_now();
-                let lock = crate::gameplay_transport::pvp_live::lock_mut(
-                    &mut states, deps.actor, session,
-                );
+                let lock =
+                    crate::gameplay_transport::pvp_live::lock_mut(&mut states, deps.actor, session);
                 lock.on_aggression(now);
                 assert!(lock.blocks_pz_entry(now));
             }
             for (command, destination) in [(1, local(start)), (2, landing)] {
                 if command == 2 {
-                    owner.clock_origin = owner.clock_origin
+                    owner.clock_origin = owner
+                        .clock_origin
                         .checked_sub(std::time::Duration::from_secs(120))
                         .ok_or("expire PZ lock")?;
                 }
@@ -3438,31 +3734,46 @@ fn scenario_case(
                     expected_revision: world.facts().object_revision(key),
                 };
                 let reply = wire(
-                    &owner, &mut admitted, command, 2, encode_use_intent(&target).map_err(debug)?,
+                    &owner,
+                    &mut admitted,
+                    command,
+                    2,
+                    encode_use_intent(&target).map_err(debug)?,
                 )
                 .await?;
                 let disposition = decode_use_result(&reply).map_err(debug)?;
                 if command == 1 {
                     assert!(
-                        matches!(disposition, UseDisposition::Rejected | UseDisposition::NotPossible),
+                        matches!(
+                            disposition,
+                            UseDisposition::Rejected | UseDisposition::NotPossible
+                        ),
                         "PZ-locked vine use returned {disposition:?}",
                     );
                 } else {
                     assert_eq!(disposition, UseDisposition::Committed, "unlocked vine use");
                 }
                 assert_eq!(
-                    owner.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?.position(),
+                    owner
+                        .runtime
+                        .lock()
+                        .await
+                        .read_actor_position(deps.actor)
+                        .map_err(debug)?
+                        .position(),
                     destination,
                 );
             }
         } else if vampire_coffin {
-            Box::pin(super::super::inquisition_coffin_recovery_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                &callback,
-                variant,
-            ))
+            Box::pin(
+                super::super::inquisition_coffin_recovery_fixtures::exercise(
+                    &mut owner,
+                    &mut admitted,
+                    &h,
+                    &callback,
+                    variant,
+                ),
+            )
             .await?;
         } else if name == super::super::serpentine_tower_fixtures::NAME {
             Box::pin(super::super::serpentine_tower_fixtures::exercise(
@@ -3474,8 +3785,12 @@ fn scenario_case(
             ))
             .await?;
         } else if katana_lever {
-            super::super::classic_katana_lever_fixtures::exercise(&mut owner, &mut admitted, &world)
-                .await?;
+            super::super::classic_katana_lever_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &world,
+            )
+            .await?;
         } else if name == "mintwallin-cyclops-scene" {
             Box::pin(super::super::questpc8_native_scenes_fixtures::exercise(
                 &mut owner,
@@ -3547,6 +3862,14 @@ fn scenario_case(
                 origin,
             ))
             .await?;
+        } else if bigfoot_daily {
+            Box::pin(super::super::bigfoot_dailies_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                name,
+            ))
+            .await?;
         } else if name == "authored-wrath-crystals" {
             super::super::questpc8_wrath_crystals_fixtures::exercise(
                 &mut owner,
@@ -3556,8 +3879,14 @@ fn scenario_case(
             )
             .await?;
         } else if name == "authored-wrath-hunt" {
-            super::super::questpc8_wrath_hunt_fixtures::exercise(&mut owner, &mut admitted, &h, &authority)
-                .await?;
+            Box::pin(super::super::questpc8_wrath_hunt_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &authority,
+                variant == "legacy",
+            ))
+            .await?;
         } else if name == "nx6-wayfarer" {
             Box::pin(super::super::nx6_wayfarer_fixtures::exercise(
                 &mut owner,
@@ -3614,7 +3943,10 @@ fn scenario_case(
                 )
                 .await?;
             }
-        } else if matches!(name, "catalogue-npc-hero" | "catalogue-npc-scoped") {
+        } else if matches!(
+            name,
+            "catalogue-npc-hero" | "catalogue-npc-scoped" | "token-exchanges"
+        ) {
             if sidec_npc {
                 super::super::npc_program_fixtures::exercise_scoped(
                     &mut owner,
@@ -3651,13 +3983,40 @@ fn scenario_case(
             )
             .await?;
         } else if hunter_hymn {
-            super::super::quest_hunter_hymn_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            super::super::quest_hunter_hymn_fixtures::exercise(&mut owner, &mut admitted, &h)
+                .await?;
         } else if name == "authored-colours-opening" {
-            super::super::questpc8_colours_opening_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc8_colours_opening_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+            )
+            .await?;
         } else if name == "authored-wrath-opening" {
-            super::super::questpc8_wrath_opening_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            if let Some(pin) = match variant {
+                "pre-zlak-save" => {
+                    Some("1b0477703b4e5b6a3b0d31fbbc06f4c3f466db6f41cbca8d10d5935408eb0ea8")
+                }
+                "train-save" => {
+                    Some("542b939eb16b9ce3692470efa448e7a90e5dfc3e409061960aa894cb90fd3ba6")
+                }
+                "published-save" => {
+                    Some("6eaae3ce74eaedd8e8bd32d9714a148691090c7db9ba5be350f4f7bf6584c7b6")
+                }
+                _ => None,
+            } {
+                super::super::qc_pinned_world::seed_unfinished_state(
+                    &h,
+                    "oteryn:quest.wrath_of_the_emperor_quest",
+                    pin,
+                )
+                .await?;
+            }
+            super::super::questpc8_wrath_opening_fixtures::exercise(&mut owner, &mut admitted, &h)
+                .await?;
         } else if name == "authored-winterlight" {
-            super::super::questpc8_winterlight_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+            super::super::questpc8_winterlight_fixtures::exercise(&mut owner, &mut admitted, &h)
+                .await?;
         } else if name == "authored-venore" {
             super::super::questpc8_venore_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name == "authored-venore-supplies" {
@@ -3668,8 +4027,12 @@ fn scenario_case(
             )
             .await?;
         } else if name == "authored-static-constructors" {
-            super::super::questpc8_static_constructors_fixtures::exercise(&mut owner, &mut admitted, &h)
-                .await?;
+            super::super::questpc8_static_constructors_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+            )
+            .await?;
         } else if name == "authored-mystery-intro" {
             super::super::questpc8_mystery_fixtures::exercise_intro(
                 &mut owner,
@@ -3679,12 +4042,14 @@ fn scenario_case(
             )
             .await?;
         } else if name == "conditional-quest-greetings" {
-            Box::pin(super::super::conditional_quest_greetings_fixtures::exercise(
-                &mut owner,
-                &mut admitted,
-                &h,
-                &authority,
-            ))
+            Box::pin(
+                super::super::conditional_quest_greetings_fixtures::exercise(
+                    &mut owner,
+                    &mut admitted,
+                    &h,
+                    &authority,
+                ),
+            )
             .await?;
         } else if name == "threatened-dreams-npc" {
             Box::pin(super::super::threatened_dreams_fixtures::exercise(
@@ -3729,23 +4094,43 @@ fn scenario_case(
             )
             .await?;
         } else if name == "questpc2-gnomus-ordnance" {
-            super::super::questpc2_gnomus_fixtures::exercise(&mut owner, &mut admitted, &h, &authority)
-                .await?;
-        } else if name == "questpc2-gerimor-assignments" {
-            super::super::questpc2_gerimor_fixtures::exercise(&mut owner, &mut admitted, &h, &authority)
-                .await?;
-        } else if name == "questpc2-henricus-start" {
-            super::super::questpc2_henricus_fixtures::exercise(&mut owner, &mut admitted, &h, &authority)
-                .await?;
-        } else if name == "questpc2-oldrak-npc" {
-            super::super::questpc2_oldrak_fixtures::exercise(&mut owner, &mut admitted, &h, &authority)
-                .await?;
-        } else if name == "explorer-society-enrollment" {
-            Box::pin(super::super::classic_quests_fixtures::exercise_explorer_enrollment(
+            super::super::questpc2_gnomus_fixtures::exercise(
                 &mut owner,
-                &admitted,
+                &mut admitted,
+                &h,
                 &authority,
-            ))
+            )
+            .await?;
+        } else if name == "questpc2-gerimor-assignments" {
+            super::super::questpc2_gerimor_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &authority,
+            )
+            .await?;
+        } else if name == "questpc2-henricus-start" {
+            super::super::questpc2_henricus_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &authority,
+            )
+            .await?;
+        } else if name == "questpc2-oldrak-npc" {
+            super::super::questpc2_oldrak_fixtures::exercise(
+                &mut owner,
+                &mut admitted,
+                &h,
+                &authority,
+            )
+            .await?;
+        } else if name == "explorer-society-enrollment" {
+            Box::pin(
+                super::super::classic_quests_fixtures::exercise_explorer_enrollment(
+                    &mut owner, &admitted, &authority,
+                ),
+            )
             .await?;
         } else if classic_npc {
             Box::pin(super::super::classic_quests_fixtures::exercise(

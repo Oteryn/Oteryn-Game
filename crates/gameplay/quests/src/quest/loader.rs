@@ -264,8 +264,10 @@ fn admit_native_bindings(
         super::completion_sets::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::arena_completion::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::published_quest_pins::retain_hunt_and_wrath_predecessors(&mut lowered.catalogue);
     // An empty binding snapshot keeps the predecessor set from the legacy loader.
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
+    super::published_quest_pins::retain_daily_predecessors(&mut lowered.catalogue);
     Ok(lowered)
 }
 
@@ -1053,6 +1055,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
+            include_str!("../../../../../content/quests/world-callbacks/gnome-dailies.json"),
             include_str!("../../../../../content/quests/world-callbacks/hot-cuisine-books.json"),
             include_str!("../../../../../content/quests/world-callbacks/ice-islands-seals.json"),
             include_str!("../../../../../content/quests/world-callbacks/m07-dreamer-levers.json"),
@@ -1103,6 +1106,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/tibia-tales.json"),
             include_str!("../../../../../content/quests/world-callbacks/too-hot-repairs.json"),
             include_str!("../../../../../content/quests/questl2-djinn-world.json"),
+            include_str!("../../../../../content/quests/world-callbacks/wrath-city.json"),
         ];
         let mut expected = std::collections::BTreeSet::new();
         for text in registries {
@@ -1299,6 +1303,17 @@ mod tests {
         }
         assert_eq!(expected.len() - before_ape_city_and_beginning, 29);
         assert!(expected.insert("oteryn:quest-callback/qd-steal-from-thieves-oasis-box".into()));
+        for task in [
+            "blue-djinns",
+            "green-djinns",
+            "minotaurs",
+            "necromancers",
+            "pirates",
+        ] {
+            assert!(expected.insert(format!(
+                "oteryn:quest-callback/hunting-tasks/{task}/boss-entry"
+            )));
+        }
         assert_eq!(
             callbacks
                 .into_iter()

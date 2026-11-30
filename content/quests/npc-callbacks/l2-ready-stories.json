@@ -84,6 +84,10 @@
           "minimum": 1,
           "maximum": 1
         }
+      ],
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
       ]
     },
     {
@@ -158,6 +162,10 @@
           "minimum": 3,
           "maximum": 3
         }
+      ],
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
       ]
     },
     {
@@ -467,6 +475,10 @@
           "minimum": 1,
           "maximum": 1
         }
+      ],
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
       ]
     },
     {
@@ -541,6 +553,10 @@
           "minimum": 2,
           "maximum": 2
         }
+      ],
+      "msg_contains": true,
+      "exclude_keywords": [
+        "mission"
       ]
     },
     {

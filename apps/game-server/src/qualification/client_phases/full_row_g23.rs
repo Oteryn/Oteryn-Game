@@ -4,12 +4,13 @@
 //!    revision before the first allocation). The server must echo the request, name its
 //!    catalogue and vocation and list the graph nodes; an ineligible character must say why.
 //! 2. Request the gem presentation at the stored atelier revision: the modifier catalogue must be
-//!    non-empty and carry the same catalogue identity as the wheel reply.
+//!    non-empty. Check each reply against its corresponding embedded catalogue identity.
 //!
 //! The gem projection needs a stored atelier state, which only the first gem action creates.
 
 use super::*;
 use oteryn_dev_client::DevClientSession;
+use oteryn_gameplay_progression::wheel_gem_data::WheelGemData;
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::{gem_presentation as gem, wheel_presentation as wheel};
 
@@ -157,7 +158,12 @@ async fn body(client: &mut DevClientSession, _clients: &SeamClients<'_>) -> Test
         .into());
     }
     let gem = gem_reply(client).await?;
-    if gem.modifiers.is_empty() || gem.catalogue != wheel.catalogue || gem.vocation.is_empty() {
+    let data = WheelGemData::embedded()?;
+    if gem.modifiers.is_empty()
+        || wheel.catalogue != format!("{}@{}", data.revision(), data.source_candidate_sha256())
+        || gem.catalogue != format!("{}@{}", data.revision(), data.gems_sha256())
+        || gem.vocation.is_empty()
+    {
         return Err(format!(
             "step=gem observed=modifiers:{}-catalogue:{}-wheel-catalogue:{}",
             gem.modifiers.len(),

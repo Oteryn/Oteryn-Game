@@ -257,6 +257,13 @@
       "weapon_type": "SHIELD"
     },
     {
+      "key": "oteryn:item.tibia.i16116",
+      "source_id": 16116,
+      "source_line": 34258,
+      "taxonomy": "Shields",
+      "weapon_type": "SHIELD"
+    },
+    {
       "key": "oteryn:item.tibia.i19363",
       "source_id": 19363,
       "source_line": 39457,

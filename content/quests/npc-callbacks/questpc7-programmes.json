@@ -8031,7 +8031,7 @@
         "{Dragon Goblet}, {Draken Doll}, {Emblem}, {Encyclopedia}, {Friendship Amulet}, {Frozen Heart}, {Golden Falcon}, {Golden Newspaper}",
         "{Goromaphone}, {Hand Puppets}, {Imortus}, {Jade Amulet}, {Key of Numerous Locks}, {Little Adventurer Doll}, {Loremaster Doll}, {Lucky Clover Amulet}",
         "{Mathmaster Shield}, {Medusa Skull}, {Music Box}, {Noble Sword}, {Norseman Doll}, {Old Radio}, {Orc's Jaw Shredder}, {Phoenix Statue}",
-        "{Pigeon Trophy}, {Shield of Destiny}, {Shield of Endless Search}, {The Mexcalibur}, {Tibiora's Box}"
+        "{Pigeon Trophy}, {Shield of Destiny}, {Shield of Endless Search}, {The Mexcalibur}, {Tibiora's Box}, {Love Elixir}, {Chaos Critical Dice}"
       ],
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:e89c336869dc2ede8f2d396be6c5fcdea05bb34cb87b093c98d7f2bbaa9c7b72",
@@ -8424,6 +8424,206 @@
       "sources": [
         "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:e89c336869dc2ede8f2d396be6c5fcdea05bb34cb87b093c98d7f2bbaa9c7b72",
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-49272-love-elixir-replica",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "love elixir replica",
+        "love elixir"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i49272",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Love Elixir replica. You can now {finish the commission}."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:e89c336869dc2ede8f2d396be6c5fcdea05bb34cb87b093c98d7f2bbaa9c7b72",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "https://tibia.fandom.com/wiki/Special:PermanentLink/1082691"
+      ],
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-49272-love-elixir-replica-repeat",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "love elixir replica",
+        "love elixir"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i49272",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Love Elixir replica."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:e89c336869dc2ede8f2d396be6c5fcdea05bb34cb87b093c98d7f2bbaa9c7b72",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "https://tibia.fandom.com/wiki/Special:PermanentLink/1082691"
+      ],
+      "repeatable": true,
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-49273-chaos-critical-dice-replica",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "chaos critical dice replica",
+        "chaos critical dice"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i49273",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Chaos Critical Dice replica. You can now {finish the commission}."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:e89c336869dc2ede8f2d396be6c5fcdea05bb34cb87b093c98d7f2bbaa9c7b72",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "https://tibia.fandom.com/wiki/Special:PermanentLink/1082690"
+      ],
+      "failure_reply": [
+        "You need 20 Silver Raid Tokens for this exchange."
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-tokens-update-49273-chaos-critical-dice-replica-repeat",
+      "quest": "oteryn:quest.hunting_for_tokens",
+      "npc": "oteryn:npc.jorge",
+      "keywords": [
+        "chaos critical dice replica",
+        "chaos critical dice"
+      ],
+      "topic": 1,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/tokens/programme",
+          "minimum": 1,
+          "maximum": 2,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "take": [
+        {
+          "item": "oteryn:item.tibia.i19083",
+          "count": 20
+        }
+      ],
+      "give": {
+        "item": "oteryn:item.tibia.i49273",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "completes": false,
+      "reply": [
+        "Here is your Chaos Critical Dice replica."
+      ],
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/61/definition:sha256:e89c336869dc2ede8f2d396be6c5fcdea05bb34cb87b093c98d7f2bbaa9c7b72",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/jorge.lua:60-132:sha256:127ff40ceb3fd0612663cbd952176840977e1ba9b9f22534ba52b2d059963db0",
+        "https://tibia.fandom.com/wiki/Special:PermanentLink/1082690"
       ],
       "repeatable": true,
       "failure_reply": [
