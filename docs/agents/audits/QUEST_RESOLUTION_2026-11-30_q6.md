@@ -1,0 +1,12 @@
+# Quest resolution, lane g2-q6
+
+## Tibia 15.30 trace
+
+The protected main was `afb49efefe2978a828eb14ed4ba2a63ad195d62a` when checked. The [canonical audit ledger](https://github.com/Oteryn/Oteryn-Game/blob/claude/happy-davinci-ijz3wy-raud-quests/docs/agents/audits/CONTENT_GAP_TOOLS_2026-11-30_quests.md#canonical-quest-ledger) supplies the initial witnesses. Donor paths below are relative to Canary `47dfd51f45280a59a1d3e50ba7edd573d7234446` (`data-otservbr-global/`) and Crystal `201189f871d23597b82caf88fd611454a2ddefb8` (`data-global/`).
+
+For standalone claims, the [gameplay Use route](../../../crates/gameplay/dispatch/src/gameplay_transport/composed_admission/objects.rs#L520) selects the native bundle chest. The [mint path](../../../crates/gameplay/dispatch/src/gameplay_transport/bundle_chest.rs#L334) applies the bound item and charges. These two definitions have no mission track, and their donor table rows only grant the chest item once per character.
+
+| Quest | Verdict | Evidence and change |
+| --- | --- | --- |
+| Silver Amulet Quest | Implemented | Canary `startup/tables/chest.lua:1495–1500` and Crystal `startup/tables/chest.lua:1780–1785` agree on UID 6154, appearance 2469, position (32506, 32269, 9), and one Silver Amulet (3054) with 200 charges. BR [Silver Amulet revision 431650](https://www.tibiawiki.com.br/index.php?oldid=431650) confirms the charges and chest position. English [revision 1043983](https://tibia.fandom.com/wiki/Silver_Amulet_Quest?oldid=1043983) confirms the reward, Thais Troll Cave and absence of a journal. Retained [claim qualification](../../../docs/repository/QUEST_CALLBACK_COVERAGE.json#L6592) exercises Use, full charges, replay and refusal. No gameplay change. |
+| Stealth Ring Quest | Implemented | Canary `startup/tables/chest.lua:1664–1676` and Crystal `startup/tables/chest.lua:1949–1961` agree on appearance 1983 and the two claims: UID 6174 at (33315, 32277, 11) grants a Protection Amulet (3084) with 250 charges, and UID 6175 at (33315, 32282, 11) grants one Stealth Ring (3049). BR [Protection Amulet revision 428627](https://www.tibiawiki.com.br/index.php?oldid=428627) and [Stealth Ring revision 402838](https://www.tibiawiki.com.br/index.php?oldid=402838) link both rewards to Dark Pyramid Quest. English [revision 683987](https://tibia.fandom.com/wiki/Stealth_Ring_Quest?oldid=683987) confirms both rewards at the Minotaur Pyramid. Retained [qualification for both claims](../../../docs/repository/QUEST_CALLBACK_COVERAGE.json#L6724) checks Use, replay and refusal. No gameplay change. |
