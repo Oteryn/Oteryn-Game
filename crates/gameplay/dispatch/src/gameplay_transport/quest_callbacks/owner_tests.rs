@@ -1,10 +1,10 @@
 use super::*;
-use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::gameplay_transport::actor_spell::tests::{
     FACTS, runtime_with_capacity, runtime_with_player,
 };
 use oteryn_gameplay_domain::domain::condition::ConditionValues;
 use oteryn_gameplay_foundation::foundation::condition::ConditionDefinition;
+use oteryn_simulation_determinism::SemanticTimeMicros;
 use world_callbacks::{ConditionEffect, QuestCondition};
 
 #[test]
