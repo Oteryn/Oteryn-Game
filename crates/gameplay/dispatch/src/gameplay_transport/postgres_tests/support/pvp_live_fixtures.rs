@@ -343,6 +343,9 @@ async fn paid_splash(
     if matches!(case, SplashCase::SoulWarPeer) {
         use crate::foundation::{CommandId, CommandRef};
         use crate::gameplay_transport::pvp_live::faults::{Point, arm};
+        // Resolving the earlier paid shot invalidates the peer's weapon read.
+        // Refresh only after that recovery leaves the pending splash in place.
+        drop(owner.try_spell_lane_permit().await.map_err(debug)?);
         assert_eq!(owner.select_attack_target(second_shooter, second_session, 3, Some(rat)).await,
             attack::AttackIntentDisposition::Ok);
         let next = now.checked_add(3_000_000).map_err(debug)?;
