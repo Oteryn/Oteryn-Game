@@ -192,10 +192,16 @@ async fn seed_auction(clients: &SeamClients<'_>) -> TestResult {
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let mut tx = sqlx::Connection::begin(&mut database).await?;
     let property = sqlx::query(
-        "INSERT INTO game_house_properties(world_id,house_key,kind,state,rent_gold,content_digest)
-         SELECT world_id,$3,'private_house',2,$4,server_artifact_digest
-         FROM game_content_activations WHERE world_id=$1::text::uuid AND channel_id=$2::text::uuid
-         ORDER BY activation_sequence DESC LIMIT 1",
+        "UPDATE game_house_properties p SET state=2,revision=p.revision+1
+         WHERE p.world_id=$1::text::uuid AND p.house_key=$3
+           AND p.kind='private_house' AND p.rent_gold=$4 AND p.state=1
+           AND p.owner_character_id IS NULL AND p.owner_account_id IS NULL
+           AND p.content_digest=(SELECT server_artifact_digest FROM game_content_activations
+              WHERE world_id=p.world_id AND channel_id=$2::text::uuid
+              ORDER BY activation_sequence DESC LIMIT 1)
+           AND EXISTS (SELECT 1 FROM game_house_ownership o
+             WHERE o.world_id=p.world_id AND o.house_key=p.house_key
+             AND o.owner_character_id IS NULL AND o.ownership_revision=p.ownership_generation)",
     )
     .bind(&world)
     .bind(&channel)
@@ -204,10 +210,11 @@ async fn seed_auction(clients: &SeamClients<'_>) -> TestResult {
     .execute(&mut *tx)
     .await?;
     if property.rows_affected() != 1 {
-        return Err("house fixture active content missing".into());
+        return Err(
+            "house fixture requires exactly one admitted vacant property and ownership anchor"
+                .into(),
+        );
     }
-    sqlx::query("INSERT INTO game_house_ownership VALUES($1::text::uuid,$2,NULL,1,game_character_uuid_v7())")
-        .bind(&world).bind(HOUSE).execute(&mut *tx).await?;
     sqlx::query("INSERT INTO game_house_auctions(auction_id,world_id,house_key,first_rent,ends_at,next_order)
                  VALUES($1::text::uuid,$2::text::uuid,$3,$4,clock_timestamp()-interval '1 second',2)")
         .bind(AUCTION).bind(&world).bind(HOUSE).bind(rent).execute(&mut *tx).await?;
