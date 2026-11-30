@@ -328,7 +328,7 @@ impl Owner {
         ) {
             RopeTurn::Refused(disposition) => disposition,
             RopeTurn::Moved { .. } => UseDisposition::Committed,
-            RopeTurn::Jam | RopeTurn::Hole(_) => panic!("test expects rope-spot ascent"),
+            RopeTurn::Jam | RopeTurn::Hole { .. } => panic!("test expects rope-spot ascent"),
         }
     }
 }

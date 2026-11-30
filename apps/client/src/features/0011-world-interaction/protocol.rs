@@ -1,3 +1,4 @@
+use crate::play::feature_0152_item_forge::protocol::world_open::{self, UseOutcome};
 use crate::play::{Outbox, Stepper, mailbox::lock};
 use oteryn_client_runtime::world_interaction::{Command, Response};
 impl Outbox {
@@ -24,6 +25,9 @@ impl Outbox {
             oteryn_client_runtime::world_interaction::Action::Look
         ) {
             self.target_walk_replaced();
+        }
+        if let UseOutcome::Handled = world_open::try_open(self, session, command).await? {
+            return Ok(());
         }
         // Selections stay native (map tiles); only creature checks and the position target
         // are taken to the wire frame, inside the runtime send.

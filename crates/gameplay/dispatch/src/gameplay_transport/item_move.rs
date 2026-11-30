@@ -82,6 +82,8 @@ pub enum LoopMoveResult {
     Refused(LoopMoveRefusal),
     /// The Ground cell of a drop or a pickup is out of the actor's reach; nothing was written.
     TooFar,
+    /// The write was never attempted or rolled back under brief contention.
+    Retry,
     /// Whether it committed is unknown: the replay decides on the resend.
     Unknown,
 }
@@ -190,6 +192,8 @@ pub(super) enum ItemMoveStep {
     /// PARITY-REFUSAL-DETAIL-1: a refusal without deltas whose cause its outcome folds; the
     /// detail reaches only a session that selected capability 66.
     Refused(ItemMoveOutcome, RefusalDetail),
+    /// The same command can be tried again without sequencing it.
+    Retry,
     /// The outcome is unknown or a committed view cannot be shown: end the connection without
     /// sequencing the CommandId.
     Disconnect,
@@ -368,6 +372,11 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
     match authority.committed_item_move(actor, command).await {
         Ok(Some(_)) => return moved(authority, actor, command, view).await,
         Ok(None) => {}
+        Err(ItemTransferError::Unavailable(error))
+            if super::loop_move::retryable_move_error(&error) =>
+        {
+            return ItemMoveStep::Retry;
+        }
         Err(ItemTransferError::Unavailable(_)) => return ItemMoveStep::Disconnect,
         Err(_) => return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new()),
     }
@@ -546,6 +555,7 @@ async fn loop_move<A: FreshAdmissionAuthority>(
         LoopMoveResult::Committed => moved(authority, actor, command, view).await,
         LoopMoveResult::TooFar => ItemMoveStep::Result(ItemMoveOutcome::TooFar, Vec::new()),
         LoopMoveResult::Unknown => ItemMoveStep::Disconnect,
+        LoopMoveResult::Retry => ItemMoveStep::Retry,
         LoopMoveResult::Refused(refusal) => refused(
             admitted(loop_outcome(refusal), selection),
             loop_detail(refusal),

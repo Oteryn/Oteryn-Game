@@ -204,6 +204,11 @@ const INVENTORY: &[Entry] = &[
             ),
             ("gameplay_transport/postgres_tests/m26_spite_chain.rs", 2),
             ("gameplay_transport/postgres_tests/nrwicked_doomforge.rs", 1),
+            // W43: the Library boss lever PG fixture steps its monsters through the same gate.
+            (
+                "gameplay_transport/postgres_tests/library_boss_levers.rs",
+                1,
+            ),
             // Primal cadence uses the actual activated Source combat seam.
             (
                 "gameplay_transport/postgres_tests/primal_menace_native.rs",
