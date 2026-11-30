@@ -32,7 +32,13 @@ struct Recipient {
     party_loot: bool,
     soulpit_completion: Option<[u8; 16]>,
     queue: VecDeque<Arc<ServerNotification>>,
-    loot_queue: VecDeque<PartyLootNotice>,
+    loot_queue: VecDeque<QueuedLoot>,
+}
+
+struct QueuedLoot {
+    message: ServerMessage,
+    // Legacy loot is a status delta in the original announcement order.
+    announcements_ahead: usize,
 }
 
 #[derive(Default)]
@@ -164,7 +170,8 @@ impl ServerMessageHub {
         &self,
         source: (GameSessionId, Option<u64>),
         recipients: &[(GameSessionId, u64)],
-        notice: &PartyLootNotice,
+        legacy: &str,
+        notices: &[PartyLootNotice],
     ) {
         let Ok(mut state) = self.state.lock() else {
             return;
@@ -182,18 +189,31 @@ impl ServerMessageHub {
             let Some(recipient) = state.recipients.get_mut(&session) else {
                 continue;
             };
-            if !recipient.party_loot || recipient.connection_generation != generation {
+            if recipient.connection_generation != generation {
                 continue;
             }
-            if recipient.loot_queue.len() == MAX_ANNOUNCEMENTS {
-                recipient.loot_queue.pop_front();
+            if recipient.party_loot {
+                for notice in notices {
+                    if recipient.loot_queue.len() == MAX_ANNOUNCEMENTS {
+                        recipient.loot_queue.pop_front();
+                    }
+                    let mut notice = notice.clone();
+                    if session == source.0 {
+                        notice.tracker = None;
+                    }
+                    recipient.loot_queue.push_back(QueuedLoot {
+                        message: ServerMessage::PartyLoot(notice),
+                        announcements_ahead: 0,
+                    });
+                    queued = true;
+                }
+            } else if recipient.loot_queue.len() < MAX_ANNOUNCEMENTS {
+                recipient.loot_queue.push_back(QueuedLoot {
+                    message: ServerMessage::StatusText(legacy.into()),
+                    announcements_ahead: recipient.queue.len(),
+                });
+                queued = true;
             }
-            let mut notice = notice.clone();
-            if session == source.0 {
-                notice.tracker = None;
-            }
-            recipient.loot_queue.push_back(notice);
-            queued = true;
         }
         drop(state);
         if queued {
@@ -446,16 +466,21 @@ impl ServerMessageHub {
         if recipient.connection_generation != connection_generation {
             return None;
         }
+        let legacy_is_next = !recipient.party_loot
+            && recipient
+                .loot_queue
+                .front()
+                .is_some_and(|loot| loot.announcements_ahead == 0);
+        if !legacy_is_next && let Some(notice) = recipient.queue.pop_front() {
+            for loot in &mut recipient.loot_queue {
+                loot.announcements_ahead = loot.announcements_ahead.saturating_sub(1);
+            }
+            return Some(notice.as_ref().clone());
+        }
         recipient
-            .queue
+            .loot_queue
             .pop_front()
-            .map(|notice| notice.as_ref().clone())
-            .or_else(|| {
-                recipient
-                    .loot_queue
-                    .pop_front()
-                    .map(|loot| ServerMessage::PartyLoot(loot).into())
-            })
+            .map(|loot| loot.message.into())
     }
 
     pub(super) async fn wait(&self, session: GameSessionId, connection_generation: u64) {

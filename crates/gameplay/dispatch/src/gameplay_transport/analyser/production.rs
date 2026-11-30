@@ -8,7 +8,7 @@ use crate::gameplay_transport::{
 use oteryn_gameplay_entities::PartySnapshot;
 use oteryn_protocol_oteryn::analyser::MAX_ANALYSER_LOOT_ITEMS;
 use oteryn_protocol_oteryn::zones_nologout::{
-    MAX_PARTY_LOOT_TEXT_BYTES, PartyLootNotice, PartyLootTracker,
+    MAX_PARTY_LOOT_TEXT_BYTES, MAX_SERVER_MOTD_BYTES, PartyLootNotice, PartyLootTracker,
 };
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -229,31 +229,51 @@ pub(in crate::gameplay_transport) fn publish_party_loot(
                 .then_some((session, generation))
         })
         .collect();
+    if peers.is_empty() {
+        return;
+    }
+    // The capability-92 route emits one status line for the entire kill.
+    let policy = runtime.companion_policy(creature).ok();
+    let legacy_name = policy
+        .as_ref()
+        .map_or(creature, |policy| policy.display_name.as_str());
+    let legacy_descriptions: Vec<_> = items
+        .iter()
+        .map(|(item, label)| format!("{} {label}", item.count))
+        .collect();
+    let mut legacy = format!("Loot of {legacy_name}: {}.", legacy_descriptions.join(", "));
+    if legacy.len() > MAX_SERVER_MOTD_BYTES {
+        legacy.truncate(legacy.floor_char_boundary(MAX_SERVER_MOTD_BYTES - 3));
+        legacy.push_str("...");
+    }
+
+    use std::fmt::Write;
+    let mut notices = Vec::new();
     for chunk in items.chunks(MAX_ANALYSER_LOOT_ITEMS) {
         let mut text = format!("Loot of {name}: ");
-        for (ordinal, (_, label)) in chunk.iter().enumerate() {
+        for (ordinal, (item, label)) in chunk.iter().enumerate() {
             if ordinal != 0 {
                 text.push_str(", ");
             }
-            text.push_str(label);
+            let _ = write!(text, "{} × {label}", item.count);
         }
         if text.len() > MAX_PARTY_LOOT_TEXT_BYTES {
             text.truncate(text.floor_char_boundary(MAX_PARTY_LOOT_TEXT_BYTES - 3));
             text.push_str("...");
         }
-        let notice = PartyLootNotice {
+        notices.push(PartyLootNotice {
             text,
             tracker: party.shared_xp_enabled.then(|| PartyLootTracker {
                 race: race(creature),
                 items: chunk.iter().map(|(item, _)| *item).collect(),
             }),
-        };
-        let source = (
-            principal.session,
-            generations.get(&principal.session).copied(),
-        );
-        messages.send_party_loot(source, &peers, &notice);
+        });
     }
+    let source = (
+        principal.session,
+        generations.get(&principal.session).copied(),
+    );
+    messages.send_party_loot(source, &peers, &legacy, &notices);
 }
 
 impl AnalyserStreams {
@@ -319,10 +339,7 @@ impl AnalyserStreams {
                     Some(name.as_str())
                 })
                 .unwrap_or(&definition.production_key);
-            items.push((
-                AnalyserItemCount { item_type, count },
-                format!("{count} × {label}"),
-            ));
+            items.push((AnalyserItemCount { item_type, count }, label.to_owned()));
             receipts.loot.insert(mint.item_instance_id);
         }
         for (ordinal, chunk) in items.chunks(MAX_ANALYSER_LOOT_ITEMS).enumerate() {

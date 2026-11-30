@@ -1,12 +1,12 @@
 [
   {
-    "mechanic": "0672-party-loot-notice",
+    "mechanic": "0690-party-loot-notice",
     "kind": "handlers",
-    "id": "0672-party-loot-notice-handler",
+    "id": "0690-party-loot-notice-handler",
     "status": "supported",
     "commands": [],
     "direction": "server_to_client",
-    "capability": 672,
+    "capability": 690,
     "entry_owner": "native",
     "entry": "play/mailbox/operations.rs::Mailbox::push_events",
     "push_messages": [

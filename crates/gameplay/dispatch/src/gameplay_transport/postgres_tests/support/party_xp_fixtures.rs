@@ -1698,7 +1698,7 @@ async fn scenario(
             let items = [(AnalyserItemCount {
                 item_type: NonZeroU32::MIN,
                 count: NonZeroU16::MIN,
-            }, "1 × gold coin".into())];
+            }, "gold coin".into())];
             let mut publication = std::pin::pin!(owner.party_loot_notice(&entry, &items));
             assert_pending(publication.as_mut()).await;
             {

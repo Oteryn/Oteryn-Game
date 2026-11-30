@@ -34,7 +34,7 @@ message ServerMessageV1 {
   Category category = 6;
 }
 
-// Capability 672, domain 57 delta type 3. A transient, committed party drop.
+// Capability 690, domain 57 delta type 3. A transient, committed party drop.
 message PartyLootNoticeV1 {
   string text = 1; // 1..4096 UTF-8 bytes
   // Present for peers only when the party's shared XP setting is enabled.

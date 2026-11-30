@@ -356,7 +356,12 @@ fn party_loot_backlog_cannot_block_staff_raid_or_personal_notices() -> TestResul
         tracker: None,
     };
     for _ in 0..=MAX_ANNOUNCEMENTS {
-        hub.send_party_loot((busy, Some(1)), &[(busy, 1)], &loot);
+        hub.send_party_loot(
+            (busy, Some(1)),
+            &[(busy, 1)],
+            "",
+            std::slice::from_ref(&loot),
+        );
     }
     hub.staff_publish("broadcast", None, "Staff broadcast")
         .map_err(|()| "staff broadcast refused due to loot backlog")?;

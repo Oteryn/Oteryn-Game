@@ -5036,17 +5036,28 @@ mod party_loot_tests {
 
     type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
 
-    #[test]
-    fn party_kill_loot_notice_reaches_members() -> TestResult {
-        check_party_kill_loot(false)
+    #[tokio::test]
+    async fn party_kill_loot_notice_reaches_members() -> TestResult {
+        check_party_kill_loot(false, false).await
     }
 
-    #[test]
-    fn party_kill_loot_does_not_change_a_peers_personal_totals() -> TestResult {
-        check_party_kill_loot(true)
+    #[tokio::test]
+    async fn party_kill_loot_does_not_change_a_peers_personal_totals() -> TestResult {
+        check_party_kill_loot(true, false).await
     }
 
-    fn check_party_kill_loot(accounting: bool) -> TestResult {
+    #[tokio::test]
+    async fn party_loot_negotiation_preserves_the_legacy_wire_bytes() -> TestResult {
+        check_party_kill_loot(false, true).await
+    }
+
+    async fn check_party_kill_loot(accounting: bool, negotiate: bool) -> TestResult {
+        use crate::gameplay_transport::capabilities::{
+            PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities,
+        };
+        use crate::gameplay_transport::connection::{
+            AdmittedSession, FirstEntryOutcome, SessionContinuity,
+        };
         use crate::gameplay_transport::raid_notices::ServerMessageHub;
         use oteryn_protocol_oteryn::zones_nologout::{PartyLootNotice, ServerMessage};
         let messages = ServerMessageHub::default();
@@ -5056,6 +5067,7 @@ mod party_loot_tests {
         let id = |tag| [0, 0, 0, 0, 0, tag, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, tag];
         let streams = AnalyserStreams::default();
         let mut players = Vec::new();
+        let mut connections = Vec::new();
         for tag in tags {
             let (actor, session) = if tag == tags[0] {
                 (principal_actor, principal_session)
@@ -5086,7 +5098,26 @@ mod party_loot_tests {
                 )
                 .map_err(|error| format!("position: {error:?}"))?;
             assert_eq!(streams.snapshot(actor, session, 1, None), Some(false));
-            assert!(messages.join_selected(session, 1, false, false, true));
+            let supported: &[u32] = if tag == tags[1] { &[92] } else { &[92, 690] };
+            let selected_capabilities =
+                SelectedCapabilities::select(PRODUCTION_OFFERED_CAPABILITIES, supported)
+                    .ok_or("party loot capability negotiation")?;
+            let binding = runtime.binding();
+            connections.push(AdmittedSession {
+                game_session_id: session,
+                world_id: binding.world_id(),
+                channel_id: binding.channel_id().ok_or("channel binding")?,
+                runtime_actor: Some(actor),
+                first_entry: FirstEntryOutcome::Positioned,
+                controller: None,
+                continuity: SessionContinuity {
+                    selected_capabilities,
+                    ..SessionContinuity::FRESH
+                },
+                item_fence: None,
+            });
+            let modern = !negotiate || selected_capabilities.contains(690);
+            assert!(messages.join_selected(session, 1, false, false, modern));
             players.push((actor, session, character));
         }
         let [principal_slot, member, other_member, outsider] = players.as_slice() else {
@@ -5100,7 +5131,7 @@ mod party_loot_tests {
             party_id: Some(id(35)),
             revision: Some(1),
             leader: Some(*character.as_bytes()),
-            shared_xp_enabled: false,
+            shared_xp_enabled: negotiate,
             members: [character, member.2, other_member.2]
                 .into_iter()
                 .zip(1..)
@@ -5202,14 +5233,47 @@ mod party_loot_tests {
         for (actor, session, _) in [member, other_member] {
             assert!(streams.next(actor, session, 1).is_none());
         }
-        for (_, session, _) in [players[0], member, other_member] {
+        if negotiate {
+            let legacy_text = format!("Loot of {creature}: 1 {key}.");
+            let mut legacy_payload = vec![0x12, u8::try_from(legacy_text.len())?];
+            legacy_payload.extend_from_slice(legacy_text.as_bytes());
+            let later_status = ServerMessage::StatusText("Later status".into());
+            assert!(messages.send_current(member.1, later_status.clone()));
+            let legacy_frame = emit_queued_loot(&messages, connections[1]).await?;
+            let expected =
+                oteryn_protocol_oteryn::encode_state_delta(1, 1, 57, 0, 1, 1, &legacy_payload)?;
             assert_eq!(
-                messages.take(session, 1),
-                Some(ServerMessage::PartyLoot(PartyLootNotice {
-                    text: format!("Loot of {creature}: 1 × {key}"),
-                    tracker: None,
-                }))
+                legacy_frame, expected,
+                "legacy frame must match staging byte for byte"
             );
+
+            let modern = connections[2];
+            assert!(modern.continuity.selected_capabilities.contains(690));
+            let frame = emit_queued_loot(&messages, modern).await?;
+            let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
+            let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?;
+            assert_eq!((delta.domain_id, delta.delta_type), (57, 3));
+            let notice =
+                oteryn_protocol_oteryn::zones_nologout::decode_party_loot_notice(delta.payload)
+                    .map_err(|error| format!("{error:?}"))?;
+            assert_eq!(notice.text, format!("Loot of {creature}: 1 × {key}"));
+            let tracker = notice.tracker.ok_or("modern peer tracker credit")?;
+            assert_eq!(tracker.race, race(creature));
+            assert_eq!(tracker.items[0].count, NonZeroU16::MIN);
+            assert_eq!(messages.take(member.1, 1), Some(later_status));
+            assert!(messages.take(member.1, 1).is_none());
+            assert!(messages.take(other_member.1, 1).is_none());
+            assert!(messages.take(session, 1).is_some());
+        } else {
+            for (_, session, _) in [players[0], member, other_member] {
+                assert_eq!(
+                    messages.take(session, 1),
+                    Some(ServerMessage::PartyLoot(PartyLootNotice {
+                        text: format!("Loot of {creature}: 1 × {key}"),
+                        tracker: None,
+                    }))
+                );
+            }
         }
         assert!(streams.next(outsider.0, outsider.1, 1).is_none());
         assert!(messages.take(outsider.1, 1).is_none());
@@ -5219,5 +5283,26 @@ mod party_loot_tests {
             assert!(messages.take(session, 1).is_none(), "replayed loot notice");
         }
         Ok(())
+    }
+
+    async fn emit_queued_loot(
+        messages: &crate::gameplay_transport::raid_notices::ServerMessageHub,
+        mut admitted: crate::gameplay_transport::connection::AdmittedSession,
+    ) -> TestResult<Vec<u8>> {
+        let notice = messages
+            .take_notification(admitted.game_session_id, 1)
+            .ok_or("negotiated party loot notice missing")?;
+        let (mut reader, mut writer) = tokio::io::duplex(8192);
+        let mut sequence = 0;
+        crate::gameplay_transport::connection::test_emit_server_notice(
+            &mut writer,
+            &mut admitted,
+            &mut sequence,
+            &notice,
+        )
+        .await
+        .ok_or("party loot wire emission")?;
+        drop(writer);
+        Ok(crate::gameplay_transport::tcp_tls::read_frame(&mut reader).await?)
     }
 }

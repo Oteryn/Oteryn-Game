@@ -1,5 +1,5 @@
 {
-  "id": 672,
+  "id": 690,
   "name": "PARTY_LOOT_NOTICE_V1",
   "constant": "zones_nologout::CAPABILITY_PARTY_LOOT_NOTICE_V1",
   "requires": [
