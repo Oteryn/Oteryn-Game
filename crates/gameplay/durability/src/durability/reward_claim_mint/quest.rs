@@ -490,7 +490,20 @@ pub(crate) async fn apply(
     }
     // A historical quest receipt returns before this transaction reaches the
     // draw. A failed mint rolls back consumption, progress and the whole draw.
-    let (reward, percentile) = if callback.weighted_rewards.is_empty() {
+    let (reward, percentile) = if let Some(rule) = callback.corpse_transform() {
+        let (Some(proof), Some(carried)) = (admission.creature_use, admission.carried_use) else {
+            return Ok(false);
+        };
+        let Some(draw) = super::quest_corpse::transform(tx, fence, command, callback, carried, proof, admission.native).await? else {
+            return Ok(false);
+        };
+        let selected = rule.outcome(draw).ok_or(DurabilityError::InvalidStoredState)?;
+        let reward = match &selected.effect {
+            oteryn_gameplay_quests::quest::world_callbacks::CorpseOutcomeEffect::Item { reward } => Some(reward),
+            _ => None,
+        };
+        (reward, None)
+    } else if callback.weighted_rewards.is_empty() {
         (callback.give.as_ref(), None)
     } else {
         let draw: i16 = sqlx::query_scalar("SELECT floor(random() * 100)::smallint")
@@ -543,6 +556,9 @@ pub(crate) async fn apply(
     }
     let mut plan = oteryn_gameplay_quests::quest::reward_callbacks::durable_plan(callback)
         .map_err(|_| DurabilityError::InvalidStoredState)?;
+    if callback.corpse_transform().is_some() {
+        plan["give"] = serde_json::to_value(reward).map_err(|_| DurabilityError::InvalidStoredState)?;
+    }
     if let Some(percentile) = percentile {
         // Bind the exact minted bundle, its draw and the authored alternatives
         // in the same receipt. The receipt guard checks the bundle in plan.give.
@@ -553,7 +569,7 @@ pub(crate) async fn apply(
     }
     sqlx::query("INSERT INTO game_quest_reward_sources(character_id,cause_id,cause_ordinal,transition_key,plan,mint_transaction_id,grant_keys) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4,$5,CASE WHEN $6::bytea IS NULL THEN NULL ELSE encode($6,'hex')::uuid END,$7)")
         .bind(fence.character_id.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).bind(&request.transition_key).bind(plan).bind(minted.map(|i|i.to_vec())).bind(grant_keys).execute(&mut **tx).await?;
-    if callback.corpse_target.is_some() {
+    if callback.corpse_target.is_some() && callback.corpse_transform().is_none() {
         let (Some(proof), Some(carried)) = (admission.creature_use, admission.carried_use) else {
             return Ok(false);
         };
@@ -744,7 +760,7 @@ async fn mint_npc(
             &callback.key,
             QuestMintClaim::PaidExchange,
         )?
-    } else if callback.per_occurrence_mint {
+    } else if callback.per_occurrence_mint || callback.corpse_transform().is_some() {
         let plan =
             serde_json::to_value(callback).map_err(|_| DurabilityError::InvalidStoredState)?;
         sqlx::query_scalar("SELECT game_quest_reward_mint_claim_key(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$3::text::numeric,$4,$5)")

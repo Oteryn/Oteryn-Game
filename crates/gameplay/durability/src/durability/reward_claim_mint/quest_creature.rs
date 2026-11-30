@@ -64,6 +64,7 @@ pub struct QuestCreatureUseProof<'runtime> {
     target: Target<'runtime>,
     intent: UseIntent,
     corpse: Option<corpse::CorpseUse<'runtime>>,
+    corpse_outcome: std::sync::OnceLock<(u8, crate::durability::spell_items_abi::SpellItemCell)>,
 }
 impl std::fmt::Debug for QuestCreatureUseProof<'_> {
     fn fmt(&self, formatter: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
@@ -113,7 +114,7 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
                 _runtime: std::marker::PhantomData,
                 fence, command, callback: callback.key.clone(), key: None,
                 self_target: Some(area.clone()), target: Target::Live { entity: target, actor },
-                intent: intent.clone(), corpse: None,
+                intent: intent.clone(), corpse: None, corpse_outcome: Default::default(),
             });
         }
         let key = key?;
@@ -137,7 +138,7 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
             callback: callback.key.clone(),
             key: Some(key.clone()),
             self_target: None,
-            intent: intent.clone(), corpse: None,
+            intent: intent.clone(), corpse: None, corpse_outcome: Default::default(),
             target: Target::Live {
                 entity: target,
                 actor: creature,
@@ -157,6 +158,22 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
             Target::Corpse { item, position, permit } => Some((item, position, permit)),
             Target::Live { .. } | Target::FreshCorpse => None,
         }
+    }
+
+    pub(super) fn stage_corpse_outcome(
+        &self,
+        draw: u8,
+        cell: crate::durability::spell_items_abi::SpellItemCell,
+    ) -> Result<(), crate::durability::DurabilityError> {
+        self.corpse_outcome
+            .set((draw, cell))
+            .map_err(|_| crate::durability::DurabilityError::InvalidStoredState)
+    }
+
+    /// Use only after a fresh committed transition. Refusal and replay never
+    /// authorize Channel effects.
+    pub fn staged_corpse_outcome(&self) -> Option<(u8, crate::durability::spell_items_abi::SpellItemCell)> {
+        self.corpse_outcome.get().copied()
     }
 
     /// Issued by the selected-ground owner after resolving its Item handle.
@@ -199,7 +216,7 @@ impl<'runtime> QuestCreatureUseProof<'runtime> {
             command,
             callback: callback.key.clone(),
             key: Some(key.clone()), self_target: None,
-            intent: intent.clone(), corpse: None,
+            intent: intent.clone(), corpse: None, corpse_outcome: Default::default(),
             target: Target::Corpse {
                 item: corpse,
                 position,

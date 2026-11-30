@@ -138,9 +138,9 @@ impl ChannelSpellStates {
             String,
         >| {
             t.provenance.is_unattributed() || (matches!(t.kind, TickKind::Damage { .. })
-                && crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
+                && (crate::gameplay_transport::paced_movement::underwater_drown::is_environment_drown(
                     &t.provenance,
-                ))
+                ) || crate::gameplay_transport::quest_tool_use::corpse_transform::is_corpse_damage(&t.provenance)))
         };
         if !preview.combat_ticks.iter().any(|t| {
             hit(t.kind)

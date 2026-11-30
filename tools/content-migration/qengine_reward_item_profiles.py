@@ -108,7 +108,11 @@ IDS |= {18935, 18936, 19373, 19374}
 IDS |= {17669, 17670, 17672, 17673, 17674, 17675, 7253}
 # M13: native Slug corpse closure; Ground-only source durations remain authoritative.
 CORPSE_IDS = {12526, 12533, 12534, 12535}
-IDS |= CORPSE_IDS
+# Crystal 201189f items.xml:23650-23670,24971-24984,25034-25045.
+# The retained Canary Item facts agree on custody and each corpse timer.
+SHADOWS_CORPSES = {8887, 8888, 8889, 8890}
+CORPSE_IDS |= SHADOWS_CORPSES
+IDS |= CORPSE_IDS | {9233, 9235, 9249, 9251}
 # Retain questpc4's qualified native offerings and source tool through this owner.
 IDS |= {3537, 3543, 3587, 3589, 3590, 3593, 11544}
 # M36: exact Rock Steady collection hand-ins from the pinned NPC source.
