@@ -1,5 +1,6 @@
 use super::Panel;
 pub use oteryn_client_runtime::analyser::{AnalyserFact, AnalyserImpact};
+use std::time::{Duration, Instant};
 /// Count kills only from Kill, never from loot fragments (analyser-emission-v1.md:7-13).
 pub fn apply(panel: &mut Panel, facts: &[AnalyserFact]) {
     apply_at(panel, facts, panel.clock.seconds());
@@ -190,6 +191,7 @@ pub fn reset(panel: &mut Panel) {
         npc_prices: std::mem::take(&mut panel.npc_prices),
         npc_prices_pending: std::mem::take(&mut panel.npc_prices_pending),
         supply_quotes_selected: panel.supply_quotes_selected,
+        supply_quote_retry_at: panel.supply_quote_retry_at,
         supply_quotes: std::mem::take(&mut panel.supply_quotes),
         supply_quote_pending: std::mem::take(&mut panel.supply_quote_pending),
         price_input: std::mem::take(&mut panel.price_input),
@@ -214,6 +216,7 @@ pub fn recover(panel: &mut Panel) {
         tracked_loot_receipts: panel.tracked_loot_receipts,
         display: std::mem::take(&mut panel.display),
         supply_quotes_selected: panel.supply_quotes_selected,
+        supply_quote_retry_at: panel.supply_quote_retry_at,
         feedback: Some(tr!(
             "Server state replaced; a fresh measurement interval and item settings were started"
         )),
@@ -402,6 +405,9 @@ pub fn needs_supply_quotes(panel: &Panel) -> bool {
     panel.selected
         && panel.supply_quotes_selected
         && panel.supply_quote_pending.is_empty()
+        && panel
+            .supply_quote_retry_at
+            .is_none_or(|retry_at| Instant::now() >= retry_at)
         && unquoted_supplies(panel).next().is_some()
 }
 
@@ -450,8 +456,8 @@ pub fn supply_quote_result(
     {
         panel.supply_quotes.extend(rows);
     } else if result.status == CommandStatus::Rejected && result.payload.is_empty() {
-        // Older servers may select 599 but refuse the sell-price request flag.
-        panel.supply_quotes_selected = false;
+        // An empty refusal can be transient. Wait out the server's command window.
+        panel.supply_quote_retry_at = Some(Instant::now() + Duration::from_secs(1));
     }
 }
 

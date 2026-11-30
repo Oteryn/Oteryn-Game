@@ -81,6 +81,32 @@ fn analyser_supply_usage_requests_npc_sell_quotes_through_play() -> Result<(), E
                 1,
                 3,
                 query.command_id,
+                wire::CommandStatus::Rejected,
+                &[],
+            )?,
+        )
+        .await?;
+        while !link.analyser_panel().supply_quote_pending.is_empty() {
+            tokio::task::yield_now().await;
+        }
+        assert!(link.analyser_panel().supply_quotes_selected);
+        link.analyser_resolve_items();
+        assert!(link.analyser_panel().supply_quote_pending.is_empty());
+
+        while link.analyser_panel().supply_quote_pending.is_empty() {
+            tokio::time::sleep(Duration::from_millis(10)).await;
+            link.analyser_resolve_items();
+        }
+        let frame = read_frame(&mut peer).await?;
+        let query = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(query.command_type, COMMAND_TYPE_ANALYSER_NPC_PRICES);
+        assert_eq!(decode_npc_price_request(query.payload)?, (vec![1, 2], true));
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(
+                1,
+                4,
+                query.command_id,
                 wire::CommandStatus::Accepted,
                 &encode_npc_prices(&[(1, Some(50)), (2, Some(56))])?,
             )?,
