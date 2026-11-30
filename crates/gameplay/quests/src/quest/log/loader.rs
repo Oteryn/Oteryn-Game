@@ -193,6 +193,15 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.retain(|entry| entry.key != journal.key);
         entries.push(journal);
     }
+    let costume_journal = super::super::hive_access::costume_journal();
+    if lowered
+        .catalogue()
+        .definition_hash(&costume_journal.key)
+        .is_some()
+    {
+        entries.retain(|entry| entry.key != costume_journal.key);
+        entries.push(costume_journal);
+    }
     super::super::world_change_journals::append_journals(&mut entries)?;
     let catalogue = QuestLogCatalogue::new(lowered.catalogue(), entries)
         .map_err(|e| format!("journal catalogue: {e:?}"))?;

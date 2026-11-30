@@ -33,6 +33,16 @@ pub(super) fn prepare(
                 return Some(Choice {transition:enough.then(||oteryn_gameplay_quests::quest::hive_access::BUY.into()),next_topic:None,
                     reply:vec![if enough {"For fifty Favour Points, your scent will let you pass the open Hive gates for seven days."} else {"Complete missions to earn fifty Favour Points before buying the seven-day scent."}.into()]});
             }
+            if matches!(
+                text.as_str(),
+                "outfit" | "addon" | "war experience" | "war exp"
+            ) {
+                return Some(Choice {
+                    transition: None,
+                    next_topic: None,
+                    reply: vec!["When the western tower opens, take an active scent to the insectoid remains. Your missions earn War Experience. The outfit and its addons require totals of 300, 500 and 1,000 points.".into()],
+                });
+            }
             let labels = [
                 "antenna",
                 "digestion",
