@@ -13,6 +13,9 @@ pub struct CollectedItem {
     pub count: u16,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub key_number: Option<u16>,
+    /// Require the character's completed pickup from this native placement.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub map_source: Option<u64>,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -47,6 +50,12 @@ impl Collection {
                 || !input.item.starts_with("oteryn:item.")
                 || !(1..=100).contains(&input.count)
                 || input.key_number == Some(0)
+                || input.map_source.is_some_and(|source| {
+                    input.key_number.is_some()
+                        || source >> 48 != 0
+                        || ((source >> 8) & 255) > 15
+                        || (source & 255) > 63
+                })
                 || !inputs.insert((&input.item, input.key_number))
                 || self.items.iter().any(|other| {
                     other.item == input.item

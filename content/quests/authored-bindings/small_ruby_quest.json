@@ -1,0 +1,56 @@
+{
+  "schema": 1,
+  "quests": [
+    {
+      "quest": "oteryn:quest.authored.small_ruby_quest",
+      "recipe_sha256": "c333c22c4d2cb92e5b039038f5882d20e23cf9e3eb92cfd546c8419c9f953343",
+      "sources": [
+        "content/quests/definitions/quests-00300-00351.json:oteryn:quest.authored.small_ruby_quest",
+        "content/world/placements/region-z15-x126-y125.b3#(32437,32174,-15)/1",
+        "https://tibia.fandom.com/index.php?curid=58565&oldid=813267",
+        "https://tibia.fandom.com/index.php?curid=58566&oldid=813270"
+      ],
+      "tracks": [
+        {
+          "key": "oteryn:quest-progress/authored/small-ruby/pickup",
+          "initial": 0,
+          "minimum": 0,
+          "maximum": 1
+        }
+      ],
+      "stages": [
+        {
+          "key": "s3",
+          "completes": true,
+          "trigger": {
+            "kind": "collect",
+            "collection": {
+              "key": "oteryn:quest-collection/authored-small-ruby-pickup",
+              "items": [
+                {
+                  "item": "oteryn:item.tibia.i3030",
+                  "count": 1,
+                  "map_source": 139317962739457
+                }
+              ],
+              "storage": [
+                {
+                  "track": "oteryn:quest-progress/authored/small-ruby/pickup",
+                  "minimum": 0,
+                  "maximum": 0,
+                  "set": 1
+                }
+              ],
+              "sources": [
+                "content/quests/definitions/quests-00300-00351.json:oteryn:quest.authored.small_ruby_quest",
+                "content/world/placements/region-z15-x126-y125.b3#(32437,32174,-15)/1",
+                "https://tibia.fandom.com/index.php?curid=58565&oldid=813267",
+                "https://tibia.fandom.com/index.php?curid=58566&oldid=813270"
+              ]
+            }
+          }
+        }
+      ]
+    }
+  ]
+}
