@@ -337,10 +337,16 @@ impl Watch {
                 format!("not run: blocked by {root}"),
             ));
         }
-        let _active = Active::enter(self);
+        // An indexed caller already owns the idle deadline for the whole row.
+        // Keep its progress sink active inside the legacy reporter's wall-clock bound.
+        let enclosing = self.harness.active().clone();
+        let indexed = enclosing
+            .as_ref()
+            .filter(|watch| self.scenario.is_none() && watch.scenario.is_some());
+        let _active = indexed.is_none().then(|| Active::enter(self));
         self.touch("start");
         let watchdog = async {
-            let Some(limit) = self.harness.no_progress else {
+            let Some(limit) = self.harness.no_progress.filter(|_| indexed.is_none()) else {
                 return std::future::pending().await;
             };
             loop {
@@ -384,7 +390,7 @@ impl Watch {
             } => match result {
                 Ok(result) => result,
                 Err(_) => {
-                    let phase = self.state().phase;
+                    let phase = indexed.unwrap_or(self).state().phase;
                     Err(self.stall(Cause::Deadline { phase }, deadline.into()))
                 }
             },
@@ -763,17 +769,19 @@ impl Row {
 /// state it starts from. No group currently consumes another group's state:
 /// each row owns its admissions and cleanup.
 const GROUPS: &[(&str, &[&str])] = &[
+    ("c19a", &[]),
     ("core", &[]),
     ("creature_sweep", &[]),
     ("f4", &[]),
     ("f5", &[]),
-    ("f6", &[]),
+    ("f6", &["c19a"]),
     ("f7add", &[]),
     ("f7clock", &[]),
     ("f7cont", &[]),
     ("f7forge", &[]),
     ("f7run", &[]),
     ("mp", &[]),
+    ("p16", &[]),
     ("rows", &[]),
 ];
 
@@ -813,6 +821,12 @@ impl Groups {
             }
         }
         Ok(Self(Some(selected)))
+    }
+
+    pub(super) fn only(&self, group: &str) -> bool {
+        self.0
+            .as_ref()
+            .is_some_and(|selected| selected.len() == 1 && selected.contains(group))
     }
 
     pub(super) fn runs(&self, group: &str) -> bool {
@@ -1217,6 +1231,11 @@ mod verdict_tests {
         let rows = Groups::parse(Some("rows"), GROUPS)?;
         assert!(rows.runs("rows") && !rows.runs("core") && !rows.runs("f6"));
         assert!(!some.runs("rows"));
+        let starter = Groups::parse(Some("c19a"), GROUPS)?;
+        assert!(starter.runs("c19a") && !starter.runs("f6") && !starter.runs("core"));
+        assert!(all.runs("c19a") && some.runs("c19a"));
+        let blessing = Groups::parse(Some("p16"), GROUPS)?;
+        assert!(blessing.runs("p16") && !blessing.runs("f6") && !blessing.runs("core"));
         const CHAIN: &[(&str, &[&str])] = &[("a", &["b"]), ("b", &["c"]), ("c", &[]), ("d", &[])];
         let chained = Groups::parse(Some("a"), CHAIN)?;
         assert!(chained.runs("a") && chained.runs("b") && chained.runs("c") && !chained.runs("d"));

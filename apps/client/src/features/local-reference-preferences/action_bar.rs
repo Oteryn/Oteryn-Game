@@ -12,6 +12,7 @@ pub struct ActionBarPreferences {
     pub gap: u16,
     pub auto_insert: bool,
     pub three_rows: bool,
+    pub(crate) three_row_overrides_cleared: [bool; 3],
     pub labels: bool,
     pub cooldowns: bool,
     pub cooldown_numbers: bool,
@@ -32,6 +33,7 @@ impl Default for ActionBarPreferences {
             gap: 6,
             auto_insert: false,
             three_rows: false,
+            three_row_overrides_cleared: [false; 3],
             labels: true,
             cooldowns: true,
             cooldown_numbers: true,
@@ -65,6 +67,24 @@ impl ActionBarPreferences {
                 height as i32,
             ]
         })
+    }
+
+    pub(crate) fn row_enabled(self, index: usize, enabled: bool) -> bool {
+        if self.three_rows {
+            self.three_row_overrides_cleared
+                .get(index)
+                .is_some_and(|cleared| !cleared || enabled)
+        } else {
+            enabled
+        }
+    }
+
+    pub(crate) fn clear_row_override(&mut self, index: usize) {
+        if self.three_rows
+            && let Some(cleared) = self.three_row_overrides_cleared.get_mut(index)
+        {
+            *cleared = true;
+        }
     }
 
     pub fn grid(self) -> (usize, usize) {

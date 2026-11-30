@@ -300,7 +300,7 @@ pub(in super::super) async fn seed(h: &Harness, bundle: [u8; 32]) -> TestResult 
         .bind(id(42).as_slice())
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
         .execute(&mut *tx)
         .await?;
     let uuid = |n| crate::durability::item_fee_burn::test_support::uuid(n);
@@ -380,6 +380,17 @@ pub(in super::super) async fn exchange_frame(
 ) -> TestResult<Vec<u8>> {
     let (_, _, frame) = exchange_with_delta(owner, admitted, id, kind, payload, false).await?;
     Ok(frame)
+}
+
+pub(in super::super) async fn exchange_result_body(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    id: u64,
+    kind: u32,
+    payload: &[u8],
+) -> TestResult<Vec<u8>> {
+    let frame = exchange_frame(owner, admitted, id, kind, payload).await?;
+    Ok(decode_wire_envelope(&frame).map_err(debug)?.payload().to_vec())
 }
 
 pub(in super::super) async fn exchange_inventory(

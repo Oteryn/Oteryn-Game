@@ -203,7 +203,7 @@ async fn chain(
     if refusal
         != (
             CommandStatus::Rejected,
-            wire::BossActivityReply::Refused(wire::BossActivityRefusal::AuthorityRejected),
+            wire::BossActivityReply::Refused(wire::BossActivityRefusal::BossChain),
         )
         || client.join_snapshot().game_session_id != before
     {

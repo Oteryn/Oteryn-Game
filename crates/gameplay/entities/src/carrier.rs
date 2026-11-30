@@ -1642,6 +1642,7 @@ impl ChannelRuntimeV1 {
             };
             let timing = self.spawn_timing(point)?;
             let cell = self.spawn_cell(point)?;
+            let mut admitted = None;
             let outcome = match pending.step {
                 // Crystal spawn_monster.cpp:363–386 checks the period before staging.
                 RespawnStep::Due | RespawnStep::Retry
@@ -1704,6 +1705,7 @@ impl ChannelRuntimeV1 {
                         self.classify_influenced_birth(actor)?;
                         self.stamp_soul_war_xml_birth(point, actor, now_micros)?;
                         report.admitted.push(actor);
+                        admitted = Some(actor);
                     }
                     self.spawn_schedule
                         .run_admit_step(point, timing, occupied, now_micros)
@@ -1718,6 +1720,15 @@ impl ChannelRuntimeV1 {
             self.spawn_deadlines.remove(&(due_micros, point));
             if let Some(next) = self.spawn_schedule.pending(point) {
                 self.spawn_deadlines.insert((next.due_micros, point));
+            }
+            if let Some(actor) = admitted {
+                spawn_realization::log_spawn_event(
+                    "creature_respawn",
+                    actor,
+                    SpawnSourceId(point.source),
+                    usize::from(point.ordinal),
+                    now_micros / 1_000,
+                );
             }
             match outcome {
                 RespawnOutcome::Warned { .. } => report.warnings.push(cell),

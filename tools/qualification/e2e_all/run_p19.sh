@@ -26,18 +26,9 @@ printf 'P19 head %s\n' "$(git rev-parse HEAD)"
 node_status=0
 bash tools/qualification/node_boot/run.sh > "$run/node.log" 2>&1 || node_status=$?
 awk '/^NODE_BOOT_RESULT=|^SEAM_EVIDENCE e2e_all scenario=P19\./' "$run/node.log"
-if ! grep -q '^SEAM_EVIDENCE e2e_all scenario=P19.client status=PASS ' "$run/node.log"; then
-    printf 'P19 replay FAIL: live capture producer did not pass\n'
-    exit 1
-fi
-
-cargo test --offline --locked -p oteryn-session --lib tests::e2e_p19::e2e_p19_forge_marker_replay -- --exact --nocapture \
-    2>&1 | tee "$run/replay.log" || exit 1
-grep -Eq '^test .*::e2e_p19_forge_marker_replay \.\.\. ok$' "$run/replay.log" || exit 1
-grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$run/replay.log" || exit 1
-printf 'P19 replay PASS\n'
-
 (( node_status == 0 )) || exit 1
+grep -Fxq 'NODE_BOOT_RESULT=NODE_BOOT_PASS mode=unprivileged' "$run/node.log" || exit 1
+grep -Eq '^SEAM_EVIDENCE e2e_all scenario=P19[.]client status=PASS seconds=[^ ]+ evidence=replay:e2e_p19_forge_marker_replay$' "$run/node.log" || exit 1
 if [[ "$NODE_BOOT_E2E_ONLY" == f7forge,rows ]]; then
     grep -q '^SEAM_EVIDENCE e2e_all scenario=P19.full status=PASS ' "$run/node.log"
 fi

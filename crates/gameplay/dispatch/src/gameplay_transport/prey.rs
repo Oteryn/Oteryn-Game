@@ -154,10 +154,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let catalogue = self.prey_catalogue().ok_or(Error::InvalidInput)?;
         let expected = admitted.item_fence.ok_or(Error::AuthorityRejected)?;
         let mut slot = self.revision_sequencer.acquire(expected.character_id).await;
-        let fence = super::character_gameplay_fence::current_once(self, admitted.game_session_id, true)
+        let fence = self.root.read_command_gameplay_fence(self.character, admitted.game_session_id)
             .await
             .map_err(|error| match error {
-                DurabilityError::RootUnavailable => Error::Unavailable(error),
+                crate::durability::character_authority::CharacterAuthorityError::Unavailable(
+                    error @ DurabilityError::RootUnavailable,
+                ) => Error::Unavailable(error),
                 _ => Error::AuthorityRejected,
             })?
             .ok_or(Error::AuthorityRejected)?;

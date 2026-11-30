@@ -289,7 +289,7 @@ async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     }
     let position = client.world_spatial().actor_position;
     let session = client.join_snapshot().game_session_id;
-    logout(&mut client).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     let mut fresh = connect_world(clients, 0x19).await?;
     if fresh.join_snapshot().game_session_id == session
@@ -297,7 +297,8 @@ async fn prove(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     {
         return Err("P19 fresh admission did not resume the saved observation position".into());
     }
-    logout(&mut fresh).await
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    Ok(())
 }
 
 async fn walk_once(
@@ -335,14 +336,6 @@ async fn walk_once(
         client
             .service_liveness(Duration::from_millis(u64::from(reply.step_wait_ms)))
             .await?;
-    }
-    Ok(())
-}
-
-async fn logout(client: &mut DevClientSession) -> TestResult {
-    let reply = client.session_mut().logout().await?;
-    if reply.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("P19 logout refused: {reply:?}").into());
     }
     Ok(())
 }

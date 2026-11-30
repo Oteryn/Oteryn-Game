@@ -554,3 +554,6 @@ fn boss_tracker_query_controls_reach_retained_owner() -> TestResult {
 include!("catalogue_tests.rs");
 
 include!("parity_tests.rs");
+
+#[path = "negotiated_tests.rs"]
+mod negotiated;

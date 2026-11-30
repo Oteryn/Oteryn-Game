@@ -84,13 +84,10 @@ async fn provision_profile_with_logout(
     }
     use oteryn_protocol_oteryn::logout::LogoutResult;
     if assert_first_logout {
-        let reply = client.session_mut().logout().await?;
-        if reply.status != CommandStatus::Accepted || reply.result != Some(LogoutResult::Accepted) {
-            return Err(format!("fixture setup logout refused: {reply:?}").into());
-        }
+        client_world::harness_support::asserted_logout(&mut client, clients.url).await?;
     } else {
         let (result, logout, attempts, busy_timed_out) =
-            client_world::logout_retrying_busy(&mut client).await?;
+            client_world::fixture_logout_retrying_busy(&mut client).await?;
         if result != Some(LogoutResult::Accepted) {
             return Err(format!("fixture setup logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
         }
