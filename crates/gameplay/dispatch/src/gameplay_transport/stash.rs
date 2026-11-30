@@ -86,9 +86,6 @@ pub(super) async fn execute(
                 previous
             }
             None => {
-                let weights = NativeItemWeights(replay_content)
-                    .for_pickup(admission, command.game_session_id)
-                    .await;
                 let (live, locker, hireling) = access(admission, actor, command).await;
                 let Some(content) = live else {
                     return Some(reply);
@@ -117,7 +114,7 @@ pub(super) async fn execute(
                             fence,
                             request,
                             content,
-                            &weights,
+                            &NativeItemWeights(content).with_wheel(admission.premium_coordinator),
                             false,
                             admission.channel_id,
                             id,
@@ -134,7 +131,7 @@ pub(super) async fn execute(
                             fence,
                             request,
                             content,
-                            &weights,
+                            &NativeItemWeights(content).with_wheel(admission.premium_coordinator),
                             false,
                         )
                         .await

@@ -473,16 +473,7 @@ pub(super) async fn trade(
         coins,
         backpack,
     };
-    let weights = if hireling.is_none() && request.cause.side == npc_trade::NpcTradeSide::Buy {
-        Some(
-            super::item_ref_admission::NativeItemWeights(native)
-                .for_pickup(admission, session)
-                .await,
-        )
-    } else {
-        None
-    };
-    if weights.is_some() {
+    if hireling.is_none() && request.cause.side == npc_trade::NpcTradeSide::Buy {
         let runtime = admission.runtime.lock().await;
         let states = admission.states.spell_states.lock().await;
         if runtime.owner_fence().is_err()
@@ -563,7 +554,9 @@ pub(super) async fn trade(
                 sell_all,
             )
             .await
-    } else if let Some(weights) = weights {
+    } else if request.cause.side == npc_trade::NpcTradeSide::Buy {
+        let weights = super::item_ref_admission::NativeItemWeights(native)
+            .with_wheel(admission.premium_coordinator);
         admission
             .root
             .commit_npc_shop_buy(

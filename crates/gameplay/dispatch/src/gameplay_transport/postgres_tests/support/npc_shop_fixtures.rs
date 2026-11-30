@@ -511,25 +511,6 @@ pub(super) fn scenario_for(case: ShopScenario) -> TestResult {
         )
         .ok_or("npc shop selection")?;
         if weight_limit {
-            // The 101-arrow purchase fits with durable Featherweight. Fail a real
-            // checkpoint so that pending elapsed time suspends that capacity bonus.
-            let mut tx = h.pool.begin().await?;
-            sqlx::query("SET LOCAL session_replication_role=replica")
-                .execute(&mut *tx).await?;
-            sqlx::query("INSERT INTO game_item_imbuements(item_instance_id,slot,category,imbuement_key,imbuement_revision,tier,remaining_ms,applying_occurrence_id,applying_transaction_id) VALUES(encode($1,'hex')::uuid,0,8,'oteryn:imbuement.featherweight','r1',1,72000000,game_character_uuid_v7(),game_character_uuid_v7())")
-                .bind(id(70).as_slice()).execute(&mut *tx).await?;
-            tx.commit().await?;
-            let checkpoint_fence = owner.current_quest_fence(session).await
-                .map_err(debug)?.ok_or("current imbuement fence")?;
-            let permit = owner.spell_lane_permit().await.ok_or("imbuement lane")?;
-            assert!(owner.checkpoint_imbuement_equipment(deps.actor, session, checkpoint_fence).await);
-            sqlx::raw_sql("CREATE FUNCTION shop_imbuement_failure() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'test checkpoint failure'; END $$; CREATE CONSTRAINT TRIGGER shop_imbuement_failure AFTER INSERT ON game_item_imbuement_checkpoints DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION shop_imbuement_failure();")
-                .execute(&h.pool).await?;
-            owner.clock_origin -= std::time::Duration::from_secs(2);
-            assert!(!owner.checkpoint_imbuement_equipment(deps.actor, session, checkpoint_fence).await);
-            drop(permit);
-            assert!(owner.states.timed_items.imbuements.lock().await.get(&session)
-                .is_some_and(|clock| clock.pending.is_some()));
             let before = footprint(&h).await?;
             let inventory = carried(&h).await?;
             let (_, inventory_delta) = bulk_exchange(

@@ -29,9 +29,9 @@ impl<'a> NativeItemWeights<'a> {
 }
 
 impl WheelItemWeights<'_> {
-    pub(in crate::gameplay_transport) fn with_pending_imbuements<'p>(
+    pub(in crate::gameplay_transport) fn with_pending_imbuements(
         mut self,
-        pending: impl IntoIterator<Item = &'p ImbuementCheckpoint>,
+        pending: Option<&ImbuementCheckpoint>,
     ) -> Self {
         self.suspended_imbuements = pending
             .into_iter()
@@ -49,22 +49,13 @@ impl<'a> NativeItemWeights<'a> {
         owner: &ComposedFreshAdmission<'a, '_, '_>,
         session: GameSessionId,
     ) -> WheelItemWeights<'a> {
-        self.for_sessions(owner, [session]).await
-    }
-
-    /// Both sides of an exchange use the same checkpoint snapshot as item pickups.
-    pub(in crate::gameplay_transport) async fn for_sessions(
-        self,
-        owner: &ComposedFreshAdmission<'a, '_, '_>,
-        sessions: impl IntoIterator<Item = GameSessionId> + Send,
-    ) -> WheelItemWeights<'a> {
         let clocks = owner.states.timed_items.imbuements.lock().await;
         self.with_wheel(owner.premium_coordinator)
-            .with_pending_imbuements(sessions.into_iter().filter_map(|session| {
+            .with_pending_imbuements(
                 clocks
                     .get(&session)
-                    .and_then(|clock| clock.pending.as_ref())
-            }))
+                    .and_then(|clock| clock.pending.as_ref()),
+            )
     }
 }
 

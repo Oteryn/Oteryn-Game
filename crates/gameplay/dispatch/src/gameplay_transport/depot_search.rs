@@ -160,7 +160,6 @@ pub(super) async fn execute(
         let Some(amount) = retrieval_amount(row.quantity, all) else {
             return rejected();
         };
-        let weights = NativeItemWeights(native).for_pickup(owner, admitted.game_session_id).await;
         if !locker_access(owner, actor, admitted.game_session_id).await {
             return rejected();
         }
@@ -185,7 +184,7 @@ pub(super) async fn execute(
                     access_refusal: None,
                 },
                 native,
-                &weights,
+                &NativeItemWeights(native).with_wheel(owner.premium_coordinator),
                 false,
             )
             .await;

@@ -470,7 +470,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok_or_else(|| {
                     CheckError::Caused(CommandOutcome::rejected("native_gameplay_missing"))
                 })?;
-            let weights = NativeItemWeights(native).for_sessions(self, record.sessions).await;
             let leaves = self
                 .root
                 .preflight_player_trade(
@@ -483,7 +482,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         record.items[1].ok_or(ResultCode::Stale)?,
                     ],
                     record.digest,
-                    &weights,
+                    &NativeItemWeights(native).with_wheel(self.premium_coordinator),
                 )
                 .await
                 .map_err(CheckError::from)?
@@ -520,10 +519,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-            Ok((fences, leaves, pair, progression, weights))
+            Ok((fences, leaves, pair, progression))
         })
         .await;
-        let (fences, leaves, pair, progression, weights) = match preflight {
+        let (fences, leaves, pair, progression) = match preflight {
             Ok(v) => v,
             Err(reason) if reason.cause == "retry_budget_exhausted" => {
                 return Some(ResultCode::PartnerBusy.into());
@@ -631,6 +630,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 // both actor indexes and the identical request available to the lane resolver.
                 drop(states);
                 drop(runtime);
+                let native = self.active_generation?.native_gameplay()?;
                 let verdict = self
                     .root
                     .exchange_player_trade(
@@ -638,7 +638,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.character,
                         self.holder,
                         [fences[1 - side], fences[side]],
-                        &weights,
+                        &NativeItemWeights(native).with_wheel(self.premium_coordinator),
                         request,
                     )
                     .await;
@@ -710,14 +710,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         *fence = current;
                     }
                 }
-                let weights = NativeItemWeights(native).for_sessions(self, record.sessions).await;
                 self.root
                     .exchange_player_trade(
                         permit,
                         self.character,
                         self.holder,
                         fences,
-                        &weights,
+                        &NativeItemWeights(native).with_wheel(self.premium_coordinator),
                         request,
                     )
                     .await
