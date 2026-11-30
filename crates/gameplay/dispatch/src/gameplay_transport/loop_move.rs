@@ -1085,6 +1085,7 @@ tokio::task_local! {
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>,
         std::cell::Cell<bool>,
     );
+    pub(super) static FAIL_GROUND_MOVE_READ_ONCE: std::cell::Cell<bool>;
 }
 
 async fn move_loop_item_attempt(
@@ -1186,8 +1187,8 @@ async fn move_loop_item_attempt(
         return refused(LoopMoveRefusal::Rejected);
     };
     drop(permit);
-    // The overlay can be loaded outside the lane. Its epoch must still match
-    // when the move owns the lane, including when the read found no pickup.
+    // The overlay is read outside the lane. Ground moves recheck its epoch
+    // when they regain the lane.
     let has_ground_projection = pins.is_some() && index.is_some();
     let ground_epoch = admission.states.loop_ground.epoch();
     let ground_current = || {
@@ -1200,11 +1201,24 @@ async fn move_loop_item_attempt(
         None => None,
     };
     #[cfg(test)]
+    let ground = if FAIL_GROUND_MOVE_READ_ONCE
+        .try_with(|fail| fail.replace(false))
+        .unwrap_or(false)
+    {
+        None
+    } else {
+        ground
+    };
+    #[cfg(test)]
     if let Ok(Some(barrier)) = GROUND_MOVE_READ
         .try_with(|(barrier, paused)| (!paused.replace(true)).then(|| barrier.clone()))
     {
         barrier.0.notify_one();
         barrier.1.notified().await;
+    }
+    // An unavailable projection cannot establish that an item is carried.
+    if has_ground_projection && ground.is_none() {
+        return LoopMoveResult::Busy;
     }
     let pickup = ground
         .as_ref()
@@ -1237,7 +1251,7 @@ async fn move_loop_item_attempt(
         {
             return refused(LoopMoveRefusal::Stale);
         }
-        if !ground_current() || (has_ground_projection && ground.is_none()) {
+        if !ground_current() {
             return LoopMoveResult::Busy;
         }
         Some(permit)
@@ -1361,7 +1375,7 @@ async fn move_loop_item_attempt(
             {
                 return Err(DurabilityError::RootUnavailable);
             }
-            let current = item_move_current(
+            Ok(item_move_current(
                 admission,
                 &runtime,
                 &states,
@@ -1369,11 +1383,7 @@ async fn move_loop_item_attempt(
                 fence,
                 native,
                 encounter_pending,
-            );
-            if current && !ground_current() {
-                return Err(DurabilityError::RootUnavailable);
-            }
-            Ok(current)
+            ))
         };
         let committed = admission
             .root
@@ -1394,7 +1404,13 @@ async fn move_loop_item_attempt(
                 .await
                 .forget_weapon(actor, command.game_session_id);
         }
-        return loop_move_commit_result(committed);
+        let result = loop_move_commit_result(committed);
+        // The writer proves carried custody in SQL. If it refused and the
+        // projection changed, retry the source lookup for a possible pickup.
+        if result == refused(LoopMoveRefusal::Stale) && !ground_current() {
+            return LoopMoveResult::Busy;
+        }
+        return result;
     };
     let seed_target = if seed_target.is_some() {
         match admission

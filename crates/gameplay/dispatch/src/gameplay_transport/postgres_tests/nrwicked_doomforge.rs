@@ -137,6 +137,22 @@ fn nrwicked_bag_retry_releases_the_channel_and_reproves_control() -> TestResult 
 }
 
 #[test]
+fn nrwicked_carried_container_move_ignores_an_unrelated_drop() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_case(admin, "nrwicked_carried_epoch", FORGE, Scenario::CarriedGroundEpoch)
+}
+
+#[test]
+fn nrwicked_ground_to_backpack_retries_an_unavailable_projection() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    run_case(admin, "nrwicked_pickup_projection", FORGE, Scenario::PickupProjectionRetry)
+}
+
+#[test]
 fn nrwicked_charge_reproves_live_party_control_before_payment() -> TestResult {
     let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
         return Ok(());
@@ -157,11 +173,89 @@ enum Scenario {
     PaidAfterPublication,
     StaleCharge,
     BagRetry,
+    CarriedGroundEpoch,
+    PickupProjectionRetry,
     StaleLiveCharge,
 }
 
 fn run(admin: String, fixture_name: &'static str, destination: TilePos) -> TestResult {
     run_case(admin, fixture_name, destination, Scenario::Portal)
+}
+
+async fn container_moves_across_ground_changes(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    dropper: crate::foundation::ExactActorRef,
+    dropper_fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    case: Scenario,
+) -> TestResult {
+    use crate::durability::item_transfer::CurrentCharacterItemFence;
+    use crate::gameplay_transport::{
+        connection::UseCommand,
+        item_move::{LoopMove, LoopMoveResult, LoopTarget},
+        item_view::ItemKey,
+        loop_move::{FAIL_GROUND_MOVE_READ_ONCE, GROUND_MOVE_READ},
+    };
+    use oteryn_protocol_oteryn::item_view::WorldTilePosition;
+    use super::{
+        boss_activity_fixtures::{SqlContention, seed_contention_move},
+        fixture::id,
+        item_look_fixtures::seed_character_backpack_id,
+    };
+    seed_contention_move(h).await?;
+    seed_character_backpack_id(
+        h,
+        *dropper_fence.character_id.as_bytes(),
+        80,
+        &[("oteryn:item.tibia.i3031", 1)],
+    ).await?;
+    let moving = |actor, fence: CurrentCharacterItemFence, command_id, item, target| {
+        owner.move_loop_item_with_house_capacity(
+            actor,
+            UseCommand {
+                game_session_id: fence.game_session_id,
+                command_id,
+                item_fence: Some(fence),
+            },
+            LoopMove { item: ItemKey::Instance(id(item)), count: None, target, slot: None },
+            false,
+        )
+    };
+    let drop_item = || moving(dropper, dropper_fence, 91, 81, LoopTarget::Ground(WorldTilePosition {
+        x: i32::from(STAGING.x), y: i32::from(STAGING.y), floor: STAGING.floor.into(),
+    }));
+    if matches!(case, Scenario::PickupProjectionRetry) {
+        assert_eq!(drop_item().await, LoopMoveResult::Committed);
+        let pickup = moving(actor, fence, 92, 81, LoopTarget::MainBackpack);
+        assert_eq!(
+            FAIL_GROUND_MOVE_READ_ONCE.scope(std::cell::Cell::new(true), pickup).await,
+            LoopMoveResult::Committed,
+            "a temporarily unavailable Ground projection must retry before classifying a pickup",
+        );
+        return Ok(());
+    }
+    let barrier = std::sync::Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+    let contention = SqlContention::new("item_loop_move");
+    let carried = contention.observe(GROUND_MOVE_READ.scope(
+        (barrier.clone(), Default::default()),
+        moving(actor, fence, 90, 72, LoopTarget::Container(ItemKey::Instance(id(71)))),
+    ));
+    tokio::pin!(carried);
+    tokio::select! {
+        result = &mut carried => return Err(format!("carried move ended before Ground read: {result:?}").into()),
+        () = barrier.0.notified() => {}
+    }
+    let epoch = owner.states.loop_ground.epoch();
+    assert_eq!(drop_item().await, LoopMoveResult::Committed);
+    assert_ne!(owner.states.loop_ground.epoch(), epoch);
+    barrier.1.notify_one();
+    tokio::select! {
+        result = &mut carried => assert_eq!(result, LoopMoveResult::Committed),
+        () = contention.retry() => return Err("an unrelated drop forced the carried move to retry".into()),
+    }
+    Ok(())
 }
 
 fn run_case(
@@ -235,7 +329,11 @@ fn scenario(
             }).map_err(debug)?;
             assert_eq!(map.floors().teleport(PORTAL), Some(destination));
             let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
-            let spawn = if encounter { STAGING } else { START };
+            let spawn = match case {
+                Scenario::ReservedPad => ARENA_EXIT,
+                Scenario::Portal => START,
+                _ => STAGING,
+            };
             let pin = ChannelContentPin::from_activation(
                 world,
                 1,
@@ -277,9 +375,13 @@ fn scenario(
             let session = deps.admitted.game_session_id;
             {
                 let mut runtime = deps.runtime.lock().await;
-                runtime
-                    .initialize_first_entry_position(deps.actor)
-                    .map_err(debug)?;
+                if matches!(case, Scenario::ReservedPad) {
+                    runtime.initialize_pinned_test_position(deps.actor, MovementLocalPosition {
+                        x: i32::from(STAGING.x), y: i32::from(STAGING.y), floor: 14,
+                    }).map_err(debug)?;
+                } else {
+                    runtime.initialize_first_entry_position(deps.actor).map_err(debug)?;
+                }
                 owner
                     .states
                     .spell_states
@@ -595,13 +697,45 @@ async fn two_player_encounter(
     };
     use crate::durability::boss_encounter::SourceBossLever;
     let lever = SourceBossLever::Arbaziloth;
+    if matches!(case, Scenario::CarriedGroundEpoch | Scenario::PickupProjectionRetry) {
+        let dropper = owner.current_quest_fence(other_session).await
+            .map_err(|()| "Ground dropper fence")?.ok_or("missing Ground dropper fence")?;
+        return container_moves_across_ground_changes(
+            h, owner, first, fence.item_fence(), other, dropper.item_fence(), case,
+        ).await;
+    }
     if matches!(case, Scenario::Abandonment) {
+        use crate::gameplay_transport::{capabilities::SelectedCapabilities, guild_intent::GuildReply};
+        use oteryn_protocol_oteryn::boss_encounter::{
+            BossCooldownEntry, CAPABILITY_BOSS_ENCOUNTER_V1, COMMAND_TYPE_BOSS_COOLDOWNS,
+            encode_cooldown_list,
+        };
+        use oteryn_protocol_oteryn::read_varint;
+        const COOLDOWN_KEY: &str = "oteryn:boss.arbaziloth";
         sqlx::query("INSERT INTO game_character_boss_cooldowns(character_id,boss_key,available_at,admission,reset_epoch)
-                     SELECT character_id,'oteryn:boss.arbaziloth',$3,game_session_id,0
+                     SELECT character_id,$3,$4,game_session_id,0
                        FROM game_durability_reconnect_sessions
                       WHERE game_session_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)")
             .bind(session.as_bytes().as_slice()).bind(other_session.as_bytes().as_slice())
-            .bind(i64::MAX).execute(&h.pool).await?;
+            .bind(COOLDOWN_KEY).bind(i64::MAX).execute(&h.pool).await?;
+        admitted.item_fence = Some(fence.item_fence());
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            owner.offered_capabilities(), &[CAPABILITY_BOSS_ENCOUNTER_V1],
+        ).ok_or("boss capability")?;
+        let GuildReply::Payload(bytes) =
+            owner.boss_cooldowns_command(admitted, 2, COMMAND_TYPE_BOSS_COOLDOWNS, &[]).await
+        else {
+            return Err("Arbaziloth cooldown page refused before the lever pull".into());
+        };
+        let mut cursor = 0;
+        assert_eq!(read_varint(&bytes, &mut cursor)?, 8);
+        let observed_at = read_varint(&bytes, &mut cursor)?;
+        let available = BossCooldownEntry {
+            boss_key: COOLDOWN_KEY.into(),
+            available_at_unix_ms: 0,
+        };
+        let expected = encode_cooldown_list(observed_at, &[available], false).map_err(debug)?;
+        assert_eq!(bytes, expected);
     }
     if matches!(case, Scenario::AdmissionAckLost) {
         owner.states.quest_callbacks.lose_source_boss_commit_ack.store(true, Ordering::Release);
@@ -692,6 +826,43 @@ async fn two_player_encounter(
         assert_eq!(active_cooldowns(h, lever).await?.len(), 1);
         let (step, _) = owner.paced_step(other, other_session, StepDirection::West).await;
         assert_eq!(step.disposition, StepDisposition::Blocked);
+        {
+            let mut runtime = owner.runtime.lock().await;
+            let pad = MovementLocalPosition {
+                x: i32::from(STAGING.x), y: i32::from(STAGING.y) + 1, floor: 14,
+            };
+            let outside = runtime.respawn_position();
+            assert!(!owner.staff_relocate(&mut runtime, other, other_session, pad, false));
+            assert!(!owner.staff_relocate(&mut runtime, other, other_session, ARENA_ENTRY, false));
+            assert!(!owner.staff_relocate(&mut runtime, other, other_session, ARENA_ENTRY, true));
+            assert!(!owner.staff_relocate(&mut runtime, first, session, outside, true));
+            for (saved_cell, seed) in [(pad, 200), (ARENA_ENTRY, 201)] {
+                use crate::durability::character_last_position::{
+                    LastPositionCell, LastPositionKey, LastPositionRecord, StoredLastPosition,
+                };
+                use crate::gameplay_transport::last_position::AdmissionPosition;
+                let login = crate::foundation::GameSessionId::decode(&id(seed)).map_err(debug)?;
+                let reservation = runtime.reserve_fresh_session(login).map_err(debug)?;
+                let newcomer = runtime.commit_fresh_session(reservation).map_err(debug)?;
+                let pin = runtime.content_pin();
+                let saved = AdmissionPosition::Stored(StoredLastPosition {
+                    record: LastPositionRecord {
+                        world_id: owner.world_id,
+                        cell: LastPositionCell { x: saved_cell.x, y: saved_cell.y, floor: saved_cell.floor },
+                        coordinate_frame_digest: pin.frame_binding_digest(),
+                        map_revision_digest: runtime.map_revision_digest(),
+                        server_artifact_digest: pin.server_artifact_digest(),
+                        vitals: None,
+                        rest: None,
+                    },
+                    key: LastPositionKey { character_lease_generation: 1, write_sequence: 1 },
+                });
+                owner.initialize_admitted_position(&mut runtime, newcomer, login, &saved)
+                    .await.map_err(debug)?;
+                let landed = runtime.read_actor_position(newcomer).map_err(debug)?.position();
+                assert_ne!(landed, saved_cell, "first entry must avoid the paid reservation");
+            }
+        }
         barrier.1.notify_one();
         assert_eq!(using_lever.await.disposition, UseDisposition::Committed);
         assert_eq!(owner.runtime.lock().await.read_actor_position(first).map_err(debug)?.position(), ARENA_ENTRY);

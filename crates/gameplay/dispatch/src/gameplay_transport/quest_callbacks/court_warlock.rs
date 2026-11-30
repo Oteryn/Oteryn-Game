@@ -80,11 +80,17 @@ impl PendingCallbacks {
         let Ok(floor) = i16::try_from(cell.z) else {
             return false;
         };
-        let position = MovementLocalPosition {
+        self.source_boss_reserves_position(MovementLocalPosition {
             x: cell.x,
             y: cell.y,
             floor,
-        };
+        })
+    }
+
+    pub(in crate::gameplay_transport) fn source_boss_reserves_position(
+        &self,
+        position: MovementLocalPosition,
+    ) -> bool {
         self.source_boss_parties
             .reservations
             .lock()

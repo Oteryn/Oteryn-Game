@@ -413,15 +413,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // tile either.
         let stored = matches!(decided, AdmissionPosition::Stored(_));
         let door = self.door.lock().await;
+        let reserved = |cell| self.states.quest_callbacks.source_boss_reserves_position(cell);
+        // Initialization and the final fallback both use the pinned start. A
+        // reconciled retry keeps its existing position and does not place an actor.
+        if reserved(runtime.respawn_position()) && runtime.read_actor_position(actor).is_err() {
+            return Err(CarrierError::PositionUnavailable);
+        }
         initialize_first_entry_at(runtime, actor, session, input, |cell| {
-            respawn_cell_admissible(
-                self.movement_cells().index(),
-                self.movement_cells().scope(),
-                self.world_id,
-                pinned_digest,
-                door.blocking_cells(),
-                cell,
-            ) && !(stored && house_cell(self.movement_cells(), cell))
+            !reserved(cell)
+                && respawn_cell_admissible(
+                    self.movement_cells().index(),
+                    self.movement_cells().scope(),
+                    self.world_id,
+                    pinned_digest,
+                    door.blocking_cells(),
+                    cell,
+                )
+                && !(stored && house_cell(self.movement_cells(), cell))
         })
     }
 
