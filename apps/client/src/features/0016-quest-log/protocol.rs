@@ -106,26 +106,17 @@ impl Outbox {
             return;
         };
         let automated = std::mem::take(&mut mailbox.quest_automated_query);
-        if automated
-            && matches!(query, QuestLogQuery::Quest { .. })
-            && result.status == CommandStatus::Accepted
-            && result.payload.is_empty()
-        {
-            // The legacy query returns the line in the following domain delta.
-            mailbox.quest.pending_query = Some(query);
-            mailbox.quest_delta_expected_after = Some(result.server_sequence);
-            return;
-        }
         mailbox.quest_pending = false;
         if result.status != CommandStatus::Accepted {
             mailbox.quest.tracker.command_failed();
         }
         if automated
-            && let QuestLogQuery::FirstUnfinishedMission { quest_index } = query
+            && matches!(query, QuestLogQuery::FirstUnfinishedMission { .. })
             && result.status == CommandStatus::Rejected
             && result.payload.is_empty()
         {
-            mailbox.quest.tracker.lookup_rejected(quest_index);
+            // This may be rate limiting or an older peer. The next discovery
+            // attempt stays read-only so it cannot replace the journal view.
             return;
         }
         let preserve_cap = query.is_read_only()
@@ -279,7 +270,16 @@ pub(in crate::play) fn reduce(
             Some(oteryn_client_runtime::quest_log::QuestLogView::Line(line))
                 if panel.state.mission_tracking =>
             {
-                panel.tracker.observe_line(line);
+                // The connection emits refreshes and command replies in order.
+                // A line buffered before this lookup's reply is older than the
+                // lookup observation. It can still update the foreground view.
+                if !matches!(
+                    panel.pending_query,
+                    Some(QuestLogQuery::FirstUnfinishedMission { quest_index })
+                        if quest_index == line.quest_index
+                ) {
+                    panel.tracker.observe_line(line);
+                }
             }
             _ => {}
         }

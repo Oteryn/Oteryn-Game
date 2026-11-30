@@ -435,8 +435,8 @@ fn native_tracker_automates_missions_through_the_session() -> Result<(), Error> 
 }
 
 #[test]
-fn native_tracker_falls_back_on_a_577_server_without_lookup() -> Result<(), Error> {
-    native_tracker_case(DiscoveryReply::Legacy)
+fn native_tracker_retries_refused_lookup_without_opening_discovered_quest() -> Result<(), Error> {
+    native_tracker_case(DiscoveryReply::RejectedLookup)
 }
 
 #[test]
@@ -445,16 +445,22 @@ fn native_tracker_rechecks_mission_progress_before_replacement() -> Result<(), E
 }
 
 #[test]
-fn native_tracker_keeps_progress_received_during_lookup() -> Result<(), Error> {
-    native_tracker_case(DiscoveryReply::LineDuringLookup)
+fn native_tracker_uses_lookup_newer_than_buffered_progress() -> Result<(), Error> {
+    native_tracker_case(DiscoveryReply::NewerLookup)
+}
+
+#[test]
+fn native_tracker_uses_empty_lookup_newer_than_buffered_progress() -> Result<(), Error> {
+    native_tracker_case(DiscoveryReply::EmptyLookup)
 }
 
 #[derive(Clone, Copy)]
 enum DiscoveryReply {
     Lookup,
-    Legacy,
+    RejectedLookup,
     NewerLine,
-    LineDuringLookup,
+    NewerLookup,
+    EmptyLookup,
 }
 
 fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
@@ -551,91 +557,79 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
         let mut sequence = 3;
         let mut revision = 0;
         let mut tick_at = std::time::Instant::now() + Duration::from_secs(1);
-        if matches!(reply, DiscoveryReply::Legacy) {
+        let mut command_id = command.command_id;
+        if matches!(reply, DiscoveryReply::RejectedLookup) {
+            link.quest_open_tracked_mission(1, 1);
+            let selected = panel(owner)?.tracker_selection;
+            assert_eq!(selected, Some(1));
+            // An older peer and a full rate window both send this empty refusal.
             write_frame(
                 &mut server,
-                &encode_command_result(
-                    1,
-                    sequence,
-                    command.command_id,
-                    CommandStatus::Rejected,
-                    &[],
-                )?,
+                &encode_command_result(1, sequence, command_id, CommandStatus::Rejected, &[])?,
             )
             .await?;
             wait_for(owner, |panel| !panel.tracking_pending()).await?;
             link.quest_tracker_tick(tick_at);
             let frame = read_frame(&mut server).await?;
-            let command = decode_wire_envelope(&frame)?.client_command(1)?;
-            assert_eq!(command.command_type, 22);
+            let retry = decode_wire_envelope(&frame)?.client_command(1)?;
+            assert_eq!(retry.command_type, 22);
             assert_eq!(
-                decode_quest_log_query(command.payload),
-                Ok(QuestLogQuery::Quest {
+                decode_quest_log_query(retry.payload),
+                Ok(QuestLogQuery::FirstUnfinishedMission {
                     quest_index: discovered.quest_index
                 })
             );
+            assert_eq!(panel(owner)?.tracker_selection, selected);
+            assert_eq!(panel(owner)?.state.log.view, log.view);
+            command_id = retry.command_id;
             sequence += 1;
-            write_frame(
-                &mut server,
-                &encode_command_result(
-                    1,
-                    sequence,
-                    command.command_id,
-                    CommandStatus::Accepted,
-                    &[],
-                )?,
-            )
-            .await?;
-            log.view = Some(QuestLogView::Line(discovered.clone()));
             tick_at += Duration::from_secs(1);
-        } else {
-            let detail = quest_log::encode_quest_mission_track(&[new_pair])
-                .map_err(|_| "mission lookup encode")?;
-            if matches!(
-                reply,
-                DiscoveryReply::NewerLine | DiscoveryReply::LineDuringLookup
-            ) {
-                let mut line = discovered.clone();
-                line.missions[0].done = true;
-                let mut next = line.missions[0].clone();
-                next.mission_index += 1;
-                next.done = false;
-                new_pair.mission_index = next.mission_index;
-                line.missions = vec![line.missions[0].clone(), next];
-                log.view = Some(QuestLogView::Line(line));
-            }
-            if matches!(reply, DiscoveryReply::LineDuringLookup) {
-                revision += 1;
-                let delta =
-                    encode_quest_log_missions(&log).map_err(|_| "discovery delta encode")?;
-                write_frame(
-                    &mut server,
-                    &encode_state_delta(1, sequence, 16, 0, revision, 1, &delta)?,
-                )
-                .await?;
-                sequence += 1;
-            }
+        }
+        if matches!(
+            reply,
+            DiscoveryReply::NewerLookup | DiscoveryReply::EmptyLookup
+        ) {
+            // Already in flight when the lookup reads the subsequently advanced copy.
+            log.view = Some(QuestLogView::Line(discovered.clone()));
+            revision += 1;
+            let delta = encode_quest_log_missions(&log).map_err(|_| "buffered line encode")?;
             write_frame(
                 &mut server,
-                &encode_command_result(
-                    1,
-                    sequence,
-                    command.command_id,
-                    CommandStatus::Accepted,
-                    &detail,
-                )?,
+                &encode_state_delta(1, sequence, 16, 0, revision, 1, &delta)?,
             )
             .await?;
-            wait_for(owner, |panel| {
-                !panel.tracking_pending() && panel.state.revision == Some(revision)
-            })
-            .await?;
-            if !matches!(reply, DiscoveryReply::NewerLine) {
-                assert_eq!(panel(owner)?.state.log.view, log.view);
-                assert_eq!(panel(owner)?.mission, Some(1));
-            }
+            sequence += 1;
         }
-        if matches!(reply, DiscoveryReply::NewerLine | DiscoveryReply::Legacy) {
+        if matches!(reply, DiscoveryReply::NewerLookup) {
+            new_pair.mission_index += 1;
+        }
+        let pairs = if matches!(reply, DiscoveryReply::EmptyLookup) {
+            &[][..]
+        } else {
+            std::slice::from_ref(&new_pair)
+        };
+        let detail =
+            quest_log::encode_quest_mission_track(pairs).map_err(|_| "mission lookup encode")?;
+        write_frame(
+            &mut server,
+            &encode_command_result(1, sequence, command_id, CommandStatus::Accepted, &detail)?,
+        )
+        .await?;
+        wait_for(owner, |panel| {
+            !panel.tracking_pending() && panel.state.revision == Some(revision)
+        })
+        .await?;
+        assert_eq!(panel(owner)?.state.log.view, log.view);
+        assert_eq!(panel(owner)?.mission, Some(1));
+        if matches!(reply, DiscoveryReply::NewerLine) {
+            let mut line = discovered.clone();
+            line.missions[0].done = true;
+            let mut next = line.missions[0].clone();
+            next.mission_index += 1;
+            next.done = false;
+            new_pair.mission_index = next.mission_index;
+            line.missions.push(next);
+            log.view = Some(QuestLogView::Line(line));
             sequence += 1;
             revision += 1;
             let delta = encode_quest_log_missions(&log).map_err(|_| "discovery delta encode")?;
@@ -645,6 +639,13 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
             )
             .await?;
             wait_for(owner, |panel| panel.state.revision == Some(revision)).await?;
+        }
+        if matches!(reply, DiscoveryReply::EmptyLookup) {
+            link.quest_tracker_tick(tick_at);
+            assert!(!panel(owner)?.tracking_pending());
+            drop(app);
+            task.await?;
+            return Ok(());
         }
         link.quest_tracker_tick(tick_at);
         let frame = read_frame(&mut server).await?;
@@ -756,8 +757,26 @@ fn staged_cleanup_retries_after_a_transient_refusal() -> Result<(), Error> {
     lapsed_tracker_case(LapseResolution::RateLimited)
 }
 
+#[test]
+fn staged_manual_cleanup_retries_the_removal_that_made_it_fit() -> Result<(), Error> {
+    lapsed_tracker_case(LapseResolution::ManualRetry)
+}
+
+#[test]
+fn staged_clean_tracker_retries_additional_removals() -> Result<(), Error> {
+    lapsed_tracker_case(LapseResolution::CleanRetry)
+}
+
+#[test]
+fn staged_clear_tracker_retries_additional_removals() -> Result<(), Error> {
+    lapsed_tracker_case(LapseResolution::ClearRetry)
+}
+
 enum LapseResolution {
     Manual,
+    ManualRetry,
+    CleanRetry,
+    ClearRetry,
     Progress,
     Renewal,
     RateLimited,
@@ -840,6 +859,13 @@ fn lapsed_tracker_case(resolution: LapseResolution) -> Result<(), Error> {
                 .status
                 .contains("Untrack 1 more")
         );
+        let sent_by_control = matches!(
+            resolution,
+            LapseResolution::Manual
+                | LapseResolution::ManualRetry
+                | LapseResolution::CleanRetry
+                | LapseResolution::ClearRetry
+        );
         let (mut revision, mut sequence, first_mission) = match resolution {
             LapseResolution::Progress | LapseResolution::RateLimited => {
                 log.tracked.remove(1);
@@ -858,7 +884,27 @@ fn lapsed_tracker_case(resolution: LapseResolution) -> Result<(), Error> {
                 );
                 (0, 2, 1)
             }
-            LapseResolution::Manual => {
+            LapseResolution::CleanRetry => {
+                log.tracked[1].missions[0].done = true;
+                let delta = encode_quest_log_missions(&log).map_err(|_| "completion encode")?;
+                write_frame(&mut server, &encode_state_delta(1, 2, 16, 0, 1, 1, &delta)?).await?;
+                wait_for(&host, |panel| panel.state.revision == Some(1)).await?;
+                assert!(perform(&mut host, &mut state, cleanup, &values));
+                (1, 3, 2)
+            }
+            LapseResolution::ClearRetry => {
+                assert!(perform(
+                    &mut host,
+                    &mut state,
+                    Action {
+                        key,
+                        kind: Kind::ClearTracker
+                    },
+                    &values
+                ));
+                (0, 2, MAX_FREE_TRACKED_MISSIONS as u32 + 2)
+            }
+            LapseResolution::Manual | LapseResolution::ManualRetry => {
                 assert!(perform(
                     &mut host,
                     &mut state,
@@ -880,7 +926,7 @@ fn lapsed_tracker_case(resolution: LapseResolution) -> Result<(), Error> {
                 (0, 2, 2)
             }
         };
-        if !matches!(resolution, LapseResolution::Manual) {
+        if !sent_by_control {
             host.play
                 .as_ref()
                 .ok_or("play")?
@@ -937,10 +983,52 @@ fn lapsed_tracker_case(resolution: LapseResolution) -> Result<(), Error> {
             let retry = decode_wire_envelope(&frame)?.client_command(1)?;
             assert_eq!(retry.command_type, 6318);
             let expected: Vec<_> = replacement
-                .into_iter()
+                .iter()
+                .copied()
                 .filter(|pair| pair.mission_index != removed)
                 .collect();
             assert_eq!(decode_quest_mission_track(retry.payload), Ok(expected));
+            command_id = retry.command_id;
+            sequence += 1;
+        }
+        if matches!(
+            resolution,
+            LapseResolution::ManualRetry
+                | LapseResolution::CleanRetry
+                | LapseResolution::ClearRetry
+        ) {
+            // Let quest progress reach the native reducer while 6318 still awaits its reply.
+            if let Some(last) = log.tracked.last_mut() {
+                last.missions[0].done = true;
+            }
+            let delta =
+                encode_quest_log_missions(&log).map_err(|_| "intervening progress encode")?;
+            write_frame(
+                &mut server,
+                &encode_state_delta(1, sequence, 16, revision, revision + 1, 1, &delta)?,
+            )
+            .await?;
+            revision += 1;
+            sequence += 1;
+            write_frame(
+                &mut server,
+                &encode_command_result(1, sequence, command_id, CommandStatus::Rejected, &[])?,
+            )
+            .await?;
+            wait_for(&host, |panel| {
+                panel.state.revision == Some(revision) && !panel.tracking_pending()
+            })
+            .await?;
+            let link = &host.play.as_ref().ok_or("play")?.link;
+            link.quest_tracker_tick(std::time::Instant::now() + Duration::from_secs(1));
+            assert!(
+                panel(&host)?.tracking_pending(),
+                "full removal intent must remain retryable"
+            );
+            let frame = read_frame(&mut server).await?;
+            let retry = decode_wire_envelope(&frame)?.client_command(1)?;
+            assert_eq!(retry.command_type, 6318);
+            assert_eq!(decode_quest_mission_track(retry.payload), Ok(replacement));
             command_id = retry.command_id;
             sequence += 1;
         }
@@ -950,13 +1038,8 @@ fn lapsed_tracker_case(resolution: LapseResolution) -> Result<(), Error> {
             &encode_command_result(1, sequence, command_id, CommandStatus::Accepted, &[])?,
         )
         .await?;
-        log.tracked.drain(
-            ..if matches!(resolution, LapseResolution::Manual) {
-                2
-            } else {
-                1
-            },
-        );
+        log.tracked
+            .retain(|line| line.missions[0].mission_index >= first_mission);
         let delta = encode_quest_log_missions(&log).map_err(|_| "replacement delta encode")?;
         write_frame(
             &mut server,

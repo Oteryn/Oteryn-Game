@@ -115,19 +115,25 @@ impl PlayLink {
         }
         let cap = super::view::mission_allowance(mailbox).or(mailbox.quest.mission_removal_cap);
         let panel = &mut mailbox.quest;
-        // Stage removals locally until the whole replacement fits the server cap.
+        // Keep the complete intent until the staged replacement is accepted.
         remaining.retain(|pair| !panel.mission_removals.contains(pair));
-        if let Some(cap) = cap.filter(|cap| remaining.len() > *cap) {
-            mailbox.quest_staged_blocked = false;
-            mailbox.quest_staged_retry_at = None;
-            panel.mission_removal_cap = Some(cap);
-            panel.state.refusal = None;
-            panel.mission_removals = panel.confirmed_missions()
+        let over_cap = cap.filter(|cap| remaining.len() > *cap);
+        if over_cap.is_some() || !panel.mission_removals.is_empty() {
+            panel.mission_removals = panel
+                .confirmed_missions()
                 .filter(|pair| !remaining.contains(pair))
                 .collect();
+            mailbox.quest_staged_retry_at = None;
+            mailbox.quest_staged_blocked = false;
+        }
+        if let Some(cap) = over_cap {
+            panel.mission_removal_cap = Some(cap);
+            panel.state.refusal = None;
             return true;
         }
-        self.enqueue_mission_tracking(mailbox, &remaining)
+        let queued = self.enqueue_mission_tracking(mailbox, &remaining);
+        mailbox.quest_staged_blocked = !queued && !mailbox.quest.mission_removals.is_empty();
+        queued
     }
 
     #[cfg(bevy_shell)]
@@ -147,15 +153,18 @@ impl PlayLink {
                 && panel.state.mission_tracking
                 && !mailbox.quest_staged_blocked
                 && mailbox.quest_staged_retry_at.is_none_or(|at| now >= at)
-                && confirmed_cap.or(panel.mission_removal_cap).is_some_and(|cap| {
-                    panel.state.log.tracked.len() - panel.mission_removals.len() <= cap
-                })
             {
-                let remaining: Vec<_> = panel.confirmed_missions()
+                let remaining: Vec<_> = panel
+                    .confirmed_missions()
                     .filter(|pair| !panel.mission_removals.contains(pair))
                     .collect();
-                if self.enqueue_mission_tracking(&mut mailbox, &remaining) {
+                if confirmed_cap
+                    .or(panel.mission_removal_cap)
+                    .is_some_and(|cap| remaining.len() <= cap)
+                {
                     mailbox.quest_staged_retry_at = None;
+                    mailbox.quest_staged_blocked =
+                        !self.enqueue_mission_tracking(&mut mailbox, &remaining);
                 }
             }
             return;
