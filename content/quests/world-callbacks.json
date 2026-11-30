@@ -7561,6 +7561,174 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/liquid-black-coordinates",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33519,
+            "y": 31308,
+            "floor": -8
+          },
+          "appearance": 2472,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "Empty.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/chest.lua:3569-3573",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_notescoordinates.lua:3-16"
+      ],
+      "requires_world_admission": true,
+      "success_message": "You have found notes and coordinates.",
+      "effects": {
+        "item_reward": {
+          "item": "oteryn:item.tibia.i14176",
+          "count": 1,
+          "contents": []
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-quick-access",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33478,
+            "y": 31312,
+            "floor": -7
+          },
+          "appearance": 1949,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33446,
+        "y": 31288,
+        "floor": -14
+      },
+      "effects": {
+        "teleport_effect": 11
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:315-319",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_quick_access.lua:1-22"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-seashell",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": 14066
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 0,
+          "maximum": 5,
+          "set": 0,
+          "preserve": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "requires_world_admission": true,
+      "item_on_target": {
+        "item": "oteryn:item.tibia.i14009",
+        "count": 1,
+        "replacement": null,
+        "target_replacement": null,
+        "selected_instance": true
+      },
+      "effects": {
+        "reward_draw": {
+          "outcomes": [
+            {
+              "weight": 85085,
+              "reward": null,
+              "message": "You turn the key in the small lock at the side of the shelf and... the key breaks. Other than that absolutely nothing happens."
+            },
+            {
+              "weight": 5328,
+              "reward": {
+                "item": "oteryn:item.tibia.i14173",
+                "count": 1
+              },
+              "message": "A hidden stash appears the very moment you turn the key. Unfortunately the key breaks as you attempt to remove it from the lock."
+            },
+            {
+              "weight": 5344,
+              "reward": {
+                "item": "oteryn:item.tibia.i14174",
+                "count": 1
+              },
+              "message": "A hidden stash appears the very moment you turn the key. Unfortunately the key breaks as you attempt to remove it from the lock."
+            },
+            {
+              "weight": 5344,
+              "reward": {
+                "item": "oteryn:item.tibia.i14175",
+                "count": 1
+              },
+              "message": "A hidden stash appears the very moment you turn the key. Unfortunately the key breaks as you attempt to remove it from the lock."
+            }
+          ]
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_seashell_key.lua:1-31",
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/liquid_black/actions_seashell_key.lua:1-31"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/liquid-black-shortcut",
       "quest": "oteryn:quest.liquid_black_quest",
       "trigger": "step_in",
@@ -7568,7 +7736,16 @@
         "position": null,
         "unique": null,
         "action": 57746,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33439,
+            "y": 31282,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
       },
       "lever": null,
       "reversible": false,
@@ -7591,7 +7768,52 @@
       "failure_message": null,
       "sources": [
         "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23",
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:307-314"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-shortcut-east",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33453,
+            "y": 31282,
+            "floor": -14
+          },
+          "ordinal": 1,
+          "appearance": 1949
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33478,
+        "y": 31314,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 5
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "canary:47dfd51f45280a59a1d3e50ba7edd573d7234446:data-otservbr-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_shortcut.lua:1-23",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/teleport.lua:307-314"
       ]
     },
     {
@@ -7602,7 +7824,16 @@
         "position": null,
         "unique": 57744,
         "action": null,
-        "appearance": null
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33517,
+            "y": 31306,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 14237
+        }
       },
       "lever": null,
       "reversible": false,
@@ -7622,9 +7853,152 @@
       ],
       "offerings": [],
       "return_on_failure": false,
+      "failure_message": "Empty.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_chairteleport.lua:1-18",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:5161-5165"
+      ],
+      "success_message": "Teleport."
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-stairs-33510",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33510,
+            "y": 31333,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 14133
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33510,
+        "y": 31334,
+        "floor": -9
+      },
+      "effects": {
+        "teleport_effect": 53
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
       "failure_message": null,
       "sources": [
-        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/actions_chairteleport.lua:1-18"
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3648-3653",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_ladder.lua:1-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-stairs-33511",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33511,
+            "y": 31333,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 14134
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33511,
+        "y": 31334,
+        "floor": -9
+      },
+      "effects": {
+        "teleport_effect": 53
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3648-3653",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_ladder.lua:1-18"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/liquid-black-stairs-33512",
+      "quest": "oteryn:quest.liquid_black_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33512,
+            "y": 31333,
+            "floor": -8
+          },
+          "ordinal": 0,
+          "appearance": 14135
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33512,
+        "y": 31334,
+        "floor": -9
+      },
+      "effects": {
+        "teleport_effect": 53
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u9_4/liquid_black_quest/visitor",
+          "minimum": 4,
+          "maximum": 5,
+          "set": 0,
+          "read_only": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/startup/tables/item.lua:3648-3653",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/liquid_black/movements_ladder.lua:1-18"
       ]
     },
     {

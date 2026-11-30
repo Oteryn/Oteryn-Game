@@ -162,10 +162,12 @@ fn scenario_case(
     let ghost_cliff = name == "waterfall-cliff" && variant == "ghost";
     let cursed_crystal_stairs = name.starts_with("crystal-stairs-");
     let eroth_mirror = matches!(name, "qengine-rewards-eroth-start" | "qengine-rewards-eroth-legacy");
+    use super::super::liquid_black_seashell_fixtures as seashell;
+    let liquid_black = name == seashell::NAME;
     let hot_cuisine_books = name == "m42-hot-cookbooks";
     let katana_lever = name == "katana-hidden-lever";
     let hunter_hymn = name == "hunter-hymn-piano";
-    let native_crop = hot_cuisine_books || pinned_qc_world
+    let native_crop = hot_cuisine_books || liquid_black || pinned_qc_world
         || katana_lever
         || hunter_hymn
         || eroth_mirror
@@ -226,6 +228,8 @@ fn scenario_case(
         callback(reverse)?.teleport.ok_or("Sarina vine starting tile")?
     } else if tibia_tales_hallowed {
         super::super::tibia_tales_fixtures::HALLOWED_START
+    } else if liquid_black {
+        seashell::START
     } else if hot_cuisine_books {
         Position { x: 33066, y: 32529, floor: -5 }
     } else if hunter_hymn {
@@ -1105,6 +1109,7 @@ fn scenario_case(
         let h = if shared_rewards
             || qengine_reward
             || outfit_world
+            || liquid_black
             || matches!(
                 name,
                 "catalogue-npc" | "catalogue-npc-inventory" | "catalogue-npc-scoped"
@@ -1206,7 +1211,9 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if hot_cuisine_books {
+        let world = if liquid_black {
+            seashell::world(generation.native_gameplay().ok_or("seashell native policies")?)?
+        } else if hot_cuisine_books {
             use crate::map::overlay::TilePos;
             super::super::source_world_crop::world(
                 TilePos { x: 33064, y: 32529, floor: -5 },
@@ -2988,6 +2995,8 @@ fn scenario_case(
                 &authority,
             ))
             .await?;
+        } else if liquid_black {
+            Box::pin(seashell::exercise(&mut owner, &mut admitted, &h, &callback, variant == "lost-ack")).await?;
         } else if name == "engitem-native-seal-paint" {
             Box::pin(super::super::engitem_seal_paint_fixtures::exercise(
                 &mut owner,

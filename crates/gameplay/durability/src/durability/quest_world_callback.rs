@@ -502,6 +502,7 @@ pub(super) async fn consume(
         &crate::character_recovery_fence::CharacterRecoveryFenceV1,
         &super::runtime_scope_assignment::NodeIncarnationProof,
     ),
+    reward_roll: Option<i32>,
 ) -> Result<bool, DurabilityError> {
     let (super::quest_state::QuestCause::Use(command)
     | super::quest_state::QuestCause::Step(command)) = request.cause
@@ -697,7 +698,17 @@ pub(super) async fn consume(
         return Ok(true);
     }
     let consumed = consume_inputs(
-        tx, permit, fence, request, callback, changes, context, command, world_id, channel_id,
+        tx,
+        permit,
+        fence,
+        request,
+        callback,
+        changes,
+        context,
+        command,
+        world_id,
+        channel_id,
+        reward_roll,
     )
     .await?;
     if consumed
@@ -781,6 +792,7 @@ async fn consume_inputs(
     command: crate::foundation::CommandRef,
     world_id: crate::foundation::WorldId,
     channel_id: crate::foundation::ChannelId,
+    reward_roll: Option<i32>,
 ) -> Result<bool, DurabilityError> {
     // Resolve and lock every input before any write, including replacement preconditions.
     let mut inputs = Vec::new();
@@ -1019,14 +1031,18 @@ async fn consume_inputs(
         .fetch_one(&mut **tx)
         .await?;
     for input in inputs {
-        let proof = serde_json::to_vec(&serde_json::json!({
+        let mut proof = serde_json::json!({
             "callback": callback, "context": context,
             "character": fence.character_id.as_bytes(), "session": command.game_session_id().as_bytes(),
             "command": command.command_id().get(), "connection": fence.connection_generation.get(),
             "lease": fence.character_lease_generation, "scope": fence.scope_ownership_generation.get(),
             "before": input.before, "location": input.location, "kind": input.kind,
             "count": input.count, "replacement": input.replacement,
-        })).map_err(|_| DurabilityError::InvalidStoredState)?;
+        });
+        if let Some(ticket) = reward_roll {
+            proof["reward_roll"] = ticket.into();
+        }
+        let proof = serde_json::to_vec(&proof).map_err(|_| DurabilityError::InvalidStoredState)?;
         sqlx::query(
             "INSERT INTO game_quest_callback_consumptions(transaction_id,item_instance_id, \
              character_id,cause_id,cause_ordinal,transition_key,before_item,before_ground, \
