@@ -156,9 +156,29 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
     ) -> Result<CharacterAuthorityRecord> {
-        let character = *character_id.as_bytes();
         let recovery = authority.record_for(self)?;
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        Self::read_character_pass(self.try_issue_semantic_pass()?, recovery, character_id).await
+    }
+
+    /// Admission's first Character read waits for the holder to be returned or recovered.
+    /// Acquire the actual pass so another owner cannot take it between readiness and the read.
+    pub async fn read_current_character_when_ready(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> Result<CharacterAuthorityRecord> {
+        let recovery = authority.record_for(self)?;
+        let pass = self.issue_ready_semantic_pass().await?;
+        Self::read_character_pass(pass, recovery, character_id).await
+    }
+
+    async fn read_character_pass(
+        pass: super::db::IssuedSemanticPass,
+        recovery: CharacterRecoveryFenceV1,
+        character_id: CharacterId,
+    ) -> Result<CharacterAuthorityRecord> {
+        let character = *character_id.as_bytes();
+        pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let Some(record) = read_current_character_in_transaction(&mut tx, character).await? else {
@@ -177,7 +197,7 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         session: crate::foundation::GameSessionId,
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
-        self.read_gameplay_fence(authority, session, false, true).await
+        self.read_gameplay_fence(authority, session, false, true, false).await
     }
 
     /// Current session and Character revision for advisory projections.
@@ -187,7 +207,16 @@ impl DurabilityRoot {
         session: crate::foundation::GameSessionId,
         reconnectable: bool,
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
-        self.read_gameplay_fence(authority, session, true, reconnectable).await
+        self.read_gameplay_fence(authority, session, true, reconnectable, false).await
+    }
+
+    /// Current Active command fence with the connection's bounded holder hand-off.
+    pub async fn read_command_gameplay_fence(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        session: crate::foundation::GameSessionId,
+    ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
+        self.read_gameplay_fence(authority, session, false, false, true).await
     }
 
     async fn read_gameplay_fence(
@@ -196,10 +225,16 @@ impl DurabilityRoot {
         session: crate::foundation::GameSessionId,
         observation: bool,
         reconnectable: bool,
+        command: bool,
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
         let recovery = authority.record_for(self)?;
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        let pass = if command {
+            self.issue_command_semantic_pass().await?
+        } else {
+            self.try_issue_semantic_pass()?
+        };
+        pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = if observation {
                 let mut tx = super::db::begin_observation_transaction(holder, deadline).await?;
                 observe_recovery_fence(&mut tx, &recovery).await?;

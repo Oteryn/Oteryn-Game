@@ -10,7 +10,7 @@ use oteryn_protocol_oteryn::{guild, house};
 use sha2::{Digest, Sha256};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    // Called under guild_wire's current Channel/controller/connection fence.
+    // Called after guild_wire checks the current Channel/controller/connection fence.
     pub(super) async fn guildhall_leadership(
         &self,
         admitted: AdmittedSession,

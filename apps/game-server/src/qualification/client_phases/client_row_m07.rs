@@ -290,7 +290,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>, full: bool, client: bo
     })
     .await;
     let (status, details) = match result {
-        Ok(()) => ("PASS", "rope-ascent-spatial-relogin-and-raw-replay".into()),
+        Ok(()) => ("PASS", "replay:m07_rope_ascent_native_replay".into()),
         Err(error) => ("FAIL", error.to_string()),
     };
     for (suffix, selected) in [("full", full), ("client", client)] {
@@ -408,16 +408,16 @@ async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
         }
         Ok(())
     })?;
-    let identity = character_prep::dedicated_character(
+    let identity = character_prep::dedicated_named_character(
         clients,
         "NODE_BOOT_M07_CLIENT_ACCOUNT",
-        "Rope Capture Tester",
+        Some("Rope Capture Tester"),
     )
     .await?;
     let clients = &identity.clients(clients);
     let character = clients.characters.first().ok_or("M07 character missing")?;
     let recording = oteryn_dev_client::WireCapture::default();
-    let mut client = connect_character_with_capture(clients, 0xa7, 0, recording.clone()).await?;
+    let mut client = connect_character_recording(clients, 0xa7, 0, Some(recording.clone())).await?;
     use sqlx::Connection as _;
     let mut database = sqlx::PgConnection::connect(clients.url).await?;
     let level: i64 = sqlx::query_scalar(
@@ -475,9 +475,7 @@ async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
     };
     capacity.observe_unchanged_events(client.take_events())?;
     for direction in path {
-        let from = tile(client.world_spatial().actor_position)?;
-        let planned = destination(world, from, direction).ok_or("M07 route edge missing")?;
-        harness_support::route_step(&mut client, direction, from, planned).await?;
+        harness_support::route_step(&mut client, world, direction).await?;
         verdict::Harness::global().progress("M07 approach");
         capacity.observe_unchanged_events(client.take_events())?;
     }
@@ -523,7 +521,10 @@ async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
     .map_err(|error| format!("M07 rope intent: {error:?}"))?;
     capacity.observe_unchanged_events(client.take_events())?;
     let mut occupancy = LandingOccupancy::new(&client, expected)?;
-    let (server_boundary, client_boundary) = recording.boundary();
+    let (server_boundary, client_boundary) = {
+        let (server, commands) = recording.snapshot().await?;
+        (server.len(), commands.len())
+    };
     let before_sequence = client.last_server_sequence();
     verdict::Harness::global().progress("M07 rope use");
     evidence(&format!(
@@ -577,7 +578,7 @@ async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
         return Err("M07 rope use changed the inventory".into());
     }
     let after_sequence = client.last_server_sequence();
-    let (server, commands) = recording.finish().ok_or("M07 raw capture overflowed")?;
+    let (server, commands) = recording.snapshot().await?;
     let original_session = client.join_snapshot().game_session_id;
     evidence(&format!(
         "M07_WIRE session={} command={} result_sequence={} move_sequence={}",
@@ -612,7 +613,7 @@ async fn verify_ascent(clients: &SeamClients<'_>) -> TestResult {
         &mut capacity,
     )?;
     drop(client);
-    let mut relog = connect_character(clients, 0xa7, 0).await?;
+    let mut relog = connect_released_character_recording(clients, 0xa7, 0, None).await?;
     let saved: (i32, i32, i16) = sqlx::query_as(
         "SELECT tile_x, tile_y, tile_floor FROM game_character_last_positions
          WHERE character_id = encode($1, 'hex')::uuid",
@@ -738,7 +739,7 @@ fn m07_audit_journey_keeps_first_attempt_and_fixed_spot() -> TestResult {
     assert!(!journey.contains("world.enterable(landing)"));
     assert!(
         journey
-            .contains("harness_support::route_step(&mut client, direction, from, planned).await?;")
+            .contains("harness_support::route_step(&mut client, world, direction).await?;")
     );
     assert!(!journey.contains("connection_reset"));
     assert!(!journey.contains("logout_retrying_busy"));

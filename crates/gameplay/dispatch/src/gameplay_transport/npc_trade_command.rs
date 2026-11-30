@@ -21,11 +21,11 @@ use super::npc_command::NpcTradeRefusal;
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ITEM_FAMILY;
 use crate::domain::currency::{COIN_DEFINITION_FAMILY, Coin};
-use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::ItemTransferError;
 use crate::durability::npc_trade::{
     self, NpcTradeCause, NpcTradeCoins, NpcTradeError, NpcTradeReceipt, NpcTradeRequest,
 };
+use crate::durability::{DurabilityError, item_mint::TypedDefinitionRef};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 
 /// What the connection does with one command 8.
@@ -180,15 +180,27 @@ pub(super) async fn trade(
     };
     let command_ref = CommandRef::new(session, command_id);
     let occurrence = occurrence(session, command.command_id, intent.npc_actor);
-    match admission
-        .root
-        .read_npc_trade(
-            admission.character,
-            fence.character_id,
-            command_ref,
-            occurrence,
-        )
-        .await
+    let Ok(budget) = super::AdmissionRetryBudget::for_foreground_root(&session, admission.root)
+    else {
+        return Err(Box::new(NpcTradeStep::Unknown));
+    };
+    match retry_trade_checkout(
+        &budget,
+        "receipt",
+        async || {
+            admission
+                .root
+                .read_npc_trade(
+                    admission.character,
+                    fence.character_id,
+                    command_ref,
+                    occurrence,
+                )
+                .await
+        },
+        trade_holder_busy,
+    )
+    .await
     {
         Ok(Some(receipt)) if answers(&receipt, &intent, mode) => {
             if receipt.npc_key == crate::durability::quest_state::carlos_trade::NPC {
@@ -220,8 +232,10 @@ pub(super) async fn trade(
         return Err(Box::new(NpcTradeStep::rejected()));
     }
     let wall_now = unix_ms_now();
-    let schedule_now = crate::world_clock::now_utc_ms()
-        .and_then(|now| i64::try_from(now).ok())
+    let schedule_now = admission
+        .states
+        .npc_conversations
+        .schedule_now()
         .unwrap_or(0);
     let (offer, coins, yasir_position) = {
         let runtime = admission.runtime.lock().await;
@@ -368,10 +382,16 @@ pub(super) async fn trade(
     if fluid_container && offer.sub_type.is_some_and(|subtype| subtype > 20) {
         return Err(Box::new(NpcTradeStep::rejected()));
     }
-    let full_charges = if !fluid_container {
-        offer.sub_type
-    } else {
+    // The reference catalogue counts the Amulet of Loss's single use as a
+    // charge. The death owner consumes the whole item, so the native instance
+    // has no mutable charge counter for the shop to initialize or match.
+    let death_consumes_item = offer.item_key == "oteryn:item.tibia.i3057"
+        && offer.sub_type == Some(1)
+        && offer.count == 1;
+    let full_charges = if fluid_container || death_consumes_item {
         None
+    } else {
+        offer.sub_type
     };
     if let Some(charges) = full_charges {
         use crate::content::ReferenceItemField::Known;
@@ -391,10 +411,23 @@ pub(super) async fn trade(
             return Err(Box::new(NpcTradeStep::rejected()));
         }
     }
-    let backpack = match admission
-        .root
-        .read_character_backpack(admission.character, fence.character_id)
-        .await
+    let backpack = match retry_trade_checkout(
+        &budget,
+        "backpack",
+        async || {
+            admission
+                .root
+                .read_character_backpack(admission.character, fence.character_id)
+                .await
+        },
+        |error| {
+            matches!(
+                error,
+                ItemTransferError::Unavailable(DurabilityError::RootUnavailable)
+            )
+        },
+    )
+    .await
     {
         Ok(Some(current)) => match generation_item_facts(native, &current.backpack.definition) {
             Ok(facts) => facts,
@@ -493,17 +526,25 @@ pub(super) async fn trade(
     } else if request.cause.side == npc_trade::NpcTradeSide::Buy {
         let weights = super::item_ref_admission::NativeItemWeights(native)
             .with_wheel(admission.premium_coordinator);
-        admission
-            .root
-            .commit_npc_shop_buy(
-                admission.character,
-                admission.holder,
-                fence,
-                request,
-                &weights,
-                yasir_position,
-            )
-            .await
+        retry_trade_checkout(
+            &budget,
+            "buy",
+            async || {
+                admission
+                    .root
+                    .commit_npc_shop_buy(
+                        admission.character,
+                        admission.holder,
+                        fence,
+                        request.clone(),
+                        &weights,
+                        yasir_position,
+                    )
+                    .await
+            },
+            trade_holder_busy,
+        )
+        .await
     } else if let Some(source) = yasir_position {
         admission
             .root
@@ -549,6 +590,36 @@ pub(super) async fn trade(
         }
     }
     outcome
+}
+
+fn trade_holder_busy(error: &NpcTradeError) -> bool {
+    matches!(
+        error,
+        NpcTradeError::Unavailable(DurabilityError::RootUnavailable)
+    )
+}
+
+async fn retry_trade_checkout<T, E>(
+    budget: &super::AdmissionRetryBudget<'_>,
+    substep: &str,
+    mut attempt: impl AsyncFnMut() -> Result<T, E>,
+    busy: impl Fn(&E) -> bool,
+) -> Result<T, E> {
+    let mut attempted = false;
+    budget
+        .retry_borrowing_holder(
+            async || {
+                if attempted {
+                    super::transport_diagnostic(&format!(
+                        "npc_trade Retry substep={substep} reason=holder_busy"
+                    ));
+                }
+                attempted = true;
+                attempt().await
+            },
+            busy,
+        )
+        .await
 }
 
 /// The step of a commit result: any committed outcome is `OK`; a storage failure is unknown; every

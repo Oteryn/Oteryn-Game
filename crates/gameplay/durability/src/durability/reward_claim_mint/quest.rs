@@ -632,6 +632,24 @@ pub(crate) async fn apply(
         schedule_quest_item_expiry(tx, admission.native, "oteryn:item.tibia.i12804", transaction)
             .await?;
     }
+    if let Some(decay) = &callback.mint_decay {
+        let (Some(transaction), Some(reward)) = (minted, reward) else {
+            return Err(DurabilityError::InvalidStoredState);
+        };
+        if admission.native.item_index().and_then(|index| {
+            index.definition_ref("Item", &decay.target, "definition-r1")
+        }).is_none() {
+            return Err(DurabilityError::InvalidStoredState);
+        }
+        schedule_quest_item(
+            tx,
+            admission.native,
+            &reward.item,
+            transaction,
+            i64::from(decay.duration_millis),
+            Some(&decay.target),
+        ).await?;
+    }
     if callback.corpse_target.is_some() {
         let (Some(proof), Some(carried)) = (admission.creature_use, admission.carried_use) else {
             return Ok(false);
@@ -761,21 +779,42 @@ async fn schedule_quest_item_expiry(
     else {
         return Err(DurabilityError::InvalidStoredState);
     };
+    schedule_quest_item(
+        tx,
+        native,
+        item,
+        transaction,
+        i64::try_from(*duration).map_err(|_| DurabilityError::InvalidStoredState)?,
+        None,
+    ).await
+}
+
+async fn schedule_quest_item(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    native: &NativeGameplayState,
+    item: &str,
+    transaction: [u8; 16],
+    duration: i64,
+    target: Option<&str>,
+) -> std::result::Result<(), DurabilityError> {
     let scheduled = sqlx::query(
         "INSERT INTO game_spell_item_temporal_schedules(
             item_instance_id,source_transaction_id,source_ordinal,duration_millis,
             expires_at_unix_ms,definition_family,definition_production_key,
-            definition_revision,content_digest
+            definition_revision,content_digest,target_family,target_production_key,target_revision
          )
          SELECT i.item_instance_id,r.transaction_id,1,$2,r.occurred_at+$2,i.definition_family,
-                i.definition_production_key,i.definition_revision_ref,$3
+                i.definition_production_key,i.definition_revision_ref,$3,
+                CASE WHEN $5::text IS NOT NULL THEN 'Item' END,$5,
+                CASE WHEN $5 IS NOT NULL THEN 'definition-r1' END
          FROM game_reward_claim_mint_receipts r JOIN game_item_instances i USING(item_instance_id)
          WHERE r.transaction_id=$1 AND i.definition_production_key=$4",
     )
     .bind(sqlx::types::Uuid::from_bytes(transaction))
-    .bind(i64::try_from(*duration).map_err(|_| DurabilityError::InvalidStoredState)?)
+    .bind(duration)
     .bind(native.source_digest().as_slice())
     .bind(item)
+    .bind(target)
     .execute(&mut **tx)
     .await?;
     if scheduled.rows_affected() != 1 {

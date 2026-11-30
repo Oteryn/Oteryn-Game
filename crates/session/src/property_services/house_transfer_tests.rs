@@ -107,7 +107,6 @@ fn pc04_house_transfer_handoff_restarts_the_command_namespace() -> Result<(), Bo
                     })
                     .map_err(|e| format!("{e:?}"))?;
                     session.gated_command(86, 102, &payload).await?;
-                    assert!(session.raw_world_entity_deltas().is_empty());
                     let spatial = session.admission_snapshot(STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY);
                     let scope = session.admission_snapshot(wire::STATE_DOMAIN_HOUSE_SCOPE);
                     if exit {
@@ -130,6 +129,7 @@ fn pc04_house_transfer_handoff_restarts_the_command_namespace() -> Result<(), Bo
                         );
                         assert!(scope.is_some());
                     }
+                    assert!(session.raw_world_entity_deltas().is_empty());
                     assert_eq!(session.next_command_id, 1);
                     assert_eq!(session.last_server_sequence, if exit { 0 } else { 1 });
                 }

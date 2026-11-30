@@ -1,123 +1,115 @@
-//! Opt-in capture of the original application bytes on a qualification TLS stream.
-use oteryn_session_tcp::TcpTlsStream;
-use std::io;
-use std::pin::Pin;
-use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll};
+//! Optional byte capture for qualification sessions.
+
+use std::{
+    io,
+    pin::Pin,
+    sync::{Arc, Mutex},
+    task::{Context, Poll},
+};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-const MAX_BYTES: usize = 32 * 1024 * 1024;
+#[derive(Clone, Default, Debug)]
+pub struct WireCapture(Arc<Mutex<Bytes>>);
 
-#[derive(Clone, Debug, Default)]
-pub struct WireCapture(Arc<Mutex<Capture>>);
-
-#[derive(Debug, Default)]
-struct Capture {
+#[derive(Default)]
+struct Bytes {
     server: Vec<u8>,
-    commands: Vec<u8>,
-    admitted: bool,
-    overflow: bool,
-    finished: bool,
+    client: Vec<u8>,
+}
+
+// A capture may retain the bootstrap in memory. Never print its bytes.
+impl std::fmt::Debug for Bytes {
+    fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
+        f.debug_struct("Bytes")
+            .field("server_len", &self.server.len())
+            .field("client_len", &self.client.len())
+            .finish()
+    }
 }
 
 impl WireCapture {
-    fn update<T>(&self, action: impl FnOnce(&mut Capture) -> T) -> T {
-        let mut capture = self
-            .0
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner);
-        action(&mut capture)
+    /// Snapshot original application bytes, excluding the client bootstrap.
+    pub async fn snapshot(&self) -> Result<(Vec<u8>, Vec<u8>), oteryn_session::SessionError> {
+        let (server, client) = {
+            let bytes = self
+                .0
+                .lock()
+                .map_err(|_| io::Error::other("capture lock poisoned"))?;
+            (bytes.server.clone(), bytes.client.clone())
+        };
+        let mut commands = client.as_slice();
+        oteryn_session::read_frame(&mut commands).await?;
+        Ok((server, commands.to_vec()))
     }
 
-    pub fn boundary(&self) -> (usize, usize) {
-        self.update(|capture| (capture.server.len(), capture.commands.len()))
-    }
-
-    pub fn finish(self) -> Option<(Vec<u8>, Vec<u8>)> {
-        self.update(|capture| {
-            capture.finished = true;
-            (!capture.overflow).then(|| {
-                (
-                    std::mem::take(&mut capture.server),
-                    std::mem::take(&mut capture.commands),
-                )
-            })
-        })
-    }
-
-    pub(super) fn admitted(&self) {
-        self.update(|capture| capture.admitted = true);
+    /// Return the unmodified server stream and post-bootstrap client stream.
+    pub async fn finish(self) -> Result<(Vec<u8>, Vec<u8>), oteryn_session::SessionError> {
+        let bytes = Arc::try_unwrap(self.0)
+            .map_err(|_| io::Error::other("capture transport still open"))?
+            .into_inner()
+            .map_err(|_| io::Error::other("capture lock poisoned"))?;
+        let mut commands = bytes.client.as_slice();
+        oteryn_session::read_frame(&mut commands).await?;
+        if bytes.server.is_empty() || commands.is_empty() {
+            return Err(io::Error::other("empty capture").into());
+        }
+        Ok((bytes.server, commands.to_vec()))
     }
 }
 
 #[derive(Debug)]
-pub struct CapturedTransport {
-    tls: TcpTlsStream,
-    capture: Option<WireCapture>,
+pub struct RecordingStream {
+    pub(super) inner: oteryn_session_tcp::TcpTlsStream,
+    pub(super) capture: Option<WireCapture>,
 }
 
-impl CapturedTransport {
-    pub(super) fn new(tls: TcpTlsStream, capture: Option<WireCapture>) -> Self {
-        Self { tls, capture }
-    }
-}
-
-impl Capture {
-    fn append(&mut self, incoming: bool, bytes: &[u8]) {
-        // ClientBootstrap carries credentials and is never recorded.
-        if self.finished || self.overflow || (!incoming && !self.admitted) {
-            return;
-        }
-        let output = if incoming {
-            &mut self.server
-        } else {
-            &mut self.commands
-        };
-        if output.len().saturating_add(bytes.len()) > MAX_BYTES {
-            self.overflow = true;
-        } else {
-            output.extend_from_slice(bytes);
-        }
-    }
-}
-
-impl AsyncRead for CapturedTransport {
+impl AsyncRead for RecordingStream {
     fn poll_read(
         mut self: Pin<&mut Self>,
-        context: &mut Context<'_>,
-        buffer: &mut ReadBuf<'_>,
+        cx: &mut Context<'_>,
+        buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        let before = buffer.filled().len();
-        let poll = Pin::new(&mut self.tls).poll_read(context, buffer);
-        if let Poll::Ready(Ok(())) = &poll
+        let before = buf.filled().len();
+        let result = Pin::new(&mut self.inner).poll_read(cx, buf);
+        if matches!(result, Poll::Ready(Ok(())))
             && let Some(capture) = &self.capture
         {
-            capture.update(|capture| capture.append(true, &buffer.filled()[before..]));
+            capture
+                .0
+                .lock()
+                .map_err(|_| io::Error::other("capture lock poisoned"))?
+                .server
+                .extend_from_slice(&buf.filled()[before..]);
         }
-        poll
+        result
     }
 }
 
-impl AsyncWrite for CapturedTransport {
+impl AsyncWrite for RecordingStream {
     fn poll_write(
         mut self: Pin<&mut Self>,
-        context: &mut Context<'_>,
-        buffer: &[u8],
+        cx: &mut Context<'_>,
+        buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let poll = Pin::new(&mut self.tls).poll_write(context, buffer);
-        if let Poll::Ready(Ok(written)) = &poll
+        let result = Pin::new(&mut self.inner).poll_write(cx, buf);
+        if let Poll::Ready(Ok(size)) = result
             && let Some(capture) = &self.capture
         {
-            capture.update(|capture| capture.append(false, &buffer[..*written]));
+            capture
+                .0
+                .lock()
+                .map_err(|_| io::Error::other("capture lock poisoned"))?
+                .client
+                .extend_from_slice(&buf[..size]);
         }
-        poll
+        result
     }
 
-    fn poll_flush(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.tls).poll_flush(context)
+    fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_flush(cx)
     }
 
-    fn poll_shutdown(mut self: Pin<&mut Self>, context: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.tls).poll_shutdown(context)
+    fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
+        Pin::new(&mut self.inner).poll_shutdown(cx)
     }
 }
