@@ -1,15 +1,23 @@
 //! Local tracker selection over confirmed drop facts; recent entries have bounded retention.
 use super::Panel;
-use std::fmt::Write;
+use std::{fmt::Write, time::Duration};
 pub const MAX_TRACKED: usize = 128;
 pub const MAX_RECENT: usize = 1024;
+const TRACKED_DROP_LIFETIME: Duration = Duration::from_secs(60);
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct Drop {
     pub item: u32,
     pub race: Option<std::num::NonZeroU32>,
     pub count: u64,
     pub seconds: u64,
+    expires_at: Option<Duration>,
 }
+#[derive(Debug, Clone, Copy)]
+pub struct DropAlert {
+    pub item: u32,
+    pub race: Option<std::num::NonZeroU32>,
+}
+
 pub fn select(panel: &mut Panel, value: &str, tracked: bool) -> bool {
     let Some(item) = value.trim().parse::<u32>().ok().filter(|id| *id != 0) else {
         panel.feedback = Some(tr!("Enter an item number to track"));
@@ -77,7 +85,7 @@ pub(super) fn record(
     panel: &mut Panel,
     item: u32,
     count: u64,
-    seconds: u64,
+    now: Duration,
     race: Option<std::num::NonZeroU32>,
 ) {
     if panel.loot_drops.len() == MAX_RECENT {
@@ -88,10 +96,16 @@ pub(super) fn record(
         item,
         race,
         count,
-        seconds,
+        seconds: now.as_secs(),
+        // Observed history predates tracking and remains available for later selection.
+        expires_at: panel
+            .loot_tracked
+            .contains(&item)
+            .then(|| now.saturating_add(TRACKED_DROP_LIFETIME)),
     });
 }
-pub fn text(panel: &Panel, seconds: u64) -> String {
+pub fn text(panel: &Panel, now: Duration) -> String {
+    let seconds = now.as_secs();
     let mut text = lfmt!(
         "Loot Tracker\r\nShowing {} · {} selected item types\r\nUse the item number field to track or untrack an item.\r\n",
         if panel.loot_only_tracked {
@@ -143,6 +157,7 @@ pub fn text(panel: &Panel, seconds: u64) -> String {
         .loot_drops
         .iter()
         .rev()
+        .filter(|drop| drop.expires_at.is_none_or(|expiry| now < expiry))
         .filter(|drop| !panel.loot_only_tracked || panel.loot_tracked.contains(&drop.item))
     {
         visible_drops = true;
@@ -164,7 +179,7 @@ pub fn text(panel: &Panel, seconds: u64) -> String {
     if panel.loot_drops.is_empty() {
         text.push_str(tr!("No drops received yet\r\n"));
     } else if !visible_drops {
-        text.push_str("No recent drops match the tracked item selection\r\n");
+        text.push_str(tr!("No recent drops match the tracked item selection\r\n"));
     }
     if panel.omitted_drops != 0 {
         let _ = lwrite!(

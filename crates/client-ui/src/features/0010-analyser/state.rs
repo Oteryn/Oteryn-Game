@@ -55,6 +55,7 @@ pub struct Panel {
     pub auto_tracked: std::collections::BTreeSet<u32>,
     pub pending_drop_groups: std::collections::VecDeque<Vec<u32>>,
     pub tracked_loot_receipts: u64,
+    pub pending_drop_alerts: std::collections::VecDeque<super::tracking::DropAlert>,
     pub pending_drop_values: std::collections::BTreeMap<u32, u64>,
     pub loot_tracked: std::collections::BTreeSet<u32>,
     pub loot_only_tracked: bool,

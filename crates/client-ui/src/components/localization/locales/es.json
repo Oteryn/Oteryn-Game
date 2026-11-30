@@ -612,5 +612,8 @@
  "There is not enough room.": "No hay espacio suficiente.",
  "This object is too heavy for you to carry.": "Este objeto pesa demasiado para que lo lleves.",
  "Too far away.": "Está demasiado lejos.",
- "You cannot take this object.": "No puedes coger este objeto."
+ "You cannot take this object.": "No puedes coger este objeto.",
+ "Tracked drop: {item} from {creature}": "Botín rastreado: {item} de {creature}",
+ "Item #{item}": "Objeto #{item}",
+ "No recent drops match the tracked item selection\r\n": "Ningún botín reciente coincide con la selección de objetos rastreados\r\n"
 }

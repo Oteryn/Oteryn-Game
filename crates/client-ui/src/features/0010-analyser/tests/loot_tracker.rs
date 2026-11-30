@@ -1,3 +1,5 @@
+use std::time::Duration;
+
 use super::{
     Panel, Tool, panel_text,
     protocol::{AnalyserFact, apply_at, recover, reset},
@@ -41,7 +43,7 @@ fn loot_tracker_filters_confirmed_drop_history_and_preserves_selection_on_reset(
     assert!(!super::tracking::select(&mut panel, "999", true));
     assert!(super::tracking::select(&mut panel, "6", true));
     panel.loot_only_tracked = true;
-    let text = super::tracking::text(&panel, 65);
+    let text = super::tracking::text(&panel, Duration::from_secs(65));
     assert!(text.contains("#6 Name unresolved (tracked) · 5 confirmed items"));
     assert!(text.contains("+65s · #6 × 2"));
     assert!(text.contains("+2s · #6 × 3"));
@@ -83,4 +85,36 @@ fn loot_tracker_bounds_recent_entries_without_losing_item_totals() {
     assert_eq!(panel.omitted_drops, 1);
     assert_eq!(panel.loot_items, super::tracking::MAX_RECENT as u64 + 1);
     assert!(panel_text(&panel).contains("Earlier recent entries omitted: 1"));
+}
+
+#[test]
+fn loot_tracker_confirmed_tracked_entry_expires_at_sixty_seconds() {
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let item = NonZeroU32::MIN;
+    let mut panel = Panel {
+        selected: true,
+        tool: Tool::LootTracker,
+        loot_only_tracked: true,
+        loot_tracked: [item.get()].into(),
+        drop_race_names: [(1, "Cave rat".into())].into(),
+        ..Default::default()
+    };
+    apply_at(
+        &mut panel,
+        &[AnalyserFact::KillLoot {
+            race: Some(NonZeroU32::MIN),
+            corpse_items: vec![oteryn_client_runtime::analyser::AnalyserItemCount {
+                item_type: item,
+                count: NonZeroU16::MIN,
+            }],
+            gold: 0,
+        }],
+        10,
+    );
+    let entry = "+10s · #1 × 1 · Cave rat";
+    assert!(super::tracking::text(&panel, Duration::from_millis(69_999)).contains(entry));
+    let expired = super::tracking::text(&panel, Duration::from_secs(70));
+    assert!(!expired.contains(entry));
+    assert!(expired.contains("1 confirmed items"));
 }

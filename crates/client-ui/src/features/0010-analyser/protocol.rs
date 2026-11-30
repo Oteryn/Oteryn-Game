@@ -1,31 +1,42 @@
-use super::Panel;
+use super::{Panel, tracking};
 pub use oteryn_client_runtime::analyser::{AnalyserFact, AnalyserImpact};
+use std::time::Duration;
 /// Count kills only from Kill, never from loot fragments (analyser-emission-v1.md:7-13).
 pub fn apply(panel: &mut Panel, facts: &[AnalyserFact]) {
-    apply_at(panel, facts, panel.clock.seconds());
+    apply_timed(panel, facts, panel.clock.elapsed());
 }
 /// Shared reducer with an explicit monotonic time for deterministic replay.
 pub fn apply_at(panel: &mut Panel, facts: &[AnalyserFact], seconds: u64) {
+    apply_timed(panel, facts, Duration::from_secs(seconds));
+}
+
+fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
     if !panel.selected {
         return;
     }
-    let mut reports = std::mem::take(&mut panel.reports);
-    for report in reports.values_mut() {
-        report.swap(panel);
-        apply_facts(panel, facts, seconds);
-        report.swap(panel);
-    }
-    panel.reports = reports;
     for fact in facts {
-        if let AnalyserFact::KillLoot { corpse_items, .. } = fact {
+        if let AnalyserFact::KillLoot {
+            corpse_items, race, ..
+        } = fact
+        {
             for item in corpse_items {
-                super::tracking::check_value(panel, item.item_type.get(), panel.auto_track_value);
+                tracking::check_value(panel, item.item_type.get(), panel.auto_track_value);
             }
-            if corpse_items
+            let mut tracked = corpse_items
                 .iter()
-                .any(|item| panel.loot_tracked.contains(&item.item_type.get()))
-            {
+                .map(|item| item.item_type.get())
+                .filter(|id| panel.loot_tracked.contains(id))
+                .peekable();
+            if tracked.peek().is_some() {
                 panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
+                for item in tracked {
+                    if panel.pending_drop_alerts.len() == tracking::MAX_TRACKED {
+                        panel.pending_drop_alerts.pop_front();
+                    }
+                    panel
+                        .pending_drop_alerts
+                        .push_back(tracking::DropAlert { item, race: *race });
+                }
             } else {
                 let unresolved: Vec<_> = corpse_items
                     .iter()
@@ -41,9 +52,18 @@ pub fn apply_at(panel: &mut Panel, facts: &[AnalyserFact], seconds: u64) {
             }
         }
     }
-    apply_facts(panel, facts, seconds);
+    // Stamp drops in all reports after resolving any automatic selections.
+    let mut reports = std::mem::take(&mut panel.reports);
+    for report in reports.values_mut() {
+        report.swap(panel);
+        apply_facts(panel, facts, now);
+        report.swap(panel);
+    }
+    panel.reports = reports;
+    apply_facts(panel, facts, now);
 }
-fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], seconds: u64) {
+fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
+    let seconds = now.as_secs();
     for fact in facts {
         match fact {
             AnalyserFact::Kill { race } => {
@@ -76,7 +96,7 @@ fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], seconds: u64) {
                         panel,
                         item.item_type.get(),
                         u64::from(item.count.get()),
-                        seconds,
+                        now,
                         *race,
                     );
                     if let Some(row) = super::state::items::record_item(

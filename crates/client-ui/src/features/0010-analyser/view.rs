@@ -44,7 +44,7 @@ pub fn panel_text(panel: &Panel) -> String {
         super::Tool::Input => input_text(panel, panel.clock.seconds()),
         super::Tool::Session => session_text(panel),
         super::Tool::Party => super::party::text(panel),
-        super::Tool::LootTracker => super::tracking::text(panel, panel.clock.seconds()),
+        super::Tool::LootTracker => super::tracking::text(panel, panel.clock.elapsed()),
         super::Tool::Kills => super::kills::text(panel),
         super::Tool::Bosses => {
             tr!("Boss Tracker\r\nRefresh cooldowns and personal drop records").into()

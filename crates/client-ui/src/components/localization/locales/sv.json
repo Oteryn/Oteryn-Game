@@ -612,5 +612,8 @@
  "There is not enough room.": "Det finns inte tillräckligt med plats.",
  "This object is too heavy for you to carry.": "Föremålet är för tungt för dig att bära.",
  "Too far away.": "För långt bort.",
- "You cannot take this object.": "Du kan inte ta det här föremålet."
+ "You cannot take this object.": "Du kan inte ta det här föremålet.",
+ "Tracked drop: {item} from {creature}": "Spårat fynd: {item} från {creature}",
+ "Item #{item}": "Föremål #{item}",
+ "No recent drops match the tracked item selection\r\n": "Inga nya fynd matchar urvalet av spårade föremål\r\n"
 }
