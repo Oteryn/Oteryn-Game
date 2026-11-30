@@ -44,19 +44,6 @@ fn source_room(
     BossLeverCandidate,
     ChannelContentPin,
 )> {
-    source_room_with_beam_floor(creature, false)
-}
-
-fn source_room_with_beam_floor(
-    creature: &str,
-    beam_floor: bool,
-) -> TestResult<(
-    ContentActivationController,
-    QualifiedNativeEntryRoom,
-    QualifiedNativeEntryRoom,
-    BossLeverCandidate,
-    ChannelContentPin,
-)> {
     let world = fixture::fence(1)?.runtime_scope.world_id();
     let (controller, activation) =
         super::death_ml_loss_composed_fixtures::production_generation_with_pin(world, "content-1")?;
@@ -115,29 +102,7 @@ fn source_room_with_beam_floor(
                 ) == (x, y, z)
             })
         },
-        |key| {
-            let mut definition = crate::map::boot::native_item_definition(Some(native), key)?;
-            // The deployed fallback treats Items without a native projectile flag as
-            // blockers. Give the beam fixture an admitted strip of bare library floor.
-            if beam_floor
-                && matches!(
-                    key,
-                    "oteryn:item.tibia.i28284"
-                        | "oteryn:item.tibia.i28285"
-                        | "oteryn:item.tibia.i28286"
-                        | "oteryn:item.tibia.i28287"
-                        | "oteryn:item.tibia.i28288"
-                        | "oteryn:item.tibia.i28289"
-                        | "oteryn:item.tibia.i11422"
-                        | "oteryn:item.tibia.i11423"
-                        | "oteryn:item.tibia.i11424"
-                        | "oteryn:item.tibia.i11425"
-                )
-            {
-                definition.blocks_projectile = false;
-            }
-            Some(definition)
-        },
+        |key| crate::map::boot::native_item_definition(Some(native), key),
     )?;
     let cells = bundle
         .movement_cells(parent.movement_cells())
@@ -447,15 +412,29 @@ fn ghulosh_beam_lethal_settles_and_returns_the_book() -> TestResult {
         return Ok(());
     }
     super::kill_reward_e2e_fixtures::scenario_thread::run_async(|admin| {
-        library_activity_scenario(admin, GHULOSH)
+        library_activity_scenario(admin, GHULOSH, false)
+    })
+}
+
+#[test]
+fn ghulosh_beam_drains_credited_death_after_contributor_expires() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    super::kill_reward_e2e_fixtures::scenario_thread::run_async(|admin| {
+        library_activity_scenario(admin, GHULOSH, true)
     })
 }
 
 async fn brainstealer_scenario(admin: String) -> TestResult {
-    library_activity_scenario(admin, BRAINSTEALER).await
+    library_activity_scenario(admin, BRAINSTEALER, false).await
 }
 
-async fn library_activity_scenario(admin: String, creature: &str) -> TestResult {
+async fn library_activity_scenario(
+    admin: String,
+    creature: &str,
+    departed_contributor: bool,
+) -> TestResult {
     use crate::durability::activity_handoff::ActivityHandoffOwner;
     use crate::gameplay_transport::capabilities::{
         BUNDLE_WORLD_OFFERED_CAPABILITIES, SelectedCapabilities,
@@ -464,16 +443,15 @@ async fn library_activity_scenario(admin: String, creature: &str) -> TestResult 
     use oteryn_protocol_oteryn::boss_encounter::{self as wire, BossActivityReply};
 
     super::reset();
-    let slug = if creature == GHULOSH {
-        "ghulosh_beam"
-    } else {
-        "brainstealer_lever"
+    let slug = match (creature, departed_contributor) {
+        (GHULOSH, true) => "ghulosh_beam_departed",
+        (GHULOSH, false) => "ghulosh_beam",
+        _ => "brainstealer_lever",
     };
     let h = fixture::Harness::create_with_admission_seed(admin, slug, true, false).await?;
     let evidence = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
     super::house_transfer_fixtures::prepare_owned_session(&h).await?;
-    let (controller, parent, room, candidate, activation) =
-        source_room_with_beam_floor(creature, creature == GHULOSH)?;
+    let (controller, parent, room, candidate, activation) = source_room(creature)?;
     let active = controller.active().ok_or("active content")?;
     let template = controller
         .qualify_activity_template(&parent, &room, "content-1", &candidate)
@@ -540,7 +518,7 @@ async fn library_activity_scenario(admin: String, creature: &str) -> TestResult 
         template.minimum_level()
     };
     super::srx3_activity_source_fixture::prepare_player(&h, &owner, &mut leader, level).await?;
-    let peer = if creature == BRAINSTEALER {
+    let peer = if creature == BRAINSTEALER || departed_contributor {
         Some(super::m25_ahau_push_fixtures::prepare_peer_and_party(&h, &owner, &mut leader).await?)
     } else {
         None
@@ -595,7 +573,7 @@ async fn library_activity_scenario(admin: String, creature: &str) -> TestResult 
     let creatures = runtime.visible_entities().creatures;
     if creature == GHULOSH {
         drop(runtime);
-        return ghulosh_lethal_beam(&destination, leader).await;
+        return ghulosh_lethal_beam(&owner, &destination, leader, peer).await;
     }
     assert_eq!(creatures.len(), 1);
     let boss = runtime
@@ -615,12 +593,18 @@ async fn library_activity_scenario(admin: String, creature: &str) -> TestResult 
 }
 
 async fn ghulosh_lethal_beam(
+    origin: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     leader: crate::gameplay_transport::connection::AdmittedSession,
+    departing: Option<crate::gameplay_transport::connection::AdmittedSession>,
 ) -> TestResult {
     use crate::combat::CapturedRewardPrincipal;
     use crate::foundation::{CommandId, CommandRef, ExactActorRef, OwnerDamageCommand};
+    use crate::gameplay_transport::connection::{
+        ControlLossResult, FreshAdmissionAuthority, GraceExpiryResult,
+    };
     use crate::gameplay_transport::kill_reward::{KillSink, record_creature_kill};
+    use oteryn_protocol_oteryn::world_spatial::{StepDirection, StepDisposition};
     use oteryn_simulation_determinism::SemanticTimeMicros;
     use std::time::Duration;
 
@@ -696,6 +680,8 @@ async fn ghulosh_lethal_beam(
         owner.drive_head_source_death().await,
         "the ordinary Book death leaves the queue"
     );
+    let contributor = departing.unwrap_or(leader);
+    let contributor_actor = contributor.runtime_actor.ok_or("admitted contributor")?;
     let helper = {
         let mut runtime = owner.runtime.lock().await;
         let helper =
@@ -708,8 +694,11 @@ async fn ghulosh_lethal_beam(
             .borrow_exact_actor_commit_at_us(owner.owner_now().get())
             .commit_damage_for_bound_attacker(
                 helper,
-                player,
-                CommandRef::new(session, CommandId::new(1002).map_err(fixture::debug)?),
+                contributor_actor,
+                CommandRef::new(
+                    contributor.game_session_id,
+                    CommandId::new(1002).map_err(fixture::debug)?,
+                ),
                 0,
                 OwnerDamageCommand {
                     target: library::CONCENTRATED_DEATH.as_bytes(),
@@ -730,9 +719,32 @@ async fn ghulosh_lethal_beam(
         helper
     };
 
+    if let Some(departing) = departing {
+        assert_eq!(
+            origin.lose_control(departing, Duration::ZERO, None).await,
+            ControlLossResult::Recorded,
+        );
+        // Expiry first returns the lost Instance member to its origin.
+        assert_eq!(
+            origin.expire_control_loss(departing).await,
+            GraceExpiryResult::Unknown,
+        );
+        let returned = origin.activity_runtimes.current_connection(departing);
+        assert_ne!(returned.game_session_id, departing.game_session_id);
+        assert_eq!(
+            origin.expire_control_loss(returned).await,
+            GraceExpiryResult::Released,
+        );
+        let mut runtime = owner.runtime.lock().await;
+        assert!(matches!(
+            runtime.borrow_combat_death().top_damage_contributor(helper),
+            Ok(oteryn_gameplay_entities::carrier::TopDamagePrincipal::Gone)
+        ));
+    }
+
     let room = owner.rooms().gate_monster_ai().ok_or("combat room")?;
     // Find a clear line inside the boss room, independent of the entry alcove.
-    let (boss_at, helper_at) = {
+    let (player_at, boss_at, helper_at, direction) = {
         let mut runtime = owner.runtime.lock().await;
         let center = runtime
             .read_actor_position(boss)
@@ -757,7 +769,7 @@ async fn ghulosh_lethal_beam(
                         || flags.protection_zone)
                 })
         };
-        let (player_at, boss_at, helper_at) = (-4..=4)
+        let (player_at, boss_at, helper_at, direction) = (-4..=4)
             .flat_map(|dx| {
                 (-4..=4).map(move |dy| MovementLocalPosition {
                     x: center.x + dx,
@@ -767,18 +779,23 @@ async fn ghulosh_lethal_beam(
             })
             .filter(|&at| open(at))
             .find_map(|player_at| {
-                [(0, -1), (0, 1), (-1, 0), (1, 0)]
-                    .into_iter()
-                    .find_map(|(dx, dy)| {
-                        let at = |n| MovementLocalPosition {
-                            x: player_at.x + n * dx,
-                            y: player_at.y + n * dy,
-                            ..player_at
-                        };
-                        (-5..=3)
-                            .all(|n| open(at(n)))
-                            .then(|| (player_at, at(3), at(1)))
-                    })
+                [
+                    (0, -1, StepDirection::South),
+                    (0, 1, StepDirection::North),
+                    (-1, 0, StepDirection::East),
+                    (1, 0, StepDirection::West),
+                ]
+                .into_iter()
+                .find_map(|(dx, dy, away)| {
+                    let at = |n| MovementLocalPosition {
+                        x: player_at.x + n * dx,
+                        y: player_at.y + n * dy,
+                        ..player_at
+                    };
+                    (-5..=3)
+                        .all(|n| open(at(n)))
+                        .then(|| (player_at, at(3), at(1), away))
+                })
             })
             .ok_or("walkable beam line inside the Ghulosh room")?;
         let before = runtime
@@ -787,18 +804,21 @@ async fn ghulosh_lethal_beam(
         runtime
             .relocate_arena_player(player, session, before, player_at)
             .map_err(fixture::debug)?;
-        (boss_at, helper_at)
+        (player_at, boss_at, helper_at, direction)
     };
     let started = owner.owner_now().get();
+    let _clock = owner.freeze_owner_clock_for_test();
     let entered = std::sync::Arc::new(tokio::sync::Notify::new());
     let resume = std::sync::Arc::new(tokio::sync::Notify::new());
-    owner
-        .states
-        .spell_states
-        .lock()
-        .await
-        .native_profile_pass
-        .ghulosh_map_read_pause = Some((entered.clone(), resume.clone()));
+    let returning = std::sync::Arc::new(tokio::sync::Notify::new());
+    let finish_return = std::sync::Arc::new(tokio::sync::Notify::new());
+    {
+        let mut states = owner.states.spell_states.lock().await;
+        states.native_profile_pass.ghulosh_map_read_pause = Some((entered.clone(), resume.clone()));
+        states.native_profile_pass.ghulosh_profile_return_pause =
+            Some((returning.clone(), finish_return.clone()));
+    }
+    let mut step_completed = false;
     let mut runtime_was_available = false;
     let mut death_time = None;
     for turn in 1..=120 {
@@ -815,25 +835,57 @@ async fn ghulosh_lethal_beam(
             }
         }
         let now = SemanticTimeMicros::from_micros(started + turn * 1_000_000);
+        owner
+            .states
+            .test_owner_time
+            .store(now.get() + 1, std::sync::atomic::Ordering::Relaxed);
         let finished = tokio::sync::Notify::new();
         let drive = async {
             owner.drain_monster_melee_at(now).await;
             finished.notify_one();
         };
         let observe = async {
-            tokio::select! {
-                () = entered.notified() => {
-                    assert!(owner.runtime.try_lock().is_ok(), "beam Map DATA must leave the Instance runtime available");
-                    owner.states.spell_states.lock().await.native_profile_pass.ghulosh_map_read_pause = None;
-                    resume.notify_one();
-                    true
+            let mut moved_during_read = false;
+            loop {
+                tokio::select! {
+                    () = returning.notified() => {
+                        let lookup = tokio::time::timeout(
+                            Duration::from_secs(1), origin.resolve_runtime_view(leader),
+                        ).await;
+                        finish_return.notify_one();
+                        assert!(matches!(lookup, Ok(Ok(Some(_)))), "the Instance lookup completes before the profile holder returns");
+                        runtime_was_available = true;
+                    }
+                    () = entered.notified() => {
+                        assert!(owner.runtime.try_lock().is_ok(), "beam Map DATA must leave the Instance runtime available");
+                        owner.states.spell_states.lock().await.native_profile_pass.ghulosh_map_read_pause = None;
+                        let moved = tokio::time::timeout(
+                            Duration::from_secs(1), owner.paced_step(player, session, direction),
+                        ).await;
+                        resume.notify_one();
+                        assert!(matches!(moved, Ok((step, _)) if step.disposition == StepDisposition::Moved),
+                            "a same-Instance STEP completes during the beam's Map read: {moved:?}");
+                        moved_during_read = true;
+                        let mut runtime = owner.runtime.lock().await;
+                        let before = runtime.read_actor_position(player).map_err(fixture::debug)?;
+                        runtime.relocate_arena_player(player, session, before, player_at)
+                            .map_err(fixture::debug)?;
+                    }
+                    () = finished.notified() => break,
                 }
-                () = finished.notified() => false,
             }
+            Ok::<bool, Box<dyn std::error::Error>>(moved_during_read)
         };
         let ((), observed) = tokio::join!(drive, observe);
-        runtime_was_available |= observed;
         let runtime = owner.runtime.lock().await;
+        if observed? {
+            assert_eq!(
+                runtime.live_creature_health(helper),
+                Some(1_200),
+                "the intervening STEP invalidates the retained map observation"
+            );
+            step_completed = true;
+        }
         if let Some(notice) = runtime
             .next_source_creature_death()
             .map_err(fixture::debug)?
@@ -872,6 +924,13 @@ async fn ghulosh_lethal_beam(
         runtime_was_available,
         "the scheduled beam reached its detached map read"
     );
-    eprintln!("POSTGRES_CASE_COMPLETED ghulosh_beam_lethal_settles_and_returns_the_book");
+    assert!(
+        step_completed,
+        "the same-Instance STEP ran during the scheduled beam"
+    );
+    eprintln!(
+        "POSTGRES_CASE_COMPLETED ghulosh_lethal_beam departed={}",
+        departing.is_some()
+    );
     Ok(())
 }

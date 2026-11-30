@@ -132,6 +132,7 @@ pub fn native_item_definition(
     });
     let attributes = profile.map(|profile| &profile.attributes);
     let passable = library_bookstand::is_passable_scenery(key, revision);
+    let projectile_clear = passable || library_bookstand::is_projectile_clear_floor(key, revision);
     Some(ItemDefinition {
         reference,
         solid: attributes
@@ -139,7 +140,7 @@ pub fn native_item_definition(
             .or_else(|| passable.then_some(false)),
         blocks_projectile: attributes
             .and_then(|attributes| attributes.blocks_projectile)
-            .unwrap_or(!passable),
+            .unwrap_or(!projectile_clear),
         pickupable,
         door,
     })

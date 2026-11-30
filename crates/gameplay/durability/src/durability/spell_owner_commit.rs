@@ -34,6 +34,7 @@ pub struct SpellLane {
 /// contended: it is reached only through the lane guard, and it makes a permit `Sync`.
 #[derive(Default)]
 struct SpellLaneState {
+    acquisitions: u64,
     unresolved: std::sync::Mutex<Option<Box<dyn Any + Send>>>,
 }
 
@@ -50,6 +51,12 @@ impl SpellLaneState {
 pub struct SpellLanePermit {
     scope: RuntimeScopeRefV1,
     guard: tokio::sync::OwnedMutexGuard<SpellLaneState>,
+}
+
+/// Predecessor of a detached current-map observation on this exact lane.
+pub struct SpellLaneReadFence {
+    lane: std::sync::Weak<tokio::sync::Mutex<SpellLaneState>>,
+    acquisitions: u64,
 }
 
 /// The lane acquired while an attempt is parked in `unresolved`. It yields a permit only through
@@ -87,7 +94,8 @@ impl SpellLane {
     /// Waits for the lane. Returns the permit, or the [`UnresolvedLane`] while a committed or
     /// possibly committed attempt still waits for its install.
     pub async fn acquire(&self) -> Result<SpellLanePermit, UnresolvedLane> {
-        let guard = Arc::clone(&self.state).lock_owned().await;
+        let mut guard = Arc::clone(&self.state).lock_owned().await;
+        guard.acquisitions = guard.acquisitions.wrapping_add(1);
         let permit = SpellLanePermit {
             scope: self.scope,
             guard,
@@ -99,10 +107,26 @@ impl SpellLane {
         }
     }
 
+    /// Publish detached DATA only if no spell-lane owner has intervened.
+    pub fn try_resume_read(&self, fence: &SpellLaneReadFence) -> Option<SpellLanePermit> {
+        if !fence.lane.ptr_eq(&Arc::downgrade(&self.state)) {
+            return None;
+        }
+        let mut guard = Arc::clone(&self.state).try_lock_owned().ok()?;
+        if guard.acquisitions != fence.acquisitions {
+            return None;
+        }
+        guard.acquisitions = guard.acquisitions.wrapping_add(1);
+        let permit = SpellLanePermit { scope: self.scope, guard };
+        (!permit.has_unresolved()).then_some(permit)
+    }
+
     /// A Channel reload from durable truth (§1.6): the in-memory attempt is dropped with the
     /// runtime it belonged to.
     pub async fn clear_after_reload(&self) {
-        *self.state.lock().await.unresolved() = None;
+        let mut state = self.state.lock().await;
+        state.acquisitions = state.acquisitions.wrapping_add(1);
+        *state.unresolved() = None;
     }
 }
 
@@ -127,6 +151,13 @@ impl UnresolvedLane {
 }
 
 impl SpellLanePermit {
+    pub fn read_fence(&self) -> SpellLaneReadFence {
+        SpellLaneReadFence {
+            lane: Arc::downgrade(tokio::sync::OwnedMutexGuard::mutex(&self.guard)),
+            acquisitions: self.guard.acquisitions,
+        }
+    }
+
     /// Infallible fresh scoped permit for the MINT test-support facade. The typed
     /// scope has already been validated; acquiring its empty lane cannot fail.
     #[cfg(any(test, feature = "test-support"))]

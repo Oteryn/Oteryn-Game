@@ -1,9 +1,8 @@
-//! Ghulosh's retained physical proposal reads Map/Item DATA outside the runtime lock.
+//! Ghulosh reads Map/Item DATA without holding the runtime or spell lane.
 use super::*;
 use crate::durability::DurabilityError;
-use crate::durability::spell_item_transaction::{
-    assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
-};
+use crate::durability::spell_item_transaction::run_detached_spell_map_read;
+use crate::durability::spell_owner_commit::SpellLaneReadFence;
 use crate::foundation::MovementPositionSnapshot;
 use crate::movement::monster_map::PreparedMonsterMapRead;
 use std::collections::BTreeSet;
@@ -52,7 +51,7 @@ impl BeamPose {
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(in crate::gameplay_transport) async fn drain_detached_ghulosh_beam(
         &self,
-        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
+        lane_fence: &SpellLaneReadFence,
         room: &QualifiedNativeEntryRoom,
         native: &NativeGameplayState,
         now: u64,
@@ -169,27 +168,29 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         };
         let mut context = (
-            self, permit, room, native, pending, proposal, source, pose, tiles, map,
+            self, lane_fence, room, native, pending, proposal, source, pose, tiles, map,
         );
-        self.root
-            .try_issue_background_semantic_pass()
-            .map_err(|_| ())?
-            .run_with_context(&mut context, move |holder, deadline, context| {
+        run_detached_spell_map_read(
+            self.root,
+            self.character,
+            self.holder,
+            scope,
+            generation,
+            &mut context,
+            move |observation, context| {
                 Box::pin(async move {
-                    let (owner, permit, room, native, pending, proposal, source, pose, tiles, map) =
-                        context;
-                    let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
-                    let authority = assert_spell_item_scope_in_transaction(
-                        &mut tx,
-                        permit,
-                        owner.root,
-                        owner.character,
-                        owner.holder,
-                        scope,
-                        generation,
-                    )
-                    .await
-                    .map_err(|_| DurabilityError::Unavailable)?;
+                    let (
+                        owner,
+                        lane_fence,
+                        room,
+                        native,
+                        pending,
+                        proposal,
+                        source,
+                        pose,
+                        tiles,
+                        map,
+                    ) = context;
                     #[cfg(test)]
                     if map.is_some()
                         && let Some((entered, resume)) = pause_read
@@ -199,14 +200,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     let read = match map {
                         Some(map) => Some(
-                            map.read(&mut tx, &authority)
+                            map.observe(observation)
                                 .await
                                 .ok_or(DurabilityError::Unavailable)?,
                         ),
                         None => None,
                     };
                     {
-                        let mut runtime = owner.runtime.lock().await;
+                        let permit = owner
+                            .spell_lane
+                            .try_resume_read(lane_fence)
+                            .ok_or(DurabilityError::Unavailable)?;
+                        permit.check_scope(scope)?;
+                        let mut runtime = owner
+                            .runtime
+                            .try_lock()
+                            .map_err(|_| DurabilityError::Unavailable)?;
                         let mut states = owner
                             .states
                             .spell_states
@@ -311,11 +320,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .advance(cursor)
                             .map_err(|_| DurabilityError::Unavailable)?;
                     }
-                    tx.rollback().await?;
                     Ok(())
                 })
-            })
-            .await
-            .map_err(|_| ())
+            },
+        )
+        .await
+        .map_err(|_| ())
     }
 }

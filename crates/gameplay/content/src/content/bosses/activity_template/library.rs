@@ -52,7 +52,7 @@ pub(super) fn resolve_capture(candidate: &mut BossLeverCandidate) {
                 .map(str::to_owned)
                 .into();
         }
-        _ => return,
+        _ => (),
     }
 }
 

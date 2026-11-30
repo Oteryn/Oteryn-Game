@@ -646,15 +646,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             states.source_death_action = None;
             states.source_death_action_ready = false;
         }
-        let refused = attack
+        let queued_drop = attack.kills().has_source_drop(&begin);
+        let mut refused = attack
             .kills()
             .source_drop_refusal(runtime, &begin)?
             .is_some();
+        if !queued_drop
+            && !refused
+            && begin.has_reward_damage_credit()
+            && begin.definition_key()
+                == crate::content::bosses::activity_template::library::CONCENTRATED_DEATH
+            && matches!(
+                runtime
+                    .borrow_combat_death()
+                    .top_damage_contributor(begin.actor()),
+                Ok(oteryn_gameplay_entities::carrier::TopDamagePrincipal::Gone)
+            )
+        {
+            // The beam had no live reward principal. A retired exact session cannot
+            // return to this ledger entry, so finish without a reward or corpse MINT.
+            refused = true;
+        }
         // A rowless corpse needs the closed uncredited physical port. Do not
         // discard its only completion capability before that pending work is
         // retained; ordinary credited entries retain it in their existing queue.
         // An original terminal reward refusal instead finishes without a MINT.
-        if !attack.kills().has_source_drop(&begin)
+        if !queued_drop
             && !refused
             && native
                 .reward_table()

@@ -275,6 +275,36 @@ pub(crate) async fn read_reference_parties(
     parties
 }
 
+pub(super) fn is_detached_ghulosh_beam(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    native: &NativeGameplayState,
+    pending: &retained::PendingProfilePass,
+) -> Result<bool, ()> {
+    if !pending.consumers_ready()? {
+        return Ok(false);
+    }
+    let (cursor, entry) = pending.current()?;
+    let Some(entry) = entry else {
+        return Ok(false);
+    };
+    let proposal = entry.proposal;
+    if !matches!(
+        cursor,
+        retained::Cursor::Proposal(_, retained::Consumer::Physical)
+    ) || proposal.ability.key != crate::content::bosses::activity_template::library::DEATH_BEAM
+    {
+        return Ok(false);
+    }
+    let Some(mut source) = source_for(runtime, native, &proposal) else {
+        return Ok(false);
+    };
+    Ok(proposal.ability == source.ability
+        && states
+            .native_callbacks
+            .qualify_ghulosh_beam(proposal.issuer, &mut source)?)
+}
+
 // Runtime, Item transaction and player states stay locked from these independent reads
 // through execution. Each pulse uses facts for its own source, target and current owner stamp.
 #[allow(clippy::too_many_arguments)]
@@ -322,7 +352,8 @@ pub(super) async fn execute_proposals(
             if proposal.ability != parent_source.ability {
                 continue;
             }
-            // Keep the physical cursor until the detached owner has read the beam.
+            // The retained pass hands this beam to its detached reader before
+            // ordinary physical execution. Refuse if it reaches this path.
             return Err(());
         }
         let source = match parent_source.selected_variant(proposal) {
