@@ -47,7 +47,7 @@ fn busy_holder_join_shared_deadline_postgres() -> TestResult {
                         let h =
                             Harness::create_with_admission_seed(admin.clone(), tag, true, false)
                                 .await?;
-                        let result = exercise(&h, expire, false).await;
+                        let result = exercise(&h, expire, false, false).await;
                         h.cleanup().await?;
                         result?;
                     }
@@ -68,14 +68,29 @@ fn busy_holder_fresh_commit_without_ack_retains_exact_reservation_postgres() -> 
     super::kill_reward_e2e_fixtures::scenario_thread::run("fresh-commit-without-ack", move || {
         crate::bestiary_postgres_harness::runtime()?.block_on(async move {
             let h = Harness::create_with_admission_seed(admin, "fresh_commit_no_ack", true, false).await?;
-            let result = exercise(&h, true, true).await;
+            let result = exercise(&h, true, true, false).await;
             h.cleanup().await?;
             result
         })
     })
 }
 
-async fn exercise(h: &Harness, expire: bool, ambiguous: bool) -> TestResult {
+#[test]
+fn fresh_join_keeps_promotion_when_optional_stage_times_out_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("join-promotion", move || {
+        crate::bestiary_postgres_harness::runtime()?.block_on(async move {
+            let h = Harness::create_with_admission_seed(admin, "join_promotion", true, false).await?;
+            let result = exercise(&h, false, false, true).await;
+            h.cleanup().await?;
+            result
+        })
+    })
+}
+
+async fn exercise(h: &Harness, expire: bool, ambiguous: bool, promoted: bool) -> TestResult {
     let source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
     let now = i64::try_from(
         std::time::SystemTime::now()
@@ -114,6 +129,13 @@ async fn exercise(h: &Harness, expire: bool, ambiguous: bool) -> TestResult {
         },
     )
     .map_err(debug)?;
+    if promoted {
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_character_promotions (character_id,purchase_occurrence_id) VALUES (encode($1,'hex')::uuid,game_character_uuid_v7())")
+            .bind(id(41).as_slice()).execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
     if expire && !ambiguous {
         // An unissued attempt keeps the same authenticated grant usable.
         let mut held = h.root.try_acquire_ready()?;
@@ -149,11 +171,22 @@ async fn exercise(h: &Harness, expire: bool, ambiguous: bool) -> TestResult {
         let joining = admit_frame_by(&mut server, &frame, &owner, &Identifiers, deadline);
         let outcome = if ambiguous {
             FRESH_COMMIT_ACK_BARRIER.scope(barrier.clone(), joining).await
+        } else if promoted {
+            crate::gameplay_transport::connection::STALL_OPTIONAL_JOIN_STAGE.scope(
+                (),
+                FRESH_SPELL_ADMISSION_BARRIER.scope(barrier.clone(), joining),
+            ).await
         } else {
             FRESH_SPELL_ADMISSION_BARRIER.scope(barrier.clone(), joining).await
         };
         let end = match outcome {
-            Ok(admitted) => serve_admitted_by(&mut server, admitted, &owner, IDLE_LIVENESS, Some(deadline)).await,
+            Ok(admitted) => {
+                if promoted {
+                    assert!(owner.states.premium_sessions.lock().map_err(|_| "Premium sessions")?
+                        .promoted(admitted.game_session_id));
+                }
+                serve_admitted_by(&mut server, admitted, &owner, IDLE_LIVENESS, Some(deadline)).await
+            },
             Err(end) => end,
         };
         drop(server);
@@ -246,17 +279,22 @@ async fn exercise(h: &Harness, expire: bool, ambiguous: bool) -> TestResult {
         "the expired committed join preserves its original grant receipt"
     );
     if ambiguous {
-        let pending = recovery.ok_or("fresh COMMIT lost its reconciliation owner")?;
+        let mut pending = recovery.ok_or("fresh COMMIT lost its reconciliation owner")?;
         assert!(!pending.committed && pending.source.runtime_actor.is_none());
-        let settled = owner.settle_unpublished_join(&pending, pending.source).await
+        let ended = pending.source;
+        let settled = owner.settle_unpublished_join(&mut pending, ended).await
             .map_err(|()| "reconcile ambiguous COMMIT")?;
+        let retried = owner.settle_unpublished_join(&mut pending, ended).await
+            .map_err(|()| "retry after the reservation was consumed")?;
         assert_eq!(settled.game_session_id, pending.source.game_session_id);
         assert!(settled.runtime_actor.is_some() && settled.item_fence.is_some());
+        assert_eq!(retried.runtime_actor, settled.runtime_actor);
+        assert_eq!(retried.item_fence, settled.item_fence);
         return Ok(());
     }
-    if let (ConnectionEnd::AdmittedThenDisconnected(ended), Some(pending)) = (end, recovery) {
+    if let (ConnectionEnd::AdmittedThenDisconnected(ended), Some(mut pending)) = (end, recovery) {
         let ended = owner
-            .settle_unpublished_join(&pending, ended)
+            .settle_unpublished_join(&mut pending, ended)
             .await
             .map_err(|()| "settle committed join")?;
         assert_eq!(

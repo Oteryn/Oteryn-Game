@@ -520,6 +520,43 @@ impl DurabilityRoot {
             .await?
     }
 
+    /// Retire the exact committed House successor whose saved tile could not
+    /// be installed. No actor-end snapshot exists for this unpublished session.
+    pub async fn release_unplaced_house_admission(
+        &self,
+        node: &NodeIncarnationProof,
+        expected: super::item_transfer::CurrentCharacterItemFence,
+        transport: crate::foundation::AuthenticatedTransportRefV1,
+        account: &str,
+    ) -> Result<(), DurabilityError> {
+        let store = fresh_admission::FreshAdmissionStore::from_root(self.clone())
+            .with_house_release_owner(node);
+        let (current, now) = store.current_session_at(expected.game_session_id).await?;
+        if current.session_state() != crate::foundation::GameSessionState::Active
+            || current.current_transport() != Some(transport)
+            || current.current_game_session_id() != expected.game_session_id
+            || current.current_character_lease().character_id().as_bytes() != expected.character_id.as_bytes()
+            || current.current_character_lease().generation() != expected.character_lease_generation
+            || current.current_connection_generation() != expected.connection_generation
+            || current.current_runtime_scope() != expected.runtime_scope
+            || current.current_scope_generation() != expected.scope_ownership_generation
+        {
+            return Ok(());
+        }
+        let Some(receipt) = self.house_transfer_recovery(expected.game_session_id).await? else {
+            return Err(DurabilityError::CommitRejected);
+        };
+        if !receipt.admission_restore || receipt.started {
+            return Err(DurabilityError::CommitRejected);
+        }
+        let Some(release) = store.prepare_current_claims_release(current, now, account).await?
+        else {
+            return Ok(());
+        };
+        store.release(&release).await?;
+        Ok(())
+    }
+
     /// Release the entry tile of a COMMITTED handoff once the destination placed the Character
     /// or can no longer place it. `node` must hold the house scope at the destination
     /// generation. Placement is proven by the persisted destination session: it was bound to a

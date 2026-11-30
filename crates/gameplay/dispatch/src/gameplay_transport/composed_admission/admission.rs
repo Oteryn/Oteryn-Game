@@ -469,8 +469,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     entry.retain();
                 }
                 if admitted.game_session_id == attempt.game_session_id {
+                    self.admit_promotion(admitted.game_session_id).await?;
                     let _ = connection::join_optional_stage(async {
-                        self.admit_promotion(admitted.game_session_id).await;
                         self.refresh_session_titles(admitted.game_session_id).await;
                     })
                     .await;
@@ -484,8 +484,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             connection::join_recovery::retain_channel_entry_started();
             let admitted = self.finish_channel_entry(source, &request).await?;
             connection::join_recovery::retain_committed_session(admitted);
+            self.admit_promotion(admitted.game_session_id).await?;
             let refreshed = connection::join_optional_stage(async {
-                self.admit_promotion(admitted.game_session_id).await;
                 self.refresh_session_titles(admitted.game_session_id).await;
                 if let Ok(target) =
                     oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())

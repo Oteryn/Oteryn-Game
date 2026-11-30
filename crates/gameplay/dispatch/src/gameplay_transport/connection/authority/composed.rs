@@ -236,7 +236,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn settle_unpublished_join(
         &self,
-        pending: &super::UnpublishedJoin,
+        pending: &mut super::UnpublishedJoin,
         ended: AdmittedSession,
     ) -> Result<AdmittedSession, ()> {
         self.reconcile_unpublished_join(pending, ended).await
@@ -2262,7 +2262,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         entry: item_view::ItemKey,
     ) -> Result<
         crate::durability::item_transfer::ItemTransferOutcome,
-        crate::combat_pickup::GroundPickupError,
+        crate::gameplay_transport::item_move::CorpsePickupError,
     > {
         let result =
             item_ref_admission::take_corpse_entry(self, actor, command, corpse, entry).await;

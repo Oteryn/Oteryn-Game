@@ -48,6 +48,7 @@ pub(in crate::gameplay_transport) enum HouseJoinStage {
     Prepared,
     Issuing,
     Committed(Box<AdmittedSession>),
+    PlacementRefused(crate::durability::item_transfer::CurrentCharacterItemFence),
 }
 
 #[derive(Default)]

@@ -87,30 +87,40 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(Approach::Ready);
         }
 
-        let doors = self.door.lock().await.blocking_cells().clone();
-        let runtime = self.runtime.lock().await;
-        if runtime.house_actor_state(actor, session).ok()? != state {
-            return None;
-        }
         let request = HouseStepReadRequest {
             fence,
             origin_channel: *self.channel_id.as_bytes(),
             house,
-            content_digest: runtime.content_pin().server_artifact_digest(),
+            content_digest: self
+                .runtime
+                .lock()
+                .await
+                .content_pin()
+                .server_artifact_digest(),
         };
         let diagonal = admitted
             .continuity
             .selected_capabilities
             .contains(oteryn_protocol_oteryn::world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1);
-        let mut context = (self, &runtime, &state.house, &doors, Approach::Unavailable);
+        let mut context = (self, state, Approach::Unavailable);
         self.root
             .with_house_step_read(
                 self.character,
                 self.holder,
                 request,
                 &mut context,
-                move |read, context| {
-                    let (owner, runtime, house, doors, route) = context;
+                move |read, (owner, state, route)| {
+                    let (Ok(runtime), Ok(doors)) =
+                        (owner.runtime.try_lock(), owner.door.try_lock())
+                    else {
+                        return false;
+                    };
+                    if !runtime
+                        .house_actor_state(actor, session)
+                        .is_ok_and(|current| current == *state)
+                    {
+                        return false;
+                    }
                     let Some(items) = owner
                         .active_generation
                         .and_then(crate::content::ActiveGeneration::native_gameplay)
@@ -122,9 +132,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let blocker = HouseBlocker {
                         cells,
                         bundle: owner.bundle_map(),
-                        house,
+                        house: &state.house,
                         items: &items,
-                        doors,
+                        doors: doors.blocking_cells(),
                     };
                     let tile_cost = |at| {
                         let tile = cell(at);
@@ -157,7 +167,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .ok()?;
-        Some(context.4)
+        Some(context.2)
     }
 
     pub(in crate::gameplay_transport) async fn house_paced_step(
@@ -189,9 +199,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(fence) = crate::gameplay_transport::item_fence_of(current) else {
             return (StepOutcome::rejected(), None);
         };
-        let doors = self.door.lock().await.blocking_cells().clone();
-        let mut runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        let runtime = self.runtime.lock().await;
+        let states = self.states.spell_states.lock().await;
         let Ok(expected) = runtime.read_house_movement(actor, session) else {
             return (StepOutcome::rejected(), None);
         };
@@ -222,34 +231,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             house,
             content_digest: runtime.content_pin().server_artifact_digest(),
         };
-        let mut turn = Turn {
-            owner: self,
-            runtime: &mut runtime,
-            states: &mut states,
-            actor,
-            session,
-            fence,
-            expected,
-            direction,
-            doors,
-            outcome: (StepOutcome::rejected(), None),
-        };
+        drop(states);
+        drop(runtime);
+        let mut context = (self, expected, (StepOutcome::rejected(), None));
         let _ = self
             .root
             .with_house_step_read(
                 self.character,
                 self.holder,
                 request,
-                &mut turn,
-                |read, turn| turn.apply(read),
+                &mut context,
+                move |read, (owner, expected, outcome)| {
+                    let (Ok(mut runtime), Ok(mut states), Ok(doors)) = (
+                        owner.runtime.try_lock(),
+                        owner.states.spell_states.try_lock(),
+                        owner.door.try_lock(),
+                    ) else {
+                        return false;
+                    };
+                    let mut turn = Turn {
+                        owner,
+                        runtime: &mut runtime,
+                        states: &mut states,
+                        actor,
+                        session,
+                        fence,
+                        expected: expected.clone(),
+                        direction,
+                        doors: doors.blocking_cells(),
+                        outcome: (StepOutcome::rejected(), None),
+                    };
+                    let moved = turn.apply(read);
+                    *outcome = turn.outcome;
+                    if moved {
+                        owner.states.chat.close_out_of_range(&runtime, session);
+                    }
+                    moved
+                },
             )
             .await;
-        let outcome = turn.outcome;
-        // Native publication is known even if SQL cleanup or entry release failed.
-        if outcome.0.disposition == StepDisposition::Moved {
-            self.states.chat.close_out_of_range(&runtime, session);
-        }
-        outcome
+        context.2
     }
 }
 
@@ -262,7 +283,7 @@ struct Turn<'turn, 'root, 'authority, 'scope> {
     fence: crate::durability::item_transfer::CurrentCharacterItemFence,
     expected: HouseMovementSnapshot,
     direction: StepDirection,
-    doors: BTreeSet<LogicalCell>,
+    doors: &'turn BTreeSet<LogicalCell>,
     outcome: Reply,
 }
 
@@ -364,7 +385,7 @@ impl Turn<'_, '_, '_, '_> {
             bundle: self.owner.bundle_map(),
             house: &current.state().house,
             items: &items,
-            doors: &self.doors,
+            doors: self.doors,
         };
         let pvp = crate::gameplay_transport::pvp_live::PvpBlocker {
             inner: &blocker,
@@ -709,26 +730,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(house) = HouseId::new(self.world_id, &state.house) else {
             return Ok(false);
         };
-        let doors = self.door.lock().await.blocking_cells().clone();
         let record = self
             .placed_record(&runtime, movement(state.position))
             .record;
-        let mut context = PlacementCheck {
-            owner: self,
-            runtime: &runtime,
-            candidate: &state,
-            record: &record,
-            doors: &doors,
-            except: Some(actor),
-            retain_hireling_overlap: true,
-            valid: false,
-        };
+        drop(runtime);
         let request = HouseStepReadRequest {
             fence,
             origin_channel: *self.channel_id.as_bytes(),
             house,
-            content_digest: runtime.content_pin().server_artifact_digest(),
+            content_digest: record.server_artifact_digest,
         };
+        let mut context = (self, state, record, None);
         let result = self
             .root
             .with_house_step_read(
@@ -736,19 +748,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 self.holder,
                 request,
                 &mut context,
-                |read, context| {
-                    context.valid =
-                        context.validates(crate::durability::house_transfer::HouseAdmissionRead {
-                            interior: read.interior,
-                            hirelings: read.hirelings,
-                        });
+                move |read, (owner, state, record, valid)| {
+                    let (Ok(runtime), Ok(doors)) =
+                        (owner.runtime.try_lock(), owner.door.try_lock())
+                    else {
+                        return false;
+                    };
+                    *valid = Some(
+                        runtime
+                            .house_actor_state(actor, session)
+                            .is_ok_and(|held| held == *state)
+                            && PlacementCheck {
+                                owner,
+                                runtime: &runtime,
+                                candidate: state,
+                                record,
+                                doors: doors.blocking_cells(),
+                                except: Some(actor),
+                                retain_hireling_overlap: true,
+                            }
+                            .validates(
+                                crate::durability::house_transfer::HouseAdmissionRead {
+                                    interior: read.interior,
+                                    hirelings: read.hirelings,
+                                },
+                            ),
+                    );
                     false
                 },
             )
             .await;
         match result {
             Err(crate::durability::DurabilityError::CommitRejected) => Ok(false),
-            otherwise => otherwise.map(|_| context.valid),
+            otherwise => otherwise.and(
+                context
+                    .3
+                    .ok_or(crate::durability::DurabilityError::RootUnavailable),
+            ),
         }
     }
 }
@@ -761,7 +797,6 @@ pub(super) struct PlacementCheck<'a, 'root, 'authority, 'scope> {
     pub doors: &'a BTreeSet<LogicalCell>,
     pub except: Option<ExactActorRef>,
     pub retain_hireling_overlap: bool,
-    pub valid: bool,
 }
 impl PlacementCheck<'_, '_, '_, '_> {
     pub(super) fn validates(

@@ -46,10 +46,9 @@ async fn pause_saved_house_join(after_commit: bool) {
 
 struct RestoreCheck<'a, 'r, 'c, 's> {
     owner: &'a ComposedFreshAdmission<'r, 'c, 's>,
-    runtime: &'a crate::foundation::ChannelRuntimeV1,
     candidate: HouseActorState,
     saved: &'a ScopedLastPosition,
-    doors: &'a std::collections::BTreeSet<crate::content::LogicalCell>,
+    contended: bool,
     actor: ExactActorRef,
 }
 
@@ -281,19 +280,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         retain_house_join(pending_source, &request, &candidate);
         #[cfg(test)]
         pause_saved_house_join(false).await;
-        let (ack, mut runtime, lane, mut house) = loop {
+        let (ack, lane, mut house) = loop {
             retry
                 .retry_unavailable(async || self.reserve_precondition().await)
                 .await?;
             let lane = self.spell_lane_permit().await.ok_or(Unavailable)?;
-            let runtime = self.runtime.lock().await;
-            let doors = self.door.lock().await.blocking_cells().clone();
             let mut check = RestoreCheck {
                 owner: self,
-                runtime: &runtime,
                 candidate: candidate.clone(),
                 saved: &saved,
-                doors: &doors,
+                contended: false,
                 actor,
             };
             retain_house_stage(HouseJoinStage::Issuing);
@@ -313,15 +309,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             return false;
                         };
                         check.candidate.generation = generation;
+                        let (Ok(runtime), Ok(doors)) =
+                            (check.owner.runtime.try_lock(), check.owner.door.try_lock())
+                        else {
+                            check.contended = true;
+                            return false;
+                        };
                         PlacementCheck {
                             owner: check.owner,
-                            runtime: check.runtime,
+                            runtime: &runtime,
                             candidate: &check.candidate,
                             record: &check.saved.position.record,
-                            doors: check.doors,
+                            doors: doors.blocking_cells(),
                             except: Some(check.actor),
                             retain_hireling_overlap: false,
-                            valid: false,
                         }
                         .validates(read)
                     },
@@ -332,11 +333,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     #[cfg(test)]
                     pause_saved_house_join(true).await;
                     let house = check.candidate;
-                    break (ack, runtime, lane, house);
+                    break (ack, lane, house);
                 }
-                Err(crate::durability::DurabilityError::RootUnavailable) => {
+                Err(error)
+                    if check.contended
+                        || matches!(error, crate::durability::DurabilityError::RootUnavailable) =>
+                {
                     retain_house_stage(HouseJoinStage::Prepared);
-                    drop(runtime);
                     drop(lane);
                     if !retry.retries_unavailable(Unavailable).await {
                         return Err(Unavailable);
@@ -378,16 +381,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             item_fence: Some(committed_fence),
         };
         retain_house_stage(HouseJoinStage::Committed(Box::new(admitted)));
-        runtime
-            .restore_admitted_house_actor(
-                actor,
-                attempt.game_session_id,
-                destination,
-                source.current_character_lease(),
-                house,
-            )
-            .map_err(|_| Unavailable)?;
-        drop(runtime);
+        let install = unpublished::SavedHousePlacement {
+            source: attempt.game_session_id,
+            source_lease: source.current_character_lease(),
+            actor,
+            house,
+            record: saved.position.record,
+        };
+        let installed = retry
+            .retry_unavailable(async || {
+                self.place_saved_house(committed_fence, &history.house, &install)
+                    .await
+                    .map_err(|_| Unavailable)
+            })
+            .await?;
+        if !installed {
+            retain_house_stage(HouseJoinStage::PlacementRefused(committed_fence));
+            return Err(Rejected);
+        }
         drop(lane);
         let (current, _) = retry
             .retry_unavailable(async || {

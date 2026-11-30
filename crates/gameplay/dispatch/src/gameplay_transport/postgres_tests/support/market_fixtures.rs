@@ -339,7 +339,7 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
         owner.premium_coordinator = Some(&coordinator);
         deps.initialize(&owner).await;
         owner.admit_premium(id(40), session);
-        owner.admit_promotion(session).await;
+        owner.admit_promotion(session).await.map_err(debug)?;
         assert!(owner.session_premium_gate(session).await.premium_current());
         let current = crate::durability::fresh_admission::FreshAdmissionStore::from_root(
             harness.root.clone(),

@@ -122,7 +122,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // use the real source identity, before the later House handoff retires it.
         let account = source.controller.ok_or(Unavailable)?.account_id;
         self.admit_premium(account, source.game_session_id);
-        self.admit_promotion(source.game_session_id).await;
+        self.admit_promotion(source.game_session_id).await?;
         self.refresh_session_titles(source.game_session_id).await;
         self.bind_house_source_progression(&source, &budget).await?;
         budget

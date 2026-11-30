@@ -163,9 +163,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return refuse();
         }
+        let fallback_vitals = if intent.exit
+            && !self
+                .states
+                .spell_states
+                .lock()
+                .await
+                .actors
+                .iter()
+                .any(|(held, session, _)| *held == actor && *session == admitted.game_session_id)
+        {
+            // A cold recovered House can have no live spell actor yet.
+            self.root
+                .house_transfer_recovery(admitted.game_session_id)
+                .await
+                .ok()
+                .flatten()
+        } else {
+            None
+        };
         let mut runtime = self.runtime.lock().await;
-        let mut spells = self.states.spell_states.lock().await;
-        let mut attack = self.states.attack.lock().await;
+        let spells = self.states.spell_states.lock().await;
+        let attack = self.states.attack.lock().await;
         let locks = super::combat_lock_fact::CombatLockFact::read(
             &spells,
             &attack,
@@ -266,13 +285,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !self.house_session_views_ready(admitted.game_session_id, destination) {
             return refuse();
         }
-        let Some(views) = spells.prepare_house_transfer_views(
-            &runtime,
-            &attack,
-            actor,
-            admitted.game_session_id,
-            destination,
-        ) else {
+        if spells
+            .prepare_house_transfer_views(
+                &runtime,
+                &attack,
+                actor,
+                admitted.game_session_id,
+                destination,
+            )
+            .is_none()
+        {
             return refuse();
         };
         let transfer = *SecureIdentifiers.game_session_id()?.as_bytes();
@@ -290,11 +312,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(state.bed_rest_snapshot(self.owner_now().get())),
             )
         } else if intent.exit {
-            let previous = self
-                .root
-                .house_transfer_recovery(admitted.game_session_id)
-                .await
-                .ok()??;
+            let previous = fallback_vitals?;
             (
                 previous.placement.record.vitals,
                 previous.placement.record.rest,
@@ -346,6 +364,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok()?;
             Some(token)
         };
+        drop(attack);
+        drop(spells);
+        drop(runtime);
         #[cfg(test)]
         let barrier = HOUSE_CHECKOUT_BARRIER.try_with(Clone::clone).ok();
         #[cfg(test)]
@@ -396,7 +417,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return None;
                 }
                 if let Some(token) = transition {
-                    runtime
+                    self.runtime
+                        .lock()
+                        .await
                         .lift_player_fence(actor, admitted.game_session_id, token)
                         .ok()?;
                 }
@@ -418,11 +441,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if ack.selection.as_slice() != capabilities.selected().as_slice() {
             return None;
         }
+        let mut runtime = self.runtime.lock().await;
+        let mut spells = self.states.spell_states.lock().await;
+        let mut attack = self.states.attack.lock().await;
         if let Some(token) = transition {
             runtime
                 .lift_player_fence(actor, admitted.game_session_id, token)
                 .ok()?;
         }
+        let views = spells.prepare_house_transfer_views(
+            &runtime,
+            &attack,
+            actor,
+            admitted.game_session_id,
+            destination,
+        )?;
         runtime
             .commit_house_custody(
                 actor,
@@ -765,6 +798,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             (None, None)
         };
+        drop(runtime);
         if loss.is_some() {
             return Ok(None);
         }
@@ -839,20 +873,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ..expected
         });
         super::connection::join_recovery::retain_committed_session(pending);
-        // Replace the transport fence while runtime custody is still locked.
-        // A live lost-ACK recovery can retain the previous actor and lease.
-        if let Some(actor) = retained_actor {
-            self.states
-                .spell_states
-                .lock()
-                .await
-                .replace_cooldown_transport(
-                    actor,
-                    destination,
-                    recovered.ack.connection_generation,
-                );
-        }
-        drop(runtime);
         drop(_lane);
         self.install_recovered_house(recovered, pending)
             .await
@@ -883,21 +903,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         let (current, _) = current?;
         let _lane = self.spell_lane_permit().await.ok_or(Unavailable)?;
-        let mut runtime = self.runtime.lock().await;
-        if let Some(previous) = retained_actor {
-            let native = runtime
-                .house_player_for_session(destination)
-                .map_err(|_| Unavailable)?
-                .map(|(actor, _)| actor);
-            let channel = runtime
-                .positioned_player_for_session(destination)
-                .map_err(|_| Unavailable)?
-                .map(|(actor, _)| actor);
-            let actual = native.or(channel);
-            if actual != Some(previous) {
-                return Err(Rejected);
-            }
-        }
         let fence = super::item_fence_of(current).ok_or(Unavailable)?;
         if current.session_state() != crate::foundation::GameSessionState::Active
             || current.current_transport() != Some(controller.transport)
@@ -919,13 +924,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map_err(|_| Unavailable)?,
         };
         let stored = recovered.placement;
-        if stored.record.coordinate_frame_digest != runtime.content_pin().frame_binding_digest()
-            || stored.record.server_artifact_digest
-                != runtime.content_pin().server_artifact_digest()
-            || stored.record.map_revision_digest != runtime.map_revision_digest()
-        {
-            return Err(Rejected);
-        }
         let mut origin = LocalPosition {
             x: stored.record.cell.x,
             y: stored.record.cell.y,
@@ -972,105 +970,150 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
             })
             .transpose()?;
-        // A saved-position admission must still qualify its interior cell.
-        // An ordinary transfer retains its reserved entry doorway until its
-        // first command; that sealed door is not a walkable interior cell.
-        if let Some(state) = &house
+        let install = |read: Option<crate::durability::house_interior::HouseStepSnapshot>| {
+            let mut runtime = self.runtime.try_lock().map_err(|_| Unavailable)?;
+            if let Some(previous) = retained_actor {
+                let native = runtime
+                    .house_player_for_session(destination)
+                    .map_err(|_| Unavailable)?
+                    .map(|(actor, _)| actor);
+                let channel = runtime
+                    .positioned_player_for_session(destination)
+                    .map_err(|_| Unavailable)?
+                    .map(|(actor, _)| actor);
+                let actual = native.or(channel);
+                if actual != Some(previous) {
+                    return Err(Rejected);
+                }
+            }
+            if stored.record.coordinate_frame_digest != runtime.content_pin().frame_binding_digest()
+                || stored.record.server_artifact_digest
+                    != runtime.content_pin().server_artifact_digest()
+                || stored.record.map_revision_digest != runtime.map_revision_digest()
+            {
+                return Err(Rejected);
+            }
+            if let Some(read) = read {
+                let state = house.as_ref().ok_or(Unavailable)?;
+                let doors = self.door.try_lock().map_err(|_| Unavailable)?;
+                let existing = runtime
+                    .house_player_for_session(destination)
+                    .map_err(|_| Unavailable)?;
+                let mut placed = stored.record;
+                placed.cell = LastPositionCell {
+                    x: position.x,
+                    y: position.y,
+                    floor: position.floor,
+                };
+                if !(movement::PlacementCheck {
+                    owner: self,
+                    runtime: &runtime,
+                    candidate: state,
+                    record: &placed,
+                    doors: doors.blocking_cells(),
+                    except: existing.as_ref().map(|(actor, _)| *actor),
+                    retain_hireling_overlap: existing
+                        .as_ref()
+                        .is_some_and(|(_, held)| held.position == position),
+                })
+                .validates(
+                    crate::durability::house_transfer::HouseAdmissionRead {
+                        interior: read.interior,
+                        hirelings: read.hirelings,
+                    },
+                ) {
+                    return Err(Rejected);
+                }
+            }
+            let mut spells = self
+                .states
+                .spell_states
+                .try_lock()
+                .map_err(|_| Unavailable)?;
+            let mut attack = self.states.attack.try_lock().map_err(|_| Unavailable)?;
+            let views = spells
+                .prepare_recovered_house_transfer_views(&runtime, &attack, &recovered)
+                .ok_or(Unavailable)?;
+            let retained_fresh = if recovered.admission_restore {
+                let state = house.clone().ok_or(Unavailable)?;
+                let source_lease = CharacterLease::new(
+                    recovered.current.character_id,
+                    recovered
+                        .ack
+                        .lease_generation
+                        .checked_sub(1)
+                        .ok_or(Unavailable)?,
+                )
+                .map_err(|_| Unavailable)?;
+                runtime
+                    .restore_retained_house_admission(
+                        recovered.source,
+                        destination,
+                        source_lease,
+                        state,
+                    )
+                    .map_err(|_| Unavailable)?
+            } else {
+                None
+            };
+            let actor = match retained_fresh {
+                Some(actor) => actor,
+                None => runtime
+                    .restore_transfer_actor(
+                        recovered.source,
+                        destination,
+                        lease,
+                        position,
+                        house.clone(),
+                    )
+                    .map_err(|_| Unavailable)?,
+            };
+            if let Some(views) = views {
+                spells
+                    .commit_house_transfer_views(&runtime, &mut attack, views)
+                    .ok_or(Unavailable)?;
+            }
+            spells.replace_cooldown_transport(
+                actor,
+                destination,
+                recovered.ack.connection_generation,
+            );
+            Ok(actor)
+        };
+
+        // A normal handoff keeps its reserved threshold until the first command.
+        let actor = if let Some(state) = &house
             && recovered.admission_restore
         {
-            let doors = self.door.lock().await.blocking_cells().clone();
-            let existing = runtime
-                .house_player_for_session(destination)
-                .map_err(|_| Unavailable)?;
-            let except = existing.as_ref().map(|(actor, _)| *actor);
-            let mut placed = stored.record;
-            placed.cell = LastPositionCell {
-                x: position.x,
-                y: position.y,
-                floor: position.floor,
-            };
-            let mut check = movement::PlacementCheck {
-                owner: self,
-                runtime: &runtime,
-                candidate: state,
-                record: &placed,
-                doors: &doors,
-                except,
-                retain_hireling_overlap: existing
-                    .as_ref()
-                    .is_some_and(|(_, held)| held.position == position),
-                valid: false,
-            };
             let request = crate::durability::house_interior::HouseStepReadRequest {
                 fence,
                 origin_channel: *self.channel_id.as_bytes(),
                 house: HouseId::new(self.world_id, &state.house).ok_or(Rejected)?,
-                content_digest: runtime.content_pin().server_artifact_digest(),
+                content_digest: stored.record.server_artifact_digest,
             };
-            self.root
+            let mut context = (install, None);
+            let result = self
+                .root
                 .with_house_step_read(
                     self.character,
                     self.holder,
                     request,
-                    &mut check,
-                    |read, check| {
-                        check.valid = check.validates(
-                            crate::durability::house_transfer::HouseAdmissionRead {
-                                interior: read.interior,
-                                hirelings: read.hirelings,
-                            },
-                        );
+                    &mut context,
+                    |read, (install, result)| {
+                        *result = Some(install(Some(read)));
                         false
                     },
                 )
-                .await
-                .map_err(|_| Unavailable)?;
-            if !check.valid {
-                return Err(Rejected);
-            }
-        }
-        let mut spells = self.states.spell_states.lock().await;
-        let mut attack = self.states.attack.lock().await;
-        let views = spells
-            .prepare_recovered_house_transfer_views(&runtime, &attack, &recovered)
-            .ok_or(Unavailable)?;
-        let retained_fresh = if recovered.admission_restore {
-            let state = house.clone().ok_or(Unavailable)?;
-            let source_lease = CharacterLease::new(
-                recovered.current.character_id,
-                recovered
-                    .ack
-                    .lease_generation
-                    .checked_sub(1)
-                    .ok_or(Unavailable)?,
-            )
-            .map_err(|_| Unavailable)?;
-            runtime
-                .restore_retained_house_admission(
-                    recovered.source,
-                    destination,
-                    source_lease,
-                    state,
-                )
-                .map_err(|_| Unavailable)?
+                .await;
+            // Once the callback places an actor, a read-transaction ACK cannot
+            // roll it back. Return the exact result already published.
+            context.1.unwrap_or(match result {
+                Err(crate::durability::DurabilityError::CommitRejected) => Err(Rejected),
+                _ => Err(Unavailable),
+            })?
         } else {
-            None
+            install(None)?
         };
-        let actor = match retained_fresh {
-            Some(actor) => actor,
-            None => runtime
-                .restore_transfer_actor(recovered.source, destination, lease, position, house)
-                .map_err(|_| Unavailable)?,
-        };
-        if let Some(views) = views {
-            spells
-                .commit_house_transfer_views(&runtime, &mut attack, views)
-                .ok_or(Unavailable)?;
-        }
-        spells.replace_cooldown_transport(actor, destination, recovered.ack.connection_generation);
-        drop(attack);
-        drop(spells);
-        drop(runtime);
         let retained_idle = self
             .states
             .gameplay_idle_presence

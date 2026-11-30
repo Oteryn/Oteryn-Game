@@ -33,7 +33,7 @@ pub trait FreshAdmissionAuthority {
     #[doc(hidden)]
     fn settle_unpublished_join(
         &self,
-        pending: &UnpublishedJoin,
+        pending: &mut UnpublishedJoin,
         ended: AdmittedSession,
     ) -> impl Future<Output = Result<AdmittedSession, ()>> {
         let _ = pending;
@@ -1237,9 +1237,9 @@ pub trait FreshAdmissionAuthority {
         _command: UseCommand,
         _corpse: ItemKey,
         _entry: ItemKey,
-    ) -> impl Future<Output = Result<ItemTransferOutcome, GroundPickupError>> {
+    ) -> impl Future<Output = Result<ItemTransferOutcome, CorpsePickupError>> {
         async {
-            Err(GroundPickupError::Transfer(
+            Err(CorpsePickupError::Transfer(
                 ItemTransferError::AuthorityRejected,
             ))
         }
