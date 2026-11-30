@@ -8,6 +8,15 @@ use oteryn_protocol_oteryn::timed_item::{
     decode_timed_item_result_with_refusal_revision, encode_timed_item_result,
 };
 
+// Keep negotiation scoped to this dispatch across the shared authority interface.
+tokio::task_local! {
+    static ALLOW_REFUSAL_REVISION: bool;
+}
+
+pub(super) fn refusal_revision_selected() -> bool {
+    ALLOW_REFUSAL_REVISION.try_get().unwrap_or_default()
+}
+
 pub(super) fn reply(
     payload: Vec<u8>,
     allow_refusal_revision: bool,
@@ -57,13 +66,17 @@ pub(super) async fn dispatch<A: FreshAdmissionAuthority>(
     command: super::connection::UseCommand,
     payload: &[u8],
     view: Option<&mut SessionItemView>,
+    allow_refusal_revision: bool,
 ) -> Option<(Vec<u8>, Vec<ItemViewDelta>)> {
     let target = oteryn_protocol_oteryn::timed_item::decode_timed_item_intent(payload)
         .ok()
         .and_then(|intent| view.as_ref().and_then(|view| view.resolve(intent.target)));
     let payload = tokio::time::timeout(
         std::time::Duration::from_secs(10),
-        authority.timed_item(actor, command, payload, target),
+        ALLOW_REFUSAL_REVISION.scope(
+            allow_refusal_revision,
+            authority.timed_item(actor, command, payload, target),
+        ),
     )
     .await
     .ok()??;

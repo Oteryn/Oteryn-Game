@@ -32,7 +32,7 @@ pub(in crate::play) fn apply(
     };
     // Refresh reports the latest firing and carries no upcoming schedule data.
     panel.summary = if state.raid_key.is_empty() {
-        tr!("No raid scheduled").into()
+        tr!("No recorded raid firing").into()
     } else {
         lfmt!(
             "{} | {}\r\nCommitted steps: {} | Active creatures: {}",
