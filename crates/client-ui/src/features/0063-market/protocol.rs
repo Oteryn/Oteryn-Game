@@ -119,6 +119,10 @@ pub fn apply_result(panel: &mut MarketPanel, response: &MarketResponse) -> bool 
         panel.feedback = Some(tr!("The market response did not match the request"));
         return false;
     }
+    if matches!(reply.action, 3 | 4) {
+        // A personal page supersedes feedback from earlier details queries.
+        panel.details.feedback = None;
+    }
     panel.view = match reply.action {
         1 | 2 => MarketView::Browse,
         3 => MarketView::Own,

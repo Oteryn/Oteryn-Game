@@ -118,6 +118,62 @@ fn market_history_tab() -> TestResult {
     assert!(find(&mut app, "market.offer.accept").is_err());
     Ok(())
 }
+
+#[test]
+fn market_my_offers_shows_partial_settlement_after_catalogue_refusal() -> TestResult {
+    partial_settlement_after_details_refusal(Kind::Catalogue(1), "market.tab.own", 3)
+}
+
+#[test]
+fn market_history_shows_partial_settlement_after_book_refusal() -> TestResult {
+    partial_settlement_after_details_refusal(Kind::Item(0), "market.tab.history", 4)
+}
+
+fn partial_settlement_after_details_refusal(kind: Kind, tab: &str, action: u8) -> TestResult {
+    let (mut app, mut commands, outbox, root) = setup()?;
+    let details = button(&mut app, root, kind)?;
+    app.world_mut().trigger(Activate { entity: details });
+    let details = feature(&mut commands)?;
+    outbox.bevy_market_reply(&details, &result(&wire::Reply::Refused { code: 9 })?);
+    app.update();
+    assert!(
+        app.world_mut()
+            .query::<&Text>()
+            .iter(app.world())
+            .any(|text| text.0 == "Market query refused or mismatched")
+    );
+
+    click(&mut app, tab)?;
+    assert_eq!(command(&mut commands)?.action, action);
+    let mut offer = row();
+    if action == 4 {
+        offer.state = 2;
+    }
+    outbox.bevy_market_response(&MarketResponse {
+        status: CommandStatus::Accepted,
+        reply: Some(market::MarketReply {
+            action,
+            code: 15,
+            offer: [0; 16],
+            rows: vec![offer],
+        }),
+    });
+    app.update();
+    let mut captions = app.world_mut().query::<&Text>();
+    assert!(
+        captions
+            .iter(app.world())
+            .any(|text| text.0.contains("amount 5"))
+    );
+    assert!(
+        captions
+            .iter(app.world())
+            .any(|text| { text.0 == "Expired offers are still settling. Refresh to check again." }),
+        "the partial page must show its settlement notice after a details refusal"
+    );
+    Ok(())
+}
+
 #[test]
 fn market_cancel_own_offer_sends_intent() -> TestResult {
     let (mut app, mut commands, outbox, _) = setup()?;
