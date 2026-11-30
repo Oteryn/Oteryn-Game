@@ -28,6 +28,7 @@
 mod journal_source;
 pub mod loader;
 mod source_texts;
+mod travelling_trader;
 
 use std::collections::BTreeMap;
 
@@ -247,7 +248,8 @@ impl QuestLogCatalogue {
     /// for a track this revision does not declare: it never reads as an initial value.
     fn value(&self, facts: &(impl QuestLogFacts + ?Sized), track: &str) -> Option<i64> {
         let initial = *self.initial.get(track)?;
-        Some(facts.track_value(track).unwrap_or(initial))
+        let value = facts.track_value(track).unwrap_or(initial);
+        Some(travelling_trader::journal_value(track, value, facts))
     }
 }
 
