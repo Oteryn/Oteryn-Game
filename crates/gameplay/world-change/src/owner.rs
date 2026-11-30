@@ -1,5 +1,6 @@
 //! Shared rules for the existing reset/event owner. Channel effects remain in map/daily.
 use crate::daily::DailyWorldChanges;
+pub mod seasonal;
 
 /// Authored evidence/hold inventory. Held source recipes are never selection inputs.
 pub const CATALOGUE_JSON: &str =
@@ -152,3 +153,7 @@ mod imported_layer_tests {
         assert!(!is_active(&day, "fury_gates/thais"));
     }
 }
+
+#[cfg(test)]
+#[path = "owner/seasonal_tests.rs"]
+mod seasonal_tests;

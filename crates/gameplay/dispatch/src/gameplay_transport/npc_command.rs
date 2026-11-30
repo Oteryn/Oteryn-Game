@@ -74,6 +74,7 @@ mod reward_facts;
 mod seasonal;
 mod service_context;
 mod session_transfer;
+mod shared_seasons;
 mod stag_beaks;
 mod threatened_dreams;
 mod viola;
@@ -1166,6 +1167,11 @@ pub(super) async fn npc_bank_talk(
         drop(runtime);
         drop(_trade_permit);
         return cake::apply(admission, actor, command, intent, step).await;
+    }
+    if let Some(context) = shared_seasons::prepare(admission, &runtime, actor, session, &intent) {
+        drop(runtime);
+        drop(_trade_permit);
+        return shared_seasons::apply(admission, actor, command, &intent, context).await;
     }
     if let Some(context) = seasonal::prepare(admission, actor, command, &intent, &runtime) {
         drop(runtime);

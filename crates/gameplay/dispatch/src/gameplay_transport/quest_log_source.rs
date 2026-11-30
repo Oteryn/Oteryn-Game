@@ -2,8 +2,113 @@
 
 use super::quest_log::{QuestLogObservation, QuestLogSource};
 use super::{ComposedFreshAdmission, ExactActorRef, GameSessionId};
+use crate::durability::quest_state::QuestStateCopy;
+use oteryn_gameplay_quests::quest::log::{QuestLogFacts, QuestLogState};
+use std::{
+    collections::BTreeMap,
+    time::{Duration, Instant},
+};
+
+#[derive(Debug, Default)]
+pub(super) struct SeasonalJournal {
+    checked_at: Option<Instant>,
+    stages: BTreeMap<String, i64>,
+    completed: Vec<String>,
+}
+
+struct JournalFacts {
+    copy: QuestStateCopy,
+    stages: BTreeMap<String, i64>,
+    completed: Vec<String>,
+}
+
+impl QuestLogFacts for JournalFacts {
+    fn track_value(&self, track: &str) -> Option<i64> {
+        self.stages
+            .get(track)
+            .copied()
+            .or_else(|| self.copy.track_value(track))
+    }
+
+    fn quest_state(&self, quest: &str) -> Option<QuestLogState<'_>> {
+        if self.completed.iter().any(|key| key == quest) {
+            return Some(QuestLogState {
+                pinned_content_revision: "",
+                completed: true,
+            });
+        }
+        self.copy.quest_state(quest)
+    }
+}
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    async fn refresh_seasonal_journal(&self, actor: ExactActorRef, session: GameSessionId) {
+        use crate::durability::world_event::changes::seasonal::Journal;
+        let checked_at = Instant::now();
+        {
+            let Ok(mut sessions) = self.states.quest_sessions.lock() else {
+                return;
+            };
+            let Some(entry) = sessions.get_mut(&session) else {
+                return;
+            };
+            if entry
+                .seasons
+                .checked_at
+                .is_some_and(|at| checked_at.saturating_duration_since(at) < Duration::from_secs(5))
+            {
+                return;
+            }
+            entry.seasons.checked_at = Some(checked_at);
+        }
+        let Ok(Some(fence)) = self.current_quest_fence(session).await else {
+            return;
+        };
+        let mut stages = BTreeMap::new();
+        let mut completed = Vec::new();
+        for season in oteryn_gameplay_world_change::owner::seasonal::seasons() {
+            let Ok(status) = self
+                .root
+                .seasonal_journal(
+                    self.character,
+                    self.holder,
+                    fence.item_fence(),
+                    season,
+                    false,
+                )
+                .await
+            else {
+                return;
+            };
+            if status != Journal::Closed {
+                stages.insert(
+                    super::quest_log::seasonal_track(&season.key),
+                    status.stage(),
+                );
+            }
+            if status == Journal::Claimed {
+                completed.push(season.quest.clone());
+            }
+        }
+        if !quest_reader(&*self.runtime.lock().await, actor, session) {
+            return;
+        }
+        let Ok(mut sessions) = self.states.quest_sessions.lock() else {
+            return;
+        };
+        let Some(entry) = sessions.get_mut(&session) else {
+            return;
+        };
+        if entry.seasons.checked_at == Some(checked_at)
+            && (entry.seasons.stages != stages || entry.seasons.completed != completed)
+            && let Some(next) = entry.version.checked_add(1)
+        {
+            entry.seasons.stages = stages;
+            entry.seasons.completed = completed;
+            entry.version = next;
+        }
+    }
+
     pub(super) async fn quest_log_observation(
         &self,
         actor: ExactActorRef,
@@ -20,6 +125,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Some(content) = self.quest_log_content.as_ref() else {
             return QuestLogObservation::Unavailable;
         };
+        self.refresh_seasonal_journal(actor, session).await;
         let scoped = {
             let Ok(sessions) = self.states.quest_sessions.lock() else {
                 return QuestLogObservation::Unavailable;
@@ -112,7 +218,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Vec::new()
             },
             content: content.clone(),
-            copy: std::sync::Arc::new(copy.clone()),
+            copy: std::sync::Arc::new(JournalFacts {
+                copy: copy.clone(),
+                stages: entry.seasons.stages.clone(),
+                completed: entry.seasons.completed.clone(),
+            }),
             version: entry.version,
         })
     }

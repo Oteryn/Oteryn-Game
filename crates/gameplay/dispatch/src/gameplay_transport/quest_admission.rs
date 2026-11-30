@@ -15,6 +15,7 @@ pub struct QuestSession {
     pub version: u64,
     /// When the pending obligations may be requested again after a failed attempt.
     pub retry_at: Option<std::time::Instant>,
+    pub(super) seasons: super::quest_log_source::SeasonalJournal,
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -108,6 +109,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             && (insert || sessions.contains_key(&session))
         {
             let entry = sessions.entry(session).or_insert(QuestSession {
+                seasons: Default::default(),
                 copy: None,
                 map_marks: Vec::new(),
                 map_marks_world: None,

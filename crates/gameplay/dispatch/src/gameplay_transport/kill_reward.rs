@@ -111,6 +111,7 @@ struct PreparedKillExperience {
 /// One captured kill awaiting its settle.
 #[derive(Debug, Clone)]
 pub struct PendingKillSettlement {
+    pub(super) seasonal_boss: Option<crate::durability::world_event::changes::seasonal::BossDeath>,
     pub(super) world_change: Option<(
         u64,
         crate::durability::world_event::changes::counters::CreditEvent,
@@ -315,6 +316,7 @@ impl PendingKillSettlement {
             activity_at_death: None,
             damage_shares: Vec::new(),
             boss_achievements: None,
+            seasonal_boss: None,
             world_change: None,
             prey_checkpoint: None,
             forge: None,
@@ -2249,6 +2251,36 @@ pub fn record_creature_kill(
             receipts.kill = true;
         }
     }
+    let seasonal_boss = runtime
+        .world_spawn_cohort(target)
+        .and_then(|(cohort, year, _)| {
+            let (key, phase) = cohort.split_once('@')?;
+            let season = oteryn_gameplay_world_change::owner::seasonal::seasons()
+                .iter()
+                .find(|season| season.key == key)?;
+            let at_ms = i64::try_from(facts.died_at_unix_ms).ok()?;
+            let participants = damage_shares
+                .iter()
+                .filter(|share| {
+                    share.total > 0
+                        && share.last_damage_at_ms.is_some_and(|at| {
+                            at <= facts.death_at_ms
+                                && facts.death_at_ms - at <= season.recent_damage_ms
+                        })
+                })
+                .map(|share| share.character)
+                .collect();
+            Some(
+                crate::durability::world_event::changes::seasonal::BossDeath {
+                    season,
+                    cohort_year: year,
+                    phase: phase.parse().ok()?,
+                    boss: creature.clone(),
+                    at_ms,
+                    participants,
+                },
+            )
+        });
     let world_change = if wild {
         runtime.world_change_cycles().and_then(|(epoch, cycles)| {
             let mut credits = world_change_credits(&creature, facts.corpse);
@@ -2379,7 +2411,11 @@ pub fn record_creature_kill(
                 // donor. Missing a native corpse row must not lose these points.
                 // A missing native corpse cannot erase the independently frozen
                 // Prey kill counter. Its actual settled loot value remains zero.
-                if echo.is_some() || prey_checkpoint.is_some() || world_change.is_some() {
+                if echo.is_some()
+                    || prey_checkpoint.is_some()
+                    || world_change.is_some()
+                    || seasonal_boss.is_some()
+                {
                     accept_encounter_kill(
                         runtime,
                         sink.queue,
@@ -2400,6 +2436,7 @@ pub fn record_creature_kill(
                             activity_at_death: None,
                             damage_shares,
                             boss_achievements: None,
+                            seasonal_boss,
                             world_change,
                             prey_checkpoint,
                             forge: None,
@@ -2506,6 +2543,7 @@ pub fn record_creature_kill(
             // Only the actual lethal producer supplies the retained Instance clock.
             entry.activity_death = activity_death;
             entry.world_change = world_change;
+            entry.seasonal_boss = seasonal_boss;
             refuse(reason.as_str(), &creature);
             entry.prey_checkpoint = prey_checkpoint;
             accept_encounter_kill(runtime, sink.queue, sink.prey, entry, lethal_unix_micros);
@@ -2795,6 +2833,7 @@ pub fn record_creature_kill(
         None
     };
     let entry = PendingKillSettlement {
+        seasonal_boss,
         world_change,
         boss_reward,
         activity_death,
@@ -3946,6 +3985,42 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         inflight_before: usize,
     ) -> SettleReport {
         let admission = self.admission;
+        if let Some(death) = &entry.seasonal_boss {
+            let (scope, generation) = {
+                let runtime = admission.runtime.lock().await;
+                if runtime.owner_fence().is_err()
+                    || runtime.binding().runtime_scope() != entry.facts.death.runtime_scope()
+                    || runtime.binding().scope_generation()
+                        != entry.facts.death.scope_ownership_generation()
+                {
+                    return SettleReport {
+                        verdict: SettleVerdict::Retry,
+                        no_progression: false,
+                    };
+                }
+                (
+                    runtime.binding().runtime_scope(),
+                    runtime.binding().scope_generation(),
+                )
+            };
+            if admission
+                .root
+                .credit_seasonal_boss(
+                    admission.character,
+                    admission.holder,
+                    scope,
+                    generation,
+                    death.clone(),
+                )
+                .await
+                .is_err()
+            {
+                return SettleReport {
+                    verdict: SettleVerdict::Retry,
+                    no_progression: false,
+                };
+            }
+        }
         if let Some((epoch, event)) = &entry.world_change {
             let current = {
                 let runtime = admission.runtime.lock().await;

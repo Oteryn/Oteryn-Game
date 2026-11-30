@@ -32,11 +32,16 @@ type CachedCakeMapSources = ([u8; 32], [u8; 32], Vec<CakeMapSource>);
 #[derive(Default)]
 pub(super) struct SourceCache(std::sync::Mutex<Option<CachedCakeMapSources>>);
 
+pub(super) const SEASON_REGENERATION_KEY: &str = "world.season.regeneration";
+pub(super) const SEASON_REGENERATION_SUB_ID: u32 = 615;
 pub(super) const CAKE_REGENERATION_KEY: &str = "world.cake.regeneration";
 
 /// Shared by the Channel and its House residents. Periodic actor ticks only read it.
 #[derive(Default)]
-pub(super) struct BonusCache(std::sync::Mutex<Option<BonusSample>>);
+pub(super) struct BonusCache(
+    std::sync::Mutex<Option<BonusSample>>,
+    std::sync::Mutex<Option<(std::time::Instant, u32)>>,
+);
 
 struct BonusSample {
     checked_at: std::time::Instant,
@@ -69,6 +74,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.states.cake_bonus.0.lock().ok()?.as_ref()?.expires_at
     }
 
+    pub(super) fn seasonal_regeneration_deadline(&self) -> Option<(std::time::Instant, u32)> {
+        *self.states.cake_bonus.1.lock().ok()?
+    }
+
     pub(in crate::gameplay_transport) async fn refresh_cake_regeneration(
         &self,
     ) -> Result<(), crate::durability::DurabilityError> {
@@ -87,8 +96,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 expires_at,
             });
         }
-        let bonus = self.root.cake_world_bonus(self.world_id).await?;
-        self.states.cake_bonus.publish(checked_at, bonus);
+        let bonus = self.root.cake_world_bonus(self.world_id).await;
+        if let Ok(seasonal) = self.root.seasonal_regeneration(self.world_id).await
+            && let Ok(mut cache) = self.states.cake_bonus.1.lock()
+        {
+            *cache = seasonal.and_then(|(remaining, percent)| {
+                checked_at
+                    .checked_add(Duration::from_millis(remaining))
+                    .map(|deadline| (deadline, percent))
+            });
+        }
+        self.states.cake_bonus.publish(checked_at, bonus?);
         Ok(())
     }
 }
@@ -124,6 +142,17 @@ pub(super) fn apply_world_cake_regeneration(
     content_digest: [u8; 32],
     session: crate::foundation::GameSessionId,
 ) -> Option<()> {
+    apply_world_regeneration(state, deadline, now_us, content_digest, session, None)
+}
+
+pub(super) fn apply_world_regeneration(
+    state: &mut crate::spell::cast::PlayerSpellState,
+    deadline: std::time::Instant,
+    now_us: u64,
+    content_digest: [u8; 32],
+    session: crate::foundation::GameSessionId,
+    seasonal_percent: Option<u32>,
+) -> Option<()> {
     use crate::spell::Vocation;
     use oteryn_gameplay_domain::domain::condition::{ConditionValues, ConflictKey};
     use oteryn_gameplay_foundation::foundation::condition::{
@@ -133,11 +162,20 @@ pub(super) fn apply_world_cake_regeneration(
 
     // The native condition tick samples time in whole milliseconds.
     let now_us = now_us / 1_000 * 1_000;
+    let (key, conflict, sub_id) = if seasonal_percent.is_some() {
+        (
+            SEASON_REGENERATION_KEY,
+            ConflictKey::SpellRegeneration(SEASON_REGENERATION_SUB_ID),
+            SEASON_REGENERATION_SUB_ID,
+        )
+    } else {
+        (CAKE_REGENERATION_KEY, ConflictKey::Recovery, 0)
+    };
     let before = state.owned_conditions();
     if state.vitals().health == 0
         || before
-            .active_at(ConflictKey::Recovery, now_us)
-            .is_some_and(|condition| condition.definition().key() == CAKE_REGENERATION_KEY)
+            .active_at(conflict, now_us)
+            .is_some_and(|condition| condition.definition().key() == key)
     {
         return Some(());
     }
@@ -153,22 +191,30 @@ pub(super) fn apply_world_cake_regeneration(
     let vocation = state.source_party_vocation();
     let rate = crate::spell::food_regeneration::rate(vocation);
     // Crystal data/XML/vocations.xml:139,151 supplies the Cake condition's Monk intervals.
-    let health_interval_ms = match vocation {
-        Vocation::Monk => 7_000,
-        Vocation::ExaltedMonk => 5_000,
+    let health_interval_ms = match (seasonal_percent, vocation) {
+        (None, Vocation::Monk) => 7_000,
+        (None, Vocation::ExaltedMonk) => 5_000,
         _ => rate.health_period_ms,
     };
-    let extra = |gain: u32| if gain == 0 { 0 } else { (gain / 4).max(1) };
+    let extra = |gain: u32, interval: u32| {
+        if let Some(percent) = seasonal_percent.filter(|percent| *percent > 0) {
+            (gain, interval.saturating_mul(100).div_ceil(percent))
+        } else {
+            (if gain == 0 { 0 } else { (gain / 4).max(1) }, interval)
+        }
+    };
+    let (health_gain, health_interval_ms) = extra(rate.health_amount, health_interval_ms);
+    let (mana_gain, mana_interval_ms) = extra(rate.mana_amount, rate.mana_period_ms);
     let definition = ConditionDefinition::new(
-        CAKE_REGENERATION_KEY,
+        key,
         1,
         ConditionValues::SpellRegeneration {
-            sub_id: 0,
+            sub_id,
             duration_ms: remaining_ms,
-            health_gain: extra(rate.health_amount),
+            health_gain,
             health_interval_ms,
-            mana_gain: extra(rate.mana_amount),
-            mana_interval_ms: rate.mana_period_ms,
+            mana_gain,
+            mana_interval_ms,
         },
     )?;
     let root = GameplayDecisionRoot::from_bytes(content_digest);
