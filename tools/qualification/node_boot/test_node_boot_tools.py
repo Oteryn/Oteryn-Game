@@ -204,6 +204,22 @@ class C20cReplayTests(unittest.TestCase):
                     self.assertIn(verdict, result.stdout.splitlines())
 
 
+class PortalFixtureSeedTests(unittest.TestCase):
+    def test_seed_records_row_accounts(self):
+        body = function("seed_mp_accounts").split("<<'PY_MP_SEED'\n")[1].split("\nPY_MP_SEED")[0]
+        with tempfile.TemporaryDirectory() as tmp:
+            work = Path(tmp)
+            (work / "portal/secrets").mkdir(parents=True)
+            (work / "portal/secrets/env.json").write_text("{}")
+            (work / "identity.json").write_text('{"portal_binary": "/bin/true"}')
+            account = "01934f10-7c00-7000-8000-000000000016"
+            subprocess.run(
+                [sys.executable, "-c", body, str(work), "test-world", account],
+                check=True, capture_output=True, text=True,
+            )
+            self.assertEqual(set(json.loads((work / "row-accounts.json").read_text())), {account})
+
+
 class ClassARowWiringTests(unittest.TestCase):
     def test_c20b_full_selects_its_named_client_replay(self):
         replay = load("client_replay")
