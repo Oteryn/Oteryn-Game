@@ -406,14 +406,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         blocking: &dyn crate::map::floor::CellBlocker,
         equipment_delta: Option<i32>,
     ) -> super::actor_movement::StepInChannel {
-        use super::actor_movement::step_in_channel;
+        use super::actor_movement::step_in_channel_with_source_step;
         let fail = || Err(MovementError::NotQualified);
         let Some(source) = self
             .active_generation
             .and_then(|active| active.native_gameplay())
         else {
             Self::return_unused_field_step_pass(pass).await?;
-            return step_in_channel(
+            return step_in_channel_with_source_step(
                 runtime,
                 states,
                 self.movement_cells(),
@@ -423,6 +423,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 direction,
                 blocking,
                 equipment_delta,
+                None,
+                &|| self.owner_now().get(),
             );
         };
         let Some(_room) = self.rooms().gate_field_step_ingress() else {
@@ -447,7 +449,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         {
             Self::return_unused_field_step_pass(pass).await?;
-            return step_in_channel(
+            return step_in_channel_with_source_step(
                 runtime,
                 states,
                 self.movement_cells(),
@@ -457,6 +459,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 direction,
                 blocking,
                 equipment_delta,
+                None,
+                &|| self.owner_now().get(),
             );
         }
         if source.source_digest() != runtime.content_pin().server_artifact_digest()
@@ -568,7 +572,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         states.cloak_blood_steps.try_reserve(1).map_err(|_|crate::durability::DurabilityError::Unavailable)?;
                     }
                     let proof=if let Some(prepared)=prepared {Some(crate::movement::source_floor_change::bind_current_source_step(&mut tx,runtime,prepared).await.map_err(|_|crate::durability::DurabilityError::Unavailable)?)} else {None};
-                    *outcome=Some(states.step_with_non_player_field_contact(runtime,owner.movement_cells(),actor,session,now_us,direction,*blocking,equipment_delta,proof,contact));
+                    *outcome=Some(states.step_with_non_player_field_contact(runtime,owner.movement_cells(),actor,session,now_us,direction,*blocking,equipment_delta,proof,contact,&|| owner.owner_now().get()));
                     if let Some(Ok((committed,_)))=outcome.as_ref() {
                         // Retain the actual translation and its actor reservation
                         // before COMMIT, rollback or pool-return can be cancelled.
