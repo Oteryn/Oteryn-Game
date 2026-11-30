@@ -112,3 +112,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
     }
 }
+
+impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Use the movement owner's admitted geometry and POI rules. Some masks
+    /// cover too little playable ground to start a seven-point exploration.
+    pub(in crate::gameplay_transport) fn npc_cyclopedia_membership(&self) -> Option<Vec<(u32, u32)>> {
+        let map = self.bundle_map()?;
+        let table = &map.overlay.base().subareas;
+        let required = BasicArea::embedded()?.generated_count;
+        // A same-floor view fits at most 17 by 13 distinct tiles.
+        let enough_for_any_view = required + 17 * 13;
+        let mut points = std::collections::BTreeMap::<u32, Vec<Point>>::new();
+        for run in &table.runs {
+            let points = points.entry(run.subarea).or_default();
+            for x in run.begin..run.end {
+                if points.len() == enough_for_any_view {
+                    break;
+                }
+                let point = Point { x: i32::from(x), y: i32::from(run.y), floor: i16::from(run.floor) };
+                if content::poi_walkable(self.movement_cells(), map, point) {
+                    points.push(point);
+                }
+            }
+        }
+        Some(table.areas.iter().filter_map(|area| {
+            let parent = area.parent?;
+            let points = points.get(&area.id)?;
+            (points.len() == enough_for_any_view || points.iter().any(|at|
+                points.iter().filter(|point| !point.in_window(*at)).take(required).count() == required
+            )).then_some((parent, area.id))
+        }).collect())
+    }
+}

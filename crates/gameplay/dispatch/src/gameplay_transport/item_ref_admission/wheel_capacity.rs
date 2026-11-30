@@ -13,6 +13,7 @@ pub(in crate::gameplay_transport) struct WheelItemWeights<'a> {
     content: NativeItemWeights<'a>,
     premium: Option<&'a SpellPremiumCoordinator>,
     suspended_imbuements: Vec<String>,
+    cyclopedia_membership: Option<Vec<(u32, u32)>>,
 }
 
 impl<'a> NativeItemWeights<'a> {
@@ -24,11 +25,20 @@ impl<'a> NativeItemWeights<'a> {
             content: self,
             premium,
             suspended_imbuements: Vec::new(),
+            cyclopedia_membership: None,
         }
     }
 }
 
 impl WheelItemWeights<'_> {
+    pub(in crate::gameplay_transport) fn with_cyclopedia(
+        mut self,
+        membership: Option<Vec<(u32, u32)>>,
+    ) -> Self {
+        self.cyclopedia_membership = membership;
+        self
+    }
+
     pub(in crate::gameplay_transport) fn with_pending_imbuements(
         mut self,
         pending: Option<&ImbuementCheckpoint>,
@@ -81,6 +91,9 @@ impl ItemWeightLookup for WheelItemWeights<'_> {
 impl ItemLoopContent for WheelItemWeights<'_> {
     fn npc_outfit_content(&self) -> Option<&crate::content::native_gameplay::NativeGameplayState> {
         self.content.npc_outfit_content()
+    }
+    fn npc_cyclopedia_membership(&self) -> Option<&[(u32, u32)]> {
+        self.cyclopedia_membership.as_deref()
     }
     fn loop_content_digest(&self) -> [u8; 32] {
         self.content.loop_content_digest()

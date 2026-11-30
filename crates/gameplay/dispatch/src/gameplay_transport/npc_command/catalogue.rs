@@ -190,6 +190,48 @@ pub(super) async fn appearance(
     ))
 }
 
+pub(super) async fn discovery(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    intent: &NpcTalkIntent,
+) -> Option<(CharacterId, std::collections::BTreeSet<u32>)> {
+    {
+        let runtime = admission.runtime.lock().await;
+        let npc =
+            service_context::live_npc(&runtime, actor, command.game_session_id, intent.npc_actor)?;
+        let source = NpcRuleCatalog::runtime()
+            .ok()?
+            .admitted_for_npc(&npc.key, admission.quest_catalogue.as_ref()?)
+            .ok()??;
+        if !source.needs_cyclopedia(&npc.key) {
+            return None;
+        }
+    }
+    let fence =
+        super::super::character_gameplay_fence::current(admission, command.game_session_id, false)
+            .await?;
+    if Some(fence.item_fence()) != command.item_fence {
+        return None;
+    }
+    let membership = admission.npc_cyclopedia_membership()?;
+    let mut slot = admission
+        .revision_sequencer
+        .acquire(fence.character_id)
+        .await;
+    let mut fence = fence;
+    fence.expected_character_revision = slot
+        .cursor(admission.root, admission.character)
+        .await
+        .ok()?;
+    let areas = admission
+        .root
+        .read_npc_cyclopedia_areas(admission.character, admission.holder, fence, &membership)
+        .await
+        .ok()?;
+    Some((fence.character_id, areas))
+}
+
 #[allow(
     clippy::too_many_arguments,
     reason = "NPC source preview includes a separately fenced appearance snapshot"
@@ -204,6 +246,7 @@ pub(super) fn prepare(
     stag_beaks: Option<&crate::durability::stag_beaks::StagBeakPreview>,
     appearance: Option<&(std::collections::BTreeMap<u16, u8>, u8)>,
     inventory: Option<&npc_program::NpcProgramInventory>,
+    discovery: Option<(CharacterId, std::collections::BTreeSet<u32>)>,
 ) -> Option<Step> {
     let context = admission.states.npc_conversations.current_npc(
         &admission.states.chat,
@@ -312,7 +355,7 @@ pub(super) fn prepare(
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
         .and_then(|d| i64::try_from(d.as_secs()).ok())?;
-    let eligibility = if source
+    let mut eligibility = if source
         .programs()
         .iter()
         .flat_map(|program| &program.document.rules)
@@ -344,6 +387,7 @@ pub(super) fn prepare(
         npc_program::NpcEligibility {
             level: facts.level,
             vocation: format!("oteryn:vocation.{vocation}"),
+            completed_areas: None,
             premium_current: admission
                 .session_account(command.game_session_id)
                 .zip(admission.premium_coordinator)
@@ -354,6 +398,11 @@ pub(super) fn prepare(
     } else {
         npc_program::NpcEligibility::default()
     };
+    eligibility.completed_areas = discovery
+        .filter(|(character, _)| {
+            Some(*character) == command.item_fence.map(|fence| fence.character_id)
+        })
+        .map(|(_, areas)| areas);
     let Some(appearance) = appearance else {
         return Some(Step::Refused);
     };
@@ -753,6 +802,11 @@ pub(super) async fn apply(
     else {
         return rejected();
     };
+    let membership = NpcRuleCatalog::runtime()
+        .ok()
+        .is_some_and(|source| source.needs_cyclopedia(&request.npc))
+        .then(|| admission.npc_cyclopedia_membership())
+        .flatten();
     // Acquire the physical item lane before the revision cursor and SQL transaction.
     let Some(item_permit) = admission.spell_lane_permit().await else {
         return unknown();
@@ -877,7 +931,8 @@ pub(super) async fn apply(
                     }
                 },
             )
-            .with_wheel(admission.premium_coordinator),
+            .with_wheel(admission.premium_coordinator)
+            .with_cyclopedia(membership),
             &admission.premium_coordinator,
         )
         .await;

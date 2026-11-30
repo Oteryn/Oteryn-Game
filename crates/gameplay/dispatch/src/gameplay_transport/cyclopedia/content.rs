@@ -30,24 +30,32 @@ pub(super) fn main_areas(table: &Table) -> BTreeSet<u32> {
         .collect()
 }
 
-pub(in crate::gameplay_transport) fn admit_entry(
+/// World-level admission is independent of whether the entry cell lies in a mask.
+pub(in crate::gameplay_transport) fn admit_world(
     active: Option<&ActiveGeneration>,
     cells: &NativeEntryMovementCells,
-) -> Option<AdmittedArea> {
+) -> Option<()> {
     let NativeMovementCollisionIndex::Bundle(index) = cells.index() else {
         return None;
     };
     let map = index.map();
-    admit_source(
-        active,
-        cells,
-        map,
-        Point {
-            x: i32::from(map.entry_start.x),
-            y: i32::from(map.entry_start.y),
-            floor: i16::from(map.entry_start.floor),
-        },
-    )
+    let table = &map.overlay.base().subareas;
+    let sampling = rules(active)?;
+    legacy_area(table, map.entry_start)?;
+    table.masks.iter()
+        .any(|mask| mask.admitted_tiles as usize >= sampling.generated_count)
+        .then_some(())
+}
+
+pub(super) fn legacy_area(table: &Table, entry: crate::map::overlay::TilePos) -> Option<u32> {
+    if let Some((area, _)) = table.resolve(entry.x, entry.y, entry.floor) {
+        return Some(area);
+    }
+    // The authored default hometown supplies the legacy regional pool when the
+    // spawn tile is just outside the survey mask. It grants no position credit.
+    let area = table.town(table.default_town?)?;
+    let region = area.parent.unwrap_or(area.id);
+    main_areas(table).contains(&region).then_some(region)
 }
 
 pub(super) fn admit_at(
@@ -68,49 +76,15 @@ fn admit_source(
     map: &BundleMap,
     start: Point,
 ) -> Option<AdmittedArea> {
-    let sampling = BasicArea::embedded()?;
-    let native = active?.native_gameplay()?;
-    let index = native.item_index()?;
-    for key in [
-        "oteryn:item.tibia.i2854",
-        "oteryn:item.tibia.i3031",
-        "oteryn:item.tibia.i3035",
-        "oteryn:item.tibia.i3043",
-    ] {
-        index.revision(key)?;
-    }
+    let sampling = rules(active)?;
     let table = &map.overlay.base().subareas;
     let (area, subarea) = table.resolve(
         u16::try_from(start.x).ok()?,
         u16::try_from(start.y).ok()?,
         i8::try_from(start.floor).ok()?,
     )?;
-    let entry = map.entry_start;
-    let legacy_area = table.resolve(entry.x, entry.y, entry.floor)?.0;
-    let walkable = |point: Point| {
-        let (Ok(x), Ok(y), Ok(floor)) = (
-            u16::try_from(point.x),
-            u16::try_from(point.y),
-            i8::try_from(point.floor),
-        ) else {
-            return false;
-        };
-        if map
-            .facts
-            .doors()
-            .at(crate::map::overlay::TilePos { x, y, floor })
-        {
-            return false;
-        }
-        cells.index().lookup(
-            cells.scope(),
-            LogicalCell {
-                x: point.x,
-                y: point.y,
-                z: i32::from(-point.floor),
-            },
-        ) == Ok(CollisionClass::Walkable)
-    };
+    let legacy_area = legacy_area(table, map.entry_start)?;
+    let walkable = |point| poi_walkable(cells, map, point);
     if !walkable(start) {
         return None;
     }
@@ -160,4 +134,89 @@ fn admit_source(
         subarea: Some(subarea),
         subareas,
     })
+}
+
+fn rules(active: Option<&ActiveGeneration>) -> Option<BasicArea> {
+    let sampling = BasicArea::embedded()?;
+    let native = active?.native_gameplay()?;
+    let index = native.item_index()?;
+    for key in [
+        "oteryn:item.tibia.i2854",
+        "oteryn:item.tibia.i3031",
+        "oteryn:item.tibia.i3035",
+        "oteryn:item.tibia.i3043",
+    ] {
+        index.revision(key)?;
+    }
+    Some(sampling)
+}
+
+pub(super) fn poi_walkable(cells: &NativeEntryMovementCells, map: &BundleMap, point: Point) -> bool {
+        let (Ok(x), Ok(y), Ok(floor)) = (
+            u16::try_from(point.x),
+            u16::try_from(point.y),
+            i8::try_from(point.floor),
+        ) else {
+            return false;
+        };
+        if map
+            .facts
+            .doors()
+            .at(crate::map::overlay::TilePos { x, y, floor })
+        {
+            return false;
+        }
+        cells.index().lookup(
+            cells.scope(),
+            LogicalCell {
+                x: point.x,
+                y: point.y,
+                z: i32::from(-point.floor),
+            },
+        ) == Ok(CollisionClass::Walkable)
+}
+
+#[cfg(test)]
+mod tests {
+    use super::*;
+    use crate::map::overlay::TilePos;
+    use oteryn_world_bundle::subarea::{Area, Mask, Run};
+
+    #[test]
+    fn measuring_tibia_entry_outside_a_mask_uses_authored_default_town_region() {
+        let make_area = |id, parent, town_id: Option<u32>| Area {
+            id,
+            parent,
+            town_id,
+            hometown: town_id.is_some(),
+            name: format!("Area {id}"),
+            key: format!("oteryn:area.{id}"),
+            source_record_sha256: "1".repeat(64),
+            temple: None,
+        };
+        let table = Table {
+            areas: vec![
+                make_area(1, None, None),
+                make_area(2, None, None),
+                make_area(3, Some(1), Some(12)),
+                make_area(4, Some(2), None),
+            ],
+            default_town: Some(12),
+            masks: vec![3, 4].into_iter().map(|subarea| Mask {
+                subarea,
+                asset: String::new(),
+                compressed_sha256: String::new(),
+                bmp_sha256: String::new(),
+                source_record_sha256: String::new(),
+                source_tiles: 20,
+                admitted_tiles: 20,
+            }).collect(),
+            runs: vec![Run { floor: -7, y: 10, begin: 10, end: 30, subarea: 4 }],
+            ..Table::default()
+        };
+        let spawn = TilePos { x: 9, y: 10, floor: -7 };
+        assert_eq!(table.resolve(spawn.x, spawn.y, spawn.floor), None);
+        assert_eq!(legacy_area(&table, spawn), Some(1));
+        assert_eq!(legacy_area(&table, TilePos { x: 10, ..spawn }), Some(2));
+    }
 }

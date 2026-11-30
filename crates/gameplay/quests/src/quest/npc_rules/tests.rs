@@ -888,8 +888,8 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         std::collections::BTreeSet::from([None, Some(questpc2_gnomus_source::PROGRAM)])
     );
     // The distinct quest set counts Gnomus once; its second source programme
-    // and the separately checked schema2 Mystery each add one runtime owner.
-    assert_eq!(runtime.programs().len(), expected_programmes.len() + 2);
+    // and the two separately checked authored programmes each add a runtime owner.
+    assert_eq!(runtime.programs().len(), expected_programmes.len() + 3);
     assert_eq!(
         runtime
             .programs()
@@ -897,7 +897,10 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .filter(|program| program.document.schema == 2)
             .map(|program| program.document.quest.as_str())
             .collect::<std::collections::BTreeSet<_>>(),
-        std::collections::BTreeSet::from(["oteryn:quest.authored.mystery_of_the_valley_quest"])
+        std::collections::BTreeSet::from([
+            "oteryn:quest.authored.measuring_tibia_quest",
+            "oteryn:quest.authored.mystery_of_the_valley_quest",
+        ])
     );
     assert!(
         !active
@@ -1992,6 +1995,79 @@ fn beginning_carlos_outfit_branch_completes_the_tutorial() -> Result<(), NpcRule
             .iter()
             .any(|change| change.key == log && change.after == 7)
     );
+    Ok(())
+}
+
+#[test]
+fn measuring_tibia_reports_require_distinct_named_completed_areas() -> Result<(), NpcRuleError> {
+    use std::collections::BTreeSet;
+    const QUEST: &str = "oteryn:quest.authored.measuring_tibia_quest";
+    let source = NpcRuleCatalog::runtime()?;
+    let program = source
+        .program(QUEST)
+        .ok_or_else(|| NpcRuleError::Invalid(QUEST.into()))?;
+    let track = &program.document.tracks[0].key;
+    let inventory = NpcInventorySnapshot::default();
+    let outfits = BTreeMap::new();
+    let plan = |stage, completed_areas: Option<&BTreeSet<u32>>| {
+        source
+            .plan_outfit_exchange_with_areas(
+                &NpcRuleInput {
+                    npc: "oteryn:npc.charos",
+                    trigger: NpcRuleTrigger::Say,
+                    message: "report",
+                    player_name: None,
+                    topic: 0,
+                    tracks: &BTreeMap::from([(track.clone(), stage)]),
+                    inventory: &inventory,
+                    now_epoch_seconds: 0,
+                    calendar_month: 1,
+                    premium_current: true,
+                    level: 1,
+                    vocation: "oteryn:vocation.none",
+                    sex: 0,
+                    outfits: &outfits,
+                },
+                completed_areas,
+            )?
+            .ok_or_else(|| NpcRuleError::Invalid("missing Charos report branch".into()))
+    };
+    assert_eq!(plan(0, None)?.track_changes[0].after, 1);
+    for (stage, minimum) in [(1, 10), (2, 15), (3, 20)] {
+        let areas = program
+            .document
+            .rules
+            .iter()
+            .flat_map(|rule| &rule.guards)
+            .find_map(|guard| match guard {
+                NpcRuleGuard::CyclopediaAreas {
+                    areas,
+                    minimum: required,
+                } if *required == minimum => Some(areas),
+                _ => None,
+            })
+            .ok_or_else(|| NpcRuleError::Invalid("missing area milestone".into()))?;
+        assert!(plan(stage, None)?.track_changes.is_empty());
+        let mut completed: BTreeSet<_> = areas[..minimum - 1].iter().copied().collect();
+        completed.insert(1024);
+        assert!(plan(stage, Some(&completed))?.track_changes.is_empty());
+        completed.insert(areas[minimum - 1]);
+        let report = plan(stage, Some(&completed))?;
+        assert_eq!(report.track_changes[0].after, stage + 1);
+        assert_eq!(report.completes, minimum == 20);
+        assert_eq!(
+            report
+                .effects
+                .iter()
+                .filter(|effect| matches!(
+                    effect,
+                    NpcRuleEffect::Outfit { .. } | NpcRuleEffect::OutfitAddon { .. }
+                ))
+                .count(),
+            2
+        );
+        assert!(plan(4, Some(&completed))?.effects.is_empty());
+    }
     Ok(())
 }
 

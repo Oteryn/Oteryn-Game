@@ -222,6 +222,10 @@ pub trait ItemLoopContent: ItemWeightLookup {
     fn npc_outfit_content(&self) -> Option<&crate::content::native_gameplay::NativeGameplayState> {
         None
     }
+    /// Surveyable subareas from the same admitted World used by movement.
+    fn npc_cyclopedia_membership(&self) -> Option<&[(u32, u32)]> {
+        None
+    }
     fn loop_content_digest(&self) -> [u8; 32];
     fn loop_facts(&self, definition: &TypedDefinitionRef) -> Option<ItemDefinitionFacts>;
     /// Only Ground-to-Ground relocation may admit a movable, non-portable profile.

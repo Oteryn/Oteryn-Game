@@ -1,0 +1,11 @@
+{
+  "quest": "oteryn:quest.authored.measuring_tibia_quest",
+  "title": "Measuring Tibia Quest",
+  "track": "oteryn:quest-progress/authored/measuring_tibia_quest/report",
+  "stages": [
+    "Complete 10 regions in the Cyclopedia and report to Charos.",
+    "Complete 15 regions in the Cyclopedia and report to Charos.",
+    "Complete 20 regions in the Cyclopedia and report to Charos.",
+    "You submitted your final survey and earned the Discoverer outfit and both addons."
+  ]
+}

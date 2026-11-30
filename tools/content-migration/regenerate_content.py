@@ -1210,6 +1210,7 @@ def main() -> int:
     run(["python3", "tools/content-schema/quest-authoring/qengine_rewards.py"])
     run(["python3", "tools/content-schema/world-object-authoring/feroxa_static.py"])
     run(["python3", "tools/content-schema/quest-authoring/quest_state_lowering.py"])
+    run(["python3", "tools/content-schema/quest-authoring/measuring_tibia_rules.py"])
     run(
         [
             "python3",

@@ -80,6 +80,7 @@ impl<'a> Staged<'a> {
         &mut self,
         guard: &NpcRuleGuard,
         input: &NpcRuleInput<'_>,
+        completed_areas: Option<&std::collections::BTreeSet<u32>>,
     ) -> Result<bool, NpcRuleError> {
         Ok(match guard {
             NpcRuleGuard::Storage {
@@ -142,6 +143,16 @@ impl<'a> Staged<'a> {
             NpcRuleGuard::Vocation { value } => input.vocation == value,
             NpcRuleGuard::Premium { value } => input.premium_current == *value,
             NpcRuleGuard::Sex { value } => input.sex == *value,
+            NpcRuleGuard::CyclopediaAreas { areas, minimum } => {
+                completed_areas.is_some_and(|completed| {
+                    areas
+                        .iter()
+                        .filter(|id| completed.contains(id))
+                        .take(*minimum)
+                        .count()
+                        == *minimum
+                })
+            }
             NpcRuleGuard::Outfit { look_type, addon } => self
                 .outfits
                 .get(look_type)
@@ -319,22 +330,39 @@ pub(super) fn plan(
     resolutions: &BTreeMap<String, Vec<NpcRuleEffect>>,
     storage_only: bool,
 ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
-    plan_with_teleport(catalogue, input, resolutions, storage_only, false)
+    plan_inner(catalogue, input, resolutions, storage_only, false, None)
+}
+
+pub(super) fn plan_with_areas(
+    catalogue: &NpcRuleCatalog,
+    input: &NpcRuleInput<'_>,
+    storage_only: bool,
+    completed_areas: Option<&std::collections::BTreeSet<u32>>,
+) -> Result<Option<NpcRulePlan>, NpcRuleError> {
+    plan_inner(
+        catalogue,
+        input,
+        &BTreeMap::new(),
+        storage_only,
+        false,
+        completed_areas,
+    )
 }
 
 pub(super) fn plan_teleport(
     catalogue: &NpcRuleCatalog,
     input: &NpcRuleInput<'_>,
 ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
-    plan_with_teleport(catalogue, input, &BTreeMap::new(), true, true)
+    plan_inner(catalogue, input, &BTreeMap::new(), true, true, None)
 }
 
-fn plan_with_teleport(
+fn plan_inner(
     catalogue: &NpcRuleCatalog,
     input: &NpcRuleInput<'_>,
     resolutions: &BTreeMap<String, Vec<NpcRuleEffect>>,
     storage_only: bool,
     allow_teleport: bool,
+    completed_areas: Option<&std::collections::BTreeSet<u32>>,
 ) -> Result<Option<NpcRulePlan>, NpcRuleError> {
     if input.topic < 0 || input.message.len() > 4096 || input.inventory.items.len() > 4096 {
         return Err(NpcRuleError::Invalid("invalid NPC input".into()));
@@ -377,11 +405,12 @@ fn plan_with_teleport(
                             | NpcRuleGuard::Vocation { .. }
                             | NpcRuleGuard::Premium { .. }
                             | NpcRuleGuard::CalendarWindow { .. }
+                            | NpcRuleGuard::CyclopediaAreas { .. }
                     )
                 {
                     return Err(NpcRuleError::MissingNativeResolution(rule.key.clone()));
                 }
-                if !state.guard(guard, input)? {
+                if !state.guard(guard, input, completed_areas)? {
                     eligible = false;
                     break;
                 }
