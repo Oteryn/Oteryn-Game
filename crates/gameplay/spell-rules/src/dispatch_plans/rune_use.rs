@@ -49,9 +49,29 @@ fn direct_healing(spell: &SpellDefinition) -> bool {
         )
 }
 
+/// Classify the ordinary damage runes admitted by USE. The combat owner checks PvP legality.
+pub fn selects_player_for_damage(spell: &SpellDefinition) -> bool {
+    spell.aggressive
+        && spell.needs_target
+        && matches!(
+            spell.carrier,
+            Carrier::Rune {
+                item: 3155 | 3158 | 3174 | 3179 | 3182 | 3189 | 3198 | 17512 | 21352,
+                ..
+            }
+        )
+        && !has_world_geometry(spell)
+        && matches!(&spell.execution, Execution::Effects(effects)
+            if !effects.is_empty()
+                && effects.iter().all(|effect| matches!(effect, SpellEffect::Damage { .. })))
+}
+
 /// Rune families implemented by the admitted USE adapter. Geometry, source Item
 /// policy, World policy and payment remain qualified by the existing cast owner.
 pub fn direct_rune(spell: &SpellDefinition) -> bool {
+    if selects_player_for_damage(spell) {
+        return true;
+    }
     match (&spell.carrier, &spell.execution) {
         (
             Carrier::Rune {
@@ -75,21 +95,6 @@ pub fn direct_rune(spell: &SpellDefinition) -> bool {
                     matches!(effect, SpellEffect::ResolvedOther { profile, .. }
                         if profile.operation == "condition"
                             && profile.condition.as_ref().is_some_and(|c| c.kind == "paralyze"))
-                })
-        }
-        (
-            Carrier::Rune {
-                item: 3174 | 17512, ..
-            },
-            Execution::Effects(effects),
-        ) => {
-            !has_world_geometry(spell)
-                && !effects.is_empty()
-                && effects.iter().all(|effect| {
-                    matches!(
-                        effect,
-                        SpellEffect::Damage { .. } | SpellEffect::Heal { .. }
-                    )
                 })
         }
         (
@@ -195,6 +200,12 @@ mod tests {
         assert!(!rule.allows(&target));
         target.creature = target.caster;
         assert!(rule.allows(&target));
+    }
+
+    #[test]
+    fn stalagmite_is_admitted_as_a_direct_rune() {
+        let spell = test_source("candidate:spell/rune/stalagmite_rune");
+        assert!(direct_rune(&spell));
     }
 
     #[test]
