@@ -1866,7 +1866,7 @@ fn scenario_case(
             } else if super::super::qh_authored_cases_fixtures::is_city(name) {
                 // One player plus Iriana and Jimmy for Top of the City.
                 3
-            } else if name == "authored-torch" {
+            } else if matches!(name, "authored-life-ring-bridge" | "authored-torch") {
                 3
             } else if name.starts_with("qengine-rewards-l2-djinn-") {
                 18

@@ -5,7 +5,7 @@ use super::{TestResult, quest_world_callbacks_fixtures as quest_world_callbacks}
 use oteryn_gameplay_quests::quest::world_callbacks::Position;
 
 #[test]
-fn questpc8_life_ring_bridge_moves_occupants_with_all_six_cells() -> TestResult {
+fn questpc8_life_ring_bridge_moves_only_top_occupants_with_all_six_cells() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -22,7 +22,7 @@ fn questpc8_life_ring_bridge_moves_occupants_with_all_six_cells() -> TestResult 
         )
     })?;
     eprintln!(
-        "POSTGRES_CASE_COMPLETED questpc8_life_ring_bridge_moves_occupants_with_all_six_cells duration={:?}",
+        "POSTGRES_CASE_COMPLETED questpc8_life_ring_bridge_moves_only_top_occupants_with_all_six_cells duration={:?}",
         started.elapsed()
     );
     Ok(())
