@@ -33,7 +33,7 @@ impl NpcRuleCatalog {
                     } => {
                         keys.insert(item.clone());
                         // An item can qualify a topic without being consumed.
-                        items |= npc == "oteryn:npc.noodles";
+                        items |= matches!(npc, "oteryn:npc.eshaya" | "oteryn:npc.noodles");
                     }
                     NpcRuleGuard::Money {
                         amount: 5,

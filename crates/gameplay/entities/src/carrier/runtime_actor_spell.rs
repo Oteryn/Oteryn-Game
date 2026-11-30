@@ -150,6 +150,7 @@ pub struct ActorCombatState {
     pub maximum_health: i64,
     pub echo: Option<oteryn_gameplay_domain::domain::echo_warden::EchoVariant>,
     pub soulpit: Option<super::soulpit::SoulpitCreatureTag>,
+    pub(super) activity_boss_forms: Option<super::activity_boss_forms::ActivityBossForms>,
     pub(super) arbaziloth_shields: Option<super::arbaziloth::ShieldSequence>,
     /// Additive source reflection on the exact Soul War monster incarnation.
     pub soul_war_reflection: u32,
@@ -186,6 +187,7 @@ impl ActorCombatState {
     /// gameplay conditions/vitals remain with their existing physical owners.
     pub(super) fn reset_for_scope_handoff(&mut self) {
         self.reentry = None;
+        self.activity_boss_forms = None;
         self.arbaziloth_shields = None;
         self.pending_owner = None;
         self.pending_source = None;

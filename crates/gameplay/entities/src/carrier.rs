@@ -48,6 +48,7 @@ mod boss_activity_scope_tests;
 #[path = "carrier/area_heal_batch_native_tests.rs"]
 mod area_heal_batch_native_tests;
 
+mod activity_boss_forms;
 mod activity_boss_spawn;
 mod boss_spawns;
 pub use boss_spawns::BossSpawn;
@@ -1214,6 +1215,7 @@ pub struct ScopeRuntimeV1 {
     /// SPAWN-1a: the pending respawn occurrences of the realized spawn sources (§6.3).
     spawn_schedule: spawn::RespawnSchedule,
     boss_spawns: Vec<BossSpawn>,
+    activity_form_actor: Option<ExactActorRef>,
     raid_spawns: raid_spawn::RaidSpawnLedger,
     world_change_cycles: Option<(u64, std::collections::BTreeMap<String, u64>)>,
     daily_boost: Option<oteryn_gameplay_content::content::daily_boost::DailyBoostSelection>,
@@ -1364,6 +1366,7 @@ impl ChannelRuntimeV1 {
                 ),
             spawn_schedule: spawn::RespawnSchedule::default(),
             boss_spawns: Vec::new(),
+            activity_form_actor: None,
             raid_spawns: raid_spawn::RaidSpawnLedger::default(),
             world_change_cycles: None,
             daily_boost: None,

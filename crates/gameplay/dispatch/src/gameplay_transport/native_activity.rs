@@ -478,7 +478,7 @@ pub(super) fn boss_room_native_ready(
                     definition.boss_position.floor,
                 )
             && runtime.companion_snapshot(*actor).is_ok_and(|snapshot| {
-                snapshot.state.policy.definition_key == definition.boss_creature_key
+                runtime.activity_boss_ready(&snapshot, &definition.boss_creature_key)
             })
     })
 }

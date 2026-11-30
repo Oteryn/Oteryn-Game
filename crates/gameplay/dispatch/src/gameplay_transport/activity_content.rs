@@ -336,7 +336,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             }
         };
         if template.boss_key() != definition.boss_key
-            || template.creature_key() != definition.boss_creature_key
+            || template.defeat_creature_key() != definition.boss_creature_key
             || template.content_revision() != definition.content_revision
             || template.minimum_players() as usize != definition.policy.minimum_players
             || template.maximum_players() != definition.policy.maximum_players
