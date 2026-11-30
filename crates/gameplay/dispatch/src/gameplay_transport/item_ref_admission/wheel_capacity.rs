@@ -40,10 +40,22 @@ impl WheelItemWeights<'_> {
             .collect();
         self
     }
+    pub(in crate::gameplay_transport) fn matches_pending_imbuements(
+        &self,
+        pending: Option<&ImbuementCheckpoint>,
+    ) -> bool {
+        self.suspended_imbuements
+            .iter()
+            .map(String::as_str)
+            .eq(pending
+                .into_iter()
+                .flat_map(|checkpoint| &checkpoint.changes)
+                .map(|change| change.occurrence.as_str()))
+    }
 }
 
 impl<'a> NativeItemWeights<'a> {
-    /// The move's spell lane keeps this checkpoint snapshot current through commit.
+    /// Snapshot the pending capacity changes for the move's durable weight check.
     pub(in crate::gameplay_transport) async fn for_pickup(
         self,
         owner: &ComposedFreshAdmission<'a, '_, '_>,

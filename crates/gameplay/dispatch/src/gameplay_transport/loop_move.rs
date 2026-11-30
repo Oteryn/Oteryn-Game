@@ -38,7 +38,7 @@ use crate::durability::item_loop_move::{
 };
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{CurrentCharacterItemFence, ItemDefinitionFacts};
-use crate::foundation::{CommandId, CommandRef, ExactActorRef};
+use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef};
 use crate::map::WorldBase;
 use crate::map::overlay::{AddedItem, ChannelOverlay, EntryId, TilePos, map_revision};
 use crate::map::view::{self, EntryFacts, MapFacts};
@@ -1058,12 +1058,43 @@ pub(super) async fn move_loop_item_with_house_capacity(
     request: LoopMove,
     house_capacity_v2: bool,
 ) -> LoopMoveResult {
+    use crate::durability::DurabilityError;
+    let budget = super::AdmissionRetryBudget::for_command(admission.root);
+    let result = budget
+        .retry_durability("item_loop_move", || async {
+            match Box::pin(move_loop_item_attempt(
+                admission,
+                actor,
+                command,
+                request,
+                house_capacity_v2,
+            ))
+            .await
+            {
+                LoopMoveResult::Busy => Err(DurabilityError::RootUnavailable),
+                result => Ok(result),
+            }
+        })
+        .await;
+    result.unwrap_or(LoopMoveResult::Busy)
+}
+
+async fn move_loop_item_attempt(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    request: LoopMove,
+    house_capacity_v2: bool,
+) -> LoopMoveResult {
     let refused = LoopMoveResult::Refused;
     // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the move is a key-33
     // writer. `None` is retryable with no side effect while the lane is fenced.
-    let Some(mut permit) = admission.spell_lane_permit().await else {
-        return LoopMoveResult::Unknown;
+    let Some(permit) = admission.spell_lane_permit().await else {
+        return LoopMoveResult::Busy;
     };
+    if admission.source_boss_publishing(command.game_session_id) {
+        return LoopMoveResult::Busy;
+    }
     if !admission.states.player_trades.physical(
         command.game_session_id,
         match request.item {
@@ -1109,7 +1140,17 @@ pub(super) async fn move_loop_item_with_house_capacity(
     let ItemKey::Instance(item) = request.item else {
         return refused(LoopMoveRefusal::NotSupported);
     };
-    let (native, pins, index, mailbox, ring_target, seed_target, assembly_target) = {
+    let (
+        native,
+        pins,
+        index,
+        mailbox,
+        ring_target,
+        seed_target,
+        assembly_target,
+        expected,
+        encounter_pending,
+    ) = {
         let mut runtime = admission.runtime.lock().await;
         let states = admission.states.spell_states.lock().await;
         let dead = states.is_dead(actor);
@@ -1158,6 +1199,8 @@ pub(super) async fn move_loop_item_with_house_capacity(
             ring_target,
             seed_target,
             assembly_target,
+            runtime.read_actor_position(actor),
+            admission.has_pending_quest_callback(command.game_session_id),
         )
     };
     let Some(native) = native else {
@@ -1169,6 +1212,7 @@ pub(super) async fn move_loop_item_with_house_capacity(
     let Ok(command_id) = CommandId::new(command.command_id) else {
         return refused(LoopMoveRefusal::Rejected);
     };
+    drop(permit);
     // ITEM-MOVE-2b: an item the map view shows on the Ground is a pickup from its cell.
     let ground = match &pins {
         Some((base, ..)) => loop_ground(admission, base, index).await,
@@ -1192,6 +1236,30 @@ pub(super) async fn move_loop_item_with_house_capacity(
         }
         (Some(_), _) => return LoopMoveResult::TooFar,
         (None, _) => None,
+    };
+    let mut permit = if pickup.is_some() || matches!(request.target, LoopTarget::Ground(_)) {
+        let Some(permit) = admission.spell_lane_permit().await else {
+            return LoopMoveResult::Busy;
+        };
+        let runtime = admission.runtime.lock().await;
+        let states = admission.states.spell_states.lock().await;
+        if admission.source_boss_publishing(command.game_session_id)
+            || !item_move_current(
+                admission,
+                &runtime,
+                &states,
+                actor,
+                fence,
+                native,
+                encounter_pending,
+            )
+            || runtime.read_actor_position(actor) != expected
+        {
+            return refused(LoopMoveRefusal::Stale);
+        }
+        Some(permit)
+    } else {
+        None
     };
     let destination = match request.target {
         LoopTarget::MainBackpack => LoopDestination::MainBackpack,
@@ -1258,6 +1326,61 @@ pub(super) async fn move_loop_item_with_house_capacity(
         destination,
     };
     let command_ref = CommandRef::new(command.game_session_id, command_id);
+    let Some(mut permit) = permit.take() else {
+        let weights = NativeItemWeights(native)
+            .for_pickup(admission, fence.game_session_id)
+            .await;
+        let reprove = || {
+            use crate::durability::DurabilityError;
+            let Some(_permit) = admission.spell_lane.try_acquire_unparked() else {
+                return Err(DurabilityError::RootUnavailable);
+            };
+            let (Ok(runtime), Ok(states), Ok(imbuements)) = (
+                admission.runtime.try_lock(),
+                admission.states.spell_states.try_lock(),
+                admission.states.timed_items.imbuements.try_lock(),
+            ) else {
+                return Err(DurabilityError::RootUnavailable);
+            };
+            let pending = imbuements
+                .get(&fence.game_session_id)
+                .and_then(|clock| clock.pending.as_ref());
+            if admission.source_boss_publishing(fence.game_session_id)
+                || !weights.matches_pending_imbuements(pending)
+            {
+                return Err(DurabilityError::RootUnavailable);
+            }
+            Ok(item_move_current(
+                admission,
+                &runtime,
+                &states,
+                actor,
+                fence,
+                native,
+                encounter_pending,
+            ))
+        };
+        let committed = admission
+            .root
+            .commit_carried_item_loop_move(
+                admission.character,
+                admission.holder,
+                (&fence, command_ref),
+                &weights,
+                (loop_request, request.slot),
+                &reprove,
+            )
+            .await;
+        if matches!(committed, Ok(Ok(_))) {
+            admission
+                .states
+                .attack
+                .lock()
+                .await
+                .forget_weapon(actor, command.game_session_id);
+        }
+        return loop_move_commit_result(committed);
+    };
     let seed_target = if seed_target.is_some() {
         match admission
             .root
@@ -1363,56 +1486,37 @@ pub(super) async fn move_loop_item_with_house_capacity(
                 )
                 .await
         }
-        Ok(None) => {
-            // Failure to check out the holder is a definite pre-write miss.
-            // A boss preflight and this move share the node's holder.
-            let budget = super::AdmissionRetryBudget::for_command(admission.root);
-            let result = budget
-                .retry_durability("item_loop_move", || {
-                    let loop_request = loop_request.clone();
-                    async {
-                        // Capability 510: the placed entry takes the requested slot in the same transaction.
-                        match request.slot {
-                            Some(slot) => {
-                                admission
-                                    .root
-                                    .commit_item_loop_move_to_slot(
-                                        &permit,
-                                        admission.character,
-                                        admission.holder,
-                                        &fence,
-                                        command_ref,
-                                        &weights,
-                                        loop_request,
-                                        slot,
-                                    )
-                                    .await
-                            }
-                            None => {
-                                admission
-                                    .root
-                                    .commit_item_loop_move(
-                                        &permit,
-                                        admission.character,
-                                        admission.holder,
-                                        &fence,
-                                        command_ref,
-                                        &weights,
-                                        loop_request,
-                                    )
-                                    .await
-                            }
-                        }
-                    }
-                })
-                .await;
-            match result {
-                Err(crate::durability::DurabilityError::RootUnavailable) => {
-                    Ok(Err(LoopMoveRefusal::Rejected))
-                }
-                result => result,
+        Ok(None) => match request.slot {
+            Some(slot) => {
+                admission
+                    .root
+                    .commit_item_loop_move_to_slot(
+                        &permit,
+                        admission.character,
+                        admission.holder,
+                        &fence,
+                        command_ref,
+                        &weights,
+                        loop_request,
+                        slot,
+                    )
+                    .await
             }
-        }
+            None => {
+                admission
+                    .root
+                    .commit_item_loop_move(
+                        &permit,
+                        admission.character,
+                        admission.holder,
+                        &fence,
+                        command_ref,
+                        &weights,
+                        loop_request,
+                    )
+                    .await
+            }
+        },
         Err(error) => Err(error),
     };
     #[cfg(test)]
@@ -1486,11 +1590,66 @@ pub(super) async fn move_loop_item_with_house_capacity(
         .lock()
         .await
         .forget_weapon(actor, command.game_session_id);
+    loop_move_commit_result(committed)
+}
+
+fn loop_move_commit_result(
+    committed: Result<
+        Result<crate::durability::item_loop_move::LoopMoveReceipt, LoopMoveRefusal>,
+        crate::durability::DurabilityError,
+    >,
+) -> LoopMoveResult {
+    use crate::durability::{DurabilityError, SqlxFailureClass};
     match committed {
-        Ok(Ok(_receipt)) => LoopMoveResult::Committed,
+        Ok(Ok(_)) => LoopMoveResult::Committed,
         Ok(Err(refusal)) => LoopMoveResult::Refused(refusal),
+        Err(
+            DurabilityError::RootUnavailable
+            | DurabilityError::Database(SqlxFailureClass::RetryableStatement),
+        ) => LoopMoveResult::Busy,
         Err(_) => LoopMoveResult::Unknown,
     }
+}
+
+fn item_move_current(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+    states: &super::actor_spell::ChannelSpellStates,
+    actor: ExactActorRef,
+    fence: CurrentCharacterItemFence,
+    native: &crate::content::native_gameplay::NativeGameplayState,
+    encounter_pending: bool,
+) -> bool {
+    let session = fence.game_session_id;
+    runtime.owner_fence().is_ok()
+        && runtime.binding().runtime_scope() == fence.runtime_scope
+        && runtime.binding().scope_generation() == fence.scope_ownership_generation
+        && runtime
+            .player_control_facts(actor, session)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+        && runtime
+            .bound_attacker_lease(actor, session)
+            .is_ok_and(|lease| {
+                lease.character_id().as_bytes() == fence.character_id.as_bytes()
+                    && lease.generation() == fence.character_lease_generation
+            })
+        && admission
+            .activity_runtimes
+            .connection(session)
+            .is_none_or(|current| {
+                current.runtime_actor == Some(actor) && current.item_fence == Some(fence)
+            })
+        && native_for_move(
+            runtime,
+            admission.active_generation,
+            states.is_dead(actor),
+            states.has_pending_spell_commit(actor, session),
+        )
+        .is_some_and(|current| std::ptr::eq(current, native))
+        && !admission.states.newhaven_travel.held(session)
+        && !admission.states.dawnport_departures.held(session)
+        && !admission.states.player_trades.open(session)
+        && admission.has_pending_quest_callback(session) == encounter_pending
 }
 
 fn rat_throw_clear(

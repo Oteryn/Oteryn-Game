@@ -246,6 +246,10 @@ pub fn apply_result(panel: &mut BossEncounterPanel, result: &GatedCommandResult)
             panel.feedback = Some(tr!("The server refused the boss request"));
             return false;
         }
+        if !accepted && result.payload == boss_encounter::COMMAND_BUSY_REFUSAL {
+            panel.feedback = Some(tr!("Arena busy; retry"));
+            return true;
+        }
         if !accepted && result.payload.is_empty() {
             panel.feedback = Some(tr!("The server refused the boss request"));
             return false;

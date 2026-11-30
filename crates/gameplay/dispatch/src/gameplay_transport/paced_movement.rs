@@ -68,6 +68,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         expected: Option<crate::foundation::MovementPositionSnapshot>,
         follow: Option<(ExactActorRef, crate::foundation::MovementPositionSnapshot)>,
     ) -> (StepOutcome, Option<Duration>) {
+        if self.source_boss_publishing(session) {
+            return (StepOutcome::rejected(), None);
+        }
         if !self.resume_dawnport_departure(actor, session).await {
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
@@ -172,7 +175,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let _ = Self::return_unused_field_step_pass(field_pass).await;
             return (StepOutcome::rejected(), None);
         }
-        if states.has_pending_spell_commit(actor, session) {
+        if self.source_boss_publishing(session) || states.has_pending_spell_commit(actor, session) {
             #[cfg(test)]
             eprintln!("M25 movement preflight rejected at {}", line!());
             operator_event("event=step_rejected_pending_spell");

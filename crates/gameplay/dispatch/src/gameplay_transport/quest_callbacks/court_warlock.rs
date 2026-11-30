@@ -31,17 +31,19 @@ struct SourceBossRoster {
 struct SourceBossPublication<'a> {
     _party: PublishingParty<'a>,
     lever: SourceBossLeverProjection,
-    _permit: SpellLanePermit,
 }
 
-struct PublishingParty<'a>(&'a std::sync::Mutex<Vec<GameSessionId>>);
+struct PublishingParty<'a> {
+    publishing: &'a std::sync::Mutex<Vec<GameSessionId>>,
+    sessions: Vec<GameSessionId>,
+}
 
 impl Drop for PublishingParty<'_> {
     fn drop(&mut self) {
-        self.0
+        self.publishing
             .lock()
             .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .clear();
+            .retain(|session| !self.sessions.contains(session));
     }
 }
 
@@ -94,6 +96,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .source_boss_party
             .lock()
             .map_or(true, |party| party.contains(&session))
+    }
+
+    pub(super) async fn source_boss_fence(
+        &self,
+        session: GameSessionId,
+    ) -> Result<
+        crate::durability::character_progression::CurrentCharacterGameplayFence,
+        UseDisposition,
+    > {
+        match super::super::AdmissionRetryBudget::for_command(self.root)
+            .retry_preflight("source_boss_fence", || {
+                self.current_quest_fence_durable(session)
+            })
+            .await
+        {
+            Ok(Some(fence)) => Ok(fence),
+            Err(DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded) => {
+                Err(UseDisposition::Exhausted)
+            }
+            _ => Err(UseDisposition::Rejected),
+        }
     }
 
     pub(super) async fn execute_source_boss_lever(
@@ -156,8 +179,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         drop(permit);
         let mut party = Vec::new();
         for &(_, _, member_session, lease) in &roster.members {
-            let Ok(Some(fence)) = self.current_quest_fence(member_session).await else {
-                return UseDisposition::Rejected;
+            let fence = match self.source_boss_fence(member_session).await {
+                Ok(fence) => fence,
+                Err(disposition) => return disposition,
             };
             if lease.character_id().as_bytes() != fence.character_id.as_bytes()
                 || lease.generation() != fence.character_lease_generation
@@ -254,6 +278,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(Some(UseDisposition::Committed)) => {}
             Ok(Some(disposition)) => return disposition,
             Ok(None) => return UseDisposition::Rejected,
+            Err(DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded)
+                if projection.get().is_none() =>
+            {
+                return UseDisposition::Exhausted;
+            }
             Err(error) => {
                 super::super::operator_event(&format!(
                     "source_boss_admission_deferred reason={error:?}"
@@ -297,10 +326,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         roster: &SourceBossRoster,
         party: &[CurrentCharacterItemFence],
     ) -> Result<Result<SourceBossPublication<'_>, UseDisposition>, DurabilityError> {
-        // Reserve the owner lane before validating. Ordinary movement must
-        // stay behind admission through COMMIT, receipt recovery and install.
-        // Never wait for the lane with an uncommitted SQL transaction.
-        let Some(permit) = self.spell_lane.try_acquire_unparked() else {
+        // The transaction can only make a non-blocking visit to the owner.
+        // The party and lever reservations outlive the channel lane.
+        let Some(_permit) = self.spell_lane.try_acquire_unparked() else {
             return Err(DurabilityError::RootUnavailable);
         };
         let (Ok(mut runtime), Ok(mut states)) =
@@ -315,6 +343,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .any(|&(_, _, session, _)| self.states.quest_callbacks.closing(session))
         {
             return Ok(Err(UseDisposition::Rejected));
+        }
+        if roster
+            .members
+            .iter()
+            .any(|&(_, _, session, _)| self.source_boss_publishing(session))
+        {
+            return Err(DurabilityError::RootUnavailable);
         }
         let Some(lever) =
             source
@@ -336,14 +371,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) {
             Ok(_) => {
                 let publishing = &self.states.quest_callbacks.source_boss_party;
+                let sessions: Vec<_> = roster
+                    .members
+                    .iter()
+                    .map(|&(_, _, session, _)| session)
+                    .collect();
                 publishing
                     .lock()
                     .map_err(|_| DurabilityError::InvalidStoredState)?
-                    .extend(roster.members.iter().map(|&(_, _, session, _)| session));
+                    .extend(sessions.iter().copied());
                 Ok(Ok(SourceBossPublication {
-                    _party: PublishingParty(publishing),
+                    _party: PublishingParty {
+                        publishing,
+                        sessions,
+                    },
                     lever,
-                    _permit: permit,
                 }))
             }
             Err(disposition) => Ok(Err(disposition)),
@@ -363,7 +405,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return false;
         };
-        runtime.owner_fence().is_ok()
+        let Some((lever_position, _)) = crate::map::view::placement_of(source.key) else {
+            return false;
+        };
+        let Some(at) = native(roster.expected.position()) else {
+            return false;
+        };
+        party.len() == roster.members.len()
+            && runtime.owner_fence().is_ok()
             && runtime.binding() == roster.binding
             && runtime.content_pin().activation_sequence() == roster.activation
             && self.reset_epoch == roster.epoch
@@ -371,16 +420,48 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .daily_boost()
                 .is_none_or(|choice| choice.reset_epoch <= roster.epoch)
             && runtime.read_actor_position(actor) == Ok(roster.expected)
+            && source.map.facts.object_revision(source.key) == source.revision
+            && matches(source.map, source.callback, source.key)
+            && source.callback.reaches(
+                Position {
+                    x: at.x,
+                    y: at.y,
+                    floor: at.floor,
+                },
+                Position {
+                    x: lever_position.x,
+                    y: lever_position.y,
+                    floor: lever_position.floor,
+                },
+            )
+            && world_requirements_match(source.map, source.callback)
+            && self.ground_requirements_match(runtime, source.map, source.callback)
+            && super::clear_area::area_is_clear(runtime, source.callback)
             && runtime
                 .player_control_facts(actor, command.game_session_id())
                 .is_ok_and(|facts| facts.control_loss.is_none())
+            && roster.members.iter().all(|&(actor, _, session, _)| {
+                runtime
+                    .player_control_facts(actor, session)
+                    .is_ok_and(|facts| facts.control_loss.is_none())
+                    && !self.states.newhaven_travel.held(session)
+                    && !self.states.dawnport_departures.held(session)
+                    && !self.states.player_trades.open(session)
+            })
             && source_boss_members(runtime, encounter)
                 .is_ok_and(|members| members == roster.members)
-            && party.iter().all(|fence| {
-                self.activity_runtimes
-                    .connection(fence.game_session_id)
-                    .is_none_or(|current| current.item_fence == Some(*fence))
-            })
+            && roster
+                .members
+                .iter()
+                .zip(party)
+                .all(|(&(actor, _, _, _), fence)| {
+                    self.activity_runtimes
+                        .connection(fence.game_session_id)
+                        .is_none_or(|current| {
+                            current.runtime_actor == Some(actor)
+                                && current.item_fence == Some(*fence)
+                        })
+                })
     }
 }
 

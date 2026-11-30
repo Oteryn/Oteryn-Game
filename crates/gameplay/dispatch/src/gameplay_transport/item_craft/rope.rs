@@ -197,7 +197,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                     return Err(RopeUseError::OutcomeUnknown);
                                 }
                                 LoopMoveResult::Refused(LoopMoveRefusal::NoRoom) => continue,
-                                LoopMoveResult::TooFar | LoopMoveResult::Refused(_) => break,
+                                LoopMoveResult::TooFar
+                                | LoopMoveResult::Busy
+                                | LoopMoveResult::Refused(_) => break,
                             }
                         }
                         UseDisposition::NotPossible

@@ -1552,7 +1552,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let source_lever = court_warlock::source_boss_lever(callback).is_some();
         let result = finish_quest_use(deadline, &publication, async {
             let source_fence = if source_lever && character_fence_required(callback) {
-                self.current_quest_fence(command.game_session_id).await.ok().flatten()
+                match self.source_boss_fence(command.game_session_id).await {
+                    Ok(fence) => Some(fence),
+                    Err(disposition) => return disposition,
+                }
             } else {
                 None
             };

@@ -3,6 +3,8 @@ use crate::charm_wire::{
     CyclopediaWireError as Error, push_message_field, push_varint_field, read_bytes, read_varint,
 };
 
+pub use crate::COMMAND_BUSY_REFUSAL;
+
 pub const CAPABILITY_BOSS_ENCOUNTER_V1: u32 = 117;
 pub const COMMAND_TYPE_BOSS_COOLDOWNS: u32 = 133;
 pub const COMMAND_TYPE_BOSS_LEVER: u32 = 178;

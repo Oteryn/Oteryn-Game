@@ -1112,18 +1112,9 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
     ) -> bool {
         use crate::foundation::MovementFacing;
         let mut runtime = self.runtime.lock().await;
-        let _permit = if self.source_boss_publishing(session) {
-            drop(runtime);
-            let Ok(permit) = self.spell_lane.acquire().await else {
-                return false;
-            };
-            runtime = self.runtime.lock().await;
-            Some(permit)
-        } else {
-            None
-        };
         let states = self.states.spell_states.lock().await;
-        if states.is_dead(actor)
+        if self.source_boss_publishing(session)
+            || states.is_dead(actor)
             || self.states.newhaven_travel.held(session)
             || !runtime
                 .player_control_facts(actor, session)

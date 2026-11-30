@@ -1101,8 +1101,20 @@ async fn apply_loop_move<C: ItemLoopContent>(
     house: Option<&house::HouseLoopContext>,
 ) -> LoopResult<LoopMoveReceipt> {
     apply_loop_move_with_source_policy(
-        tx, permit, record, node, fence, command, content, request, intent, depot, batch, search,
-        house, false,
+        tx,
+        Some(permit),
+        record,
+        node,
+        fence,
+        command,
+        content,
+        request,
+        intent,
+        depot,
+        batch,
+        search,
+        house,
+        false,
     )
     .await
 }
@@ -1113,7 +1125,7 @@ async fn apply_loop_move<C: ItemLoopContent>(
 )]
 async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
     tx: &mut Transaction<'_, Postgres>,
-    permit: &SpellLanePermit,
+    permit: Option<&SpellLanePermit>,
     record: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
     node: &NodeIncarnationProof,
     fence: &CurrentCharacterItemFence,
@@ -1345,6 +1357,9 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
         return refuse(LoopMoveRefusal::NotSupported);
     };
 
+    if permit.is_none() && !matches!(source, SourceKind::Main | SourceKind::Nested { .. }) {
+        return refuse(LoopMoveRefusal::Stale);
+    }
     if let Some(access) = depot
         && ((access.deposit && !matches!(source, SourceKind::Main | SourceKind::Nested { .. }))
             || (!access.deposit && source != SourceKind::Depot))
@@ -1507,7 +1522,7 @@ async fn apply_loop_move_with_source_policy<C: ItemLoopContent>(
             ground.corpse_ref = [ITEM_LOOP_DROP_REF_PREFIX, transaction_id.as_slice()].concat();
             check_ground_cell_root_insert_with_recovery(
                 tx,
-                permit,
+                permit.ok_or(DurabilityError::InvalidStoredState)?,
                 record,
                 node,
                 (fence.runtime_scope, fence.scope_ownership_generation.get()),
@@ -1939,7 +1954,17 @@ impl DurabilityRoot {
     ) -> std::result::Result<std::result::Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError>
     {
         self.commit_loop_with_depot(
-            permit, recovery, node, fence, command, content, request, None, None, None,
+            Some(permit),
+            recovery,
+            node,
+            fence,
+            command,
+            content,
+            request,
+            None,
+            None,
+            None,
+            None,
         )
         .await
     }
@@ -1962,7 +1987,7 @@ impl DurabilityRoot {
     ) -> std::result::Result<std::result::Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError>
     {
         self.commit_loop_with_depot(
-            permit,
+            Some(permit),
             recovery,
             node,
             fence,
@@ -1972,6 +1997,39 @@ impl DurabilityRoot {
             None,
             None,
             Some(slot),
+            None,
+        )
+        .await
+    }
+
+    /// A carried-to-carried move has no key-33 writes. The Channel owner
+    /// rechecks live authority after the transaction has staged its effects.
+    pub async fn commit_carried_item_loop_move<C: ItemLoopContent>(
+        &self,
+        recovery: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        (fence, command): (&CurrentCharacterItemFence, CommandRef),
+        content: &C,
+        (request, slot): (LoopMoveRequest, Option<u32>),
+        reprove: &(dyn Fn() -> Result<bool, DurabilityError> + Sync),
+    ) -> Result<Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError> {
+        if request.pickup_cell.is_some()
+            || matches!(request.destination, LoopDestination::Ground(_))
+        {
+            return Ok(Err(LoopMoveRefusal::Stale));
+        }
+        self.commit_loop_with_depot(
+            None,
+            recovery,
+            node,
+            fence,
+            command,
+            content,
+            request,
+            None,
+            None,
+            slot,
+            Some(reprove),
         )
         .await
     }
@@ -1979,7 +2037,7 @@ impl DurabilityRoot {
     #[allow(clippy::too_many_arguments)]
     async fn commit_loop_with_depot<C: ItemLoopContent>(
         &self,
-        permit: &SpellLanePermit,
+        permit: Option<&SpellLanePermit>,
         recovery: &ReconciledCharacterAuthority<'_, '_>,
         node: &NodeIncarnationProof,
         fence: &CurrentCharacterItemFence,
@@ -1989,9 +2047,12 @@ impl DurabilityRoot {
         depot: Option<DepotMove>,
         house: Option<house::HouseLoopContext>,
         slot: Option<u32>,
+        reprove: Option<&(dyn Fn() -> Result<bool, DurabilityError> + Sync)>,
     ) -> std::result::Result<std::result::Result<LoopMoveReceipt, LoopMoveRefusal>, DurabilityError>
     {
-        if house.is_none() {
+        if house.is_none()
+            && let Some(permit) = permit
+        {
             permit.check_scope(fence.runtime_scope)?;
         }
         let record = recovery
@@ -1999,12 +2060,15 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
         let fence = *fence;
-        let mut context = (permit, content);
+        let mut context = (permit, content, reprove);
         self.try_issue_semantic_pass()?
             .run_with_context(&mut context, move |holder, deadline, context| {
                 Box::pin(async move {
-                    let (permit, content) = *context;
+                    let (permit, content, reprove) = *context;
                     let mut tx = super::db::begin_semantic_transaction(holder, deadline).await?;
+                    if reprove.is_some() {
+                        super::db::bound_periodic_lock_wait(&mut tx).await?;
+                    }
                     let attempt: LoopResult<std::result::Result<LoopMoveReceipt, LoopMoveRefusal>> =
                         async {
                             let intent = if let Some(context) = house.as_ref() {
@@ -2046,9 +2110,9 @@ impl DurabilityRoot {
                             {
                                 return Ok(replay);
                             }
-                            let receipt = apply_loop_move(
+                            let receipt = apply_loop_move_with_source_policy(
                                 &mut tx, permit, &record, &node, &fence, command, content,
-                                &request, &intent, depot, None, None, house.as_ref(),
+                                &request, &intent, depot, None, None, house.as_ref(), false,
                             )
                             .await?;
                             if let Some((slot, access)) = slot.zip(depot) {
@@ -2080,11 +2144,22 @@ impl DurabilityRoot {
                         .await;
                     match attempt {
                         Ok(Ok(receipt)) => {
+                            if !receipt.replayed && let Some(reprove) = reprove && !reprove()? {
+                                return Ok(Err(LoopMoveRefusal::Stale));
+                            }
                             super::db::commit_semantic_transaction(tx, deadline).await?;
                             Ok(Ok(receipt))
                         }
                         // Dropping the transaction rolls it back: a refusal writes nothing.
                         Ok(Err(refusal)) => Ok(Err(refusal)),
+                        // These statement failures abort before COMMIT. Preserve
+                        // them so the command can rerun its live proof on retry.
+                        Err(LoopError::Database(error))
+                            if reprove.is_some()
+                                && matches!(
+                                    super::SqlxFailureClass::classify(&error),
+                                    super::SqlxFailureClass::RetryableStatement
+                                ) => Err(error.into()),
                         Err(error) => loop_error(error).map(Err),
                     }
                 })
