@@ -19,6 +19,72 @@ def state(key,lo,hi,value,preserve=False):
     if preserve:row['preserve']=True
     return row
 
+# Retained placements of the four Ancient Feud solo rooms. Floors use the
+# signed quest map frame. The existing investigation does not require these fights.
+ANCIENT_FEUD_ROOMS = (
+    ('yirkas_blue_scales', 34106, (33123, 32239), (33154, 32246),
+     (33154, 32252), (33150, 32242), (33164, 32260), (33154, 32245), (33123, 32240)),
+    ('srezz_yellow_eyes', 34105, (33131, 32252), (33120, 32278),
+     (33122, 32285), (33115, 32275), (33127, 32290), (33119, 32278), (33130, 32252)),
+    ('utua_stone_sting', 34107, (33123, 32265), (33087, 32240),
+     (33087, 32245), (33082, 32237), (33091, 32252), (33087, 32239), (33123, 32264)),
+    ('katex_blood_tongue', 34104, (33114, 32252), (33149, 32283),
+     (33152, 32289), (33145, 32279), (33159, 32293), (33148, 32283), (33115, 32252)),
+)
+ANCIENT_FEUD_SHORTCUTS = (
+    ((33137, 32352, -5), 33085, (33117, 32252, -10)),
+    ((33116, 32252, -10), 33086, (33138, 32353, -5)),
+    ((33092, 32314, -11), 33085, (33090, 32280, -12)),
+    ((33090, 32279, -12), 33085, (33092, 32315, -11)),
+)
+CRYSTAL_FEUD = 'crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/'
+
+
+def ancient_feud_callbacks(callback, sources):
+    rows = []
+    for index, (source, appearance, destination) in enumerate(ANCIENT_FEUD_SHORTCUTS, 1):
+        row = callback(
+            f'ancient-feud-shortcut-{index}', 'use', source, appearance,
+            [state(TRACK, 7, 12, 7)], None, destination,
+        )
+        row['storage'][0]['read_only'] = True
+        del row['requirements']
+        row['sources'] = sources(source)[:2] + [
+            CRYSTAL_FEUD + 'actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef',
+        ]
+        rows.append(row)
+    for name, appearance, entry, arrival, spawn, room_min, room_max, exit_step, exit_to in ANCIENT_FEUD_ROOMS:
+        source = (*entry, -12)
+        row = callback(f'ancient-feud-enter-{name}', 'step_in', source, appearance, [], None)
+        row['sources'] = sources(source)[:2] + [
+            CRYSTAL_FEUD + 'actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0',
+        ]
+        row['requires_world_admission'] = True
+        row['requirements']['premium'] = False
+        row['return_on_failure'] = True
+        row['failure_message'] = 'This fight requires level 250, a vacant room and a ready personal cooldown.'
+        row['state_operations'] = [{
+            'track': counter(f'ancient-feud/{name}/last-entry'),
+            'from': {'kind': 'elapsed_at_least', 'seconds': 10 * 3600},
+            'effect': {'kind': 'set_now'},
+        }]
+        row['effects'] = {'encounter': {
+            'minimum_level': 250,
+            'players': [{'from': pos(source), 'to': pos((*arrival, -12))}],
+            'monsters': [{'position': pos((*spawn, -12)), 'creature': 'oteryn:creature.' + name}],
+            'room_min': pos((*room_min, -12)),
+            'room_max': pos((*room_max, -12)),
+            'timing': {'spawn_after_ms': 0, 'reset_after_ms': 10 * 60 * 1000, 'eject_to': pos((*exit_to, -12))},
+        }}
+        rows.append(row)
+        leave = callback(f'ancient-feud-exit-{name}', 'step_in', (*exit_step, -12),
+                         appearance, [], None, (*exit_to, -12))
+        leave['requirements']['premium'] = False
+        leave['sources'] = row['sources']
+        rows.append(leave)
+    return rows
+
+
 def build(root):
     path='content/quests/definitions/quests-00100-00199.json';raw=(root/path).read_bytes()
     index,definition=next((i,r['definition']) for i,r in enumerate(json.loads(raw)['records']) if r['definition']['identity']['key']==QUEST)
@@ -88,4 +154,5 @@ def build(root):
         storage=[state(TRACK,before,before,after)]
         if name=='domizian':storage.append(state(OSKAYAAT,-1,-1,0))
         callbacks.append({'key':'oteryn:quest-reward/questpc7-grimvale-'+name,'quest':QUEST,'npc':'oteryn:npc.'+name,'keywords':[word],'topic':0,'next_topic':0,'storage':storage,'take':[],'give':None,'outfit':None,'achievement':None,'reply':[reply],'requirements':{'min_level':0,'premium':True,'completed_quests':[]},'sources':sources(DATA[name]['position'])})
+    worlds.extend(ancient_feud_callbacks(cb, sources))
     return worlds,objectives,callbacks

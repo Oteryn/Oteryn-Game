@@ -714,7 +714,7 @@ impl Callback {
             && self.has_personal_state()
             && self.actor_kind == ActorKind::Player
             && self.trigger == Trigger::StepIn
-            && encounter.timing.is_none()
+            && (encounter.timing.is_none() || personal_trial::solo_room(self))
             && self.selector.position == Some(member.from))
         .then_some(member.from)
     }

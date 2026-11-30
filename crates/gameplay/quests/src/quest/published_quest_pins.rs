@@ -23,6 +23,16 @@ pub(super) const fn hash(hex: &[u8; 64]) -> DefinitionHash {
 const GRAVE_DANGER_PRE_ZELOS: DefinitionHash =
     hash(b"9f3e5b1cb514d0aa4c8b475fd041fc61910791a53da2ce3ebd1cc80c9d31d2ab");
 
+// Measured from the canonical loader with and without the four Ancient Feud clocks.
+pub(super) const GRIMVALE_PRE_ANCIENT_FEUD: DefinitionHash =
+    hash(b"76292da59bfc706d8cf0d82b909ac5e24b10fa8a8bc75df864bf324b8767e11c");
+const GRIMVALE_ANCIENT_FEUD: DefinitionHash =
+    hash(b"d5d2674b5443b88874c4b864bc012815adc5ef6d89d99da93f00e72dc63525cd");
+const GRIMVALE_INVESTIGATION_UNIT: DefinitionHash =
+    hash(b"ec073be1d536c213bf81c914202b663a7f862ae7f78316fd97053173e3127823");
+const GRIMVALE_SHAMAN_TREASURE_PIN: DefinitionHash =
+    hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d");
+
 const PUBLISHED_GRAVE_DANGER_LIVE: DefinitionHash =
     hash(b"286f3e0a4fdaff0ae2a14494889fe2d3492c5bbd4d8668a4f9b2cdaa48e37e7e");
 
@@ -513,11 +523,16 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
     ),
     (
         "oteryn:quest.grimvale_quest",
-        hash(b"ec073be1d536c213bf81c914202b663a7f862ae7f78316fd97053173e3127823"),
+        GRIMVALE_INVESTIGATION_UNIT,
         &[
             hash(b"8485475de7287c1d16beffe6e14612fac04e2c8717c5c25ffb49012ea79d4de8"),
             hash(b"4fb22937877e3de361938b3dc7358b9bb98f799341987579ec56e4f54063a819"),
         ],
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        GRIMVALE_ANCIENT_FEUD,
+        &[GRIMVALE_PRE_ANCIENT_FEUD, GRIMVALE_SHAMAN_TREASURE_PIN],
     ),
     (
         "oteryn:quest.nightmare_outfits_quest",
@@ -831,8 +846,13 @@ const CONTENT_TRAIN_SUCCESSORS: &[(&str, DefinitionHash, DefinitionHash)] = &[
     ),
     (
         "oteryn:quest.grimvale_quest",
-        hash(b"ec073be1d536c213bf81c914202b663a7f862ae7f78316fd97053173e3127823"),
-        hash(b"a12ba535924a59362bc81815385cc2164cd29b0a666f71c94340ff98a5a3970d"),
+        GRIMVALE_INVESTIGATION_UNIT,
+        GRIMVALE_SHAMAN_TREASURE_PIN,
+    ),
+    (
+        "oteryn:quest.grimvale_quest",
+        GRIMVALE_INVESTIGATION_UNIT,
+        GRIMVALE_ANCIENT_FEUD,
     ),
     (
         "oteryn:quest.hydra_egg_quest",

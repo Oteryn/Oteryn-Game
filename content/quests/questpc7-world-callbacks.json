@@ -5124,6 +5124,750 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-shortcut-1",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33137,
+          "y": 32352,
+          "floor": -5
+        },
+        "appearance": 33085,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33117,
+        "y": 32252,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+          "minimum": 7,
+          "maximum": 12,
+          "set": 7,
+          "read_only": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z05-x129-y126.b3:1:sha256:60db4d14173f0c4e584d81d39240aeb45959152fa1f401098dfed1294b303062",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-shortcut-2",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33116,
+          "y": 32252,
+          "floor": -10
+        },
+        "appearance": 33086,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33138,
+        "y": 32353,
+        "floor": -5
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+          "minimum": 7,
+          "maximum": 12,
+          "set": 7,
+          "read_only": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z10-x129-y125.b3:1:sha256:49f46bde1d2fd6d8e3083ba3aea1e02bd60b2199efe086d3760178f8a7e348a1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-shortcut-3",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33092,
+          "y": 32314,
+          "floor": -11
+        },
+        "appearance": 33085,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33090,
+        "y": 32280,
+        "floor": -12
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+          "minimum": 7,
+          "maximum": 12,
+          "set": 7,
+          "read_only": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z11-x129-y126.b3:1:sha256:25000632406f556ca125613aa69a3ed52a6ddca472e4874c2c4b6f1761dd5f94",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-shortcut-4",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 33090,
+          "y": 32279,
+          "floor": -12
+        },
+        "appearance": 33085,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33092,
+        "y": 32315,
+        "floor": -11
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/programme",
+          "minimum": 7,
+          "maximum": 12,
+          "set": 7,
+          "read_only": true
+        }
+      ],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z12-x129-y126.b3:1:sha256:27bab5829686ccb70240e49a1af4309c5c88112e7bba513a59fe6885ca0c7ed1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_ancient_feud_entrances.lua:1-32:sha256:3570f68f69848c0176703c72cb35a6316c5986bdf1ce4214272fd659b608a1ef"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-enter-yirkas_blue_scales",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33123,
+          "y": 32239,
+          "floor": -12
+        },
+        "appearance": 34106,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "This fight requires level 250, a vacant room and a ready personal cooldown.",
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/ancient-feud/yirkas_blue_scales/last-entry",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 36000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33123,
+                "y": 32239,
+                "floor": -12
+              },
+              "to": {
+                "x": 33154,
+                "y": 32246,
+                "floor": -12
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33154,
+                "y": 32252,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.yirkas_blue_scales"
+            }
+          ],
+          "room_min": {
+            "x": 33150,
+            "y": 32242,
+            "floor": -12
+          },
+          "room_max": {
+            "x": 33164,
+            "y": 32260,
+            "floor": -12
+          },
+          "timing": {
+            "spawn_after_ms": 0,
+            "reset_after_ms": 600000,
+            "eject_to": {
+              "x": 33123,
+              "y": 32240,
+              "floor": -12
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-exit-yirkas_blue_scales",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33154,
+          "y": 32245,
+          "floor": -12
+        },
+        "appearance": 34106,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33123,
+        "y": 32240,
+        "floor": -12
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-enter-srezz_yellow_eyes",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33131,
+          "y": 32252,
+          "floor": -12
+        },
+        "appearance": 34105,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "This fight requires level 250, a vacant room and a ready personal cooldown.",
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/ancient-feud/srezz_yellow_eyes/last-entry",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 36000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33131,
+                "y": 32252,
+                "floor": -12
+              },
+              "to": {
+                "x": 33120,
+                "y": 32278,
+                "floor": -12
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33122,
+                "y": 32285,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.srezz_yellow_eyes"
+            }
+          ],
+          "room_min": {
+            "x": 33115,
+            "y": 32275,
+            "floor": -12
+          },
+          "room_max": {
+            "x": 33127,
+            "y": 32290,
+            "floor": -12
+          },
+          "timing": {
+            "spawn_after_ms": 0,
+            "reset_after_ms": 600000,
+            "eject_to": {
+              "x": 33130,
+              "y": 32252,
+              "floor": -12
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-exit-srezz_yellow_eyes",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33119,
+          "y": 32278,
+          "floor": -12
+        },
+        "appearance": 34105,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33130,
+        "y": 32252,
+        "floor": -12
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-enter-utua_stone_sting",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33123,
+          "y": 32265,
+          "floor": -12
+        },
+        "appearance": 34107,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "This fight requires level 250, a vacant room and a ready personal cooldown.",
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z12-x129-y126.b3:1:sha256:27bab5829686ccb70240e49a1af4309c5c88112e7bba513a59fe6885ca0c7ed1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/ancient-feud/utua_stone_sting/last-entry",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 36000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33123,
+                "y": 32265,
+                "floor": -12
+              },
+              "to": {
+                "x": 33087,
+                "y": 32240,
+                "floor": -12
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33087,
+                "y": 32245,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.utua_stone_sting"
+            }
+          ],
+          "room_min": {
+            "x": 33082,
+            "y": 32237,
+            "floor": -12
+          },
+          "room_max": {
+            "x": 33091,
+            "y": 32252,
+            "floor": -12
+          },
+          "timing": {
+            "spawn_after_ms": 0,
+            "reset_after_ms": 600000,
+            "eject_to": {
+              "x": 33123,
+              "y": 32264,
+              "floor": -12
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-exit-utua_stone_sting",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33087,
+          "y": 32239,
+          "floor": -12
+        },
+        "appearance": 34107,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33123,
+        "y": 32264,
+        "floor": -12
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z12-x129-y126.b3:1:sha256:27bab5829686ccb70240e49a1af4309c5c88112e7bba513a59fe6885ca0c7ed1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-enter-katex_blood_tongue",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33114,
+          "y": 32252,
+          "floor": -12
+        },
+        "appearance": 34104,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": true,
+      "failure_message": "This fight requires level 250, a vacant room and a ready personal cooldown.",
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/questpc7/grimvale/ancient-feud/katex_blood_tongue/last-entry",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 36000
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 33114,
+                "y": 32252,
+                "floor": -12
+              },
+              "to": {
+                "x": 33149,
+                "y": 32283,
+                "floor": -12
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 33152,
+                "y": 32289,
+                "floor": -12
+              },
+              "creature": "oteryn:creature.katex_blood_tongue"
+            }
+          ],
+          "room_min": {
+            "x": 33145,
+            "y": 32279,
+            "floor": -12
+          },
+          "room_max": {
+            "x": 33159,
+            "y": 32293,
+            "floor": -12
+          },
+          "timing": {
+            "spawn_after_ms": 0,
+            "reset_after_ms": 600000,
+            "eject_to": {
+              "x": 33115,
+              "y": 32252,
+              "floor": -12
+            }
+          }
+        }
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/questpc7-grimvale-ancient-feud-exit-katex_blood_tongue",
+      "quest": "oteryn:quest.grimvale_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33148,
+          "y": 32283,
+          "floor": -12
+        },
+        "appearance": 34104,
+        "unique": null,
+        "action": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33115,
+        "y": 32252,
+        "floor": -12
+      },
+      "storage": [],
+      "minimum_level": null,
+      "experience": null,
+      "monk_reward": null,
+      "offerings": [],
+      "item_on_target": null,
+      "return_on_failure": false,
+      "failure_message": null,
+      "requirements": {
+        "min_level": 0,
+        "premium": false,
+        "completed_quests": []
+      },
+      "success_message": null,
+      "sources": [
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/55/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf",
+        "content/world/placements/region-z12-x129-y125.b3:1:sha256:610a677b67117f155bc8ebb49f75f2f8e6325ca538b365fa8e75e11820fcf2f1",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/grimvale/actions_portal_minis_ancient_feud.lua:1-134:sha256:991f3a577da462c6c4b4de8cd263f9446f6a51faba33bd1b1b3cc2a58e2abcd0"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/questpc7-heart-entry",
       "quest": "oteryn:quest.heart_of_destruction_quest",
       "trigger": "step_in",
