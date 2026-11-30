@@ -4,6 +4,8 @@ use crate::content::npc_catalogue::travel::TravelRoute;
 use crate::durability::item_fee_burn::{FeeBurnCause, FeeBurnRequest, FeeChangeFacts};
 use crate::durability::npc_travel::{PaidTravelRequest, TravelRefusal};
 use crate::map::view::MapFacts;
+use oteryn_protocol_oteryn::npc_service::{NpcConversation, NpcConversationState};
+use oteryn_simulation_determinism::SemanticTimeMicros;
 
 #[path = "paid_travel/quest_confirmation.rs"]
 mod quest_confirmation;
@@ -17,6 +19,29 @@ pub(super) struct Prompt {
     route: TravelRoute,
     fare: u64,
     storm_roll: Option<bool>,
+    departure_confirmed: bool,
+}
+
+fn contains_whole_keyword(text: &str, keyword: &str) -> bool {
+    text.match_indices(keyword).any(|(start, matched)| {
+        !text[..start].ends_with(char::is_alphanumeric)
+            && !text[start + matched.len()..].starts_with(char::is_alphanumeric)
+    })
+}
+
+fn open_conversation(npc: EntityRef) -> NpcConversation {
+    NpcConversation {
+        open: Some((npc, NpcConversationState::Open)),
+        lines: Vec::new(),
+    }
+}
+
+fn departure_line(platform: bool) -> &'static str {
+    if platform {
+        "Log out on the departure platform when you are ready for your world transfer."
+    } else {
+        "Set the sails!"
+    }
 }
 
 fn refusal(intent: &NpcTalkIntent, cause: TravelRefusal) -> npc_command::NpcTalkOutcome {
@@ -24,6 +49,12 @@ fn refusal(intent: &NpcTalkIntent, cause: TravelRefusal) -> npc_command::NpcTalk
         TravelRefusal::UnavailableRoute => "I'm sorry but I don't sail there.",
         TravelRefusal::PremiumRequired => {
             "I'm sorry, but you need a premium account in order to travel."
+        }
+        TravelRefusal::ScarabCheese { carpet: true } => {
+            "Ugh... What is that stench? Cough! Cough! Not scarab cheese! Get out of here!"
+        }
+        TravelRefusal::ScarabCheese { carpet: false } => {
+            "That cheese of yours stinks! Please leave!"
         }
         TravelRefusal::CombatBlocked => {
             "First get rid of those blood stains! You are not going to ruin my vehicle!"
@@ -35,18 +66,68 @@ fn refusal(intent: &NpcTalkIntent, cause: TravelRefusal) -> npc_command::NpcTalk
         TravelRefusal::StaleQuote => {
             "The offer has expired. Please ask for your destination again."
         }
+        TravelRefusal::TransferRestricted => {
+            "Before you transfer, you must clear any red or black skull, give up guild leadership and close your Tibia Coin market offers."
+        }
         TravelRefusal::InsufficientFunds => "You don't have enough money.",
     };
     npc_command::NpcConversations::bank_reply(intent, line.into())
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) async fn follow_npc_session(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        shown: Option<EntityRef>,
+    ) -> Option<npc_command::NpcUpdate> {
+        let runtime = self.runtime.lock().await;
+        let conversations = &self.states.npc_conversations;
+        let chat = &self.states.chat;
+        let mut update = conversations.follow(chat, &runtime, session, shown);
+        if let Ok(mut prompts) = self.states.newhaven_travel.paid_prompts.lock()
+            && let Some(prompt) = prompts.get(&session)
+        {
+            let npc = prompt.npc;
+            let intent = NpcTalkIntent {
+                npc_actor: npc,
+                text: String::new(),
+            };
+            if prompt.is_live(self.owner_now().get())
+                && conversations
+                    .current_npc(chat, &runtime, actor, session, &intent)
+                    .as_ref()
+                    == Some(&prompt.context)
+            {
+                if let Some((shown_npc, state)) = update
+                    .as_mut()
+                    .and_then(|update| update.conversation.as_mut())
+                    .and_then(|conversation| conversation.open.as_mut())
+                    && *shown_npc == npc
+                {
+                    *state = NpcConversationState::Confirming;
+                }
+            } else {
+                prompts.remove(&session);
+                // Ordinary follow already reports a closed or changed NPC. The
+                // same focused NPC needs an explicit correction out of Confirming.
+                if shown == Some(npc) {
+                    update
+                        .get_or_insert_default()
+                        .conversation
+                        .get_or_insert_with(|| open_conversation(npc));
+                }
+            }
+        }
+        update
+    }
+
     pub(in crate::gameplay_transport) async fn resume_paid_travel(
         &self,
         actor: ExactActorRef,
         command: connection::UseCommand,
     ) -> Option<npc_command::NpcTalkOutcome> {
-        let (fare, npc) = {
+        let (fare, npc, platform) = {
             let holds = self.states.newhaven_travel.holds.lock().ok()?;
             let held = holds.get(&command.game_session_id)?;
             if held.frozen.command.command_id().get() != command.command_id
@@ -54,7 +135,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return None;
             }
-            (held.frozen.fare, held.npc)
+            (
+                held.frozen.fare,
+                held.npc,
+                held.frozen.npc == "oteryn:npc.sharon",
+            )
         };
         let result = self
             .reconcile_newhaven_travel(actor, command.game_session_id)
@@ -65,8 +150,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         Some(match result {
             Some(true) => {
-                let mut outcome =
-                    npc_command::NpcConversations::bank_reply(&intent, "Set the sails!".into());
+                let mut outcome = npc_command::NpcConversations::bank_reply(
+                    &intent,
+                    departure_line(platform).into(),
+                );
                 outcome.inventory_changed = fare > 0;
                 if let Some(conversation) = outcome.conversation.as_mut() {
                     conversation.open = None;
@@ -91,33 +178,82 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
         })
     }
+    pub(in crate::gameplay_transport) fn has_pending_paid_decline(
+        &self,
+        command: connection::UseCommand,
+        intent: &NpcTalkIntent,
+        context: &(u64, u64, String),
+        received_at: SemanticTimeMicros,
+    ) -> bool {
+        let text = intent.text.to_ascii_lowercase();
+        let Some(fence) = command.item_fence else {
+            return false;
+        };
+        let Some(entry) = self
+            .states
+            .chat
+            .npc_talk()
+            .and_then(|book| book.get(&context.2))
+        else {
+            return false;
+        };
+        self.states
+            .newhaven_travel
+            .paid_prompts
+            .lock()
+            .is_ok_and(|prompts| {
+                prompts.get(&command.game_session_id).is_some_and(|prompt| {
+                    prompt.matches_confirmation(intent.npc_actor, context, fence, received_at.get())
+                        && entry
+                            .travel_decline(&prompt.route.route.key, &text)
+                            .is_some()
+                })
+            })
+    }
+
     pub(super) async fn paid_travel_talk(
         &self,
         actor: ExactActorRef,
         command: connection::UseCommand,
         intent: &NpcTalkIntent,
-        ordinary: npc_command::NpcTalkOutcome,
+        mut ordinary: npc_command::NpcTalkOutcome,
+        received_at: SemanticTimeMicros,
     ) -> npc_command::NpcTalkOutcome {
         let session = command.game_session_id;
         let text = intent.text.trim().to_ascii_lowercase();
-        let (context, routes) = {
+
+        let dead = ordinary.disposition == NpcIntentDisposition::Ok
+            && !ordinary.unknown
+            && self.states.spell_states.lock().await.is_dead(actor);
+        let (context, routes, fence, previous, source_confirmation) = {
             let runtime = self.runtime.lock().await;
-            if self.states.spell_states.lock().await.is_dead(actor) {
+            let previous = match self.states.newhaven_travel.paid_prompts.lock() {
+                Ok(mut prompts) => prompts.remove(&session),
+                Err(_) => return ordinary,
+            };
+            let conversations = &self.states.npc_conversations;
+            let chat = &self.states.chat;
+            if ordinary.conversation.is_none()
+                && let Some(prompt) = &previous
+            {
+                let update = conversations
+                    .follow(chat, &runtime, session, Some(prompt.npc))
+                    .unwrap_or_default();
+                ordinary.conversation = Some(
+                    update
+                        .conversation
+                        .unwrap_or_else(|| open_conversation(prompt.npc)),
+                );
+                ordinary.window = ordinary.window.or(update.window);
+            }
+            if ordinary.disposition != NpcIntentDisposition::Ok || ordinary.unknown || dead {
                 return ordinary;
             }
-            let Some(context) = self.states.npc_conversations.current_npc(
-                &self.states.chat,
-                &runtime,
-                actor,
-                session,
-                intent,
-            ) else {
-                if let Ok(mut prompts) = self.states.newhaven_travel.paid_prompts.lock() {
-                    prompts.remove(&session);
-                }
+            let Some(context) = conversations.current_npc(chat, &runtime, actor, session, intent)
+            else {
                 return ordinary;
             };
-            let Some(book) = self.states.chat.npc_talk() else {
+            let Some(book) = chat.npc_talk() else {
                 return ordinary;
             };
             let Some(entry) = book.get(&context.2) else {
@@ -126,22 +262,159 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if entry.travel_routes.is_empty() {
                 return ordinary;
             }
-            (context, entry.travel_routes.clone())
+            let Some(fence) = command.item_fence else {
+                return ordinary;
+            };
+            let source_confirmation = previous
+                .as_ref()
+                .is_some_and(|prompt| prompt.matches_source_confirmation(&text));
+            if let Some(prompt) = previous.as_ref()
+                && !source_confirmation
+                && prompt.matches_confirmation(intent.npc_actor, &context, fence, received_at.get())
+                && let Some(decline) = entry.travel_decline(&prompt.route.route.key, &text)
+            {
+                let ungreet = decline.ungreet;
+                if ungreet
+                    && !self.states.chat.engaged(session).is_some_and(|npc| {
+                        npc.placement_identity() == intent.npc_actor.identity
+                            && npc.actor_local_generation() == intent.npc_actor.generation
+                            && self.states.chat.end_engagement(session, npc)
+                    })
+                {
+                    return ordinary;
+                }
+                if decline.reset_topic {
+                    npc_command::catalogue::reset_travel_topic(
+                        &self.states.npc_conversations,
+                        session,
+                        &context,
+                    );
+                }
+                let name = self.states.chat.speaker_name(session).unwrap_or_default();
+                let window = if ungreet {
+                    self.states.npc_conversations.close_window(session, None)
+                } else {
+                    ordinary.window
+                };
+                return npc_command::NpcTalkOutcome {
+                    conversation: Some(NpcConversation {
+                        open: (!ungreet).then_some((intent.npc_actor, NpcConversationState::Open)),
+                        lines: decline
+                            .reply
+                            .iter()
+                            .map(|line| {
+                                oteryn_gameplay_npc::quest_greetings::render_player_name(
+                                    line, &name,
+                                )
+                            })
+                            .collect(),
+                    }),
+                    window,
+                    ..npc_command::NpcTalkOutcome::only(NpcIntentDisposition::Ok)
+                };
+            }
+            let mut routes = entry.travel_routes.clone();
+            if context.2 == "oteryn:npc.captain_waverider" {
+                routes.retain(|route| {
+                    let cell = match route.route.key.as_str() {
+                        "travora" => (32346, 32859, -7),
+                        "travora_treasure_hunt_island" => (32043, 32931, -7),
+                        _ => return true,
+                    };
+                    npc_command::service_context::at_placement(
+                        &runtime,
+                        actor,
+                        session,
+                        intent.npc_actor,
+                        cell,
+                    )
+                });
+            }
+            (context, routes, fence, previous, source_confirmation)
         };
-        let Some(fence) = command.item_fence else {
+        if previous.as_ref().is_some_and(|prompt| {
+            prompt.route.crystal_callback
+                && prompt.npc == intent.npc_actor
+                && prompt.context == context
+        }) && (contains_whole_keyword(&text, "no") || contains_whole_keyword(&text, "cancel"))
+        {
             return ordinary;
+        }
+        let callback_confirmation = previous
+            .as_ref()
+            .is_some_and(|prompt| prompt.route.crystal_callback)
+            && contains_whole_keyword(&text, "yes");
+        let remembered = if context.2 == "oteryn:npc.captain_tiberius"
+            && (text == "passage"
+                || routes
+                    .iter()
+                    .any(|route| route.return_origin.is_some() && route.matches_keyword(&text)))
+        {
+            let Some(requirement) = routes.iter().find_map(|route| route.return_origin.as_ref())
+            else {
+                return refusal(intent, TravelRefusal::UnavailableRoute);
+            };
+            let Ok(Some(current)) = self.current_quest_fence(session).await else {
+                return refusal(intent, TravelRefusal::StaleQuote);
+            };
+            if current.item_fence() != fence {
+                return refusal(intent, TravelRefusal::StaleQuote);
+            }
+            match self
+                .root
+                .npc_travel_last_port(self.character, self.holder, current, requirement)
+                .await
+            {
+                Ok(Some(origin)) => Some(origin),
+                Ok(None) => return refusal(intent, TravelRefusal::UnavailableRoute),
+                Err(_) => {
+                    return npc_command::NpcTalkOutcome {
+                        unknown: true,
+                        ..npc_command::NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
+                    };
+                }
+            }
+        } else {
+            None
         };
-        let now = self.owner_now().get();
-        let previous = match self.states.newhaven_travel.paid_prompts.lock() {
-            Ok(mut prompts) => prompts.remove(&session),
-            Err(_) => return ordinary,
-        };
-        let prompt = if text == "yes" {
+        let route = routes.into_iter().find(|route| {
+            if let Some(origin) = remembered.as_deref() {
+                return (text == "passage" || route.matches_keyword(&text))
+                    && route
+                        .return_origin
+                        .as_ref()
+                        .is_some_and(|gate| gate.return_from == origin);
+            }
+            let trigger = route.route.key.replace('_', " ");
+            if route.crystal_callback {
+                contains_whole_keyword(&text, &trigger)
+            } else {
+                route.matches_keyword(&text)
+            }
+        });
+        let prompt = if text == "yes"
+            || source_confirmation
+            || (route.is_none() && callback_confirmation)
+        {
             let Some(mut prompt) = previous else {
                 return ordinary;
             };
-            if !prompt.matches_confirmation(intent.npc_actor, &context, fence, now) {
+            if !prompt.matches_confirmation(intent.npc_actor, &context, fence, received_at.get()) {
                 return refusal(intent, TravelRefusal::StaleQuote);
+            }
+            if prompt.route.is_transfer_platform() && !prompt.departure_confirmed {
+                prompt.departure_confirmed = true;
+                prompt.opened = self.owner_now().get();
+                let Ok(mut prompts) = self.states.newhaven_travel.paid_prompts.lock() else {
+                    return ordinary;
+                };
+                prompts.insert(session, prompt);
+                return npc_command::NpcConversations::reply_with_state(
+                    intent,
+                    "So, it's time for the big question: DO YOU REALLY WANT TO LEAVE THIS WORLD?"
+                        .into(),
+                    NpcConversationState::Confirming,
+                );
             }
             if prompt.route.service == "oteryn:service.travel.jack_fate"
                 && prompt.route.route.key == "thais"
@@ -157,9 +430,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         return ordinary;
                     };
                     prompts.insert(session, prompt);
-                    return npc_command::NpcConversations::bank_reply(
+                    return npc_command::NpcConversations::reply_with_state(
                         intent,
                         "A tropical storm may wreck the ship. Do you still want to sail?".into(),
+                        NpcConversationState::Confirming,
                     );
                 };
                 // The pending travel request seals the selected arrival for reconciliation.
@@ -208,11 +482,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             prompt
         } else {
-            // Match the complete authored destination, including spaces and apostrophes.
-            let Some(route) = routes
-                .into_iter()
-                .find(|route| text == route.keyword || text == route.route.key.replace('_', " "))
-            else {
+            let Some(route) = route else {
                 return ordinary;
             };
             let Ok(Some(current)) = self.current_quest_fence(session).await else {
@@ -241,25 +511,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     };
                 }
             };
-            let line = format!(
-                "Do you seek a passage to {} for {fare} gold?",
-                route.keyword
-            );
-            if let Ok(mut prompts) = self.states.newhaven_travel.paid_prompts.lock() {
-                prompts.insert(
-                    session,
-                    Prompt {
-                        npc: intent.npc_actor,
-                        context,
-                        fence,
-                        opened: now,
-                        route,
-                        fare,
-                        storm_roll: None,
-                    },
-                );
+            let line = if route.is_transfer_platform() {
+                "You meet all in-game requirements for a character world transfer. Have you also paid in the Store and set the character and world in your account on the Tibia website?".into()
+            } else {
+                format!(
+                    "Do you seek a passage to {} for {fare} gold?",
+                    route.keyword
+                )
+            };
+            let runtime = self.runtime.lock().await;
+            if self
+                .states
+                .npc_conversations
+                .current_npc(&self.states.chat, &runtime, actor, session, intent)
+                .as_ref()
+                != Some(&context)
+            {
+                return ordinary;
             }
-            return npc_command::NpcConversations::bank_reply(intent, line);
+            let Ok(mut prompts) = self.states.newhaven_travel.paid_prompts.lock() else {
+                return ordinary;
+            };
+            prompts.insert(
+                session,
+                Prompt {
+                    npc: intent.npc_actor,
+                    context,
+                    fence,
+                    opened: self.owner_now().get(),
+                    route,
+                    fare,
+                    storm_roll: None,
+                    departure_confirmed: false,
+                },
+            );
+            return npc_command::NpcConversations::reply_with_state(
+                intent,
+                line,
+                NpcConversationState::Confirming,
+            );
         };
         let Some(request) = self
             .paid_travel_request(actor, command, intent, &prompt)
@@ -275,7 +565,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             arrival: request.arrival,
         };
         {
-            let mut runtime = self.runtime.lock().await;
+            let (mut runtime, states) =
+                super::lock_runtime_and_spell_states(&self.runtime, &self.states.spell_states)
+                    .await;
             if self.states.npc_conversations.current_npc(
                 &self.states.chat,
                 &runtime,
@@ -286,7 +578,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return refusal(intent, TravelRefusal::StaleQuote);
             }
-            let states = self.states.spell_states.lock().await;
             if states.is_dead(actor) || states.has_pending_spell_commit(actor, session) {
                 return ordinary;
             }
@@ -337,8 +628,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match self.reconcile_newhaven_travel(actor, session).await {
             Some(true) => {
-                let mut result =
-                    npc_command::NpcConversations::bank_reply(intent, "Set the sails!".into());
+                let mut result = npc_command::NpcConversations::bank_reply(
+                    intent,
+                    departure_line(prompt.route.is_transfer_platform()).into(),
+                );
                 result.inventory_changed = prompt.fare > 0;
                 if let Some(conversation) = result.conversation.as_mut() {
                     conversation.open = None;
@@ -456,6 +749,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 },
             },
             route: prompt.route.clone(),
+            postman_catalogue: self.quest_catalogue.clone(),
             fee: FeeBurnRequest {
                 cause: FeeBurnCause::NpcTravel {
                     service: prompt.route.service.clone(),

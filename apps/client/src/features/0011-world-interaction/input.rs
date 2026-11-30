@@ -75,6 +75,27 @@ impl PlayView {
         })
     }
 
+    fn ground_appearance(&self, item: crate::play::GroundItem) -> u16 {
+        match item {
+            crate::play::GroundItem::Map { item, .. } => item.appearance_id,
+            crate::play::GroundItem::Entity { reference, .. } => self
+                .entities
+                .iter()
+                .find(|entity| entity.entity == reference)
+                .and_then(|entity| {
+                    if let oteryn_session::EntityDetail::ObjectWithAppearance {
+                        appearance_id,
+                        ..
+                    } = entity.detail
+                    {
+                        Some(appearance_id.get())
+                    } else {
+                        None
+                    }
+                })
+                .unwrap_or_default(),
+        }
+    }
     pub fn world_context(&self, tile: TileCoord, link: &PlayLink) -> Option<Menu> {
         self.world_context_for(tile, link, false)
     }
@@ -96,11 +117,15 @@ impl PlayView {
         )
         .with_targeting(mailbox.world_context.use_with);
         menu.tile = Some(tile);
-        if let Some(crate::play::GroundItem::Map { header, .. }) = if prefer_item {
+        let selected = if prefer_item {
             self.scene.item_target_at(tile)
         } else {
             self.scene.target_at(tile).and_then(|target| target.item)
-        } {
+        };
+        if selected.is_some_and(|item| self.ground_appearance(item) == 7535) {
+            menu.entries.retain(|(_, action)| *action != Action::Open);
+        }
+        if let Some(crate::play::GroundItem::Map { header, .. }) = selected {
             menu.binding = Some((
                 header.content_generation,
                 header.bundle_digest,
@@ -157,6 +182,9 @@ impl PlayView {
                                 .chain(inventory.equipment.iter().map(|equipped| &equipped.item))
                                 .any(|item| item.handle == handle)
                         })
+                        || mailbox.containers.corpse().is_some_and(|corpse| {
+                            corpse.entries.iter().any(|item| item.handle == handle)
+                        })
                         || mailbox.containers.views.as_ref().is_some_and(|containers| {
                             containers.views.iter().any(|view| {
                                 view.container_handle == handle
@@ -185,6 +213,34 @@ impl PlayView {
         .with_targeting(mailbox.world_context.use_with);
         if !current.entries.iter().any(|(_, entry)| *entry == action) {
             return false;
+        }
+        // Command 85 is the only imbuement route the server serves: a shrine USE opens the
+        // panel and queries the selected item. The server answers a Query before its shrine
+        // reach check, so only an adjacent shrine (one tile, as `shrine_in_reach`) opens it;
+        // a farther one stays an ordinary world USE.
+        if matches!(action, Action::Use | Action::Open)
+            && matches!(
+                menu.target,
+                oteryn_client_runtime::world_interaction::Target::Object(_)
+            )
+            && let Some(tile) = menu.tile
+            && self.own().x.abs_diff(tile.x).max(self.own().y.abs_diff(tile.y)) <= 1
+            && let Some(crate::play::GroundItem::Map { item, .. }) =
+                self.scene.item_target_at(tile)
+            && crate::play::feature_0068_imbue::input::is_imbuing_shrine(item.appearance_id)
+            && mailbox.imbue.selected
+            && !mailbox.imbue_shutdown
+            && !mailbox.world_input_blocked()
+        {
+            crate::play::feature_0068_imbue::input::enqueue(
+                &mut mailbox,
+                &link.commands,
+                oteryn_client_ui::imbue::Intent::Refresh,
+            );
+            mailbox.imbue.open = true;
+            mailbox.world_context.feedback = None;
+            mailbox.world_context.feedback_at = None;
+            return true;
         }
         if matches!(action, Action::UseWith | Action::UseRune) {
             let oteryn_client_runtime::world_interaction::Target::Item(source) = menu.target else {
@@ -250,7 +306,7 @@ impl PlayView {
                 .abs_diff(tile.x)
                 .max(self.own().y.abs_diff(tile.y))
                 <= 3
-                && link.npc_dialogue_submit(npc, "hi");
+                && self.greet_npc(link, npc);
         }
         if self.attack_toggle_click(tile, link) {
             return true;
@@ -258,25 +314,7 @@ impl PlayView {
         let Some(item) = self.scene.item_target_at(tile) else {
             return false;
         };
-        let id = match item {
-            crate::play::GroundItem::Map { item, .. } => item.appearance_id,
-            crate::play::GroundItem::Entity { reference, .. } => self
-                .entities
-                .iter()
-                .find(|entity| entity.entity == reference)
-                .and_then(|entity| {
-                    if let oteryn_session::EntityDetail::ObjectWithAppearance {
-                        appearance_id,
-                        ..
-                    } = entity.detail
-                    {
-                        Some(appearance_id.get())
-                    } else {
-                        None
-                    }
-                })
-                .unwrap_or_default(),
-        };
+        let id = self.ground_appearance(item);
         let action = match (scheme, self.scene.smart_item_action(id)) {
             (crate::play::MouseScheme::Classic, Some(Action::Look) | None) => Action::Use,
             (_, Some(action)) => action,

@@ -1,12 +1,11 @@
 //! VIP0 section 8: current consent, privacy and World-session truth in one fenced read.
 use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
 use super::character_progression::assert_session_fence;
-use super::db::{
-    begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
-};
+use super::db::{begin_semantic_transaction, commit_semantic_read, lock_admission_relations};
 use super::item_transfer::CurrentCharacterItemFence;
 use super::runtime_scope_assignment::NodeIncarnationProof;
 use super::{DurabilityError, DurabilityRoot};
+use crate::foundation::GameSessionId;
 use oteryn_protocol_oteryn::CharacterId;
 use oteryn_protocol_oteryn::vip_presence::{MAX_ENTRIES, Status};
 use sqlx::Row;
@@ -19,6 +18,8 @@ pub struct VipPresenceRow {
     pub notify: bool,
     pub visible: bool,
     pub status: Status,
+    /// Server-only identity of the confirmed Online session.
+    pub online_session: Option<GameSessionId>,
     /// The Channel of the World an Online, visible target is on (capability 513).
     pub channel: Option<[u8; 16]>,
 }
@@ -58,15 +59,14 @@ impl DurabilityRoot {
                        AND c.character_id=e.character_id AND c.inviter_character_id=encode($3,'hex')::uuid \
                        AND c.consent=2) THEN 0 \
                      WHEN COALESCE(s.vip_status,1)=2 THEN 1 \
-                     WHEN EXISTS (SELECT 1 FROM game_durability_reconnect_sessions p \
-                       WHERE p.character_id=e.character_id AND p.world_id=e.world_id \
-                       AND p.session_state IN(1,2)) THEN 2 ELSE 1 END AS presence, \
-                     (SELECT uuid_send(COALESCE(p.runtime_scope_channel_id,p.origin_channel_id)) \
-                       FROM game_durability_reconnect_sessions p WHERE p.character_id=e.character_id \
-                       AND p.world_id=e.world_id AND p.session_state IN(1,2) \
-                       ORDER BY p.game_session_id LIMIT 1) AS channel \
+                     WHEN live.game_session_id IS NOT NULL THEN 2 ELSE 1 END AS presence, \
+                     uuid_send(live.game_session_id) AS online_session, uuid_send(live.channel) AS channel \
                      FROM game_vip_entries e JOIN game_character_roots r ON r.character_id=e.character_id \
                      LEFT JOIN game_character_social_settings s ON s.character_id=e.character_id \
+                     LEFT JOIN LATERAL (SELECT p.game_session_id, COALESCE(p.runtime_scope_channel_id,p.origin_channel_id) AS channel \
+                       FROM game_durability_reconnect_sessions p WHERE p.character_id=e.character_id \
+                       AND p.world_id=e.world_id AND p.session_state IN(1,2) \
+                       ORDER BY p.game_session_id LIMIT 1) live ON true \
                      WHERE e.account_id=$1::uuid AND e.world_id=encode($2,'hex')::uuid \
                      ORDER BY e.entry_no LIMIT 101",
                 )
@@ -97,7 +97,14 @@ impl DurabilityRoot {
                         ),
                         _ => None,
                     };
+                    let online_session = if status == Status::Online {
+                        let bytes: Vec<u8> = row.try_get("online_session")?;
+                        Some(GameSessionId::decode(&bytes).map_err(|_| DurabilityError::Unavailable)?)
+                    } else {
+                        None
+                    };
                     values.push(VipPresenceRow {
+                        online_session,
                         channel,
                         target,
                         entry: u64::try_from(entry).map_err(|_| DurabilityError::Unavailable)?,
@@ -107,7 +114,7 @@ impl DurabilityRoot {
                         status,
                     });
                 }
-                commit_semantic_transaction(tx, deadline).await?;
+                commit_semantic_read(tx, deadline).await?;
                 Ok(values)
             })
         }).await
