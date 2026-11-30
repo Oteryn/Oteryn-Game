@@ -242,6 +242,10 @@ impl DurabilityRoot {
                         clock.minute_of_day % 60 == 4
                             && before.last_fired_at_ms.is_none_or(|last| last < clock.minute_started_at_ms)
                             && phase.is_some_and(|progress| progress.phase_one_active())
+                    } else if candidate.key.as_str() == "oteryn:raid.bewitched" {
+                        crate::durability::world_event::rounds::bewitched_wave_due(
+                            &mut tx, request.now_ms, before.last_fired_at_ms,
+                        ).await?
                     } else { interval_due };
                     let persistent_fired = !window.repeat && candidate.definition.despawn_after_ms.is_none()
                         && before.latest_firing.as_ref().is_some_and(|f| f.reset_epoch == request.reset_epoch);

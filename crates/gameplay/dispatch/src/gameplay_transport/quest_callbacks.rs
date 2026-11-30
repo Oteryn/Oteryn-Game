@@ -1293,7 +1293,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         map: &BundleMap,
         target: &WorldObjectTarget,
-        selected_tool: Option<([u8; 16], Vec<u8>)>,
+        selected_tool: Option<([u8; 16], Vec<u8>, &str)>,
     ) -> Option<UseOutcome> {
         if let Some(outcome) = self.use_rafzane_elevator(actor, command, map, target).await {
             return Some(outcome);
@@ -1347,6 +1347,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 c.actor_kind == world_callbacks::ActorKind::Player
                     && c.trigger == Trigger::Use
                     && !superseded_chest(c, callbacks)
+                    && c.key != oteryn_gameplay_quests::quest::bewitched::LEGACY_DAILY
+                    && (!oteryn_gameplay_quests::quest::bewitched::contribution(&c.key)
+                        || selected_tool.as_ref().is_some_and(|(_, _, definition)| {
+                            c.item_on_target
+                                .as_ref()
+                                .is_some_and(|item| item.item == *definition)
+                        }))
                     && !oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&c.key)
                     && matches(map, c, resolved.placement_key)
                     && c.activation.as_ref().is_none_or(|activation| {
@@ -1371,6 +1378,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && conditional_cells::matches(map, c)
             })
             .collect::<Vec<_>>();
+        let selected_tool = selected_tool.map(|(id, intent, _)| (id, intent));
         let source_trial = selected
             .iter()
             .any(|c| c.effects.target_transform.is_some());

@@ -499,6 +499,20 @@ impl RewardCallback {
             && !self.take.is_empty()
             && self.give.is_some()
     }
+    fn pays_from_track(&self) -> bool {
+        self.per_occurrence_mint
+            && self.give.is_some()
+            && !self.completes
+            && self.storage.is_empty()
+            && self.take.is_empty()
+            && self.fee.is_none()
+            && matches!(self.state_ops.first(), Some(StateOperation {
+                from: StateCondition::Between { minimum, .. },
+                effect: StateMutation::Add { value },
+                ..
+            }) if *value < 0 && value.checked_neg().is_some_and(|price| price <= *minimum))
+    }
+
     fn value_only_guarded(&self) -> bool {
         // Repeatable source trades spend exact admitted inputs and produce a
         // native backpack MINT in the same fenced transaction.
@@ -508,6 +522,7 @@ impl RewardCallback {
                     matches!(&operation.from, StateCondition::ElapsedAtLeast { seconds } if *seconds > 0)
                         && matches!(operation.effect, StateMutation::SetNow)
                 }))
+            || self.pays_from_track()
             || (self.repeatable
                 && (!self.take.is_empty() || self.fee.is_some())
                 && (self.give.is_some() || self.experience.is_some()))
@@ -588,6 +603,7 @@ const DOCUMENTS: &[&str] = &[
     OUTFIT_COMPLETIONS,
     include_str!("../../../../../content/quests/npc-callbacks/ape-city.json"),
     include_str!("../../../../../content/quests/npc-callbacks/beginning.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/bewitched.json"),
     include_str!("../../../../../content/quests/npc-callbacks/classic-quests.json"),
     include_str!("../../../../../content/quests/npc-callbacks/fibula.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l13-outfits.json"),

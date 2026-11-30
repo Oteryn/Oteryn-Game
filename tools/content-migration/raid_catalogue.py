@@ -1001,6 +1001,38 @@ def registered(project: dict, manifest: dict, lock: dict, count: int) -> tuple:
     return project, manifest, lock
 
 
+def bewitched_raid(root, creatures, placements):
+    rule = load(root, "content/encounters/world-quests/bewitched-rounds.json")
+    source = {"url": "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123",
+              "basis": "Oteryn encounter placement and population; source event and cadence"}
+    area = {"from": {"x": 32768, "y": 32025, "floor": 8},
+            "to": {"x": 32771, "y": 32029, "floor": 8}}
+    record = {
+        "key": "oteryn:raid.bewitched", "name": "Bewitched", "kind": "calendar",
+        "wiki_area": "Green Claw Swamp", "boss_names": [],
+        "wiki_records": [], "wiki_sources": [], "sources": [source],
+        "schedule": {"kind": "calendar", "repeat": True,
+                     "window": {"start_month": rule["start_month"], "start_day": rule["start_day"],
+                                "end_month": 6, "end_day": 25},
+                     "interval_ms": rule["round_seconds"] * 1000, "source": source},
+        "variants": [{"key": "oteryn:bewitched", "announcements": [
+                          {"delay_ms": 0, "kind": "warning",
+                           "text": "The swamp witches need new reagents for their brew!", "source": source}],
+                      "waves": [{"delay_ms": 0, "entries": [
+                          {"creature": "oteryn:creature.bane_bringer", "source_name": "Bane Bringer",
+                           "amount": {"min": 3, "max": 5}, "area_anchor": area_anchor(area),
+                           "area": area, "boss": False, "spawn_mode": "area", "source": source}]}],
+                      "unresolved": []}],
+        "variant_group": None,
+        "end": {"kind": "despawn_after", "despawn_after_ms": rule["wave_seconds"] * 1000},
+        "inactive_reasons": [],
+    }
+    qualify(record, creatures, placements)
+    if not record["active"]:
+        raise ValueError(f"Bewitched raid is unbound: {record['inactive_reasons']}")
+    return record
+
+
 def outputs(root: Path, *, register: bool = True) -> dict[str, bytes]:
     staged = verified_apply_plan(root)
     sources = verified_sources(load(root, CAPTURE))
@@ -1020,6 +1052,8 @@ def outputs(root: Path, *, register: bool = True) -> dict[str, bytes]:
             )
         )
         records.sort(key=lambda record: record["key"])
+    records.append(bewitched_raid(root, creature_catalogue(root), load(root, PLACEMENTS)))
+    records.sort(key=lambda record: record["key"])
     totals = {
         kind: {
             "total": sum(r["kind"] == kind for r in records),
