@@ -2413,6 +2413,192 @@
           "trigger": "step_in"
         }
       ]
+    },
+    {
+      "achievement": null,
+      "completion": {
+        "callbacks": [
+          "oteryn:quest-callback/worldchg-m31/poacher_caves/observe-game"
+        ],
+        "counter_target": null,
+        "counter_track": null
+      },
+      "counters": [
+        {
+          "area": [
+            32707,
+            32787,
+            31851,
+            31935,
+            8,
+            9
+          ],
+          "creature": "oteryn:creature.poacher",
+          "gate": "oteryn:quest-progress/world-change-journal/poacher_caves/enabled",
+          "maximum": 10,
+          "quest": "oteryn:quest.authored.poacher_caves_mini_world_change",
+          "spawn_cohort": "poacher_caves",
+          "track": "oteryn:quest-progress/world-change-journal/poacher_caves/kills",
+          "transition": "oteryn:quest-transition/native-kills/m31/poacher_caves/poacher"
+        }
+      ],
+      "journal": {
+        "name": "Poacher Caves Mini World Change",
+        "objectives": [
+          "Rozpoznaj aktualny stan jaskiń w Ferngrims Gate.",
+          "Usuń dziesięciu kłusowników z jaskiń, wspierając dzikie zwierzęta.",
+          "Zbadaj jaskinie po zakończeniu walki i zanotuj wariant z dziką zwierzyną."
+        ]
+      },
+      "key": "poacher_caves",
+      "minimum_level": 0,
+      "mode": "personal_on_demand",
+      "npc_callbacks": [],
+      "phase_track": "oteryn:quest-progress/world-change-journal/poacher_caves/phase",
+      "quest": "oteryn:quest.authored.poacher_caves_mini_world_change",
+      "repeat": "once",
+      "requires_premium": false,
+      "runtime_enabled": true,
+      "sources": [
+        "https://tibia.fandom.com/index.php?curid=76257&oldid=1175804",
+        "https://tibia.fandom.com/index.php?curid=76258&oldid=1175805"
+      ],
+      "stage_bindings": {
+        "s1": [
+          "oteryn:quest-callback/worldchg-m31/poacher_caves/survey"
+        ],
+        "s2": [
+          "oteryn:quest-transition/native-kills/m31/poacher_caves/poacher"
+        ],
+        "s3": [
+          "oteryn:quest-callback/worldchg-m31/poacher_caves/observe-game"
+        ]
+      },
+      "taming": null,
+      "tracks": [
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/poacher_caves/phase",
+          "max": 7,
+          "min": -1,
+          "quest": "oteryn:quest.authored.poacher_caves_mini_world_change"
+        },
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/poacher_caves/kills",
+          "max": 10,
+          "min": 0,
+          "quest": "oteryn:quest.authored.poacher_caves_mini_world_change"
+        },
+        {
+          "initial": 0,
+          "key": "oteryn:quest-progress/world-change-journal/poacher_caves/enabled",
+          "max": 1,
+          "min": 0,
+          "quest": "oteryn:quest.authored.poacher_caves_mini_world_change"
+        }
+      ],
+      "world_callbacks": [
+        {
+          "failure_message": "The personal journey requirements are not met.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/poacher_caves/survey",
+          "lever": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.poacher_caves_mini_world_change",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 103,
+            "position": {
+              "floor": -8,
+              "x": 32759,
+              "y": 31929
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76257&oldid=1175804",
+            "https://tibia.fandom.com/index.php?curid=76258&oldid=1175805"
+          ],
+          "storage": [
+            {
+              "maximum": 0,
+              "minimum": 0,
+              "set": 1,
+              "track": "oteryn:quest-progress/world-change-journal/poacher_caves/phase"
+            },
+            {
+              "maximum": 0,
+              "minimum": 0,
+              "set": 1,
+              "track": "oteryn:quest-progress/world-change-journal/poacher_caves/enabled"
+            }
+          ],
+          "success_message": "Your personal journal has been updated.",
+          "teleport": null,
+          "trigger": "step_in"
+        },
+        {
+          "failure_message": "The personal journey requirements are not met.",
+          "item_on_target": null,
+          "key": "oteryn:quest-callback/worldchg-m31/poacher_caves/observe-game",
+          "lever": null,
+          "offerings": [],
+          "passages": [],
+          "quest": "oteryn:quest.authored.poacher_caves_mini_world_change",
+          "requires_world_admission": true,
+          "return_on_failure": false,
+          "reversible": false,
+          "selector": {
+            "action": null,
+            "appearance": 103,
+            "position": {
+              "floor": -8,
+              "x": 32762,
+              "y": 31934
+            },
+            "unique": null
+          },
+          "sources": [
+            "oteryn-native:world-change-journal:v1",
+            "https://tibia.fandom.com/index.php?curid=76257&oldid=1175804",
+            "https://tibia.fandom.com/index.php?curid=76258&oldid=1175805"
+          ],
+          "storage": [
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 2,
+              "track": "oteryn:quest-progress/world-change-journal/poacher_caves/phase"
+            },
+            {
+              "maximum": 10,
+              "minimum": 10,
+              "preserve": true,
+              "set": 10,
+              "track": "oteryn:quest-progress/world-change-journal/poacher_caves/kills"
+            },
+            {
+              "maximum": 1,
+              "minimum": 1,
+              "set": 0,
+              "track": "oteryn:quest-progress/world-change-journal/poacher_caves/enabled"
+            }
+          ],
+          "success_message": "Your personal journal has been updated.",
+          "teleport": {
+            "floor": -8,
+            "x": 32769,
+            "y": 31933
+          },
+          "trigger": "step_in"
+        }
+      ]
     }
   ],
   "schema": 1

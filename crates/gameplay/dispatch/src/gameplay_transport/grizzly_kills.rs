@@ -409,17 +409,17 @@ pub(super) fn capture(
                     };
                 }
             }
+            let map_position = |at: crate::foundation::MovementLocalPosition| {
+                Some((
+                    u16::try_from(at.x).ok()?,
+                    u16::try_from(at.y).ok()?,
+                    i8::try_from(at.floor.checked_neg()?).ok()?,
+                ))
+            };
             let origin = runtime
                 .read_actor_position(entry.target)
                 .ok()
-                .and_then(|facts| {
-                    let at = facts.position();
-                    Some((
-                        u16::try_from(at.x).ok()?,
-                        u16::try_from(at.y).ok()?,
-                        i8::try_from(at.floor.checked_neg()?).ok()?,
-                    ))
-                });
+                .and_then(|facts| map_position(facts.position()));
             frozen.native.retain_mut(|recipient| {
                 if !recipient
                     .death
@@ -428,21 +428,33 @@ pub(super) fn capture(
                 {
                     return true;
                 }
-                if !oteryn_gameplay_quests::quest::world_change_journals::admits_position(
-                    &recipient.death.transition,
-                    origin,
-                ) {
+                use oteryn_gameplay_quests::quest::world_change_journals;
+                let (position, spawn_cohort) = if let Some(required) =
+                    world_change_journals::required_spawn_cohort(&recipient.death.transition)
+                {
+                    let Some((key, _, home)) = runtime.world_spawn_cohort(entry.target) else {
+                        return false;
+                    };
+                    if key != required {
+                        return false;
+                    }
+                    (map_position(home), Some(required))
+                } else {
+                    (origin, None)
+                };
+                if !world_change_journals::admits_position(&recipient.death.transition, position) {
                     return false;
                 }
                 use crate::durability::quest_state::native_kills::NativeDeathSource;
                 let (NativeDeathSource::Party(source), Some(position)) =
-                    (&recipient.death.source, origin)
+                    (&recipient.death.source, position)
                 else {
                     return false;
                 };
                 recipient.death.source = NativeDeathSource::PositionedParty {
                     source: Arc::clone(source),
                     position,
+                    spawn_cohort,
                 };
                 true
             });

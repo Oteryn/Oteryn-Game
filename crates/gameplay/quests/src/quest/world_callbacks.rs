@@ -691,6 +691,10 @@ pub fn world_change_requirement(key: &str) -> Option<(&'static str, Option<u8>)>
         }
         "oteryn:quest-callback/grimvale-full-moon-entry" => Some(("grimvale", None)),
         "oteryn:quest-callback/mages-tower-entry" => Some(("the_mage_s_tower", None)),
+        "oteryn:quest-callback/worldchg-m31/poacher_caves/survey" => Some(("poacher_caves", None)),
+        "oteryn:quest-callback/worldchg-m31/poacher_caves/observe-game" => {
+            Some(("poacher_caves", Some(2)))
+        }
         "oteryn:quest-callback/deeplings-native-boss-28574"
         | "oteryn:quest-callback/deeplings-native-boss-28575"
         | "oteryn:quest-callback/deeplings-native-boss-28576"

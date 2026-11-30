@@ -459,10 +459,11 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         stampede: false,
         fire_from_the_earth: false,
         world_counters: false,
-        counter_stages: [0; 8],
-        counter_generations: [0; 8],
-        counter_quest_occurrences: [0; 8],
-        counter_progress: [[0; 3]; 8],
+        poacher_caves: false,
+        counter_stages: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
+        counter_generations: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
+        counter_quest_occurrences: [0; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
+        counter_progress: [[0; 3]; oteryn_gameplay_world_change::counter::COUNTER_COUNT],
         shared_used_sources_mask: 0,
     }
 }

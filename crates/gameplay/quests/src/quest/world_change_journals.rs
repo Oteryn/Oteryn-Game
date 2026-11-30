@@ -72,6 +72,8 @@ struct AreaCounter {
     gate: &'static str,
     maximum: i64,
     area: [u16; 6],
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    spawn_cohort: Option<&'static str>,
     #[serde(skip)]
     compiled: Option<Counter>,
 }
@@ -278,6 +280,7 @@ fn parse(source: &'static str) -> Result<Document, String> {
                     program.key
                 ))
                 || !super::valid_quest_key(counter.creature)
+                || counter.spawn_cohort.is_some_and(|key| key != program.key)
                 || !program
                     .tracks
                     .iter()
@@ -429,6 +432,10 @@ fn selected_personal_program(quest: &str) -> Option<&'static Program> {
                         "hive_outpost",
                         "oteryn:quest.authored.hive_outpost_mini_world_change"
                     )
+                    | (
+                        "poacher_caves",
+                        "oteryn:quest.authored.poacher_caves_mini_world_change"
+                    )
             )
     })
 }
@@ -486,6 +493,17 @@ pub(super) fn counters() -> Result<impl Iterator<Item = &'static Counter>, Strin
         .iter()
         .filter(|p| p.runtime_enabled)
         .flat_map(|p| p.counters.iter().filter_map(|c| c.compiled.as_ref())))
+}
+
+pub fn required_spawn_cohort(transition: &str) -> Option<&'static str> {
+    document()
+        .ok()?
+        .programs
+        .iter()
+        .filter(|p| p.runtime_enabled)
+        .flat_map(|p| &p.counters)
+        .find(|counter| counter.transition == transition)?
+        .spawn_cohort
 }
 
 /// Position is captured from the actual dead actor; a player's later position is irrelevant.
@@ -1514,5 +1532,89 @@ fn hive_journal_checks_western_defenders_before_tower_completion() -> Result<(),
     assert!(west.completes);
     apply(west, &mut tracks)?;
     assert!(catalogue.evaluate(west, &tracks, 0).is_err());
+    Ok(())
+}
+
+#[cfg(test)]
+#[test]
+fn poacher_caves_journal_requires_cohort_kills_and_the_game_checkpoint() -> Result<(), String> {
+    use super::world_callbacks::{self, Trigger};
+    let program = document()?
+        .programs
+        .iter()
+        .find(|p| p.key == "poacher_caves")
+        .ok_or("Poacher Caves")?;
+    assert!(program.runtime_enabled);
+    let [counter] = program.counters.as_slice() else {
+        return Err("expected one Poacher Caves counter".into());
+    };
+    let [survey, checkpoint] = program.compiled_world_callbacks.as_slice() else {
+        return Err("expected survey and Game checkpoint".into());
+    };
+    assert_eq!(
+        required_spawn_cohort(counter.transition),
+        Some("poacher_caves")
+    );
+    assert_eq!(survey.trigger, Trigger::StepIn);
+    assert_eq!(checkpoint.trigger, Trigger::StepIn);
+    assert!(!completes(counter.transition));
+    assert!(!completes(&survey.key));
+    assert!(completes(&checkpoint.key));
+    assert_eq!(
+        world_callbacks::world_change_requirement(&checkpoint.key),
+        Some(("poacher_caves", Some(2)))
+    );
+    assert!(
+        checkpoint
+            .storage
+            .iter()
+            .any(|guard| guard.track == counter.track
+                && guard.minimum == counter.maximum
+                && guard.maximum == counter.maximum)
+    );
+    let lowered = super::loader::load_embedded_quest_state("poacher-caves-test")
+        .map_err(|error| format!("{error:?}"))?;
+    let catalogue = lowered.catalogue();
+    let start = catalogue
+        .transition(&survey.key)
+        .ok_or("survey transition")?;
+    let kill = catalogue
+        .transition(counter.transition)
+        .ok_or("kill transition")?;
+    let finish = catalogue
+        .transition(&checkpoint.key)
+        .ok_or("checkpoint transition")?;
+    assert!(selected_personal_world_transition(start, survey));
+    assert!(selected_personal_counter_transition(kill));
+    assert!(selected_personal_world_transition(finish, checkpoint));
+    assert!(checkpoint.teleport.is_some());
+    assert!(finish.completes);
+    let mut tracks = std::collections::BTreeMap::new();
+    assert!(catalogue.evaluate(kill, &tracks, 0).is_err());
+    let apply = |transition, tracks: &mut std::collections::BTreeMap<String, i64>| {
+        for change in catalogue
+            .evaluate(transition, tracks, 0)
+            .map_err(|error| format!("{error:?}"))?
+        {
+            tracks.insert(change.track, change.after);
+        }
+        Ok::<_, String>(())
+    };
+    apply(start, &mut tracks)?;
+    for _ in 0..counter.maximum {
+        assert!(catalogue.evaluate(finish, &tracks, 0).is_err());
+        apply(kill, &mut tracks)?;
+    }
+    apply(finish, &mut tracks)?;
+    assert!(catalogue.evaluate(finish, &tracks, 0).is_err());
+    let journal = super::log::loader::load_embedded_quest_log(&lowered)?;
+    assert!(
+        journal
+            .content
+            .active()
+            .quests()
+            .iter()
+            .any(|quest| quest.key == program.quest && quest.shown_in_quest_log)
+    );
     Ok(())
 }
