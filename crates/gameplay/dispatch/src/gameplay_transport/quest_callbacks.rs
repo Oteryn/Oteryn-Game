@@ -42,6 +42,7 @@ mod soul_war_reward;
 mod source_transforms;
 mod timed_encounter;
 mod timed_passages;
+mod vintage;
 
 use super::paced_movement::underwater_drown::underwater;
 use crate::durability::{
@@ -1334,6 +1335,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             super::world_map::resolve_map_target(&source, target, |_| None::<()>).ok()?
         };
+        if let Some(outcome) = self
+            .use_vintage_mould(
+                actor,
+                command,
+                map,
+                &resolved,
+                selected_tool.as_ref().map(|(item, _)| *item),
+            )
+            .await
+        {
+            return Some(outcome);
+        }
         if !self
             .reconcile_pending_scene_items(map, resolved.placement_key)
             .await
@@ -1732,6 +1745,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let entered = self
             .step_dynamic_quest_portal(permit, actor, session, entered)
             .await;
+        let entered = if origin.position() != entered.position() {
+            self.step_vintage_gate(permit, actor, session, entered)
+                .await
+        } else {
+            entered
+        };
+        if origin.position() != entered.position() {
+            self.tread_vintage_vat(permit, actor, session, entered)
+                .await;
+        }
         self.step_quest_trigger(permit, actor, session, origin, entered, Trigger::StepIn)
             .await
     }

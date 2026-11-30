@@ -386,7 +386,9 @@ def admit_portable_quest_items(root: Path, items: dict) -> None:
     # The retained i10009 inputs agree with Crystal 201189f8 items.xml:26415-26418
     # and appearances.dat object 10009 (take, no cumulative/unmove/forceuse/multiuse).
     # Crystal king_tibianus.lua:78,89 consumes the flask through dialogue.
-    ids = {10009, 29991, 30009}
+    # Crystal 201189f8 items.xml:29876-29879 agrees with the retained XML
+    # and client identity for bunches of winterberries.
+    ids = {10009, 12252, 29991, 30009}
     xml = (root / "imports/canary/items-xml/items.xml").read_bytes()
     client = (root / CLIENT).read_bytes()
     if (
@@ -405,11 +407,10 @@ def admit_portable_quest_items(root: Path, items: dict) -> None:
         profile = source.profile(
             item, nodes[item], appearances[item], physical[item], bindings, None
         )
-        if profile["admission"] != {
-            "materializable": True,
-            "stack_class": "NonStackable",
-            "legal_destinations": ["CharacterInventory", "Ground"],
-        }:
+        admission = profile["admission"]
+        if (not admission["materializable"]
+                or admission["stack_class"] not in ({"NonStackable", "StackCapable"} if item == 12252 else {"NonStackable"})
+                or admission["legal_destinations"] != ["CharacterInventory", "Ground"]):
             raise ValueError(f"PORTABLE_QUEST_ITEM_CUSTODY:{item}")
         profiles.append(profile)
     qualified = source.bind_profiles(

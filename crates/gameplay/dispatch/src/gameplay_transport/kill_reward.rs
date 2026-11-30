@@ -4428,6 +4428,24 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                     })
                     .cloned()
             });
+            use crate::durability::world_event::vintage;
+            if row.corpse_item.is_some()
+                && vintage::berry_drop_creature(&entry.creature)
+                && admission
+                    .root
+                    .vintage_berry_season(admission.world_id, admission.reset_epoch)
+                    .await
+                    .unwrap_or(false)
+                && let Some(item) = admission.reward_table().admitted_source_item(12252)
+            {
+                loot_table.entries.push(crate::combat::LootTableEntry {
+                    item: item.clone(),
+                    min_count: 1,
+                    max_count: 1,
+                    probability_ppm: Some(vintage::BERRY_DROP_PPM),
+                    details: Default::default(),
+                });
+            }
             apply_hunting_stamina_to_loot(&mut loot_table, live_stamina);
             if loot_table.entries.is_empty()
                 && let Some(bag) = &robbery_bag

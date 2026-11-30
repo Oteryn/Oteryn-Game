@@ -604,9 +604,9 @@ impl DurabilityRoot {
         payment: Option<super::rotten_blood_access::RottenBloodAccessPayment>,
         reward_admission: Option<QuestRewardAdmission<'_>>,
         native: Option<super::native_observation::NativeQuestObservation>,
-        benevola: Option<(
+        world_handover: Option<(
             &super::super::spell_owner_commit::SpellLanePermit,
-            super::super::world_event::changes::counters::benevola::BenevolaHandover,
+            super::super::world_event::Handover,
         )>,
         essence: Option<super::rotten_essence::RottenEssenceUse>,
         flame: Option<super::rotten_flame::RottenFlameUse>,
@@ -632,7 +632,7 @@ impl DurabilityRoot {
             payment,
             reward_admission,
             native,
-            benevola,
+            world_handover,
             essence,
             flame,
             source_action,
@@ -669,9 +669,9 @@ impl DurabilityRoot {
         payment: Option<super::rotten_blood_access::RottenBloodAccessPayment>,
         reward_admission: Option<QuestRewardAdmission<'_>>,
         native: Option<super::native_observation::NativeQuestObservation>,
-        benevola: Option<(
+        world_handover: Option<(
             &super::super::spell_owner_commit::SpellLanePermit,
-            super::super::world_event::changes::counters::benevola::BenevolaHandover,
+            super::super::world_event::Handover,
         )>,
         essence: Option<super::rotten_essence::RottenEssenceUse>,
         flame: Option<super::rotten_flame::RottenFlameUse>,
@@ -881,7 +881,7 @@ impl DurabilityRoot {
             return Err(CharacterProgressionError::InvalidInput);
         }
         if reward_callback.is_none()
-            && benevola.is_none()
+            && world_handover.is_none()
             && !shared_entrance
             && catalogue
                 .transition(&request.transition_key)
@@ -894,7 +894,9 @@ impl DurabilityRoot {
                 .map_err(|_| CharacterProgressionError::InvalidInput)?;
         if (request.transition_key
             == super::super::world_event::changes::counters::benevola::HANDOVER)
-            != benevola.is_some()
+            != matches!(world_handover, Some((_, super::super::world_event::Handover::Benevola(_))))
+            || request.transition_key.starts_with(oteryn_gameplay_quests::quest::autumn_vintage::PREFIX)
+            != matches!(&world_handover, Some((_, super::super::world_event::Handover::Vintage(input))) if input.transition() == request.transition_key)
         {
             return Err(CharacterProgressionError::InvalidInput);
         }
@@ -1146,8 +1148,11 @@ impl DurabilityRoot {
             || request_binding(fence.character_id, &request),
             |payment| payment.binding(fence.character_id),
         );
-        if let Some((_, handover)) = &benevola {
-            handover.bind(&mut binding)?;
+        if let Some((_, handover)) = &world_handover {
+            match handover {
+                super::super::world_event::Handover::Benevola(input) => input.bind(&mut binding)?,
+                super::super::world_event::Handover::Vintage(input) => input.bind(&mut binding)?,
+            }
         }
         if let Some(input) = &essence {
             binding = input.binding(fence.character_id, &request);
@@ -1207,12 +1212,12 @@ impl DurabilityRoot {
             grizzly_boss,
             grizzly_policy,
             reward_admission,
-            benevola,
+            world_handover,
         );
         #[cfg(any(test, feature = "test-support"))]
         let test_clock = self.quest_test_clock_handle();
         self.try_issue_semantic_pass()?
-            .run_with_context(&mut context, move |holder, deadline, (context, grizzly_gate, grizzly_boss, grizzly_policy, reward_admission, benevola)| {
+            .run_with_context(&mut context, move |holder, deadline, (context, grizzly_gate, grizzly_boss, grizzly_policy, reward_admission, world_handover)| {
                 Box::pin(async move {
                     let mut request = request;
                     let mut native = native;
@@ -2073,10 +2078,18 @@ impl DurabilityRoot {
                             return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
                         }
                     }
-                    if let Some((permit, handover)) = benevola.as_ref()
-                        && !super::super::world_event::changes::counters::benevola::consume(
-                            &mut tx, permit, &recovery, &node, fence, &request, handover).await?
-                    { return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch))); }
+                    if let Some((permit, handover)) = world_handover.as_ref() {
+                        use super::super::world_event::Handover;
+                        let accepted = match handover {
+                            Handover::Benevola(input) => super::super::world_event::changes::counters::benevola::consume(
+                                &mut tx, permit, &recovery, &node, fence, &request, input).await?,
+                            Handover::Vintage(input) => super::super::world_event::vintage::apply(
+                                &mut tx, permit, fence, &request, input).await?,
+                        };
+                        if !accepted {
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
+                    }
                     if request.transition_key==oteryn_gameplay_quests::quest::hive_access::BUY {
                         let world=fence.runtime_scope.world_id();
                         let epoch:Option<String>=sqlx::query_scalar("SELECT reset_epoch::text FROM game_world_reset_active WHERE world_id=encode($1,'hex')::uuid")
