@@ -275,6 +275,9 @@ async fn paid_splash(
     for (character, weapon, projectile, ammo) in
         [(41, 70, 71, arrow), (SPLASH_SECOND_SHOOTER, 72, 73, 3447)]
     {
+        if mode == 37 && character == SPLASH_SECOND_SHOOTER {
+            continue;
+        }
         for (seed, item, count, slot) in [(weapon, 3350, 1, 6_i16), (projectile, ammo, 10, 10)] {
             sqlx::raw_sql(sqlx::AssertSqlSafe(
                 crate::durability::item_fee_burn::test_support::item(
@@ -288,10 +291,19 @@ async fn paid_splash(
     if bounty {
         seed_splash_bounty(&mut tx).await?;
     }
+    if mode == 37 {
+        sqlx::query("INSERT INTO game_character_equipment_state(character_id,revision) VALUES(encode($1,'hex')::uuid,1) ON CONFLICT DO NOTHING")
+            .bind(id(SPLASH_SECOND_SHOOTER).as_slice()).execute(&mut *tx).await?;
+        mark_pvp_target(&mut tx, SPLASH_SECOND_SHOOTER).await?;
+    }
+    if mode == 38 {
+        let generation = owner.runtime.lock().await.binding().scope_generation().get();
+        seed_group_retaliation(&mut tx, generation, victim, second_shooter).await?;
+    }
     tx.commit().await?;
     assert_eq!(owner.expert_fight_modes(actor, session, 1, ExpertFightModes {
         modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
-        expert: ExpertMode::RedFist,
+        expert: if mode == 38 { ExpertMode::WhiteHand } else { ExpertMode::RedFist },
     }).await.map_err(debug)?, attack::AttackIntentDisposition::Ok);
     const RAT_HEALTH: i64 = 10_000;
     const START: u32 = 10;
@@ -307,7 +319,7 @@ async fn paid_splash(
         let visible = runtime.visible_entities();
         let rat = visible.creatures.first().ok_or("rat")?;
         runtime
-            .set_test_creature_health(rat.actor, RAT_HEALTH)
+            .set_test_creature_health(rat.actor, if mode == 32 { 1 } else { RAT_HEALTH })
             .map_err(debug)?;
         let player = visible
             .players
@@ -347,7 +359,7 @@ async fn paid_splash(
             actor,
             session,
             command,
-            if bounty || matches!(mode, 21 | 22 | 26) { victim_ref } else { rat },
+            if bounty || matches!(mode, 21 | 22 | 26 | 33 | 34 | 37 | 38) { victim_ref } else { rat },
         ),
         (second_shooter, second_session, 2, rat),
     ] {
@@ -359,40 +371,60 @@ async fn paid_splash(
         );
         owner.refresh_attack_weapon(source, source_session).await;
     }
-    if (21..=26).contains(&mode) {
+    if matches!(mode, 21..=26 | 32..=34 | 37..=38) {
         use crate::gameplay_transport::attack::io_test::{self, Phase};
         use oteryn_protocol_oteryn::world_spatial::StepDirection;
 
         owner.select_attack_target(second_shooter, second_session, 3, None).await;
-        if mode == 25 {
+        if matches!(mode, 25 | 37 | 38) {
             let mut runtime = owner.runtime.lock().await;
             let mut movement = runtime.borrow_movement_position();
             let mut at = movement.read(second_shooter).map_err(debug)?;
-            for y in at.position().y + 1..=14 {
+            let final_y = if mode == 37 { 12 } else { 14 };
+            for y in at.position().y + 1..=final_y {
                 at = movement.commit_cardinal(at, MovementLocalPosition { y, ..at.position() }).map_err(debug)?;
             }
-            assert_eq!(at.position().y, 14);
+            if mode == 37 {
+                for x in (1..at.position().x).rev() {
+                    at = movement.commit_cardinal(at, MovementLocalPosition { x, ..at.position() }).map_err(debug)?;
+                }
+            }
+            assert_eq!(at.position().y, final_y);
         }
         let before = health(owner, victim).await?;
+        let second_before = peer_health(owner, second_shooter, second_session).await?;
         let now = owner.owner_now();
         let phase = match mode {
             21 | 25 => Phase::Payment,
-            22 | 26 => Phase::Pvp,
+            22 | 26 | 37 => Phase::Pvp,
+            33 | 38 => Phase::Projectile,
+            34 => Phase::PvpCommit,
             23 => Phase::PvpFinal,
             _ => Phase::SplashLegality,
         };
-        let (entered, resume) = io_test::arm(phase);
+        let pause = (mode != 32).then(|| io_test::arm(phase));
         let ammo = || async {
             sqlx::query_scalar::<_, i64>("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
                 .bind(id(71).as_slice()).fetch_one(&h.pool).await
         };
-        if mode == 24 {
+        if mode == 32 {
+            owner.drain_auto_attacks_at(now).await;
+            assert!(owner.runtime.lock().await.companion_snapshot(rat_actor).is_err(), "primary died");
+            let after = health(owner, victim).await?;
+            assert!(after < before, "the lethal primary must preserve the paid impact");
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let vitals = states.get(&runtime, actor, session).ok_or("shooter")?.vitals();
+            assert!(vitals.health >= START + leech_amount_for_targets(before - after, life, 2));
+            assert!(vitals.mana >= START + leech_amount_for_targets(before - after, mana, 2));
+        } else if mode == 24 {
             owner.drain_auto_attacks_at(now).await;
             assert_eq!(health(owner, victim).await?, before);
             assert_eq!(ammo().await?, 10, "unqualified blast must not spend ammo");
             assert_eq!(owner.runtime.lock().await.companion_snapshot(rat_actor).map_err(debug)?.health, RAT_HEALTH);
             owner.drain_auto_attacks_at(now).await;
         } else {
+            let (entered, resume) = pause.ok_or("swing pause")?;
             let change = async {
                 tokio::time::timeout(Duration::from_secs(5), entered.notified()).await?;
                 match mode {
@@ -403,7 +435,7 @@ async fn paid_splash(
                         assert_ne!(after.revision(), before.revision());
                         assert_eq!(after.last_translation_revision(), before.last_translation_revision());
                     }
-                    22 => assert_eq!(owner.set_fight_modes(actor, session, attack::FightModes {
+                    22 | 33 | 37 => assert_eq!(owner.set_fight_modes(actor, session, attack::FightModes {
                         secure: true, ..attack::FightModes::DEFAULT
                     }).await, attack::AttackIntentDisposition::Ok),
                     23 => {
@@ -422,6 +454,17 @@ async fn paid_splash(
                         owner.retire(second_session, second_shooter).await;
                         assert!(owner.runtime.lock().await.read_actor_position(second_shooter).is_err());
                     }
+                    34 => {
+                        let clear = owner.select_attack_target(actor, session, 3, None).await;
+                        let modes = owner.set_fight_modes(actor, session, attack::FightModes {
+                            secure: true, ..attack::FightModes::DEFAULT
+                        }).await;
+                        assert_eq!((clear, modes), (attack::AttackIntentDisposition::Ok, attack::AttackIntentDisposition::Ok));
+                    }
+                    38 => {
+                        let mut runtime = owner.runtime.lock().await;
+                        runtime.remove_terminal_session(second_session, second_shooter).map_err(debug)?;
+                    }
                     26 => assert_eq!(owner.select_attack_target(actor, session, 3, None).await,
                         attack::AttackIntentDisposition::Ok),
                     _ => unreachable!(),
@@ -437,7 +480,21 @@ async fn paid_splash(
             owner.drain_auto_attacks_at(now).await;
         }
         let after = health(owner, victim).await?;
-        if matches!(mode, 22 | 26) {
+        if matches!(mode, 33 | 38) {
+            assert_eq!(ammo().await?, 10, "illegal primary spends no ammunition");
+            assert_eq!(after, before);
+            assert_eq!(owner.runtime.lock().await.companion_snapshot(rat_actor).map_err(debug)?.health, RAT_HEALTH);
+            return Ok(());
+        }
+        if mode == 34 {
+            let controls = owner.observe_actor_combat_state(actor, session).await.ok_or("combat state")?;
+            assert_eq!(controls.target, None);
+            assert!(controls.modes.secure);
+        }
+        if mode == 37 {
+            assert!(peer_health(owner, second_shooter, second_session).await? < second_before, "marked secondary still takes damage");
+        }
+        if matches!(mode, 22 | 26 | 37) {
             assert_eq!(after, before, "in-flight harm lost its authorization");
         } else {
             assert!(after < before, "the paid blast must reach the legal player");
@@ -863,7 +920,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             28 => Some(SplashCase::BusyHolder),
             30 => Some(SplashCase::FullLedger),
             31 => Some(SplashCase::FullAggression),
-            17..=26 => Some(SplashCase::LatePayment),
+            17..=26 | 32..=34 | 37..=38 => Some(SplashCase::LatePayment),
             _ => None,
         };
         if splash.is_some() {
@@ -922,7 +979,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             room.map_revision_digest(),
             (2, if mode == 4 { 0 } else { 11 }, floor),
         );
-        let mut deps = if splash.is_some() {
+        let mut deps = if splash.is_some() || matches!(mode, 36 | 39) {
             // Two shooters, an unarmoured victim, a rat and spawn admission headroom.
             Dependencies::with_content_and_capacity(
                 cp.clone(),
@@ -1109,7 +1166,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 generation: p.generation,
             }
         };
-        if matches!(mode, 15 | 29) || splash.is_some() {
+        if matches!(mode, 15 | 29 | 35..=36 | 39) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if let Some(case) = splash {
@@ -1146,6 +1203,14 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         }
         if mode == 27 {
             seed_protective_charges(&h, native).await?;
+        }
+        if matches!(mode, 35 | 36 | 39) {
+            melee_pvp_controls(&h, &owner, (actor, session), (target, target_session), entity, native, mode).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            h.cleanup().await?;
+            return Ok(());
         }
         let original_health = health(&owner, target).await?;
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
@@ -1566,4 +1631,137 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         }
         h.cleanup().await
     })
+}
+
+async fn mark_pvp_target(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, target: u8) -> TestResult {
+    sqlx::query("INSERT INTO game_character_pvp_state(character_id,world_id,white_skull_until) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,clock_timestamp()+interval '1 hour')")
+        .bind(id(target).as_slice()).bind(id(42).as_slice()).execute(&mut **tx).await?;
+    Ok(())
+}
+
+async fn seed_group_retaliation(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    generation: u64,
+    aggressor: crate::foundation::ExactActorRef,
+    ally: crate::foundation::ExactActorRef,
+) -> TestResult {
+    sqlx::query("INSERT INTO game_parties(party_id,world_id,leader_character_id,revision,next_seq) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,3)")
+        .bind(id(80).as_slice()).bind(id(42).as_slice()).bind(id(41).as_slice()).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO game_party_members(character_id,party_id,seq,presence_state,presence_channel_id) VALUES(encode($1,'hex')::uuid,encode($3,'hex')::uuid,1,1,encode($4,'hex')::uuid),(encode($2,'hex')::uuid,encode($3,'hex')::uuid,2,1,encode($4,'hex')::uuid)")
+        .bind(id(41).as_slice()).bind(id(SPLASH_SECOND_SHOOTER).as_slice()).bind(id(80).as_slice()).bind(id(43).as_slice()).execute(&mut **tx).await?;
+    sqlx::query("INSERT INTO game_character_pvp_aggression(attacker,target,until_at,scope_generation,attacker_placement,target_placement) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,clock_timestamp()+interval '1 hour',$3::text::numeric,$4,$5)")
+        .bind(id(101).as_slice()).bind(id(SPLASH_SECOND_SHOOTER).as_slice()).bind(generation.to_string())
+        .bind(aggressor.placement_identity().as_slice()).bind(ally.placement_identity().as_slice()).execute(&mut **tx).await?;
+    Ok(())
+}
+
+async fn melee_pvp_controls(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    (actor, session): (crate::foundation::ExactActorRef, GameSessionId),
+    (victim, victim_session): (crate::foundation::ExactActorRef, GameSessionId),
+    victim_ref: EntityRef,
+    content: &crate::content::native_gameplay::NativeGameplayState,
+    mode: i16,
+) -> TestResult {
+    use crate::gameplay_transport::attack::io_test::{self, Phase};
+    use oteryn_gameplay_combat_rules::attack::{AttackConstants, formulas::DefenceSource};
+    use oteryn_gameplay_combat_rules::resolution::{
+        equipped_offence::EquippedOffence, player_defence::HandDefence,
+    };
+    use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
+
+    let cleave = matches!(mode, 36 | 39);
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::raw_sql(sqlx::AssertSqlSafe(crate::durability::item_fee_burn::test_support::item(
+        70, "oteryn:item.tibia.i3264", "definition-r1", 1,
+    ))).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,6,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
+        .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(id(70).as_slice()).execute(&mut *tx).await?;
+    if cleave {
+        mark_pvp_target(&mut tx, 101).await?;
+    }
+    tx.commit().await?;
+    assert_eq!(owner.expert_fight_modes(actor, session, 1, ExpertFightModes {
+        modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
+        expert: ExpertMode::RedFist,
+    }).await.map_err(debug)?, attack::AttackIntentDisposition::Ok);
+    let target = if cleave {
+        let mut runtime = owner.runtime.lock().await;
+        runtime.install_companion_policies(content.policies().clone()).map_err(debug)?;
+        let at = runtime.read_actor_position(actor).map_err(debug)?.position();
+        let health = if mode == 39 { 1 } else { 10_000 };
+        let spawn_hp = u64::try_from(runtime.companion_policy("oteryn:creature.rat").map_err(debug)?.maximum_health)?;
+        runtime.realize_activation_spawns(vec![(
+            vec![(at.x - 1, at.y + 1, at.floor)], 60_000, 0,
+            "oteryn:creature.rat".into(), spawn_hp,
+        )]).map_err(debug)?;
+        let visible = runtime.visible_entities();
+        let rat = visible.creatures.first().ok_or("cleave primary")?;
+        runtime.set_test_creature_health(rat.actor, health).map_err(debug)?;
+        EntityRef { identity: rat.actor.placement_identity(), generation: rat.generation }
+    } else {
+        victim_ref
+    };
+    assert_eq!(owner.select_attack_target(actor, session, 2, Some(target)).await, attack::AttackIntentDisposition::Ok);
+    owner.refresh_attack_weapon(actor, session).await;
+    let now = owner.owner_now();
+    {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let shooter = states.get_mut(&runtime, actor, session).ok_or("melee source")?;
+        shooter.facts.level = 200;
+        if cleave {
+            shooter.install_equipped_offence(EquippedOffence {
+                cleave: 10_000, ..EquippedOffence::default()
+            });
+        } else {
+            states.get_mut(&runtime, victim, victim_session).ok_or("melee victim")?
+                .install_equipped_defence(Some(HandDefence {
+                    source: DefenceSource::Fist, value: 7, skill_index: Some(0),
+                }));
+            let mut attack = owner.states.attack.lock().await;
+            let constants = AttackConstants::checked_in().ok_or("attack constants")?;
+            for _ in 1..constants.block.max_blocks {
+                assert!(attack.take_player_block(&runtime, victim, victim_session, now).is_some());
+            }
+        }
+    }
+    let before = health(owner, victim).await?;
+    if mode == 39 {
+        owner.drain_auto_attacks_at(now).await;
+        assert!(health(owner, victim).await? < before, "lethal cleave primary leaves the player impact pending");
+        return Ok(());
+    }
+    let phase = if cleave { Phase::CleaveLegality } else { Phase::PvpFinal };
+    let (entered, resume) = io_test::arm(phase);
+    let (_, changed) = tokio::join!(owner.drain_auto_attacks_at(now), async {
+        let observed = tokio::time::timeout(Duration::from_secs(5), entered.notified()).await;
+        let result = owner.set_fight_modes(actor, session, attack::FightModes {
+            secure: true, ..attack::FightModes::DEFAULT
+        }).await;
+        resume.notify_one();
+        observed?;
+        assert_eq!(result, attack::AttackIntentDisposition::Ok);
+        Ok::<(), Box<dyn std::error::Error>>(())
+    });
+    changed?;
+    assert_eq!(health(owner, victim).await?, before, "the swing must refuse the player");
+    if !cleave {
+        let runtime = owner.runtime.lock().await;
+        let mut attack = owner.states.attack.lock().await;
+        assert!(attack.take_player_block(&runtime, victim, victim_session, now).is_some(), "refused melee leaves the last block available to the next hit");
+    }
+    Ok(())
+}
+
+async fn peer_health(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: GameSessionId,
+) -> TestResult<u32> {
+    let runtime = owner.runtime.lock().await;
+    let states = owner.states.spell_states.lock().await;
+    Ok(states.get(&runtime, actor, session).ok_or("peer state")?.vitals().health)
 }

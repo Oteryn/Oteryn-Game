@@ -23,6 +23,7 @@ pub(super) enum ShotImpact {
     Ordinary,
     Refused,
     Stale,
+    TargetIllegal,
     Area(Vec<ExactActorRef>),
 }
 
@@ -800,7 +801,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         content: &NativeGameplayState,
         reservation: &super::drain::SwingReservation,
         selected: &SelectedSwing,
-        primary_pvp: Option<&PreparedSwingTarget>,
+        primary_pvp: Option<(&PreparedSwingTarget, &mut SwingPvpLegality)>,
     ) -> Option<(ShotImpact, ShotGeometry)> {
         let (attempt, mut geometry) = self
             .prepare_ranged_shot(permit, room, content, reservation, selected)
@@ -845,10 +846,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let attack = self.states.attack.lock().await;
             let entry = reservation.current(&runtime, &states, &attack)?;
             if !geometry.current_for(&runtime, &states, &objects, room, entry, selected.swing.at)
-                || primary_pvp
-                    .is_some_and(|target| !target.current_for(&runtime, &states, room, &objects))
+                || primary_pvp.as_ref().is_some_and(|(target, _)| {
+                    !target.current_for(&runtime, &states, room, &objects)
+                })
             {
                 return None;
+            }
+            // The last Channel check precedes either the mana debit or the ammunition write.
+            if let Some((_, legality)) = primary_pvp
+                && legality
+                    .black(
+                        &runtime,
+                        attack.expert_modes(attempt.actor, attempt.session),
+                    )
+                    .is_none()
+            {
+                return Some((ShotImpact::TargetIllegal, geometry));
             }
             let paid = shot_successor(&runtime, &states, &attempt)?;
             if attempt.request.operations.is_empty() {

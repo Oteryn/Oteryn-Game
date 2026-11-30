@@ -13,7 +13,9 @@ use crate::foundation::owner_timer::SemanticTimeMicros as OwnerTime;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::spell::mana_training::CompiledTrainingFormula;
 use oteryn_gameplay_combat_rules::attack::formulas::DefenceSource;
-use oteryn_gameplay_combat_rules::resolution::player_defence::player_defence_bounds;
+use oteryn_gameplay_combat_rules::resolution::player_defence::{
+    HandDefence, player_defence_bounds,
+};
 use oteryn_gameplay_progression::hit_training::SkillFamily;
 
 pub(in crate::gameplay_transport) struct IncomingCharm<'a> {
@@ -35,6 +37,116 @@ pub(in crate::gameplay_transport) struct IncomingMeleeConditions {
     pub occurrence: DecisionOccurrenceId,
     pub occurrence_text: String,
     pub stamp: crate::foundation::RuntimeWorkStamp,
+}
+
+#[derive(Debug)]
+pub(in crate::gameplay_transport) struct PreparedPlayerBlock {
+    target: ExactActorRef,
+    session: GameSessionId,
+    at: SemanticTimeMicros,
+    before: Option<BlockBudget>,
+    after: BlockBudget,
+    shield: Option<bool>,
+}
+
+impl PreparedPlayerBlock {
+    pub(in crate::gameplay_transport) fn current_for(&self, attack: &ChannelAttackStates) -> bool {
+        attack
+            .index(self.target, self.session)
+            .and_then(|index| attack.entries[index].defence_blocks)
+            == self.before
+    }
+
+    pub(in crate::gameplay_transport) fn install(
+        self,
+        runtime: &ChannelRuntimeV1,
+        states: &mut ChannelSpellStates,
+        attack: &mut ChannelAttackStates,
+        formula: Option<&CompiledTrainingFormula>,
+        trained: &mut TrainingDue,
+    ) {
+        let Some(entry) = attack.entry(runtime, self.target, self.session) else {
+            return;
+        };
+        entry.defence_blocks = Some(self.after);
+        if let Some(shield) = self.shield {
+            train_hit(
+                states,
+                runtime,
+                formula,
+                self.target,
+                self.session,
+                SkillFamily::Shielding,
+                self.at.get(),
+                |hits| hits.block_hit(shield),
+                trained,
+            );
+        }
+    }
+}
+
+pub(super) fn prepare_pvp_defence(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    attack: &ChannelAttackStates,
+    target: ExactActorRef,
+    session: GameSessionId,
+    at: SemanticTimeMicros,
+) -> Option<(Option<(u32, u32)>, PreparedPlayerBlock)> {
+    let constants = AttackConstants::checked_in()?;
+    let (hand, skill) = defence_skill(runtime, states, target, session, at)?;
+    let entry = attack
+        .index(target, session)
+        .map(|index| &attack.entries[index]);
+    let before = entry.and_then(|entry| entry.defence_blocks);
+    let mut after = before.unwrap_or_else(|| BlockBudget::settled(&constants.block, at));
+    let blocked = after.try_block(&constants.block, at);
+    let bounds = if blocked {
+        let swung = entry.is_some_and(|entry| {
+            entry
+                .state
+                .swung_within_interval(at, constants.attack_interval_micros())
+        });
+        player_defence_bounds(constants, hand, skill, FightMode::Offensive, swung)
+    } else {
+        None
+    };
+    Some((
+        bounds,
+        PreparedPlayerBlock {
+            target,
+            session,
+            at,
+            before,
+            after,
+            shield: blocked.then_some(hand.source == DefenceSource::Shield),
+        },
+    ))
+}
+
+fn defence_skill(
+    runtime: &ChannelRuntimeV1,
+    states: &ChannelSpellStates,
+    target: ExactActorRef,
+    session: GameSessionId,
+    now: SemanticTimeMicros,
+) -> Option<(HandDefence, u32)> {
+    let constants = AttackConstants::checked_in()?;
+    let state = states.get(runtime, target, session)?;
+    let hand = state.equipped_defence()?;
+    let skill = match hand.skill_index {
+        Some(index) => state
+            .swing_skills(index, now.get())?
+            .map_or(constants.starting_skill, |skills| skills.attack),
+        None => 0,
+    };
+    let bonus = state.wheel_battle_instinct(runtime, target, now.get())?;
+    let skill = skill.checked_add(match hand.skill_index {
+        Some(1..=3) => bonus.melee,
+        Some(5) => bonus.shielding,
+        _ => 0,
+    })?;
+    Some((hand, skill))
 }
 
 impl ChannelAttackStates {
@@ -423,21 +535,16 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
         target_session: GameSessionId,
         now: OwnerTime,
     ) -> Option<(u32, u32)> {
+        // The PvP owner publishes its preview only with the reserved hit.
+        runtime.assert_actor_spell_unreserved(target).ok()?;
         let constants = AttackConstants::checked_in()?;
-        let state = self.states.get(runtime, target, target_session)?;
-        let hand = state.equipped_defence()?;
-        let skill = match hand.skill_index {
-            Some(index) => state
-                .swing_skills(index, now.get())?
-                .map_or(constants.starting_skill, |skills| skills.attack),
-            None => 0,
-        };
-        let bonus = state.wheel_battle_instinct(runtime, target, now.get())?;
-        let skill = skill.checked_add(match hand.skill_index {
-            Some(1..=3) => bonus.melee,
-            Some(5) => bonus.shielding,
-            _ => 0,
-        })?;
+        let (hand, skill) = defence_skill(
+            runtime,
+            self.states,
+            target,
+            target_session,
+            SemanticTimeMicros::from_micros(now.get()),
+        )?;
         let (mode, swung) = self.attack.take_player_block(
             runtime,
             target,

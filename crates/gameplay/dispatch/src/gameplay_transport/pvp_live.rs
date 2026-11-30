@@ -5,7 +5,10 @@ use super::{
     actor_spell::{
         ChannelSpellStates, PlayerBatchPreflight, check_owner_batch, install_owner_batch,
     },
-    attack::{CombatPosition, combat_position},
+    attack::{
+        ChannelAttackStates, CombatPosition, combat_position, player_block::PreparedPlayerBlock,
+        skill_training::TrainingDue,
+    },
 };
 use crate::content::QualifiedNativeEntryRoom;
 use crate::durability::character_equipment::{self, EquipmentAuthority, EquipmentSnapshot};
@@ -471,13 +474,6 @@ impl SwingPvpLegality {
         modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
     ) -> Option<bool> {
         self.facts.refresh_group_aggressor(runtime);
-        self.qualified_black(modes)
-    }
-
-    pub(super) fn qualified_black(
-        &self,
-        modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
-    ) -> Option<bool> {
         check_player_legality(&self.facts, modes, self.source, self.target, false)
             .ok()
             .map(|()| self.facts.target_black)
@@ -499,6 +495,7 @@ pub(super) struct PvpSwingTarget {
 pub(super) struct PvpSwingProtection {
     pub(super) target: PvpSwingTarget,
     pub(super) spends: BTreeSet<[u8; 16]>,
+    pub(super) block: Option<PreparedPlayerBlock>,
 }
 
 /// Exact staged swing retained across a cancelled or unknown SQL COMMIT.
@@ -509,10 +506,9 @@ pub struct PendingPvpHit {
     player: PlayerBatchPreflight,
     target_character: [u8; 16],
     expired_equipment_of: Option<GameSessionId>,
+    block: Option<PreparedPlayerBlock>,
     ordinal: u16,
     binding: [u8; 32],
-    // A parked COMMIT keeps its authorization sealed until receipt reconciliation.
-    _authorization: Option<std::sync::Arc<()>>,
 }
 fn check_pending_swing(
     hit: &mut PendingPvpHit,
@@ -752,6 +748,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         batch: OwnerCombatBatch,
         ordinal: u16,
         primary: ExactActorRef,
+        extension: bool,
+        cleave: bool,
         protection: PvpSwingProtection,
         damage: crate::spell::cast::PreparedWheelAttackHit,
         condition: Option<(
@@ -759,6 +757,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             oteryn_simulation_determinism::DecisionOccurrenceId,
         )>,
         leech: Option<&super::item_spell_augments::leech_projection::Target>,
+        trained: &mut TrainingDue,
     ) -> Result<bool, DurabilityError> {
         let Some(effect) = batch.effects.first() else {
             return Ok(false);
@@ -844,9 +843,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             player,
             target_character,
             expired_equipment_of: None,
+            block: protection.block,
             ordinal,
             binding,
-            _authorization: None,
         };
         let digest = runtime.content_pin().server_artifact_digest();
         drop(states);
@@ -964,28 +963,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .door
                             .try_lock()
                             .map_err(|_| DurabilityError::RootUnavailable)?;
-                        let mut attack = owner
+                        let attack = owner
                             .states
                             .attack
                             .try_lock()
                             .map_err(|_| DurabilityError::RootUnavailable)?;
-                        if !prepared.current_for(&runtime, &states, room, &objects)
+                        let modes = attack.expert_modes(source, source_session);
+                        if (cleave && modes.modes.secure)
+                            || !prepared.current_for(&runtime, &states, room, &objects)
                             || !attack.holds_swing(
                                 source,
                                 source_session,
                                 primary,
                                 window.attempt().batch.command,
+                                extension,
                             )
-                            || legality.black(&runtime, attack.expert_modes(source, source_session))
-                                != Some(protection.target.black)
+                            || legality.black(&runtime, modes) != Some(protection.target.black)
                         {
                             return Ok(false);
                         }
                         let hit = window.attempt_mut();
+                        if hit
+                            .block
+                            .as_ref()
+                            .is_some_and(|block| !block.current_for(&attack))
+                        {
+                            return Err(DurabilityError::RootUnavailable);
+                        }
                         check_pending_swing(hit, &runtime, &states)?;
                         hit.player.seal_pvp_swing_environment();
-                        // Keep the authorization invariant through COMMIT without holding the Channel.
-                        hit._authorization = Some(attack.seal_pvp_commit(source, source_session));
+                        // The staged hit is authorized here. Later controls apply to subsequent
+                        // impacts while the exact physical reservation protects this SQL commit.
                         Ok(true)
                     };
                     match validate() {
@@ -1004,6 +1012,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     if faults::take(faults::Point::BeforeCommit) {
                         return Err(DurabilityError::Unavailable);
                     }
+                    #[cfg(test)]
+                    super::attack::io_test::pause(super::attack::io_test::Phase::PvpCommit).await;
                     storage::commit_live_pvp_transaction(tx.into_inner(), deadline, window).await?;
                     Ok(SwingWrite::Committed)
                 })
@@ -1039,8 +1049,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let Ok(checked) = check_pending_swing(window.attempt_mut(), &runtime, &states) else {
             return Ok(false);
         };
+        let mut attack = self.states.attack.lock().await;
         let hit = window.install();
-        Ok(self.install_pvp_hit(&mut runtime, &mut states, hit, checked))
+        Ok(self.install_pvp_hit(
+            &mut runtime,
+            &mut states,
+            &mut attack,
+            hit,
+            checked,
+            trained,
+        ))
     }
 
     pub(super) async fn resolve_pvp_hit(&self, permit: &mut SpellLanePermit, hit: PendingPvpHit) {
@@ -1105,6 +1123,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         let mut attack = self.states.attack.lock().await;
+        let mut trained = TrainingDue::new();
         match result {
             Ok(true) => {
                 let Ok(checked) = check_pending_swing(window.attempt_mut(), &runtime, &states)
@@ -1112,7 +1131,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return;
                 };
                 let hit = window.install();
-                if self.install_pvp_hit(&mut runtime, &mut states, hit, checked) {
+                if self.install_pvp_hit(
+                    &mut runtime,
+                    &mut states,
+                    &mut attack,
+                    hit,
+                    checked,
+                    &mut trained,
+                ) {
                     attack.reconcile_pvp_impact(command, ordinal, target, Some(magnitude));
                     states.owner_wake.notify_one();
                 }
@@ -1128,6 +1154,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             Err(_) => {}
         }
+        drop(attack);
+        drop(states);
+        drop(runtime);
+        self.save_trained_levels(trained).await;
     }
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -1135,13 +1165,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         runtime: &mut ChannelRuntimeV1,
         states: &mut ChannelSpellStates,
+        attack: &mut ChannelAttackStates,
         hit: PendingPvpHit,
         checked: super::actor_spell::CheckedOwnerBatch,
+        trained: &mut TrainingDue,
     ) -> bool {
         let applied =
             install_owner_batch(runtime, states, hit.physical, Some(hit.player), checked).applied;
-        if applied && let Some(session) = hit.expired_equipment_of {
-            self.states.tutorial_sessions.inventory_changed(session);
+        if applied {
+            if let Some(block) = hit.block {
+                let formula = self
+                    .active_generation
+                    .and_then(|active| active.native_gameplay())
+                    .and_then(|content| content.training_formula());
+                block.install(runtime, states, attack, formula, trained);
+            }
+            if let Some(session) = hit.expired_equipment_of {
+                self.states.tutorial_sessions.inventory_changed(session);
+            }
         }
         applied
     }

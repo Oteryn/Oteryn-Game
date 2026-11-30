@@ -224,6 +224,8 @@ struct ActorAttack {
     target_set_at: SemanticTimeMicros,
     /// The swing ordinal of the next swing of the held target's lineage.
     next_ordinal: u16,
+    /// Queued secondary impacts may still land after an internally cleared primary.
+    finished_primary: Option<(ExactActorRef, CommandRef)>,
     /// CHASE-1: the chase route towards the held target (runtime-only).
     chase: ChaseState,
     /// The last swing weapon read; a swing waits while it is missing or stale.
@@ -237,9 +239,16 @@ struct ActorAttack {
 
 impl ActorAttack {
     fn clear_target(&mut self) {
+        self.finished_primary = None;
         self.state.clear_target();
         self.target_ref = None;
         self.chase.reset();
+    }
+
+    fn finish_primary(&mut self) {
+        let finished = self.state.held_target_lineage();
+        self.clear_target();
+        self.finished_primary = finished;
     }
 }
 
@@ -270,8 +279,6 @@ pub struct ChannelAttackStates {
     entries: Vec<ActorAttack>,
     /// Drawn player impacts waiting for the spell lane to publish the exact swing.
     pending_pvp: std::collections::VecDeque<drain::PvpSwing>,
-    /// The holder seals the final fight-mode and target checks until the SQL outcome is known.
-    pvp_commit: Option<(ExactActorRef, GameSessionId, Weak<()>)>,
     /// At most one source-qualified Bless selection per pending player death.
     death_charms: Vec<charm_combat::DeathCharmSnapshot>,
     /// The block budget of each live creature a player has hit (ATTACK-0 §5), created at its
@@ -290,31 +297,19 @@ pub struct ChannelAttackStates {
 }
 
 impl ChannelAttackStates {
-    pub(super) fn seal_pvp_commit(
-        &mut self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> Arc<()> {
-        let seal = Arc::new(());
-        self.pvp_commit = Some((actor, session, Arc::downgrade(&seal)));
-        seal
-    }
-
-    fn pvp_commit_in_flight(&self, actor: ExactActorRef, session: GameSessionId) -> bool {
-        self.pvp_commit
-            .as_ref()
-            .is_some_and(|(a, s, seal)| *a == actor && *s == session && seal.upgrade().is_some())
-    }
-
     pub(super) fn holds_swing(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
         target: ExactActorRef,
         lineage: CommandRef,
+        secondary: bool,
     ) -> bool {
         self.index(actor, session).is_some_and(|index| {
-            self.entries[index].state.held_target_lineage() == Some((target, lineage))
+            let entry = &self.entries[index];
+            let swing = Some((target, lineage));
+            entry.state.held_target_lineage() == swing
+                || (secondary && entry.finished_primary == swing)
         })
     }
 
@@ -644,6 +639,7 @@ impl ChannelAttackStates {
                     target_ref: None,
                     target_set_at: SemanticTimeMicros::from_micros(0),
                     next_ordinal: 0,
+                    finished_primary: None,
                     chase: ChaseState::default(),
                     weapon: None,
                     weapon_epoch: 0,
@@ -669,9 +665,6 @@ impl ChannelAttackStates {
         target: Option<EntityRef>,
         command_id: u64,
     ) -> AttackIntentDisposition {
-        if self.pvp_commit_in_flight(actor, session) {
-            return AttackIntentDisposition::Rejected;
-        }
         let Some(entry) = self.entry(runtime, actor, session) else {
             return AttackIntentDisposition::Rejected;
         };
@@ -730,6 +723,7 @@ impl ChannelAttackStates {
             .set_target(creature, CommandRef::new(session, command), &facts)
         {
             Ok(()) => {
+                entry.finished_primary = None;
                 entry.target_ref = Some(target_ref);
                 entry.target_set_at = now;
                 entry.next_ordinal = 0;
@@ -752,11 +746,6 @@ impl ChannelAttackStates {
         session: GameSessionId,
         modes: FightModes,
     ) -> bool {
-        if self.pvp_commit_in_flight(actor, session)
-            && self.expert_modes(actor, session).modes.secure != modes.secure
-        {
-            return false;
-        }
         match self.entry(runtime, actor, session) {
             Some(entry) => {
                 // The legacy stance is echoed for wire compatibility. Chase and secure
@@ -1677,6 +1666,8 @@ pub(super) mod io_test {
         Payment,
         Pvp,
         PvpFinal,
+        PvpCommit,
+        CleaveLegality,
         PvpContended,
         SplashLegality,
     }

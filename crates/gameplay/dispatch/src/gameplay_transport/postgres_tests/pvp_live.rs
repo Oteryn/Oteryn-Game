@@ -115,3 +115,43 @@ fn pvp_paid_splash_ignores_outer_ring_departure() -> TestResult {
 fn pvp_paid_splash_cleared_target_during_harm() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(26))
 }
+
+#[test]
+fn pvp_paid_splash_lethal_primary_keeps_player_impact() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(32))
+}
+
+#[test]
+fn pvp_paid_splash_refusal_before_payment_preserves_ammo() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(33))
+}
+
+#[test]
+fn pvp_paid_splash_committing_hit_accepts_stop_and_secure_mode() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(34))
+}
+
+#[test]
+fn pvp_refused_melee_preserves_defender_block() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(35))
+}
+
+#[test]
+fn pvp_marked_cleave_bystander_is_excluded_by_live_secure_mode() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(36))
+}
+
+#[test]
+fn pvp_paid_splash_primary_refusal_keeps_marked_secondary() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(37))
+}
+
+#[test]
+fn pvp_paid_splash_departed_retaliation_ally_preserves_ammo() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(38))
+}
+
+#[test]
+fn pvp_lethal_cleave_primary_keeps_player_impact() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(39))
+}
