@@ -240,6 +240,7 @@ async fn paid_step(h: &f::Harness) -> f::TestResult {
         "missing carrot: {empty:?}"
     );
     let mint = RewardClaimMintRequest {
+        cooldown_hours: None,
         backpack_outputs: false,
         root_charges_remaining: None,
         root_fluid_subtype: None,

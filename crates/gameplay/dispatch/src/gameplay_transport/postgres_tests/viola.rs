@@ -583,6 +583,7 @@ async fn burden(
     };
     let request = RewardClaimMintRequest {
         additional_items: Vec::new(),
+        cooldown_hours: None,
         backpack_outputs: false,
         command: reference(fence.game_session_id, 200 + index)?,
         claim: TypedDefinitionRef {

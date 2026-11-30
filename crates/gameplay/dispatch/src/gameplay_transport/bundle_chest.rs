@@ -317,6 +317,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return outcome(UseDisposition::Rejected);
                 };
                 let request = RewardClaimMintRequest {
+                    cooldown_hours: claim.cooldown_hours,
                     backpack_outputs: false,
                     additional_items,
                     command: CommandRef::new(command.game_session_id, command_id),

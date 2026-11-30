@@ -806,6 +806,7 @@ fn chest(
     quantity: u32,
 ) -> RewardClaimMintRequest {
     RewardClaimMintRequest {
+        cooldown_hours: None,
         backpack_outputs: false,
         additional_items: Vec::new(),
         command,
@@ -1719,6 +1720,7 @@ fn a_key_claim_records_its_number_once_and_the_database_rejects_any_other_key_ro
             .map_err(debug)?;
         let backpack = harness.equip_backpack(&authority, 1).await?;
         let key = RewardClaimMintRequest {
+            cooldown_hours: None,
             backpack_outputs: false,
             additional_items: Vec::new(),
             key_number: Some(10),

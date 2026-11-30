@@ -3,15 +3,15 @@
 //!
 //! A player USE of a reward chest mints exactly one fresh live item directly
 //! into a new entry of the character's equipped main backpack and records the
-//! character's `once` RewardClaim, in one DUR-03 transaction with its receipt
+//! character's RewardClaim in one DUR-03 transaction with its receipt
 //! and audit event. This component owns durable admission, application,
 //! idempotency and reconciliation. It does not prove that the USE was
 //! legitimately ingested or which placement was used (GAME-INTERACTION, D39)
 //! nor resolve the claim and item facts from Content: the caller supplies
 //! them from the current compatible Content.
 //!
-//! `once` claims keep `next_allowed_at` NULL and mint one top-level reward
-//! into a fresh backpack entry, never an existing stack or Ground. W15b also
+//! `once` claims keep `next_allowed_at` NULL. Cooldown claims set it from the
+//! successful mint time. Each mint starts with a fresh backpack entry. W15b also
 //! admits a source-authored container with at most 20 direct children. Its
 //! complete frozen plan, the root and every child's one-item audit event
 //! commit in one physical transaction. No single audit event expands a bag.
@@ -34,10 +34,9 @@
 //! 3. [`DurabilityRoot::reconcile_reward_claim_mint`] reads the receipt after
 //!    an unknown outcome under the current recovery fence.
 //!
-//! D40 idempotency: the RewardClaim row is unique per (character, claim), so
-//! a claim never mints a second item. The same CommandRef returns its first
-//! outcome; another command on an already claimed `once` claim is refused
-//! with nothing written. GAME-INTERACTION §17.2: while another CommandRef's
+//! D40 idempotency: the RewardClaim row is unique per (character, claim). The
+//! same CommandRef returns its first outcome. A fresh command can repeat a
+//! cooldown claim when its stored window elapses. GAME-INTERACTION §17.2: while another CommandRef's
 //! MINT of the same (character, claim) is pending (reserved, no receipt,
 //! still able to commit), a new CommandRef is refused with
 //! [`RewardClaimRefusal::ClaimPending`]; the pending CommandRef itself is
@@ -185,6 +184,8 @@ pub struct RewardClaimMintContent {
 /// Complete semantic intent of one reward-claim MINT.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub struct RewardClaimMintRequest {
+    /// Rolling per-character window measured from the last successful mint.
+    pub cooldown_hours: Option<std::num::NonZeroU16>,
     /// The actual FND-02 CommandRef of the player's USE.
     pub command: CommandRef,
     /// The claimed RewardClaim definition. Uniqueness is per (character,
@@ -1154,14 +1155,20 @@ async fn admit(
     {
         return Ok(Err(RewardClaimMintError::Refused(RewardClaimRefusal::AlreadyClaimed)));
     }
+    // A once marker predating the cooldown policy derives its first window
+    // from the original mint time. Subsequent claims use the stored deadline.
     let already_claimed: bool = sqlx::query_scalar(
         "SELECT EXISTS (SELECT 1 FROM game_reward_claims \
                          WHERE character_id = encode($1,'hex')::uuid \
-                           AND claim_family = $2 AND claim_production_key = $3)",
+                           AND claim_family = $2 AND claim_production_key = $3 \
+                           AND ($4::bigint IS NULL OR \
+                             COALESCE(next_allowed_at, claimed_at + $4) > \
+                             floor(extract(epoch FROM statement_timestamp())*1000)::bigint))",
     )
     .bind(fence.character_id.as_bytes().as_slice())
     .bind(&request.claim.family)
     .bind(&request.claim.production_key)
+    .bind(cooldown_ms(request))
     .fetch_one(&mut **tx)
     .await?;
     // §17.2: a pending MINT of this claim under another CommandRef. It is
@@ -1354,7 +1361,10 @@ async fn apply_claim(
     sqlx::query(
         "INSERT INTO game_reward_claims(character_id, claim_family, claim_production_key, \
            claim_revision_ref, next_allowed_at, claimed_transaction_id, claimed_at) \
-         VALUES (encode($1,'hex')::uuid, $2, $3, $4, NULL, encode($5,'hex')::uuid, $6)",
+         VALUES (encode($1,'hex')::uuid, $2, $3, $4, $6::bigint + $7::bigint, encode($5,'hex')::uuid, $6) \
+         ON CONFLICT (character_id, claim_family, claim_production_key) DO UPDATE SET \
+           claim_revision_ref = EXCLUDED.claim_revision_ref, next_allowed_at = EXCLUDED.next_allowed_at, \
+           claimed_transaction_id = EXCLUDED.claimed_transaction_id, claimed_at = EXCLUDED.claimed_at",
     )
     .bind(frozen.character_id.as_bytes().as_slice())
     .bind(&request.claim.family)
@@ -1362,6 +1372,7 @@ async fn apply_claim(
     .bind(&request.claim.revision_ref)
     .bind(tx_id)
     .bind(committed_at)
+    .bind(cooldown_ms(request))
     .execute(&mut **tx)
     .await?;
     let envelope_sha256: [u8; 32] = Sha256::digest(envelope).into();
@@ -1594,6 +1605,10 @@ fn decode_receipt(
     })
 }
 
+fn cooldown_ms(request: &RewardClaimMintRequest) -> Option<i64> {
+    request.cooldown_hours.map(|hours| i64::from(hours.get()) * 3_600_000)
+}
+
 fn validate_request(request: &RewardClaimMintRequest) -> Result<()> {
     mint_audit::check_technical_text(&request.claim.family)?;
     mint_audit::check_content_key(&request.claim.production_key)?;
@@ -1603,6 +1618,9 @@ fn validate_request(request: &RewardClaimMintRequest) -> Result<()> {
     validate_facts(&request.backpack).map_err(from_transfer_input)?;
     if request.quantity == 0
         || (request.backpack_outputs && !request.additional_items.is_empty())
+        || (request.cooldown_hours.is_some()
+            && (request.quest_transition.is_some() || request.achievement.is_some()
+                || whisper_moss::is_original(request)))
     {
         return Err(RewardClaimMintError::InvalidInput);
     }
@@ -1792,6 +1810,10 @@ fn intent_binding(request: &RewardClaimMintRequest, character_id: CharacterId) -
         canonical.push(0x48);
         push_text(&mut canonical, charges_plan.to_string().as_bytes())
             .map_err(from_transfer_input)?;
+    }
+    if let Some(hours) = request.cooldown_hours {
+        canonical.push(0x57);
+        canonical.extend_from_slice(&hours.get().to_be_bytes());
     }
     let mut out = [0_u8; 33];
     out[0] = INTENT_BINDING_VERSION;
@@ -2015,6 +2037,7 @@ mod tests {
     ) -> RewardClaimMintRequest {
         use crate::foundation::{CommandId, GameSessionId};
         RewardClaimMintRequest {
+            cooldown_hours: None,
             backpack_outputs: false,
             additional_items: Vec::new(),
             command: CommandRef::new(
@@ -2044,6 +2067,25 @@ mod tests {
             quest_transition: None,
             key_number: None,
         }
+    }
+
+    #[test]
+    fn native_claim_cooldown_binds_the_frozen_policy() {
+        let character = CharacterId::from_bytes(id(41)).expect("character");
+        let once = request(None);
+        let mut repeat = once.clone();
+        repeat.cooldown_hours = std::num::NonZeroU16::new(168);
+        assert_eq!(cooldown_ms(&repeat), Some(604_800_000));
+        assert!(validate_request(&repeat).is_ok());
+        assert_ne!(
+            intent_binding(&once, character).expect("once binding"),
+            intent_binding(&repeat, character).expect("cooldown binding")
+        );
+        let before = intent_binding(&repeat, character).expect("cooldown binding");
+        repeat.cooldown_hours = std::num::NonZeroU16::new(169);
+        assert_ne!(before, intent_binding(&repeat, character).expect("new cooldown binding"));
+        repeat.quest_transition = Some("oteryn:quest-transition/test.chest".into());
+        assert!(matches!(validate_request(&repeat), Err(RewardClaimMintError::InvalidInput)));
     }
 
     #[test]

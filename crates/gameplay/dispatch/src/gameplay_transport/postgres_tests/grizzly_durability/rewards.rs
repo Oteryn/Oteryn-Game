@@ -246,6 +246,7 @@ async fn deliver(h: &Harness, authority: &ReconciledCharacterAuthority<'_, '_>) 
         .map_err(debug)?
         .ok_or("pending icon")?;
     let request = RewardClaimMintRequest {
+        cooldown_hours: None,
         backpack_outputs: false,
             additional_items: Vec::new(),
         command: CommandRef::new(

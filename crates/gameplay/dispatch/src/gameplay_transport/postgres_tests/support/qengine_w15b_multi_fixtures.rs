@@ -30,6 +30,7 @@ pub(super) async fn fill_to_one_free_slot(
                 .map_err(super::fixture::debug)?;
         }
         let request = RewardClaimMintRequest {
+            cooldown_hours: None,
             backpack_outputs: false,
             root_charges_remaining: None,
             root_fluid_subtype: None,

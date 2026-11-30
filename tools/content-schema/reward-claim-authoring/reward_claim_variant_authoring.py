@@ -247,6 +247,10 @@ def derive_definitions(packet, items, stack_problem, root=Path(__file__).resolve
                            or container_native.derive(definition, claim_items, stack_problem))
         if native_contents is not None:
             definition['native_contents'] = native_contents
+            if definition['identity']['key'] == 'oteryn:reward-claim.quest.u8_6.an_interest_in_botany.botany_almanach':
+                # The donor projection retains the original once-only recipe.
+                # BR wiki revision 428720 documents a seven-day replacement.
+                definition['claim']['repeat'] = {'kind': 'cooldown', 'hours': 7 * 24}
         key = definition['identity']['key']
         if key in identities:
             raise ValueError('canonical variant identity collision')
