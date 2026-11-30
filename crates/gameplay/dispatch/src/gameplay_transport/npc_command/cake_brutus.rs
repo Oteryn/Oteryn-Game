@@ -157,7 +157,8 @@ pub(super) async fn apply(
         quest_transition: None,
         key_number: None,
     };
-    let weights = super::super::item_ref_admission::NativeItemWeights(native).with_wheel(admission);
+    let weights =
+        super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
     match admission
         .root
         .claim_cake_reward(

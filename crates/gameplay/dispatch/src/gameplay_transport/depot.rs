@@ -235,7 +235,7 @@ pub(super) async fn execute(
                     admission.holder,
                     &fence,
                     command_ref,
-                    &NativeItemWeights(native).with_wheel(admission),
+                    &NativeItemWeights(native).for_admission(admission),
                     access,
                     item,
                     slot,

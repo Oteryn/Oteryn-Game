@@ -91,6 +91,7 @@ pub(super) async fn execute(
                 {
                     return Some(reply);
                 }
+                let weights = NativeItemWeights(native).for_admission(admission);
                 if let Some(id) = hireling {
                     admission
                         .root
@@ -101,7 +102,7 @@ pub(super) async fn execute(
                             fence,
                             request,
                             native,
-                            &NativeItemWeights(native).with_wheel(admission),
+                            &weights,
                             false,
                             admission.channel_id,
                             id,
@@ -118,7 +119,7 @@ pub(super) async fn execute(
                             fence,
                             request,
                             native,
-                            &NativeItemWeights(native).with_wheel(admission),
+                            &weights,
                             false,
                         )
                         .await

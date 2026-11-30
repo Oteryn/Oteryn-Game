@@ -350,7 +350,7 @@ pub(super) async fn talk(
                 admission.holder,
                 fence,
                 request,
-                &NativeItemWeights(native),
+                &NativeItemWeights(native).with_suspended_imbuements(admission, None),
             )
             .await
     } else if recipe.npc == "oteryn:npc.uzgod" {
@@ -361,7 +361,7 @@ pub(super) async fn talk(
                 admission.holder,
                 fence,
                 request,
-                &NativeItemWeights(native),
+                &NativeItemWeights(native).with_suspended_imbuements(admission, None),
             )
             .await
     } else if recipe.npc == "oteryn:npc.seymour" {
@@ -372,7 +372,7 @@ pub(super) async fn talk(
                 admission.holder,
                 fence,
                 request,
-                &NativeItemWeights(native),
+                &NativeItemWeights(native).with_suspended_imbuements(admission, None),
             )
             .await
     } else {
@@ -383,7 +383,7 @@ pub(super) async fn talk(
                 admission.holder,
                 fence,
                 request,
-                &NativeItemWeights(native),
+                &NativeItemWeights(native).with_suspended_imbuements(admission, None),
             )
             .await
     };

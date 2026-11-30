@@ -92,7 +92,7 @@ pub(super) async fn execute(
                 owner.holder,
                 fence.item_fence(),
                 command,
-                &NativeItemWeights(native).with_wheel(owner),
+                &NativeItemWeights(native).for_admission(owner),
                 item,
                 delivery,
             )

@@ -248,7 +248,8 @@ pub(super) async fn apply(
         npc_key: step.context.2.clone(),
         expected_epoch: admission.reset_epoch,
     };
-    let content = super::super::item_ref_admission::NativeItemWeights(native).with_wheel(admission);
+    let content =
+        super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
     {
         let Ok(mut sessions) = admission.states.npc_conversations.sessions.lock() else {
             return rejected();
@@ -352,7 +353,8 @@ pub(in crate::gameplay_transport) async fn resume(
     else {
         return Some(unknown());
     };
-    let content = super::super::item_ref_admission::NativeItemWeights(native).with_wheel(admission);
+    let content =
+        super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
     match admission
         .root
         .reconcile_cake_substances(

@@ -259,7 +259,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .active_generation
             .and_then(|g| g.native_gameplay())
             .ok_or(())?;
-        let weights = NativeItemWeights(native).with_wheel(self);
+        let weights = NativeItemWeights(native).for_admission(self);
         let use_ = QuestCarriedUse {
             recipe_target: None,
             source,

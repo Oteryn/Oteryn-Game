@@ -82,7 +82,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ..UseOutcome::rejected()
         };
         let permit = self.spell_lane_permit().await.ok_or(())?;
-        let content = NativeItemWeights(native);
+        let content = NativeItemWeights(native).with_suspended_imbuements(self, None);
         let replay = self
             .root
             .consume_transform_detailed(
@@ -911,7 +911,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .active_generation
             .and_then(|g| g.native_gameplay())
             .ok_or(())?;
-        let weights = NativeItemWeights(native).with_wheel(self);
+        let weights = NativeItemWeights(native).for_admission(self);
         let use_ = QuestCarriedUse {
             source,
             recipe_target,

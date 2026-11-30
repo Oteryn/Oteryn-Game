@@ -30,7 +30,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Ok(None);
         };
         let permit = self.spell_lane_permit().await.ok_or(())?;
-        let weights = NativeItemWeights(native).with_wheel(self);
+        let weights = NativeItemWeights(native).for_admission(self);
         let mut request = ConsumeTransformRequest {
             command: CommandRef::new(
                 command.game_session_id,

@@ -306,7 +306,7 @@ fn drop_value_threshold_tracks_new_confirmed_currency_at_the_boundary() -> TestR
             coin_worth: if item_type == 202 { 100 } else { 0 },
         })
         .collect::<Vec<_>>();
-    outbox.bevy_analyser_catalogue_result(&oteryn_session::GatedCommandResult {
+    outbox.analyser_catalogue_result(&oteryn_session::GatedCommandResult {
         command_id: 1,
         server_sequence: 2,
         status: oteryn_session::CommandStatus::Accepted,
@@ -619,7 +619,7 @@ fn refused_analyser_catalogue_page_retries_the_same_observed_items() -> TestResu
         })
     };
     let payload = take_query(&mut app).ok_or("first query")?;
-    outbox.bevy_analyser_catalogue_result(&oteryn_session::GatedCommandResult {
+    outbox.analyser_catalogue_result(&oteryn_session::GatedCommandResult {
         command_id: 1,
         server_sequence: 3,
         status: oteryn_session::CommandStatus::Rejected,

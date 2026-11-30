@@ -59,9 +59,10 @@ fn refresh(
 #[derive(PartialEq, Eq)]
 struct IdentityProgress {
     generation: u64,
-    items: Vec<u32>,
     resolved: usize,
+    next: u32,
 }
+
 fn resolve_items(
     owner: NonSend<HostOwner>,
     time: Res<Time<Real>>,
@@ -72,42 +73,19 @@ fn resolve_items(
         *previous = None;
         return;
     };
-    let panel = play.link.analyser_panel();
-    if !panel.open || !panel.selected {
+    let Some((resolved, next)) = play.link.analyser_catalogue_progress() else {
         return;
-    }
-    let mut items = panel
-        .loot
-        .keys()
-        .chain(panel.supply.keys())
-        .chain(panel.loot_tracked.iter())
-        .chain(
-            panel
-                .reports
-                .values()
-                .flat_map(|report| report.loot.keys().chain(report.supply.keys())),
-        )
-        .copied()
-        .collect::<Vec<_>>();
-    items.sort_unstable();
-    items.dedup();
+    };
     let progress = IdentityProgress {
         generation: owner.generation(),
-        resolved: panel.item_info.len(),
-        items,
+        resolved,
+        next,
     };
     if previous.as_ref() != Some(&progress) || time.elapsed() >= *retry_at {
         *retry_at = time
             .elapsed()
             .saturating_add(std::time::Duration::from_secs(2));
-        if panel.catalogue_pending.is_empty()
-            && progress
-                .items
-                .iter()
-                .any(|id| !panel.item_info.contains_key(id))
-        {
-            play.link.analyser_resolve_items();
-        }
+        play.link.analyser_resolve_items();
         *previous = Some(progress);
     }
 }
@@ -396,8 +374,10 @@ fn project(
     parents: Query<&ChildOf>,
     mut windows: Local<Vec<widgets::Widgets>>,
 ) {
-    let panel = owner.play.as_ref().map(|play| play.link.analyser_panel());
-    let panel = panel.filter(|panel| panel.selected && panel.open);
+    let panel = owner
+        .play
+        .as_ref()
+        .and_then(|play| play.link.open_analyser_panel());
     windows.retain(|window| {
         let retained = window.key.0 == owner.generation()
             && panel

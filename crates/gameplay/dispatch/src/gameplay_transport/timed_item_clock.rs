@@ -87,10 +87,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         }
         drop(destination_items);
         drop(source_items);
-        let mut source_imbuements = self.states.timed_items.imbuement_clocks();
-        let mut destination_imbuements = destination.states.timed_items.imbuement_clocks();
-        if let Some(clock) = source_imbuements.remove(&old) {
-            destination_imbuements.insert(new, clock);
+        let clock = self.states.timed_items.imbuement_clocks().remove(&old);
+        if let Some(mut clock) = clock {
+            let destination = &destination.states.timed_items;
+            let mut clocks = destination.imbuement_clocks();
+            clock.revision = destination.next_imbuement_revision();
+            clocks.insert(new, clock);
         }
     }
 

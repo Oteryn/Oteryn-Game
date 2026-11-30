@@ -105,7 +105,7 @@ pub(super) async fn talk(
             return reply("Sorry, not possible.");
         };
         let weights =
-            super::super::item_ref_admission::NativeItemWeights(native).with_wheel(admission);
+            super::super::item_ref_admission::NativeItemWeights(native).for_admission(admission);
         let result = admission
             .root
             .return_bank_robbery_bag(

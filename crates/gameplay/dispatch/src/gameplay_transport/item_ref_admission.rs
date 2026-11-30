@@ -260,18 +260,32 @@ impl ItemWeightLookup for NativeItemWeights<'_> {
 
 /// Inbox custody admits the pinned immovable Hireling lamp without widening
 /// ordinary carried-item admission. Existing carried definitions keep their facts.
-pub(super) struct NativeInboxItemWeights<'a>(
-    pub(super) &'a NativeGameplayState,
-    pub(super) Option<&'a super::spell_premium_coordinator::SpellPremiumCoordinator>,
-);
+pub(super) struct NativeInboxItemWeights<'a> {
+    native: &'a NativeGameplayState,
+    premium: Option<&'a super::spell_premium_coordinator::SpellPremiumCoordinator>,
+    suspended_imbuements: Vec<String>,
+}
+
+impl<'a> NativeInboxItemWeights<'a> {
+    pub(super) fn new(
+        native: &'a NativeGameplayState,
+        owner: &ComposedFreshAdmission<'a, '_, '_>,
+    ) -> Self {
+        Self {
+            native,
+            premium: owner.premium_coordinator,
+            suspended_imbuements: owner.states.timed_items.suspended_imbuements(),
+        }
+    }
+}
 
 impl ItemWeightLookup for NativeInboxItemWeights<'_> {
     fn generation_digest(&self) -> [u8; 32] {
-        self.0.source_digest()
+        self.native.source_digest()
     }
 
     fn weight_of(&self, definition: &TypedDefinitionRef) -> Result<u32, ItemWeightRefused> {
-        let facts = generation_inbox_item_facts(self.0, definition)
+        let facts = generation_inbox_item_facts(self.native, definition)
             .map_err(|_| ItemWeightRefused::DefinitionMismatch)?;
         if facts.stack == ItemStackClass::Unknown {
             return Err(ItemWeightRefused::DefinitionMismatch);
@@ -279,8 +293,12 @@ impl ItemWeightLookup for NativeInboxItemWeights<'_> {
         facts.weight.ok_or(ItemWeightRefused::Unknown)
     }
 
+    fn imbuement_suspended(&self, occurrence: &str) -> bool {
+        self.suspended_imbuements.iter().any(|id| id == occurrence)
+    }
+
     fn wheel_premium_current(&self, account: [u8; 16]) -> bool {
-        self.1
+        self.premium
             .is_some_and(|owner| owner.view(account).premium_gate().premium_current())
     }
 }
@@ -363,7 +381,6 @@ pub(super) async fn take_corpse_entry(
         ),
         None => None,
     };
-    let weights = NativeItemWeights(native).with_wheel(admission);
     // Lock order (SPELL-LOCK-2 §1.2): the lane before any Channel guard; the TRANSFER is a
     // key-33 writer. `None` is retryable with no side effect while the lane is fenced.
     let Some(permit) = admission.spell_lane_permit().await else {
@@ -413,6 +430,7 @@ pub(super) async fn take_corpse_entry(
             return Err(GroundPickupError::SourceMismatch);
         }
     }
+    let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
     let request = ItemTransferRequest {
         command: crate::foundation::CommandRef::new(command.game_session_id, command_id),
         source_item_instance_id: entry_id,

@@ -48,24 +48,35 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         }
         let native = self.active_generation?.native_gameplay()?;
-        let house_origin = self.resident_origin(admitted).await;
-        let suspension_version = || {
-            self.states
-                .timed_items
+        let actor = admitted.runtime_actor?;
+        let timed = &self.states.timed_items;
+        // The advisory read can wait on storage while other actors use their clocks.
+        let (house, revision) = {
+            let runtime = self.runtime.lock().await;
+            let house = self.imbuement_fence_scope(&runtime, actor, fence).await?;
+            let revision = timed
                 .imbuement_clocks()
                 .get(&fence.game_session_id)
-                .map(super::imbuement_clock::ImbuementClock::suspension_version)
+                .map(|clock| clock.revision);
+            (house, revision)
         };
-        let version = suspension_version();
-        let weights = NativeItemWeights(native).with_wheel(self);
+        let weights = NativeItemWeights(native).for_pickup(self, fence.game_session_id);
+        let house_origin = house.then(|| *admitted.channel_id.as_bytes());
         let (capacity, carried) = self
             .root
             .read_inventory_capacity(self.character, self.holder, fence, house_origin, &weights)
             .await
             .ok()??;
-        // The SQL snapshot can overlap a checkpoint transition. Discard that
-        // sample and let the next visibility refresh read the settled view.
-        if suspension_version() != version {
+        let runtime = self.runtime.lock().await;
+        if self.imbuement_fence_scope(&runtime, actor, fence).await? != house {
+            return None;
+        }
+        let clocks = timed.imbuement_clocks();
+        if clocks
+            .get(&fence.game_session_id)
+            .map(|clock| clock.revision)
+            != revision
+        {
             return None;
         }
         InventoryCapacity::from_carried(capacity, carried)

@@ -482,7 +482,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         record.items[1].ok_or(ResultCode::Stale)?,
                     ],
                     record.digest,
-                    &NativeItemWeights(native).with_wheel(self),
+                    &NativeItemWeights(native).for_admission(self),
                 )
                 .await
                 .map_err(CheckError::from)?
@@ -595,7 +595,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.character,
                         self.holder,
                         [fences[1 - side], fences[side]],
-                        &NativeItemWeights(native).with_wheel(self),
+                        &NativeItemWeights(native).for_admission(self),
                         request,
                     )
                     .await;
@@ -674,7 +674,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         self.character,
                         self.holder,
                         fences,
-                        &NativeItemWeights(native).with_wheel(self),
+                        &NativeItemWeights(native).for_admission(self),
                         request,
                     )
                     .await

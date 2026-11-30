@@ -70,7 +70,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 memo.effects.kind == NoveltyKind::Cosmetic,
             )
         };
-        let content = NativeItemWeights(native).with_wheel(self);
+        let content = NativeItemWeights(native).for_admission(self);
         // The existing owner takes the original command's transaction advisory
         // lock before reading history. Absence therefore proves that its former
         // writer has ended without a commit; it is safe to release the memo.
