@@ -961,6 +961,16 @@ fn scenario(case: Case) -> TestResult {
             .ok_or("owner actually changed")?;
         let next_actor = admitted.runtime_actor.ok_or("destination actor")?;
         if case == Case::Entry {
+            let mut capacity_admitted = admitted;
+            capacity_admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+                BUNDLE_WORLD_OFFERED_CAPABILITIES,
+                &[4, 6, oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1],
+            ).ok_or("capacity capability")?;
+            assert!(
+                owner.observe_inventory_capacity(capacity_admitted).await
+                    .is_some_and(|capacity| capacity.capacity > 0),
+                "the activity's own runtime must prove the capacity observation",
+            );
             assert_eq!(
                 destination
                     .runtime
