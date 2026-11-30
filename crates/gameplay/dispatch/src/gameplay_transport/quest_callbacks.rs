@@ -1814,12 +1814,42 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             })
             .flatten()
             .collect::<Vec<_>>();
+        let civic = oteryn_gameplay_world_change::owner::civic::rathleton();
         let mut selected = if selected.len() > 1
+            && selected.iter().enumerate().all(|(index, (left, key))| {
+                selected[..index].iter().all(|(right, other)| {
+                    key == other && world_callbacks::civic_alternatives(left, right)
+                })
+            }) {
+            let Ok(Some(fence)) = self.current_quest_fence(session).await else {
+                return entered;
+            };
+            let Ok(results) = self
+                .root
+                .observe_civic_results(self.character, self.holder, fence)
+                .await
+            else {
+                return entered;
+            };
+            selected
+                .into_iter()
+                .filter(|(callback, _)| {
+                    civic
+                        .and_then(|election| election.route(&callback.key))
+                        .is_some_and(|route| {
+                            results.iter().any(|(topic, choice)| {
+                                *topic == route.topic && *choice == route.choice
+                            })
+                        })
+                })
+                .collect()
+        } else if selected.len() > 1
             && selected.iter().enumerate().all(|(i, (left, _))| {
                 selected[..i]
                     .iter()
                     .all(|(right, _)| world_callbacks::phase::exclusive(left, right))
-            }) {
+            })
+        {
             // Release all Channel guards before the current Character read. The
             // existing native CAS and fenced Quest commit still recheck actor,
             // object and phase after this preview; stale phases fail closed.

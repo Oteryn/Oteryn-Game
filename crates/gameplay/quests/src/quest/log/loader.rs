@@ -194,6 +194,7 @@ fn parse(quests: &str, texts: &str, lowered: &LoweredQuestState) -> Result<Loade
         entries.push(costume_journal);
     }
     super::super::world_change_journals::append_journals(&mut entries)?;
+    super::civic::append(&mut entries)?;
     let journal = measuring_tibia_journal()?;
     if lowered
         .catalogue()

@@ -9,7 +9,8 @@
       "max": 2147483647,
       "sources": [
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/ezebeth.lua:93-103:sha256:280ef0cf3d3342ed33e7f156a029f096e32e7a593981099e522256fe47c14e82"
-      ]
+      ],
+      "writable": true
     },
     {
       "key": "oteryn:quest-progress/chosen-source/the_first_dragon_quest/s5",
