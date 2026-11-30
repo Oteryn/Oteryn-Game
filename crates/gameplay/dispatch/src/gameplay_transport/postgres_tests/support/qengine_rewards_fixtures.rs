@@ -108,6 +108,7 @@ pub(super) fn scenario(name: &'static str) -> TestResult {
     use super::kill_reward_e2e_fixtures::scenario_thread;
     let result = if name.starts_with("qengine-rewards-qb-")
         || name.starts_with("qengine-rewards-l12-cave-explorer")
+        || name.ends_with("-main-outfit-pin")
     {
         // Composed reward and item dispatch exceed the default stack in debug builds.
         scenario_thread::run_with_stack(name, 128 << 20, scenario)
