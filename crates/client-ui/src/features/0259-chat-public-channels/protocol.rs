@@ -48,6 +48,7 @@ pub fn apply_result(panel: &mut ChatPanel, outcome: &ChatOutcome) {
         ChatDisposition::NoVocation => Some(tr!("This room requires a vocation").into()),
         ChatDisposition::RoomNotOpen => Some(tr!("Open the room before speaking").into()),
         ChatDisposition::ChatUnavailable => Some(tr!("Chat is unavailable").into()),
+        ChatDisposition::RetryLater => Some(tr!("Retry last request").into()),
         ChatDisposition::NotOnline => Some(tr!("The named player is not online").into()),
         ChatDisposition::Rejected => Some(tr!("The server rejected the chat command").into()),
         ChatDisposition::NotAllowed => Some(tr!("You are not allowed in this room").into()),

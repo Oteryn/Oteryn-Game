@@ -10,13 +10,22 @@ pub(super) async fn tick<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
+    deadline: tokio::time::Instant,
+    probe_due: &mut bool,
 ) -> Result<(), ServeEnd>
 where
-    S: AsyncWrite + Unpin,
+    S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    let Some((training, no_logout)) = authority.gameplay_idle_exemptions(session.admitted).await
-    else {
+    let admitted = session.admitted;
+    let exemptions = inbound::wait_with_probes(
+        stream,
+        session,
+        probe_due,
+        tokio::time::timeout_at(deadline, authority.gameplay_idle_exemptions(admitted)),
+    )
+    .await?;
+    let Ok(Some((training, no_logout))) = exemptions else {
         // Like other periodic observations, unavailable facts defer this pass.
         // Never authorize removal or refresh the idle clock without exemption facts.
         return Ok(());
@@ -47,31 +56,40 @@ where
         } else {
             "You have been inactive. You will be disconnected soon unless you perform a gameplay action."
         };
-        tutorial_notices_transport::emit_notice(
-            stream,
-            &mut session.admitted,
-            &mut session.sequence,
-            &TutorialNotice::StatusText(warning.into()),
+        tokio::time::timeout_at(
+            deadline,
+            tutorial_notices_transport::emit_notice(
+                stream,
+                &mut session.admitted,
+                &mut session.sequence,
+                &TutorialNotice::StatusText(warning.into()),
+            ),
         )
         .await
+        .ok()
+        .flatten()
         .ok_or(ServeEnd::Disconnected)?;
     }
     if session.admitted.continuity.gameplay_idle.elapsed(now)
         >= Duration::from_millis(policy.removal_after_ms)
     {
-        let Some(_input) = authority
-            .enter_input(session.admitted.game_session_id)
-            .await
-        else {
-            return Ok(());
-        };
-        match authority.logout_idle(session.admitted).await {
+        let logout = tokio::time::timeout_at(deadline, async {
+            let Some(_input) = authority.enter_input(admitted.game_session_id).await else {
+                return LogoutReply::Result(LogoutResult::Busy);
+            };
+            authority.logout_idle(admitted).await
+        })
+        .await
+        .map_err(|_| ServeEnd::Disconnected)?;
+        match logout {
             LogoutReply::Result(LogoutResult::Accepted) => return Err(ServeEnd::LoggedOut),
             // Keep the expired timer armed. A NOLOGOUT tile, fight lock or busy release is
             // retried at the next cadence, without repeating the warning.
             LogoutReply::NoLogout
             | LogoutReply::Result(LogoutResult::InFight { .. } | LogoutResult::Busy) => {}
-            LogoutReply::Unknown => return Err(ServeEnd::Disconnected),
+            LogoutReply::Unknown => {
+                return Err(command::disconnected("idle.tick.logout_unknown", "unknown"));
+            }
         }
     }
     Ok(())

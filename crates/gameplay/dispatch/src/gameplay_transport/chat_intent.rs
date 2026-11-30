@@ -1223,7 +1223,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         retry: &super::AdmissionRetryBudget<'_>,
     ) -> Result<(String, [u8; 16], u32), super::connection::AdmissionRefusal> {
         use super::connection::AdmissionRefusal;
-        use crate::durability::DurabilityError;
         use crate::durability::character_authority::CharacterAuthorityError;
         use crate::durability::character_progression::CharacterProgressionError;
 
@@ -1235,7 +1234,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .observe_current_gameplay_fence(self.character, session, true)
                     .await
                     .map_err(|error| match error {
-                        CharacterAuthorityError::Unavailable(DurabilityError::RootUnavailable) => {
+                        CharacterAuthorityError::Unavailable(error)
+                            if super::transient_preparation(&error) =>
+                        {
                             AdmissionRefusal::Unavailable
                         }
                         _ => AdmissionRefusal::Rejected,
@@ -1251,7 +1252,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .read_character_chat_name(self.character, character_id)
                     .await
                     .map_err(|error| match error {
-                        CharacterAuthorityError::Unavailable(DurabilityError::RootUnavailable) => {
+                        CharacterAuthorityError::Unavailable(error)
+                            if super::transient_preparation(&error) =>
+                        {
                             AdmissionRefusal::Unavailable
                         }
                         _ => AdmissionRefusal::Rejected,
@@ -1265,9 +1268,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .read_character_progression(self.character, character_id)
                     .await
                     .map_err(|error| match error {
-                        CharacterProgressionError::Unavailable(
-                            DurabilityError::RootUnavailable,
-                        ) => AdmissionRefusal::Unavailable,
+                        CharacterProgressionError::Unavailable(error)
+                            if super::transient_preparation(&error) =>
+                        {
+                            AdmissionRefusal::Unavailable
+                        }
                         _ => AdmissionRefusal::Rejected,
                     })
             })

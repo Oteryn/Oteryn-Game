@@ -187,7 +187,7 @@ class Diagnostics(unittest.TestCase):
             self.assertEqual(completed.stdout, expected)
             self.assertEqual((diagnostics / "portal-harness.log").read_text(), expected)
             self.assertEqual(
-                (diagnostics / "portal-logs-serve.log").read_text(),
+                (diagnostics / "portal-serve.log").read_text(),
                 "serve startup failed\npassword=[REDACTED]\n",
             )
 

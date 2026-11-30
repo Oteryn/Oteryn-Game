@@ -136,6 +136,15 @@ const FORMS: &[FeatureForm] = &[
         None,
     ),
     entry(
+        crate::play::feature_0276_condition_status::protocol::form,
+        Some(crate::play::feature_0276_condition_status::protocol::tick),
+    ),
+    entry(crate::play::feature_0277_rest_status::protocol::form, None),
+    entry(
+        crate::play::feature_0278_battle_instinct_status::protocol::form,
+        None,
+    ),
+    entry(
         crate::play::feature_0280_party_effects::protocol::form,
         None,
     ),
@@ -144,6 +153,10 @@ const FORMS: &[FeatureForm] = &[
     entry(
         crate::play::feature_0381_potion_durations::protocol::form,
         None,
+    ),
+    entry(
+        crate::play::feature_0384_mechanics_status::protocol::form,
+        Some(crate::play::feature_0384_mechanics_status::protocol::tick),
     ),
     entry(
         crate::play::feature_0445_house_furniture_rotation::view::form,

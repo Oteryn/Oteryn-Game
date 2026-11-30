@@ -76,7 +76,7 @@ pub(super) fn body(
         },
     ));
     if panel.catalogue_selected {
-        use oteryn_client_runtime::highscores::catalogue::WorldType;
+        use oteryn_client_runtime::highscores::catalogue::{BattlEyeStatus, WorldType};
         for kind in std::iter::once(None).chain(
             WorldType::ALL
                 .into_iter()
@@ -100,18 +100,30 @@ pub(super) fn body(
             );
         }
         for entry in oteryn_client_ui::highscores_catalogue::world_choices(panel) {
+            let mut caption = format!(
+                "{} ({})",
+                model::world_label(Some(entry.world), worlds),
+                entry.world_type.label()
+            );
+            let width = if let Some(status) = panel.battleye.get(&entry.world) {
+                caption.push_str(match status {
+                    BattlEyeStatus::Unknown => " · BattlEye status unpublished",
+                    BattlEyeStatus::Unprotected => " · BattlEye unprotected",
+                    BattlEyeStatus::Protected => " · BattlEye protected",
+                    BattlEyeStatus::ProtectedSinceLaunch => " · BattlEye protected since launch",
+                });
+                500.
+            } else {
+                240.
+            };
             button(
                 commands,
                 skin,
                 choices,
                 action,
                 Kind::World(Some(entry.world)),
-                &format!(
-                    "{} ({})",
-                    model::world_label(Some(entry.world), worlds),
-                    entry.world_type.label()
-                ),
-                240.,
+                &caption,
+                width,
                 !panel.pending,
             );
         }

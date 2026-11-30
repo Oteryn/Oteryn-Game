@@ -80,6 +80,7 @@ pub(super) struct CaptureBinding {
 /// Owned by one live connection. A relog always constructs an empty capture.
 pub(super) struct Client {
     pub(super) wire: DevClientSession,
+    capture: oteryn_dev_client::WireCapture,
     joined_sequence: u64,
     capacity: Option<CapacityAssertions>,
 }
@@ -88,12 +89,15 @@ type Item = (u32, u32, u32, u16);
 type InventorySignature = (Option<Item>, Vec<Item>, Vec<(u8, Item)>);
 
 impl Client {
-    pub(super) fn new(wire: DevClientSession) -> Self {
-        Self {
+    pub(super) async fn connect(clients: &super::SeamClients<'_>, tag: u8, index: usize) -> TestResult<Self> {
+        let capture = oteryn_dev_client::WireCapture::default();
+        let wire = super::connect_character_recording(clients, tag, index, Some(capture.clone())).await?;
+        Ok(Self {
             joined_sequence: wire.last_server_sequence(),
             wire,
+            capture,
             capacity: None,
-        }
+        })
     }
 
     pub(super) fn set_capacity_baseline(&mut self, (total, carried): (u64, u64)) -> TestResult {
@@ -260,33 +264,21 @@ impl Client {
         Ok(reply)
     }
 
-    pub(super) fn write_capture(
-        &mut self,
+    pub(super) async fn write_capture(
+        self,
         directory: &std::path::Path,
         index: usize,
     ) -> TestResult<CaptureBinding> {
-        let capture = self
-            .wire
-            .take_wire_capture()
-            .ok_or("missing S14b wire capture")?;
-        expect(
-            !capture.server.is_empty() && !capture.commands.is_empty(),
-            "capture",
-            index,
-        )?;
+        let session_id = *self.wire.join_snapshot().game_session_id.as_bytes();
+        drop(self.wire);
+        let (server, commands) = self.capture.finish().await?;
         let binding = CaptureBinding {
-            session_id: *self.wire.join_snapshot().game_session_id.as_bytes(),
-            server_sha256: Sha256::digest(&capture.server).into(),
-            commands_sha256: Sha256::digest(&capture.commands).into(),
+            session_id,
+            server_sha256: Sha256::digest(&server).into(),
+            commands_sha256: Sha256::digest(&commands).into(),
         };
-        std::fs::write(
-            directory.join(format!("{index}.server.bin")),
-            capture.server,
-        )?;
-        std::fs::write(
-            directory.join(format!("{index}.commands.bin")),
-            capture.commands,
-        )?;
+        std::fs::write(directory.join(format!("{index}.server.bin")), server)?;
+        std::fs::write(directory.join(format!("{index}.commands.bin")), commands)?;
         Ok(binding)
     }
 }

@@ -101,11 +101,12 @@ impl SessionCommands {
         }
     }
 
+    /// Returns whether this reservation has never had a USE owner invocation.
     pub(in crate::gameplay_transport) fn remember_use_wire(
         &self,
         command: CommandRef,
         wire: &[u8],
-    ) -> Option<()> {
+    ) -> Option<bool> {
         let commands = self.0.lock().ok()?;
         let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
         let pending = state.pending_delivery?;
@@ -114,14 +115,14 @@ impl SessionCommands {
         }
         // Autowalk dispatches the same reserved USE again after reaching the target.
         if let Some(original) = &state.pending_use {
-            return (original.command == command && original.wire == wire).then_some(());
+            return (original.command == command && original.wire == wire).then_some(false);
         }
         state.pending_use = Some(PendingUseReceipt {
             command,
             wire: wire.to_vec(),
             receipt: None,
         });
-        Some(())
+        Some(true)
     }
 
     pub(in crate::gameplay_transport) fn set_use_receipt(

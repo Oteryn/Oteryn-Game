@@ -218,6 +218,299 @@ async fn retire_count(h: &Harness) -> TestResult<i64> {
     )
 }
 
+pub(super) async fn qualify_transform_timing(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    held_at_due: bool,
+) -> TestResult {
+    use std::sync::atomic::Ordering::Relaxed;
+
+    let item = owner
+        .runtime
+        .lock()
+        .await
+        .visible_corpses()
+        .into_iter()
+        .next()
+        .ok_or("committed Rat corpse")?
+        .item
+        .item_instance_id;
+    let fresh = "oteryn:item.tibia.i5964";
+    let target = "oteryn:item.tibia.i3994";
+    let tick = Duration::from_millis(50);
+
+    super::journal_inventory::runtime_role(owner.root).await?;
+    set_corpse_age(h, item, 0).await?;
+    assert_eq!(current_definition(h, item).await?, fresh);
+    assert_eq!(transform_count(h, item).await?, 0);
+
+    let clock = &owner.states.test_owner_time;
+    let initial = 100_000_001;
+    clock.store(initial, Relaxed);
+    if held_at_due {
+        // First complete an ordinary sweep while the corpse is still fresh.
+        DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
+        assert_eq!(transform_count(h, item).await?, 0);
+        clock.store(initial + 1_000_000, Relaxed);
+        set_corpse_age(h, item, 10_000).await?;
+    }
+
+    let held = h.root.try_issue_semantic_pass()?;
+    DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
+    assert_eq!(current_definition(h, item).await?, fresh);
+    assert_eq!(transform_count(h, item).await?, 0);
+    assert!(owner.runtime.try_lock().is_ok());
+
+    // The fixture controls the monotonic owner clock independently of PostgreSQL's
+    // clock. Advance one owner tick with Tokio paused and rebase only the SQL
+    // fixture if this tick marks the authored deadline.
+    tokio::time::pause();
+    let started = tokio::time::Instant::now();
+    tokio::time::advance(tick).await;
+    let elapsed = tokio::time::Instant::now() - started;
+    clock.fetch_add(elapsed.as_micros().try_into()?, Relaxed);
+    tokio::time::resume();
+    held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+    if !held_at_due {
+        set_corpse_age(h, item, 10_000).await?;
+    }
+    DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
+    assert_eq!(
+        current_definition(h, item).await?,
+        target,
+        "Rat must transform {}",
+        if held_at_due {
+            "within one tick of its deadline"
+        } else {
+            "on its due tick"
+        }
+    );
+    assert_eq!(transform_count(h, item).await?, 1);
+
+    clock.fetch_add(1_000_000, Relaxed);
+    DurabilityRoot::with_background_holder(owner.drain_source_item_deadlines()).await;
+    assert_eq!(current_definition(h, item).await?, target);
+    assert_eq!(
+        transform_count(h, item).await?,
+        1,
+        "replay must not duplicate the stage"
+    );
+    eprintln!(
+        "POSTGRES_CASE_EXECUTED corpse_decay_transform held_at_due={held_at_due} elapsed={elapsed:?} receipts=1"
+    );
+    Ok(())
+}
+
+pub(super) async fn qualify_live_transform_timing(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    check_logs: bool,
+) -> TestResult {
+    use crate::gameplay_transport::CORPSE_DECAY_EVENTS;
+    use std::sync::atomic::Ordering::Relaxed;
+
+    let item = owner.runtime.lock().await.visible_corpses().into_iter().next()
+        .ok_or("committed Rat corpse")?.item.item_instance_id;
+    assert!(owner.ensure_source_map_initialized().await, "live owner map is ready");
+    super::journal_inventory::runtime_role(owner.root).await?;
+    set_corpse_age(h, item, 0).await?;
+    let clock = &owner.states.test_owner_time;
+    clock.store(100_000_001, Relaxed);
+    assert_eq!(current_definition(h, item).await?, "oteryn:item.tibia.i5964");
+    assert_eq!(transform_count(h, item).await?, 0);
+
+    let _demand = h.root.foreground_demand()?;
+    let held = h.root.try_issue_semantic_pass()?;
+    let stop = oteryn_foundation::CancellationToken::new();
+    let (send, mut events) = tokio::sync::mpsc::unbounded_channel();
+    let swept = Arc::new(tokio::sync::Notify::new());
+    let wake = owner.states.spell_states.lock().await.owner_wake.clone();
+    wake.notify_one();
+    let cycle = DurabilityRoot::with_background_holder(CORPSE_DECAY_EVENTS.scope(
+        send,
+        SOURCE_OWNER_SWEEP_COMPLETE.scope(Arc::clone(&swept), owner.run_source_owner_cycles(&stop)),
+    ));
+    tokio::pin!(cycle);
+    // Make the durable deadline due while the physical holder is already busy.
+    set_corpse_age(h, item, 10_000).await?;
+    let (release_clock, wait) = std::sync::mpsc::channel::<()>();
+    // A blocking task prevents paused-clock auto-advance while PostgreSQL does
+    // real I/O. The receive avoids a runnable loop competing for CPU.
+    let clock_guard = tokio::task::spawn_blocking(move || {
+        let _ = wait.recv();
+    });
+    tokio::time::pause();
+    let test_result: TestResult = async {
+        let observe = async {
+            // Give the holder back promptly after the real busy checkout. On
+            // BASE the sweep is the only observation of a refused checkout.
+            let first = tokio::select! {
+                event = events.recv() => event,
+                () = swept.notified() => events.try_recv().ok(),
+            };
+            assert!(owner.runtime.try_lock().is_ok(), "a refused checkout releases the runtime");
+            assert!(!h.root.is_ready(), "the one physical holder is still checked out at the deadline");
+            if check_logs {
+                assert_eq!(transform_count(h, item).await?, 0);
+                assert_eq!(
+                    first.as_deref(),
+                    Some("event=corpse_decay_deferred phase=transform reason=holder_unavailable retry=0"),
+                );
+            } else {
+                held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+            }
+
+            let tick = Duration::from_millis(50);
+            clock.fetch_add(50_000, Relaxed);
+            tokio::time::advance(tick).await;
+            if check_logs {
+                let second = events.recv().await.ok_or("missing second corpse deferral")?;
+                assert_eq!(
+                    second,
+                    "event=corpse_decay_deferred phase=transform reason=holder_unavailable retry=1",
+                );
+                return Ok(());
+            }
+            // Wait for DB I/O at this tick without advancing the paused scheduler
+            // into a subsequent tick. Keep foreground demand live across the return.
+            let limit = std::time::Instant::now() + Duration::from_millis(300);
+            while transform_count(h, item).await? == 0 && std::time::Instant::now() < limit {
+                tokio::task::yield_now().await;
+            }
+            assert_eq!(
+                current_definition(h, item).await?,
+                "oteryn:item.tibia.i3994",
+                "the live owner must commit the Rat transform within one tick of its due time",
+            );
+            assert_eq!(transform_count(h, item).await?, 1);
+            clock.fetch_add(50_000, Relaxed);
+            tokio::time::advance(tick).await;
+            assert_eq!(transform_count(h, item).await?, 1, "no duplicate stage receipt");
+            Ok(())
+        };
+        tokio::select! {
+            result = observe => result,
+            () = &mut cycle => Err("owner cycle stopped before the due tick".into()),
+        }
+    }.await;
+    tokio::time::resume();
+    drop(release_clock);
+    clock_guard.await?;
+    stop.cancel();
+    cycle.await;
+    test_result?;
+    eprintln!("POSTGRES_CASE_EXECUTED live Rat decay check_logs={check_logs}");
+    Ok(())
+}
+
+pub(super) async fn qualify_live_condition_tick(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    h: &Harness,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> TestResult {
+    use oteryn_gameplay_domain::domain::condition::DotElement;
+    use oteryn_gameplay_foundation::foundation::condition::{
+        ApplicationFacts, ConditionDefinition, DamageSchedule, DamageSegment,
+    };
+    use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
+    use std::sync::atomic::Ordering::Relaxed;
+
+    assert!(owner.ensure_source_map_initialized().await, "live owner map is ready");
+    let armed_at = 100_000_001;
+    let interval_ms = 1_000;
+    let until_due = Duration::from_millis(u64::from(interval_ms));
+    let interval_us = u64::from(interval_ms) * 1_000;
+    let poison = ConditionDefinition::new_damage_schedule(
+        "test.source.poison",
+        1,
+        DotElement::Poison,
+        DamageSchedule::Fixed {
+            delayed: true,
+            segments: vec![DamageSegment { count: 2, interval_ms, amount: 2 }],
+        },
+    ).ok_or("authored test poison")?;
+    let before = {
+        let runtime = owner.runtime.lock().await;
+        let mut states = owner.states.spell_states.lock().await;
+        let state = states.get(&runtime, actor, session).ok_or("live player spell state")?;
+        let health = state.vitals().health;
+        let effect = state.stage_owned_test_conditions(&[poison], &ApplicationFacts {
+            now: armed_at,
+            base_speed: 220,
+            mana_shield_capacity: 0,
+            target_reentry_protected: false,
+            source_reentry_protected: false,
+            target_is_player: true,
+            decision_root: &GameplayDecisionRoot::from_bytes([36; 32]),
+            occurrence: DecisionOccurrenceId::from_bytes([77; 16]),
+        }).ok_or("install delayed poison")?;
+        assert!(states.commit(&runtime, actor, session, effect));
+        health
+    };
+    let health = async || {
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        states.get(&runtime, actor, session).map(|state| state.vitals().health)
+    };
+    super::journal_inventory::runtime_role(owner.root).await?;
+    let clock = &owner.states.test_owner_time;
+    // Zero is a sentinel, so test_owner_time stores the owner time plus one.
+    clock.store(armed_at + 1, Relaxed);
+    let demand = h.root.foreground_demand()?;
+    let held = h.root.try_issue_semantic_pass()?;
+    let stop = oteryn_foundation::CancellationToken::new();
+    let swept = Arc::new(tokio::sync::Notify::new());
+    let wake = owner.states.spell_states.lock().await.owner_wake.clone();
+    wake.notify_one();
+    let cycle = DurabilityRoot::with_background_holder(
+        SOURCE_OWNER_SWEEP_COMPLETE.scope(Arc::clone(&swept), owner.run_source_owner_cycles(&stop)),
+    );
+    tokio::pin!(cycle);
+    let (release_clock, wait) = std::sync::mpsc::channel::<()>();
+    // A blocking task prevents paused-clock auto-advance while PostgreSQL does
+    // real I/O. The receive avoids a runnable loop competing for CPU.
+    let clock_guard = tokio::task::spawn_blocking(move || {
+        let _ = wait.recv();
+    });
+    tokio::time::pause();
+    let observe = async {
+        swept.notified().await;
+        assert_eq!(health().await, Some(before), "a future poison tick is pending");
+        clock.fetch_add(interval_us, Relaxed);
+        tokio::time::advance(until_due).await;
+        assert_eq!(owner.owner_now().get(), armed_at + interval_us);
+        assert_eq!(health().await, Some(before), "standing-tile facts require the holder");
+        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
+        let limit = std::time::Instant::now() + Duration::from_millis(300);
+        while health().await == Some(before) && std::time::Instant::now() < limit {
+            tokio::task::yield_now().await;
+        }
+        assert_eq!(
+            health().await,
+            Some(before - 2),
+            "the live owner must process the poison at its due tick, once",
+        );
+        clock.fetch_add(50_000, Relaxed);
+        tokio::time::advance(Duration::from_millis(50)).await;
+        assert_eq!(health().await, Some(before - 2), "the next poison tick is still pending");
+        Ok(())
+    };
+    let result: TestResult = tokio::select! {
+        result = observe => result,
+        () = &mut cycle => Err("owner cycle stopped before poison was due".into()),
+    };
+    tokio::time::resume();
+    drop(release_clock);
+    clock_guard.await?;
+    stop.cancel();
+    cycle.await;
+    drop(demand);
+    result?;
+    eprintln!("POSTGRES_CASE_EXECUTED live player poison due_us={} damage=2", armed_at + interval_us);
+    Ok(())
+}
+
 pub(super) async fn qualify_first_transform(
     owner: &mut ComposedFreshAdmission<'_, '_, '_>,
     h: &Harness,

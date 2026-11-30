@@ -460,8 +460,8 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
         ..*scope
     };
     for (index, tag, profile, level, vocation) in [
-        (0, 0xe0, "s14b-knight", 625, "knight"),
-        (1, 0xe1, "s14b-sorcerer", 20, "sorcerer"),
+        (0, 0xe0, "c11-knight", 625, "knight"),
+        (1, 0xe1, "f5-c17a", 20, "sorcerer"),
     ] {
         let mut wire = connect_character(clients, tag, index).await?;
         let session = uuid_text(wire.join_snapshot().game_session_id.as_bytes());
@@ -503,8 +503,8 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
             member_profile.vocation,
         ),
     )?;
-    let mut lead = Client::new(connect_character_recording(clients, 0xe2, 0).await?);
-    let mut member = Client::new(connect_character_recording(clients, 0xe3, 1).await?);
+    let mut lead = Client::connect(clients, 0xe2, 0).await?;
+    let mut member = Client::connect(clients, 0xe3, 1).await?;
     expect_free_member(&mut member).await?;
     let baseline = [
         inventory_tree(&mut connection, leader_id).await?,
@@ -583,7 +583,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     // must survive the member's new session. Browse issues that session's handle.
     logout(&mut member, clients.url, "request-member-logout").await?;
     let requested = member;
-    let mut member = Client::new(connect_character_recording(clients, 0xe4, 1).await?);
+    let mut member = Client::connect(clients, 0xe4, 1).await?;
     expect_free_member(&mut member).await?;
     let stored = inventory_tree(&mut connection, &clients.characters[1]).await?;
     expect(stored == baseline[1], "relog-inventory-tree", stored)?;
@@ -628,7 +628,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
 
     logout(&mut member, clients.url, "cancel-member-logout").await?;
     let canceled = member;
-    let mut member = Client::new(connect_character_recording(clients, 0xe5, 1).await?);
+    let mut member = Client::connect(clients, 0xe5, 1).await?;
     expect_free_member(&mut member).await?;
     let stored = inventory_tree(&mut connection, &clients.characters[1]).await?;
     expect(stored == baseline[1], "relog-inventory-tree", stored)?;
@@ -669,7 +669,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
 
     logout(&mut lead, clients.url, "removal-leader-logout").await?;
     let removed = lead;
-    let mut lead = Client::new(connect_character_recording(clients, 0xe6, 0).await?);
+    let mut lead = Client::connect(clients, 0xe6, 0).await?;
     let stored = inventory_tree(&mut connection, &clients.characters[0]).await?;
     expect(stored == baseline[0], "relog-inventory-tree", stored)?;
     lead.set_capacity_baseline(capacities[0])?;
@@ -703,11 +703,11 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
         "directory-not-empty",
     )?;
     let mut captures = Vec::new();
-    for (index, mut client) in [removed, requested, canceled, member, lead]
+    for (index, client) in [removed, requested, canceled, member, lead]
         .into_iter()
         .enumerate()
     {
-        captures.push(client.write_capture(directory, index)?);
+        captures.push(client.write_capture(directory, index).await?);
     }
     std::fs::write(
         directory.join("profiles.json"),

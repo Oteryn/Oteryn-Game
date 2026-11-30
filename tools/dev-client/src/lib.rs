@@ -36,22 +36,20 @@ pub use oteryn_session::{
     SessionEvent, StepOutcome, UseOutcome, WorldEntities, WorldSpatialEntitiesDelta,
     WorldSpatialEntity,
 };
-use oteryn_session_tcp::{TcpAdapterError, TcpConnect, TcpTlsStream};
+use oteryn_session_tcp::{TcpAdapterError, TcpConnect};
 use rustls::pki_types::CertificateDer;
 use std::error::Error as StdError;
 use std::fmt;
 use std::io;
 use std::net::SocketAddr;
 use std::num::NonZeroU32;
-use std::sync::{Arc, Mutex};
 use std::time::{Duration, Instant};
-
-mod wire_capture;
-pub use wire_capture::{DevClientStream, WireCapture};
 
 pub use oteryn_client_runtime as client_runtime;
 pub use oteryn_client_ui as client_ui;
 pub use oteryn_session as native_session;
+mod wire_capture;
+pub use wire_capture::{RecordingStream, WireCapture};
 
 /// Everything `connect_and_join` needs to admit with one grant and read its join snapshot.
 #[derive(Debug, Clone, Copy)]
@@ -242,29 +240,44 @@ pub async fn connect_session(request: JoinRequest<'_>) -> Result<DevClientSessio
     connect_session_with_capabilities(request, CLIENT_SUPPORTED_CAPABILITIES).await
 }
 
-/// Admit a session with an explicit supported set for qualification.
+pub async fn connect_session_recording(
+    request: JoinRequest<'_>,
+    capture: Option<WireCapture>,
+) -> Result<DevClientSession, DevClientError> {
+    connect_session_recording_with_capabilities(request, CLIENT_SUPPORTED_CAPABILITIES, capture)
+        .await
+}
+
+/// Use the ordinary admission and session with a narrower advertised capability set.
 pub async fn connect_session_with_capabilities(
     request: JoinRequest<'_>,
     supported_capabilities: &[u32],
 ) -> Result<DevClientSession, DevClientError> {
-    connect_session_with_capture(request, supported_capabilities, None).await
+    connect_session_recording_with_capabilities(request, supported_capabilities, None).await
 }
 
-pub async fn connect_session_captured(
-    request: JoinRequest<'_>,
-) -> Result<DevClientSession, DevClientError> {
-    connect_session_with_capture(
-        request,
-        CLIENT_SUPPORTED_CAPABILITIES,
-        Some(Arc::new(Mutex::new(WireCapture::default()))),
-    )
-    .await
-}
-
-async fn connect_session_with_capture(
+pub async fn connect_session_recording_with_capabilities(
     request: JoinRequest<'_>,
     supported_capabilities: &[u32],
-    capture: Option<Arc<Mutex<WireCapture>>>,
+    capture: Option<WireCapture>,
+) -> Result<DevClientSession, DevClientError> {
+    connect_session_inner(request, supported_capabilities, capture, None).await
+}
+
+/// Collect exact admission frames without recording the rest of the session.
+pub async fn connect_session_with_admission_frames(
+    request: JoinRequest<'_>,
+    supported_capabilities: &[u32],
+    frames: &mut Vec<Vec<u8>>,
+) -> Result<DevClientSession, DevClientError> {
+    connect_session_inner(request, supported_capabilities, None, Some(frames)).await
+}
+
+async fn connect_session_inner(
+    request: JoinRequest<'_>,
+    supported_capabilities: &[u32],
+    capture: Option<WireCapture>,
+    frames: Option<&mut Vec<Vec<u8>>>,
 ) -> Result<DevClientSession, DevClientError> {
     let started = Instant::now();
     let stream = oteryn_session_tcp::connect(TcpConnect {
@@ -275,8 +288,11 @@ async fn connect_session_with_capture(
     })
     .await
     .map_err(|error| contextualize_transport(error, started))?;
-    let session = Session::admit(
-        DevClientStream::new(stream, capture.clone()),
+    let session = Session::admit_recording(
+        RecordingStream {
+            inner: stream,
+            capture,
+        },
         Admission {
             appearance_items: None,
             schema_revision: request.schema_revision,
@@ -286,23 +302,14 @@ async fn connect_session_with_capture(
             supported_capabilities,
             deadline: request.deadline,
         },
+        frames,
     )
     .await
     .map_err(|error| {
         let last_frame = join_last_frame(&error);
         contextualize_session(error, "join_snapshot", started, last_frame)
     })?;
-    if let Some(capture) = &capture {
-        capture
-            .lock()
-            .unwrap_or_else(std::sync::PoisonError::into_inner)
-            .admitted = true;
-    }
-    Ok(DevClientSession {
-        session,
-        started,
-        capture,
-    })
+    Ok(DevClientSession { session, started })
 }
 
 /// Connect a fresh TLS transport and recover the same server session with its retained selection.
@@ -315,14 +322,17 @@ pub async fn resume_session(
     let stream = oteryn_session_tcp::connect(transport)
         .await
         .map_err(|error| contextualize_transport(error, started))?;
-    let session = Session::resume(DevClientStream::new(stream, None), previous, recovery)
-        .await
-        .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
-    Ok(DevClientSession {
-        session,
-        started,
-        capture: None,
-    })
+    let session = Session::resume(
+        RecordingStream {
+            inner: stream,
+            capture: None,
+        },
+        previous,
+        recovery,
+    )
+    .await
+    .map_err(|error| contextualize_session(error, "resume", started, "unknown"))?;
+    Ok(DevClientSession { session, started })
 }
 
 pub use oteryn_session::{Recovery, RecoveryState};
@@ -332,22 +342,11 @@ pub use oteryn_session_tcp::TcpConnect as RecoveryTransport;
 /// dev client's error type. Dropping it closes the connection.
 #[derive(Debug)]
 pub struct DevClientSession {
-    session: Session<DevClientStream>,
-    capture: Option<Arc<Mutex<WireCapture>>>,
+    session: Session<RecordingStream>,
     started: Instant,
 }
 
 impl DevClientSession {
-    /// Return exactly the bytes read and written, excluding the signed bootstrap.
-    pub fn take_wire_capture(&mut self) -> Option<WireCapture> {
-        let capture = self.capture.as_ref()?;
-        Some(std::mem::take(
-            &mut *capture
-                .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner),
-        ))
-    }
-
     /// Drops the TLS stream and retains only client continuity for a later recovery attempt.
     pub fn disconnect(self) -> RecoveryState {
         self.session.disconnect()
@@ -375,7 +374,7 @@ impl DevClientSession {
 
     /// The session used by the native feature adapters. Qualification code deliberately uses
     /// this instead of manufacturing command frames or decoding replies itself.
-    pub fn session_mut(&mut self) -> &mut Session<DevClientStream> {
+    pub fn session_mut(&mut self) -> &mut Session<RecordingStream> {
         &mut self.session
     }
 

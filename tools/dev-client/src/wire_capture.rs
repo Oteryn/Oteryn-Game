@@ -1,81 +1,101 @@
-//! Records bytes at the plaintext edge of the existing dev-client TLS transport.
-use super::TcpTlsStream;
-use std::io;
-use std::pin::Pin;
-use std::sync::{Arc, Mutex};
-use std::task::{Context, Poll};
+//! Optional byte capture for qualification sessions.
+
+use std::{
+    io,
+    pin::Pin,
+    sync::{Arc, Mutex},
+    task::{Context, Poll},
+};
 use tokio::io::{AsyncRead, AsyncWrite, ReadBuf};
 
-#[derive(Debug, Default)]
-pub struct WireCapture {
-    pub server: Vec<u8>,
-    pub commands: Vec<u8>,
-    pub(super) admitted: bool,
+#[derive(Clone, Default, Debug)]
+pub struct WireCapture(Arc<Mutex<Bytes>>);
+
+#[derive(Default)]
+struct Bytes {
+    server: Vec<u8>,
+    client: Vec<u8>,
 }
 
-pub struct DevClientStream {
-    stream: TcpTlsStream,
-    capture: Option<Arc<Mutex<WireCapture>>>,
-}
-
-impl std::fmt::Debug for DevClientStream {
+// A capture may retain the bootstrap in memory. Never print its bytes.
+impl std::fmt::Debug for Bytes {
     fn fmt(&self, f: &mut std::fmt::Formatter<'_>) -> std::fmt::Result {
-        f.debug_struct("DevClientStream").finish_non_exhaustive()
+        f.debug_struct("Bytes")
+            .field("server_len", &self.server.len())
+            .field("client_len", &self.client.len())
+            .finish()
     }
 }
 
-impl DevClientStream {
-    pub(super) fn new(stream: TcpTlsStream, capture: Option<Arc<Mutex<WireCapture>>>) -> Self {
-        Self { stream, capture }
+impl WireCapture {
+    /// Return the unmodified server stream and post-bootstrap client stream.
+    pub async fn finish(self) -> Result<(Vec<u8>, Vec<u8>), oteryn_session::SessionError> {
+        let bytes = Arc::try_unwrap(self.0)
+            .map_err(|_| io::Error::other("capture transport still open"))?
+            .into_inner()
+            .map_err(|_| io::Error::other("capture lock poisoned"))?;
+        let mut commands = bytes.client.as_slice();
+        oteryn_session::read_frame(&mut commands).await?;
+        if bytes.server.is_empty() || commands.is_empty() {
+            return Err(io::Error::other("empty capture").into());
+        }
+        Ok((bytes.server, commands.to_vec()))
     }
 }
 
-impl AsyncRead for DevClientStream {
+#[derive(Debug)]
+pub struct RecordingStream {
+    pub(super) inner: oteryn_session_tcp::TcpTlsStream,
+    pub(super) capture: Option<WireCapture>,
+}
+
+impl AsyncRead for RecordingStream {
     fn poll_read(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &mut ReadBuf<'_>,
     ) -> Poll<io::Result<()>> {
-        let offset = buf.filled().len();
-        let result = Pin::new(&mut self.stream).poll_read(cx, buf);
+        let before = buf.filled().len();
+        let result = Pin::new(&mut self.inner).poll_read(cx, buf);
         if matches!(result, Poll::Ready(Ok(())))
             && let Some(capture) = &self.capture
         {
-            let mut capture = capture
+            capture
+                .0
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            capture.server.extend_from_slice(&buf.filled()[offset..]);
+                .map_err(|_| io::Error::other("capture lock poisoned"))?
+                .server
+                .extend_from_slice(&buf.filled()[before..]);
         }
         result
     }
 }
 
-impl AsyncWrite for DevClientStream {
+impl AsyncWrite for RecordingStream {
     fn poll_write(
         mut self: Pin<&mut Self>,
         cx: &mut Context<'_>,
         buf: &[u8],
     ) -> Poll<io::Result<usize>> {
-        let result = Pin::new(&mut self.stream).poll_write(cx, buf);
-        // Admission material is never stored.
-        if let Poll::Ready(Ok(written)) = result
+        let result = Pin::new(&mut self.inner).poll_write(cx, buf);
+        if let Poll::Ready(Ok(size)) = result
             && let Some(capture) = &self.capture
         {
-            let mut capture = capture
+            capture
+                .0
                 .lock()
-                .unwrap_or_else(std::sync::PoisonError::into_inner);
-            if capture.admitted {
-                capture.commands.extend_from_slice(&buf[..written]);
-            }
+                .map_err(|_| io::Error::other("capture lock poisoned"))?
+                .client
+                .extend_from_slice(&buf[..size]);
         }
         result
     }
 
     fn poll_flush(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.stream).poll_flush(cx)
+        Pin::new(&mut self.inner).poll_flush(cx)
     }
 
     fn poll_shutdown(mut self: Pin<&mut Self>, cx: &mut Context<'_>) -> Poll<io::Result<()>> {
-        Pin::new(&mut self.stream).poll_shutdown(cx)
+        Pin::new(&mut self.inner).poll_shutdown(cx)
     }
 }
