@@ -55,6 +55,7 @@ fn unknown_bundle_creature_and_player_tiles_keep_owner_ticks_running() -> TestRe
                 points: [2, 7]
                     .into_iter()
                     .map(|x| Point {
+                        weight: None,
                         creature: 0,
                         x,
                         y: 0,
