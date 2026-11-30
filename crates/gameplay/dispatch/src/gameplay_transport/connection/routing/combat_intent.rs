@@ -20,11 +20,27 @@ pub(in super::super) async fn route_expert_modes<A: FreshAdmissionAuthority>(
         .mode_intents
         .admit(tokio::time::Instant::now());
     match oteryn_protocol_oteryn::pvp_expert::decode_expert_fight_modes(command.payload) {
-        Ok(modes) if admitted_rate => Dispatch::Attack(
-            authority
-                .expert_fight_modes(actor, admitted.game_session_id, command.command_id, modes)
-                .await,
-        ),
+        Ok(modes) if admitted_rate => match authority
+            .expert_fight_modes(actor, admitted.game_session_id, command.command_id, modes)
+            .await
+        {
+            Ok(disposition) => Dispatch::Attack(disposition),
+            Err(error) => {
+                use crate::durability::DurabilityError;
+                let reason = match error {
+                    DurabilityError::RootUnavailable => "holder_busy",
+                    DurabilityError::RootPassDeadlineExceeded => "deadline",
+                    _ => "context_unavailable",
+                };
+                crate::gameplay_transport::transport_diagnostic(&format!(
+                    "expert_fight_modes refused substep=pvp_context reason={reason}"
+                ));
+                Dispatch::Reply(
+                    crate::foundation::CommandStatus::Rejected,
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                )
+            }
+        },
         _ => Dispatch::Unregistered,
     }
 }

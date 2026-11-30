@@ -311,7 +311,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     request_fixture_control(
         uuid_text(preparation_session.as_bytes()),
         "--profile",
-        "knight".into(),
+        "knight".to_owned(),
     )
     .await?;
     evidence("FIXTURE row=W17.full build=knight level=100 legacy_items=3276:1,3003:1,3457:1");
@@ -319,7 +319,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     evidence("FIXTURE row=W17.full item=platinum-coin id=3035 quantity=10");
     character_prep::grant_item(&client, 3281, 1).await?;
     evidence("FIXTURE row=W17.full item=giant-sword id=3281 quantity=1");
-    harness_support::asserted_logout(client.session_mut(), clients.url).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     drop(client);
     place_at_entrance(clients).await?;
     let mut client = connect_character(clients, 0xb8, 0).await?;
@@ -591,7 +591,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     if client.inventory() != Some(&expected_inventory) {
         return Err("W17 custody changed before the asserted logout".into());
     }
-    harness_support::asserted_logout(client.session_mut(), clients.url).await?;
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     super::client_row_w17::assert_no_custody_publications(client.take_events())?;
     drop(client);
     let mut fresh = connect_character(clients, 0xb9, 0).await?;
@@ -616,7 +616,7 @@ async fn run(journey: &mut Journey, clients: &SeamClients<'_>) -> TestResult {
     if super::client_row_w17::durable_custody(&mut database, character).await? != reward_custody {
         return Err("W17 PostgreSQL relog changed trophy identity or collateral custody".into());
     }
-    harness_support::asserted_logout(fresh.session_mut(), clients.url).await?;
+    harness_support::asserted_logout(&mut fresh, clients.url).await?;
     super::client_row_w17::assert_no_custody_publications(fresh.take_events())?;
     journey.pass(8, after)
 }

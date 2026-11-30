@@ -922,3 +922,4 @@ fn hand_buttons_filter_catalogue_rows_by_inspected_body_position() -> TestResult
     Ok(())
 }
 mod character_filter;
+mod price_warning;

@@ -488,7 +488,8 @@ async fn assert_saved_position(
 
 async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let character = &clients.characters[CHARACTER_INDEX];
-    let grant = character_grant(clients, 0x8d, CHARACTER_INDEX).await?;
+    wait_character_released(clients, CHARACTER_INDEX).await?;
+    let grant = released_character_grant(clients, 0x8d, CHARACTER_INDEX).await?;
     let original = admission(character, &grant)?;
     let (mut server_wire, mut client_wire) = (Vec::new(), Vec::new());
     let mut client = admit(clients, original, &mut server_wire, &mut client_wire).await?;
@@ -640,7 +641,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         );
     }
     let session = client.join_snapshot().game_session_id;
-    harness_support::asserted_logout(&mut client, clients.url).await?;
+    harness_support::asserted_logout_session(&mut client, clients.url).await?;
     assert_no_custody_publications(client.take_events())?;
     assert_saved_position(&mut conn, character, position).await?;
     drop(client);
@@ -663,7 +664,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     .await?;
     server_wire.clear();
     client_wire.clear();
-    let fresh_grant = character_grant(clients, 0x8e, CHARACTER_INDEX).await?;
+    let fresh_grant = released_character_grant(clients, 0x8e, CHARACTER_INDEX).await?;
     let relog = admission(character, &fresh_grant)?;
     let mut fresh = admit(clients, relog, &mut server_wire, &mut client_wire).await?;
     let relog_session = fresh.join_snapshot().game_session_id;
@@ -711,7 +712,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     {
         return Err("W17 refusal changed carried inventory".into());
     }
-    harness_support::asserted_logout(&mut fresh, clients.url).await?;
+    harness_support::asserted_logout_session(&mut fresh, clients.url).await?;
     assert_no_custody_publications(fresh.take_events())?;
     assert_saved_position(&mut conn, character, position).await?;
     drop(fresh);

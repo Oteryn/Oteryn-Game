@@ -11,6 +11,7 @@ use super::actor_spell::PreparedActivitySpellStates;
 use super::attack::PreparedActivityAttackStates;
 use super::connection::{AdmittedSession, ControllerBinding, FirstEntryOutcome, SessionContinuity};
 use super::kill_reward::{DrainOutcome, KillReleaseMark, ReleaseEnd, Seal};
+use crate::durability::DurabilityError;
 use crate::durability::activity_handoff::{
     ActivityContentPin, ActivityEnterOutcome, ActivityEnterReceipt, ActivityEnterRequest,
     ActivityHandoffOwner, ActivityRefusal,
@@ -63,6 +64,33 @@ pub(super) enum NativeActivityOutcome {
     Refused(ActivityRefusal),
 }
 
+#[derive(Debug)]
+pub(super) enum NativeActivityError {
+    Stage(&'static str),
+    Durable(&'static str, DurabilityError),
+}
+
+impl NativeActivityError {
+    pub(super) fn diagnostic(&self) -> (&'static str, &'static str) {
+        match self {
+            Self::Stage(stage) => (stage, "native"),
+            Self::Durable(stage, error) => (
+                stage,
+                match error {
+                    DurabilityError::RootUnavailable => "holder_unavailable",
+                    DurabilityError::RootPassDeadlineExceeded => "pass_deadline",
+                    DurabilityError::InvalidStoredState => "invalid_stored_state",
+                    DurabilityError::CommitRejected => "commit_rejected",
+                    DurabilityError::CommitTransactionTimeout => "commit_timeout",
+                    DurabilityError::CommitOutcomeUnknown => "commit_outcome_unknown",
+                    DurabilityError::Database(_) => "database",
+                    _ => "unavailable",
+                },
+            ),
+        }
+    }
+}
+
 pub(super) struct NativeActivityAttempt<'a> {
     source: RegisteredRuntime<'a>,
     destination: RegisteredRuntime<'a>,
@@ -92,7 +120,8 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     async fn finish_native_activity(
         &self,
         pending: Arc<tokio::sync::Mutex<NativeActivityAttempt<'a>>>,
-    ) -> Result<NativeActivityOutcome, ()> {
+    ) -> Result<NativeActivityOutcome, NativeActivityError> {
+        use NativeActivityError::{Durable, Stage};
         let mut attempt = pending.lock().await;
         if let Some(outcome) = &attempt.outcome {
             return Ok(outcome.clone());
@@ -107,13 +136,29 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             < ScopeKey::new(destination.scope, destination.generation);
         let (_first_lane, _second_lane) = if source_first {
             (
-                source.lane.acquire().await.map_err(|_| ())?,
-                destination.lane.acquire().await.map_err(|_| ())?,
+                source
+                    .lane
+                    .acquire()
+                    .await
+                    .map_err(|_| Stage("finish_source_lane"))?,
+                destination
+                    .lane
+                    .acquire()
+                    .await
+                    .map_err(|_| Stage("finish_destination_lane"))?,
             )
         } else {
             (
-                destination.lane.acquire().await.map_err(|_| ())?,
-                source.lane.acquire().await.map_err(|_| ())?,
+                destination
+                    .lane
+                    .acquire()
+                    .await
+                    .map_err(|_| Stage("finish_destination_lane"))?,
+                source
+                    .lane
+                    .acquire()
+                    .await
+                    .map_err(|_| Stage("finish_source_lane"))?,
             )
         };
         let mut slots = Vec::new();
@@ -136,12 +181,14 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     source
                         .controller
                         .map(|controller| controller.account_id)
-                        .ok_or(())
+                        .ok_or(Stage("account_controller"))
                 })
                 .collect::<Result<_, _>>()?;
             accounts.sort_unstable();
             accounts.dedup();
-            refresh_activity_accounts(self.evidence, self.root, self.holder, &accounts).await?;
+            refresh_activity_accounts(self.evidence, self.root, self.holder, &accounts)
+                .await
+                .map_err(|_| Stage("account_evidence"))?;
             #[cfg(test)]
             if attempt.soulpit.is_some() {
                 eprintln!("SRX3_SOULPIT HANDOFF_STAGE evidence_held_durable_enter");
@@ -151,7 +198,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 let native = self
                     .active_generation
                     .and_then(crate::content::ActiveGeneration::native_gameplay)
-                    .ok_or(())?;
+                    .ok_or(Stage("soulpit_content"))?;
                 let source_permit = if source_first {
                     &_first_lane
                 } else {
@@ -185,12 +232,12 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             if attempt.soulpit.is_some() {
                 eprintln!("SRX3_SOULPIT HANDOFF_DURABLE_RESULT {result:?}");
             }
-            let result = result.map_err(|_| ())?;
+            let result = result.map_err(|error| Durable("durable_enter", error))?;
             match result {
                 ActivityEnterOutcome::Entered(receipt)
                 | ActivityEnterOutcome::Replayed(receipt) => {
                     if !receipt_matches(&attempt.request, &receipt) {
-                        return Err(());
+                        return Err(Stage("receipt_mismatch"));
                     }
                     attempt.receipt = Some(receipt);
                 }
@@ -207,7 +254,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     let mut spells = source.states.spell_states.lock().await;
                     let mut attack = source.states.attack.lock().await;
                     from.abort_activity_transfer(&mut to, &mut attempt.physical)
-                        .map_err(|_| ())?;
+                        .map_err(|_| Stage("abort_transfer"))?;
                     spells.abort_activity_states(&mut attempt.spells);
                     attack.abort_activity_attacks(&mut attempt.attacks);
                     finish_activity_kills(
@@ -223,14 +270,14 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         }
         #[cfg(test)]
         if attempt.soulpit.is_some() && srx3_faults::take_after_soulpit_commit() {
-            return Err(());
+            return Err(Stage("soulpit_after_commit"));
         }
         if attempt
             .boss_pad_prefix
             .as_ref()
             .is_some_and(|prefix| prefix.refusal().is_some())
         {
-            return Err(());
+            return Err(Stage("boss_pad_refusal_after_commit"));
         }
         if !attempt.states_installed {
             let (mut from, mut to) = if source_first {
@@ -261,23 +308,27 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     pad.kind() == crate::durability::activity_handoff::boss_room::SourceBossLeverExtra::Outburst
                 })
             {
-                let active = self.active_generation.ok_or(())?;
-                let native = active.native_gameplay().ok_or(())?;
-                let room = destination_view.effective_rooms().gate_monster_ai().ok_or(())?;
+                let active = self.active_generation.ok_or(Stage("outburst_activation"))?;
+                let native = active.native_gameplay().ok_or(Stage("outburst_content"))?;
+                let room = destination_view.effective_rooms().gate_monster_ai().ok_or(Stage("outburst_room"))?;
                 let callbacks = spells.native_callbacks.clone();
                 callbacks.initialize_outburst_accepted_entry(
                     &mut to, active, room, native,
                     &mut spells.monster_melee.creature_ai, prefix,
                     attempt.request.handoff_id, destination_view.owner_now().get(),
-                )?;
+                ).map_err(|_| Stage("outburst_entry"))?;
             }
             if attempt.moved.is_none() {
                 let moved = from
                     .commit_activity_transfer(&mut to, &mut attempt.physical)
-                    .map_err(|_| ())?;
+                    .map_err(|_| Stage("commit_transfer"))?;
                 attempt.moved = Some(moved);
             }
-            let moved = attempt.moved.as_ref().ok_or(())?.clone();
+            let moved = attempt
+                .moved
+                .as_ref()
+                .ok_or(Stage("missing_transfer"))?
+                .clone();
             // No await exposes a destination actor before its existing vitals
             // and cooldowns are installed under the same native owner guard.
             let NativeActivityAttempt {
@@ -285,9 +336,12 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 attacks: held_attacks,
                 ..
             } = &mut *attempt;
-            let attack_commit =
-                destination_attack.prepare_activity_attack_commit(held_attacks, &moved)?;
-            spells.commit_activity_states(held_spells, &moved)?;
+            let attack_commit = destination_attack
+                .prepare_activity_attack_commit(held_attacks, &moved)
+                .map_err(|_| Stage("prepare_attack_commit"))?;
+            spells
+                .commit_activity_states(held_spells, &moved)
+                .map_err(|_| Stage("commit_spell_states"))?;
             attack_commit.commit();
             attempt.states_installed = true;
             finish_activity_kills(
@@ -296,28 +350,32 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 ReleaseEnd::Committed,
             );
         }
-        let moved = attempt.moved.as_ref().ok_or(())?;
+        let moved = attempt.moved.as_ref().ok_or(Stage("missing_transfer"))?;
         let mut connections = Vec::new();
-        connections.try_reserve_exact(moved.len()).map_err(|_| ())?;
+        connections
+            .try_reserve_exact(moved.len())
+            .map_err(|_| Stage("reserve_connections"))?;
         for transfer in moved {
             let old = attempt
                 .sources
                 .iter()
                 .find(|source| source.game_session_id == transfer.source_session)
                 .copied()
-                .ok_or(())?;
+                .ok_or(Stage("missing_source_connection"))?;
             let participant = attempt
                 .request
                 .participants
                 .iter()
                 .find(|participant| participant.source.game_session_id == transfer.source_session)
-                .ok_or(())?;
-            let transport = participant.destination_transport.ok_or(())?;
+                .ok_or(Stage("missing_transfer_participant"))?;
+            let transport = participant
+                .destination_transport
+                .ok_or(Stage("missing_destination_transport"))?;
             let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
                 .current_session_at(transfer.destination_session)
                 .await
-                .map_err(|_| ())?;
-            let fence = super::item_fence_of(current).ok_or(())?;
+                .map_err(|error| Durable("destination_session_read", error))?;
+            let fence = super::item_fence_of(current).ok_or(Stage("destination_item_fence"))?;
             if current.session_state() != GameSessionState::Active
                 || current.current_transport() != Some(transport)
                 || fence.runtime_scope != destination.scope
@@ -326,7 +384,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 || fence.character_lease_generation != transfer.destination_lease.generation()
                 || fence.connection_generation.get() != 1
             {
-                return Err(());
+                return Err(Stage("destination_session_mismatch"));
             }
             let next = AdmittedSession {
                 game_session_id: transfer.destination_session,
@@ -334,7 +392,10 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 first_entry: FirstEntryOutcome::Positioned,
                 controller: Some(ControllerBinding {
                     transport,
-                    account_id: old.controller.ok_or(())?.account_id,
+                    account_id: old
+                        .controller
+                        .ok_or(Stage("missing_source_controller"))?
+                        .account_id,
                 }),
                 item_fence: Some(fence),
                 continuity: activity_continuity(old.continuity),
@@ -342,7 +403,8 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             };
             source_view
                 .transfer_activity_session_state(&destination_view, old, next)
-                .await?;
+                .await
+                .map_err(|_| Stage("transfer_session_state"))?;
             // M18: the transferred quest copy must seed the new session's native
             // death consumer before the activity lanes expose its actor.
             destination_view
@@ -352,12 +414,12 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         }
         if attempt.soulpit.is_some() && destination_view.rooms().gate_wire_position().is_some_and(|room|
             room.pinned_activity_source_room() == Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Soulpit)) {
-            destination_view.activate_soulpit_obelisk().await?;
+            destination_view.activate_soulpit_obelisk().await.map_err(|_| Stage("soulpit_obelisk"))?;
             if attempt.entry_effect_starts.is_none() {
                 attempt.entry_effect_starts = Some(
                     destination_view
                         .emit_soulpit_entry_effects(&connections)
-                        .await?,
+                        .await.map_err(|_| Stage("soulpit_entry_effects"))?,
                 );
             }
         }
@@ -375,7 +437,9 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .requires_committed_entry()
         };
         if needs_source_entry {
-            let (_, next) = connections.first().ok_or(())?;
+            let (_, next) = connections
+                .first()
+                .ok_or(Stage("missing_entry_connection"))?;
             let permit = if source_first {
                 &_second_lane
             } else {
@@ -384,25 +448,34 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             let (clock, observed_owner_us) = destination_view
                 .current_soul_war_entry_clock_with_permit(
                     permit,
-                    next.runtime_actor.ok_or(())?,
+                    next.runtime_actor.ok_or(Stage("missing_entry_actor"))?,
                     next.game_session_id,
                     attempt.request.handoff_id,
                 )
-                .await?
-                .ok_or(())?;
+                .await
+                .map_err(|_| Stage("soul_war_entry_clock_read"))?
+                .ok_or(Stage("missing_soul_war_entry_clock"))?;
             let now_us = destination_view.owner_now().get();
             let elapsed_ms = clock
                 .elapsed_ms
-                .checked_add(now_us.checked_sub(observed_owner_us).ok_or(())? / 1_000)
-                .ok_or(())?;
+                .checked_add(
+                    now_us
+                        .checked_sub(observed_owner_us)
+                        .ok_or(Stage("soul_war_entry_clock_regressed"))?
+                        / 1_000,
+                )
+                .ok_or(Stage("soul_war_entry_clock_overflow"))?;
             let mut runtime = destination_view.runtime.lock().await;
-            runtime.owner_fence().map_err(|_| ())?;
+            runtime
+                .owner_fence()
+                .map_err(|_| Stage("soul_war_entry_fence"))?;
             let mut spells = destination_view.states.spell_states.lock().await;
             // A retained physical owner claims this once, including retries
             // after the durable handoff and later participants in the roster.
             spells
                 .soul_war_callbacks
-                .committed_entry(&mut runtime, now_us, elapsed_ms)?;
+                .committed_entry(&mut runtime, now_us, elapsed_ms)
+                .map_err(|_| Stage("soul_war_committed_entry"))?;
         }
         let result = NativeActivityOutcome::Committed(NativeActivityCommit {
             handoff_id: attempt.request.handoff_id,
