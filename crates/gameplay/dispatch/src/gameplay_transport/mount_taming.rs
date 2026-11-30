@@ -182,6 +182,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 required
                     .selected_instance
                     .then_some((selected.item.item_instance_id, intent)),
+                Some(&selected.item.definition.production_key),
             )
             .await)
     }

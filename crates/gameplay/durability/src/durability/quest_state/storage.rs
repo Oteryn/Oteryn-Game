@@ -17,7 +17,30 @@ impl DurabilityRoot {
         self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
-            let rows=sqlx::query("SELECT proof,item_instance_id FROM (SELECT c.proof,c.item_instance_id FROM game_quest_callback_consumptions c LEFT JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key) WHERE c.character_id=encode($1,'hex')::uuid AND c.cause_id=encode($2,'hex')::uuid AND c.cause_ordinal=$3::text::numeric AND (((s.plan ? 'carried_item' OR s.plan ? 'recipe_source') AND c.before_item->>'definition_production_key'=coalesce(s.plan->>'carried_item',s.plan->>'recipe_source')) OR (convert_from(c.proof,'UTF8')::jsonb #>> '{callback,item_on_target,selected_instance}'='true' AND c.location_kind<>'ground')) UNION ALL SELECT r.proof,r.item_instance_id FROM game_quest_world_tool_reads r WHERE r.character_id=encode($1,'hex')::uuid AND r.cause_id=encode($2,'hex')::uuid AND r.cause_ordinal=$3::text::numeric) bound_tool_proofs LIMIT 2")
+            let rows = sqlx::query(
+                "SELECT proof,item_instance_id FROM (
+                    SELECT c.proof,c.item_instance_id
+                    FROM game_quest_callback_consumptions c
+                    LEFT JOIN game_quest_reward_sources s USING(character_id,cause_id,cause_ordinal,transition_key)
+                    CROSS JOIN LATERAL (SELECT convert_from(c.proof,'UTF8')::jsonb AS body) p
+                    WHERE c.character_id=encode($1,'hex')::uuid AND c.cause_id=encode($2,'hex')::uuid
+                      AND c.cause_ordinal=$3::text::numeric
+                      AND (
+                        ((s.plan ? 'carried_item' OR s.plan ? 'recipe_source')
+                          AND c.before_item->>'definition_production_key'=coalesce(s.plan->>'carried_item',s.plan->>'recipe_source'))
+                        OR (p.body #>> '{callback,item_on_target,selected_instance}'='true' AND c.location_kind<>'ground'
+                          AND (p.body #> '{context,selected_tool,recipe_target}' IS NULL
+                            OR p.body #> '{context,selected_tool,source}'=to_jsonb(ARRAY(
+                              SELECT get_byte(uuid_send(c.item_instance_id),n)
+                              FROM generate_series(0,15) bytes(n) ORDER BY n
+                            ))))
+                      )
+                    UNION ALL
+                    SELECT r.proof,r.item_instance_id FROM game_quest_world_tool_reads r
+                    WHERE r.character_id=encode($1,'hex')::uuid AND r.cause_id=encode($2,'hex')::uuid
+                      AND r.cause_ordinal=$3::text::numeric
+                ) bound_tool_proofs LIMIT 2",
+            )
                 .bind(character.as_bytes().as_slice()).bind(command.game_session_id().as_bytes().as_slice()).bind(command.command_id().get().to_string()).fetch_all(&mut *tx).await?;
             let answer=match rows.as_slice() {
                 []=>None,

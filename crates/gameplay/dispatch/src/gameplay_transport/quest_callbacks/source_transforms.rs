@@ -35,6 +35,128 @@ impl PendingCallbacks {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// The carried pair shares the existing callback writer and immutable USE receipt.
+    #[allow(clippy::too_many_arguments)]
+    pub(in crate::gameplay_transport) async fn use_carried_target_transform(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        source: ([u8; 16], &str),
+        target: ([u8; 16], &str),
+        intent: Vec<u8>,
+        catalogue: &std::sync::Arc<oteryn_gameplay_quests::quest::QuestStateCatalogue>,
+    ) -> Result<Option<UseOutcome>, ()> {
+        let mut matches = self.callback_content().iter().filter(|callback| {
+            callback
+                .effects
+                .carried_target_transform
+                .as_ref()
+                .is_some_and(|item| item.from == target.1)
+                && callback.item_on_target.as_ref().is_some_and(|item| {
+                    item.item == source.1 || item.alternatives.iter().any(|key| key == source.1)
+                })
+        });
+        let Some(callback) = matches.next() else {
+            return Ok(None);
+        };
+        let rejected = || Ok(Some(UseOutcome::rejected()));
+        if matches.next().is_some() {
+            return rejected();
+        }
+        let session = command.game_session_id;
+        let physical = || {
+            self.states.player_trades.physical(session, Some(source.0))
+                && self.states.player_trades.physical(session, Some(target.0))
+        };
+        let Some(permit) = self.spell_lane_permit().await else {
+            return rejected();
+        };
+        let fence = self
+            .current_quest_fence(session)
+            .await
+            .map_err(|_| ())?
+            .ok_or(())?;
+        if Some(fence.item_fence()) != command.item_fence || !physical() {
+            return rejected();
+        }
+        let Some(map) = self.bundle_map() else {
+            return rejected();
+        };
+        let Some(native) = self
+            .active_generation
+            .and_then(|generation| generation.native_gameplay())
+        else {
+            return rejected();
+        };
+        let context = {
+            let runtime = self.runtime.lock().await;
+            let states = self.states.spell_states.lock().await;
+            if states.is_dead(actor)
+                || !states.spell_idle(&runtime, actor, session)
+                || !runtime
+                    .player_control_facts(actor, session)
+                    .is_ok_and(|facts| facts.control_loss.is_none())
+                || super::super::item_ref_admission::pinned_index(&runtime, self.active_generation)
+                    .is_none()
+            {
+                return rejected();
+            }
+            let position = runtime.read_actor_position(actor).map_err(|_| ())?;
+            QuestWorldContext {
+                map_revision: crate::map::overlay::map_revision(map.overlay.base()),
+                content_revision: format!(
+                    "sha256:{}",
+                    hex(&runtime.content_pin().server_artifact_digest())
+                ),
+                placement_context: runtime.content_pin().frame_binding_digest().to_vec(),
+                reset_epoch: self.reset_epoch,
+                actor_placement: actor.placement_identity(),
+                movement_revision: position.revision(),
+                party: Vec::new(),
+            }
+        };
+        let Some(context) = context.with_selected_items(source.0, Some(target.0), intent) else {
+            return rejected();
+        };
+        let outcome = self
+            .revision_sequencer
+            .acquire(fence.character_id)
+            .await
+            .commit_world_callback_with_items_selected(
+                self.root,
+                self.character,
+                self.holder,
+                fence,
+                QuestTransitionRequest {
+                    transition_key: callback.key.clone(),
+                    cause: QuestCause::Use(CommandRef::new(
+                        session,
+                        CommandId::new(command.command_id).map_err(|_| ())?,
+                    )),
+                },
+                std::sync::Arc::clone(catalogue),
+                &permit,
+                context,
+                Some(native),
+                None,
+                &self.premium_coordinator,
+            )
+            .await
+            .map_err(|_| ())?;
+        drop(permit);
+        if !matches!(
+            outcome,
+            QuestTransitionOutcome::Committed(_) | QuestTransitionOutcome::AlreadyCommitted(_)
+        ) {
+            return rejected();
+        }
+        self.refresh_quest_session(session, false).await;
+        Ok(Some(UseOutcome {
+            disposition: UseDisposition::Committed,
+            ..UseOutcome::rejected()
+        }))
+    }
+
     /// Choose disjoint source trials only as advice; SQL rechecks their full snapshot.
     pub(super) async fn select_source_phase(
         &self,
@@ -144,5 +266,27 @@ pub(super) fn prepare(
         after,
         restore,
         due: 0,
+    })
+}
+
+/// Schedule the selected fixture's replacement against the admitted map revision.
+pub(super) fn prepare_decay(
+    map: &BundleMap,
+    key: u64,
+    position: TilePos,
+    source: crate::map::view::EntryFacts,
+    decay_to: u16,
+) -> Result<QuestCallbackProjection, UseDisposition> {
+    if source.pickupable || source.appearance_id == decay_to || map.facts.house_tile(position) {
+        return Err(UseDisposition::Rejected);
+    }
+    let replacement = map
+        .facts
+        .quest_callback_replacement(key, decay_to)
+        .filter(|item| !item.pickupable)
+        .ok_or(UseDisposition::Rejected)?;
+    Ok(QuestCallbackProjection::TimedTransform {
+        due: 0,
+        restore: replacement,
     })
 }

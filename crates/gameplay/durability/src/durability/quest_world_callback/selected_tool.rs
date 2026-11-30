@@ -18,6 +18,8 @@ pub struct QuestWorldToolContext {
 #[derive(Clone, Debug, PartialEq, Eq, Serialize)]
 pub(super) struct SelectedQuestTool {
     pub source: [u8; 16],
+    #[serde(skip_serializing_if = "Option::is_none")]
+    pub recipe_target: Option<[u8; 16]>,
     pub intent: Vec<u8>,
 }
 
@@ -59,7 +61,20 @@ impl QuestWorldContext {
         source: [u8; 16],
         intent: Vec<u8>,
     ) -> Option<QuestWorldToolContext> {
-        if source == [0; 16] || intent.is_empty() || intent.len() > 4096 {
+        self.with_selected_items(source, None, intent)
+    }
+
+    pub fn with_selected_items(
+        self,
+        source: [u8; 16],
+        recipe_target: Option<[u8; 16]>,
+        intent: Vec<u8>,
+    ) -> Option<QuestWorldToolContext> {
+        if recipe_target.is_some_and(|target| target == source || target == [0; 16])
+            || source == [0; 16]
+            || intent.is_empty()
+            || intent.len() > 4096
+        {
             return None;
         }
         let decoded = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
@@ -74,14 +89,24 @@ impl QuestWorldContext {
         if matches!(decoded.target, UseTarget::WorldObject(_))
             || decoded.use_with.is_some()
             || decoded.use_with_position.is_some()
-            || !matches!(decoded.use_with_map_item, Some(MapUseTarget::Object(_)))
+            || match recipe_target {
+                Some(_) => {
+                    !matches!(decoded.target, UseTarget::Item(_))
+                        || !matches!(decoded.use_with_map_item, Some(MapUseTarget::Item(_)))
+                }
+                None => !matches!(decoded.use_with_map_item, Some(MapUseTarget::Object(_))),
+            }
         {
             return None;
         }
         Some(QuestWorldToolContext {
             world: self,
             paid_arrivals: Vec::new(),
-            selected_tool: Some(SelectedQuestTool { source, intent }),
+            selected_tool: Some(SelectedQuestTool {
+                source,
+                recipe_target,
+                intent,
+            }),
         })
     }
 }

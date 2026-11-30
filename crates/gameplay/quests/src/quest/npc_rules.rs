@@ -821,6 +821,13 @@ pub(super) fn extend(
                 {
                     return Err(format!("NPC source track conflict: {}", track.key));
                 }
+                // The Cave Spider entry is lowered before the NPC programme.
+                // Keep the programme's previously published rescue track range.
+                if program.document.program_key.as_deref() == Some(hidden_threats::PROGRAM)
+                    && track.key == hidden_threats::RESCUE_MISSION
+                {
+                    native.max = native.max.max(track.max);
+                }
                 // Keep the old catalogue's absent value for every existing native
                 // consumer. Only source NPC planning uses its donor absent value.
                 if let Some(&(min, max)) = writes.get(&track.key) {
