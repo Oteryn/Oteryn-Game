@@ -362,6 +362,11 @@ impl QuestLogContent {
             Some(state) => (self.revision(state.pinned_content_revision)?, false),
         };
         let quest = &catalogue.quests[catalogue.index_of(&active.key)?];
+        let completed = completed
+            || (quest.key == super::arena_completion::JOURNAL_QUEST
+                && super::arena_completion::JOURNAL_TRACKS
+                    .iter()
+                    .all(|track| catalogue.value(facts, track) == Some(2)));
         if !quest.listable() || (completed && quest.hide_when_completed) {
             return None;
         }

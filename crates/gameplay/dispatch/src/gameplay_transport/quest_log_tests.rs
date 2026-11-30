@@ -148,6 +148,114 @@ fn shown(domain: &QuestLogDomain) -> QuestLog {
 }
 
 #[test]
+fn arena_receipts_update_the_source_journal_through_dispatch() {
+    use crate::gameplay_transport::quest_admission::QuestSession;
+    use oteryn_gameplay_quests::quest::{loader, log};
+    use oteryn_protocol_oteryn::arena::{ArenaAction, ArenaDisposition, ArenaResult, ArenaState};
+
+    let lowered = loader::load_embedded_quest_state("content-1").expect("state");
+    let log = log::loader::load_embedded_quest_log(&lowered).expect("source journal");
+    let content = QuestLogLines::new(log.content).expect("journal fits the wire");
+    let mut session = QuestSession {
+        map_marks_world: None,
+        map_marks: Vec::new(),
+        copy: Some(QuestStateCopy::default()),
+        experience_deferred: false,
+        version: 0,
+        retry_at: None,
+    };
+    let observation = |session: &QuestSession| {
+        QuestLogObservation::Changed(QuestLogSource {
+            content: content.clone(),
+            copy: Arc::new(session.copy.clone().expect("quest copy")),
+            version: session.version,
+            map_marks: Vec::new(),
+        })
+    };
+    let mut continuity = QuestLogContinuity::FRESH;
+    let (mut log, _) =
+        QuestLogState::snapshot(&mut continuity, observation(&session), false, false)
+            .expect("snapshot");
+
+    let entry = |disposition, rank| ArenaResult {
+        disposition,
+        state: ArenaState {
+            active_rank: rank,
+            pit: 1,
+            phase: 1,
+            completed_rank: rank - 1,
+            ..ArenaState::default()
+        },
+    };
+    session.publish_arena_journal(
+        ArenaAction::Enter,
+        &entry(ArenaDisposition::InsufficientGold, 1),
+    );
+    assert_eq!(session.version, 0);
+    let paid = entry(ArenaDisposition::Applied, 1);
+    session.publish_arena_journal(ArenaAction::Enter, &paid);
+
+    let QuestLogObservation::Changed(source) = observation(&session) else {
+        unreachable!("loaded quest copy");
+    };
+    let index = source
+        .titles()
+        .into_iter()
+        .find(|(_, title)| title == "The Ultimate Challenges")
+        .expect("paid Greenhorn must list the source quest")
+        .0;
+    let line = log
+        .query(
+            &mut continuity,
+            &QuestLogQuery::Quest { quest_index: index },
+            observation(&session),
+        )
+        .expect("listed quest accepts query")
+        .expect("wire delta");
+    let Some(QuestLogView::Line(line)) = shown(&line).view else {
+        unreachable!("quest line");
+    };
+    assert_eq!(line.missions.len(), 1);
+    assert_eq!(line.missions[0].name, "Barbarian Arena - Greenhorn Mode");
+    assert!(!line.missions[0].done);
+
+    for rank in 1..=3 {
+        if rank > 1 {
+            session
+                .publish_arena_journal(ArenaAction::Enter, &entry(ArenaDisposition::Applied, rank));
+        }
+        session.publish_arena_journal(
+            ArenaAction::Advance,
+            &ArenaResult {
+                disposition: ArenaDisposition::Applied,
+                state: ArenaState {
+                    active_rank: rank,
+                    completed_rank: rank,
+                    phase: 3,
+                    ..ArenaState::default()
+                },
+            },
+        );
+        let result = log
+            .refresh(&mut continuity, observation(&session))
+            .expect("wire refresh")
+            .expect("completed tier changes the line");
+        let Some(QuestLogView::Line(line)) = shown(&result).view else {
+            unreachable!("quest line");
+        };
+        assert_eq!(line.missions.len(), usize::from(rank));
+        assert!(line.missions.iter().all(|mission| mission.done));
+        assert_eq!(line.completed, rank == 3);
+    }
+    let version = session.version;
+    session.publish_arena_journal(ArenaAction::Enter, &paid);
+    assert_eq!(
+        session.version, version,
+        "old entry replay cannot reopen a tier"
+    );
+}
+
+#[test]
 fn queries_are_limited_to_2_per_second_per_game_session() {
     let mut window = QueryWindow::EMPTY;
     let start = Instant::now();
