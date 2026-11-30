@@ -121,19 +121,22 @@ pub(crate) async fn grant_content_outfit_targets(
 /// entering this transaction. All selected bits and the base share the quest receipt.
 
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
-pub(crate) enum QuestOutfitGrant {
+pub enum QuestOutfitGrant {
     /// Crystal 201189f data-global/npc/flickering_soul.lua:122-138.
     Revenant,
     /// PR2784 answer6547536027: base only; no unverified addon.
     DecayingDefender,
     /// Crystal 201189f8 arbaziloth_death.lua:35-39.
     FiendSlayer,
+    /// Crystal 201189f8 lord_retro_death.lua.
+    FormalDress,
 }
 
 impl QuestOutfitGrant {
     fn key(self) -> &'static str {
         match self {
             Self::FiendSlayer => "oteryn:outfit.fiend_slayer/quest-grant/0",
+            Self::FormalDress => "oteryn:outfit.formal_dress/quest-grant/0",
             Self::Revenant => "oteryn:appearance-grant/quest/soul-war/revenant-base",
             Self::DecayingDefender => {
                 "oteryn:appearance-grant/quest/rotten-blood/decaying-defender-base"
@@ -143,7 +146,7 @@ impl QuestOutfitGrant {
 
     fn provenance(self) -> &'static str {
         match self {
-            Self::FiendSlayer => PROVENANCE,
+            Self::FiendSlayer | Self::FormalDress => PROVENANCE,
             Self::Revenant => "crystal-201189f-soul-war-revenant-v1",
             Self::DecayingDefender => "owner-pr2784-decaying-defender-base-v1",
         }

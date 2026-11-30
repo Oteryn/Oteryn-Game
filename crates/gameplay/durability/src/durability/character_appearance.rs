@@ -161,9 +161,42 @@ pub(crate) use marriage::grant_marriage_outfits;
 pub mod npc_outfits;
 pub(crate) mod quest_grants;
 pub use current_appearance::CurrentCharacterAppearance;
-pub(crate) use quest_grants::{QuestOutfitGrant, grant_content_outfit, grant_quest_outfit};
+pub use quest_grants::QuestOutfitGrant;
+pub(crate) use quest_grants::{grant_content_outfit, grant_quest_outfit};
 
 impl DurabilityRoot {
+    /// Record an account entitlement earned by the fenced Character at a committed death.
+    /// The account grant does not advance CharacterRevision.
+    pub async fn grant_death_outfit(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: super::item_transfer::CurrentCharacterItemFence,
+        death: oteryn_gameplay_entities::CreatureDeathOccurrenceKey,
+        grant: QuestOutfitGrant,
+    ) -> Result<bool, AppearanceWriteError> {
+        if death.runtime_scope() != fence.runtime_scope
+            || death.scope_ownership_generation() != fence.scope_ownership_generation
+        {
+            return Err(AppearanceWriteError::InvalidInput);
+        }
+        let recovery = authority.record_for(self).map_err(|_| {
+            AppearanceWriteError::Fence(CharacterProgressionError::AuthorityRejected)
+        })?;
+        let node = node.clone();
+        self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+            let mut tx = begin_semantic_transaction(holder, deadline).await?;
+            assert_recovery_fence(&mut tx, &recovery).await?;
+            lock_admission_relations(&mut tx).await?;
+            if let Err(error) = super::character_progression::assert_item_only_fence(&mut tx, &fence, &node).await? {
+                return Ok(Err(error.into()));
+            }
+            let earned = grant_quest_outfit(&mut tx, fence.character_id, &death.native_bytes(), grant).await?;
+            commit_semantic_transaction(tx, deadline).await?;
+            Ok(Ok(earned))
+        })).await?
+    }
+
     /// Commit the selection under the native Character fence. The owner supplies its current
     /// immutable content view and independently resolved Character sex, never request authority.
     /// Earned facts are read for the fenced Character account and interpreted by authored
