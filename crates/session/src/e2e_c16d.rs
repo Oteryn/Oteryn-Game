@@ -76,7 +76,11 @@ fn e2e_c16d_capture_round_trip_with_negotiated_entity_fields() -> Result<(), Box
         let input = decode_transcript(&payload, &metadata)?;
         assert_eq!(input.selected, selected);
         assert_eq!(input.snapshots, snapshots);
-        let wrong = assert_replay(input.clone(), ExpectedAppearance::Item(2854)).await;
+        let wrong = assert_replay(
+            decode_transcript(&payload, &metadata)?,
+            ExpectedAppearance::Item(2854),
+        )
+        .await;
         assert_eq!(
             wrong
                 .err()
