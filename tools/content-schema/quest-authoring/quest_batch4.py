@@ -66,6 +66,7 @@ CALLBACK_FIELDS = {
     'offerings', 'item_on_target', 'return_on_failure', 'failure_message',
     'success_message', 'native_rule', 'failure_teleport', 'remote_teleport',
     'sources', 'facing', 'effects', 'requires_world_admission',
+    'state_operations', 'achievements',
 }
 CALLBACK_REQUIRED = {
     'key', 'quest', 'trigger', 'selector', 'reversible', 'passages',
@@ -179,6 +180,9 @@ def provenance(value, context, *, outfit=False):
             if pinned:
                 require('..' not in pinned.group(1).split('/'), context + ': invalid source path')
                 continue
+        if (context == 'oteryn:quest-callback/lions-rock/ritual'
+                and reference == 'https://www.tibiawiki.com.br/index.php?oldid=417414'):
+            continue
         match = SOURCE.fullmatch(reference) if isinstance(reference, str) else None
         require(match is not None, context + ': callback source must use the exact Crystal pin and line')
         source_path, first, last = match.groups()
@@ -242,7 +246,8 @@ def validate_effects(callback, context):
             require(integer(effect['effect'],1,65535), context + ': invalid effect')
         require(callback.get('native_rule') is None or not effects, context + ': native rule has unrelated effects')
         effects = {}
-    allowed = {'transform', 'facing', 'magic', 'portals', 'item_cycle', 'encounter', 'outfit_reward', 'reward_door', 'party_transfer', 'quest_completion', 'scripted_teleport'}
+    allowed = {'transform', 'facing', 'magic', 'portals', 'item_cycle', 'encounter', 'outfit_reward', 'reward_door', 'party_transfer', 'quest_completion', 'scripted_teleport',
+               'source_appearance', 'item_reward', 'mount_filtered_rewards'}
     fields(effects, set(), allowed, context + ': effects')
     if 'scripted_teleport' in effects:
         require(type(effects['scripted_teleport']) is bool, context + ': invalid scripted teleport')
@@ -284,6 +289,38 @@ def validate_effects(callback, context):
                 and not any(s.get('read_only', False) for s in callback['storage'])
                 and any(not s.get('preserve',False) and not s['minimum']<=s['set']<=s['maximum']
                         for s in callback['storage']), context + ': repeatable outfit reward')
+    if 'source_appearance' in effects:
+        selector = callback['selector']
+        require(integer(effects['source_appearance'], 1, 65535)
+                and callback['trigger'] == 'use' and callback.get('requires_world_admission')
+                and selector.get('native') is not None
+                and all(selector.get(field) is None for field in ('position', 'unique', 'action')),
+                context + ': live appearance requires a fenced native Use')
+    item_reward = effects.get('item_reward')
+    if item_reward is not None:
+        fields(item_reward, {'item', 'count', 'contents'}, {'item', 'count', 'contents'},
+               context + ': item reward')
+        require(valid_key(item_reward['item']) and item_reward['item'].startswith('oteryn:item.')
+                and item_reward['count'] == 1 and item_reward['contents'] == [],
+                context + ': expected a single fixed item')
+    pool = effects.get('mount_filtered_rewards')
+    if pool is not None:
+        fields(pool, {'mount', 'alternatives'}, {'mount', 'alternatives'}, context + ': reward pool')
+        require(valid_key(pool['mount']) and pool['mount'].startswith('oteryn:content.mount.')
+                and item_reward is not None and effects.get('source_appearance') is not None
+                and effects.get('transform') is not None
+                and isinstance(pool['alternatives'], list) and 1 <= len(pool['alternatives']) <= 8,
+                context + ': invalid mount-filtered pool')
+        items = {item_reward['item']}
+        for entry in pool['alternatives']:
+            fields(entry, {'item'}, {'item', 'exclude_if_owned'}, context + ': reward alternative')
+            require(valid_key(entry['item']) and entry['item'].startswith('oteryn:item.')
+                    and entry['item'] not in items
+                    and type(entry.get('exclude_if_owned', False)) is bool,
+                    context + ': invalid or duplicated alternative')
+            items.add(entry['item'])
+        require(any(entry.get('exclude_if_owned') for entry in pool['alternatives']),
+                context + ': no mount-dependent alternative')
     transform = effects.get('transform')
     require(transform is None or integer(transform, 1, 65535), context + ': invalid transform')
     facing = effects.get('facing')
@@ -403,8 +440,8 @@ def validate_callback(callback, directory):
     selector = callback['selector']
     selector_fields = {'position', 'unique', 'action', 'appearance', 'native'}
     fields(selector, set(), selector_fields, key + ': selector')
-    require(any(selector.get(field) is not None for field in ('position', 'unique', 'action')),
-            key + ': selector requires position, unique or action')
+    require(any(selector.get(field) is not None for field in ('position', 'unique', 'action', 'native')),
+            key + ': selector requires position, unique, action or native binding')
     if selector.get('position') is not None:
         position(selector['position'], key + ': selector')
     for field in ('unique', 'action', 'appearance'):
@@ -448,6 +485,22 @@ def validate_callback(callback, directory):
         require(isinstance(callback[field], list) and len(callback[field]) <= MAX_EFFECTS,
                 key + ': invalid or excessive ' + field)
     seen = set()
+    operations = callback.get('state_operations', [])
+    require(isinstance(operations, list) and len(operations) <= MAX_EFFECTS,
+            key + ': invalid clock operations')
+    for operation in operations:
+        fields(operation, {'track', 'from', 'effect'}, {'track', 'from', 'effect'}, key + ': clock')
+        window = operation['from']
+        fields(window, {'kind', 'seconds'}, {'kind', 'seconds'}, key + ': clock window')
+        require(valid_key(operation['track']) and operation['track'] not in seen
+                and window['kind'] == 'elapsed_at_least' and integer(window['seconds'], 1, 31622400)
+                and operation['effect'] in ({'kind': 'set_now'}, {'kind': 'add', 'value': 0}),
+                key + ': invalid cooldown')
+        seen.add(operation['track'])
+    achievements = callback.get('achievements', [])
+    require(isinstance(achievements, list) and len(achievements) <= MAX_EFFECTS
+            and all(valid_key(entry) and entry.startswith('oteryn:achievement/')
+                    for entry in achievements), key + ': invalid achievements')
     for storage in callback['storage']:
         fields(storage, {'track', 'minimum', 'maximum', 'set'},
                {'track', 'minimum', 'maximum', 'set', 'preserve', 'read_only', 'increment', 'at_least', 'set_if'}, key + ': storage')

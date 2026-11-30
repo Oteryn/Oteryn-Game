@@ -153,7 +153,7 @@ pub struct AppearanceValidationContext<C> {
 
 mod character_sex;
 mod current_appearance;
-mod earned_unlocks;
+pub(super) mod earned_unlocks;
 mod grant_lock;
 pub(crate) use grant_lock::{item_action_sex, lock_account_grants};
 mod marriage;

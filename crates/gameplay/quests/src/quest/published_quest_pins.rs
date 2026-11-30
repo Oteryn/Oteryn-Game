@@ -973,8 +973,26 @@ fn retain<'a>(
     catalogue: &mut QuestStateCatalogue,
     pins: impl IntoIterator<Item = &'a GameplayPredecessors>,
 ) {
+    let before_fountain = tibia_tales_before_fountain(catalogue);
+    if let Some(hash) = before_fountain {
+        let predecessors = catalogue
+            .predecessors
+            .entry(super::lions_rock::QUEST.into())
+            .or_default();
+        if !predecessors.iter().any(|entry| entry.hash == hash) {
+            predecessors.push(NpcDefinitionPredecessor {
+                hash,
+                defaults: Default::default(),
+            });
+        }
+    }
     for &(quest, current, previous) in pins {
         let active = catalogue.definition_hash(quest);
+        let active = if quest == super::lions_rock::QUEST {
+            before_fountain.or(active)
+        } else {
+            active
+        };
         if is_successor(quest, current, active) {
             let unit_pin = is_content_train_successor(quest, current, active).then_some(current);
             let predecessors = catalogue.predecessors.entry(quest.into()).or_default();
@@ -991,6 +1009,40 @@ fn retain<'a>(
             }
         }
     }
+}
+
+/// Only the two admitted source transitions and their new clock were added.
+fn tibia_tales_before_fountain(catalogue: &QuestStateCatalogue) -> Option<DefinitionHash> {
+    use super::lions_rock::{FOUNTAIN_CLOCK, FOUNTAIN_TRANSITIONS, QUEST};
+    catalogue.track(FOUNTAIN_CLOCK)?;
+    if FOUNTAIN_TRANSITIONS
+        .iter()
+        .any(|key| catalogue.transition(key).is_none())
+        || catalogue.hashes.get(QUEST).copied()
+            != Some(super::definition_hash(
+                QUEST,
+                &catalogue.tracks,
+                &catalogue.transitions,
+            ))
+    {
+        return None;
+    }
+    let tracks = catalogue
+        .tracks
+        .iter()
+        .filter(|(key, track)| track.quest == QUEST && key.as_str() != FOUNTAIN_CLOCK)
+        .map(|(key, track)| (key.clone(), track.clone()))
+        .collect();
+    let transitions = catalogue
+        .transitions
+        .iter()
+        .filter(|(key, transition)| {
+            transition.quest == QUEST && !FOUNTAIN_TRANSITIONS.contains(&key.as_str())
+        })
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect();
+    let previous = super::definition_hash(QUEST, &tracks, &transitions);
+    Some(published_hash(QUEST, previous))
 }
 
 #[cfg(test)]
@@ -1016,9 +1068,14 @@ mod tests {
         let quest = "oteryn:quest.tibia_tales";
         let main = hash(b"8d75517e41359a25abea653c8fd44fa5b4d2768c1470d9acaa9442b73f543065");
         assert_eq!(
-            catalogue.definition_hash(quest),
+            tibia_tales_before_fountain(&catalogue),
             Some(TIBIA_TALES_WITH_ARITO_ENTRANCE)
         );
+        assert!(
+            npc_rules::legacy_defaults(&catalogue, quest, &TIBIA_TALES_WITHOUT_ARITO_REFERRAL)
+                .is_some()
+        );
+        assert!(npc_rules::legacy_defaults(&catalogue, quest, &main).is_some());
         for (successor, accepted) in [
             (TIBIA_TALES_TRAIN_SUCCESSOR, true),
             (TIBIA_TALES_WITHOUT_ARITO_REFERRAL, true),

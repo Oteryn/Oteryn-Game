@@ -76,7 +76,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if self.scene_receipt_pending(map, key) {
             return UseDisposition::Rejected;
         }
-        if may_debit(callback)
+        if (may_debit(callback) || callback.effects.source_appearance.is_some())
             && !self.paid_callback_can_start(session, session, |pending| {
                 pending.cause == cause && pending.callback == callback.key
             })
@@ -261,10 +261,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 optional_pvp,
             );
         }
-        if !oteryn_gameplay_quests::quest::source_world_objects::source_is_ready(
-            callback,
-            after.appearance_id,
-        ) {
+        if callback
+            .effects
+            .source_appearance
+            .is_some_and(|id| id != after.appearance_id)
+            || !oteryn_gameplay_quests::quest::source_world_objects::source_is_ready(
+                callback,
+                after.appearance_id,
+            )
+        {
             return UseDisposition::NothingToUse;
         }
         if callback.effects.reward_door.is_some() {
@@ -651,6 +656,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) || (matches!(&projection, Some(QuestCallbackProjection::Scene { .. }))
                 && callback.lever.is_some())
                 || super::amphoras::is_strike(callback)
+                || callback.effects.source_appearance.is_some()
             {
                 Some(key)
             } else {
@@ -1273,6 +1279,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return UseDisposition::Rejected;
             };
             Some((scene, u64::from(delay) * 1_000))
+        } else {
+            None
+        };
+        let source_transform = if callback.effects.source_appearance.is_some() {
+            if !durable
+                || close
+                || projection.is_some()
+                || !passages.is_empty()
+                || !replacements.is_empty()
+                || scene_moves.is_some()
+            {
+                return UseDisposition::Rejected;
+            }
+            let Some(reserved) = map
+                .facts
+                .reserve_source_boss_lever(key, expected_revision, after)
+            else {
+                return UseDisposition::Rejected;
+            };
+            Some(reserved)
         } else {
             None
         };
@@ -1902,7 +1928,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     projection.as_ref(),
                 )
             };
-            if let Some((scene, delay)) = paid_scene {
+            if let Some(transform) = source_transform {
+                transform.publish();
+            } else if let Some((scene, delay)) = paid_scene {
                 scene.publish(self.owner_now().get().saturating_add(delay));
             } else if let Some(proof) = scene_moves {
                 if let Some(publication) = scene_publication {

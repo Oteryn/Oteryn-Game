@@ -102,6 +102,80 @@ fn elapsed_clock_can_own_a_repeatable_world_reward_epoch() -> Result<(), String>
 }
 
 #[test]
+fn lions_rock_fountain_lowers_to_tibia_tales_and_uses_a_personal_clock() -> Result<(), String> {
+    let callback = load()?
+        .into_iter()
+        .find(|c| c.key == "oteryn:quest-callback/lions-rock/fountain")
+        .ok_or("fountain must be reachable from the shipped world registry")?;
+    assert_eq!(callback.quest, "oteryn:quest.tibia_tales");
+    let transition = primary_transition(&callback)?;
+    let catalogue = extend_callbacks(
+        QuestStateCatalogue::new("lions-fountain-test", vec![], vec![])
+            .map_err(|e| format!("{e:?}"))?,
+        &[callback],
+    )?;
+    let now = 1_700_000_000;
+    let clock = transition.effects.last().ok_or("cooldown effect")?;
+    let journal = crate::quest::lions_rock::QUESTLINE;
+    let mut tracks = BTreeMap::from([(journal.into(), 10), (clock.track.clone(), now - 86_400)]);
+    assert_eq!(
+        catalogue.evaluate(&transition, &tracks, now),
+        Err(crate::quest::QuestRefusal::StageMismatch)
+    );
+    tracks.insert(clock.track.clone(), now - 86_401);
+    let changes = catalogue
+        .evaluate(&transition, &tracks, now)
+        .map_err(|e| format!("{e:?}"))?;
+    assert!(
+        changes
+            .iter()
+            .any(|change| change.track == journal && change.after == 11)
+    );
+    assert!(
+        changes
+            .iter()
+            .any(|change| change.track == clock.track && change.after == now)
+    );
+    Ok(())
+}
+
+#[test]
+fn lions_rock_fountain_pool_excludes_only_the_heart_for_noble_lion_owners() -> Result<(), String> {
+    let callback = load()?
+        .into_iter()
+        .find(|c| c.key == "oteryn:quest-callback/lions-rock/fountain")
+        .ok_or("fountain")?;
+    let ordinary = callback.item_reward().as_ref().ok_or("ordinary reward")?;
+    let pool = callback
+        .effects
+        .mount_filtered_rewards
+        .as_ref()
+        .ok_or("reward pool")?;
+    assert_eq!(pool.mount, "oteryn:content.mount.noble_lion");
+    let seven: BTreeSet<_> = pool.eligible_items(ordinary, false).collect();
+    let six: BTreeSet<_> = pool.eligible_items(ordinary, true).collect();
+    assert_eq!(seven.len(), 7);
+    assert_eq!(six.len(), 6);
+    assert_eq!(
+        seven.difference(&six).copied().collect::<Vec<_>>(),
+        ["oteryn:item.tibia.i21439"]
+    );
+    let mut duplicate = callback.clone();
+    duplicate
+        .effects
+        .mount_filtered_rewards
+        .as_mut()
+        .ok_or("reward pool")?
+        .alternatives[0]
+        .item = ordinary.item.clone();
+    assert!(validate_callbacks(&[duplicate]).is_err());
+    let mut unclocked = callback;
+    unclocked.state_operations.clear();
+    assert!(validate_callbacks(&[unclocked]).is_err());
+    Ok(())
+}
+
+#[test]
 fn clocked_transfer_evaluates_both_reward_branches() -> Result<(), String> {
     use std::collections::BTreeMap;
     let track = "oteryn:quest-progress/clock-test/last-mint";

@@ -7561,6 +7561,198 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/lions-rock/fountain",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33073,
+            "y": 32300,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 1852
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/lions_rock/questline",
+          "minimum": 10,
+          "maximum": 11,
+          "set": 11
+        }
+      ],
+      "offerings": [],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/lions_rock/fountain_last_use",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 86401
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "effects": {
+        "source_appearance": 6389,
+        "transform": 1852,
+        "magic": {
+          "position": {
+            "x": 33073,
+            "y": 32300,
+            "floor": -9
+          },
+          "effect": 50
+        },
+        "item_reward": {
+          "item": "oteryn:item.tibia.i3010",
+          "count": 1,
+          "contents": []
+        },
+        "mount_filtered_rewards": {
+          "mount": "oteryn:content.mount.noble_lion",
+          "alternatives": [
+            {
+              "item": "oteryn:item.tibia.i281"
+            },
+            {
+              "item": "oteryn:item.tibia.i9058"
+            },
+            {
+              "item": "oteryn:item.tibia.i3038"
+            },
+            {
+              "item": "oteryn:item.tibia.i3039"
+            },
+            {
+              "item": "oteryn:item.tibia.i21439",
+              "exclude_if_owned": true
+            },
+            {
+              "item": "oteryn:item.tibia.i3037"
+            }
+          ]
+        }
+      },
+      "achievements": [
+        "oteryn:achievement/lion_s_den_explorer"
+      ],
+      "failure_message": "At the moment there is neither a treasure nor anything else in the fountain. Perhaps you might return later.",
+      "success_message": "Something sparkles in the fountain's water. You draw out a treasure.",
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/lions_rock/actions_lions_rock.lua:113-145"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/lions-rock/ritual",
+      "quest": "oteryn:quest.tibia_tales",
+      "trigger": "use",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": null,
+        "native": {
+          "position": {
+            "x": 33073,
+            "y": 32300,
+            "floor": -9
+          },
+          "ordinal": 1,
+          "appearance": 1852
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "requires_world_admission": true,
+      "return_on_failure": false,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/lions_rock/questline",
+          "minimum": 9,
+          "maximum": 11,
+          "set": 10,
+          "at_least": true
+        }
+      ],
+      "offerings": [
+        {
+          "position": {
+            "x": 33067,
+            "y": 32297,
+            "floor": -9
+          },
+          "item": "oteryn:item.tibia.i3030",
+          "count": 1
+        },
+        {
+          "position": {
+            "x": 33079,
+            "y": 32297,
+            "floor": -9
+          },
+          "item": "oteryn:item.tibia.i9057",
+          "count": 1
+        },
+        {
+          "position": {
+            "x": 33067,
+            "y": 32303,
+            "floor": -9
+          },
+          "item": "oteryn:item.tibia.i3029",
+          "count": 1
+        },
+        {
+          "position": {
+            "x": 33079,
+            "y": 32303,
+            "floor": -9
+          },
+          "item": "oteryn:item.tibia.i3033",
+          "count": 1
+        }
+      ],
+      "effects": {
+        "source_appearance": 1852,
+        "transform": 6389
+      },
+      "failure_message": "Offer a small ruby, topaz, sapphire and amethyst on the four ritual tiles. The fountain is available once per day.",
+      "success_message": "The four gems flare and a fountain appears.",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?oldid=417414",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/lions_rock/actions_lions_rock.lua:113-145"
+      ],
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/quest/u10_70/lions_rock/fountain_last_use",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 86401
+          },
+          "effect": {
+            "kind": "add",
+            "value": 0
+          }
+        }
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/liquid-black-shortcut",
       "quest": "oteryn:quest.liquid_black_quest",
       "trigger": "step_in",
