@@ -3023,6 +3023,11 @@ fn scenario_case(
                 trigger,
             ))
             .await?;
+        } else if name == "galthen-tree" {
+            Box::pin(super::super::world_callback_clocks_fixtures::exercise_galthen_tree(
+                &owner, &mut admitted, &h, &callback, variant == "full",
+            ))
+            .await?;
         } else if name == "qengine-rewards-smith-story" {
             super::super::questpc7_smith_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name == "qengine-rewards-hot-corpses" {

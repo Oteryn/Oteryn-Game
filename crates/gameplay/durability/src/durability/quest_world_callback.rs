@@ -579,6 +579,25 @@ pub(super) async fn consume(
             return Ok(false);
         }
     }
+    if let Some(boss) = &callback.effects.requires_boss_ready {
+        use super::boss_encounter::cooldown_storage::{BossRewardKey, read_boss_cooldown_data};
+        // The quest writer already holds the Character root, including for an absent row.
+        let key = BossRewardKey::new(fence.character_id, boss)
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        let cooldown = read_boss_cooldown_data(tx, &key)
+            .await
+            .map_err(|_| DurabilityError::InvalidStoredState)?;
+        if let Some(cooldown) = cooldown {
+            let now: i64 = sqlx::query_scalar(
+                "SELECT floor(extract(epoch FROM statement_timestamp())*1000)::bigint",
+            )
+            .fetch_one(&mut **tx)
+            .await?;
+            if cooldown.available_at > now {
+                return Ok(false);
+            }
+        }
+    }
     if !ground_stack::require(
         tx,
         permit,

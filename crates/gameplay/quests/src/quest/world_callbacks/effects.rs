@@ -54,6 +54,9 @@ pub struct CallbackEffects {
     /// Source actions that refuse an active PZ lock even on a non-PZ landing.
     #[serde(default, skip_serializing_if = "is_false")]
     pub requires_no_pz_lock: bool,
+    /// Route access gated by the Character's current boss cooldown.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_boss_ready: Option<String>,
     /// Current native occupants must be absent before a previously started stage commits.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub clear_area: Option<ClearArea>,
@@ -74,6 +77,9 @@ pub struct CallbackEffects {
     /// Source-authored renewable pickup: one mint for each admitted USE command.
     #[serde(default, skip_serializing_if = "is_false")]
     pub item_reward_per_use: bool,
+    /// The bound clock operation controls the mint while this Use still transfers.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub item_reward_cooldown: Option<super::per_use_reward::RewardCooldown>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub quest_completion: Option<QuestCompletion>,
     #[serde(default, skip_serializing_if = "Option::is_none")]
@@ -495,12 +501,26 @@ pub(super) fn valid(callback: &Callback) -> bool {
     {
         return false;
     }
+    if effects.requires_boss_ready.as_ref().is_some_and(|boss| {
+        !boss.starts_with("oteryn:boss.")
+            || !super::super::valid_quest_key(boss)
+            || !callback.requires_world_admission
+            || callback.trigger != Trigger::Use
+            || !callback.has_state_writes()
+            || callback.selector.native.is_none()
+            || callback.teleport.is_none()
+    }) {
+        return false;
+    }
     if effects.requires_no_pz_lock
         && (callback.teleport.is_none() || callback.actor_kind != ActorKind::Player)
     {
         return false;
     }
-    if effects.item_reward_per_use && !super::per_use_reward::admitted(callback) {
+    if (effects.item_reward_per_use && !super::per_use_reward::admitted(callback))
+        || (effects.item_reward_cooldown.is_some()
+            && !super::per_use_reward::admitted_cooldown(callback))
+    {
         return false;
     }
     if effects.player_speech.as_ref().is_some_and(|text| {

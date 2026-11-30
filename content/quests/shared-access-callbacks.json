@@ -527,6 +527,446 @@
       ]
     },
     {
+      "key": "oteryn:quest-callback/galthen-forest-1",
+      "quest": "oteryn:quest.adventures_of_galthen_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32424,
+          "y": 32500,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32405,
+        "y": 32497,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/galthen/forest-1",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You need at least level 250 to enter.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "teleport_effect": 11
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua:1-31"
+      ],
+      "minimum_level": 250,
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/galthen-forest-2",
+      "quest": "oteryn:quest.adventures_of_galthen_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32405,
+          "y": 32498,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": null
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32424,
+        "y": 32498,
+        "floor": -10
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/galthen/forest-2",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": "You need at least level 250 to enter.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "teleport_effect": 11
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_yselda_entrances.lua:1-31"
+      ],
+      "minimum_level": 250,
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/galthen-iksupan-entrance",
+      "quest": "oteryn:quest.adventures_of_galthen_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32728,
+          "y": 32878,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 39815,
+        "native": {
+          "position": {
+            "x": 32728,
+            "y": 32878,
+            "floor": -7
+          },
+          "ordinal": 2,
+          "appearance": 39815
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 34015,
+        "y": 31890,
+        "floor": -8
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/galthen/iksupan-entrance",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "You need at least level 150 to enter.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "teleport_effect": 11
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_iksupan_entrance.lua:1-28"
+      ],
+      "minimum_level": 150,
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/galthen-iksupan-transfer-1",
+      "quest": "oteryn:quest.adventures_of_galthen_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 34038,
+          "y": 31726,
+          "floor": -10
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 33017,
+        "native": {
+          "position": {
+            "x": 34038,
+            "y": 31726,
+            "floor": -10
+          },
+          "ordinal": 2,
+          "appearance": 33017
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 34000,
+        "y": 31733,
+        "floor": -9
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "teleport_effect": 11
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_iksupan_teleports.lua:1-24"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/galthen-iksupan-transfer-2",
+      "quest": "oteryn:quest.adventures_of_galthen_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 34000,
+          "y": 31732,
+          "floor": -9
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 33017,
+        "native": {
+          "position": {
+            "x": 34000,
+            "y": 31732,
+            "floor": -9
+          },
+          "ordinal": 2,
+          "appearance": 33017
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 34038,
+        "y": 31727,
+        "floor": -10
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "teleport_effect": 11
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_iksupan_teleports.lua:1-24"
+      ]
+    },
+    {
+      "key": "oteryn:quest-callback/galthen-tree",
+      "quest": "oteryn:quest.adventures_of_galthen_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32366,
+          "y": 32542,
+          "floor": -8
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 3634,
+        "native": {
+          "position": {
+            "x": 32366,
+            "y": 32542,
+            "floor": -8
+          },
+          "ordinal": 1,
+          "appearance": 3634
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32396,
+        "y": 32520,
+        "floor": -7
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "teleport_effect": 54,
+        "item_reward": {
+          "item": "oteryn:item.tibia.i36813",
+          "count": 1,
+          "contents": [
+            {
+              "item": "oteryn:item.tibia.i36810",
+              "count": 1
+            }
+          ]
+        },
+        "item_reward_per_use": true,
+        "item_reward_cooldown": {
+          "track": "oteryn:quest-progress/galthen/satchel-claimed-at",
+          "empty_message": "Empty."
+        }
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_galthens_tree.lua:1-19"
+      ],
+      "requires_world_admission": true,
+      "state_operations": [
+        {
+          "track": "oteryn:quest-progress/galthen/satchel-claimed-at",
+          "from": {
+            "kind": "elapsed_at_least",
+            "seconds": 2592001
+          },
+          "effect": {
+            "kind": "set_now"
+          }
+        }
+      ],
+      "success_message": "You have found a galthens satchel."
+    },
+    {
+      "key": "oteryn:quest-callback/galthen-yselda-shortcut-1",
+      "quest": "oteryn:quest.adventures_of_galthen_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32419,
+          "y": 32458,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 4457,
+        "native": {
+          "position": {
+            "x": 32419,
+            "y": 32458,
+            "floor": -7
+          },
+          "ordinal": 1,
+          "appearance": 4457
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32528,
+        "y": 32489,
+        "floor": -11
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/galthen/yselda-shortcut-1",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This root seems to thicken and wreathe the moment you try to grab it.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "teleport_effect": 11,
+        "requires_boss_ready": "oteryn:boss.megasylvan_yselda"
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua:1-30"
+      ],
+      "requires_world_admission": true
+    },
+    {
+      "key": "oteryn:quest-callback/galthen-yselda-shortcut-2",
+      "quest": "oteryn:quest.adventures_of_galthen_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32528,
+          "y": 32488,
+          "floor": -11
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 18533,
+        "native": {
+          "position": {
+            "x": 32528,
+            "y": 32488,
+            "floor": -11
+          },
+          "ordinal": 2,
+          "appearance": 18533
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32418,
+        "y": 32458,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/galthen/yselda-shortcut-2",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": "This root seems to thicken and wreathe the moment you try to grab it.",
+      "effects": {
+        "transform": null,
+        "facing": null,
+        "magic": null,
+        "portals": null,
+        "item_cycle": null,
+        "encounter": null,
+        "teleport_effect": 11,
+        "requires_boss_ready": "oteryn:boss.megasylvan_yselda"
+      },
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/adventures_of_galthen/actions_yselda_shortcut.lua:1-30"
+      ],
+      "requires_world_admission": true
+    },
+    {
       "key": "oteryn:quest-callback/ghoul-room-well",
       "quest": "oteryn:quest.ghoul_room_quest",
       "trigger": "use",

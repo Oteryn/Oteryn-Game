@@ -160,6 +160,8 @@ IDS |= {22082}
 IDS |= {3443}
 # M44: source flower harvest and the two remaining native pagoda offerings.
 IDS |= {21389, 21466}
+# Galthen's tree mints a portable satchel with the artefact box inside it.
+IDS |= {36810, 36813}
 IDS |= questl2_ready.ITEMS
 # Crystal 201189f8 Explorer Society tools and terminal backpack. The callback
 # provider owns the timed sample and filled sample weights, and the corpse
