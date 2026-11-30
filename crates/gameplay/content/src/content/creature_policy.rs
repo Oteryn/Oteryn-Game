@@ -299,12 +299,17 @@ impl CompiledCreaturePolicies {
 
 // Tibia news 9068 and TibiaWiki Rapid Respawn Events (rev 1199249) exclude
 // bosses and special creatures from the home-spawn event. These qualified keys
-// cover admitted home spawns whose TibiaWiki articles mark `isboss = yes` or
-// `creatureclass = Special` and whose native profiles lack an exclusion marker.
+// cover admitted home spawns whose TibiaWiki or TibiaWiki BR articles mark
+// `isboss = yes` / `sim` or `creatureclass = Special` and whose native profiles
+// lack an exclusion marker.
 fn rapid_respawn_source_exclusion(key: &str) -> bool {
     matches!(
         key,
-        "oteryn:creature.deathslicer"
+        "oteryn:creature.blood_guardian"
+            | "oteryn:creature.bone_capsule"
+            | "oteryn:creature.cart_packed_with_gold"
+            | "oteryn:creature.deathslicer"
+            | "oteryn:creature.demon_goblin"
             | "oteryn:creature.despair"
             | "oteryn:creature.flamethrower"
             | "oteryn:creature.hell_hole"
@@ -318,7 +323,10 @@ fn rapid_respawn_source_exclusion(key: &str) -> bool {
             | "oteryn:creature.necromantic_focus"
             | "oteryn:creature.pillar"
             | "oteryn:creature.plaguethrower"
+            | "oteryn:creature.salamander_trainer"
             | "oteryn:creature.shredderthrower"
+            | "oteryn:creature.spider_queen"
+            | "oteryn:creature.sun_marked_goanna"
             | "oteryn:creature.symbol_of_hatred"
             | "oteryn:creature.the_corruptor"
     )
