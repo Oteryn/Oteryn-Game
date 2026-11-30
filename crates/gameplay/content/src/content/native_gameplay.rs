@@ -97,12 +97,11 @@ const LEGACY_ITEM_PROFILE_ENCODING_LIMIT: usize = 16 * 1024 * 1024;
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// The base provider contains 10,756 records, including 17 additional train 7c
-/// quest reward, corpse and carried-tool identities beyond the Crystal corpse
-/// train. The Item supplement adds five identities, including two worn ring forms,
-/// and ten starter-loadout Items bring the total to 10,771. All providers remain
-/// subject to the byte bound.
-const MAX_ITEM_RECORDS: usize = 10_771;
+/// The base provider contains 10,769 records. Train 8 adds Item IDs 12519, 12547,
+/// 12550, 14143, 17858, 19136, 21439, 23526, 23527, 23530, 23532, 31576 and 39548.
+/// The Item supplement adds five identities and the starter loadout adds ten.
+/// All providers remain subject to the byte bound.
+const MAX_ITEM_RECORDS: usize = 10_784;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,
