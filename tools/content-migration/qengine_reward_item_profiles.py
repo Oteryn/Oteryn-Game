@@ -12,6 +12,8 @@ import sys
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[2]
+if __name__ == "__main__":
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
 sys.path.insert(0, str(ROOT / "tools/content-schema/native-gameplay"))
 import build_source_item_profiles as source
 import grizzly_shop_profiles as accepted
@@ -1018,12 +1020,54 @@ def admit_records(
     generated[manifest_path] = canonical(manifest)
 
 
+def taming_custody(root):
+    from taming_cosmetics import native_taming
+
+    actions = root / "tools/content-schema/native-gameplay/item-cosmetic-actions-native.json"
+    rules = native_taming(root, json.loads(actions.read_bytes()))
+    profiles = {
+        row["production_definition"]["production_key"]: row["admission"]
+        for row in json.loads((root / PROFILE).read_bytes())["records"]
+    }
+    objects = {
+        row["identity"]["key"]: row["client_projection"].get("value", {}).get("appearance_id")
+        for path in (root / "content/world/objects").glob("objects-*.json")
+        for row in json.loads(path.read_bytes())["records"]
+    }
+    by_source = {row["item_key"]: row for row in rules if row.get("target_item_key")}
+    for source_id, target_id in ((12305, 12319), (12801, 12800)):
+        key = f"oteryn:item.tibia.i{source_id}"
+        admission = profiles[key]
+        rule = by_source[key]
+        if (
+            not admission["materializable"]
+            or admission["stack_class"] != "NonStackable"
+            or "CharacterInventory" not in admission["legal_destinations"]
+            or objects.get(f"oteryn:world-object.tibia.i{target_id}") != target_id
+            or rule.get("required_items")
+        ):
+            raise ValueError(f"QENGINE_TAMING_ITEM_CUSTODY:{source_id}")
+    return json.dumps(rules, ensure_ascii=False, indent=2) + "\n"
+
+
 if __name__ == "__main__":
     import argparse
 
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true")
+    mode = parser.add_mutually_exclusive_group()
+    mode.add_argument("--check", action="store_true")
+    mode.add_argument("--check-taming-custody", action="store_true")
+    mode.add_argument("--write-taming-custody", action="store_true")
     args = parser.parse_args()
+    if args.check_taming_custody or args.write_taming_custody:
+        expected = taming_custody(ROOT)
+        path = ROOT / "content/cosmetics/taming-native.json"
+        if args.write_taming_custody:
+            path.write_text(expected)
+        elif path.read_text() != expected:
+            raise SystemExit("QENGINE native taming rules are stale")
+        print("Verified 2 world-machine taming custody pairs")
+        raise SystemExit(0)
     expected = json.dumps(capture(), ensure_ascii=False, indent=2) + "\n"
     path = ROOT / PROOF
     if args.check:
