@@ -24,6 +24,26 @@ async fn budget(h: &Harness, item: u8) -> TestResult<Option<i64>> {
         .bind(id(item).as_slice()).fetch_optional(&h.pool).await?)
 }
 
+async fn wait_for_imbuement_sql(pool: &sqlx::PgPool, relation: &str) -> TestResult {
+    tokio::time::timeout(Duration::from_secs(3), async {
+        loop {
+            let waiting: bool = sqlx::query_scalar(
+                "SELECT EXISTS (SELECT 1 FROM pg_locks
+                 WHERE relation = $1::regclass AND NOT granted)",
+            )
+            .bind(relation)
+            .fetch_one(pool)
+            .await?;
+            if waiting {
+                return Ok::<(), sqlx::Error>(());
+            }
+            tokio::task::yield_now().await;
+        }
+    })
+    .await??;
+    Ok(())
+}
+
 async fn equip(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
@@ -264,11 +284,39 @@ pub(super) async fn exercise(
     sqlx::raw_sql("CREATE FUNCTION imbuetime_fail() RETURNS trigger LANGUAGE plpgsql AS $$ BEGIN RAISE EXCEPTION 'checkpoint failure'; END $$; CREATE CONSTRAINT TRIGGER imbuetime_fail AFTER INSERT ON game_item_imbuement_checkpoints DEFERRABLE INITIALLY DEFERRED FOR EACH ROW EXECUTE FUNCTION imbuetime_fail();").execute(&h.pool).await?;
     owner.clock_origin -= Duration::from_secs(2);
     let before = budget(h, 70).await?;
+    let mut blocked = h.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_item_imbuement_checkpoints IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocked)
+        .await?;
+    let checkpoint = async {
+        let _permit = owner.spell_lane_permit().await.ok_or("spell lane")?;
+        Ok::<_, Box<dyn std::error::Error>>(
+            owner
+                .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
+                .await,
+        )
+    };
+    let inspect_pending = async {
+        wait_for_imbuement_sql(&h.pool, "game_item_imbuement_checkpoints").await?;
+        let pending_visible = owner
+            .states
+            .timed_items
+            .imbuements
+            .try_lock()
+            .is_ok_and(|clocks| {
+                clocks
+                    .get(&admitted.game_session_id)
+                    .is_some_and(|clock| clock.pending.is_some())
+            });
+        blocked.rollback().await?;
+        Ok::<_, Box<dyn std::error::Error>>(pending_visible)
+    };
+    let (committed, pending_visible) = tokio::join!(checkpoint, inspect_pending);
     assert!(
-        !owner
-            .checkpoint_timed_equipment(actor, admitted.game_session_id, true)
-            .await
+        pending_visible?,
+        "a waiting writer must leave the pending checkpoint visible"
     );
+    assert!(!committed?);
     assert_eq!(budget(h, 70).await?, before, "failed commit rolls back");
     {
         let effects = owner
@@ -292,6 +340,39 @@ pub(super) async fn exercise(
             None
         );
     }
+    // The observer has read the live clock when the SELECT reaches this lock.
+    // Change that session's pending checkpoint while PostgreSQL is still waiting.
+    let mut blocked = h.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_item_imbuements IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocked)
+        .await?;
+    let pending = owner
+        .states
+        .timed_items
+        .imbuements
+        .lock()
+        .await
+        .get_mut(&admitted.game_session_id)
+        .and_then(|clock| clock.pending.take())
+        .ok_or("pending checkpoint before sample")?;
+    let observe = owner.observe_inventory_capacity(admitted);
+    let interleave = async {
+        wait_for_imbuement_sql(&h.pool, "game_item_imbuements").await?;
+        let changed = if let Ok(mut clocks) = owner.states.timed_items.imbuements.try_lock() {
+            let clock = clocks
+                .get_mut(&admitted.game_session_id)
+                .ok_or("clock during sample")?;
+            clock.pending = Some(pending.clone());
+            true
+        } else {
+            false
+        };
+        blocked.rollback().await?;
+        Ok::<_, Box<dyn std::error::Error>>(changed)
+    };
+    let (sample, changed) = tokio::join!(observe, interleave);
+    assert!(changed?, "the waiting read holds the channel clock map");
+    assert_eq!(sample, None, "a changed suspension invalidates the sample");
     let suspended = capacity_frame(owner, admitted).await?;
     let pickup = move_ingot(owner, 111, LoopTarget::MainBackpack).await;
     assert_eq!(

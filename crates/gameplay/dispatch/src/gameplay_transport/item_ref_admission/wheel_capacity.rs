@@ -29,10 +29,11 @@ impl<'a> NativeItemWeights<'a> {
 }
 
 impl WheelItemWeights<'_> {
-    pub(in crate::gameplay_transport) fn with_pending_imbuements(
-        mut self,
-        pending: Option<&ImbuementCheckpoint>,
-    ) -> Self {
+    pub(in crate::gameplay_transport) fn suspended_imbuements(&self) -> &[String] {
+        &self.suspended_imbuements
+    }
+
+    fn with_pending_imbuements(mut self, pending: Option<&ImbuementCheckpoint>) -> Self {
         self.suspended_imbuements = pending
             .into_iter()
             .flat_map(|checkpoint| &checkpoint.changes)
@@ -45,6 +46,15 @@ impl WheelItemWeights<'_> {
 impl<'a> NativeItemWeights<'a> {
     /// The move's spell lane keeps this checkpoint snapshot current through commit.
     pub(in crate::gameplay_transport) async fn for_pickup(
+        self,
+        owner: &ComposedFreshAdmission<'a, '_, '_>,
+        session: GameSessionId,
+    ) -> WheelItemWeights<'a> {
+        self.for_capacity(owner, session).await
+    }
+
+    /// The spell lane keeps a mutation's checkpoint snapshot current through commit.
+    pub(in crate::gameplay_transport) async fn for_capacity(
         self,
         owner: &ComposedFreshAdmission<'a, '_, '_>,
         session: GameSessionId,

@@ -118,6 +118,9 @@ pub(super) async fn execute(
         if !locker_access().await {
             return rejected();
         }
+        let weights = NativeItemWeights(native)
+            .for_capacity(owner, admitted.game_session_id)
+            .await;
         let row = match row {
             Ok(Some(row)) => row,
             // Without a stash balance, retrieval moves the depot and Inbox items, nested
@@ -131,7 +134,7 @@ pub(super) async fn execute(
                         owner.holder,
                         fence,
                         CommandRef::new(admitted.game_session_id, command_id),
-                        &NativeItemWeights(native).with_wheel(owner.premium_coordinator),
+                        &weights,
                         client_id,
                         all,
                     )
@@ -181,7 +184,7 @@ pub(super) async fn execute(
                     access_refusal: None,
                 },
                 native,
-                &NativeItemWeights(native).with_wheel(owner.premium_coordinator),
+                &weights,
                 false,
             )
             .await;

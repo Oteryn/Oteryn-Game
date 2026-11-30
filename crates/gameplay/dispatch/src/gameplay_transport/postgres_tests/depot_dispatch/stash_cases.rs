@@ -812,6 +812,69 @@ pub(super) async fn exercise(
     let (refused, moved) = tokio::join!(withdraw, move_while_waiting);
     moved?;
     assert_eq!(refused.ok_or("locker re-proof")?.outcome, StashOutcome::NoLocker);
+    move_to(7).await?;
+
+    // Leave less than one stash unit of free capacity before suspending Featherweight.
+    use crate::durability::item_transfer::ItemWeightLookup;
+    let native = owner
+        .active_generation
+        .and_then(|g| g.native_gameplay())
+        .ok_or("native")?;
+    let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native);
+    let unit = u64::from(
+        weights
+            .weight_of(&crate::durability::item_mint::TypedDefinitionRef {
+                family: "Item".into(),
+                production_key: stocked.rows[0].definition_key.clone(),
+                revision_ref: "definition-r1".into(),
+            })
+            .map_err(debug)?,
+    );
+    let (base, carried) = owner
+        .root
+        .read_inventory_capacity(owner.character, owner.holder, fence, None, &weights)
+        .await?
+        .ok_or("capacity boundary")?;
+    let extra = (base - carried) / unit;
+    let mut tx = pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query(
+        "UPDATE game_item_instances SET quantity=quantity+$2 WHERE item_instance_id=(
+         SELECT i.item_instance_id FROM game_item_instances i
+         JOIN game_item_container_entries e USING(item_instance_id)
+         WHERE e.character_id=encode($1,'hex')::uuid
+         AND i.definition_production_key='oteryn:item.tibia.i3028'
+         ORDER BY i.item_instance_id LIMIT 1)",
+    )
+    .bind(id(41).as_slice())
+    .bind(i64::try_from(extra)?)
+    .execute(&mut *tx)
+    .await?;
+    tx.commit().await?;
+    super::super::imbuement_fixtures::suspend_featherweight(pool, owner, admitted, actor).await?;
+    let withdrawal = owner
+        .stash(actor, command(38), take_one, None, true)
+        .await
+        .ok_or("suspended withdrawal")?;
+    assert_eq!(withdrawal.outcome, StashOutcome::Overweight);
+    assert_eq!(withdrawal.rows, stocked.rows);
+    let search_withdrawal = owner
+        .depot_search_command(
+            actor,
+            admitted,
+            39,
+            oteryn_protocol_oteryn::depot_search::Request::Retrieve {
+                client_id: 3028,
+                all: false,
+            },
+        )
+        .await;
+    assert_eq!(
+        search_withdrawal.outcome,
+        oteryn_protocol_oteryn::depot_search::Outcome::NoRoom
+    );
+    assert_eq!(search_withdrawal.retrieved, 0);
+    move_to(2).await?;
     let far = owner
         .stash(actor, command(35), stow, selected, true)
         .await

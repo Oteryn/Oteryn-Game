@@ -493,7 +493,8 @@ pub(super) async fn trade(
             .await
     } else if request.cause.side == npc_trade::NpcTradeSide::Buy {
         let weights = super::item_ref_admission::NativeItemWeights(native)
-            .with_wheel(admission.premium_coordinator);
+            .for_capacity(admission, session)
+            .await;
         admission
             .root
             .commit_npc_shop_buy(

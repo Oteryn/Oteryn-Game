@@ -49,19 +49,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let native = self.active_generation?.native_gameplay()?;
         let house_origin = self.resident_origin(admitted).await;
-        // Keep the pending checkpoint stable across the fenced observation.
-        let clocks = self.states.timed_items.imbuements.lock().await;
-        let pending = clocks
-            .get(&fence.game_session_id)
-            .and_then(|clock| clock.pending.as_ref());
         let weights = NativeItemWeights(native)
-            .with_wheel(self.premium_coordinator)
-            .with_pending_imbuements(pending);
+            .for_capacity(self, fence.game_session_id)
+            .await;
         let (capacity, carried) = self
             .root
             .read_inventory_capacity(self.character, self.holder, fence, house_origin, &weights)
             .await
             .ok()??;
+        // An advisory refresh may race a checkpoint while the SQL read is in flight.
+        let current = NativeItemWeights(native)
+            .for_capacity(self, fence.game_session_id)
+            .await;
+        if weights.suspended_imbuements() != current.suspended_imbuements() {
+            return None;
+        }
         InventoryCapacity::from_carried(capacity, carried)
     }
 }

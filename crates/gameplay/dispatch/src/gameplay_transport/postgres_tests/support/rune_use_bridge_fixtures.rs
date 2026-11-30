@@ -364,6 +364,19 @@ async fn client_cast(
                             command_id += 1;
                         }
                         move_rune_actor(owner, opponent, VICTIM).await?;
+                        if target == OffensiveTarget::Vertical {
+                            for y in [far.y, far.y - 5] {
+                                let empty = UseIntent {
+                                    use_with_position: Some(SpellTargetPosition { y, ..far }),
+                                    ..tile_intent.clone()
+                                };
+                                send_use(
+                                    client, command_id, &empty,
+                                    Expected::Result(UseDisposition::TooFar),
+                                ).await?;
+                                command_id += 1;
+                            }
+                        }
                         move_rune_actor(owner, actor, CASTER).await?;
                     }
                     OffensiveTarget::Stack | OffensiveTarget::HiddenStack => {

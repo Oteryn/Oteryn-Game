@@ -165,6 +165,7 @@ pub(super) async fn exercise(
         client_id: 3504,
         all: true,
     };
+    super::super::imbuement_fixtures::suspend_featherweight(pool, owner, admitted, actor).await?;
     let before = snapshot(pool).await?;
     assert_eq!(before["nested"].as_array().map(Vec::len), Some(2));
     let refused = owner

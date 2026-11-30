@@ -231,7 +231,20 @@ fn target(
                 y: p.y,
                 floor: p.floor,
             };
-            if !super::attack::sees(caster.position(), at) {
+            use oteryn_gameplay_spell_rules::dispatch_plans::cast_legality::{
+                PositionRefusal, reach_refusal,
+            };
+            let from = caster.position();
+            let profile = spell.authored.as_ref().ok_or(UseDisposition::Rejected)?;
+            if reach_refusal(
+                profile,
+                (from.x, from.y, from.floor),
+                (at.x, at.y, at.floor),
+            ) == Some(PositionRefusal::Range)
+            {
+                return Err(UseDisposition::TooFar);
+            }
+            if !super::attack::sees(from, at) {
                 return Err(UseDisposition::NoTarget);
             }
             runtime
