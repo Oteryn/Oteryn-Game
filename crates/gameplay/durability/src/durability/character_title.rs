@@ -91,6 +91,48 @@ fn revoked_conditional_titles(facts: TitleFacts) -> Vec<i16> {
         .collect()
 }
 
+/// Quest exchanges run under the Character root lock and read current earned titles.
+pub(super) async fn holds_required_titles(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: CharacterId,
+    required: &[u8],
+    cosmetics: Option<&NativeCosmeticsView>,
+) -> Result<bool, super::DurabilityError> {
+    let now: i64 = sqlx::query_scalar(
+        "SELECT floor(extract(epoch FROM clock_timestamp()) * 1000)::bigint",
+    )
+    .fetch_one(&mut **tx)
+    .await?;
+    let ids: Vec<_> = required.iter().copied().map(i16::from).collect();
+    let held = sqlx::query_scalar::<_, i16>(
+        "SELECT title FROM game_character_titles WHERE character_id=encode($1,'hex')::uuid \
+            AND title=ANY($2) AND (expires_at_unix_ms IS NULL OR expires_at_unix_ms>$3)",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(&ids)
+    .bind(now)
+    .fetch_all(&mut **tx)
+    .await?;
+    if held.len() != required.len() {
+        return Ok(false);
+    }
+
+    let mut live_facts = None;
+    for id in required {
+        let title = CharacterTitle::from_id(*id).ok_or(super::DurabilityError::InvalidStoredState)?;
+        if !title.permanent() {
+            if live_facts.is_none() {
+                let sources = Sources::new(cosmetics.cloned(), None);
+                live_facts = Some(read_title_facts(tx, character, now, &sources, false).await?);
+            }
+            if !live_facts.is_some_and(|facts| valid_at(qualify(title, facts), now)) {
+                return Ok(false);
+            }
+        }
+    }
+    Ok(true)
+}
+
 /// One read of every native owner a title rule names (`TitleRule`). Absent owners count as
 /// zero/false. Highscore leads come from the published World snapshot (0129), filter 0, rank 1.
 async fn read_title_facts(
