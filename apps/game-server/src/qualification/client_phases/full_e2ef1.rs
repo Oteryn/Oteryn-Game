@@ -4,6 +4,7 @@ use super::*;
 #[path = "provision.rs"]
 mod original;
 pub(super) use original::provision_once;
+pub(super) use original::provision_profile;
 
 pub(super) async fn with_peer_liveness<T>(
     client: &mut oteryn_dev_client::DevClientSession,
@@ -778,18 +779,26 @@ mod e2ef1 {
                             pump(client).await?;
                         }
                     }
-                    walk_with_landings(client, &[direction], |origin, step| {
+                    walk_with_landings(client, &[direction], move |origin, step| {
                         (origin == at && step == direction).then_some(expected)
                     }).await?;
                     checks.pass("teleport", (object.at, expected));
                 } else {
-                    let landing = |at, direction| {
-                        stair_landing(destination(world, at, direction), || {
-                            destination_with_teleports(world, at, direction, false)
+                    let snapshot = world.clone();
+                    let landing = move |at, direction| {
+                        stair_landing(destination(&snapshot, at, direction), || {
+                            destination_with_teleports(&snapshot, at, direction, false)
                         })
                     };
                     let goal = |at: TilePos| at.floor != from.floor && outside(at);
-                    let path = route_with_landings(from, goal, |_| true, landing)
+                    let landing_for_search = landing.clone();
+                    let snapshot = world.clone();
+                    let path = route_work(client, move || Ok(route_with_landings(
+                        from,
+                        |at: TilePos| at.floor != from.floor && snapshot.base().tile(at.x, at.y, at.floor).is_some_and(|tile| !tile.protection_zone()),
+                        |_| true,
+                        landing_for_search,
+                    ))).await?
                         .ok_or("no reachable outside-PZ stair transition")?;
                     walk_with_landings(client, &path, landing).await?;
                     if !goal(tile(client.world_spatial().actor_position)?) {
@@ -949,7 +958,7 @@ mod e2ef1 {
         })
         .await?;
         let saved = peer.world_spatial().actor_position;
-        let (result, logout, attempts, busy_timed_out) = super::logout_retrying_busy(peer).await?;
+        let (result, logout, attempts, busy_timed_out) = super::logout_once(peer).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!("pushed peer logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
         }

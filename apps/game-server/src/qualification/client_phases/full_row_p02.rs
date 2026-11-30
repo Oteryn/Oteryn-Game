@@ -152,44 +152,10 @@ async fn prepare_boss_ground(c: &mut DevClientSession, w: &BundleWorld) -> TestR
     })
     .ok_or("P02 no reachable open ground for fixture placement")?;
     for direction in path {
-        let before = tile(c.world_spatial().actor_position)?;
-        let expected = destination(w, before, direction).ok_or("boss route landing missing")?;
-        let outcome = c.step(direction).await?;
-        if outcome.disposition != StepDisposition::Moved {
-            evidence(&format!(
-                "P02_ROUTE from={before:?} expected={expected:?} reply={outcome:?}"
-            ));
-        }
-        if outcome.disposition == StepDisposition::Blocked {
-            let entities = c.world_entities().ok_or("P02 route entity view missing")?;
-            let occupant = harness_support::route_occupant(
-                tile(c.world_spatial().actor_position)? == before,
-                entities.iter().filter_map(|entity| {
-                    (tile(entity.position).ok() == Some(expected)
-                        && matches!(
-                            entity.kind,
-                            oteryn_dev_client::EntityKind::Player
-                                | oteryn_dev_client::EntityKind::Creature
-                                | oteryn_dev_client::EntityKind::Npc
-                        ))
-                    .then_some(entity.entity)
-                }),
-            )?;
-            return Err(
-                format!("P02 planned route blocked at {expected:?} by {occupant:?}").into(),
-            );
-        }
-        let actual = tile(c.world_spatial().actor_position)?;
-        if outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || actual == before
-            || actual != expected
-        {
-            return Err(format!("step boss-route: before={before:?} expected={expected:?} observed={actual:?} outcome={outcome:?}").into());
-        }
+        let wait = harness_support::route_step(c, w, direction).await?;
         verdict::Harness::global().progress("p02-boss-route");
-        if outcome.step_wait_ms != 0 {
-            c.service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+        if wait != 0 {
+            c.service_liveness(Duration::from_millis(u64::from(wait)))
                 .await?;
         }
     }

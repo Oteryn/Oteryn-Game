@@ -10,10 +10,19 @@ pub struct BlessingsPanel {
     pub details_selected: bool,
     pub details: Option<oteryn_client_runtime::cyclopedia_character::blessings_dialog::Snapshot>,
     details_pending: bool,
+    pub holdings_selected: bool,
+    pub extended_holdings: Option<BlessingHoldings>,
+    holdings_feedback: Option<&'static str>,
     pub pending: bool,
     pub snapshot: Option<StoreSummary>,
     pub feedback: Option<&'static str>,
 }
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct BlessingHoldings {
+    active: Vec<String>,
+    rows: Vec<oteryn_client_runtime::cyclopedia_character::blessings_dialog::Holding>,
+}
+
 fn blessing_label(key: &str) -> String {
     key.strip_prefix("oteryn:blessing.")
         .unwrap_or(key)
@@ -29,9 +38,10 @@ fn blessing_label(key: &str) -> String {
 }
 impl BlessingsPanel {
     pub fn holdings(&self) -> Option<&[String]> {
-        self.details
+        self.extended_holdings
             .as_ref()
-            .map(|s| s.blessings.as_slice())
+            .map(|s| s.active.as_slice())
+            .or_else(|| self.details.as_ref().map(|s| s.blessings.as_slice()))
             .or_else(|| self.snapshot.as_ref().map(|s| s.blessings.as_slice()))
     }
     pub fn text(&self) -> String {
@@ -50,6 +60,16 @@ impl BlessingsPanel {
             }
         } else {
             text.push_str("No server blessing state loaded\r\n");
+        }
+        if let Some(holdings) = &self.extended_holdings {
+            for row in &holdings.rows {
+                let label = blessing_label(&row.key);
+                text.push_str(&format!("{label} · Store copies: {}\r\n", row.store_copies));
+            }
+        }
+        if let Some(feedback) = self.holdings_feedback {
+            text.push_str(feedback);
+            text.push_str("\r\n");
         }
         if let Some(details) = &self.details {
             text.push_str(&format!(
@@ -142,4 +162,30 @@ pub(super) fn apply(panel: &mut BlessingsPanel, result: &GatedCommandResult) -> 
     panel.snapshot = Some(snapshot);
     panel.feedback = None;
     true
+}
+
+pub fn apply_blessing_holdings(panel: &mut BlessingsPanel, result: &GatedCommandResult) {
+    if !panel.pending || !panel.holdings_selected {
+        return;
+    }
+    if !matches!(
+        result.status,
+        CommandStatus::Accepted | CommandStatus::DuplicateReplay
+    ) {
+        panel.holdings_feedback = Some("The server refused the blessing holdings query");
+        return;
+    }
+    let Some(rows) = oteryn_client_runtime::cyclopedia_character::blessings_dialog::decode_holdings(
+        &result.payload,
+    ) else {
+        panel.holdings_feedback = Some("Invalid blessing holdings reply; refresh to retry");
+        return;
+    };
+    let active = rows
+        .iter()
+        .filter(|row| row.held)
+        .map(|row| row.key.clone())
+        .collect();
+    panel.extended_holdings = Some(BlessingHoldings { active, rows });
+    panel.holdings_feedback = None;
 }

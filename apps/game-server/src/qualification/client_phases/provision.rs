@@ -16,7 +16,7 @@ pub(super) async fn provision_at_level(
     expected_level: u32,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let profile = std::env::var("NODE_BOOT_PROFILE").unwrap_or_else(|_| "sorcerer".into());
-    provision_profile(client, clients, index, expected_level, &profile, false).await
+    provision_profile(client, clients, index, expected_level, &profile).await
 }
 
 pub(in crate::qualification) async fn provision_once(
@@ -26,10 +26,20 @@ pub(in crate::qualification) async fn provision_once(
     expected_level: u32,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let profile = std::env::var("NODE_BOOT_PROFILE").unwrap_or_else(|_| "sorcerer".into());
-    provision_profile(client, clients, index, expected_level, &profile, true).await
+    provision_profile_inner(client, clients, index, expected_level, &profile, true).await
 }
 
-async fn provision_profile(
+pub(in crate::qualification) async fn provision_profile(
+    client: oteryn_dev_client::DevClientSession,
+    clients: &SeamClients<'_>,
+    index: usize,
+    expected_level: u32,
+    profile: &str,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    provision_profile_inner(client, clients, index, expected_level, profile, false).await
+}
+
+async fn provision_profile_inner(
     mut client: oteryn_dev_client::DevClientSession,
     clients: &SeamClients<'_>,
     index: usize,
@@ -38,10 +48,11 @@ async fn provision_profile(
     require_first_logout: bool,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     let socket = required("NODE_BOOT_CONTROL_SOCKET")?;
-    let vocation = if profile == "explorer" {
-        "knight"
-    } else {
-        profile
+    let vocation = match profile {
+        "explorer" => "knight",
+        "c16c-sorcerer" => "sorcerer",
+        crate::node::serve::W11_BOSS_PROFILE => "knight",
+        _ => profile,
     };
     let (max_health, max_mana, _) = oteryn_gameplay_characters::vitals::maxima(
         vocation,
@@ -80,7 +91,7 @@ async fn provision_profile(
         client_world::harness_support::asserted_logout(&mut client, clients.url).await?;
     } else {
         let (result, logout, attempts, busy_timed_out) =
-            client_world::logout_retrying_busy(&mut client).await?;
+            client_world::fixture_logout_retrying_busy(&mut client).await?;
         if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
             return Err(format!("fixture setup logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
         }
