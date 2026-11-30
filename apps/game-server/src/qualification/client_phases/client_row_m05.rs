@@ -368,41 +368,45 @@ async fn assert_admission_capacity(
     Ok(capacity)
 }
 
-async fn await_gorn_clear(
+async fn await_route_clear(
     client: &mut DevClientSession,
     landing: TilePos,
     capacity: &mut CapacityAssertions,
 ) -> TestResult {
-    // The authored Gorn occurrence in the qualification town. Both live failures
-    // identified this exact NPC on different tiles of his two-tile wander area.
-    const GORN_ID: [u8; 16] = [
-        186, 52, 21, 242, 143, 71, 190, 100, 14, 107, 13, 245, 246, 140, 10, 90,
-    ];
+    use oteryn_dev_client::EntityKind;
+
     let deadline = tokio::time::Instant::now() + Duration::from_secs(35);
+    let mut previous = None;
     loop {
-        let entities = client
+        let occupant = client
             .world_entities()
-            .ok_or("M05 Gorn visibility absent")?;
-        let gorn = entities.iter().find(|entity| {
-            entity.kind == oteryn_dev_client::EntityKind::Npc
-                && entity.entity.identity == GORN_ID
-                && entity.entity.generation == 1
-        });
-        if let Some(gorn) = gorn {
-            let observed = tile(gorn.position)?;
-            if observed != landing {
+            .ok_or("M05 route visibility absent")?
+            .iter()
+            .find(|entity| {
+                matches!(
+                    entity.kind,
+                    EntityKind::Npc | EntityKind::Player | EntityKind::Creature
+                ) && tile(entity.position).ok() == Some(landing)
+            })
+            .map(|entity| entity.entity);
+        let Some(occupant) = occupant else {
+            if let Some(entity) = previous {
                 evidence(&format!(
-                    "M05_ROUTE_CLEAR npc={:?} observed={observed:?} landing={landing:?}",
-                    gorn.entity
+                    "M05_ROUTE_CLEAR entity={entity:?} landing={landing:?}"
                 ));
-                return Ok(());
             }
+            return Ok(());
+        };
+        if previous != Some(occupant) {
+            evidence(&format!(
+                "M05_ROUTE_WAIT entity={occupant:?} landing={landing:?}"
+            ));
+            previous = Some(occupant);
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!(
-                "M05 Gorn did not clear planned landing {landing:?}; observed={gorn:?}"
-            )
-            .into());
+            return Err(
+                format!("M05 planned landing {landing:?} still occupied by {occupant:?}").into(),
+            );
         }
         client.service_liveness(Duration::from_millis(25)).await?;
         check_collateral(client.take_events(), None, capacity)?;
@@ -426,11 +430,7 @@ async fn walk_to_door(
         .ok_or_else(|| format!("M05 no fixed route to door approach {approach:?}"))?;
     for direction in path {
         planned = destination(world, planned, direction).ok_or("M05 missing route landing")?;
-        if planned.floor == gorn.floor
-            && planned.x.abs_diff(gorn.x).max(planned.y.abs_diff(gorn.y)) <= 2
-        {
-            await_gorn_clear(client, planned, capacity).await?;
-        }
+        await_route_clear(client, planned, capacity).await?;
         harness_support::route_step(client, direction, planned, StepDisposition::Moved).await?;
         verdict::Harness::global().progress("m05-verified-walk");
         check_collateral(client.take_events(), None, capacity)?;
