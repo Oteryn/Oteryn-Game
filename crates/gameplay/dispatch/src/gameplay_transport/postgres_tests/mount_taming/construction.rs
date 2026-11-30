@@ -56,7 +56,7 @@ pub(super) fn machine_map(
             })
         },
     )
-    .map_err(debug)
+    .map_err(|error| debug(error).into())
 }
 
 pub(super) async fn run(
