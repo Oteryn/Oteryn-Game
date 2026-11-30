@@ -287,7 +287,7 @@ async fn seed_values(h: &Harness) -> TestResult {
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
         .execute(&mut *tx)
         .await?;
     let uuid = |n| crate::durability::item_fee_burn::test_support::uuid(n);

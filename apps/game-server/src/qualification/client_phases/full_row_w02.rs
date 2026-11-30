@@ -443,7 +443,7 @@ async fn defeat(
         let mut at = from;
         for direction in path {
             at = destination(world, at, direction).ok_or("W02 route lost its planned landing")?;
-            harness_support::route_step(client, direction, at).await?;
+            harness_support::route_step_expected(client, direction, at).await?;
             check_collateral(client)?;
         }
         if tile(client.world_spatial().actor_position)? != lever {

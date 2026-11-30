@@ -1,7 +1,7 @@
 //! Selected quest tools retain a live target through the fenced value commit.
 use super::{
     ComposedFreshAdmission,
-    connection::{UseCommand, UseOutcome},
+    connection::{UseCommand, UseOutcome, UseOwnerError},
     item_ref_admission::NativeItemWeights,
     item_view::ItemKey,
 };
@@ -194,7 +194,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: &UseIntent,
         source: Option<ItemKey>,
         corpse: Option<[u8; 16]>,
-    ) -> Result<Option<UseOutcome>, ()> {
+    ) -> Result<Option<UseOutcome>, UseOwnerError> {
         use crate::durability::quest_state::{
             QuestCause, QuestTransitionOutcome, QuestTransitionRequest,
         };
@@ -219,22 +219,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             disposition,
             ..UseOutcome::rejected()
         };
-        if let Some(matches) = self
-            .root
-            .reconcile_quest_carried_use(
-                self.character,
-                item_fence.character_id,
-                command_ref,
-                encoded.clone(),
-            )
-            .await
-            .map_err(|_| ())?
-        {
-            if matches && intent.use_with_map_item.is_some() {
-                self.states.loop_ground.invalidate();
-                self.refresh_quest_session(command.game_session_id, false)
-                    .await;
-            }
+        // This is a historical read. A cancelled SQL statement cannot have
+        // applied the current USE, so retry it with the original binding.
+        let receipt = UseOwnerError::read(self.root, async || {
+            self.root
+                .reconcile_quest_carried_use(
+                    self.character,
+                    item_fence.character_id,
+                    command_ref,
+                    encoded.clone(),
+                )
+                .await
+                .map_err(UseOwnerError::CarriedQuestReceipt)
+        })
+        .await?;
+        if let Some(matches) = receipt {
             return Ok(Some(outcome(if matches {
                 UseDisposition::Committed
             } else {
@@ -280,7 +279,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         inventory: &inventory,
                     }),
                 )
-                .await;
+                .await
+                .map_err(Into::into);
         };
         let Some(item) = inventory
             .backpack
@@ -322,7 +322,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         if bound.is_empty() {
             return if corpse.is_some() || intent.use_with.is_some() {
-                use_selected().await
+                use_selected().await.map_err(Into::into)
             } else {
                 Ok(None)
             };
@@ -405,7 +405,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         && c.carried_item.as_deref() == Some(&item.definition.production_key)
                 })
             {
-                return use_selected().await;
+                return use_selected().await.map_err(Into::into);
             }
             return Ok(Some(outcome(UseDisposition::Rejected)));
         };

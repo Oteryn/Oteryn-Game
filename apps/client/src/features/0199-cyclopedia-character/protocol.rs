@@ -8,10 +8,33 @@ impl Outbox {
             .details_selected = selected;
     }
 
+    pub(in crate::play) fn blessing_holdings_initialize(&self, selected: bool) {
+        lock(&self.0).cyclopedia_character.blessings.holdings_selected = selected;
+    }
+
+    pub(in crate::play) fn blessing_holdings_result(&self, result: &GatedCommandResult) {
+        oteryn_client_ui::cyclopedia_character::apply_blessing_holdings(
+            &mut lock(&self.0).cyclopedia_character.blessings,
+            result,
+        );
+    }
+
+    #[cfg(test)]
     pub(in crate::play) fn cyclopedia_character_initialize(&self, selected: bool) {
+        self.cyclopedia_character_initialize_with_gallery(selected, false);
+    }
+
+    pub(in crate::play) fn cyclopedia_character_initialize_with_gallery(
+        &self,
+        selected: bool,
+        owned_selected: bool,
+    ) {
         let mut mailbox = lock(&self.0);
-        mailbox.cyclopedia_character.selected = selected;
-        mailbox.cyclopedia_character.blessings = Default::default();
+        let panel = &mut mailbox.cyclopedia_character;
+        panel.selected = selected;
+        panel.blessings = Default::default();
+        panel.gallery = Default::default();
+        panel.gallery.owned_selected = owned_selected;
     }
     /// Capabilities 487 and 488 append fields to the tab replies of a session that selected them.
     pub(in crate::play) fn cyclopedia_character_extensions(&self, vocation: bool, deaths: bool) {
@@ -20,6 +43,17 @@ impl Outbox {
                 vocation,
                 death_details: deaths,
             };
+    }
+    pub(in crate::play) fn kill_credits_initialize(&self, selected: bool) {
+        let mut mailbox = lock(&self.0);
+        let credits = &mut mailbox.cyclopedia_character.kill_credits;
+        *credits = Default::default();
+        credits.selected = selected;
+    }
+    pub(in crate::play) fn movement_speed_initialize(&self, selected: bool) {
+        let mut mailbox = lock(&self.0);
+        mailbox.cyclopedia_character.movement_speed_selected = selected;
+        mailbox.cyclopedia_character.movement_speed = None;
     }
     pub(in crate::play) fn holdings_initialize(&self, selected: bool) {
         lock(&self.0).cyclopedia_character.holdings_selected = selected;

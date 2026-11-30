@@ -2,15 +2,24 @@
   "mechanic": "0611-cyclopedia-owned-gallery",
   "kind": "handlers",
   "id": "0611-cyclopedia-owned-gallery-reply",
-  "status": "unsupported",
+  "status": "supported",
   "commands": [],
+  "shared_commands": [
+    388
+  ],
   "direction": "server_to_client",
-  "reason": "The ownership and acquisition-source gallery is pending client wiring.",
+  "capability": 611,
+  "entry": "protocol.rs::decode",
+  "push_messages": [
+    "CyclopediaOwnedGalleryReply"
+  ],
+  "reducer": "protocol.rs::decode",
+  "test": "protocol.rs::gap_0611_owned_gallery_rejects_a_reply_for_another_source_or_page",
   "not_applicable": {
-    "state": "The server returns a request-scoped page.",
-    "protocol": "The ownership and acquisition-source gallery is pending client wiring.",
-    "view": "The ownership and acquisition-source gallery is pending client wiring.",
-    "input": "The ownership and acquisition-source gallery is pending client wiring.",
-    "settings": "The capability adds no client setting."
+    "state": "The Cyclopedia character gallery retains the confirmed page and acquisition sources.",
+    "protocol": "The gallery codec decodes selector 136 and its acquisition-source masks.",
+    "view": "The Cyclopedia and outfit editor display the server-confirmed ownership and sources.",
+    "input": "The Cyclopedia and outfit editor send the shared gallery command with the selected source and offset.",
+    "settings": "Source filters are transient."
   }
 }

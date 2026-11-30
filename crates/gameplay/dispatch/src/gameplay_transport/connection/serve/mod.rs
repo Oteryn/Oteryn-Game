@@ -21,6 +21,8 @@ mod idle;
 mod inbound;
 mod integrity;
 mod inventory_capacity;
+#[cfg(test)]
+pub(in crate::gameplay_transport) mod melee_tick_test;
 mod party_membership;
 mod party_skull;
 mod player_trade;
@@ -42,6 +44,19 @@ use outbound::write_frame;
 mod result;
 mod route;
 mod use_effects;
+
+#[cfg(test)]
+#[derive(Default)]
+pub(in crate::gameplay_transport) struct CommandCheckoutGate {
+    pub(in crate::gameplay_transport) ready: tokio::sync::Notify,
+    pub(in crate::gameplay_transport) proceed: tokio::sync::Notify,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static COMMAND_CHECKOUT_GATE:
+        std::sync::Arc<CommandCheckoutGate>;
+}
 
 /// Observe a slow owner without cancelling, retrying or extending its work. One pending
 /// event is emitted even if it never returns; normal fast calls remain silent.
@@ -188,26 +203,90 @@ impl Drop for ServeState {
 enum ServeEnd {
     Transferred(Box<AdmittedSession>),
     Disconnected,
+    Failure {
+        command_id: Option<u64>,
+        source: &'static str,
+        error: String,
+    },
     ControlLost(&'static str),
     LoggedOut,
     Closed(FoundationProtocolError),
 }
 
+impl From<CommandFailure> for ServeEnd {
+    fn from(failure: CommandFailure) -> Self {
+        Self::Failure {
+            command_id: None,
+            source: failure.stage,
+            error: failure.kind,
+        }
+    }
+}
+
+fn command_type_of(frame: &[u8]) -> Option<u32> {
+    let envelope = decode_wire_envelope(frame).ok()?;
+    envelope
+        .client_command(envelope.connection_generation())
+        .ok()
+        .map(|command| command.command_type)
+}
+
 impl ServeEnd {
-    #[track_caller]
-    fn finish(self, admitted: AdmittedSession) -> ConnectionEnd {
-        self.finish_with_phase(admitted, None)
+    fn in_phase(self, stage: &'static str) -> Self {
+        match self {
+            Self::Disconnected => CommandFailure::new(stage, "OutcomeUnavailable").into(),
+            end => end,
+        }
+    }
+
+    fn log_command_close(
+        &self,
+        admitted: AdmittedSession,
+        command_type: Option<u32>,
+        phase: &'static str,
+    ) {
+        let (stage, kind) = match self {
+            Self::Failure { source, error, .. } => (*source, error.clone()),
+            Self::Closed(error) => (phase, format!("{error:?}")),
+            Self::Disconnected => (phase, "OutcomeUnavailable".to_owned()),
+            Self::ControlLost(stage) => (*stage, "ControlLost".to_owned()),
+            Self::LoggedOut => (phase, "LoggedOut".to_owned()),
+            Self::Transferred(_) => return,
+        };
+        let command = command_type.map_or_else(|| "unknown".to_owned(), |kind| kind.to_string());
+        operator_event(&format!(
+            "event=serve_command_close stage={stage} kind={kind} command={command} next_command_id={}",
+            admitted.continuity.next_command_id,
+        ));
+    }
+
+    fn failure(source: &'static str, error: impl std::fmt::Debug) -> Self {
+        CommandFailure::coded(source, error).into()
+    }
+
+    fn for_command(mut self, id: u64) -> Self {
+        if let Self::Failure { command_id, .. } = &mut self {
+            *command_id = Some(id);
+        }
+        self
     }
 
     #[track_caller]
-    fn finish_with_phase(
+    fn finish(self, admitted: AdmittedSession) -> ConnectionEnd {
+        self.finish_with_command(admitted, None, None)
+    }
+
+    #[track_caller]
+    fn finish_with_command(
         self,
         admitted: AdmittedSession,
         phase: Option<&'static str>,
+        command: Option<u32>,
     ) -> ConnectionEnd {
+        self.log_command_close(admitted, command, phase.unwrap_or("serve"));
         let reason = match &self {
             Self::Transferred(_) => "transferred",
-            Self::Disconnected => "disconnected",
+            Self::Disconnected | Self::Failure { .. } => "disconnected",
             Self::ControlLost(_) => "control_lost",
             Self::LoggedOut => "logged_out",
             Self::Closed(_) => "protocol_error",
@@ -216,16 +295,35 @@ impl ServeEnd {
             Self::ControlLost(path) => format!(" path={path}"),
             _ => String::new(),
         };
+        let cause = match &self {
+            Self::Failure {
+                command_id: Some(command_id),
+                source,
+                error,
+            } => {
+                operator_event(&format!(
+                    "event=serve_command_end error={error} command_id={command_id} source={source} next_command_id={}",
+                    admitted.continuity.next_command_id,
+                ));
+                format!(" command_id={command_id} error={error} failure_source={source}")
+            }
+            Self::Failure { source, error, .. } => {
+                format!(" error={error} failure_source={source}")
+            }
+            _ => String::new(),
+        };
         let phase = phase.map_or_else(String::new, |phase| format!(" phase={phase}"));
         operator_event(&format!(
-            "event=serve_end reason={reason}{path}{phase} source={} next_command_id={} server_sequence={}",
+            "event=serve_end reason={reason}{path}{phase}{cause} source={} next_command_id={} server_sequence={}",
             std::panic::Location::caller(),
             admitted.continuity.next_command_id,
             admitted.continuity.server_sequence,
         ));
         match self {
             Self::Transferred(next) => ConnectionEnd::AdmittedThenDisconnected(*next),
-            Self::Disconnected => ConnectionEnd::AdmittedThenDisconnected(admitted),
+            Self::Disconnected | Self::Failure { .. } => {
+                ConnectionEnd::AdmittedThenDisconnected(admitted)
+            }
             Self::ControlLost(_) => ConnectionEnd::AdmittedThenControlLost(admitted),
             Self::LoggedOut => ConnectionEnd::AdmittedThenLoggedOut(admitted),
             Self::Closed(error) => ConnectionEnd::AdmittedThenClosed(admitted, error),
@@ -265,6 +363,12 @@ where
     let mut require_session_binding = false;
     let mut handoff_effect_start = None;
     loop {
+        crate::durability::set_holder_session_generations(
+            admitted.continuity.connection_generation,
+            admitted
+                .item_fence
+                .map(|fence| fence.character_lease_generation),
+        );
         let authority = scoped_authority.as_ref().unwrap_or(root_authority);
         match authority.resolve_native_scope(admitted).await {
             Ok(Some(next)) => scoped_authority = Some(next),
@@ -325,6 +429,16 @@ where
         );
         let Some(actor) = admitted.runtime_actor.filter(|_| playable) else {
             record_join_progress("held_unplayable", admitted.first_entry);
+            operator_event(&format!(
+                "event=join_refused phase=held_unplayable error={:?} command_id={}",
+                admitted.first_entry, admitted.continuity.next_command_id,
+            ));
+            if admitted.first_entry == FirstEntryOutcome::RefusedUnavailable {
+                let generation = admitted.continuity.connection_generation;
+                send_join_unavailable(stream, generation).await;
+                return ServeEnd::Closed(FoundationProtocolError::SessionJoinUnavailable)
+                    .finish_with_command(admitted, Some("held_unplayable"), None);
+            }
             return hold_refused(stream, admitted, policy).await;
         };
         record_join_progress("baseline", admitted.first_entry);
@@ -346,7 +460,18 @@ where
         .await
         {
             Ok(session) => session,
-            Err(end) => return end.finish(admitted),
+            Err(end) => {
+                let error = match &end {
+                    ServeEnd::Closed(error) => format!("{error:?}"),
+                    ServeEnd::ControlLost(path) => (*path).to_owned(),
+                    _ => "JoinEnded".into(),
+                };
+                operator_event(&format!(
+                    "event=join_refused phase=prepare error={error} command_id={}",
+                    admitted.continuity.next_command_id,
+                ));
+                return end.finish_with_command(admitted, Some("prepare"), None);
+            }
         };
         if let Some((frames, liveness, cadence)) = repaired_io {
             session.frames = frames;
@@ -375,6 +500,11 @@ where
             if server_messages.is_none() {
                 return ServeEnd::Disconnected.finish(session.admitted);
             }
+        }
+        // Seed capacity after the snapshot and any mandatory activity acknowledgement.
+        if let Err(end) = inventory_capacity::refresh(stream, authority, &mut session).await {
+            authority.player_trade_disconnected(session.admitted.game_session_id);
+            return end.finish(authority.current_activity_connection(session.admitted));
         }
         let mut live_started = false;
         loop {
@@ -495,6 +625,20 @@ where
                 next_staff_refresh = tokio::time::Instant::now() + VISIBILITY_REFRESH;
             }
             let inbound_phase = next.phase();
+            let inbound_command = match &next {
+                poll::Next::Frame(Ok(frame)) | poll::Next::Held(frame, ..) => {
+                    command_type_of(frame)
+                }
+                _ => None,
+            };
+            if let poll::Next::Frame(Err(error)) = &next {
+                operator_event(&format!(
+                    "event=serve_read_failed phase={inbound_phase} error={:?} os_error={:?} command_id={}",
+                    error.kind(),
+                    error.raw_os_error(),
+                    session.admitted.continuity.next_command_id,
+                ));
+            }
             let received = observed(
                 inbound_phase,
                 Box::pin(inbound::receive(stream, authority, &mut session, next)),
@@ -505,12 +649,16 @@ where
                 Ok(None) => continue,
                 Err(end) => {
                     authority.player_trade_disconnected(session.admitted.game_session_id);
-                    return end.finish_with_phase(
+                    // A frame read error is transport loss. Required holder
+                    // expiry is returned later as a normal command result.
+                    return end.finish_with_command(
                         authority.current_activity_connection(session.admitted),
                         Some(inbound_phase),
+                        inbound_command,
                     );
                 }
             };
+            let command_type = command_type_of(&input.frame);
             if let Err(end) = observed(
                 "command",
                 Box::pin(command::execute(stream, authority, &mut session, input)),
@@ -526,12 +674,24 @@ where
                     integrity = std::mem::take(&mut session.integrity);
                     break;
                 }
-                operator_event(&format!(
-                    "event=serve_command_end next_command_id={}",
-                    session.admitted.continuity.next_command_id,
-                ));
+                if !matches!(
+                    end,
+                    ServeEnd::Failure {
+                        command_id: Some(_),
+                        ..
+                    }
+                ) {
+                    operator_event(&format!(
+                        "event=serve_command_end next_command_id={}",
+                        session.admitted.continuity.next_command_id,
+                    ));
+                }
                 authority.player_trade_disconnected(session.admitted.game_session_id);
-                return end.finish(authority.current_activity_connection(session.admitted));
+                return end.finish_with_command(
+                    authority.current_activity_connection(session.admitted),
+                    Some("command"),
+                    command_type,
+                );
             }
         }
     }

@@ -100,7 +100,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         source: Option<ItemKey>,
         item_target: Option<ItemKey>,
         visible: bool,
-    ) -> Result<Option<UseOutcome>, ()> {
+    ) -> Result<Option<UseOutcome>, crate::gameplay_transport::connection::UseOwnerError> {
         self.0
             .tame_mount(actor, command, intent, source, item_target, visible)
             .await

@@ -1,0 +1,19 @@
+{
+  "mechanic": "0011-world-interaction",
+  "kind": "handlers",
+  "id": "0011-world-interaction-command-31",
+  "status": "supported",
+  "commands": [
+    31
+  ],
+  "direction": "client_to_server",
+  "capability": 11,
+  "entry_owner": "native",
+  "entry": "features/0011-world-interaction/protocol.rs::Outbox::world_context_run",
+  "test": "play/wire_frame_tests.rs::cgap_0011_world_interaction",
+  "not_applicable": {
+    "protocol": "Bed sleep uses command 31, and object use shares core USE.",
+    "view": "The world context menu and action feedback present server results.",
+    "settings": "This capability adds no client settings."
+  }
+}

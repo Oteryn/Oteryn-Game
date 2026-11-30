@@ -77,8 +77,8 @@ async fn accepted(
     Ok(payload)
 }
 
-async fn finish(client: &mut DevClientSession) -> TestResult {
-    let (result, detail, _, _) = logout_retrying_busy(client).await?;
+async fn finish(client: &mut DevClientSession, clients: &SeamClients<'_>) -> TestResult {
+    let (result, detail, _, _) = harness_support::asserted_logout(client, clients.url).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());
     }
@@ -295,17 +295,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let mut predecessor = connect_character(clients, 0x7c, 0).await?;
     let previous = *predecessor.join_snapshot().game_session_id.as_bytes();
     let pending = setup_pending(state(&mut predecessor).await?)?;
-    finish(&mut predecessor).await?;
+    finish(&mut predecessor, clients).await?;
     drop(predecessor);
     seed_history(clients, &previous, pending).await?;
     let mut client = connect_character(clients, 0x7c, 0).await?;
     let outcome = verdict::observe(body(&mut client, clients)).await;
-    let closed = verdict::observe(finish(&mut client)).await;
+    let closed = verdict::observe(finish(&mut client, clients)).await;
     let data = outcome?;
     closed?;
     let mut fresh = connect_character(clients, 0x7d, 0).await?;
     let checked = verdict::observe(verify(&mut fresh, clients, &data)).await;
-    let closed = verdict::observe(finish(&mut fresh)).await;
+    let closed = verdict::observe(finish(&mut fresh, clients)).await;
     checked?;
     closed
 }
