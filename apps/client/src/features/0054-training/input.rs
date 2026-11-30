@@ -13,12 +13,19 @@ pub(in crate::play) fn submit(
     intent: Intent,
 ) {
     let panel = &mut mailbox.properties.training;
-    if !panel.selected {
+    if !panel.selected
+        || (matches!(intent, Intent::CompareSkills | Intent::ChooseSkill(_))
+            && !panel.choice_selected)
+    {
         panel.feedback = tr!("Unavailable in this session").into();
         return;
     }
     if panel.pending {
         panel.feedback = tr!("Waiting for the server").into();
+        return;
+    }
+    if matches!(intent, Intent::ChooseSkill(_)) && panel.skills.is_none() {
+        panel.feedback = tr!("Invalid training action").into();
         return;
     }
     match super::protocol::command(panel, intent) {
