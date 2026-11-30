@@ -272,7 +272,7 @@ where
             .await
             .map_err(JoinFailure::Delivered)?;
     }
-    live(
+    let mut state = live(
         authority,
         admitted,
         policy,
@@ -288,7 +288,9 @@ where
         },
     )
     .await
-    .map_err(JoinFailure::Delivered)
+    .map_err(JoinFailure::Delivered)?;
+    state.ordinary_activity_session = ordinary_activity_session;
+    Ok(state)
 }
 
 /// A reconnect closes focus in the snapshot. Deliver the committed command's
@@ -522,7 +524,7 @@ async fn live<A: FreshAdmissionAuthority>(
         input_after_refresh: false,
         next_periodic_refresh: 0,
         activity_ack: None,
-        ordinary_activity_session,
+        ordinary_activity_session: None,
         cast_chat_revision: u64::from(cast_chat_active),
         require_session_binding: false,
         spell_catalog,

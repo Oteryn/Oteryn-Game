@@ -81,9 +81,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         // House's older virtual custody remains its own accepted protocol path.
         if actor.runtime_scope() != fence.runtime_scope {
-            // The durable lookup found no activity destination/return on this
-            // session. Those bindings are only inserted on new GameSession IDs.
-            return Ok(ActivityScopeProjection::Ordinary);
+            return Ok(ActivityScopeProjection::Unclassified);
         }
         let handoffs = ActivityHandoffOwner::new(self.root.clone());
         let retry =
@@ -100,7 +98,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|_| ())?
         else {
-            return Ok(None);
+            // Destination and return bindings are only inserted on new GameSession IDs.
+            return Ok(ActivityScopeProjection::Ordinary);
         };
         if candidate.current_session != admitted.game_session_id
             || candidate.runtime_scope != fence.runtime_scope
