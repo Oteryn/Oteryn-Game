@@ -23,7 +23,7 @@ pub(super) const BAG_ID: u32 = 6506;
 const BUNDLES_TO_BUY: u32 = 2;
 const MESSENGER_NAME: &str = "Messenger of Santa";
 // Crystal 201189f8 data-global/npc/messenger_of_santa.lua:11.
-// Stop walking close enough to talk even at the edge of the spawn radius.
+// Prefer a tile within talk range even at the edge of the spawn radius.
 const MESSENGER_WANDER_RADIUS: u32 = 2;
 
 pub(super) fn quantities(client: &DevClientSession) -> TestResult<BTreeMap<u32, u64>> {
@@ -154,6 +154,29 @@ fn is_messenger_in_talk_range(
             <= npc::TALK_RANGE_TILES
 }
 
+fn messenger_route(
+    from: TilePos,
+    placements: &[oteryn_world_bundle::npc::Placement],
+    landing: impl Fn(TilePos, StepDirection) -> Option<TilePos>,
+) -> Option<Vec<StepDirection>> {
+    let guaranteed_range = npc::TALK_RANGE_TILES - MESSENGER_WANDER_RADIUS;
+    // Walls can make the guaranteed range unreachable. The caller still
+    // waits to observe the live merchant within talk range before sending TALK.
+    (guaranteed_range..=npc::TALK_RANGE_TILES).find_map(|range| {
+        route_with_landings(
+            from,
+            |at| {
+                placements.iter().any(|p| {
+                    p.floor == at.floor
+                        && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y))) <= range
+                })
+            },
+            |_| true,
+            &landing,
+        )
+    })
+}
+
 async fn quote(
     client: &mut DevClientSession,
     world: &BundleWorld,
@@ -165,16 +188,11 @@ async fn quote(
         .iter()
         .find(|entry| entry.key == "oteryn:npc.messenger_of_santa")
         .ok_or("step 2: compiled world has no Messenger of Santa acquisition actor")?;
-    let path = route(world, tile(client.world_spatial().actor_position)?, |at| {
-        seller
-            .placements
-            .iter()
-            .any(|p| {
-                p.floor == at.floor
-                    && u32::from(at.x.abs_diff(p.x).max(at.y.abs_diff(p.y)))
-                        + MESSENGER_WANDER_RADIUS <= npc::TALK_RANGE_TILES
-            })
-    })
+    let path = messenger_route(
+        tile(client.world_spatial().actor_position)?,
+        &seller.placements,
+        |at, direction| destination(world, at, direction),
+    )
     .ok_or("step 2: no player-walk route to Messenger of Santa")?;
     walk(client, world, &path).await?;
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
@@ -449,6 +467,34 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn messenger_route_can_stop_outside_the_enclosed_shop() {
+        use oteryn_world_bundle::npc::{Direction, Placement};
+
+        let anchor = Placement {
+            x: 20,
+            y: 20,
+            floor: -7,
+            direction: Direction::South,
+        };
+        // The shop wall keeps reachable street tiles outside the radius that
+        // would guarantee range for every possible position of the merchant.
+        let street = TilePos {
+            x: anchor.x,
+            y: anchor.y + 3,
+            floor: anchor.floor,
+        };
+        let from = TilePos { y: street.y + 1, ..street };
+        let landing = |at, step| (at == from && step == StepDirection::North).then_some(street);
+        assert_eq!(
+            messenger_route(from, &[anchor], landing),
+            Some(vec![StepDirection::North]),
+        );
+        assert_eq!(messenger_route(from, &[anchor], |_, _| None), Some(vec![]));
+        let out_of_range = TilePos { y: from.y + 1, ..from };
+        assert_eq!(messenger_route(out_of_range, &[anchor], |_, _| None), None);
+    }
 
     #[test]
     fn quote_selects_a_wandering_messenger_within_talk_range() -> TestResult {
