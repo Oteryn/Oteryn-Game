@@ -1,4 +1,5 @@
 use super::quest_dialogue::{Choice, Topic};
+use crate::durability::DurabilityError;
 use oteryn_gameplay_quests::quest::hive_access::{BUY, FAVOUR};
 use std::collections::BTreeMap;
 
@@ -13,8 +14,8 @@ pub(super) fn select(
     text: &str,
     topic: &Topic,
     tracks: &BTreeMap<String, i64>,
-    hive_open: bool,
-) -> Option<Choice> {
+    hive_open: Result<bool, DurabilityError>,
+) -> Result<Option<Choice>, DurabilityError> {
     let offered = topic.value.as_deref() == Some(BUY);
     let (transition, next_topic, reply) = match text {
         "yes" if offered => (
@@ -30,7 +31,7 @@ pub(super) fn select(
                     Topic::default(),
                     "Complete missions to earn fifty Favour Points before buying the seven-day scent.",
                 )
-            } else if !hive_open {
+            } else if !hive_open? {
                 (
                     None,
                     Topic::default(),
@@ -47,13 +48,13 @@ pub(super) fn select(
                 )
             }
         }
-        _ => return None,
+        _ => return Ok(None),
     };
-    Some(Choice {
+    Ok(Some(Choice {
         transition,
         next_topic: Some(next_topic),
         reply: vec![reply.into()],
-    })
+    }))
 }
 
 #[cfg(test)]
@@ -61,10 +62,10 @@ mod tests {
     use super::*;
 
     #[test]
-    fn hive_scent_requires_an_offer_and_confirmation() -> Result<(), &'static str> {
+    fn hive_scent_requires_an_offer_and_confirmation() -> Result<(), Box<dyn std::error::Error>> {
         let tracks = BTreeMap::from([(FAVOUR.into(), 50)]);
         let idle = Topic::default();
-        assert!(select("yes", &idle, &tracks, true).is_none());
+        assert!(select("yes", &idle, &tracks, Ok(true))?.is_none());
         for keyword in [
             "reward",
             "rewards",
@@ -73,21 +74,26 @@ mod tests {
             "pheronome",
             "permit",
         ] {
-            let offer = select(keyword, &idle, &tracks, true).ok_or("missing Hive scent offer")?;
+            let offer =
+                select(keyword, &idle, &tracks, Ok(true))?.ok_or("missing Hive scent offer")?;
             assert_eq!(offer.transition, None);
             let pending = offer.next_topic.ok_or("missing confirmation topic")?;
-            let decline = select("no", &pending, &tracks, true).ok_or("missing decline")?;
+            let decline = select("no", &pending, &tracks, Ok(true))?.ok_or("missing decline")?;
             assert_eq!(decline.transition, None);
             assert_eq!(decline.next_topic, Some(idle.clone()));
-            let confirm = select("yes", &pending, &tracks, true).ok_or("missing confirmation")?;
+            let confirm =
+                select("yes", &pending, &tracks, Ok(true))?.ok_or("missing confirmation")?;
             assert_eq!(confirm.transition.as_deref(), Some(BUY));
             assert_eq!(confirm.next_topic, Some(idle.clone()));
         }
-        let insufficient =
-            select("reward", &idle, &BTreeMap::new(), true).ok_or("missing refusal")?;
-        assert_eq!(insufficient.transition, None);
-        assert_eq!(insufficient.next_topic, Some(idle.clone()));
-        let closed = select("reward", &idle, &tracks, false).ok_or("missing closed-Hive reply")?;
+        for stage in [Ok(true), Err(DurabilityError::RootUnavailable)] {
+            let insufficient =
+                select("reward", &idle, &BTreeMap::new(), stage)?.ok_or("missing refusal")?;
+            assert_eq!(insufficient.transition, None);
+            assert_eq!(insufficient.next_topic, Some(idle.clone()));
+        }
+        let closed =
+            select("reward", &idle, &tracks, Ok(false))?.ok_or("missing closed-Hive reply")?;
         assert_eq!(closed.transition, None);
         assert_eq!(closed.next_topic, Some(idle));
         assert_eq!(

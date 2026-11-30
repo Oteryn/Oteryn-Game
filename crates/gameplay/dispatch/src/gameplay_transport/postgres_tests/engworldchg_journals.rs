@@ -844,6 +844,7 @@ async fn hive_journey(
         // Simulate the Hive closing/reopening while this NPC conversation stays live.
         sqlx::query("UPDATE game_world_change_counters SET state=jsonb_set(state,'{stage}',to_jsonb($1::integer)) WHERE world_id=encode($2,'hex')::uuid AND change_key=$3")
             .bind(stage).bind(world.as_bytes().as_slice()).bind(kind.key()).execute(&h.pool).await?;
+        h.root.await_ready().await?;
         assert_eq!(
             h.root.world_changes(world, 2).await?.ok_or("Hive stage")?.counter_stages[kind.index()],
             u8::try_from(stage)?,
@@ -861,6 +862,14 @@ async fn hive_journey(
         (&["hi", "reward", "offers", "yes"], None),
         (&["Hi", "Rewards", "Yes"], None), // Documented Orockle purchase transcript.
     ] {
+        let repeat_quote = words == ["Hi", "Rewards", "Yes"];
+        let quote_command = crate::gameplay_transport::connection::UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: serial + 2,
+            // The advisory quote requires no item fence. This keeps marriage receipt
+            // reconciliation from taking the holder before the Hive stage lookup.
+            item_fence: None,
+        };
         owner.clock_origin = owner
             .clock_origin
             .checked_sub(std::time::Duration::from_secs(2))
@@ -880,8 +889,39 @@ async fn hive_journey(
         let before = admitted.continuity.npc;
         let results = super::questl2_fixture::wire_sequence_observed(
             owner, admitted, commands, async |index, _| {
+                if repeat_quote && index == 0 {
+                    h.root.await_ready().await?;
+                }
                 if index == 1 {
                     assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
+                    if repeat_quote {
+                        h.root.await_ready().await?;
+                        let mut holder = h.root.try_acquire_ready()?;
+                        assert!(matches!(
+                            h.root.world_changes(world, 2).await,
+                            Err(crate::durability::DurabilityError::RootUnavailable)
+                        ));
+                        // Hold the connection only during NPC talk so wire ingress can run normally.
+                        let unavailable = owner
+                            .npc_talk(
+                                actor,
+                                quote_command,
+                                NpcTalkIntent {
+                                    npc_actor: orockle,
+                                    text: "Rewards".into(),
+                                },
+                            )
+                            .await;
+                        holder.return_to_pool().await;
+                        h.root.await_ready().await?;
+                        assert_eq!(unavailable.disposition, NpcIntentDisposition::Rejected);
+                        assert!(!unavailable.unknown);
+                        assert_eq!(
+                            unavailable.conversation.ok_or("missing retry reply")?.lines,
+                            ["I cannot check whether the Hive is open right now. Please try again."]
+                        );
+                        assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
+                    }
                 }
                 if closed_after == Some(index) {
                     set_hive_stage(1).await?;
