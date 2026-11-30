@@ -2702,6 +2702,8 @@ pub(super) async fn journeys(
                 release_row_characters(clients).await
             })
             .await;
+            full_e2ef4::run_guild(clients).await;
+            release_row_characters(clients).await?;
         }
         if groups.runs("f4") {
             include!("full_e2ef4_mount.rs");

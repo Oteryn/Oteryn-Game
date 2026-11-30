@@ -1146,18 +1146,12 @@ stage_rows() { grep -oE "e2e_all scenario=[^ ]+ status=$2( |$)" "$1" | sed -E 's
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
 
-s03_full_selected() {
+s03_selected() {
   [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 1
   local groups=${NODE_BOOT_E2E_ONLY:-}
   groups=${groups//[[:space:]]/}
-  [[ -z "$groups" || ",$groups," == *,f4,* ]]
-}
-
-s03_selected() {
-  [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 1
-  s03_full_selected && return 0
-  local groups=${NODE_BOOT_E2E_ONLY:-}
-  [[ ",${groups//[[:space:]]/}," == *,rows,* ]] || return 1
+  [[ -z "$groups" || ",$groups," == *,f4,* ]] && return 0
+  [[ ",$groups," == *,rows,* ]] || return 1
   local batch=${OTERYN_E2E_ROW_BATCH:-0:15}
   [[ "$batch" == all ]] && return 0
   [[ "$batch" =~ ^[+]?([0-9]{1,7}):[+]?([0-9]{1,7})$ ]] || return 1
@@ -1224,9 +1218,7 @@ stage() { # name prerequisite... -- function
   set -e
   if [[ $rc == 0 && "$name" == seam_stages ]] && s03_selected; then
     s03_evidence "$WORK/stage-$name.log" || rc=1
-    if s03_full_selected; then
-      s03_full_evidence "$WORK/stage-$name.log" || rc=1
-    fi
+    s03_full_evidence "$WORK/stage-$name.log" || rc=1
   fi
   evidence "stage=$name state=finish world_bundle=$NODE_BOOT_WORLD exit=$rc"
   echo "::endgroup::"

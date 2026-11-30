@@ -171,7 +171,6 @@ pub(super) async fn run(
             finish_row(client, row, result).await;
         }};
     }
-    row!("S03", S03, guild);
     {
         let mut row = Row::new("E2EF4", "E01", E01)
             .evidence(EVIDENCE, EVIDENCE)
@@ -1583,6 +1582,20 @@ async fn party(
         return Err(format!("party peer cleanup logout refused: {cleanup}; attempts={attempts}; busy_timed_out={busy_timed_out}; journey={result:?}").into());
     }
     result
+}
+
+pub(super) async fn run_guild(clients: &SeamClients<'_>) {
+    let mut row = Row::new("E2EF4", "S03", S03).evidence(EVIDENCE, EVIDENCE).gap_lines();
+    let watch = row.watch();
+    let result = watch
+        .bound(Duration::from_secs(240), "native guild journey deadline", async {
+            let mut client = super::connect_world(clients, 0x80).await?;
+            let result = guild(&mut row, &mut client).await;
+            super::harness_support::asserted_logout(&mut client, clients.url).await?;
+            result
+        })
+        .await;
+    row.finish(&result);
 }
 
 async fn guild(row: &mut Row, client: &mut DevClientSession) -> TestResult {

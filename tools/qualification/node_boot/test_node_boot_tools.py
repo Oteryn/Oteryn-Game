@@ -67,7 +67,7 @@ class S03ReplayTests(unittest.TestCase):
         )
         for groups, batch, expected in cases:
             with self.subTest(groups=groups, batch=batch):
-                result = bash(function('s03_full_selected') + '\n' + function('s03_selected') + '\ns03_selected', {
+                result = bash(function('s03_selected') + '\ns03_selected', {
                     'NODE_BOOT_WORLD': '1',
                     'NODE_BOOT_E2E_ONLY': groups,
                     'OTERYN_E2E_ROW_BATCH': batch,
