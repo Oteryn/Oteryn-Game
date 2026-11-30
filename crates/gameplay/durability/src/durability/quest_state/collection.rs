@@ -27,6 +27,7 @@ pub(super) async fn admit(
     let keys: Vec<_> = collection
         .items
         .iter()
+        .filter(|item| item.map_source.is_none())
         .map(|item| item.item.as_str())
         .collect();
     let world = fence.runtime_scope.world_id();
@@ -36,6 +37,21 @@ pub(super) async fn admit(
         return Ok(false);
     }
     for required in &collection.items {
+        if let Some(source) = required.map_source {
+            let picked = super::credited_map_pickup_quantity(
+                tx,
+                fence.character_id.as_bytes(),
+                world.as_bytes(),
+                source,
+                &required.item,
+                Some(command),
+            )
+            .await?;
+            if picked < i64::from(required.count) {
+                return Ok(false);
+            }
+            continue;
+        }
         let mut needed = i64::from(required.count);
         for row in &rows {
             if row.try_get::<&str, _>("definition_production_key")? == required.item

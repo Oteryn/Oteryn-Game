@@ -163,3 +163,28 @@ fn production_fanfare_collect_is_numbered_and_does_not_complete() -> Result<(), 
     assert_eq!(collection.items[0].key_number, Some(3520));
     Ok(())
 }
+
+#[test]
+fn collection_small_ruby_requires_its_exact_native_source() -> Result<(), String> {
+    let mut bindings = Bindings::parse(include_bytes!(
+        "../../../../../../content/quests/authored-bindings/small_ruby_quest.json"
+    ))?;
+    bindings.verify_embedded_recipe_evidence()?;
+    let catalogue = crate::quest::loader::load_embedded_quest_state("small-ruby")
+        .map_err(|error| format!("{error:?}"))?;
+    let stage = &mut bindings.quests[0].stages[0];
+    let Trigger::Collect { collection } = &mut stage.trigger else {
+        return Err("ruby collection".into());
+    };
+    assert!(
+        catalogue
+            .catalogue()
+            .transition(&collection.key)
+            .ok_or("registered ruby transition")?
+            .completes
+    );
+    let source = collection.items[0].map_source.ok_or("native ruby source")?;
+    collection.items[0].map_source = Some(source | 0xff);
+    assert!(bindings.validate().is_err());
+    Ok(())
+}

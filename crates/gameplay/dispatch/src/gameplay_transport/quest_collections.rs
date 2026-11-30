@@ -6,10 +6,27 @@ use oteryn_gameplay_quests::quest::authored_bindings::Trigger;
 pub(super) use after_inventory_change as after_move;
 pub(super) use after_inventory_change as after_reward;
 
+pub(super) async fn after_move_replay(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+) {
+    complete_collections(owner, actor, command, true).await;
+}
+
 pub(super) async fn after_inventory_change(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     command: UseCommand,
+) {
+    complete_collections(owner, actor, command, false).await;
+}
+
+async fn complete_collections(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    command: UseCommand,
+    replay: bool,
 ) {
     let Some(catalogue) = owner.quest_catalogue.as_ref() else {
         return;
@@ -35,6 +52,14 @@ pub(super) async fn after_inventory_change(
                 let Trigger::Collect { collection } = &stage.trigger else {
                     return None;
                 };
+                if replay
+                    && collection
+                        .items
+                        .iter()
+                        .all(|item| item.map_source.is_none())
+                {
+                    return None;
+                }
                 let active = collection.storage.iter().all(|guard| {
                     catalogue.track(&guard.track).is_some_and(|track| {
                         let value = copy

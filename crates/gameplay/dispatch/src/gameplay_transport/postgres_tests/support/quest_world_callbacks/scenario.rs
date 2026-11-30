@@ -2522,9 +2522,11 @@ fn scenario_case(
                 &mut admitted,
                 &h,
                 0,
+                name,
             ))
             .await?;
             if name.ends_with("-reset") {
+                let ruby_catalogue = owner.quest_catalogue.clone();
                 let mut next = super::super::l6_world_pickups_fixtures::cycle(
                     &owner,
                     admitted,
@@ -2594,6 +2596,9 @@ fn scenario_case(
                 owner.active_generation = Some(generation);
                 owner.movement_cells = (&reset_cells).into();
                 owner.rooms = crate::gameplay_transport::SeamRooms::new(None, Some(&reset_room));
+                if name.contains("-credit-") {
+                    owner.quest_catalogue = ruby_catalogue;
+                }
                 owner.reset_epoch = h
                     .root
                     .active_world_reset_epoch(owner.world_id)
@@ -2602,7 +2607,7 @@ fn scenario_case(
                 deps.initialize(&owner).await;
                 owner.admit_progression_session(&mut next).await;
                 Box::pin(super::super::l6_world_pickups_fixtures::exercise(
-                    &owner, &mut next, &h, 1,
+                    &owner, &mut next, &h, 1, name,
                 ))
                 .await?;
                 super::super::l6_world_pickups_fixtures::refuse_old_epoch(&owner, next, &h).await?;

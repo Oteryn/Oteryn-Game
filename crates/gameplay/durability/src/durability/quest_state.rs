@@ -766,6 +766,7 @@ mod wrath_sleeping_dragon;
 
 mod owned_cosmetics;
 mod owned_items;
+pub use owned_items::credited_map_pickup_quantity;
 mod world_access;
 mod writer;
 use storage::*;

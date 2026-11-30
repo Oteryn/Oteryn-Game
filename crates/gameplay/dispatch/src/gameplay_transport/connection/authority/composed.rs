@@ -966,10 +966,14 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
 
     async fn committed_loop_move(
         &self,
-        _actor: ExactActorRef,
+        actor: ExactActorRef,
         command: connection::UseCommand,
     ) -> Option<item_move::LoopMoveReplay> {
-        loop_move::committed_loop_move(self, command).await
+        let replay = loop_move::committed_loop_move(self, command).await;
+        if replay == Some(item_move::LoopMoveReplay::Moved) {
+            quest_collections::after_move_replay(self, actor, command).await;
+        }
+        replay
     }
 
     async fn move_loop_item(
