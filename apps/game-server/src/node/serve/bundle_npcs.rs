@@ -201,7 +201,7 @@ impl TimedNpcSpawns {
         if let Some(active) =
             Self::read_event_contacts(root, world, self.has_event_contacts()).await?
         {
-            self.set_event_contacts_active(active);
+            self.set_event_contacts_active(&active);
         }
         Ok(())
     }
@@ -214,17 +214,16 @@ impl TimedNpcSpawns {
         root: &crate::durability::DurabilityRoot,
         world: crate::foundation::WorldId,
         admitted: bool,
-    ) -> Result<Option<bool>, crate::durability::DurabilityError> {
+    ) -> Result<Option<Vec<(&'static str, bool)>>, crate::durability::DurabilityError> {
         if admitted {
-            return root
-                .world_change_active(world, event_contacts::EVENT)
+            return event_contacts::EventContacts::read_active(root, world)
                 .await
                 .map(Some);
         }
         Ok(None)
     }
 
-    pub(super) fn set_event_contacts_active(&mut self, active: bool) {
+    pub(super) fn set_event_contacts_active(&mut self, active: &[(&'static str, bool)]) {
         self.event_contacts.set_active(active);
     }
 
@@ -924,6 +923,11 @@ pub(crate) mod tests {
             .tick(&mut runtime)
             .map_err(|error| format!("{error:?}"))?;
         assert!(!timed_keys(&runtime).contains(&chip));
+        contacts.set_active(&[("lumberjack", true), (event_contacts::EVENT, false)]);
+        contacts
+            .tick(&mut runtime)
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(timed_keys(&runtime).contains(&chip));
         Ok(())
     }
 

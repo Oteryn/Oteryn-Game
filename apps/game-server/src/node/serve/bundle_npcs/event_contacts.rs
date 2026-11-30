@@ -81,24 +81,22 @@ impl EventContacts {
         self.contacts.is_empty()
     }
 
-    pub(super) async fn refresh(
-        &mut self,
+    pub(super) async fn read_active(
         root: &crate::durability::DurabilityRoot,
         world: WorldId,
-    ) -> Result<(), crate::durability::DurabilityError> {
-        for contact in &mut self.contacts {
-            contact.active = root.world_change_active(world, contact.event).await?;
+    ) -> Result<Vec<(&'static str, bool)>, crate::durability::DurabilityError> {
+        let mut active = Vec::with_capacity(CONTACTS.len());
+        for (event, _, _) in CONTACTS {
+            active.push((event, root.world_change_active(world, event).await?));
         }
-        Ok(())
+        Ok(active)
     }
 
-    pub(super) fn set_active(&mut self, active: bool) {
-        for contact in self
-            .contacts
-            .iter_mut()
-            .filter(|contact| contact.event == EVENT)
-        {
-            contact.active = active;
+    pub(super) fn set_active(&mut self, active: &[(&'static str, bool)]) {
+        for contact in &mut self.contacts {
+            if let Some((_, present)) = active.iter().find(|(event, _)| *event == contact.event) {
+                contact.active = *present;
+            }
         }
     }
 
