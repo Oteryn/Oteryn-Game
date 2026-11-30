@@ -1325,6 +1325,27 @@ fn qualified_protection_zone_at(
 /// occurrence is minted and the death recorded with the cell in the same write, and a dead
 /// player is no target. A failed mint or position read refuses the hit with nothing written.
 impl ChannelSpellStates {
+    pub(super) fn apply_npc_dialogue_damage(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+        session: GameSessionId,
+        amount: u32,
+    ) -> Option<CreatureHit> {
+        self.apply_player_damage_stage(
+            runtime,
+            target,
+            session,
+            crate::player_lethal::PlayerHitKind::Physical,
+            oteryn_protocol_oteryn::analyser::AnalyserDamageSource::None,
+            None,
+            |state| {
+                let available = state.vitals().health.saturating_sub(1);
+                state.after_creature_damage(amount.min(available))
+            },
+        )
+    }
+
     pub(in crate::gameplay_transport) fn apply_creature_damage_native(
         &mut self,
         runtime: &ChannelRuntimeV1,
