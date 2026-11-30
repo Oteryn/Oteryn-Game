@@ -49,16 +49,32 @@ fn unavailable_personal_event(
     {
         return false;
     }
-    let required_world = match (transition.quest.as_str(), transition.key.as_str()) {
+    if native_death
+        && callback.is_none()
+        && matches!(cause, QuestCause::CreatureDeath(_))
+        && transition.world_change.as_deref() == Some("raid:porthope.chakoya_iceberg")
+        && transition.quest == "oteryn:quest.authored.chakoya_iceberg_mini_world_change"
+    {
+        return false;
+    }
+    let (required_world, completes) = match (transition.quest.as_str(), transition.key.as_str()) {
+        (
+            "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+            "oteryn:quest-callback/q115/chakoya-iceberg/s2/crossing",
+        ) => (Some("raid:porthope.chakoya_iceberg"), false),
+        (
+            "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+            "oteryn:quest-callback/q115/chakoya-iceberg/s4/record-patrol",
+        ) => (None, true),
         (
             "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
             "oteryn:quest-callback/m01b/chakoya-iceberg-mini-world-change/s1/entry"
             | "oteryn:quest-callback/m01b/chakoya-iceberg-mini-world-change/s3/entry",
-        ) => None,
+        ) => (None, false),
         (
             "oteryn:quest.authored.fire_from_the_earth_mini_world_change",
             "oteryn:quest-callback/m01b/fire-from-the-earth-mini-world-change/s1/entry",
-        ) => Some("fire_from_the_earth"),
+        ) => (Some("fire_from_the_earth"), false),
         _ => return true,
     };
     if !world_context || !matches!(cause, QuestCause::Step(_)) {
@@ -78,8 +94,8 @@ fn unavailable_personal_event(
             .as_ref()
             .is_some_and(|gate| gate.premium && !gate.regular_blessings && !gate.promotion)
         && callback.world_change.as_deref() == required_world
-        && !transition.completes
-        && transition.experience.is_none()
+        && transition.completes == completes
+        && (completes || transition.experience.is_none())
         && world_callbacks::primary_transition(callback)
             .is_ok_and(|canonical| canonical == *transition))
 }
@@ -1513,7 +1529,9 @@ impl DurabilityRoot {
                         Some(epoch)
                     } else { None };
                     if let Some(change) = transition.world_change.as_deref() {
-                        let active = if change == oteryn_gameplay_quests::quest::shared_world_progress::PERSONAL_SERVER_SAVE_SCOPE {
+                        let active = if change.starts_with("raid:") {
+                            super::super::raid_runner::quest_raid_is_active(&mut tx, &fence, change).await?
+                        } else if change == oteryn_gameplay_quests::quest::shared_world_progress::PERSONAL_SERVER_SAVE_SCOPE {
                             // This scope is private to an explicit daily Quest
                             // profile; it must not activate global event/travel gates.
                             if !catalogue.save_event_restart(&transition.quest).is_some_and(|restart|

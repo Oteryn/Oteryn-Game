@@ -551,15 +551,58 @@ mod tests {
     use crate::raid::{RaidRunAction, RaidRunCursor};
 
     #[test]
+    fn iceberg_raid_waves_wait_for_their_offsets_and_expire()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let catalogue = RaidCatalogue::embedded()?;
+        let raid = catalogue
+            .get(&ProductionKey::new("raid:porthope.chakoya_iceberg")?)
+            .ok_or("iceberg raid")?
+            .select([1; 32], [2; 16])?;
+        let definition = raid.definition;
+        let mut cursor = RaidRunCursor::default();
+        let announcement_at = i64::from(definition.announcements[0].delay_ms);
+        let announcement = cursor
+            .next_due(&definition, 0, announcement_at)?
+            .ok_or("iceberg announcement")?;
+        assert!(matches!(
+            announcement.action,
+            RaidRunAction::Announce { .. }
+        ));
+        cursor = cursor.commit(&announcement)?;
+        assert_eq!(definition.waves.len(), 3);
+        for (index, wave) in definition.waves.iter().enumerate() {
+            let due = i64::from(wave.delay_ms);
+            assert!(cursor.next_due(&definition, 0, due - 1)?.is_none());
+            let step = cursor
+                .next_due(&definition, 0, due)?
+                .ok_or("iceberg wave")?;
+            assert!(matches!(step.action, RaidRunAction::SpawnWave { .. }));
+            assert_eq!(step.due_at_ms, due);
+            assert_eq!(due, 2_000 + 90_000 * i64::try_from(index)?);
+            cursor = cursor.commit(&step)?;
+        }
+        let deadline = definition.deadline(0)?;
+        assert!(cursor.next_due(&definition, 0, deadline - 1)?.is_none());
+        assert_eq!(
+            cursor
+                .next_due(&definition, 0, deadline)?
+                .ok_or("expiry")?
+                .action,
+            RaidRunAction::Complete
+        );
+        Ok(())
+    }
+
+    #[test]
     fn every_active_catalogue_raid_parses_and_inactive_has_reasons()
     -> Result<(), Box<dyn std::error::Error>> {
         let catalogue = RaidCatalogue::embedded()?;
         // RAIDS-GLOBAL 2026-11-01 replaces the former single-Badger catalogue:
         // 160 Crystal XML definitions + Sugar Mommy + 78 unresolved wiki identities,
-        // plus Crystal a_piece_of_cake_config.lua:394-400's seasonal raid.
+        // plus Crystal's seasonal cake raid and Oteryn's iceberg raid.
         // Regenerate pins: tools/content-migration/refresh_season_creature_inventory.py.
-        assert_eq!(catalogue.records().len(), 240);
-        assert_eq!(catalogue.active().count(), 138);
+        assert_eq!(catalogue.records().len(), 241);
+        assert_eq!(catalogue.active().count(), 139);
         for record in catalogue.records() {
             if record.active {
                 record.select([7; 32], [9; 16])?.definition.validate()?;

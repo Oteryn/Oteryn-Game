@@ -4440,6 +4440,176 @@
       "requires_world_admission": true
     },
     {
+      "key": "oteryn:quest-callback/q115/chakoya-iceberg/s2/crossing",
+      "quest": "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32621,
+          "y": 32586,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 6585,
+        "native": {
+          "position": {
+            "x": 32621,
+            "y": 32586,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 6585
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32620,
+        "y": 32556,
+        "floor": -6
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s1",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/raid-admitted",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219",
+        "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
+        "content/world/placements/region-z06-x127-y127.b3",
+        "content/world/placements/region-z07-x127-y127.b3",
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:5aaa2ed0aa9b2b0e2e018dcf949ad1986372a3471d4b16855ff6c813750d1001"
+      ],
+      "requires_world_admission": true,
+      "admission": {
+        "premium": true
+      },
+      "world_change": "raid:porthope.chakoya_iceberg",
+      "track_initials": {
+        "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/raid-admitted": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115/chakoya-iceberg/s4/record-patrol",
+      "quest": "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32622,
+          "y": 32586,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 6582,
+        "native": {
+          "position": {
+            "x": 32622,
+            "y": 32586,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 6582
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s3",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s4",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219",
+        "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
+        "content/world/placements/region-z06-x127-y127.b3",
+        "content/world/placements/region-z07-x127-y127.b3",
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:5aaa2ed0aa9b2b0e2e018dcf949ad1986372a3471d4b16855ff6c813750d1001"
+      ],
+      "requires_world_admission": true,
+      "admission": {
+        "premium": true
+      },
+      "completes": true,
+      "experience": 500,
+      "track_initials": {
+        "oteryn:quest-progress/authored/chakoya_iceberg_mini_world_change/s4": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/q115/chakoya-iceberg/s4/return",
+      "quest": "oteryn:quest.authored.chakoya_iceberg_mini_world_change",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32620,
+          "y": 32556,
+          "floor": -6
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 799,
+        "native": {
+          "position": {
+            "x": 32620,
+            "y": 32556,
+            "floor": -6
+          },
+          "ordinal": 0,
+          "appearance": 799
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32622,
+        "y": 32586,
+        "floor": -7
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "failure_message": null,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=36564&oldid=442219",
+        "https://tibia.fandom.com/index.php?curid=76213&oldid=887139",
+        "content/world/placements/region-z06-x127-y127.b3",
+        "content/world/placements/region-z07-x127-y127.b3",
+        "canonical:content/quests/definitions/quests-00200-00299.json:sha256:5aaa2ed0aa9b2b0e2e018dcf949ad1986372a3471d4b16855ff6c813750d1001"
+      ]
+    },
+    {
       "key": "oteryn:quest-callback/qm03/pits",
       "quest": "oteryn:quest.the_pits_of_inferno_quest",
       "trigger": "step_in",
