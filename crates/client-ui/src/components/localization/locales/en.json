@@ -595,5 +595,8 @@
  "Use market prices": "Use market prices",
  "Use leader prices": "Use leader prices",
  "NPC mean buy prices": "NPC mean buy prices",
- "Reset party interval": "Reset party interval"
+ "Reset party interval": "Reset party interval",
+ "Tracked drop: {item} from {creature}": "Tracked drop: {item} from {creature}",
+ "Item #{item}": "Item #{item}",
+ "No recent drops match the tracked item selection\r\n": "No recent drops match the tracked item selection\r\n"
 }

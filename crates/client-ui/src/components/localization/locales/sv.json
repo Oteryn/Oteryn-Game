@@ -595,5 +595,8 @@
  "Use market prices": "Använd marknadspriser",
  "Use leader prices": "Använd ledarens priser",
  "NPC mean buy prices": "NPC:ers genomsnittliga inköpspriser",
- "Reset party interval": "Återställ gruppintervallet"
+ "Reset party interval": "Återställ gruppintervallet",
+ "Tracked drop: {item} from {creature}": "Spårat fynd: {item} från {creature}",
+ "Item #{item}": "Föremål #{item}",
+ "No recent drops match the tracked item selection\r\n": "Inga nya fynd matchar urvalet av spårade föremål\r\n"
 }

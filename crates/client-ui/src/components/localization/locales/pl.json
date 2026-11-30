@@ -595,5 +595,8 @@
  "Use market prices": "Użyj cen rynkowych",
  "Use leader prices": "Użyj cen lidera",
  "NPC mean buy prices": "Średnie ceny skupu NPC",
- "Reset party interval": "Zresetuj przedział grupy"
+ "Reset party interval": "Zresetuj przedział grupy",
+ "Tracked drop: {item} from {creature}": "Śledzony łup: {item} z {creature}",
+ "Item #{item}": "Przedmiot #{item}",
+ "No recent drops match the tracked item selection\r\n": "Żaden z ostatnich łupów nie pasuje do wyboru śledzonych przedmiotów\r\n"
 }

@@ -595,5 +595,8 @@
  "Use market prices": "Marktpreise verwenden",
  "Use leader prices": "Preise des Anführers verwenden",
  "NPC mean buy prices": "Mittlere NSC-Ankaufspreise",
- "Reset party interval": "Gruppenintervall zurücksetzen"
+ "Reset party interval": "Gruppenintervall zurücksetzen",
+ "Tracked drop: {item} from {creature}": "Verfolgter Beutefund: {item} von {creature}",
+ "Item #{item}": "Gegenstand #{item}",
+ "No recent drops match the tracked item selection\r\n": "Keine aktuellen Beutefunde entsprechen der Auswahl\r\n"
 }

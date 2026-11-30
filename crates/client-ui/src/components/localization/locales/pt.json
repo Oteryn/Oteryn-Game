@@ -595,5 +595,8 @@
  "Use market prices": "Usar preços de mercado",
  "Use leader prices": "Usar preços do líder",
  "NPC mean buy prices": "Preços médios de compra de NPC",
- "Reset party interval": "Reiniciar intervalo do grupo"
+ "Reset party interval": "Reiniciar intervalo do grupo",
+ "Tracked drop: {item} from {creature}": "Saque rastreado: {item} de {creature}",
+ "Item #{item}": "Item #{item}",
+ "No recent drops match the tracked item selection\r\n": "Nenhum saque recente corresponde à seleção de itens rastreados\r\n"
 }

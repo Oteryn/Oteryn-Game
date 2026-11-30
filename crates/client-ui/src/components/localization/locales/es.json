@@ -595,5 +595,8 @@
  "Use market prices": "Usar precios de mercado",
  "Use leader prices": "Usar precios del líder",
  "NPC mean buy prices": "Precios medios de compra de PNJ",
- "Reset party interval": "Reiniciar intervalo del grupo"
+ "Reset party interval": "Reiniciar intervalo del grupo",
+ "Tracked drop: {item} from {creature}": "Botín rastreado: {item} de {creature}",
+ "Item #{item}": "Objeto #{item}",
+ "No recent drops match the tracked item selection\r\n": "Ningún botín reciente coincide con la selección de objetos rastreados\r\n"
 }
