@@ -508,7 +508,8 @@ def seed(entity, args):
         subprocess.run([binary, "seed", entity, json.dumps(args)], env=env,
                        capture_output=True, timeout=20, check=True)
     except (OSError, subprocess.SubprocessError):
-        raise SystemExit(f"node_boot_mp_seed_failed entity={entity}") from None
+        identifier = args.get("accountId", args.get("worldId", "unknown"))
+        raise SystemExit(f"node_boot_mp_seed_failed entity={entity} id={identifier}") from None
 
 seed("world", {"worldId": world, "name": "Open PvP", "region": "local"})
 row_accounts = {}
