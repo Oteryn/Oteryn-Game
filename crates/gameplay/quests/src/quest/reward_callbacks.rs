@@ -251,6 +251,19 @@ pub struct NativeClaimBinding {
     pub authority_sha256: String,
 }
 
+/// A World-wide first defeat becomes eligible after a committed reset.
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct RaidResetRequirement {
+    pub raid_key: String,
+}
+
+impl RaidResetRequirement {
+    pub fn holds(first_defeat_epoch: Option<u64>, current_epoch: u64) -> bool {
+        first_defeat_epoch.is_some_and(|epoch| epoch < current_epoch)
+    }
+}
+
 /// Live prerequisites for a fresh exchange. All configured checks must pass.
 #[derive(Clone, Debug, Default, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(deny_unknown_fields)]
@@ -356,6 +369,8 @@ pub struct RewardCallback {
     pub progress_requirements: Option<ProgressRequirements>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires_completed_quests: Vec<String>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub requires_raid_reset: Option<RaidResetRequirement>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub requires_outfits: Vec<String>,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
@@ -651,6 +666,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/nomads-land.json"),
     include_str!("../../../../../content/quests/npc-callbacks/newhaven-gustavo.json"),
     include_str!("../../../../../content/quests/npc-callbacks/oramond-native-roots.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/q115-dream-warden.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-sams-old-backpack.json"),
     include_str!("../../../../../content/quests/npc-callbacks/qd-steal-from-thieves.json"),
     include_str!("../../../../../content/quests/npc-callbacks/rathleton-civic.json"),
@@ -740,6 +756,57 @@ pub(super) fn retain_warrior_reward_predecessor(
             hash,
             defaults: BTreeMap::new(),
         });
+    Ok(())
+}
+
+/// The commission adds tracks and changes the two addon authority markers.
+pub(super) fn retain_dream_warden_predecessors(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    const TRACK: &str = "oteryn:quest-progress/roshamuul/dream-warden/";
+    let mut previous = catalogue.transitions.clone();
+    previous.retain(|_, transition| {
+        !transition
+            .effects
+            .iter()
+            .any(|effect| effect.track.starts_with(TRACK))
+    });
+    for callback in embedded_document()?.callbacks.iter().filter(|callback| {
+        callback.key.starts_with("oteryn:quest-reward/q115-")
+            || callback
+                .key
+                .starts_with("oteryn:quest-reward/l8-dream-warden-")
+    }) {
+        let Some(mut marker) = previous.remove(&reward_rule_key(callback)?) else {
+            continue;
+        };
+        if callback
+            .key
+            .starts_with("oteryn:quest-reward/l8-dream-warden-")
+        {
+            let mut prior = callback.clone();
+            prior.addon_only = false;
+            marker.key = reward_rule_key(&prior)?;
+            previous.insert(marker.key.clone(), marker);
+        }
+    }
+    let mut tracks = catalogue.tracks.clone();
+    tracks.retain(|key, _| !key.starts_with(TRACK));
+    for quest in [
+        "oteryn:quest.outfit_and_addon_quests",
+        "oteryn:quest.roshamuul_quest",
+    ] {
+        let hash = super::definition_hash(quest, &tracks, &previous);
+        let hash = super::published_quest_pins::published_hash(quest, hash);
+        catalogue
+            .predecessors
+            .entry(quest.into())
+            .or_default()
+            .push(super::NpcDefinitionPredecessor {
+                hash,
+                defaults: BTreeMap::new(),
+            });
+    }
     Ok(())
 }
 
@@ -1425,6 +1492,10 @@ fn validate_document_with_capacity(
             || c.magic_effects.len() > 8
             || c.magic_effects.iter().any(|cue| cue.effect_id().is_none())
             || c.storage.len() > super::QUESTSTATE0_RL_02
+            || c.requires_raid_reset.as_ref().is_some_and(|requirement| {
+                !slug(&requirement.raid_key, "raid:", b"._/-", 128)
+                    && !slug(&requirement.raid_key, "oteryn:raid.", b"._/-", 128)
+            })
             || c.progress_requirements
                 .as_ref()
                 .is_some_and(|requirements| !requirements.valid())
@@ -1745,6 +1816,12 @@ fn value_plan(callback: &RewardCallback) -> Result<Vec<u8>, String> {
             &callback.requires_completed_quests,
         ))
         .map_err(|error| error.to_string())?
+    };
+    let current = if let Some(requirement) = &callback.requires_raid_reset {
+        serde_json::to_vec(&("oteryn:quest-reward-raid-reset-v1", current, requirement))
+            .map_err(|error| error.to_string())?
+    } else {
+        current
     };
     let current = if callback.weighted_rewards.is_empty() {
         current
@@ -4845,6 +4922,46 @@ fn too_hot_intake_and_white_gem_require_earned_crypt_progress() -> Result<(), St
     );
     assert!(!report.completes);
     Ok(())
+}
+
+#[cfg(test)]
+mod raid_reset_tests {
+    use super::*;
+
+    #[test]
+    fn q115_base_outfit_requires_defeat_and_a_later_reset() -> Result<(), String> {
+        for (defeat, reset, eligible) in [
+            (None, 7, false),
+            (Some(7), 6, false),
+            (Some(7), 7, false),
+            (Some(7), 8, true),
+            (Some(7), 9, true),
+        ] {
+            assert_eq!(RaidResetRequirement::holds(defeat, reset), eligible);
+        }
+        let lowered = super::super::loader::load_embedded_quest_state("q115-test")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = offered_for(lowered.catalogue())?;
+        let base = callbacks
+            .iter()
+            .find(|row| row.key == "oteryn:quest-reward/q115-dream-warden-base")
+            .ok_or("base outfit callback")?;
+        assert_eq!(base.requires.len(), 4);
+        assert_eq!(
+            base.requires_raid_reset
+                .as_ref()
+                .map(|gate| gate.raid_key.as_str()),
+            Some("raid:roshamuul.gaz_haragoth_opening")
+        );
+        assert_eq!(base.outfit.as_ref().map(|outfit| outfit.addons), Some(0));
+        for part in ["mask", "claw"] {
+            let key = format!("oteryn:quest-reward/l8-dream-warden-{part}");
+            let addon = callbacks.iter().find(|row| row.key == key).ok_or(key)?;
+            assert!(addon.addon_only);
+            assert_eq!(addon.requires_outfits, ["oteryn:outfit.dream_warden"]);
+        }
+        Ok(())
+    }
 }
 
 #[cfg(test)]

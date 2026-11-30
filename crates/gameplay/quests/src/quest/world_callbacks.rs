@@ -4018,3 +4018,41 @@ fn ape_city_amphoras_and_dread_lord_benefits_are_admitted() -> Result<(), String
     }
     Ok(())
 }
+
+#[cfg(test)]
+mod dream_warden_tests {
+    #[test]
+    fn q115_world_witnesses_bind_to_the_shared_quest_owner() -> Result<(), String> {
+        let rows = super::load()?;
+        let ours = rows
+            .iter()
+            .filter(|row| row.key.starts_with("oteryn:quest-callback/authored-q115-"))
+            .collect::<Vec<_>>();
+        assert_eq!(ours.len(), 12);
+        assert!(
+            ours.iter()
+                .all(|row| row.quest == "oteryn:quest.roshamuul_quest")
+        );
+        assert_eq!(
+            ours.iter()
+                .filter(|row| row.key.contains("/authored-q115-trace-")
+                    && row
+                        .item_reward()
+                        .as_ref()
+                        .is_some_and(|reward| reward.item == "oteryn:item.tibia.i20047"))
+                .count(),
+            3
+        );
+        assert_eq!(
+            ours.iter()
+                .filter(|row| row.key.contains("/authored-q115-face-")
+                    && row
+                        .item_on_target
+                        .as_ref()
+                        .is_some_and(|rule| !rule.reusable))
+                .count(),
+            3
+        );
+        Ok(())
+    }
+}

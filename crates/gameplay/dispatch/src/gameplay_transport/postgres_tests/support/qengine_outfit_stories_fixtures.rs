@@ -1359,9 +1359,10 @@ pub(super) async fn exercise(
             ],
             138,
         ),
-        "qengine-rewards-l8-dream-warden-story" => (
+        "qengine-rewards-l8-dream-warden-story" | "qengine-rewards-l8-dream-warden-reset-story" => (
             "dream-warden",
             &[
+                ("base", None, None, Some(0)),
                 ("mask", Some((20276, 1)), None, Some(1)),
                 ("claw", Some((20275, 1)), None, Some(2)),
             ],
@@ -1562,6 +1563,8 @@ pub(super) async fn exercise(
         };
         let mut key = if family == "hunter" && *suffix == "gloves" && name.contains("-female-") {
             "oteryn:quest-reward/chosen/hunter-outfits/elane-gloves".into()
+        } else if family == "dream-warden" && *suffix == "base" {
+            "oteryn:quest-reward/q115-dream-warden-base".into()
         } else if family == "knight" && *suffix == "sword" {
             "oteryn:quest-reward/knight-sword".into()
         } else if family == "pirate" && *suffix == "sabre" {
@@ -1782,6 +1785,13 @@ pub(super) async fn exercise(
                     maximum: if complete { done } else { done - 1 },
                 },
             ]
+        } else if family == "dream-warden" && *suffix == "base" {
+            ["waters-of-life", "private-investigator", "mend-broken-dreams", "ancient-dreams"]
+                .iter().map(|name| Requirement {
+                    track: format!("oteryn:quest-progress/roshamuul/dream-warden/{name}"),
+                    minimum: 1,
+                    maximum: 1,
+                }).collect()
         } else if family == "pirate" && *suffix == "base" {
             vec![
                 Requirement {
@@ -1970,6 +1980,9 @@ pub(super) async fn exercise(
         .into_iter()
         .map(|(key, value)| (format!("{LIBRARY}{key}"), value))
         .collect()
+    } else if family == "dream-warden" {
+        requirements(callbacks.first().ok_or("base outfit")?)?
+            .into_iter().map(|r| (r.track, r.minimum)).collect()
     } else if family == "festive" {
         vec![(FEATHERS.into(), 1)]
     } else if family == "norseman" {
@@ -2320,6 +2333,20 @@ pub(super) async fn exercise(
         let [actor] =
             super::classic_quests_fixtures::install(owner, admitted, [key.as_str()]).await?;
         npcs.insert(key, actor);
+    }
+    if family == "dream-warden" {
+        let npc = *npcs.get("oteryn:npc.eruaran").ok_or("Eruaran")?;
+        let base = callbacks.first().ok_or("base outfit")?;
+        let before = counts(h).await?;
+        for epoch in [0, 1, 2] {
+            if epoch != 0 {
+                set_dream_warden_reset(h, owner, epoch).await?;
+            }
+            if epoch < 2 {
+                super::qengine_rewards_fixtures::wire_reward(owner, admitted, npc, base, false).await?;
+                assert_eq!(counts(h).await?, before, "base refused without an earlier defeat");
+            }
+        }
     }
     let mut checked_stale = false;
     let mut earned_base = false;
@@ -3257,5 +3284,35 @@ pub(super) async fn exercise(
             "forged late participant transaction rolled back"
         );
     }
+    Ok(())
+}
+
+async fn set_dream_warden_reset(
+    h: &Harness,
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    epoch: i64,
+) -> TestResult {
+    let world = owner.world_id;
+    let key = "raid:roshamuul.gaz_haragoth_opening";
+    let firing = super::fixture::id(97);
+    let mut tx = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month)
+                 VALUES(encode($1,'hex')::uuid,$2::bigint,$3,'q115-test-map',$3,$3,$3,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')")
+        .bind(world.as_bytes().as_slice()).bind(epoch).bind([7_u8; 32].as_slice())
+        .execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,$2::bigint)
+                 ON CONFLICT(world_id) DO UPDATE SET reset_epoch=EXCLUDED.reset_epoch")
+        .bind(world.as_bytes().as_slice()).bind(epoch).execute(&mut *tx).await?;
+    if epoch == 1 {
+        sqlx::query("INSERT INTO game_world_raid_schedules VALUES(encode($1,'hex')::uuid,$2,2,1,1,2,60000,0,NULL,false)")
+            .bind(world.as_bytes().as_slice()).bind(key).execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_world_raid_firings VALUES(encode($1,'hex')::uuid,$2,1,encode($3,'hex')::uuid,1,0,0,$4,2)")
+            .bind(world.as_bytes().as_slice()).bind(key).bind(firing.as_slice()).bind([7_u8; 32].as_slice())
+            .execute(&mut *tx).await?;
+        sqlx::query("INSERT INTO game_world_raid_first_defeats VALUES(encode($1,'hex')::uuid,$2,1,encode($3,'hex')::uuid)")
+            .bind(world.as_bytes().as_slice()).bind(key).bind(firing.as_slice()).execute(&mut *tx).await?;
+    }
+    tx.commit().await?;
     Ok(())
 }

@@ -7919,6 +7919,13 @@
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/eruaran.lua:sha256:6da2bd991078e0b7ac9cf96f855f4e931800e5609ba82280ea19bd749ae49936"
       ],
       "requires_premium": true,
+      "addon_only": true,
+      "requires_outfits": [
+        "oteryn:outfit.dream_warden"
+      ],
+      "failure_reply": [
+        "Earn your base outfit first, then bring me the requested item."
+      ],
       "achievement_progress": [
         {
           "key": "oteryn:achievement/dream_warden",
@@ -7962,6 +7969,13 @@
         "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/eruaran.lua:sha256:6da2bd991078e0b7ac9cf96f855f4e931800e5609ba82280ea19bd749ae49936"
       ],
       "requires_premium": true,
+      "addon_only": true,
+      "requires_outfits": [
+        "oteryn:outfit.dream_warden"
+      ],
+      "failure_reply": [
+        "Earn your base outfit first, then bring me the requested item."
+      ],
       "achievement_progress": [
         {
           "key": "oteryn:achievement/dream_warden",

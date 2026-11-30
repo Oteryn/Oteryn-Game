@@ -2055,6 +2055,18 @@
       ]
     },
     {
+      "npc": "oteryn:npc.dream_butterfly",
+      "keywords": [
+        "mend"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Use a broken dream on each of three half-buried faces, then tell me you set them free."
+      ]
+    },
+    {
       "npc": "oteryn:npc.duncan",
       "keywords": [
         "eye patches"
@@ -2635,6 +2647,18 @@
       ],
       "reply": [
         "Will you help me with this task?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.eruaran",
+      "keywords": [
+        "outfit"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Ask about the base outfit, the dream warden mask, or the dream warden claw."
       ]
     },
     {
@@ -4593,6 +4617,30 @@
       ],
       "reply": [
         "Bring ape fur, fish fins, enchanted chicken wings and blue cloth in order."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.morax",
+      "keywords": [
+        "mission"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Bring me a cup, tea leaves and a spoon from the broken pottery, and find the mountain spring. I also need three ancient dreams from the mine."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.morax",
+      "keywords": [
+        "waters"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Explore the cistern from its entrance to the guardian's exit, then tell me about the guardian."
       ]
     },
     {

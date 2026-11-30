@@ -24,6 +24,7 @@ import qb_barbarian
 import qb_citizen_warrior
 import qengine_mounts
 import qmech_m39
+import q115_dream_warden
 import questl2_ready
 import questpc7_smith_programme
 import taming_cosmetics
@@ -191,6 +192,8 @@ def donor_inputs():
             "myra",
             "angelina",
             "eruaran",
+            "morax",
+            "dream_butterfly",
             "gnomally",
             "ottokar",
             "king_tibianus",
@@ -2798,6 +2801,17 @@ def build():
     )
     callbacks[-1]["creation_sex"] = "female"
     targets(("mage", 2, "female"), ("summoner", 2, "female"))
+    q115_dream_warden.npc_rows(declarations, callbacks, add, storage)
+    for npc, words, reply in [
+        ("eruaran", ["outfit"], "Ask about the base outfit, the dream warden mask, or the dream warden claw."),
+        ("morax", ["waters"], "Explore the cistern from its entrance to the guardian's exit, then tell me about the guardian."),
+        ("morax", ["mission"], "Bring me a cup, tea leaves and a spoon from the broken pottery, and find the mountain spring. I also need three ancient dreams from the mine."),
+        ("dream_butterfly", ["mend"], "Use a broken dream on each of three half-buried faces, then tell me you set them free."),
+    ]:
+        offers.append({
+            "npc": "oteryn:npc." + npc, "keywords": words, "topic": 0, "next_topic": 0,
+            "storage": [], "reply": [reply],
+        })
     for name, bit, item, track, words in [
         ("mask", 1, 20276, "dream_outfit_1", ["dream warden mask"]),
         ("claw", 2, 20275, "dream_outfit", ["dream warden claw"]),
@@ -2827,6 +2841,9 @@ def build():
             topic=bit,
         )
         callbacks[-1]["requires_premium"] = True
+        callbacks[-1]["addon_only"] = True
+        callbacks[-1]["requires_outfits"] = [q115_dream_warden.OUTFIT]
+        callbacks[-1]["failure_reply"] = ["Earn your base outfit first, then bring me the requested item."]
         callbacks[-1]["achievement_progress"] = [
             {"key": "oteryn:achievement/dream_warden", "target": 2}
         ]
@@ -3848,7 +3865,12 @@ def build():
         if row["key"].endswith(("-full-outfit", "-complete"))
         and row.get("outfit") is not None
     ]
-    shared_callbacks = [row for row in callbacks if row not in outfit_completions]
+    dream_callbacks = [row for row in callbacks if row["key"].startswith("oteryn:quest-reward/q115-")]
+    dream_tracks = [row for row in declarations if row["key"].startswith(q115_dream_warden.PREFIX)]
+    dream_document = {"schema": 1, "tracks": dream_tracks, "callbacks": dream_callbacks}
+    validate_callbacks(dream_document)
+    declarations = [row for row in declarations if row not in dream_tracks]
+    shared_callbacks = [row for row in callbacks if row not in outfit_completions and row not in dream_callbacks]
     outfit_document = {"schema": 1, "callbacks": outfit_completions}
     validate_callbacks(outfit_document)
     validate_callbacks(
@@ -3910,6 +3932,7 @@ def build():
         "content/quests/npc-callbacks/l13-outfits.json": encoded(
             {"schema": 1, "callbacks": l13_callbacks}
         ),
+        "content/quests/npc-callbacks/q115-dream-warden.json": encoded(dream_document),
         "content/quests/npc-callbacks/questpc7-programmes.json": encoded(
             {"schema": 1, "tracks": programme_tracks, "callbacks": programme_callbacks}
         ),
@@ -4124,365 +4147,14 @@ def build():
         "oteryn:quest-callback/authored-smith-cache",
         "oteryn:quest-callback/authored-smith-cache-reward",
     }
-    authored["callbacks"] = [c for c in authored["callbacks"] if c["key"] not in smith_keys]
+    authored["callbacks"] = [
+        c for c in authored["callbacks"]
+        if c["key"] not in smith_keys and not c["key"].startswith(("oteryn:quest-callback/q115-", "oteryn:quest-callback/authored-q115-"))
+    ]
+    authored["callbacks"].extend(q115_dream_warden.world_rows(access, storage))
     # Both pinned Life Ring lever scripts move Tile:getTopCreature() in both states.
     bridge = next(c for c in authored["callbacks"]
                   if c["key"] == "oteryn:quest-callback/authored-life-ring-bridge")
     for relocation in bridge["effects"]["scene"]["relocations"]:
         relocation["occupants"] = "top"
-    generated[authored_path] = encoded(authored)
-    return generated
-
-
-
-def nomads_land():
-    quest = "oteryn:quest.tibia_tales"
-    prefix = "oteryn:quest-progress/quest/u8_1/tibia_tales/"
-    arito = "oteryn:npc.arito"
-    source = "crystal:201189f871d23597b82caf88fd611454a2ddefb8:"
-    parchment = {"item": "oteryn:item.tibia.i7533", "minimum": 1, "maximum": 1000000}
-
-    def state(track, minimum, maximum, value, **flags):
-        return {"track": prefix + track, "minimum": minimum, "maximum": maximum,
-                "set": value, **flags}
-
-    callbacks_path = "content/quests/npc-callbacks/nomads-land.json"
-    offers_path = "content/quests/npc-offers/nomads-land.json"
-    world_path = "content/quests/world-callbacks/nomads-land.json"
-    callbacks, offers, world = (
-        json.loads((ROOT / path).read_bytes())
-        for path in (callbacks_path, offers_path, world_path)
-    )
-
-    def upsert(document, collection, identity, rows):
-        keys = {tuple(row[k] if k != "keywords" else tuple(row[k]) for k in identity)
-                for row in rows}
-        document[collection] = [
-            row for row in document[collection]
-            if tuple(row[k] if k != "keywords" else tuple(row[k]) for k in identity) not in keys
-        ] + rows
-
-    upsert(offers, "offers", ("npc", "topic", "keywords"), [
-        {"npc": arito, "keywords": ["nomads"], "topic": 0, "next_topic": 1,
-         "storage": [state("aritos_task", 0, 0, 0)], "inventory": [parchment],
-         "requires_premium": True,
-         "reply": ["My name is on that list? They found me! Will you help me?"]},
-        {"npc": arito, "keywords": ["yes"], "topic": 0, "next_topic": 2,
-         "storage": [state("aritos_task", 2, 2, 2)], "requires_premium": True,
-         "reply": ["What did they say? Do I have to leave Ankrahmun?"]},
-    ])
-    upsert(callbacks, "callbacks", ("key",), [
-        {"key": "oteryn:quest-reward/nomads-land-arito-referral", "quest": quest,
-         "npc": arito, "keywords": ["yes"], "topic": 1, "next_topic": 0,
-         "storage": [state("aritos_task", 0, 0, 1), state("default_start", 0, 1, 1)],
-         "inventory": [parchment], "take": [], "give": None, "outfit": None,
-         "achievement": None, "requires_premium": True,
-         "reply": ["Find the rocky cave to the north. Stand in front of the rock and place a scimitar on your left.",
-                   "Pour water on the ground to your right. Find the leader and tell him that I will keep their secret."],
-         "sources": [source + "data-global/npc/arito.lua:75-96"]},
-        {"key": "oteryn:quest-reward/nomads-land-arito-acquitted", "quest": quest,
-         "npc": arito, "keywords": ["acquitted"], "topic": 2, "next_topic": 0,
-         "storage": [state("aritos_task", 2, 2, 3)], "take": [],
-         "give": {"item": "oteryn:item.tibia.i3035", "count": 100, "contents": []},
-         "outfit": None, "achievement": None, "requires_premium": True,
-         "reply": ["Thank you for bringing me such good news. Please take this reward."],
-         "sources": [source + "data-global/npc/arito.lua:97-105"]},
-    ])
-    water = {"x": 33207, "y": 32537, "floor": -6}
-    cracks = {"x": 33205, "y": 32537, "floor": -6}
-    wall = {"x": 33206, "y": 32536, "floor": -6}
-    vessel, *alternatives = [
-        f"oteryn:item.tibia.i{item}" for item in
-        (2524, 2873, 2874, 2875, 2876, 2877, 2879, 2880, 2881, 2882, 2885,
-         2893, 2901, 2902, 2903, 2904, 3465, 3477, 3478, 3479, 3480)
-    ]
-    upsert(world, "callbacks", ("key",), [{
-        "key": "oteryn:quest-callback/nomads-land-entrance", "quest": quest, "trigger": "use",
-        "selector": {"native": {"position": water, "ordinal": 0, "appearance": 7356}},
-        "requires_world_admission": True, "lever": None, "reversible": False,
-        "passages": [], "teleport": None,
-        "storage": [state("aritos_task", 1, 3, 1, preserve=True),
-                    state("nomads_land_entrance_opened", 0, 1, 1, at_least=True)],
-        "track_initials": {prefix + "nomads_land_entrance_opened": 0},
-        "item_on_target": {"item": vessel, "alternatives": alternatives, "count": 1,
-                           "selected_instance": True, "reusable": True},
-        "offerings": [{"position": cracks, "item": "oteryn:item.tibia.i3307", "count": 1}],
-        "return_on_failure": False, "failure_message": "The passage remains closed.",
-        "effects": {"pour_fluid": 1, "target_transform": {
-            "position": wall, "from": 1085, "to": 7181, "reset_after_ms": 120000},
-            "magic": {"position": wall, "effect": 3}},
-        "sources": [source + "data-global/scripts/movements/others/nomad_entrance.lua:1-78",
-                    source + "data-global/scripts/actions/other/fluids.lua:171-185",
-                    "content/world/placements/region-z06-x129-y127.b3"],
-    }])
-    # The retained 1949 teleport reaches the isolated western floor-8 cave.
-    # Use the original contact and a walkable landing on Muhad's side of the
-    # quest door, whose lock still belongs to the existing assignment.
-    upsert(world, "callbacks", ("key",), [{
-        "key": "oteryn:quest-callback/nomads-land-cave-passage", "quest": quest, "trigger": "step_in",
-        "selector": {"native": {"position": {"x": 33205, "y": 32531, "floor": -7},
-                                "ordinal": 1, "appearance": 1949}},
-        "lever": None, "reversible": False, "passages": [],
-        "teleport": {"x": 33248, "y": 32534, "floor": -8},
-        "effects": {"native_teleport_from": {"x": 33205, "y": 32530, "floor": -8}},
-        "storage": [state("aritos_task", 1, 3, 1, read_only=True)],
-        "offerings": [], "return_on_failure": True, "failure_message": None,
-        "sources": [
-            "https://raw.githubusercontent.com/Lavovskii/grimorio/dbeee0138a54b30a74dd690c4a7e6fab514c8db0/_questski/tools/briefs/aritos-task-quest.md",
-            source + "data-global/startup/tables/door_quest.lua:617-620",
-            "content/world/placements/region-z07-x129-y127.b3",
-            "content/world/placements/region-z08-x129-y127.b3",
-        ],
-    }])
-    world["callbacks"].sort(key=lambda row: row["key"])
-    validate_callbacks(callbacks)
-    return {p: encoded(d) for p, d in zip(
-        (callbacks_path, offers_path, world_path), (callbacks, offers, world)
-    )}
-
-def validate_callbacks(document):
-    schema = json.loads(
-        (
-            ROOT / "tools/content-schema/quest-authoring/shared-reward-callbacks.schema.json"
-        ).read_bytes()
-    )
-    Draft202012Validator(schema).validate(document)
-    declarations = document.get("tracks", [])
-    declared = set()
-    readonly = {r["track"] for c in document["callbacks"] for r in c.get("requires", [])}
-    owners = {}
-    callbacks = document["callbacks"]
-    if any(track["key"] == ORAMOND_VOTING_POINTS for track in declarations):
-        roots = json.loads(
-            (ROOT / "content/quests/npc-callbacks/oramond-native-roots.json").read_bytes()
-        )
-        callbacks = [*callbacks, *roots["callbacks"]]
-    for c in callbacks:
-        for owner, states in [(c["quest"], c["storage"] + c.get("state_ops", []))] + [
-            (p["quest"], p["storage"] + p.get("state_ops", [])) for p in c.get("participants", [])
-        ]:
-            for state in states:
-                owners.setdefault(state["track"], set()).add(owner)
-    written = set(owners)
-    for track in declarations:
-        writable = track.get("writable", False)
-        if (
-            track["key"] in declared
-            or not track["min"] <= track["initial"] <= track["max"]
-            or (writable and owners.get(track["key"]) != {track["quest"]})
-            or (not writable and (track["key"] not in readonly or track["key"] in written))
-        ):
-            raise ValueError("invalid reward track declaration " + track["key"])
-        declared.add(track["key"])
-    keys = set()
-    for callback in document["callbacks"]:
-        inventory = callback.get("inventory", [])
-        if len({rule["item"] for rule in inventory}) != len(inventory) or any(
-            rule["minimum"] > rule["maximum"] for rule in inventory
-        ):
-            raise ValueError("invalid inventory range " + callback["key"])
-        reward = callback.get("give")
-        weighted = callback.get("weighted_rewards", [])
-        if weighted and (
-            not reward
-            or callback.get("world_claim") is not None
-            or callback.get("carried_item") is not None
-            or callback.get("counter") is not None
-            or sum(variant["chance"] for variant in weighted) >= 100
-            or any(variant["reward"].get("key_number") is not None for variant in weighted)
-        ):
-            raise ValueError("invalid weighted reward " + callback["key"])
-        if callback.get("per_occurrence_mint", False) and (
-            not reward
-            or callback.get("outfit") is not None
-            or callback.get("outfits")
-            or callback.get("achievement") is not None
-            or callback.get("achievement_progress")
-        ):
-            raise ValueError("invalid occurrence mint " + callback["key"])
-        if reward and reward.get("text") is not None and len(reward["text"].encode("utf-8")) > 7996:
-            raise ValueError("literal reward text exceeds UTF-8 byte bound")
-        if callback["quest"] in callback.get("requires_completed_quests", []):
-            raise ValueError("self-dependent reward completion " + callback["key"])
-        storage = callback["storage"]
-        source, target = callback.get("carried_item"), callback.get("carried_target")
-        if target is not None and (
-            source is None
-            or source == target
-            or not callback.get("give")
-            or callback.get("peer_requires")
-            or callback.get("creature_target")
-            or any({"item": item, "count": 1} not in callback["take"] for item in (source, target))
-        ):
-            raise ValueError("invalid carried quest recipe " + callback["key"])
-        if source is not None and (
-            (
-                target is None
-                and (
-                    callback["take"] != [{"item": source, "count": 1}]
-                    or callback.get("give") is not None
-                )
-            )
-            or callback.get("fee") is not None
-            or callback.get("requires_actor_conditions")
-        ):
-            raise ValueError("invalid carried quest tool " + callback["key"])
-        targets = (
-            [callback["outfit"]]
-            if callback.get("outfit") is not None
-            else callback.get("outfits", [])
-        )
-        value_guard = any(
-            t["outfit"] == g["outfit"]
-            and t["addons"] & g["addons"]
-            and (
-                t.get("sex") is None
-                or t.get("sex") == (g.get("sex") or callback.get("creation_sex"))
-            )
-            for t in targets
-            for g in callback.get("forbids_addons", [])
-        )
-        value_guard = value_guard or any(
-            t["addons"] == 0
-            and t.get("sex") is None
-            and t["outfit"] in callback.get("forbids_outfits", [])
-            for t in targets
-        )
-        value_guard = value_guard or (bool(callback["take"]) and callback.get("give") is not None)
-        value_guard = value_guard or (
-            callback.get("per_occurrence_mint", False)
-            and any(
-                op["from"]["kind"] == "elapsed_at_least"
-                and op["from"]["seconds"] > 0
-                and op["effect"]["kind"] == "set_now"
-                for op in callback.get("state_ops", [])
-            )
-        )
-        value_guard = value_guard or (
-            callback.get("repeatable", False)
-            and bool(callback["take"])
-            and 1 <= callback.get("experience", 0) <= 100000000
-        )
-        if callback.get("outfits") and callback.get("outfit") is not None:
-            raise ValueError("mixed legacy and target-set grants " + callback["key"])
-        participants = callback.get("participants", [])
-        participant_storage = [s for p in participants for s in p["storage"]]
-        participant_ops = [s for p in participants for s in p.get("state_ops", [])]
-        operations = callback.get("state_ops", [])
-        all_keys = [
-            s["track"] for s in storage + operations + participant_storage + participant_ops
-        ]
-        counter = callback.get("counter")
-        if counter is not None and (
-            not 1 <= counter["maximum"] <= 1_000_000_000_000
-            or callback.get("completes", False)
-            or counter["track"] in all_keys
-            or counter["track"] in {r["track"] for r in callback.get("requires", [])}
-        ):
-            raise ValueError("invalid owned reward counter " + callback["key"])
-        value_guard = value_guard or (counter is not None and bool(storage or operations))
-        if (
-            len(all_keys) + int(counter is not None) > 16
-            or len(all_keys) != len(set(all_keys))
-            or any(len(p["storage"]) + len(p.get("state_ops", [])) > 8 for p in participants)
-            or len({p["quest"] for p in participants}) != len(participants)
-            or any(p["quest"] == callback["quest"] for p in participants)
-            or any(s["minimum"] > s["maximum"] for s in participant_storage)
-            or any(
-                s["from"]["kind"] == "between" and s["from"]["minimum"] > s["from"]["maximum"]
-                for s in operations + participant_ops
-            )
-            or {r["track"] for r in callback.get("requires", [])} & set(all_keys)
-        ):
-            raise ValueError("invalid reward participants " + callback["key"])
-        requires = callback.get("requires", [])
-        if (
-            callback["key"] in keys
-            or len({s["track"] for s in storage}) != len(storage)
-            or len({p["key"] for p in callback.get("achievement_progress", [])})
-            != len(callback.get("achievement_progress", []))
-            or len({i["item"] for i in callback["take"]}) != len(callback["take"])
-            or len({i["item"] for i in callback.get("present", [])})
-            != len(callback.get("present", []))
-            or (
-                callback.get("fee")
-                and any(
-                    i["item"]
-                    in (
-                        "oteryn:item.tibia.i3031",
-                        "oteryn:item.tibia.i3035",
-                        "oteryn:item.tibia.i3043",
-                    )
-                    for i in callback["take"]
-                )
-            )
-            or len({r["track"] for r in requires}) != len(requires)
-            or {r["track"] for r in requires} & {s["track"] for s in storage}
-            or any(r["minimum"] > r["maximum"] for r in requires)
-            or any(s["minimum"] > s["maximum"] for s in storage)
-            or (
-                not value_guard
-                and not callback.get("repeatable", False)
-                and all(
-                    s.get("preserve", False) or s["minimum"] <= s["set"] <= s["maximum"]
-                    for s in storage + participant_storage
-                )
-            )
-            or (
-                callback.get("repeatable", False)
-                and (
-                    not (
-                        (callback.get("fee") and callback.get("give"))
-                        or (
-                            bool(callback["take"])
-                            and (
-                                callback.get("give")
-                                or callback.get("world_contribution")
-                                or 1 <= callback.get("experience", 0) <= 100000000
-                            )
-                        )
-                    )
-                    or callback.get("outfit")
-                    or callback.get("outfits")
-                    or callback.get("achievement")
-                    or callback.get("completes", False)
-                    or any(not s.get("preserve", False) for s in storage)
-                )
-            )
-            or (
-                (callback.get("give") or {}).get("key_number") is not None
-                and (callback["give"]["count"] != 1 or callback["give"].get("contents"))
-            )
-            or any(k != k.lower() or not k.isascii() for k in callback["keywords"])
-            or any(
-                len(line.encode("utf-8")) > 512
-                or any(ord(c) < 32 or 127 <= ord(c) <= 159 for c in line)
-                for line in callback["reply"]
-            )
-            or any(len(source.encode("utf-8")) > 1024 for source in callback["sources"])
-        ):
-            raise ValueError("invalid reward callback " + callback["key"])
-        keys.add(callback["key"])
-
-
-def main():
-    parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--check", action="store_true")
-    args = parser.parse_args()
-    for path, raw in build().items():
-        target = ROOT / path
-        if args.check:
-            if not target.is_file() or target.read_bytes() != raw:
-                raise ValueError("stale QENGINE reward output: " + path)
-        elif not target.is_file() or target.read_bytes() != raw:
-            target.write_bytes(raw)
-    retired = ROOT / questpc7_smith_programme.RETIRED_PROP_PATH
-    if args.check:
-        if retired.exists():
-            raise ValueError("retired QENGINE reward output: " + retired.relative_to(ROOT).as_posix())
-    else:
-        retired.unlink(missing_ok=True)
-
-
-if __name__ == "__main__":
-    main()
+    authored["callbacks"].sort(key=lambda callback: callback["key"])

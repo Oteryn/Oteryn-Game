@@ -17,6 +17,16 @@ use oteryn_gameplay_entities::carrier::RaidSpawnOutcome;
 use oteryn_gameplay_entities::content_adapters::NativeGameplayRuntimeExt;
 
 #[test]
+fn q115_gaz_haragoth_raid_boss_death_records_world_epoch() -> TestResult {
+    run_case(
+        "q115_gaz_haragoth_opening",
+        "raid:roshamuul.gaz_haragoth_opening",
+        1,
+        true,
+    )
+}
+
+#[test]
 fn world_src_postgres_flower_month_places_canonical_dryads_and_replays_once() -> TestResult {
     run_case(
         "world_src_flower_physical",
@@ -105,7 +115,7 @@ async fn seed(
     selected: &SelectedRaid,
     firing: [u8; 16],
     digest: [u8; 32],
-) -> TestResult {
+) -> TestResult<i64> {
     let content = owner.runtime.lock().await.content_pin().clone();
     sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,1,$2,'raid-test-map',$3,$4,$5,'TIBIA_SERVER_SAVE_BERLIN_06',1,to_timestamp(0),'1970-01')")
         .bind(owner.world_id.as_bytes().as_slice())
@@ -119,6 +129,60 @@ async fn seed(
         .bind(owner.world_id.as_bytes().as_slice())
         .execute(&harness.pool)
         .await?;
+    if key.as_str() == "raid:roshamuul.gaz_haragoth_opening" {
+        use crate::durability::raid_schedule::{RaidScheduleCandidate, RaidSchedulerCheck};
+        let catalogue = RaidCatalogue::embedded().map_err(debug)?;
+        let opening = catalogue.get(key).ok_or("Dreamcatcher Hill raid")?;
+        let prison_key = ProductionKey::new("raid:roshamuul.gaz_haragoth").map_err(debug)?;
+        let prison = catalogue.get(&prison_key).ok_or("prison raid")?;
+        let mut request = RaidSchedulerCheck {
+            world: owner.world_id,
+            channel: owner.channel_id,
+            generation: ScopeOwnershipGeneration::new(1).map_err(debug)?,
+            reset_epoch: 1,
+            now_ms: 0,
+            bundle_digest: digest,
+            candidates: vec![
+                RaidScheduleCandidate {
+                    key: key.clone(),
+                    definition: selected.definition.clone(),
+                    eligible: true,
+                    calendar: None,
+                    firing_id: firing,
+                    global_margin_ms: 43_200_000,
+                    lua: None,
+                    calendar_window: None,
+                    defeat_gate: opening.defeat_gate.clone(),
+                },
+                RaidScheduleCandidate {
+                    key: prison_key,
+                    definition: prison.select(digest, id(92)).map_err(debug)?.definition,
+                    eligible: true,
+                    calendar: None,
+                    firing_id: id(92),
+                    global_margin_ms: 43_200_000,
+                    lua: None,
+                    calendar_window: None,
+                    defeat_gate: prison.defeat_gate.clone(),
+                },
+            ],
+        };
+        let check = |request| {
+            harness.root.check_raid_schedules(owner.character, &harness.node, request)
+        };
+        assert!(check(request.clone()).await?.firings.is_empty());
+        request.now_ms = oteryn_gameplay_encounter_rules::raid::CHECK_INTERVAL_MS;
+        assert_eq!(check(request.clone()).await?.firings, [(firing, key.clone())]);
+        assert!(check(request.clone()).await?.firings.is_empty());
+        let prison_schedules: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_world_raid_schedules WHERE raid_key=$1",
+        )
+        .bind(request.candidates[1].key.as_str())
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(prison_schedules, 0, "prison raid remains locked");
+        return Ok(request.now_ms);
+    }
     sqlx::query("INSERT INTO game_world_raid_schedules VALUES(encode($1,'hex')::uuid,$2,2,1,1,2,60000,0,NULL,false)")
         .bind(owner.world_id.as_bytes().as_slice()).bind(key.as_str()).execute(&harness.pool).await?;
     sqlx::query("INSERT INTO game_world_raid_firings VALUES(encode($1,'hex')::uuid,$2,1,encode($3,'hex')::uuid,1,0,$4,$5,1)")
@@ -127,7 +191,7 @@ async fn seed(
             + i64::from(selected.definition.despawn_after_ms.unwrap_or(0))).bind(digest.as_slice()).execute(&harness.pool).await?;
     sqlx::query("INSERT INTO game_world_raid_targets VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1)")
         .bind(firing.as_slice()).bind(owner.channel_id.as_bytes().as_slice()).execute(&harness.pool).await?;
-    Ok(())
+    Ok(0)
 }
 
 async fn scenario(
@@ -156,6 +220,7 @@ async fn scenario(
     let firing = id(91);
     let key = ProductionKey::new(key).map_err(debug)?;
     let phased_boss = key.as_str() == "raid:venore.dracola";
+    let gaz_opening = key.as_str() == "raid:roshamuul.gaz_haragoth_opening";
     let token_raid = key.as_str() == "raid:svargrond.zushuka";
     let flower = key.as_str() == "oteryn:raid.raid.dryad_invasion";
     let catalogue = RaidCatalogue::embedded().map_err(debug)?;
@@ -200,7 +265,7 @@ async fn scenario(
     } else {
         assert!(selected.definition.announcements.is_empty());
     }
-    let margin = i32::from(token_raid);
+    let margin = i32::from(token_raid || gaz_opening);
     let from = (u16::try_from(area.from.x - margin)?, u16::try_from(area.from.y - margin)?);
     let to = (u16::try_from(area.to.x + margin)?, u16::try_from(area.to.y + margin)?);
     let native_floor = i8::try_from(area.from.floor.checked_neg().ok_or("native floor")?)?;
@@ -277,7 +342,7 @@ async fn scenario(
         super::questpc7_tokens_fixtures::prepare_earned_journey(&owner, harness).await?;
     }
     owner.reset_epoch = 1;
-    seed(harness, &owner, &key, &selected, firing, bundle_digest).await?;
+    let fired_at = seed(harness, &owner, &key, &selected, firing, bundle_digest).await?;
     if contention {
         use crate::durability::DurabilityRoot;
         let foreground = harness.root.foreground_demand()?;
@@ -341,7 +406,7 @@ async fn scenario(
         return Ok(());
     }
     let generation = ScopeOwnershipGeneration::new(1).map_err(debug)?;
-    let now = i64::from(selected.definition.waves.first().ok_or("wave")?.delay_ms);
+    let now = fired_at + i64::from(selected.definition.waves.first().ok_or("wave")?.delay_ms);
     if key.as_str() == "raid:porthope.stampede" {
         let announcement = harness.root.advance_raid_run(
             &harness.node, firing, owner.channel_id, generation, selected.definition.clone(), 1_000,
@@ -741,6 +806,17 @@ async fn scenario(
             .await?
             .is_empty()
     );
+    if gaz_opening {
+        let proof: (String, Vec<u8>) = sqlx::query_as(
+            "SELECT reset_epoch::text,uuid_send(firing_id) FROM game_world_raid_first_defeats
+             WHERE world_id=encode($1,'hex')::uuid AND raid_key=$2",
+        )
+        .bind(owner.world_id.as_bytes().as_slice())
+        .bind(key.as_str())
+        .fetch_one(&harness.pool)
+        .await?;
+        assert_eq!(proof, ("1".to_owned(), firing.to_vec()));
+    }
     let result = harness.root.query_raid_schedule(owner.channel_id).await?;
     assert!(!result.running);
     assert_eq!(result.active_creatures, 0);
