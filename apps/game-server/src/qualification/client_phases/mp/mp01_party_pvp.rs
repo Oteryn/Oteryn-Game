@@ -61,9 +61,12 @@ pub(super) async fn run(
         && check(
             "profiles",
             bounded("profiles", 30, async {
-                let (victim, party_members) = bots.split_last_mut().ok_or("MP01 victim missing")?;
-                profiles(party_members, &["knight", "druid", "paladin"]).await?;
-                starter::check_profile(victim, Some(birth)).await
+                let victim = bots.len().checked_sub(1).ok_or("MP01 victim missing")?;
+                profiles(&mut bots, &["knight", "druid", "paladin"]).await?;
+                bots::with_live_peers(&mut bots, victim, async |bot| {
+                    starter::check_profile(bot, Some(birth)).await
+                })
+                .await
             })
             .await,
             &mut failures,
@@ -213,36 +216,44 @@ async fn bounded<T>(
 }
 
 async fn profiles(bots: &mut [Bot<'_, '_>], vocations: &[&str]) -> TestResult {
-    for (bot, &vocation) in bots.iter_mut().zip(vocations) {
-        let view = tab(bot, character::CharacterTab::GeneralStats).await?;
-        let expected =
-            character::vocation_id(vocation).ok_or("MP01 vocation has no protocol id")?;
-        if view.vocation_id != Some(expected)
-            || view.general.as_ref().is_none_or(|stats| stats.level != 100)
-        {
-            return Err(format!(
-                "MP01 role={} expected={vocation} vocation_id={:?} stats={:?}",
-                bot.name, view.vocation_id, view.general
-            )
-            .into());
-        }
-        let mut database = sqlx::PgConnection::connect(bot.pair.url).await?;
-        let stored: String = sqlx::query_scalar("SELECT vocation FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid")
-            .bind(bot.character.as_slice()).fetch_one(&mut database).await?;
-        database.close().await?;
-        if stored != vocation {
-            return Err(format!(
-                "MP01 role={} PG vocation={stored};expected={vocation}",
-                bot.name
-            )
-            .into());
-        }
-        evidence(&format!(
-            "MP_CHECK MP01 profile-view PASS participant={} vocation={vocation} level={:?} PG_vocation={stored}",
-            bot.name,
-            view.general.as_ref().map(|stats| stats.level)
-        ));
+    for (index, &vocation) in vocations.iter().enumerate() {
+        bots::with_live_peers(bots, index, async |bot| profile_view(bot, vocation).await).await?;
     }
+    Ok(())
+}
+
+async fn profile_view(bot: &mut Bot<'_, '_>, vocation: &str) -> TestResult {
+    let view = tab(bot, character::CharacterTab::GeneralStats).await?;
+    let expected = character::vocation_id(vocation).ok_or("MP01 vocation has no protocol id")?;
+    if view.vocation_id != Some(expected)
+        || view.general.as_ref().is_none_or(|stats| stats.level != 100)
+    {
+        return Err(format!(
+            "MP01 role={} expected={vocation} vocation_id={:?} stats={:?}",
+            bot.name, view.vocation_id, view.general
+        )
+        .into());
+    }
+    let mut database = sqlx::PgConnection::connect(bot.pair.url).await?;
+    let stored: String = sqlx::query_scalar(
+        "SELECT vocation FROM game_character_build_state WHERE character_id=encode($1,'hex')::uuid",
+    )
+    .bind(bot.character.as_slice())
+    .fetch_one(&mut database)
+    .await?;
+    database.close().await?;
+    if stored != vocation {
+        return Err(format!(
+            "MP01 role={} PG vocation={stored};expected={vocation}",
+            bot.name
+        )
+        .into());
+    }
+    evidence(&format!(
+        "MP_CHECK MP01 profile-view PASS participant={} vocation={vocation} level={:?} PG_vocation={stored}",
+        bot.name,
+        view.general.as_ref().map(|stats| stats.level)
+    ));
     Ok(())
 }
 
