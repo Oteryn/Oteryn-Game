@@ -2159,7 +2159,9 @@ impl crate::map::floor::CellBlocker for CallbackPortals<'_> {
                 && c.actor_kind == world_callbacks::ActorKind::Player
                 && c.teleport.is_some()
                 && c.return_on_failure
-                && (c.has_state() || !c.world_requirements.is_empty())
+                && (c.has_state()
+                    || !c.world_requirements.is_empty()
+                    || c.effects.timed_obstruction.is_some())
                 && c.selector
                     .native
                     .as_ref()

@@ -14,6 +14,7 @@ import json
 from pathlib import Path
 import re
 import sys
+import unicodedata
 
 SOURCE_REVISION = 'zimbadev/crystalserver@201189f871d23597b82caf88fd611454a2ddefb8'
 SOURCE_PREFIX = 'crystal:201189f871d23597b82caf88fd611454a2ddefb8:'
@@ -242,7 +243,8 @@ def validate_effects(callback, context):
             require(integer(effect['effect'],1,65535), context + ': invalid effect')
         require(callback.get('native_rule') is None or not effects, context + ': native rule has unrelated effects')
         effects = {}
-    allowed = {'transform', 'facing', 'magic', 'portals', 'item_cycle', 'encounter', 'outfit_reward', 'reward_door', 'party_transfer', 'quest_completion', 'scripted_teleport'}
+    allowed = {'transform', 'facing', 'magic', 'portals', 'item_cycle', 'encounter', 'outfit_reward', 'reward_door', 'party_transfer', 'quest_completion', 'scripted_teleport',
+               'player_speech', 'teleport_effect', 'timed_obstruction'}
     fields(effects, set(), allowed, context + ': effects')
     if 'scripted_teleport' in effects:
         require(type(effects['scripted_teleport']) is bool, context + ': invalid scripted teleport')
@@ -251,6 +253,39 @@ def validate_effects(callback, context):
                     and isinstance(callback.get('selector', {}).get('native'), dict)
                     and callback.get('actor_kind', 'player') == 'player',
                     context + ': scripted teleport requires native player destination')
+    speech = effects.get('player_speech')
+    if speech is not None:
+        require(callback.get('actor_kind', 'player') == 'player'
+                and isinstance(speech, str) and 1 <= len(speech) <= 255
+                and speech.strip() == speech
+                and all(unicodedata.category(char) != 'Cc' for char in speech),
+                context + ': invalid player speech')
+    teleport_effect = effects.get('teleport_effect')
+    if teleport_effect is not None:
+        require(integer(teleport_effect, 1, 255) and callback.get('teleport') is not None,
+                context + ': invalid teleport effect')
+    obstruction = effects.get('timed_obstruction')
+    if obstruction is not None:
+        names = {'position', 'appearance', 'lifetime_ms'}
+        fields(obstruction, names, names, context + ': timed obstruction')
+        at = position(obstruction['position'], context + ': timed obstruction')
+        native = callback.get('selector', {}).get('native')
+        destination = callback.get('teleport')
+        require(isinstance(native, dict) and isinstance(destination, dict)
+                and at != position(native['position'], context + ': source')
+                and at != position(destination, context + ': destination')
+                and integer(obstruction['appearance'], 1, 65535)
+                and integer(obstruction['lifetime_ms'], 1, 60000)
+                and callback.get('trigger') == 'step_in'
+                and callback.get('actor_kind', 'player') == 'player'
+                and callback.get('return_on_failure') is True
+                and not any(callback.get(field) for field in (
+                    'storage', 'state_ops', 'state_operations', 'remote_teleport',
+                    'reversible', 'lever', 'passages', 'world_requirements'))
+                and all(value is None or field in ('timed_obstruction', 'teleport_effect')
+                        or (field == 'scripted_teleport' and value is False)
+                        for field, value in effects.items()),
+                context + ': incompatible timed obstruction')
     require(not (callback.get('outfit_reward') is not None and effects.get('outfit_reward') is not None),
             context + ': duplicate outfit participant')
     outfit = callback.get('outfit_reward', effects.get('outfit_reward'))

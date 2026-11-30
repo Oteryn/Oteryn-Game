@@ -1,0 +1,89 @@
+{
+  "schema": 1,
+  "offers": [
+    {
+      "npc": "oteryn:npc.a_dead_bureaucrat_1",
+      "keywords": [
+        "bribe"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 6,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "minimum": -1,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "For 10,000 gold, I can grant you permission to enter Pumin’s domain. Do we have a deal?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_dead_bureaucrat_2",
+      "keywords": [
+        "bribe"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 6,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "minimum": -1,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "For 10,000 gold, I can grant you permission to enter Pumin’s domain. Do we have a deal?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_dead_bureaucrat_3",
+      "keywords": [
+        "bribe"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 6,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "minimum": -1,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "For 10,000 gold, I can grant you permission to enter Pumin’s domain. Do we have a deal?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_dead_bureaucrat_4",
+      "keywords": [
+        "bribe"
+      ],
+      "topic": 0,
+      "any_topic": true,
+      "next_topic": 6,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/pits-of-inferno/throne-pumin",
+          "minimum": -1,
+          "maximum": 8,
+          "set": 8,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "For 10,000 gold, I can grant you permission to enter Pumin’s domain. Do we have a deal?"
+      ]
+    }
+  ]
+}

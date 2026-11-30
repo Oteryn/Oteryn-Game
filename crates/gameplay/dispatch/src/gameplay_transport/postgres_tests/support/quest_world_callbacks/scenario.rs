@@ -123,6 +123,7 @@ fn scenario_case(
     let qd_world = name.starts_with(super::super::qd_world_fixtures::PREFIX);
     let elemental_pin = name.starts_with("qn1-elemental-");
     let qm50 = name == "goblin-merchant-elevator-upper";
+    let q115_pits = name == super::super::qengine_m03_pits_fixtures::TRAP;
     let m03_pits = name == super::super::qengine_m03_pits_fixtures::NAME;
     let nomads_window = name.starts_with(super::super::qengine_m02_use_fixtures::NAME);
     let m01b_explore = name.starts_with("m01b/");
@@ -195,6 +196,7 @@ fn scenario_case(
         || qready_workbench
         || qready_craft
         || m03_pits
+        || q115_pits
         || nomads_window
         || qm48
         || m01b_explore
@@ -295,7 +297,7 @@ fn scenario_case(
             x: trigger.x + 1,
             ..trigger
         }
-    } else if m44_amphora {
+    } else if m44_amphora || q115_pits {
         Position {
             y: trigger.y - 1,
             ..trigger
@@ -1252,6 +1254,12 @@ fn scenario_case(
             super::super::engenc_asura_dispatch_fixtures::world(
                 generation.native_gameplay().ok_or("native Asura")?,
                 name,
+            )?
+        } else if q115_pits {
+            super::super::qengine_m03_pits_fixtures::trap_world(
+                generation.native_gameplay().ok_or("Pits native policies")?,
+                &callback,
+                start,
             )?
         } else if m03_pits {
             super::super::qengine_m03_pits_fixtures::world(
@@ -2286,6 +2294,13 @@ fn scenario_case(
                 &mut admitted,
                 &h,
                 name,
+            ))
+            .await?;
+        } else if q115_pits {
+            Box::pin(super::super::qengine_m03_pits_fixtures::exercise_trap(
+                &mut owner,
+                &mut admitted,
+                &callback,
             ))
             .await?;
         } else if m03_pits {
