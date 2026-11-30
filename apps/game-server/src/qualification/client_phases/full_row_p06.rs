@@ -221,6 +221,7 @@ async fn send(
             wheel: None,
             atelier: None,
             resources: None,
+            gift_activation: None,
         };
         (view, result.server_sequence)
     } else {
@@ -532,7 +533,7 @@ pub(super) async fn prepare_promotion(
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        PROFILE.into(),
+        PROFILE.to_owned(),
     )
     .await?;
     evidence("FIXTURE row=P06 precondition=level vocation=sorcerer level=300");
@@ -1044,6 +1045,7 @@ mod tests {
                 wheel: Some(bytes),
                 atelier: None,
                 resources: None,
+                gift_activation: None,
             })
         };
         let refused = WheelAllocationReply {
