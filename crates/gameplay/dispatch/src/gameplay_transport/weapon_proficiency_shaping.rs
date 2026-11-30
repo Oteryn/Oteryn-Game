@@ -226,15 +226,23 @@ mod tests {
     }
 
     #[test]
-    fn migration_0915_activates_exactly_the_shaped_definitions() {
-        const MIGRATION: &str = include_str!(
-            "../../../../../apps/game-server/migrations/0915_proficiency_shaping_r2.sql"
-        );
+    fn migrations_activate_exactly_the_shaped_definitions() {
+        const MIGRATIONS: [&str; 2] = [
+            include_str!(
+                "../../../../../apps/game-server/migrations/0915_proficiency_shaping_r2.sql"
+            ),
+            include_str!(
+                "../../../../../apps/game-server/migrations/3438_ink_sword_proficiency_shaping.sql"
+            ),
+        ];
         let shaping = import_committed_proficiency_shaping().expect("shaping");
-        let list = &MIGRATION[MIGRATION.find("unnest(ARRAY[").expect("activation list")..];
-        let list = &list[..list.find("]::TEXT[]").expect("list end")];
-        let activated: std::collections::BTreeSet<_> =
-            list.split('\'').skip(1).step_by(2).collect();
+        let mut activated = std::collections::BTreeSet::new();
+        for migration in MIGRATIONS {
+            let list = &migration[migration.find("unnest(ARRAY[").expect("activation list")..];
+            let list = &list[..list.find("]::TEXT[]").expect("list end")];
+            activated.extend(list.split('\'').skip(1).step_by(2));
+            assert!(migration.contains(&format!("'{}', ARRAY['shaping-r1']", shaping.revision)));
+        }
         let shaped: std::collections::BTreeSet<_> = shaping
             .definition_vocations
             .keys()
@@ -246,7 +254,6 @@ mod tests {
             shaped.iter().map(String::as_str).collect(),
             "a shaping.json definition change needs a forward activation migration"
         );
-        assert!(MIGRATION.contains(&format!("'{}', ARRAY['shaping-r1']", shaping.revision)));
     }
 
     #[test]
