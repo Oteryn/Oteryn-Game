@@ -1,6 +1,11 @@
 use super::*;
 use crate::play::run_session;
 use oteryn_input_actions::{ButtonState, KeyCode, Modifier, Modifiers, NormalizedInputEvent};
+use oteryn_protocol_oteryn::server_save_countdown::{
+    CAPABILITY_SERVER_SAVE_COUNTDOWN_V1, DELTA_TYPE_SERVER_SAVE_COUNTDOWN_V1,
+    SERVER_SAVE_COUNTDOWN_SNAPSHOT, STATE_DOMAIN_SERVER_SAVE_COUNTDOWN, ServerSaveCountdown,
+    encode_server_save_countdown,
+};
 use oteryn_session::{
     Admission, CommandStatus, Session, read_frame, test_support::wire, write_frame,
 };
@@ -12,15 +17,20 @@ const DEADLINE: Duration = Duration::from_secs(10);
 
 #[test]
 fn gap_0580_daily_reward_access() -> Result<(), WireError> {
-    scenario(true)
+    scenario(true, true)
 }
 
 #[test]
 fn daily_reward_legacy_bytes_without_access() -> Result<(), WireError> {
-    scenario(false)
+    scenario(false, false)
 }
 
-fn scenario(remote: bool) -> Result<(), WireError> {
+#[test]
+fn remote_reward_wall_without_capability_75_shows_no_countdown() -> Result<(), WireError> {
+    scenario(true, false)
+}
+
+fn scenario(remote: bool, countdown: bool) -> Result<(), WireError> {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -29,8 +39,11 @@ fn scenario(remote: bool) -> Result<(), WireError> {
                 .enable_all()
                 .build()?
                 .block_on(async {
-                    tokio::time::timeout(DEADLINE, exchange(&mut app, commands, outbox, remote))
-                        .await?
+                    tokio::time::timeout(
+                        DEADLINE,
+                        exchange(&mut app, commands, outbox, remote, countdown),
+                    )
+                    .await?
                 })
         })?
         .join()
@@ -42,9 +55,10 @@ async fn exchange(
     commands: tokio::sync::mpsc::UnboundedReceiver<PlayCommand>,
     outbox: Outbox,
     remote: bool,
+    countdown: bool,
 ) -> Result<(), WireError> {
     let (client, server) = tokio::io::duplex(16 * 1024);
-    let mut peer = tokio::spawn(script(server, remote));
+    let mut peer = tokio::spawn(script(server, remote, countdown));
     let session = Session::admit(
         client,
         Admission {
@@ -53,12 +67,12 @@ async fn exchange(
             character_id: wire::CharacterId::decode(&id(4))?,
             admission_material: b"grant",
             client_build_id: "reward-wall-wire",
-            supported_capabilities: &[182, 580],
+            supported_capabilities: &[CAPABILITY_SERVER_SAVE_COUNTDOWN_V1, 182, 580],
             deadline: DEADLINE,
         },
     )
     .await?;
-    let task = tokio::spawn(run_session(session, commands, outbox.clone()));
+    let task = tokio::spawn(run_session(session, commands, outbox));
     wait(app, |panel| panel.selected).await?;
     app.world_mut().non_send_mut::<HostOwner>().route_input(
         &[NormalizedInputEvent::Key {
@@ -76,22 +90,20 @@ async fn exchange(
             return Err("Wire peer finished before the Reward Wall loaded".into());
         }
     }
+    if countdown {
+        while !texts(app).contains("Reward resets in about 3 min") {
+            app.update();
+            tokio::task::yield_now().await;
+        }
+    }
     if remote {
-        outbox.push(vec![oteryn_session::SessionEvent::ServerSaveCountdown(
-            oteryn_session::AppliedDelta {
-                server_sequence: 10,
-                base_revision: 0,
-                new_revision: 1,
-                value: oteryn_session::ServerSaveCountdown {
-                    ending_epoch: 42,
-                    minutes_remaining: 3,
-                },
-            },
-        )]);
-        app.update();
         let text = texts(app);
         assert!(text.contains("Instant Reward Access tokens: 2"), "{text}");
-        assert!(text.contains("Reward resets in about 3 min"), "{text}");
+        if countdown {
+            assert!(text.contains("Reward resets in about 3 min"), "{text}");
+        } else {
+            assert!(!text.contains("Reward resets in about"), "{text}");
+        }
         assert!(!text.contains("Reward resets in about 20 min"), "{text}");
         click(app, Kind::Collect).map_err(|err| err.to_string())?;
         click_caption(app, "Collect remotely (1 token)").map_err(|err| err.to_string())?;
@@ -99,13 +111,28 @@ async fn exchange(
         assert!(!texts(app).contains("Collect remotely"));
         click(app, Kind::Collect).map_err(|err| err.to_string())?;
     }
-    peer.await??;
     wait(app, |panel| panel.wall.is_some_and(|wall| wall.claimed)).await?;
     let text = texts(app);
     assert!(text.contains("Daily reward claimed"));
     if remote {
-        assert!(text.contains("Instant Reward Access tokens: 1"), "{text}");
+        assert!(
+            text.contains("Instant Reward Access token balance pending"),
+            "{text}"
+        );
+        assert!(!text.contains("Instant Reward Access tokens:"), "{text}");
+        click(app, Kind::Refresh).map_err(|err| err.to_string())?;
+        wait(app, |panel| {
+            panel.details_attempted
+                && !panel.pending
+                && panel
+                    .access
+                    .is_some_and(|access| access.instant_access_tokens == 4)
+        })
+        .await?;
+        let text = texts(app);
+        assert!(text.contains("Instant Reward Access tokens: 4"), "{text}");
     }
+    let _server = peer.await??;
     task.abort();
     Ok(())
 }
@@ -128,7 +155,11 @@ fn id(last: u8) -> [u8; 16] {
     id
 }
 
-async fn script(mut server: DuplexStream, remote: bool) -> Result<(), WireError> {
+async fn script(
+    mut server: DuplexStream,
+    remote: bool,
+    countdown: bool,
+) -> Result<DuplexStream, WireError> {
     read_frame(&mut server).await?;
     write_frame(
         &mut server,
@@ -140,7 +171,11 @@ async fn script(mut server: DuplexStream, remote: bool) -> Result<(), WireError>
             current_server_sequence: 0,
             next_command_id: 1,
             schema_revision: 1,
-            selected_capabilities: if remote { &[182, 580] } else { &[182] },
+            selected_capabilities: match (remote, countdown) {
+                (true, true) => &[CAPABILITY_SERVER_SAVE_COUNTDOWN_V1, 182, 580],
+                (true, false) => &[182, 580],
+                (false, _) => &[182],
+            },
         })?,
     )
     .await?;
@@ -155,7 +190,7 @@ async fn script(mut server: DuplexStream, remote: bool) -> Result<(), WireError>
         });
     let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
         .map_err(|err| format!("{err:?}"))?;
-    let domains = [
+    let mut domains = vec![
         wire::DomainSnapshot {
             domain_id: 1,
             revision: 1,
@@ -169,6 +204,14 @@ async fn script(mut server: DuplexStream, remote: bool) -> Result<(), WireError>
             payload: &overlay,
         },
     ];
+    if countdown {
+        domains.push(wire::DomainSnapshot {
+            domain_id: STATE_DOMAIN_SERVER_SAVE_COUNTDOWN,
+            revision: 0,
+            snapshot_type: 1,
+            payload: SERVER_SAVE_COUNTDOWN_SNAPSHOT,
+        });
+    }
     for frame in wire::encode_single_chunk_snapshot(1, 1, 0, &domains)? {
         write_frame(&mut server, &frame).await?;
     }
@@ -211,7 +254,7 @@ async fn script(mut server: DuplexStream, remote: bool) -> Result<(), WireError>
     }
     .encode()
     .map_err(|err| format!("{err:?}"))?;
-    for (index, (kind, request, reply)) in [
+    let mut exchanges = vec![
         (
             daily_reward::returner::QUERY,
             &[][..],
@@ -223,12 +266,30 @@ async fn script(mut server: DuplexStream, remote: bool) -> Result<(), WireError>
             vec![8, if remote { 5 } else { 1 }],
         ),
         (if remote { 6322 } else { 355 }, &[], wall),
-        (if remote { 6323 } else { 738 }, &[], details),
+        (if remote { 6323 } else { 738 }, &[], details.clone()),
         (if remote { 6321 } else { 354 }, &[], claim),
-    ]
-    .into_iter()
-    .enumerate()
-    {
+    ];
+    if remote {
+        let confirmed = daily_reward::DailyRewardWall {
+            lane_day: 8,
+            streak: 9,
+            jokers: 2,
+            claimed: true,
+            claim_enabled: false,
+        };
+        exchanges.push((2, shrine_use.as_slice(), vec![8, 5]));
+        exchanges.push((
+            6322,
+            &[],
+            confirmed
+                .encode_remote(false, 4)
+                .map_err(|err| format!("{err:?}"))?,
+        ));
+        exchanges.push((6323, &[], details));
+    }
+    let mut sequence = 0;
+    for (index, (kind, request, reply)) in exchanges.into_iter().enumerate() {
+        sequence += 1;
         let frame = read_frame(&mut server).await?;
         let command = wire::decode_wire_envelope(&frame)?.client_command(1)?;
         assert_eq!(
@@ -240,13 +301,31 @@ async fn script(mut server: DuplexStream, remote: bool) -> Result<(), WireError>
             &mut server,
             &wire::encode_command_result(
                 1,
-                index as u64 + 1,
+                sequence,
                 command.command_id,
                 CommandStatus::Accepted,
                 &reply,
             )?,
         )
         .await?;
+        if countdown && index == 3 {
+            sequence += 1;
+            let notice = encode_server_save_countdown(ServerSaveCountdown {
+                ending_epoch: 42,
+                minutes_remaining: 3,
+            })
+            .map_err(|err| format!("{err:?}"))?;
+            let delta = oteryn_protocol_oteryn::encode_state_delta(
+                1,
+                sequence,
+                STATE_DOMAIN_SERVER_SAVE_COUNTDOWN,
+                0,
+                1,
+                DELTA_TYPE_SERVER_SAVE_COUNTDOWN_V1,
+                &notice,
+            )?;
+            write_frame(&mut server, &delta).await?;
+        }
     }
-    Ok(())
+    Ok(server)
 }

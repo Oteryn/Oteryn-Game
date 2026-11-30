@@ -270,7 +270,10 @@ impl PendingKillSettlement {
             .or(self.encounter_experience)
     }
     pub(super) fn event_experience_rate(&self) -> u32 {
-        self.source_drop_rates.unwrap_or_default().experience
+        self.source_drop_rates.map_or(
+            oteryn_gameplay_foundation::scheduled_events::NEUTRAL_RATE,
+            |rates| rates.experience,
+        )
     }
 
     pub(super) fn base_experience(&self) -> Option<i64> {

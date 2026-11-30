@@ -16,7 +16,7 @@ pub use view::{offer_preview, panel_text, token_purchase_disabled_reason, visibl
 
 #[path = "state/browser.rs"]
 mod browser;
-pub use browser::{Browser, browse_recent, select_product};
+pub use browser::{Browser, browse_recent, open_blessings, select_product};
 pub use protocol::browse_request as browse;
 
 #[path = "state/gift.rs"]

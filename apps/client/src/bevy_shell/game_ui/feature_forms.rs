@@ -31,10 +31,29 @@ struct Control {
     action: Option<usize>,
 }
 
-/// What the built window was made from; a change rebuilds it.
+/// The Cyclopedia page that hosts the existing Character Titles form.
+#[derive(Component)]
+pub(super) struct TitlesHost;
+
+#[derive(Clone, Copy, PartialEq, Eq)]
+enum Host {
+    Window(usize),
+    TitlesTab(Entity),
+}
+
+impl Host {
+    fn window_form(self) -> Option<FeatureForm> {
+        match self {
+            Self::Window(index) => FeatureForm::all().get(index).copied(),
+            Self::TitlesTab(_) => None,
+        }
+    }
+}
+
+/// What the built form was made from; a change rebuilds it.
 #[derive(PartialEq, Eq)]
 struct Layout {
-    form: usize,
+    host: Host,
     title: &'static str,
     labels: &'static [&'static str],
     buttons: &'static [&'static str],
@@ -53,14 +72,22 @@ struct FormWindow {
     order: Vec<usize>,
     shown: Option<Shown>,
     /// A pressed form button, submitted once the text editors settled this frame.
-    request: Option<(usize, usize)>,
+    request: Option<(Entity, usize)>,
 }
 
 pub(super) fn install(app: &mut App) {
     app.init_resource::<FormWindow>()
         .init_resource::<podium::PodiumArtwork>()
         .add_message::<KeyboardInput>()
-        .add_systems(Update, (keyboard, project, podium::project).chain())
+        .add_systems(
+            Update,
+            (
+                keyboard,
+                project.after(super::cyclopedia::Projection),
+                podium::project,
+            )
+                .chain(),
+        )
         .add_systems(PostUpdate, finish.after(bevy::text::EditableTextSystems));
 }
 
@@ -84,16 +111,16 @@ fn keyboard(
     if !guard.allows(shown.root) {
         return;
     }
-    let form = shown.layout.form;
-    state.request = None;
-    if let (Some(play), Some(entry)) = (&owner.play, FeatureForm::all().get(form)) {
-        play.link.feature_form_close(*entry);
+    if let (Some(play), Some(form)) = (&owner.play, shown.layout.host.window_form()) {
+        state.request = None;
+        play.link.feature_form_close(form);
     }
 }
 
 /// The shown window's summary text and buttons, updated in place while its layout holds.
 #[derive(SystemParam)]
 struct ShownWidgets<'w, 's> {
+    titles_host: Query<'w, 's, Entity, With<TitlesHost>>,
     summaries: Query<'w, 's, &'static mut Text, With<Summary>>,
     controls: Query<'w, 's, (Entity, &'static Control)>,
 }
@@ -109,11 +136,12 @@ fn project(
 ) {
     let generation = owner.generation();
     if state.generation != Some(generation) || owner.play.is_none() {
+        despawn(&mut commands, &mut state, &mut focus, &fields);
         state.generation = Some(generation);
         state.order.clear();
         state.request = None;
     }
-    let mut top: Option<(usize, FormView)> = None;
+    let mut top: Option<(Host, FormView)> = None;
     if let Some(play) = &owner.play {
         let mut open = Vec::new();
         for (index, form) in FeatureForm::all().iter().enumerate() {
@@ -131,16 +159,24 @@ fn project(
                 state.order.push(*index);
             }
         }
-        if let Some(last) = state.order.last() {
-            top = open.into_iter().find(|(index, _)| index == last);
+        if let Ok(page) = shown_widgets.titles_host.single() {
+            top = Some((
+                Host::TitlesTab(page),
+                play.link.feature_form_view(FeatureForm::CHARACTER_TITLES),
+            ));
+        } else if let Some(last) = state.order.last() {
+            top = open
+                .into_iter()
+                .find(|(index, _)| index == last)
+                .map(|(index, view)| (Host::Window(index), view));
         }
     }
-    let Some((form, view)) = top else {
+    let Some((host, view)) = top else {
         despawn(&mut commands, &mut state, &mut focus, &fields);
         return;
     };
     let layout = Layout {
-        form,
+        host,
         title: view.title,
         labels: view.labels,
         buttons: view.buttons,
@@ -196,7 +232,8 @@ fn despawn(
         if focus.get().is_some_and(|entity| fields.contains(entity)) {
             focus.clear();
         }
-        commands.entity(shown.root).despawn();
+        commands.entity(shown.root).try_despawn();
+        state.request = None;
     }
 }
 
@@ -220,13 +257,13 @@ fn activate(
     {
         return;
     }
-    let form = shown.layout.form;
+    let host = shown.layout.host;
     match control.action {
-        Some(action) => state.request = Some((form, action)),
+        Some(action) => state.request = Some((control.root, action)),
         None => {
             state.request = None;
-            if let (Some(play), Some(entry)) = (&owner.play, FeatureForm::all().get(form)) {
-                play.link.feature_form_close(*entry);
+            if let (Some(play), Some(form)) = (&owner.play, host.window_form()) {
+                play.link.feature_form_close(form);
             }
         }
     }
@@ -238,7 +275,7 @@ fn finish(
     mut state: ResMut<FormWindow>,
     fields: Query<(&Field, &EditableText)>,
 ) {
-    let Some((form, action)) = state.request else {
+    let Some((root, action)) = state.request else {
         return;
     };
     if fields.iter().any(|(_, text)| {
@@ -254,14 +291,14 @@ fn finish(
     let Some(shown) = &state.shown else {
         return;
     };
-    if shown.layout.form != form
+    if shown.root != root
         || state.generation != Some(owner.generation())
         || owner.modal_active()
         || !guard.allows(shown.root)
     {
         return;
     }
-    let (Some(play), Some(entry)) = (&owner.play, FeatureForm::all().get(form)) else {
+    let Some(play) = &owner.play else {
         return;
     };
     if play.view.gameplay_input_blocked(&play.link) {
@@ -289,17 +326,14 @@ fn finish(
     {
         return;
     }
-    play.link.feature_form_submit(*entry, action, values);
+    if let Some(form) = shown.layout.host.window_form() {
+        play.link.feature_form_submit(form, action, values);
+    } else {
+        play.link.embedded_titles_submit(action, values);
+    }
 }
 
-fn build(
-    commands: &mut Commands,
-    skin: &Skins,
-    generation: u64,
-    layout: &Layout,
-    text: &str,
-    pending: bool,
-) -> Entity {
+fn build_window(commands: &mut Commands, skin: &Skins, title: &str) -> (Entity, Entity) {
     let root = commands
         .spawn((
             GameModal,
@@ -340,7 +374,35 @@ fn build(
         ))
         .id();
     commands.entity(root).add_child(panel);
-    source::dialog_caption(commands, panel, layout.title, skin.font.clone());
+    source::dialog_caption(commands, panel, title, skin.font.clone());
+    (root, panel)
+}
+
+fn build(
+    commands: &mut Commands,
+    skin: &Skins,
+    generation: u64,
+    layout: &Layout,
+    text: &str,
+    pending: bool,
+) -> Entity {
+    let (root, panel) = match layout.host {
+        Host::TitlesTab(parent) => {
+            let panel = commands
+                .spawn(Node {
+                    width: percent(100.),
+                    flex_grow: 1.,
+                    min_height: px(0.),
+                    flex_direction: FlexDirection::Column,
+                    row_gap: px(5.),
+                    ..default()
+                })
+                .id();
+            commands.entity(parent).add_child(panel);
+            (panel, panel)
+        }
+        Host::Window(_) => build_window(commands, skin, layout.title),
+    };
     let content = commands
         .spawn((
             ScrollArea,
@@ -363,10 +425,14 @@ fn build(
         ))
         .id();
     commands.entity(content).add_child(summary);
+    let caption = |source: &'static str| match layout.host {
+        Host::TitlesTab(_) => oteryn_client_ui::localization::tr(source),
+        Host::Window(_) => source,
+    };
     for (index, prompt) in layout.labels.iter().enumerate() {
         let label = commands
             .spawn(source::text(
-                *prompt,
+                caption(prompt),
                 source::font(skin.font.clone(), false),
             ))
             .id();
@@ -409,8 +475,8 @@ fn build(
         .iter()
         .enumerate()
         .map(|(index, caption)| (Some(index), *caption))
-        .chain(std::iter::once((None, "Close")));
-    for (action, caption) in actions {
+        .chain(matches!(layout.host, Host::Window(_)).then_some((None, "Close")));
+    for (action, label) in actions {
         let button = commands
             .spawn((
                 source::button(skin.buttons.clone(), 120.),
@@ -426,7 +492,7 @@ fn build(
             commands.entity(button).insert(InteractionDisabled);
         }
         let text = commands
-            .spawn(source::button_caption(caption, skin.font.clone()))
+            .spawn(source::button_caption(caption(label), skin.font.clone()))
             .id();
         commands.entity(button).add_child(text);
         commands.entity(footer).add_child(button);

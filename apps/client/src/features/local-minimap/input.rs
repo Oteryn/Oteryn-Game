@@ -107,29 +107,37 @@ impl PlayView {
     }
 }
 
+#[cfg(bevy_shell)]
+#[derive(Clone, Copy, Debug, PartialEq, Eq)]
+pub(crate) enum AtlasFlagIcon {
+    Local(u8),
+    Quest,
+    Personal,
+}
+
+#[cfg(bevy_shell)]
+pub(crate) type AtlasFlag = (u16, u16, AtlasFlagIcon, String);
+
 impl PlayView {
     #[cfg(bevy_shell)]
-    pub(crate) fn atlas_flags(&self, bounds: [u16; 4], floor: i8) -> Vec<(u16, u16, u8, String)> {
+    pub(crate) fn atlas_flags(&self, bounds: [u16; 4], floor: i8) -> Vec<AtlasFlag> {
         let map = super::state::lock(&self.minimap);
         let mut flags = Vec::new();
         let [left, top, right, bottom] = bounds.map(i32::from);
-        let mut add = |x: i32, y: i32, z: i16, icon: u8, label: &str| {
+        let mut add = |x: i32, y: i32, z: i16, icon: AtlasFlagIcon, label: &str| {
             if z == i16::from(floor) && (left..=right).contains(&x) && (top..=bottom).contains(&y) {
                 flags.push((x as u16, y as u16, icon, label.to_owned()));
             }
         };
         for m in &map.markers {
-            // The atlas groups local marks into its four legacy flag categories.
-            // New icon IDs share the default category; 4 and 5 there denote server marks.
-            let category = if m.color < 4 { m.color } else { 0 };
-            add(m.x, m.y, m.floor, category, &m.label);
+            add(m.x, m.y, m.floor, AtlasFlagIcon::Local(m.color), &m.label);
         }
         for m in &map.quest_marks.0 {
             add(
                 i32::from(m.x),
                 i32::from(m.y),
                 i16::from(m.floor),
-                5,
+                AtlasFlagIcon::Personal,
                 &m.text,
             );
         }
@@ -141,7 +149,7 @@ impl PlayView {
             .collect();
         for m in &map.quest_markers {
             if !personal.contains(&(m.x, m.y, m.floor)) {
-                add(m.x, m.y, m.floor, 4, &m.label);
+                add(m.x, m.y, m.floor, AtlasFlagIcon::Quest, &m.label);
             }
         }
         flags

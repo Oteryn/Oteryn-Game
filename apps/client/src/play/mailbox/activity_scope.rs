@@ -64,6 +64,7 @@ impl Mailbox {
         self.highscores.pending = Default::default();
         self.depot_search.pending = Default::default();
         self.hotkey_equip.pending = Default::default();
+        self.bar_actions.equip_pending = false;
         self.bar_actions.item_cooldown_read = None;
         self.bar_actions.deferred_item_read = None;
         self.bar_actions.item_cooldowns.clear();
