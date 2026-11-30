@@ -154,6 +154,13 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
 
     environment = os.environ.copy()
     test_filter = [test, "--", "--nocapture"]
+    if row == "M11a":
+        if server not in ([("e2e_capture", "CAPTURED")], [("e2e_all", "CAPTURED")]):
+            return "server-failed"
+        if files != {"m11a-admission.bin", "m11a-up.bin", "m11a-down.bin",
+                     "m11a-logout.bin", "m11a-manifest.txt"}:
+            return "capture-missing"
+        test_filter = [f"tests::e2e_m11a::{test}", "--", "--ignored", "--exact", "--nocapture"]
     if row == "C20b":
         if server not in ([("e2e_capture", "CAPTURED")], [("e2e_all", "CAPTURED")]):
             return "server-failed"

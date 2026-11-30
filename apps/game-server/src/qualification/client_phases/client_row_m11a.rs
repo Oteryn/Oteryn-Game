@@ -17,8 +17,10 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
         .ok_or("M11a.client requires a fresh capture directory")?;
     let run = required("OTERYN_M11A_CAPTURE_RUN")?;
     let head = required("OTERYN_M11A_CAPTURE_HEAD")?;
-    let directory = Path::new(&directory).join("m11a");
-    std::fs::create_dir(&directory)?;
+    let directory = Path::new(&directory);
+    if std::fs::read_dir(directory)?.next().is_some() {
+        return Err("M11a capture directory has already been used".into());
+    }
     full_row_m11a::provision_eligibility(clients, 0xb3, 0, "M11a.client").await?;
     let (client, admission) = capture_inbound_frames(connect_character(clients, 0xb3, 0)).await;
     let mut client = client?;
@@ -28,18 +30,18 @@ async fn capture(clients: &SeamClients<'_>) -> TestResult {
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     let character = uuid_text(&clients.characters[0]);
     let mut manifest = format!("{run}\n{head}\n{character}\n{session}\n");
-    std::fs::write(directory.join("admission.wire"), admission)?;
+    std::fs::write(directory.join("m11a-admission.bin"), admission)?;
     for (name, words) in [("up", "exani hur up"), ("down", "exani hur down")] {
         let (result, wire) = capture_inbound_frames(cast(client.session_mut(), words)).await;
         let (command, sequence) = result?;
         manifest.push_str(&format!("{command} {sequence}\n"));
-        std::fs::write(directory.join(format!("{name}.wire")), wire)?;
+        std::fs::write(directory.join(format!("m11a-{name}.bin")), wire)?;
     }
     let (result, wire) = capture_inbound_frames(full_row_m11a::logout(&mut client)).await;
     result?;
     full_row_m11a::check_collateral(&client.take_events())?;
-    std::fs::write(directory.join("logout.wire"), wire)?;
-    std::fs::write(directory.join("manifest"), manifest)?;
+    std::fs::write(directory.join("m11a-logout.bin"), wire)?;
+    std::fs::write(directory.join("m11a-manifest.txt"), manifest)?;
     Ok(())
 }
 

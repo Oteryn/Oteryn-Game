@@ -10,8 +10,8 @@ fn e2e_m11a_replays_levitate_deltas_and_refuses_invalid_payload() -> Result<(), 
     block_on(async {
         let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR")
             .ok_or("M11a replay requires its live capture directory")?;
-        let directory = Path::new(&directory).join("m11a");
-        let manifest_path = directory.join("manifest");
+        let directory = Path::new(&directory);
+        let manifest_path = directory.join("m11a-manifest.txt");
         let age = std::fs::metadata(&manifest_path)?.modified()?.elapsed()?;
         if age > Duration::from_secs(30 * 60) {
             return Err("M11a capture is older than the replay window".into());
@@ -23,7 +23,7 @@ fn e2e_m11a_replays_levitate_deltas_and_refuses_invalid_payload() -> Result<(), 
             &std::env::var("OTERYN_M11A_CAPTURE_HEAD")?,
         )?;
         let (client, mut peer) = tokio::io::duplex(MAX_TRANSCRIPT_BYTES as usize);
-        feed(&mut peer, &directory, "admission").await?;
+        feed(&mut peer, directory, "admission").await?;
         let mut session = Session::admit(
             client,
             Admission {
@@ -44,7 +44,7 @@ fn e2e_m11a_replays_levitate_deltas_and_refuses_invalid_payload() -> Result<(), 
 
         let mut previous_displacement = None;
         for ((name, floor_delta), marker) in [("up", -1), ("down", 1)].into_iter().zip(markers) {
-            feed(&mut peer, &directory, name).await?;
+            feed(&mut peer, directory, name).await?;
             let before = session.world_spatial().actor_position;
             let before_vitals = *session.actor_vitals().ok_or("missing admission vitals")?;
             let reply = session
@@ -100,7 +100,7 @@ fn e2e_m11a_replays_levitate_deltas_and_refuses_invalid_payload() -> Result<(), 
                     | SessionEvent::OpenContainer(_)
             )));
         }
-        feed(&mut peer, &directory, "logout").await?;
+        feed(&mut peer, directory, "logout").await?;
         assert_eq!(
             session.logout().await?.result,
             Some(logout::LogoutResult::Accepted)
@@ -200,7 +200,7 @@ fn parse_manifest(
 async fn feed(peer: &mut DuplexStream, directory: &Path, name: &str) -> Result<(), BoxError> {
     use std::io::Read as _;
     let mut bytes = Vec::new();
-    std::fs::File::open(directory.join(format!("{name}.wire")))?
+    std::fs::File::open(directory.join(format!("m11a-{name}.bin")))?
         .take(MAX_TRANSCRIPT_BYTES + 1)
         .read_to_end(&mut bytes)?;
     if bytes.is_empty() || bytes.len() as u64 > MAX_TRANSCRIPT_BYTES {
