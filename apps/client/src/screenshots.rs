@@ -111,6 +111,12 @@ const MAX_TRACKED_ATTACKERS: usize = 256;
 type Attacker = Option<oteryn_session::EntityRef>;
 
 #[derive(Debug, Default)]
+pub(crate) struct PvpCaptureReports {
+    pub(crate) requested: bool,
+    pub(crate) ids: std::collections::VecDeque<u64>,
+}
+
+#[derive(Debug, Default)]
 pub(crate) struct PlayerHits {
     open: std::collections::BTreeSet<Attacker>,
     pub(crate) pending: std::collections::VecDeque<(Attacker, std::time::Instant)>,
