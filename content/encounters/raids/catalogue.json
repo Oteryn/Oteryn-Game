@@ -25859,10 +25859,11 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [
         "The Blightfather"
       ],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_broadcast_sequence_conflict:oteryn:raid.zao_raids.lancer_beetles_raid_on_muggy_plains",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -25955,9 +25956,7 @@
           "key": "oteryn:raid.zao_raids.lancer_beetles_raid_on_muggy_plains"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_sequence_conflict:oteryn:raid.zao_raids.lancer_beetles_raid_on_muggy_plains"
-      ],
+      "inactive_reasons": [],
       "key": "raid:farmine.blightfather",
       "kind": "boss",
       "name": "Lancer Beetles raid on Muggy Plains",
@@ -28792,8 +28791,9 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_broadcast_sequence_conflict:oteryn:raid.kazordoon_raids.goblin_raid_from_femor_hills",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -28919,9 +28919,7 @@
           "key": "oteryn:raid.kazordoon_raids.goblin_raid_from_femor_hills"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_sequence_conflict:oteryn:raid.kazordoon_raids.goblin_raid_from_femor_hills"
-      ],
+      "inactive_reasons": [],
       "key": "raid:kazordoon.goblins",
       "kind": "area",
       "name": "Goblin Raid from Femor Hills",
@@ -31813,8 +31811,9 @@
       ]
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_broadcast_sequence_conflict:oteryn:raid.vandura_raids.quara_scout_raid_on_liberty_bay_plantations",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -31913,9 +31912,7 @@
           "key": "oteryn:raid.vandura_raids.quara_scout_raid_on_liberty_bay_plantations"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_sequence_conflict:oteryn:raid.vandura_raids.quara_scout_raid_on_liberty_bay_plantations"
-      ],
+      "inactive_reasons": [],
       "key": "raid:libertybay.quaras",
       "kind": "area",
       "name": "Quara Scout Raid on Liberty Bay Plantations",
@@ -37179,8 +37176,9 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_broadcast_time_unit_unresolved:oteryn:raid.tiquanda_raids.serpent_spawn_raid_in_deeper_banuta",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -37287,9 +37285,7 @@
           "key": "oteryn:raid.tiquanda_raids.serpent_spawn_raid_in_deeper_banuta"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_time_unit_unresolved:oteryn:raid.tiquanda_raids.serpent_spawn_raid_in_deeper_banuta"
-      ],
+      "inactive_reasons": [],
       "key": "raid:porthope.serpentspawns",
       "kind": "area",
       "name": "Serpent Spawn Raid in Deeper Banuta",
@@ -40221,8 +40217,9 @@
       ]
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_broadcast_sequence_conflict:oteryn:raid.hrodmir_raids.barbarian_raid_in_on_svargrond",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -40341,9 +40338,7 @@
           "key": "oteryn:raid.hrodmir_raids.barbarian_raid_in_on_svargrond"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_sequence_conflict:oteryn:raid.hrodmir_raids.barbarian_raid_in_on_svargrond"
-      ],
+      "inactive_reasons": [],
       "key": "raid:svargrond.barbarianssvargrond1",
       "kind": "multi_variant",
       "name": "Barbarian Raid in On Svargrond",
@@ -42371,10 +42366,11 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [
         "Ghazbaran"
       ],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_timeline_conflict_unanchored_source_waves:oteryn:raid.hrodmir_raids.ghazbaran_raid_in_the_formorgar_mines",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -42481,9 +42477,7 @@
           "key": "oteryn:raid.hrodmir_raids.ghazbaran_raid_in_the_formorgar_mines"
         }
       ],
-      "inactive_reasons": [
-        "global_timeline_conflict_unanchored_source_waves:oteryn:raid.hrodmir_raids.ghazbaran_raid_in_the_formorgar_mines"
-      ],
+      "inactive_reasons": [],
       "key": "raid:svargrond.ghazbaran",
       "kind": "boss",
       "name": "Ghazbaran Raid in the Formorgar Mines",
@@ -44246,8 +44240,9 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_broadcast_time_unit_unresolved:oteryn:raid.thais_raids.orc_raid_on_thais",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -44354,9 +44349,7 @@
           "key": "oteryn:raid.thais_raids.orc_raid_on_thais"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_time_unit_unresolved:oteryn:raid.thais_raids.orc_raid_on_thais"
-      ],
+      "inactive_reasons": [],
       "key": "raid:thais.orcs",
       "kind": "area",
       "name": "Orc Raid on Thais",
@@ -48220,8 +48213,9 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_creatures_conflict:10_bears_15_hunters_vs_donor_15_hunters_only",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -48335,9 +48329,7 @@
           "key": "oteryn:raid.kazordoon_raids.hunters_raid_north_of_green_claw_swamp"
         }
       ],
-      "inactive_reasons": [
-        "global_creatures_conflict:10_bears_15_hunters_vs_donor_15_hunters_only"
-      ],
+      "inactive_reasons": [],
       "key": "raid:venore.hunters",
       "kind": "area",
       "name": "Hunters Raid north of Green Claw Swamp",
@@ -48903,8 +48895,9 @@
       "wiki_sources": []
     },
     {
-      "active": false,
+      "active": true,
       "boss_names": [],
+      "compatibility_decision": "Retain Crystal XML events for this firing recipe; reviewed global_broadcast_time_unit_unresolved:oteryn:raid.venore_raids.giant_spider_raid_on_plains_of_havoc",
       "end": {
         "despawn_after_ms": null,
         "kind": "until_reset"
@@ -48993,16 +48986,30 @@
           "key": "oteryn:raid.venore_raids.giant_spider_raid_on_plains_of_havoc"
         }
       ],
-      "inactive_reasons": [
-        "global_broadcast_time_unit_unresolved:oteryn:raid.venore_raids.giant_spider_raid_on_plains_of_havoc",
-        "global_raid_clock_unregistered",
-        "schedule_unknown"
-      ],
+      "inactive_reasons": [],
       "key": "raid:venore.the_old_widow",
       "kind": "boss",
       "name": "Giant Spider Raid on Plains of Havoc",
       "schedule": {
-        "kind": "unknown"
+        "active_idle_ms": 300000,
+        "allowed_weekdays": [
+          1,
+          2,
+          3,
+          4,
+          5,
+          6,
+          7
+        ],
+        "check_interval_ms": 60000,
+        "checks_per_day": 1380,
+        "initial_chance_milli_percent": 20,
+        "kind": "lua",
+        "max_chance_per_check_milli_percent": 800,
+        "max_checks_per_day": null,
+        "min_active_players": 3,
+        "min_gap_ms": 0,
+        "target_chance_per_day_milli_percent": 20
       },
       "sources": [
         {
@@ -49012,6 +49019,22 @@
           "repository": "zimbadev/crystalserver",
           "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
           "sha256": "e2b55a4413b58a822239799aa0e45269c8ec19ac08c4440aa7c1ba2d0ccfd78f"
+        },
+        {
+          "evidence": "OTS_HYPOTHESIS_ONLY",
+          "line": 4,
+          "path": "data-otservbr-global/scripts/raids/bosses/the_old_widow.lua",
+          "repository": "opentibiabr/canary",
+          "revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+          "sha256": "321e2d2c9e8ffad9e43811ebdfb20cabf5ddc6314876d6b44a9451364c06f273"
+        },
+        {
+          "evidence": "OTS_HYPOTHESIS_ONLY",
+          "line": 12,
+          "path": "data/libs/systems/raids.lua",
+          "repository": "opentibiabr/canary",
+          "revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+          "sha256": "a8d60451df573ea3a69b63f5cefb3a862b233a2c261fee3cc557e2e9eb6a3be8"
         }
       ],
       "variant_group": null,
@@ -50875,11 +50898,11 @@
   "source_revision": "201189f871d23597b82caf88fd611454a2ddefb8",
   "totals": {
     "area": {
-      "active": 35,
+      "active": 40,
       "total": 100
     },
     "boss": {
-      "active": 70,
+      "active": 73,
       "total": 88
     },
     "calendar": {
@@ -50891,7 +50914,7 @@
       "total": 16
     },
     "multi_variant": {
-      "active": 29,
+      "active": 30,
       "total": 30
     }
   }
