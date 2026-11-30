@@ -14,6 +14,7 @@ use super::{DurabilityError, db};
 use crate::foundation::{ChannelId, RuntimeScopeRefV1, WorldId};
 use sqlx::{Postgres, Row, Transaction};
 use std::any::Any;
+use std::collections::VecDeque;
 use std::sync::Arc;
 use tokio::time::Instant;
 
@@ -25,7 +26,10 @@ use tokio::time::Instant;
 pub struct SpellLane {
     scope: RuntimeScopeRefV1,
     state: Arc<tokio::sync::Mutex<SpellLaneState>>,
+    detached: Arc<std::sync::Mutex<DetachedAttempts>>,
 }
+
+type DetachedAttempts = VecDeque<Box<dyn Any + Send>>;
 
 /// The lane's own state, inside the lane mutex (§1.6). `unresolved` holds the complete attempt
 /// of a committing writer whose `COMMIT` succeeded, or may have, without an install. It is
@@ -69,6 +73,7 @@ impl SpellLane {
         Self {
             scope,
             state: Arc::default(),
+            detached: Arc::default(),
         }
     }
 
@@ -87,7 +92,11 @@ impl SpellLane {
     /// Waits for the lane. Returns the permit, or the [`UnresolvedLane`] while a committed or
     /// possibly committed attempt still waits for its install.
     pub async fn acquire(&self) -> Result<SpellLanePermit, UnresolvedLane> {
-        let guard = Arc::clone(&self.state).lock_owned().await;
+        let mut guard = Arc::clone(&self.state).lock_owned().await;
+        if guard.unresolved().is_none() {
+            *guard.unresolved() = self.detached.lock()
+                .unwrap_or_else(std::sync::PoisonError::into_inner).pop_front();
+        }
         let permit = SpellLanePermit {
             scope: self.scope,
             guard,
@@ -99,10 +108,19 @@ impl SpellLane {
         }
     }
 
+    /// A detached writer owns its affected actor slots during I/O. If it
+    /// cannot install or release them, transfer the attempt to lane recovery.
+    pub fn park_detached_attempt(&self, attempt: Box<dyn Any + Send>) {
+        self.detached.lock().unwrap_or_else(std::sync::PoisonError::into_inner)
+            .push_back(attempt);
+    }
+
     /// A Channel reload from durable truth (§1.6): the in-memory attempt is dropped with the
     /// runtime it belonged to.
     pub async fn clear_after_reload(&self) {
-        *self.state.lock().await.unresolved() = None;
+        let mut state = self.state.lock().await;
+        *state.unresolved() = None;
+        self.detached.lock().unwrap_or_else(std::sync::PoisonError::into_inner).clear();
     }
 }
 

@@ -1303,6 +1303,42 @@ pub(super) async fn assert_spell_item_authority_with_recovery(
     command: CommandRef,
     compatible_content_digest: [u8; 32],
 ) -> Result<SpellItemAuthority> {
+    assert_combat_item_fence(tx, Some(permit), root, record, node, fence, (command, compatible_content_digest)).await
+}
+
+/// PvP uses the session, admission and character fences. The underlying value
+/// is private to durability because it does not hold ground-item authority.
+pub struct PvpItemAuthority(SpellItemAuthority);
+
+impl PvpItemAuthority {
+    pub(super) fn as_item_fence(&self) -> &SpellItemAuthority {
+        &self.0
+    }
+}
+
+pub async fn assert_pvp_item_authority_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    recovery: &ReconciledCharacterAuthority<'_, '_>,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    command: CommandRef,
+    digest: [u8; 32],
+) -> Result<PvpItemAuthority> {
+    let record = recovery.record_for(root).map_err(|_| SpellItemError::Rejected("recovery authority"))?;
+    assert_combat_item_fence(tx, None, root, &record, node, fence, (command, digest))
+        .await.map(PvpItemAuthority)
+}
+
+async fn assert_combat_item_fence(
+    tx: &mut Transaction<'_, Postgres>,
+    permit: Option<&SpellLanePermit>,
+    root: &DurabilityRoot,
+    record: &crate::character_recovery_fence::CharacterRecoveryFenceV1,
+    node: &NodeIncarnationProof,
+    fence: &CurrentCharacterItemFence,
+    (command, compatible_content_digest): (CommandRef, [u8; 32]),
+) -> Result<SpellItemAuthority> {
     if compatible_content_digest == [0; 32] {
         return Err(SpellItemError::Rejected(
             "missing compatible Content binding",
@@ -1315,9 +1351,15 @@ pub(super) async fn assert_spell_item_authority_with_recovery(
         }
         crate::foundation::RuntimeScopeRefV1::Instance { .. } => None,
     };
-    permit.check_scope(fence.runtime_scope)?;
+    if let Some(permit) = permit {
+        permit.check_scope(fence.runtime_scope)?;
+    }
     assert_recovery_fence(tx, record).await?;
-    super::db::lock_admission_relations(tx).await?;
+    if permit.is_some() {
+        super::db::lock_admission_relations(tx).await?;
+    } else {
+        super::db::try_lock_admission_relations(tx).await?;
+    }
     if command.game_session_id() != fence.game_session_id
         || super::character_progression::assert_item_only_fence(tx, fence, node)
             .await?
@@ -1330,7 +1372,9 @@ pub(super) async fn assert_spell_item_authority_with_recovery(
         .await?;
     // Channel ground triggers keep their original lock. Instance locks retain the tagged
     // assignment key and cannot collide with a Channel having the same UUID bytes.
-    lock_runtime_items(tx, permit, fence.runtime_scope).await?;
+    if let Some(permit) = permit {
+        lock_runtime_items(tx, permit, fence.runtime_scope).await?;
+    }
     Ok(SpellItemAuthority {
         root: root.clone(),
         due_read_only: false,

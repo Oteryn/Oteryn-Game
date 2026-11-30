@@ -1,7 +1,7 @@
 //! Detached physical DATA for a current scoped read, never a namespace grant.
 use super::*;
 
-#[derive(Debug)]
+#[derive(Debug, PartialEq, Eq)]
 pub struct CurrentPartyActorObservation {
     pub(super) actor: ExactActorRef,
     pub(super) session: GameSessionId,
@@ -15,6 +15,9 @@ pub struct CurrentPartyActorObservation {
     map: [u8; 32],
 }
 impl CurrentPartyActorObservation {
+    pub(in crate::durability) fn actor_session_lease(&self) -> (ExactActorRef, GameSessionId, u64) {
+        (self.actor, self.session, self.lease)
+    }
     pub fn runtime_scope(&self) -> RuntimeScopeRefV1 {
         self.scope
     }
@@ -110,9 +113,28 @@ pub async fn current_colocated_party_character_for_observation_in_transaction(
     {
         return Ok(None);
     }
+    let character = read_current_party_actor(tx, root, observed, None).await?;
+    check_scope_transaction(tx, authority)
+        .await
+        .map_err(|_| DurabilityError::Unavailable)?;
+    Ok(character)
+}
+
+/// The caller has already checked the transaction's authority and scope.
+pub(in crate::durability) async fn read_current_party_actor(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    observed: &CurrentPartyActorObservation,
+    connection_generation: Option<u64>,
+) -> Result<Option<[u8; 16]>, DurabilityError> {
     let Some(row) = load_session_for_update(tx, observed.session.as_bytes()).await? else {
         return Ok(None);
     };
+    if let Some(expected) = connection_generation
+        && row.try_get::<String, _>("current_generation")? != expected.to_string()
+    {
+        return Ok(None);
+    }
     if row.try_get::<i16, _>("session_state")? != ACTIVE
         || row.try_get::<Vec<u8>, _>("world_id")? != observed.scope.world_id().as_bytes()
         || row.try_get::<Vec<u8>, _>("runtime_scope_world_id")?
@@ -127,8 +149,5 @@ pub async fn current_colocated_party_character_for_observation_in_transaction(
     {
         return Ok(None);
     }
-    check_scope_transaction(tx, authority)
-        .await
-        .map_err(|_| DurabilityError::Unavailable)?;
     Ok(Some(observed.character))
 }

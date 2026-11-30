@@ -8,7 +8,7 @@ use crate::durability::spell_item_transaction::{SpellItemScopeAuthority, check_s
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_quests::quest::soul_war::TAINT_DURATION_SECONDS;
 use sqlx::{Postgres, Row, Transaction};
-use std::time::{SystemTime, UNIX_EPOCH};
+use std::time::Instant;
 
 /// A current read result, not admission, damage or Quest-transition authority.
 #[derive(Debug, Clone, Copy)]
@@ -21,16 +21,16 @@ pub struct CurrentSoulWarTaintFacts {
     pub defeated_bosses: u8,
     pub observed_at_seconds: i64,
     pub first_taint_at: Option<i64>,
-    taints_expire_at_seconds: Option<i128>,
+    sampled_at: Instant,
+    taints_expire_in_micros: Option<i128>,
 }
 
 impl CurrentSoulWarTaintFacts {
-    /// Compare the durable Unix deadline with the current wall clock at publication.
+    /// Advance PostgreSQL's sample by elapsed monotonic time. The node's wall clock
+    /// has no authority over the durable expiry.
     pub fn count_at_use(self) -> u8 {
-        let expired = self.taints_expire_at_seconds.is_some_and(|expiry| {
-            SystemTime::now()
-                .duration_since(UNIX_EPOCH)
-                .is_ok_and(|now| i128::from(now.as_secs()) >= expiry)
+        let expired = self.taints_expire_in_micros.is_some_and(|remaining| {
+            remaining <= 0 || self.sampled_at.elapsed().as_micros() >= remaining as u128
         });
         if expired { 0 } else { self.count }
     }
@@ -98,14 +98,15 @@ pub(in crate::durability) async fn read_current_soul_war_taints_for_observations
     if observations.is_empty() {
         return Ok(Vec::new());
     }
-    let observed_at_seconds: i64 =
-        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()))::bigint")
+    let observed_at_micros: i64 =
+        sqlx::query_scalar("SELECT floor(extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
             .fetch_one(&mut **tx)
             .await?;
+    let clock = (observed_at_micros, Instant::now());
     let mut facts = Vec::with_capacity(observations.len());
     let mut characters = std::collections::BTreeSet::new();
     for page in observations.chunks(64) {
-        let rows = read_work_page(tx, root, scope, page, observed_at_seconds).await?;
+        let rows = read_work_page(tx, root, scope, page, clock).await?;
         if rows.iter().any(|row| !characters.insert(row.character)) {
             return Err(DurabilityError::Unavailable);
         }
@@ -122,8 +123,9 @@ async fn read_work_page(
     root: &DurabilityRoot,
     scope: &SpellItemScopeAuthority,
     observations: &[CurrentVisibleActorObservation],
-    observed_at_seconds: i64,
+    (observed_at_micros, sampled_at): (i64, Instant),
 ) -> Result<Vec<CurrentSoulWarTaintFacts>, DurabilityError> {
+    let observed_at_seconds = observed_at_micros.div_euclid(1_000_000);
     let refuse = || DurabilityError::Unavailable;
     let mut characters = Vec::with_capacity(observations.len());
     for observed in observations {
@@ -183,8 +185,10 @@ async fn read_work_page(
             defeated_bosses: state.defeated_bosses,
             observed_at_seconds: observed,
             first_taint_at: state.first_taint_at,
-            taints_expire_at_seconds: state.first_taint_at.map(|first_taint| {
-                i128::from(first_taint) + i128::from(TAINT_DURATION_SECONDS)
+            sampled_at,
+            taints_expire_in_micros: state.first_taint_at.map(|first_taint| {
+                (i128::from(first_taint) + i128::from(TAINT_DURATION_SECONDS)) * 1_000_000
+                    - i128::from(observed_at_micros)
             }),
         });
     }

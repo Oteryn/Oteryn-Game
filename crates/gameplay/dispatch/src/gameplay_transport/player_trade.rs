@@ -305,7 +305,26 @@ impl Drop for SwitchTradeHold<'_> {
         }
     }
 }
+#[derive(PartialEq, Eq)]
+pub(super) struct CombatTradeObservation {
+    switching: bool,
+    trade: Option<([CommandRef; 2], Option<CommandRef>, Phase, bool)>,
+}
+
 impl TradeBook {
+    pub(super) fn observe_for_combat(
+        &self,
+        sessions: [GameSessionId; 2],
+    ) -> Option<[CombatTradeObservation; 2]> {
+        let book = self.0.lock().ok()?;
+        Some(sessions.map(|session| CombatTradeObservation {
+            switching: book.switching.contains(&session),
+            trade: book.record_ref(session).map(|record| (
+                record.commands, record.pair, record.lifecycle.phase(), record.request.is_some(),
+            )),
+        }))
+    }
+
     pub(super) fn hold_for_switch(
         &self,
         session: GameSessionId,

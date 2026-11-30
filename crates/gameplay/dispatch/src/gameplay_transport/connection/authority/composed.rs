@@ -1904,6 +1904,20 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             .await
     }
 
+    async fn try_attack_target(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        command_id: u64,
+        target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    ) -> Result<
+        oteryn_protocol_oteryn::attack::AttackIntentDisposition,
+        crate::durability::DurabilityError,
+    > {
+        self.try_select_attack_target(actor, game_session_id, command_id, target)
+            .await
+    }
+
     async fn fight_modes(
         &self,
         actor: ExactActorRef,

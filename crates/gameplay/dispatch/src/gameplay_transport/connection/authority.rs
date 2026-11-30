@@ -1850,6 +1850,21 @@ pub trait FreshAdmissionAuthority {
     }
 
     /// ATTACK-1b: one `FIGHT_MODES_INTENT` (command 12) of the admitted actor.
+    fn try_attack_target(
+        &self,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        command_id: u64,
+        target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
+    ) -> impl Future<Output = Result<AttackIntentDisposition, crate::durability::DurabilityError>>
+    {
+        async move {
+            Ok(self
+                .attack_target(actor, game_session_id, command_id, target)
+                .await)
+        }
+    }
+
     fn fight_modes(
         &self,
         _actor: ExactActorRef,

@@ -237,7 +237,25 @@ struct ActorAttack {
     momentum_tick_us: Option<u64>,
 }
 
+#[derive(Clone, Copy, Default, PartialEq, Eq)]
+pub(super) struct PvpCombatIntent {
+    pub modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
+    held: Option<(ExactActorRef, CommandRef)>,
+    weapon_epoch: u64,
+}
+
 impl ActorAttack {
+    fn pvp_intent(&self) -> PvpCombatIntent {
+        PvpCombatIntent {
+            modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
+                modes: self.modes,
+                expert: self.expert_mode,
+            },
+            held: self.state.held_target_lineage(),
+            weapon_epoch: self.weapon_epoch,
+        }
+    }
+
     fn clear_target(&mut self) {
         self.state.clear_target();
         self.target_ref = None;
@@ -744,14 +762,16 @@ impl ChannelAttackStates {
         actor: ExactActorRef,
         session: GameSessionId,
     ) -> oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
+        self.pvp_intent(actor, session).modes
+    }
+
+    pub(super) fn pvp_intent(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> PvpCombatIntent {
         self.index(actor, session)
-            .map_or_else(Default::default, |i| {
-                let entry = &self.entries[i];
-                oteryn_protocol_oteryn::pvp_expert::ExpertFightModes {
-                    modes: entry.modes,
-                    expert: entry.expert_mode,
-                }
-            })
+            .map_or_else(PvpCombatIntent::default, |i| self.entries[i].pvp_intent())
     }
 
     pub(super) fn set_expert_modes(
