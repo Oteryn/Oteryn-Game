@@ -12,7 +12,7 @@ category = "tool"
 release-role = "tool-only"
 
 [features]
-test-support = ["oteryn-session/test-support"]
+qualification-wire = ["oteryn-session/test-support"]
 
 [dependencies]
 oteryn-client-runtime = { version = "=0.1.0", path = "../../crates/client-runtime" }

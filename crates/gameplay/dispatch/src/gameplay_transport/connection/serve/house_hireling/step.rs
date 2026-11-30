@@ -229,9 +229,9 @@ impl Queue {
                         return std::task::Poll::Ready(Ready::Held);
                     }
                     if reading && let std::task::Poll::Ready(frame) = read.as_mut().poll(cx) {
-                        return std::task::Poll::Ready(Ready::Frame(
-                            frame.map_err(|_| ServeEnd::server("serve_state_unavailable")),
-                        ));
+                        return std::task::Poll::Ready(Ready::Frame(frame.map_err(|error| {
+                            ServeEnd::failure("house_frame_read", error.kind())
+                        })));
                     }
                     if podium
                         .as_mut()
@@ -251,17 +251,11 @@ impl Queue {
                     return Ok(Event::PodiumWalk);
                 }
                 Ready::Due => {
-                    let step = self
-                        .buffered
-                        .take()
-                        .ok_or_else(|| ServeEnd::server("serve_state_unavailable"))?;
+                    let step = self.buffered.take().ok_or(ServeEnd::Disconnected)?;
                     (step.frame, false, true)
                 }
                 Ready::Held => {
-                    let (frame, behind) = self
-                        .held
-                        .pop_front()
-                        .ok_or_else(|| ServeEnd::server("serve_state_unavailable"))?;
+                    let (frame, behind) = self.held.pop_front().ok_or(ServeEnd::Disconnected)?;
                     (frame, behind, false)
                 }
                 Ready::Frame(frame) => {

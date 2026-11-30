@@ -717,50 +717,13 @@ impl<'a> Staging<'a> {
             let expected =
                 destination(self.world, from, direction).ok_or("C17b planned landing absent")?;
             Self::wait_for_free_landing(client, expected).await?;
-            let (outcome, _attempts) = harness_support::route_step(client, direction).await?;
-            let actual = tile(client.world_spatial().actor_position)?;
-            if outcome.status != oteryn_protocol_oteryn::CommandStatus::Accepted
-                || outcome.disposition != StepDisposition::Moved
-                || outcome.world_spatial_delta.is_none()
-                || outcome.step_wait_ms == 0
-                || actual != expected
-                || actual == from
-            {
-                let ground = self
-                    .world
-                    .base()
-                    .tile(expected.x, expected.y, expected.floor);
-                let occupants = client
-                    .world_entities()
-                    .into_iter()
-                    .flat_map(|view| view.iter())
-                    .filter(|entity| tile(entity.position).ok() == Some(expected))
-                    .map(|entity| (entity.entity, entity.kind))
-                    .collect::<Vec<_>>();
-                evidence(&format!(
-                    "C17B_STEP_TILE command={} sequence={} at={expected:?} ground={:?} items={:?} walkable={} enterable={} no_logout={} protection_zone={} view_occupants={occupants:?}",
-                    outcome.command_id,
-                    outcome.result_server_sequence,
-                    ground.as_ref().and_then(|tile| tile.ground()),
-                    ground.as_ref().map(|tile| tile.ids()),
-                    ground.as_ref().is_some_and(|tile| tile.walkable()),
-                    self.world.enterable(expected),
-                    ground.as_ref().is_some_and(|tile| tile.no_logout()),
-                    ground.as_ref().is_some_and(|tile| tile.protection_zone())
-                ));
-                if outcome.disposition == StepDisposition::Blocked {
-                    harness_support::route_occupant(
-                        actual == from,
-                        occupants.iter().map(|(entity, _)| *entity),
-                    )?;
-                }
-                return Err(format!(
-                    "C17b first STEP {direction:?} from={from:?} expected={expected:?} actual={actual:?}: {outcome:?}"
-                ).into());
+            let wait = harness_support::route_step(client, self.world, direction).await?;
+            if wait == 0 {
+                return Err("C17b planned step did not publish its movement wait".into());
             }
             verdict::Harness::global().progress("walk");
             require_no_inventory_changes(&client.take_events())?;
-            client.service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms))).await?;
+            client.service_liveness(Duration::from_millis(u64::from(wait))).await?;
             require_no_inventory_changes(&client.take_events())?;
         }
         Ok(())
@@ -1195,7 +1158,8 @@ fn verify_rat_damage(
     let target = u128::from_be_bytes(rat.identity);
     let generation = rat.generation;
     let prefix = format!("SEAM_EVIDENCE c17b_swing session={session:032x} command={command_id} target={target:032x}/{generation} damage=");
-    let key = DamageKey { target: rat, command_id, server_sequence: command_sequence };
+    let command_id = std::num::NonZeroU64::new(command_id).ok_or("C17b missing damage command ID")?;
+    let key = DamageKey { target: rat, command_id: Some(command_id), server_sequence: command_sequence };
     let log = std::fs::read_to_string(required("NODE_BOOT_CAST_EVIDENCE_LOG")?)?;
     let receipts = log.lines().filter_map(|line| line.strip_prefix(&prefix))
         .map(|value| value.parse::<u64>().map(|damage| ServerDamageEvidence {

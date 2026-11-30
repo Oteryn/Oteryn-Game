@@ -2,10 +2,12 @@
 use super::*;
 
 struct SpatialPhase {
-    direction_available: bool,
+    position: MovementPositionSnapshot,
     caster_position: TilePosition,
     origin: TilePosition,
     facing: Direction,
+    /// WU26-14: the direction comes from the aim, so it is available without a facing.
+    aimed: bool,
     bindings: Vec<LiveActorBinding>,
     chain_creatures: Vec<ChainCreature>,
     sight_origin: TilePosition,
@@ -63,8 +65,11 @@ pub(in crate::gameplay_transport) fn aimed_origin(
     facing: Option<Direction>,
     point: Option<TilePosition>,
 ) -> Result<(TilePosition, Direction), SpellCastDisposition> {
-    let aim = point.and_then(|p| plans::aimed_cardinal(plan_position(caster), plan_position(p)));
-    let d = cast_direction(plans::player_spell_direction(aim, facing.map(delta)));
+    let d = point
+        .and_then(|p| plans::aimed_cardinal(plan_position(caster), plan_position(p)))
+        .map(cast_direction)
+        .or(facing)
+        .ok_or(SpellCastDisposition::TargetRequired)?;
     let (dx, dy) = delta(d);
     Ok((offset(caster, dx, dy)?, d))
 }
@@ -226,7 +231,7 @@ pub(super) async fn prepare_inner(
         return Err(SpellCastDisposition::TargetIllegal);
     }
     let caster = owned
-        .caster(
+        .caster_for_admission(
             &before,
             spell,
             content,
@@ -400,13 +405,28 @@ async fn prepare_spatial(
         .read_actor_position(actor)
         .map_err(|_| SpellCastDisposition::Rejected)?;
     let caster_position = tile(position.position());
+    // Crystal spells.cpp:1158–1206 resolves the held creature before placing the
+    // area of a target-required instant spell. Legacy position requests still
+    // resolve the held creature when the catalogue advertises held-target casts.
+    let targeting = &profile.header.targeting;
+    let held_target_profile = matches!(spell.carrier, crate::spell::Carrier::Instant { .. })
+        && targeting.cast_at_position.is_some()
+        && targeting.needs_target;
+    let target = if held_target_profile
+        && aim.is_none()
+        && matches!(intent.target, SpellTarget::Position(_))
+    {
+        SpellTarget::AttackTarget
+    } else {
+        intent.target
+    };
     // SPELL-TARGET-1: the held ATTACK-0 §4 target. No target is `TargetRequired`; one that is no
     // longer a visible creature is `TargetIllegal`.
-    let attack_target_actor = match intent.target {
+    let attack_target_actor = match target {
         SpellTarget::AttackTarget => {
             let held = attack_target.ok_or(SpellCastDisposition::TargetRequired)?;
-            let creature = runtime
-                .visible_entities()
+            let visible = runtime.visible_entities();
+            let creature = visible
                 .creatures
                 .iter()
                 .find(|c| {
@@ -414,18 +434,19 @@ async fn prepare_spatial(
                 })
                 .map(|c| c.actor)
                 .or_else(|| {
-                    // An item use names a specific creature, including the caster.
-                    // The caller captured its generation before acquiring the writer.
-                    (rune_target == Some(held)
+                    (held_target_profile
+                        || oteryn_gameplay_spell_rules::dispatch_plans::rune_use::player_support_rune(
+                            spell,
+                        )
+                        || rune_target == Some(held)
                         || matches!(
                             spell.carrier,
                             crate::spell::Carrier::Rune { item: 3165, .. }
                         ))
                     .then(|| {
-                        runtime
-                            .visible_entities()
+                        visible
                             .players
-                            .into_iter()
+                            .iter()
                             .find(|p| {
                                 p.actor.placement_identity() == held.identity
                                     && p.generation == held.generation
@@ -459,7 +480,7 @@ async fn prepare_spatial(
     // A directional or aimed spell keeps the caster as geometry origin; the target only picks
     // the facing (`aim_at_target`). A single-target spell is centred on the target.
     let directional = profile.header.targeting.needs_direction || spell.target_or_direction;
-    let origin = match (aimed, intent.target) {
+    let origin = match (aimed, target) {
         (Some((origin, _)), _) => origin,
         (None, SpellTarget::Position(p)) => TilePosition {
             x: p.x,
@@ -469,7 +490,12 @@ async fn prepare_spatial(
         (None, SpellTarget::None)
             if profile.header.targeting.needs_direction || spell.target_or_direction =>
         {
-            caster_front(caster_position, position.facing())?
+            let d = position
+                .facing()
+                .map(direction)
+                .ok_or(SpellCastDisposition::TargetRequired)?;
+            let (dx, dy) = delta(d);
+            offset(caster_position, dx, dy)?
         }
         (None, SpellTarget::None) => caster_position,
         (None, SpellTarget::AttackTarget) => {
@@ -489,12 +515,7 @@ async fn prepare_spatial(
     } else {
         position.facing().map(direction)
     };
-    let direction_available = directional || position.facing().is_some() || aimed.is_some();
-    let facing = facing.unwrap_or(if directional {
-        cast_direction(plans::DEFAULT_PLAYER_SPELL_DIRECTION)
-    } else {
-        Direction::North
-    });
+    let facing = facing.unwrap_or(Direction::North);
     let mut candidates = BTreeSet::from([caster_position, origin]);
     for a in &profile.dependencies.abilities {
         candidates.extend(geometry(a, origin, facing)?);
@@ -632,8 +653,8 @@ async fn prepare_spatial(
         );
     }
     for p in visual_tiles {
-        if let Some(tile) =
-            super::super::read_chain_visual_tile(tx, authority, room, runtime, objects, p).await?
+        if let Some((tile, _)) =
+            super::super::read_projectile_tile(tx, authority, room, runtime, objects, p).await?
         {
             tiles.insert(p, tile);
         }
@@ -657,10 +678,11 @@ async fn prepare_spatial(
         })
         .collect::<BTreeSet<_>>();
     Ok(SpatialPhase {
-        direction_available,
+        position,
         caster_position,
         origin,
         facing,
+        aimed: aimed.is_some(),
         bindings,
         chain_creatures,
         sight_origin,
@@ -692,10 +714,11 @@ async fn qualify_targets(
     spatial: SpatialPhase,
 ) -> Result<TargetPhase, SpellCastDisposition> {
     let SpatialPhase {
-        direction_available,
+        position,
         caster_position,
         origin,
         facing,
+        aimed,
         bindings,
         chain_creatures,
         sight_origin,
@@ -782,7 +805,7 @@ async fn qualify_targets(
         None
     };
     let selected_actor = selected.and_then(|c| bindings.iter().find(|b| b.source_id == c.id));
-    if let (SpellTarget::AttackTarget, Some(target)) = (intent.target, attack_target_tile) {
+    if let Some(target) = attack_target_tile {
         let distance = target
             .x
             .abs_diff(caster_position.x)
@@ -831,7 +854,7 @@ async fn qualify_targets(
         line_of_sight_clear: Some(
             caster_position == origin || sight.contains(&(caster_position, origin)),
         ),
-        direction_available,
+        direction_available: position.facing().is_some() || aimed,
         wheel_unlocked: None,
         in_protection_zone: caster_protection,
         target_tile_solid: tiles.get(&origin).map(|t| t.solid),
@@ -903,8 +926,15 @@ fn prepare_payment(
         now.get(),
     )
     .map_err(|_| SpellCastDisposition::Rejected)?;
+    let rune_player_target =
+        oteryn_gameplay_spell_rules::dispatch_plans::rune_use::ultimate_healing(spell)
+            && legacy
+                .zip(operational.target.as_ref())
+                .is_some_and(|(use_with, target)| {
+                    use_with.targets_player(runtime, target.creature)
+                });
     let prepare_paid = |draw: &mut dyn FnMut(i64, i64) -> i64| {
-        let mut paid = crate::spell::cast::prepare_ordinary_owner_cast_with_wheel(
+        let mut paid = crate::spell::cast::prepare_ordinary_owner_cast_with_target(
             book,
             before,
             spell,
@@ -920,6 +950,7 @@ fn prepare_payment(
                 .map(|_| (world as &dyn ChainWorld, chain_start)),
             draw,
             wheel,
+            rune_player_target,
         )?;
         item_spell_augments::cooldown(owned, spell, &mut paid.next, &mut paid.anchor, now)?;
         paid.resolution.cooldowns = paid.next.cooldowns.clone();

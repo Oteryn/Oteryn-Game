@@ -4,7 +4,4 @@ transport=boss_encounter
 composed=boss_encounter
 authority=boss_encounter
 [route]
-match routing::boss_encounter::route(authority, &session.admitted, command).await {
-    Some(dispatch) => dispatch,
-    None => return Err(ServeEnd::server("boss_encounter_outcome_unavailable")),
-}
+routing::boss_encounter::route(authority, &session.admitted, command).await?

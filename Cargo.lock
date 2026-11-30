@@ -5058,6 +5058,7 @@ dependencies = [
  "base64 0.22.1",
  "console-subscriber",
  "ed25519-dalek",
+ "oteryn-client-ui",
  "oteryn-dev-client",
  "oteryn-error-codes",
  "oteryn-foundation",
@@ -5357,7 +5358,6 @@ dependencies = [
 name = "oteryn-gameplay-entities"
 version = "0.1.0"
 dependencies = [
- "oteryn-error-codes",
  "oteryn-gameplay-content",
  "oteryn-gameplay-domain",
  "oteryn-gameplay-foundation",
@@ -5751,7 +5751,6 @@ name = "oteryn-session"
 version = "0.1.0"
 dependencies = [
  "oteryn-protocol-oteryn",
- "serde_json",
  "tokio",
 ]
 

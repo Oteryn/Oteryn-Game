@@ -39,7 +39,12 @@ pub(super) fn observation_snapshots(
                 rtt_ms: None,
                 entries: Vec::new(),
             })
-            .map_err(|_| ServeEnd::server("state_projection_unavailable"))?,
+            .map_err(|error| {
+                command::disconnected(
+                    "native_cues.observation_snapshots.encode_snapshot",
+                    format_args!("{error:?}"),
+                )
+            })?,
         });
     }
     Ok(())
@@ -51,31 +56,11 @@ pub(super) async fn snapshot_observations<A: FreshAdmissionAuthority>(
     admitted: &AdmittedSession,
     domains: &mut Vec<crate::gameplay_transport::item_view::ItemViewSnapshotDomain>,
 ) -> Result<(), ServeEnd> {
-    use oteryn_protocol_oteryn::presentation as wire;
-    let project_cooldowns = admitted
-        .continuity
-        .selected_capabilities
-        .contains(wire::CAPABILITY_PRESENTATION_V1)
-        && !domains
-            .iter()
-            .any(|row| row.domain_id == wire::STATE_DOMAIN_ACTOR_COOLDOWNS);
     observation_snapshots(
         &admitted.continuity.selected_capabilities,
         admitted.continuity.presentation_revision,
         domains,
     )?;
-    if project_cooldowns
-        && let Some(cooldowns) = authority
-            .observe_actor_cooldowns(actor, admitted.game_session_id)
-            .await
-    {
-        let row = domains
-            .iter_mut()
-            .find(|row| row.domain_id == wire::STATE_DOMAIN_ACTOR_COOLDOWNS)
-            .ok_or_else(|| ServeEnd::server("state_projection_unavailable"))?;
-        row.payload = wire::encode_actor_cooldowns(&cooldowns)
-            .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
-    }
     if admitted
         .continuity
         .selected_capabilities
@@ -84,16 +69,23 @@ pub(super) async fn snapshot_observations<A: FreshAdmissionAuthority>(
         let native = authority
             .native_current_actor_map_cue_frame(actor, admitted.game_session_id)
             .await
-            .ok_or_else(|| ServeEnd::server("state_projection_unavailable"))?;
+            .ok_or_else(|| {
+                command::disconnected("native_cues.snapshot_observations.map_cues", "none")
+            })?;
         let row = domains
             .iter_mut()
             .find(|row| {
                 row.domain_id
                     == oteryn_protocol_oteryn::presentation::STATE_DOMAIN_WORLD_PRESENTATION
             })
-            .ok_or_else(|| ServeEnd::server("state_projection_unavailable"))?;
+            .ok_or_else(|| {
+                command::disconnected("native_cues.snapshot_observations.domain", "none")
+            })?;
         if !row.payload.is_empty() || !matches!(row.snapshot_type, 1 | 2) {
-            return Err(ServeEnd::server("state_projection_unavailable"));
+            return Err(command::disconnected(
+                "native_cues.snapshot_observations.domain_shape",
+                "invalid",
+            ));
         }
         row.snapshot_type = if native {
             oteryn_protocol_oteryn::native_map_cues::SNAPSHOT_TYPE_NATIVE_MAP_CUE_BASIS_V1
@@ -102,126 +94,6 @@ pub(super) async fn snapshot_observations<A: FreshAdmissionAuthority>(
         };
     }
     Ok(())
-}
-
-#[derive(Default)]
-pub(in crate::gameplay_transport) struct CooldownProjection {
-    revision: u64,
-    entries: Vec<oteryn_protocol_oteryn::presentation::ActorCooldown>,
-}
-
-impl CooldownProjection {
-    pub(super) fn from_snapshot(
-        domains: &[crate::gameplay_transport::item_view::ItemViewSnapshotDomain],
-    ) -> Result<Self, ServeEnd> {
-        use oteryn_protocol_oteryn::presentation as wire;
-        let Some(row) = domains
-            .iter()
-            .find(|row| row.domain_id == wire::STATE_DOMAIN_ACTOR_COOLDOWNS)
-        else {
-            return Ok(Self::default());
-        };
-        let snapshot = wire::decode_actor_cooldowns(&row.payload)
-            .map_err(|_| ServeEnd::server("state_projection_unavailable"))?;
-        Ok(Self {
-            revision: row.revision,
-            entries: snapshot.entries,
-        })
-    }
-
-    pub(super) async fn emit<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
-        &mut self,
-        stream: &mut S,
-        authority: &A,
-        actor: ExactActorRef,
-        admitted: &mut AdmittedSession,
-        sequence: &mut u64,
-    ) -> Result<(), ServeEnd> {
-        use oteryn_protocol_oteryn::presentation as wire;
-        if !admitted
-            .continuity
-            .selected_capabilities
-            .contains(wire::CAPABILITY_PRESENTATION_V1)
-        {
-            return Ok(());
-        }
-        let Some(mut current) = authority
-            .observe_actor_cooldowns(actor, admitted.game_session_id)
-            .await
-        else {
-            return Ok(());
-        };
-        let mut changes = current
-            .entries
-            .iter()
-            .copied()
-            .filter(|entry| !self.entries.contains(entry))
-            .collect::<Vec<_>>();
-        changes.extend(
-            self.entries
-                .iter()
-                .filter(|old| {
-                    old.expires_at_ms > current.server_now_ms
-                        && !current
-                            .entries
-                            .iter()
-                            .any(|entry| entry.kind == old.kind && entry.id == old.id)
-                })
-                .map(|old| wire::ActorCooldown {
-                    expires_at_ms: 0,
-                    ..*old
-                }),
-        );
-        if changes.is_empty() {
-            self.entries = current.entries;
-            return Ok(());
-        }
-        let next = sequence
-            .checked_add(1)
-            .ok_or_else(|| ServeEnd::server("state_projection_unavailable"))?;
-        let revision = self
-            .revision
-            .checked_add(1)
-            .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
-        let entries = std::mem::replace(&mut current.entries, changes);
-        let payload = wire::encode_actor_cooldowns(&current)
-            .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
-        let frame = encode_state_delta(
-            admitted.continuity.connection_generation,
-            next,
-            wire::STATE_DOMAIN_ACTOR_COOLDOWNS,
-            self.revision,
-            revision,
-            wire::DELTA_TYPE_ACTOR_COOLDOWNS_V1,
-            &payload,
-        )
-        .map_err(|_| ServeEnd::server("state_projection_unavailable"))?;
-        write_frame(stream, &frame)
-            .await
-            .map_err(|_| ServeEnd::server("frame_write_refused"))?;
-        self.entries = entries;
-        self.revision = revision;
-        *sequence = next;
-        admitted.continuity.server_sequence = next;
-        Ok(())
-    }
-
-    #[cfg(test)]
-    pub(in crate::gameplay_transport) async fn emit_for_test<
-        S: AsyncWrite + Unpin,
-        A: FreshAdmissionAuthority,
-    >(
-        &mut self,
-        stream: &mut S,
-        authority: &A,
-        actor: ExactActorRef,
-        admitted: &mut AdmittedSession,
-        sequence: &mut u64,
-    ) -> Result<(), &'static str> {
-        self.emit(stream, authority, actor, admitted, sequence)
-            .await
-            .map_err(|_| "write native cooldown delta")
-    }
 }
 
 /// House commands retain their own live loop, but consume the same scoped
@@ -280,17 +152,26 @@ pub(super) async fn refresh_house_effects<S: AsyncWrite + Unpin, A: FreshAdmissi
         } else {
             wire::encode_presentation_batch(&events)
         }
-        .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
+        .map_err(|error| {
+            command::disconnected(
+                "native_cues.refresh_house_effects.encode_batch",
+                format_args!("{error:?}"),
+            )
+        })?;
         let revision = admitted
             .continuity
             .presentation_revision
             .checked_add(1)
-            .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+            .ok_or_else(|| {
+                command::disconnected("native_cues.refresh_house_effects.revision", "none")
+            })?;
         let sequence = admitted
             .continuity
             .server_sequence
             .checked_add(1)
-            .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+            .ok_or_else(|| {
+                command::disconnected("native_cues.refresh_house_effects.sequence", "none")
+            })?;
         let frame = encode_state_delta(
             admitted.continuity.connection_generation,
             sequence,
@@ -304,10 +185,18 @@ pub(super) async fn refresh_house_effects<S: AsyncWrite + Unpin, A: FreshAdmissi
             },
             &payload,
         )
-        .map_err(|_| ServeEnd::server("state_projection_unavailable"))?;
-        write_frame(stream, &frame)
-            .await
-            .map_err(|_| ServeEnd::server("frame_write_refused"))?;
+        .map_err(|error| {
+            command::disconnected(
+                "native_cues.refresh_house_effects.encode_delta",
+                format_args!("{error:?}"),
+            )
+        })?;
+        write_frame(stream, &frame).await.map_err(|error| {
+            command::disconnected(
+                "native_cues.refresh_house_effects.write_delta",
+                format_args!("{:?}", error.kind()),
+            )
+        })?;
         admitted.continuity.server_sequence = sequence;
         admitted.continuity.presentation_revision = revision;
     }
@@ -424,11 +313,16 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
             .map_or(0, |entry| entry.0);
         return Ok(());
     }
-    let visuals = if selected {
+    let mut visuals = if selected {
         authority.observe_creature_visuals(session.creature_visual_revision)
     } else {
         Vec::new()
     };
+    let visual_cursor = visuals.last().map(|entry| entry.0);
+    visuals.retain(|(_, kind)| {
+        !matches!(kind, crate::map::facts::CreatureVisualKind::MeleeDamage { target, .. }
+            if *target != session.actor)
+    });
     let effects = if selected {
         authority
             .observe_current_actor_movement_effects(
@@ -446,6 +340,9 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
         Vec::new()
     };
     if effects.is_empty() && visuals.is_empty() && speech.is_empty() {
+        if let Some(cursor) = visual_cursor {
+            session.creature_visual_revision = cursor;
+        }
         return Ok(());
     }
     let Some(native_floor) = authority
@@ -476,7 +373,6 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
     };
 
     let effect_cursor = effects.last().map(|entry| entry.0);
-    let visual_cursor = visuals.last().map(|entry| entry.0);
     {
         let mut pending: Vec<_> = effects
             .into_iter()
@@ -536,6 +432,47 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                             },
                         })
                     }
+                    CreatureVisualKind::MeleeDamage {
+                        position,
+                        attacker,
+                        target,
+                        applied,
+                    } if super::outbound::movement_effect_visible(observer, position) => {
+                        let entity_ref = |actor: ExactActorRef| {
+                            oteryn_protocol_oteryn::world_spatial_entities::EntityRef {
+                                identity: actor.placement_identity(),
+                                generation: actor.actor_local_generation(),
+                            }
+                        };
+                        let attacker = entity_ref(attacker);
+                        let visible_attacker = channel
+                            .entities
+                            .iter()
+                            .any(|entry| {
+                                entry.identity == attacker.identity
+                                    && entry.generation == attacker.generation
+                            })
+                            .then_some(attacker);
+                        Some(wire::PresentationEvent {
+                            decision_ordinal: 1,
+                            emission_ordinal: 1,
+                            kind: wire::PresentationEventKind::ValueText {
+                                kind: wire::PresentationValueKind::DamageReceived,
+                                position: oteryn_protocol_oteryn::world_spatial::ActorPosition {
+                                    x: i32::from(position.x),
+                                    y: i32::from(position.y),
+                                    floor: cue_floor(position.floor)?,
+                                },
+                                target: entity_ref(target),
+                                attacker: visible_attacker,
+                                primary: wire::PresentationValue {
+                                    value: u64::from(applied.get()),
+                                    color: wire::PresentationColor::Red,
+                                },
+                                secondary: None,
+                            },
+                        })
+                    }
                     _ => None,
                 }
             })
@@ -556,17 +493,17 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
             } else {
                 wire::encode_presentation_batch(&events)
             }
-            .map_err(|_| ServeEnd::server("frame_encode_failed"))?;
+            .map_err(|error| ServeEnd::failure("native_presentation_encode", error))?;
             let revision = session
                 .admitted
                 .continuity
                 .presentation_revision
                 .checked_add(1)
-                .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+                .ok_or_else(|| command::disconnected("native_cues.refresh.revision", "none"))?;
             let sequence = session
                 .sequence
                 .checked_add(1)
-                .ok_or_else(|| ServeEnd::server("sequence_exhausted"))?;
+                .ok_or_else(|| command::disconnected("native_cues.refresh.sequence", "none"))?;
             let frame = encode_state_delta(
                 session.generation,
                 sequence,
@@ -580,10 +517,10 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                 },
                 &payload,
             )
-            .map_err(|_| ServeEnd::server("state_projection_unavailable"))?;
+            .map_err(|error| ServeEnd::failure("native_presentation_frame_encode", error))?;
             write_frame(stream, &frame)
                 .await
-                .map_err(|_| ServeEnd::server("frame_write_refused"))?;
+                .map_err(|error| ServeEnd::failure("native_presentation_write", error.kind()))?;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
             session.admitted.continuity.presentation_revision = revision;
@@ -618,11 +555,17 @@ pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
                 )
             };
             let Some((sequence, frame, revision)) = encoded else {
-                return Err(ServeEnd::server("state_projection_unavailable"));
+                return Err(command::disconnected(
+                    "native_cues.refresh.actor_delta",
+                    "none",
+                ));
             };
-            write_frame(stream, &frame)
-                .await
-                .map_err(|_| ServeEnd::server("frame_write_refused"))?;
+            write_frame(stream, &frame).await.map_err(|error| {
+                command::disconnected(
+                    "native_cues.refresh.write_actor_delta",
+                    format_args!("{:?}", error.kind()),
+                )
+            })?;
             session.sequence = sequence;
             session.admitted.continuity.server_sequence = sequence;
             session.admitted.continuity.chat_revision = revision;

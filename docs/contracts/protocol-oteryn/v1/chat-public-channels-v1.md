@@ -104,7 +104,10 @@ valid for the four legacy rooms, independently of Guild or Party selection.
 Capability 80 gates private-channel intents, lines, lists and NOT_INVITED replies;
 the typed channel-list consumer reuses the existing session event bound.
 
-All refusal results reuse the existing ChatDisposition values. Role or admission
-failure is NOT_ALLOWED; a missing online target is NOT_ONLINE; duplicate mute or
-unmute without active exhaustion is REJECTED. Help mute uses MUTED with its
-remaining 1..180 seconds. No control-plane role values are accepted on the wire.
+Public-room access read failures return RETRY_LATER (12) with a one-second wait
+hint. A successful read that confirms missing authority returns CHAT_UNAVAILABLE.
+
+Role or admission failure is NOT_ALLOWED. A missing online target is NOT_ONLINE.
+Duplicate mute or unmute without active exhaustion is REJECTED. Help mute uses
+MUTED with its remaining 1..180 seconds. No control-plane role values are accepted
+on the wire.

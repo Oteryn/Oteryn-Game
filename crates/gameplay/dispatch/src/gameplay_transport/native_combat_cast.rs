@@ -17,6 +17,7 @@ use super::{
 use crate::ability::AbilityOccurrence;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{QualifiedNativeEntryRoom, SpellTileLookupError};
+use crate::durability::DurabilityError;
 use crate::durability::character_build::{
     BuildChangeRequest, BuildOccurrence, CommittedBuildChange,
 };
@@ -320,20 +321,30 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         &self,
     ) -> std::pin::Pin<Box<dyn std::future::Future<Output = Option<SpellLanePermit>> + Send + '_>>
     {
+        Box::pin(async move { self.try_spell_lane_permit().await.ok() })
+    }
+
+    pub(in crate::gameplay_transport) fn try_spell_lane_permit(
+        &self,
+    ) -> std::pin::Pin<
+        Box<dyn std::future::Future<Output = Result<SpellLanePermit, DurabilityError>> + Send + '_>,
+    > {
         Box::pin(async move {
             let permit = match self.spell_lane.acquire().await {
                 Ok(permit) => permit,
                 Err(unresolved) => self.resolve_unresolved_spell_commit(unresolved).await,
             };
-            if permit.has_unresolved()
-                || !self.resolve_player_trades(&permit).await
-                || !self.resolve_primal_pod_steps(&permit).await
+            if permit.has_unresolved() {
+                return Err(DurabilityError::Unavailable);
+            }
+            self.resolve_player_trades(&permit).await?;
+            if !self.resolve_primal_pod_steps(&permit).await
                 || !self.resolve_cloak_blood_steps(&permit).await
                 || !self.resolve_spite_steps(&permit).await
             {
-                return None;
+                return Err(DurabilityError::Unavailable);
             }
-            Some(permit)
+            Ok(permit)
         })
     }
     /// Resumes the parked writer's own retained retry path under the lane (§1.6): it installs a
@@ -1301,7 +1312,7 @@ async fn prepare_source_self_from_owners(
             && p.spell()["execution"]["native_behavior"]["parameters"]["caster_effect"]
                 == "magic_green"
         {
-            append(crate::spell::spell_presentations::SOURCE_MAGIC_GREEN_CUE);
+            append("appearance:effect/magic_green");
         }
         if let Some(effect) = p.spell()["execution"]["native_behavior"]["parameters"]
             ["presentation"]["effect_asset_binding"]
@@ -1512,7 +1523,7 @@ async fn prepare_source_self_from_owners(
             && p.spell()["execution"]["native_behavior"]["parameters"]["caster_effect"]
                 == "magic_green"
         {
-            selected_cues.insert(crate::spell::spell_presentations::SOURCE_MAGIC_GREEN_CUE);
+            selected_cues.insert("appearance:effect/magic_green");
         }
         if let Some(effect) = p.spell()["execution"]["native_behavior"]["parameters"]
             ["presentation"]["effect_asset_binding"]
@@ -1754,41 +1765,25 @@ pub(in crate::gameplay_transport) async fn read_tile(
     objects: &LocalObjectRuntime,
     position: TilePosition,
 ) -> Result<TileFlags, SpellCastDisposition> {
-    read_cast_tile(tx, authority, room, runtime, objects, position)
+    read_projectile_tile(tx, authority, room, runtime, objects, position)
         .await
-        .map_err(|_| SpellCastDisposition::Rejected)
+        .map_err(|_| SpellCastDisposition::Rejected)?
+        .map(|(flags, _)| flags)
+        .ok_or(SpellCastDisposition::Rejected)
 }
 
-pub(in crate::gameplay_transport) async fn read_chain_visual_tile(
+/// A missing geometry fact is a local obstruction for a splash, while an
+/// invalid authority, scope, or SQL read must still abort the shot.
+pub(in crate::gameplay_transport) async fn read_projectile_tile(
     tx: &mut Transaction<'_, Postgres>,
     authority: &SpellItemAuthority,
     room: &QualifiedNativeEntryRoom,
     runtime: &ChannelRuntimeV1,
     objects: &LocalObjectRuntime,
     position: TilePosition,
-) -> Result<Option<TileFlags>, SpellCastDisposition> {
-    match read_cast_tile(tx, authority, room, runtime, objects, position).await {
-        Ok(tile) => Ok(Some(tile)),
-        // Crystal 201189f8 combat.cpp:1329–1344 still emits the destination effect when
-        // it cannot find a walking path. This tile cannot be used for combat or sight.
-        Err(CastTileError::MissingMetadata) => Ok(None),
-        Err(CastTileError::Unavailable) => reject(),
-    }
-}
+) -> Result<Option<(TileFlags, bool)>, SpellCastDisposition> {
+    use crate::spell::world_execution::WorldRelocationError;
 
-enum CastTileError {
-    MissingMetadata,
-    Unavailable,
-}
-
-async fn read_cast_tile(
-    tx: &mut Transaction<'_, Postgres>,
-    authority: &SpellItemAuthority,
-    room: &QualifiedNativeEntryRoom,
-    runtime: &ChannelRuntimeV1,
-    objects: &LocalObjectRuntime,
-    position: TilePosition,
-) -> Result<TileFlags, CastTileError> {
     let cells = room.movement_cells();
     let logical = crate::content::LogicalCell {
         x: position.x,
@@ -1797,20 +1792,22 @@ async fn read_cast_tile(
     };
     match cells.spell_tiles().lookup(cells.scope(), logical) {
         Err(SpellTileLookupError::Absent) => {
-            return Ok(TileFlags {
-                projectile: false,
-                solid: false,
-                floor_change: false,
-                protection: false,
-                present: false,
-            });
+            return Ok(Some((
+                TileFlags {
+                    projectile: false,
+                    solid: false,
+                    floor_change: false,
+                    protection: false,
+                    present: false,
+                },
+                false,
+            )));
         }
-        Err(SpellTileLookupError::ScopeMismatch) => return Err(CastTileError::Unavailable),
-        // Mutable source placements require same-transaction initialization receipts;
-        // the source index alone intentionally leaves these cells unknown.
+        Err(SpellTileLookupError::ScopeMismatch) => return reject(),
+        // Mutable source placements require same-transaction initialization receipts.
         Err(SpellTileLookupError::Unknown) | Ok(_) => {}
     }
-    let static_tile = crate::spell::world_execution::qualified_combat_tile_in_transaction(
+    let static_tile = match crate::spell::world_execution::qualified_combat_tile_in_transaction(
         tx,
         authority,
         room,
@@ -1819,25 +1816,30 @@ async fn read_cast_tile(
         cell(position),
     )
     .await
-    .map_err(|error| match error {
-        crate::spell::world_execution::WorldRelocationError::MissingTileMetadata => {
-            CastTileError::MissingMetadata
-        }
-        _ => CastTileError::Unavailable,
-    })?;
+    {
+        Ok(tile) => tile,
+        Err(
+            WorldRelocationError::MissingTileMetadata
+            | WorldRelocationError::MissingDynamicProjectileFlags,
+        ) => return Ok(None),
+        Err(_) => return reject(),
+    };
     let target = SpellGroundTarget::for_native_tile_read(room, runtime, cell(position))
-        .map_err(|_| CastTileError::Unavailable)?;
+        .map_err(|_| SpellCastDisposition::Rejected)?;
     let actual = read_spell_tile_in_transaction(tx, authority, &target)
         .await
-        .map_err(|_| CastTileError::Unavailable)?;
-    Ok(TileFlags {
-        projectile: static_tile.block_projectile()
-            || actual.items.iter().any(|i| i.blocks_projectile),
-        solid: static_tile.block_solid() || actual.items.iter().any(|i| i.blocks_movement),
-        floor_change: static_tile.floor_change(),
-        protection: static_tile.protection_zone(),
-        present: static_tile.ground_present(),
-    })
+        .map_err(|_| SpellCastDisposition::Rejected)?;
+    Ok(Some((
+        TileFlags {
+            projectile: static_tile.block_projectile()
+                || actual.items.iter().any(|i| i.blocks_projectile),
+            solid: static_tile.block_solid() || actual.items.iter().any(|i| i.blocks_movement),
+            floor_change: static_tile.floor_change(),
+            protection: static_tile.protection_zone(),
+            present: static_tile.ground_present(),
+        },
+        static_tile.qualified_tile().flags().immovable_block_solid,
+    )))
 }
 
 /// Canary 99902524 map.cpp 845–949: endpoint-exclusive u16 Wu accumulator.
@@ -1880,6 +1882,8 @@ fn area_candidates(
 pub(in crate::gameplay_transport) mod delayed_strikes;
 /// All facts originate in the actual owner, static qualified content and the same SQL Item
 /// transaction. Missing Premium/learning/Wheel/elemental/magnitude is refused before RNG.
+#[path = "native_combat_cast/monk_equipment.rs"]
+mod monk_equipment;
 #[path = "native_combat_cast/prepare.rs"]
 mod preparation;
 pub use preparation::prepare_from_owners;
@@ -1892,13 +1896,16 @@ fn presentation_requests(
     profile: &crate::spell::native::CompiledNativeSpell,
     actors: &[LiveActorBinding],
     caster: ExactActorRef,
+    monk_impact: Option<&str>,
 ) -> Result<Vec<super::super::spell_presentations::LocatedCueRequest>, SpellCastDisposition> {
     use super::super::spell_presentations::{CueTarget, LocatedCueRequest, QualifiedCueTile};
     let mut result = Vec::new();
-    let effect =
-        profile.spell()["execution"]["native_behavior"]["parameters"]["effect_asset_binding"]
-            .as_str()
-            .ok_or(SpellCastDisposition::Rejected)?;
+    let effect = monk_impact
+        .or_else(|| {
+            profile.spell()["execution"]["native_behavior"]["parameters"]["effect_asset_binding"]
+                .as_str()
+        })
+        .ok_or(SpellCastDisposition::Rejected)?;
     let actor = |id| {
         actors
             .iter()
@@ -2212,45 +2219,6 @@ fn source_cost_request(
     })
 }
 
-#[cfg(test)]
-tokio::task_local! {
-    pub(in crate::gameplay_transport) static NATIVE_CAST_BEFORE_INSTALL: std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-}
-
-/// Report the cooldown gate separately from resource, target and access checks.
-pub(super) fn cast_cooldown_refused(
-    cooldowns: &crate::spell::Cooldowns,
-    spell: &SpellDefinition,
-    requested: SemanticTimeMicros,
-    command: u64,
-) -> bool {
-    let remaining = |deadline: Option<SemanticTimeMicros>| {
-        deadline.map_or(0, |at| {
-            at.get().saturating_sub(requested.get()).div_ceil(1_000)
-        })
-    };
-    let spell_ms = remaining(cooldowns.spell_ready_at(&spell.key));
-    let mut refused = spell_ms > 0;
-    for group in &spell.groups {
-        refused |= remaining(cooldowns.group_ready_at(&group.key)) > 0;
-    }
-    let decision = if refused { "refused" } else { "allowed" };
-    if spell.groups.is_empty() {
-        super::super::operator_event(&format!(
-            "event=spell_cooldown_decision command={command} spell={} group=none decision={decision} spell_remaining_ms={spell_ms} group_remaining_ms=0",
-            spell.key,
-        ));
-    }
-    for group in &spell.groups {
-        let group_ms = remaining(cooldowns.group_ready_at(&group.key));
-        super::super::operator_event(&format!(
-            "event=spell_cooldown_decision command={command} spell={} group={} decision={decision} spell_remaining_ms={spell_ms} group_remaining_ms={group_ms}",
-            spell.key, group.key,
-        ));
-    }
-    refused
-}
-
 impl super::super::ComposedFreshAdmission<'_, '_, '_> {
     /// Retry the retained original before durable control loss removes its current
     /// source authority. Pending keeps the actor and original command outstanding. The lane
@@ -2294,7 +2262,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 access,
                 true,
                 Some(&mut permit),
-                self.owner_now(),
             )
             .await;
         if self
@@ -2342,7 +2309,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 &access,
                 true,
                 Some(permit),
-                self.owner_now(),
             )
             .await;
         let leftover = {
@@ -2367,65 +2333,12 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         command_id: u64,
         intent: &SpellCastIntent,
         access: &A,
-        requested_at: SemanticTimeMicros,
     ) -> NativeCastDispatch {
         self.cast_native_combat_inner(
-            actor,
-            session,
-            command_id,
-            intent,
-            None,
-            None,
-            None,
-            &mut None,
-            access,
-            false,
-            None,
-            requested_at,
+            actor, session, command_id, intent, None, None, None, &mut None, access, false, None,
         )
         .await
     }
-    #[cfg(feature = "qualification-cast-evidence")]
-    fn log_unstarted_cast(&self, command: CommandRef) {
-        let session_id = command.game_session_id().as_bytes().iter()
-            .map(|byte| format!("{byte:02x}")).collect::<String>();
-        eprintln!("SEAM_EVIDENCE c17b_cast_unstarted session={session_id} command={} server_us={}",
-            command.command_id().get(), self.owner_now().get());
-    }
-
-    /// A failed read can refuse a fresh cast, but an original cast may
-    /// already have a retained attempt or a committed result to replay.
-    async fn refuse_unstarted_native_cast(
-        &self,
-        actor: ExactActorRef,
-        command: CommandRef,
-        native: &NativeGameplayState,
-    ) -> NativeCastDispatch {
-        let session = command.game_session_id();
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
-        if runtime.owner_fence().is_ok()
-            && runtime.content_pin().server_artifact_digest() == native.source_digest()
-            && !states.has_pending_spell_commit(actor, session)
-            && let Ok(lease) = runtime.bound_attacker_lease(actor, session)
-            && matches!(
-                runtime.retained_spell_batch(
-                    actor,
-                    lease.character_id(),
-                    lease.generation(),
-                    command
-                ),
-                Ok(None)
-            )
-        {
-            #[cfg(feature = "qualification-cast-evidence")]
-            self.log_unstarted_cast(command);
-            NativeCastDispatch::Outcome(super::SpellCastOutcome::rejected())
-        } else {
-            NativeCastDispatch::Pending
-        }
-    }
-
     /// Gated legacy USE port: the current Item owner resolves the revision for a fresh
     /// direct source; a retained attempt keeps its original instance and revision.
     pub(in crate::gameplay_transport) async fn cast_rune_item<
@@ -2439,7 +2352,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         legacy: LegacyRuneUse,
         access: &A,
     ) -> NativeCastDispatch {
-        let requested_at = self.owner_now();
         let Some(mut permit) = self.spell_lane_permit().await else {
             return NativeCastDispatch::Pending;
         };
@@ -2465,7 +2377,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             access,
             false,
             Some(&mut permit),
-            requested_at,
         )
         .await
     }
@@ -2493,7 +2404,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 access,
                 false,
                 None,
-                self.owner_now(),
             )
             .await;
         super::parameter_cast::ParameterCastDispatch {
@@ -2520,7 +2430,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         access: &A,
         reconcile_only: bool,
         lane: Option<&mut SpellLanePermit>,
-        requested_at: SemanticTimeMicros,
     ) -> NativeCastDispatch {
         let _ground_change = super::super::loop_move::GroundChange(Some(&self.states.loop_ground));
         use super::super::spell_access_facts::load_owned_cast_facts_in_transaction;
@@ -2535,7 +2444,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let Some((spell, active_spell)) = self.spells.source_indexed(intent.spell) else {
             return NativeCastDispatch::NotApplicable;
         };
-        let native_combat = matches!(&spell.execution, Execution::NativeProfile(p) if matches!(
+        let native_combat = monk_equipment::applies(spell)
+            || matches!(&spell.execution, Execution::NativeProfile(p) if matches!(
             p.spell()["execution"]["native_behavior"]["key"].as_str(), Some("wheel_combat" | "avatar_state"
                 | "monster_ai_override" | "mass_spirit_mend" | "mana_shield_capacity" | "delayed_strike")));
         if !native_combat
@@ -2593,6 +2503,39 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let Some(_room) = self.rooms().gate_native_combat_cast() else {
             return rejected();
         };
+        let Ok((current, _)) = FreshAdmissionStore::from_root(self.root.clone())
+            .current_session_at(session)
+            .await
+        else {
+            return NativeCastDispatch::Pending;
+        };
+        if current.session_state() != GameSessionState::Active {
+            return rejected();
+        }
+        let Ok(character) =
+            crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
+        else {
+            return rejected();
+        };
+        let Ok(root_record) = self
+            .root
+            .read_current_character(self.character, character)
+            .await
+        else {
+            return NativeCastDispatch::Pending;
+        };
+        let fence = CurrentCharacterGameplayFence {
+            character_id: character,
+            game_session_id: session,
+            connection_generation: current.current_connection_generation(),
+            character_lease_generation: current.current_character_lease().generation(),
+            runtime_scope: current.current_runtime_scope(),
+            scope_ownership_generation: current.current_scope_generation(),
+            expected_character_revision: root_record.revision,
+        };
+        let Ok(command) = CommandId::new(command_id).map(|id| CommandRef::new(session, id)) else {
+            return rejected();
+        };
         // Lock order (§1.2): the lane before any Channel guard.
         let mut acquired;
         let permit = match lane {
@@ -2605,50 +2548,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 &mut acquired
             }
         };
-
-        let Ok(command) = CommandId::new(command_id).map(|id| CommandRef::new(session, id)) else {
-            return rejected();
-        };
-        let refuse_busy = rune.is_none() && parameter.is_none() && !reconcile_only;
-        use crate::durability::character_authority::CharacterAuthorityError;
-        let read_fence = async {
-            let (current, _) = FreshAdmissionStore::from_root(self.root.clone())
-                .current_session_at(session)
-                .await?;
-            if current.session_state() != GameSessionState::Active {
-                return Ok(None);
-            }
-            let Ok(character) =
-                crate::domain::CharacterId::from_bytes(*current.commit().character_id().as_bytes())
-            else {
-                return Ok(None);
-            };
-            let record = self
-                .root
-                .read_current_character(self.character, character)
-                .await?;
-            Ok::<_, CharacterAuthorityError>(Some(CurrentCharacterGameplayFence {
-                character_id: character,
-                game_session_id: session,
-                connection_generation: current.current_connection_generation(),
-                character_lease_generation: current.current_character_lease().generation(),
-                runtime_scope: current.current_runtime_scope(),
-                scope_ownership_generation: current.current_scope_generation(),
-                expected_character_revision: record.revision,
-            }))
-        };
-        let fence = match read_fence.await {
-            Ok(Some(fence)) => fence,
-            Ok(None) => return rejected(),
-            Err(CharacterAuthorityError::Unavailable(
-                DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded,
-            )) if refuse_busy => {
-                return self
-                    .refuse_unstarted_native_cast(actor, command, native)
-                    .await;
-            }
-            Err(_) => return NativeCastDispatch::Pending,
-        };
         let mut runtime = self.runtime.lock().await;
         let mut states = self.states.spell_states.lock().await;
         if runtime.player_control_facts(actor, session).is_err()
@@ -2657,7 +2556,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         {
             return rejected();
         }
-        let Ok(attacker) = CharacterId::decode(fence.character_id.as_bytes()) else {
+        let Ok(attacker) = CharacterId::decode(character.as_bytes()) else {
             return rejected();
         };
         match replay_with_rune(
@@ -2674,7 +2573,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             parameter_output,
         ) {
             Ok(Some(replayed)) => {
-                self.record_spell_kills(&mut runtime, &states, std::iter::once(&replayed))
+                self.record_spell_combat(&mut runtime, &mut states, std::iter::once(&replayed))
                     .await;
                 return NativeCastDispatch::Outcome(super::SpellCastOutcome {
                     disposition: parameter_output
@@ -2783,7 +2682,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let Ok(pass) = self.root.try_issue_semantic_pass() else {
             drop(objects);
             let (leftover, parked) = writer.finish();
-            let unstarted = leftover.is_none() && !parked;
             super::PendingSpellMarker::settle(
                 &mut states.pending_native,
                 actor,
@@ -2793,22 +2691,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 leftover,
                 parked,
             );
-            if refuse_busy
-                && unstarted
-                && !states.has_pending_spell_commit(actor, session)
-                && runtime.binding().runtime_scope() == fence.runtime_scope
-                && runtime.binding().scope_generation() == fence.scope_ownership_generation
-                && runtime
-                    .bound_attacker_lease(actor, session)
-                    .is_ok_and(|lease| {
-                        lease.character_id() == attacker
-                            && lease.generation() == fence.character_lease_generation
-                    })
-            {
-                #[cfg(feature = "qualification-cast-evidence")]
-                self.log_unstarted_cast(command);
-                return rejected();
-            }
             return NativeCastDispatch::Pending;
         };
         let intent = *intent;
@@ -2836,7 +2718,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             parameter_output,
             native_health_observations,
         );
-        let rune_cast = rune.is_some();
         let result=pass.run_with_context(&mut context,move|holder,deadline,ctx|Box::pin(async move{
             let (owner,access,writer,guards,parameter_output,native_health_observations)=ctx;
             let (permit,pending)=writer.parts();
@@ -2916,13 +2797,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     // source health callbacks; payment/cast routing is unchanged.
                     super::super::soul_war_callbacks::publish_command_source(
                         &mut tx,&authority,active,room,runtime,states,actor,now.get()).await?;
-                    let cooling = cast_cooldown_refused(
-                        &states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?.cooldowns,
-                        spell, requested_at, command_id,
-                    );
-                    let prepared_result=if cooling {
-                        Err(SpellCastDisposition::CoolingDown)
-                    } else if native_companion_item_cast::direct_applicable(spell) {
+                    let prepared_result=if native_companion_item_cast::direct_applicable(spell) {
                         native_companion_item_cast::prepare_direct(&mut tx,owner.root,&authority,runtime,states,room,objects,content,&owned,
                             owner.spells,spell,&intent,command,occurrence,training_occurrence,now,rune.as_ref(),legacy.as_ref(),parameter.as_ref(),attack_target,&mut draw).await
                     } else if let Some(parameter)=parameter.as_ref(){
@@ -2958,14 +2833,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         eprintln!("SEAM_EVIDENCE native_combat_prepare spell={} command={command_id} result={disposition:?} ordinary={} direct_companion={}",spell.key,ordinary_combat::applicable(spell),native_companion_item_cast::direct_applicable(spell));
                         if let (Some(rune),Some(legacy))=(rune.as_ref(),legacy.as_ref()) {
                             let refused=rune_item_cast::use_refusal(&mut tx,&authority,runtime,states,room,objects,spell,actor,rune,legacy,disposition,now).await;
-                            let feedback = match disposition {
-                                SpellCastDisposition::LevelTooLow => Some("You do not have enough level."),
-                                SpellCastDisposition::MagicLevelTooLow => Some("You do not have enough magic level."),
-                                _ => None,
-                            };
-                            if let Some(text) = feedback {
-                                owner.states.chat.push_party_spell_feedback(session, text);
-                            }
                             return Ok(NativeCastDispatch::RuneRefused(refused));
                         }
                         return Ok(NativeCastDispatch::Outcome(super::SpellCastOutcome{disposition,vitals:super::observe_vitals(runtime,states,actor,session)}))
@@ -2975,10 +2842,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     prepared.leech_inputs=item_spell_augments::leech_projection::capture(
                         runtime,states,owner.imported_charms,&prepared.batch,prepared.item_spell_leech,
                         prepared.magnitude.as_deref(),&stream,decision).map_err(|_|DurabilityError::Unavailable)?;
-                    states.apply_prey_spell_damage(runtime,&mut prepared.batch);
                     let talisman=crate::durability::task_board::read_talisman_in_transaction(&mut tx,fence).await?;
                     let bounty_leech=crate::gameplay_transport::task_board::bounty_talisman::apply_spell_bonuses_with_leech(
-                        runtime,&mut prepared.batch,&talisman,&stream,decision,&mut prepared.leech_inputs).ok_or(DurabilityError::Unavailable)?;
+                        runtime,&mut prepared.batch,&talisman,&stream,decision,&mut prepared.leech_inputs,
+                        (states,prepared.magnitude.as_deref_mut())).ok_or(DurabilityError::Unavailable)?;
                     if let Some(reserved)=rune_reservation.as_ref(){
                         item_tx::validate_rune_reservation_in_transaction(&mut tx,&authority,reserved).await
                             .map_err(|_|DurabilityError::Unavailable)?;
@@ -3215,11 +3082,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let current_read=super::super::spell_access_facts::read_owned_cast_facts_in_transaction(&mut fresh,owner.root,
                 owner.character,owner.holder,&item_fence,command,active).await.map_err(|_|DurabilityError::Unavailable)?;
             drop(fresh);
-            #[cfg(test)]
-            if let Ok(probe) = NATIVE_CAST_BEFORE_INSTALL.try_with(Clone::clone) {
-                probe.0.notify_one();
-                probe.1.notified().await;
-            }
             let mut runtime=owner.runtime.lock().await;
             let mut states=owner.states.spell_states.lock().await;
             // Phase 1: every fallible check borrows the attempt; nothing moves.
@@ -3287,6 +3149,9 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             attack.record_committed_shared_experience_batch(&runtime,content,
                 attempt.prepared.batch(),&batch,attempt.prepared.party.as_ref());
             if let Some(at) = attempt.prepared.batch().now_us && batch.applied {
+                if spell.aggressive {
+                    attack.record_in_fight(&runtime, actor, session, at);
+                }
                 for effect in &batch.effects {
                     if effect.health.is_some_and(|h| h.committed_health_loss().is_some())
                         && let Ok(snapshot) = runtime.companion_snapshot_including_dead(effect.target)
@@ -3300,7 +3165,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             // §1.4: the committed batch's kills, under the same runtime turn, after installation.
-            owner.record_spell_kills_locked(&attack,&states,&mut runtime,std::iter::once(&batch));
+            owner.record_spell_combat_locked(&attack,&mut states,&mut runtime,std::iter::once(&batch));
             drop(attack);
             let disposition=private_result.as_ref().map_or(SpellCastDisposition::Cast,|r|r.disposition);
             **parameter_output=private_result;
@@ -3324,14 +3189,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         let _ = self.drain_native_quest_hits().await;
         match result {
             Ok(result) => result,
-            Err(error) => {
-                if rune_cast {
-                    super::super::operator_event(&format!(
-                        "event=native_rune_cast_pending command_id={command_id} error={error:?}"
-                    ));
-                }
-                NativeCastDispatch::Pending
-            }
+            Err(_) => NativeCastDispatch::Pending,
         }
     }
 }

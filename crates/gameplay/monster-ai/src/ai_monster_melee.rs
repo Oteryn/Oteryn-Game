@@ -18,6 +18,7 @@ use crate::ai_think::{
 use crate::creature_auto_attack::MeleeSource;
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
+use oteryn_gameplay_domain::domain::truncated_normal_draw::truncated_normal_draw;
 use oteryn_simulation_determinism::deterministic_decision_u64;
 
 pub use oteryn_gameplay_domain::domain::melee_definition::MeleeDefinition;
@@ -66,24 +67,14 @@ impl MonsterMeleeOwner {
         actor: ExactActorRef,
         index: u16,
     ) -> Option<AppliedBite> {
-        match self.last_native_melee_for_test(actor, index)?.1 {
-            Dispatch::Bite(Ok(receipt)) => Some(receipt),
-            _ => None,
-        }
-    }
-
-    /// Read the last actual drain outcome and its native source sequence.
-    #[cfg(any(test, feature = "test-support"))]
-    pub fn last_native_melee_for_test(
-        &self,
-        actor: ExactActorRef,
-        index: u16,
-    ) -> Option<(u64, Dispatch)> {
         let entries = self.entries.get(&actor.actor_local_id())?;
         if entries.actor != actor {
             return None;
         }
-        entries.native.get(&index)?.last
+        match entries.native.get(&index)?.last?.1 {
+            Dispatch::Bite(Ok(receipt)) => Some(receipt),
+            _ => None,
+        }
     }
     /// One scheduled owner think, at most one existing typed bite. The selected
     /// player id resolves to current actor/session facts supplied by the owner;
@@ -291,9 +282,8 @@ impl MonsterMeleeOwner {
                     draw_index,
                 )
                 .map_err(|_| BiteRejection::InvalidPlan)?;
-                let width = u64::from(definition.maximum) - u64::from(definition.minimum) + 1;
-                let magnitude = definition.minimum
-                    + u32::try_from(draw % width).map_err(|_| BiteRejection::InvalidPlan)?;
+                let magnitude = truncated_normal_draw(draw, definition.minimum, definition.maximum)
+                    .ok_or(BiteRejection::InvalidPlan)?;
                 if magnitude == 0 {
                     // ZERO-BITE-BLOCK-1: a 0 bite still meets the player's block.
                     meet_zero_bite(

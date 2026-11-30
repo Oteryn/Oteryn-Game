@@ -10,7 +10,7 @@
         "prerequisites": []
       },
       "sources": [
-        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/koshei_the_deathless_quest/action_switch.lua#L20-L45",
+        "content/world/placements/region-z12-x129-y126.b3",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/koshei_the_deathless_quest/action_boss.lua#L3-L13",
         "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/startup/tables/chest.lua#L2459-L2472",
         "tools/content-schema/world-authoring/samples/quest-door-bindings.json:4008"
@@ -66,19 +66,19 @@
               "failure_message": null,
               "selector": {
                 "position": {
-                  "x": 33281,
-                  "y": 32447,
-                  "floor": -8
+                  "x": 33264,
+                  "y": 32414,
+                  "floor": -12
                 },
-                "appearance": 7534,
+                "appearance": 2038,
                 "native": {
                   "position": {
-                    "x": 33281,
-                    "y": 32447,
-                    "floor": -8
+                    "x": 33264,
+                    "y": 32414,
+                    "floor": -12
                   },
-                  "appearance": 7534,
-                  "ordinal": 1
+                  "ordinal": 1,
+                  "appearance": 2038
                 }
               },
               "reversible": false,
@@ -116,9 +116,9 @@
               "offerings": [],
               "return_on_failure": false,
               "sources": [
-                "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/scripts/quests/koshei_the_deathless_quest/action_switch.lua#L20-L45",
-                "content/world/spawns/held-bosses.json",
-                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/koshei_the_deathless_quest/action_switch.lua:20-45"
+                "content/world/placements/region-z12-x129-y126.b3",
+                "content/world/spawns/spawns-54000-54682.json",
+                "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/monster/bosses/koshei_the_deathless.lua"
               ],
               "effects": {
                 "encounter": {
@@ -126,9 +126,9 @@
                   "players": [
                     {
                       "from": {
-                        "x": 33280,
-                        "y": 32447,
-                        "floor": -8
+                        "x": 33265,
+                        "y": 32414,
+                        "floor": -12
                       },
                       "to": {
                         "x": 33270,

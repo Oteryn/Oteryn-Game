@@ -5,7 +5,7 @@
 use crate::movement::relocate::{accepted_entry_movement, cell_open, creature_cell_admissible};
 
 use super::ComposedFreshAdmission;
-use super::actor_spell::{ChannelSpellStates, qualified_protection_zone_at};
+use super::actor_spell::ChannelSpellStates;
 use super::attack::ChannelAttackStates;
 use crate::ability::creature_bite::ReentryProtection;
 use crate::ai::{AiProvenance, AiProvenanceInput, ResourceLimit};
@@ -13,13 +13,10 @@ use crate::ai_monster_melee::{Dispatch, MeleeDefinition, think_target_only};
 use crate::ai_think::targeting::TargetCandidate;
 use crate::ai_think::{AttackReadiness, CreatureThinkInput, PerceivedPlayer, PerceivedPlayerId};
 use crate::content::QualifiedNativeEntryRoom;
-use crate::content::{ProjectV2AuthoringProfileData, ProjectV2BehaviorAuthoring};
+use crate::content::{LogicalCell, ProjectV2AuthoringProfileData, ProjectV2BehaviorAuthoring};
 use crate::foundation::owner_timer::SemanticTimeMicros;
 use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition, MovementPositionSnapshot,
-};
-use oteryn_gameplay_monster_ai::observability::{
-    melee_diagnostics_enabled, record_melee_outcome, record_think_timing,
 };
 use oteryn_simulation_determinism::{DecisionOccurrenceId, GameplayDecisionRoot};
 use sha2::{Digest, Sha256};
@@ -74,8 +71,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         trace.set("ai_permit");
         let Some(permit) = self.spell_lane_permit().await else {
-            self.log_monster_melee_no_permit();
-            self.log_monster_owner_timing(self.owner_now().get(), "spell_lane_refused");
             return;
         };
         #[cfg(test)]
@@ -84,10 +79,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
         #[cfg(test)]
         trace.set("ai_complete");
-    }
-
-    pub(super) fn log_monster_owner_timing(&self, scheduled: u64, reason: &'static str) {
-        record_think_timing(None, scheduled, self.owner_now().get(), reason);
     }
 
     #[cfg(test)]
@@ -112,7 +103,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         trace.set("ai_permit");
         let Some(permit) = self.spell_lane_permit().await else {
-            self.log_monster_melee_no_permit();
             return;
         };
         #[cfg(test)]
@@ -120,31 +110,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.drain_monster_melee_with_permit(permit, now).await;
         #[cfg(test)]
         trace.set("ai_complete");
-    }
-
-    fn log_monster_melee_no_permit(&self) {
-        if !melee_diagnostics_enabled() {
-            return;
-        }
-        let Ok(runtime) = self.runtime.try_lock() else {
-            return;
-        };
-        let Ok(census) = runtime.positioned_melee_census() else {
-            return;
-        };
-        drop(runtime);
-        let players = census
-            .iter()
-            .filter_map(|(_, position, session)| session.map(|_| position.position()))
-            .collect::<Vec<_>>();
-        for (monster, position, _) in census.iter().filter(|(_, _, session)| session.is_none()) {
-            if players
-                .iter()
-                .any(|player| crate::ai_think::targeting::sees_native(position.position(), *player))
-            {
-                record_melee_outcome(*monster, "no_permit", "spell_lane_unavailable");
-            }
-        }
     }
 
     /// Crystal runs a creature's onDeath and its rewards on the death itself.
@@ -301,7 +266,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut runtime = self.runtime.lock().await;
         let (retained_work, source_due) = {
             let Ok(states) = self.states.spell_states.try_lock() else {
-                self.log_monster_owner_timing(now.get(), "spell_state_lock");
                 return;
             };
             let Ok(next) = super::source_death::next_source_work(&runtime, &states, content) else {
@@ -350,7 +314,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         trace.set("ai_states");
         let Ok(mut states) = self.states.spell_states.try_lock() else {
-            self.log_monster_owner_timing(now.get(), "spell_state_lock");
             return;
         };
         // A lethal producer may have won the runtime lock after the detached
@@ -359,7 +322,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             == Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Primal)
         {
             let Ok(attack) = self.states.attack.try_lock() else {
-                self.log_monster_owner_timing(states.next_monster_ai_pass_us, "attack_lock");
                 return;
             };
             if !matches!(attack.kills().core_head(), Ok(None)) {
@@ -506,16 +468,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             key: snapshot.state.policy.definition_key.clone(),
                             revision: snapshot.state.policy.definition_revision.clone(),
                         };
-                        let admission = states.monster_melee.creature_ai.admit_native_creature(
+                        let _ = states.monster_melee.creature_ai.admit_native_creature(
                             &runtime,
                             content,
                             actor,
                             &creature,
                             now.get(),
                         );
-                        if admission.is_err() {
-                            record_melee_outcome(actor, "blocked", "ai_admission_refused");
-                        }
                     }
                 }
                 runtime = self.runtime.lock().await;
@@ -541,7 +500,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         trace.set("ai_attack");
         let Ok(mut attack) = self.states.attack.try_lock() else {
-            self.log_monster_owner_timing(states.next_monster_ai_pass_us, "attack_lock");
             return;
         };
         let semantic_now =
@@ -879,7 +837,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     *actor,
                 );
                 let Some(entries) = qualified_melee(&runtime, content, *actor) else {
-                    record_melee_outcome(*actor, "missed", "no_qualified_melee");
                     continue;
                 };
                 for monster in entries {
@@ -891,12 +848,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             *actor,
                             usize::from(monster.definition.entry_index),
                         ) else {
-                            record_melee_outcome(*actor, "missed", "no_native_selection");
                             continue;
                         };
                         if selected.target.is_none() {
-                            // The legacy swing pass also scans native profiles. A source
-                            // entry without a selection has no swing to resolve this turn.
                             continue;
                         }
                         Some(selected)
@@ -906,14 +860,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     let sequence =
                         native_selection.map_or(sequence, |selected| selected.occurrence.sequence);
                     let p = position.position();
-                    let Some(in_protection_zone) =
-                        qualified_protection_zone_at(&runtime, room.movement_cells(), *position)
-                    else {
-                        record_melee_outcome(*actor, "blocked", "unknown_attacker_tile");
+                    let Ok(tile) = room.movement_cells().spell_tiles().lookup(
+                        room.movement_cells().scope(),
+                        LogicalCell {
+                            x: p.x,
+                            y: p.y,
+                            z: i32::from(p.floor),
+                        },
+                    ) else {
                         continue;
                     };
-                    if in_protection_zone {
-                        record_melee_outcome(*actor, "blocked", "attacker_in_protection_zone");
+                    if tile.flags().protection_zone {
                         continue;
                     }
                     // Perception's limit applies to this monster's eligible local
@@ -932,7 +889,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             )
                         }),
                     ) else {
-                        record_melee_outcome(*actor, "blocked", "perception_limit");
                         continue;
                     };
                     attack.kills().boss_targets(
@@ -942,18 +898,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .iter()
                             .map(|index| (targets[*index].0, targets[*index].2)),
                     );
-                    // Native melee keeps the exact recipient of this source occurrence.
-                    // The legacy swing uses the creature's current think target.
+                    // CREATURE-AI-1 §2.1: the swing goes only at the target the think decided.
                     let perceived = think_target_only(
-                        native_selection.map_or_else(
-                            || {
-                                melee_owner
-                                    .creature_ai
-                                    .state(*actor)
-                                    .and_then(|state| state.target())
-                            },
-                            |selected| selected.target,
-                        ),
+                        melee_owner
+                            .creature_ai
+                            .state(*actor)
+                            .and_then(|state| state.target()),
                         indices.iter().map(|index| {
                             (
                                 targets[*index].0,
@@ -1101,31 +1051,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // ATTACK-0 §4: a creature attack on a player runs the incoming Charm hooks, and a
                     // landed attack starts the player's in-fight deadline. A replayed think returns its
                     // recorded dispatch without resolving a target again, so nothing runs twice.
-                    if attacked.get().is_none()
-                        && matches!(&dispatch, Ok(Dispatch::Bite(Ok(_)) | Dispatch::ZeroDamage))
-                    {
-                        // The owner returned a retained receipt without executing another bite.
-                        continue;
-                    }
-                    let (outcome, reason) = match &dispatch {
-                        Ok(Dispatch::Bite(Ok(applied))) if applied.damage.applied > 0 => {
-                            ("landed", "committed_damage")
-                        }
-                        Ok(Dispatch::Bite(Ok(_))) => ("blocked", "no_damage_after_mitigation"),
-                        Ok(Dispatch::ZeroDamage) => ("missed", "zero_roll"),
-                        Ok(Dispatch::Decision(_)) => ("missed", "no_attack_intent"),
-                        Ok(Dispatch::Bite(Err(error))) | Err(error) => {
-                            record_melee_outcome(*actor, "blocked", &format!("{error:?}"));
-                            continue;
-                        }
-                    };
-                    record_melee_outcome(*actor, outcome, reason);
+                    // A prior bite may have killed the target in this batch. Refusals
+                    // finish without writing to stderr while the owner locks are held.
                     let (Some((player, session)), Ok(dispatch)) = (attacked.get(), dispatch) else {
                         continue;
                     };
                     let received_damage = match dispatch {
                         Dispatch::Bite(Ok(applied)) => {
-                            if applied.damage.applied > 0 {
+                            if let Some(damage) = std::num::NonZeroU32::new(applied.damage.applied)
+                            {
+                                if let Some(map) = self.bundle_map()
+                                    && let Ok(stamp) = runtime.issue_owner_work()
+                                    && let Some(cue) =
+                                        crate::map::facts::CreatureVisualCue::melee_damage(
+                                            &runtime, stamp, *actor, player, damage,
+                                        )
+                                {
+                                    map.facts.emit_creature_visual(&runtime, cue);
+                                }
                                 attack.kills().boss_damage_received(
                                     &runtime,
                                     *actor,
@@ -1448,14 +1391,25 @@ pub(in crate::gameplay_transport) fn melee_targets(
                 || runtime.actor_staff_visibility(*actor).ok()?.1;
             let protected =
                 attack.creature_target_protection(runtime, *actor, session, semantic_now)?;
-            let in_protection_zone =
-                qualified_protection_zone_at(runtime, room.movement_cells(), *position)?;
+            let p = position.position();
+            let tile = room
+                .movement_cells()
+                .spell_tiles()
+                .lookup(
+                    room.movement_cells().scope(),
+                    LogicalCell {
+                        x: p.x,
+                        y: p.y,
+                        z: i32::from(p.floor),
+                    },
+                )
+                .ok()?;
             Some((
                 *actor,
-                position.position(),
+                p,
                 session,
                 invisible,
-                protected || in_protection_zone,
+                protected || tile.flags().protection_zone,
             ))
         })
         .collect::<Vec<_>>();
@@ -1491,7 +1445,6 @@ fn local_target_indices(
 mod tests {
     mod creature_step_tests;
     use super::*;
-    use crate::content::LogicalCell;
     fn position(x: i32, floor: i16) -> MovementLocalPosition {
         MovementLocalPosition { x, y: 0, floor }
     }
@@ -2018,6 +1971,23 @@ mod tests {
             .expect("actual lethal vitals write");
         assert_eq!(hit.damage.health_after, 0);
         assert!(hit.death.is_some());
+        assert_eq!(
+            states
+                .hit_vitals_after(dead, dead_session, 0)
+                .into_iter()
+                .map(|(revision, vitals)| (revision, vitals.health))
+                .collect::<Vec<_>>(),
+            [
+                (hit.vitals_revision - 1, player::FACTS.max_health),
+                (hit.vitals_revision, 0),
+            ],
+        );
+        assert!(states.hit_vitals_after(dead, living_session, 0).is_empty());
+        assert!(
+            states
+                .hit_vitals_after(dead, dead_session, hit.vitals_revision)
+                .is_empty()
+        );
         assert!(
             states.get(&runtime, dead, dead_session).is_some(),
             "death remains observable"

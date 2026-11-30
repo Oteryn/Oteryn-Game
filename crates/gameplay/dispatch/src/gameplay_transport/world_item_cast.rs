@@ -946,8 +946,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     None=>return Err(DurabilityError::Unavailable),
                 };
                 let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
+                // Read access and prepare the cast on the same owner clock. SQL latency
+                // must not move a request that was still cooling across its deadline.
+                let now=owner.owner_now();
                 let owned=load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
-                    command,runtime,actor,state,active,*access,owner.owner_now().get()).await.map_err(|_|DurabilityError::Unavailable)?;
+                    command,runtime,actor,state,active,*access,now.get()).await.map_err(|_|DurabilityError::Unavailable)?;
                 if pending.is_none(){
                     let decision=oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(nonce(
                         b"oteryn:world-item-draw:v1",actor,session,command_id,&[]));
@@ -962,9 +965,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                             _=>{invalid_draw=true;minimum},
                         }
                     };
-                    let now = owner.owner_now();
-                    let cooldowns = &states.get(runtime, actor, session).ok_or(DurabilityError::Unavailable)?.cooldowns;
-                    super::native_combat_cast::cast_cooldown_refused(cooldowns, spell, now, command_id);
                     let prepared=match prepare_item_grant(&mut tx,&authority,runtime,states,room,objects,content,owned.clone(),
                         spell,intent,fence,command,now,&mut draw).await{
                         Ok(p)=>p,Err(disposition)=>return Ok(NativeCastDispatch::Outcome(SpellCastOutcome{disposition,vitals:None})),
@@ -1082,7 +1082,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let mut attempt=window.install();
             attempt.training.install_into(&mut attempt.paid);
             attempt.player.install_rebind_training(attempt.paid);
-            attempt.player.start_cast_cooldowns(owner.owner_now());
             let receipt=install_owner_batch(&mut runtime,&mut states,attempt.physical,Some(attempt.player),checked);
             if receipt.applied { states.analyser.supplies(attempt.actor, attempt.session, &attempt.request.operations); }
             if receipt.applied && let Some(presentations)=states.presentations.as_mut(){

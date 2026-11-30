@@ -5,33 +5,6 @@ use tokio::io::{AsyncRead, AsyncReadExt, AsyncWrite, AsyncWriteExt};
 use tokio::net::TcpStream;
 use tokio_rustls::{TlsAcceptor, rustls, server::TlsStream};
 
-#[derive(Clone, Copy)]
-pub(super) enum FrameFailure {
-    Read(io::ErrorKind),
-    Write(io::ErrorKind),
-}
-
-tokio::task_local! {
-    // A few projection helpers intentionally expose Option or Result<(), ()>.
-    // Preserve the original frame failure even when those APIs discard it.
-    pub(super) static FRAME_FAILURE: std::cell::Cell<Option<FrameFailure>>;
-}
-
-impl FrameFailure {
-    pub(super) fn take() -> Option<Self> {
-        FRAME_FAILURE.try_with(std::cell::Cell::take).ok().flatten()
-    }
-
-    pub(super) fn record(self) {
-        let _ = FRAME_FAILURE.try_with(|slot| slot.set(Some(self)));
-    }
-}
-
-fn observe_frame<T>(result: &io::Result<T>, direction: fn(io::ErrorKind) -> FrameFailure) {
-    let _ = FRAME_FAILURE
-        .try_with(|slot| slot.set(result.as_ref().err().map(|error| direction(error.kind()))));
-}
-
 pub(super) fn tls_config(
     certificates: Vec<CertificateDer<'static>>,
     key: PrivateKeyDer<'static>,
@@ -65,18 +38,13 @@ pub(super) async fn accept_tls(
 }
 
 pub(super) async fn read_frame<R: AsyncRead + Unpin>(reader: &mut R) -> io::Result<Vec<u8>> {
-    let result = async {
-        let mut prefix = [0u8; 4];
-        reader.read_exact(&mut prefix).await?;
-        let length = crate::foundation::FrameLength::from_prefix(&prefix)
-            .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
-        let mut body = vec![0; length.get() as usize];
-        reader.read_exact(&mut body).await?;
-        Ok(body)
-    }
-    .await;
-    observe_frame(&result, FrameFailure::Read);
-    result
+    let mut prefix = [0u8; 4];
+    reader.read_exact(&mut prefix).await?;
+    let length = crate::foundation::FrameLength::from_prefix(&prefix)
+        .map_err(|error| io::Error::new(io::ErrorKind::InvalidData, error))?;
+    let mut body = vec![0; length.get() as usize];
+    reader.read_exact(&mut body).await?;
+    Ok(body)
 }
 
 /// Incremental frame reader whose `next` is cancel-safe: bytes read by a cancelled call stay
@@ -97,16 +65,26 @@ impl FrameReader {
             ..Self::default()
         }
     }
+
+    /// Read progress retained when `next` fails. The byte count includes the length prefix.
+    pub(super) fn partial_frame(&self) -> (usize, Option<&[u8]>) {
+        (
+            self.prefix_filled + self.body_filled,
+            self.body.as_deref().map(|body| &body[..self.body_filled]),
+        )
+    }
+
+    pub(super) fn read_progress(&self) -> (&'static str, usize, usize) {
+        match &self.body {
+            Some(body) => ("body", self.body_filled, body.len()),
+            None => ("prefix", self.prefix_filled, self.prefix.len()),
+        }
+    }
+
     pub(super) async fn next<R: AsyncRead + Unpin>(
         &mut self,
         reader: &mut R,
     ) -> io::Result<Vec<u8>> {
-        let result = self.read_next(reader).await;
-        observe_frame(&result, FrameFailure::Read);
-        result
-    }
-
-    async fn read_next<R: AsyncRead + Unpin>(&mut self, reader: &mut R) -> io::Result<Vec<u8>> {
         loop {
             if let Some(body) = self.body.as_mut() {
                 if self.body_filled == body.len() {
@@ -140,10 +118,22 @@ impl FrameReader {
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static FAIL_FRAME_WRITE: fn(&[u8]) -> bool;
+}
+
 pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
     writer: &mut W,
     body: &[u8],
 ) -> io::Result<()> {
+    #[cfg(test)]
+    if FAIL_FRAME_WRITE
+        .try_with(|fail| fail(body))
+        .unwrap_or(false)
+    {
+        return Err(io::ErrorKind::BrokenPipe.into());
+    }
     let length = u32::try_from(body.len()).map_err(|_| {
         io::Error::new(
             io::ErrorKind::InvalidInput,
@@ -152,14 +142,9 @@ pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
     })?;
     let length = crate::foundation::FrameLength::new(length)
         .map_err(|error| io::Error::new(io::ErrorKind::InvalidInput, error))?;
-    let result = async {
-        writer.write_all(&length.to_prefix()).await?;
-        writer.write_all(body).await?;
-        writer.flush().await
-    }
-    .await;
-    observe_frame(&result, FrameFailure::Write);
-    result
+    writer.write_all(&length.to_prefix()).await?;
+    writer.write_all(body).await?;
+    writer.flush().await
 }
 
 #[cfg(test)]

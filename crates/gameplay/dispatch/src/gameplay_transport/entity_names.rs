@@ -50,10 +50,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         Some(name) => name,
                         None => {
                             match Box::pin(self.chat_speaker_name_with_budget(session, &retry))
-                                .await?
+                                .await
                             {
-                                Some((name, ..)) => name,
-                                None if entity.identity != channel.observer => {
+                                Ok((name, ..)) => name,
+                                Err(AdmissionRefusal::Rejected)
+                                    if entity.identity != channel.observer =>
+                                {
                                     // A peer can finish logout between capturing the interest set
                                     // and resolving its session. Let the next refresh see any new incarnation.
                                     channel
@@ -61,7 +63,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                         .retain(|entry| entry.identity != entity.identity);
                                     continue;
                                 }
-                                None => return Err(AdmissionRefusal::Rejected),
+                                Err(error) => return Err(error),
                             }
                         }
                     };
@@ -144,9 +146,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             .find(|entry| same(entry.actor))?
                             .actor;
                         let creature = runtime.companion_snapshot(actor).ok()?;
-                        Source::Name(
-                            EntityDisplayName::new(&creature.state.policy.display_name).ok()?,
-                        )
+                        let name = if runtime.echo_variant(actor)
+                            == Some(crate::domain::echo_warden::EchoVariant::Warden)
+                        {
+                            "Echo Warden"
+                        } else {
+                            &creature.state.policy.display_name
+                        };
+                        Source::Name(EntityDisplayName::new(name).ok()?)
                     }
                     EntityKind::Npc => {
                         let name = if let Some(entry) =

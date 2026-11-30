@@ -17,9 +17,18 @@ pub(in crate::bevy_shell) fn project(
     }
 }
 
+/// The visual fields of a server projection without inventory custody.
+#[derive(Component, Clone, Copy, PartialEq, Eq)]
+pub(super) struct ItemArtwork {
+    pub(super) key: (u16, u32, u32),
+    pub(super) show_count: bool,
+}
+
+type IconSources<'a> = AnyOf<(&'a ItemIcon, &'a ItemArtwork)>;
+
 #[derive(Component)]
 pub(super) struct RenderedItem {
-    item: oteryn_session::ItemEntry,
+    artwork: ItemArtwork,
     atlas_size: UVec2,
     available: bool,
     loot_border: Option<(u8, Color)>,
@@ -29,13 +38,17 @@ pub(super) struct RenderedItem {
 pub(super) fn prepare_item_appearances(
     owner: Option<NonSendMut<HostOwner>>,
     icons: Query<&ItemIcon>,
+    artwork: Query<&ItemArtwork>,
 ) {
     if let Some(mut owner) = owner
         && let Some(play) = &mut owner.play
     {
+        let items = icons
+            .iter()
+            .filter_map(|icon| oteryn_client_ui::item_appearance::atlas_key(&icon.0));
         let _ = play
             .view
-            .prepare_item_icons(icons.iter().map(|icon| &icon.0));
+            .prepare_item_artwork(items.chain(artwork.iter().map(|icon| icon.key)));
     }
 }
 
@@ -44,7 +57,7 @@ pub(super) fn item_appearances(
     skins: Res<Skins>,
     owner: Option<NonSend<HostOwner>>,
     cache: Option<Res<super::super::scene::SceneCache>>,
-    mut icons: Query<(Entity, &ItemIcon, &mut ImageNode, Option<&RenderedItem>)>,
+    mut icons: Query<(Entity, IconSources, &mut ImageNode, Option<&RenderedItem>)>,
 ) {
     let scene = owner
         .as_ref()
@@ -59,9 +72,18 @@ pub(super) fn item_appearances(
             .filter(|_| style != 0)
             .map(|play| (style, play.link.loot_prices()))
     });
-    for (entity, item, mut image, previous) in &mut icons {
+    for (entity, (item, artwork), mut image, previous) in &mut icons {
+        let artwork = match (item, artwork) {
+            (Some(item), _) => ItemArtwork {
+                key: (item.0.appearance_id, item.0.count.get(), item.0.sub_type),
+                show_count: true,
+            },
+            (None, Some(artwork)) => *artwork,
+            (None, None) => continue,
+        };
+        let (appearance_id, count, _) = artwork.key;
         let loot_border = loot.as_ref().and_then(|(style, prices)| {
-            let value = prices.get(&item.0.item_definition_ref.get())?;
+            let value = prices.get(&item?.0.item_definition_ref.get())?;
             let rgb = match value {
                 1_000_000.. => [255, 255, 0],
                 100_000.. => [192, 0, 255],
@@ -72,13 +94,13 @@ pub(super) fn item_appearances(
             };
             Some((*style, Color::srgb_u8(rgb[0], rgb[1], rgb[2])))
         });
-        let draws = scene.and_then(|scene| scene.item_icon(&item.0));
+        let draws = scene.and_then(|scene| scene.item_artwork(artwork.key));
         let source = draws.zip(scene).zip(atlas_image);
         let size = scene.map_or(UVec2::ZERO, |scene| {
             UVec2::new(scene.atlas().width(), scene.atlas().height())
         });
         if previous.is_some_and(|previous| {
-            previous.item == item.0
+            previous.artwork == artwork
                 && previous.atlas_size == size
                 && previous.loot_border == loot_border
                 && previous.available == source.is_some()
@@ -87,7 +109,7 @@ pub(super) fn item_appearances(
             continue;
         }
         let next = RenderedItem {
-            item: item.0,
+            artwork,
             atlas_size: size,
             available: source.is_some(),
             loot_border,
@@ -143,10 +165,9 @@ pub(super) fn item_appearances(
                     commands.entity(entity).add_child(child);
                 }
             }
-            commands.entity(entity).insert(Name::new(format!(
-                "Item appearance {}",
-                item.0.appearance_id
-            )));
+            commands
+                .entity(entity)
+                .insert(Name::new(format!("Item appearance {appearance_id}")));
         } else {
             let label = commands
                 .spawn((
@@ -161,19 +182,13 @@ pub(super) fn item_appearances(
                 .id();
             commands
                 .entity(entity)
-                .insert(Name::new(format!(
-                    "Appearance unavailable, {} items",
-                    item.0.count
-                )))
+                .insert(Name::new(format!("Appearance unavailable, {count} items")))
                 .add_child(label);
         }
-        if item.0.count.get() > 1 {
+        if artwork.show_count && count > 1 {
             let label = commands
                 .spawn((
-                    source::text(
-                        item.0.count.to_string(),
-                        source::font(skins.font.clone(), false),
-                    ),
+                    source::text(count.to_string(), source::font(skins.font.clone(), false)),
                     Node {
                         position_type: PositionType::Absolute,
                         right: px(0.),

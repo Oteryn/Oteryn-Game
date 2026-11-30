@@ -17,7 +17,7 @@ where
     A: FreshAdmissionAuthority,
 {
     let Some(view) = session.item_view.as_mut() else {
-        return Err(ServeEnd::server("serve_state_unavailable"));
+        return Err(command::disconnected("forge.refresh.item_view", "none"));
     };
     item_use_view_refresh::refresh(
         stream,
@@ -29,5 +29,5 @@ where
         &mut session.sequence,
     )
     .await
-    .ok_or_else(|| ServeEnd::server("serve_state_unavailable"))
+    .ok_or_else(|| command::disconnected("forge.refresh.inventory_refresh", "none"))
 }

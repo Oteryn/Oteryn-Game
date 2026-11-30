@@ -110,7 +110,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
-        let now = self.owner_now();
         if let Some(mut view) =
             house_hireling_view::entities(&runtime, actor, self.owner_now().get() / 1_000).ok()?
         {
@@ -143,6 +142,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         // Reuse the same spell-state guard for visibility, source icons and
         // LIGHTS; never reacquire the held mutex during this projection.
         let census = runtime.positioned_melee_census().ok();
+        let now = self.owner_now();
         let mut entities = (visible
             .players
             .iter()
@@ -235,8 +235,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 &legacy
             };
-            let blocking = super::super::pvp_live::PvpBlocker {
+            let door_access = super::super::paced_movement::PlayerDoorAccess {
                 inner: blocking,
+                level: states
+                    .get(&runtime, actor, own_session)
+                    .map(|state| state.character_facts().level),
+                states: &self.states,
+                session: own_session,
+            };
+            let blocking = super::super::pvp_live::PvpBlocker {
+                inner: &door_access,
                 cells: self.movement_cells(),
                 blocked: super::super::pvp_live::pz_blocked(&states, actor, own_session, now),
             };

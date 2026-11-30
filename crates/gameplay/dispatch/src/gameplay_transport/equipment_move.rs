@@ -22,7 +22,6 @@ use super::{FreshAdmissionStore, GameSessionId, GameSessionState};
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ReferenceItemField, ReferenceItemTarget};
 use crate::domain::timed_item_host::resolve_timed_definition;
-use crate::durability::DurabilityError;
 use crate::durability::character_equipment::{self, EquipmentMoveContent};
 use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef};
 use oteryn_protocol_oteryn::item_view::{EquipmentSlot, durable_slot, wire_slot};
@@ -220,7 +219,6 @@ async fn read_current_equipment_within(
     retry: &super::AdmissionRetryBudget<'_>,
 ) -> Option<character_equipment::EquipmentSnapshot> {
     use super::connection::AdmissionRefusal::{Rejected, Unavailable};
-    use crate::durability::DurabilityError;
     let store = FreshAdmissionStore::from_root(admission.root.clone());
     // Join snapshots interleave these reads for multiple admitted players.
     // A busy holder proves neither an absent equipment view nor stale control.
@@ -230,8 +228,7 @@ async fn read_current_equipment_within(
                 .current_session_at(game_session_id)
                 .await
                 .map_err(|error| match error {
-                    DurabilityError::RootUnavailable
-                    | DurabilityError::RootPassDeadlineExceeded => Unavailable,
+                    error if super::transient_preparation(&error) => Unavailable,
                     _ => Rejected,
                 })
         })
@@ -272,7 +269,6 @@ pub(super) async fn read_equipment_within(
     digest: [u8; 32],
 ) -> Option<character_equipment::EquipmentSnapshot> {
     use super::connection::AdmissionRefusal::{Rejected, Unavailable};
-    use crate::durability::DurabilityError;
     let read = retry
         .retry_unavailable_at(Some("equipment_readback"), async || {
             admission
@@ -280,10 +276,11 @@ pub(super) async fn read_equipment_within(
                 .read_movement_equipment(admission.character, admission.holder, fence, digest)
                 .await
                 .map_err(|error| match error {
-                    character_equipment::EquipmentError::Durability(
-                        DurabilityError::RootUnavailable
-                        | DurabilityError::RootPassDeadlineExceeded,
-                    ) => Unavailable,
+                    character_equipment::EquipmentError::Durability(error)
+                        if super::transient_preparation(&error) =>
+                    {
+                        Unavailable
+                    }
                     _ => Rejected,
                 })
         })
@@ -465,34 +462,28 @@ pub(super) async fn committed_equipment_move(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     command: UseCommand,
 ) -> Option<EquipmentMoveReplay> {
-    let budget = super::AdmissionRetryBudget::for_command(admission.root);
-    read_move_receipt(admission, command, &budget).await.ok()
-}
-
-pub(super) async fn read_move_receipt(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    command: UseCommand,
-    budget: &super::AdmissionRetryBudget<'_>,
-) -> Result<EquipmentMoveReplay, DurabilityError> {
     let Some(fence) = command.item_fence else {
-        return Ok(EquipmentMoveReplay::Absent);
+        return Some(EquipmentMoveReplay::Absent);
     };
-    let command_id =
-        CommandId::new(command.command_id).map_err(|_| DurabilityError::Unavailable)?;
-    let reference = CommandRef::new(command.game_session_id, command_id);
-    let replay = budget
-        .retry_logged_holder(
-            "item_move_equipment_receipt",
-            async || {
-                admission
-                    .root
-                    .read_equipment_move_receipt(admission.character, fence.character_id, reference)
-                    .await
-            },
-            super::root_holder_busy,
-        )
-        .await?;
-    Ok(replay)
+    let command_id = CommandId::new(command.command_id).ok()?;
+    super::item_move::retry_receipt(
+        admission.root,
+        command.game_session_id,
+        "equipment_receipt",
+        async || {
+            admission
+                .root
+                .read_equipment_move_receipt(
+                    admission.character,
+                    fence.character_id,
+                    CommandRef::new(command.game_session_id, command_id),
+                )
+                .await
+        },
+        super::root_holder_busy,
+    )
+    .await
+    .ok()
 }
 
 /// One equip or unequip of command 9 through the equipment owner. A dead actor, a pending spell
@@ -695,52 +686,44 @@ async fn move_equipment_inner(
             let Some(durable) = durable_move(request) else {
                 return refused(RejectionStage::EquipmentRequest);
             };
-            retry
-                .retry_logged_holder(
-                    "item_move_equipment_write",
-                    async || {
-                        if house {
-                            admission
-                                .root
-                                .commit_house_equipment_move(
-                                    admission.character,
-                                    admission.holder,
-                                    &fence,
-                                    CommandRef::new(session, command_id),
-                                    &NativeItemWeights(native),
-                                    durable,
-                                    *admission.channel_id.as_bytes(),
-                                )
-                                .await
-                        } else if hotkey {
-                            admission
-                                .root
-                                .commit_hotkey_equipment_move(
-                                    admission.character,
-                                    admission.holder,
-                                    &fence,
-                                    CommandRef::new(command.game_session_id, command_id),
-                                    &NativeItemWeights(native),
-                                    durable,
-                                )
-                                .await
-                        } else {
-                            admission
-                                .root
-                                .commit_equipment_move(
-                                    admission.character,
-                                    admission.holder,
-                                    &fence,
-                                    CommandRef::new(command.game_session_id, command_id),
-                                    &NativeItemWeights(native),
-                                    durable,
-                                )
-                                .await
-                        }
-                    },
-                    super::root_holder_busy,
-                )
-                .await
+            if house {
+                admission
+                    .root
+                    .commit_house_equipment_move(
+                        admission.character,
+                        admission.holder,
+                        &fence,
+                        CommandRef::new(session, command_id),
+                        &NativeItemWeights(native),
+                        durable,
+                        *admission.channel_id.as_bytes(),
+                    )
+                    .await
+            } else if hotkey {
+                admission
+                    .root
+                    .commit_hotkey_equipment_move(
+                        admission.character,
+                        admission.holder,
+                        &fence,
+                        CommandRef::new(command.game_session_id, command_id),
+                        &NativeItemWeights(native),
+                        durable,
+                    )
+                    .await
+            } else {
+                admission
+                    .root
+                    .commit_equipment_move(
+                        admission.character,
+                        admission.holder,
+                        &fence,
+                        CommandRef::new(command.game_session_id, command_id),
+                        &NativeItemWeights(native),
+                        durable,
+                    )
+                    .await
+            }
         }
     };
     // ATTACK-2: the swing weapon read before this move is no longer the equipment's, whatever
@@ -752,34 +735,140 @@ async fn move_equipment_inner(
         .await
         .forget_weapon(actor, command.game_session_id);
     match committed {
-        Ok(Ok(_receipt)) => {
+        Ok(Ok(receipt)) => {
             // Keep the lane permit across the checkpoint, fresh read and publication.
-            if !retry
+            let checkpointed = retry
                 .retry_until(async || {
                     admission
                         .checkpoint_timed_equipment(actor, session, true)
                         .await
                 })
-                .await
-                || !retry
+                .await;
+            #[cfg(test)]
+            let checkpointed =
+                checkpointed && !FAIL_POST_EQUIP_REFRESH.with(|fail| fail.replace(false));
+            let refreshed = checkpointed
+                && retry
                     .retry_until(async || {
                         admission
                             .refresh_clock_equipment_effects(actor, session, fence, house)
                             .await
                             .is_ok()
                     })
-                    .await
-            {
-                return EquipmentMoveResult::Unknown;
+                    .await;
+
+            // The equip already committed. Publish its one-shot effect even if
+            // the follow-up read cannot produce a client acknowledgement.
+            apply_noxious_claw_equip(admission, actor, session, &receipt).await;
+            if refreshed {
+                EquipmentMoveResult::Committed
+            } else {
+                EquipmentMoveResult::Unknown
             }
-            EquipmentMoveResult::Committed
         }
         Ok(Err(EquipmentMoveRefusal::Rejected)) => refused(RejectionStage::EquipmentCommit),
         Ok(Err(refusal)) => EquipmentMoveResult::Refused(refusal),
-        Err(DurabilityError::RootUnavailable) => EquipmentMoveResult::HolderUnavailable,
         Err(_) => EquipmentMoveResult::Unknown,
     }
 }
+
+/// Crystal 201189f8: data/scripts/movements/claw_of_the_noxious_spawn.lua:3-18.
+/// A committed equip has one neutral physical hit and one personal advance message.
+async fn apply_noxious_claw_equip(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: GameSessionId,
+    receipt: &character_equipment::EquipmentReceipt,
+) {
+    use oteryn_gameplay_domain::domain::source_normal_draw::source_normal_draw;
+    use oteryn_protocol_oteryn::analyser::AnalyserDamageSource;
+    use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
+    use oteryn_simulation_determinism::{
+        DecisionOccurrenceId, GameplayDecisionRoot, deterministic_decision_u64,
+    };
+
+    let Some((slot, definition)) = &receipt.newly_equipped else {
+        return;
+    };
+    if wire_slot(*slot) != Some(EquipmentSlot::Ring)
+        || definition.production_key != "oteryn:item.tibia.i9393"
+    {
+        return;
+    }
+    let mut runtime = admission.runtime.lock().await;
+    if !runtime
+        .player_control_facts(actor, session)
+        .is_ok_and(|facts| facts.control_loss.is_none())
+        || super::actor_spell::qualified_protection_zone(
+            &mut runtime,
+            admission.movement_cells(),
+            actor,
+        ) != Some(false)
+    {
+        return;
+    }
+    let root = GameplayDecisionRoot::from_bytes(runtime.content_pin().server_artifact_digest());
+    let event = DecisionOccurrenceId::from_bytes(receipt.event_id);
+    let Ok(roll) = deterministic_decision_u64(&root, event, "equipment.noxious-claw", 0) else {
+        return;
+    };
+    let Some(damage) = source_normal_draw(roll, 150, 200) else {
+        return;
+    };
+    let now = crate::foundation::owner_timer::SemanticTimeMicros::from_micros(
+        admission.owner_now().get(),
+    );
+    let hit = admission
+        .states
+        .spell_states
+        .lock()
+        .await
+        .apply_creature_damage_kind(
+            &runtime,
+            actor,
+            session,
+            damage,
+            crate::player_lethal::PlayerHitKind::Physical,
+            now,
+            AnalyserDamageSource::None,
+        );
+    let Some(hit) = hit else {
+        return;
+    };
+    if hit.damage.applied > 0
+        && let Some(at) = super::bundle_map_position::bundle_map_position(
+            &mut runtime,
+            admission.movement_cells(),
+            actor,
+        )
+        && let Some(tile) = super::world_map::tile_pos(at.at)
+    {
+        const DRAW_BLOOD: u16 = 1;
+        at.map.facts.emit_movement_effect(tile, DRAW_BLOOD);
+    }
+    let message = if deterministic_decision_u64(&root, event, "equipment.noxious-claw", 1)
+        .is_ok_and(|roll| roll & 1 == 0)
+    {
+        "The claw tightens around your wrist."
+    } else {
+        "The serpent's claw pricks your wrist!"
+    };
+    admission
+        .states
+        .server_messages
+        .send_current(session, ServerMessage::Advance(message.into()));
+}
+
+#[cfg(test)]
+thread_local! {
+    static FAIL_POST_EQUIP_REFRESH: std::cell::Cell<bool> = const { std::cell::Cell::new(false) };
+}
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) fn fail_post_equip_refresh_once() {
+    FAIL_POST_EQUIP_REFRESH.with(|fail| fail.set(true));
+}
+
 #[cfg(test)]
 mod tests {
     use super::*;

@@ -10,6 +10,16 @@ use crate::gameplay_transport::item_view::ItemKey;
 use oteryn_gameplay_items::reward_bag::{reward_bag_conversion, reward_bag_draw};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, UseTarget, encode_item_use_intent};
 
+const BAG_CAPABILITIES: &[u32] = &[4, 6, 11, 15, 18];
+
+#[test]
+fn primal_bag_use_with_rune_capability_commits_one_reward() -> TestResult {
+    run_scenarios_with_capabilities(
+        vec![("oteryn:item.tibia.i39546", None)],
+        &[4, 6, 11, 15, 18, oteryn_protocol_oteryn::world_object::CAPABILITY_RUNE_USE_V1],
+    )
+}
+
 #[test]
 fn reward_bag_use_wire_atomic_replay_and_capacity_refusal() -> TestResult {
     run_scenario("oteryn:item.tibia.i43895", None)
@@ -77,6 +87,13 @@ fn run_scenario(bag_key: &'static str, forced_reward: Option<(&'static str, u32)
 }
 
 fn run_scenarios(cases: Vec<RewardBagCase>) -> TestResult {
+    run_scenarios_with_capabilities(cases, BAG_CAPABILITIES)
+}
+
+fn run_scenarios_with_capabilities(
+    cases: Vec<RewardBagCase>,
+    capabilities: &'static [u32],
+) -> TestResult {
     if crate::bestiary_postgres_harness::configured_admin().is_none() {
         return Ok(());
     }
@@ -92,7 +109,7 @@ fn run_scenarios(cases: Vec<RewardBagCase>) -> TestResult {
                 crate::content::native_gameplay::test_support::activated_with_loot_tables(world, None);
             let content = RewardBagContent { world, room, spells, controller, pin };
             for (bag_key, forced_reward) in cases {
-                scenario(bag_key, forced_reward, &content).map_err(|error| error.to_string())?;
+                scenario(bag_key, forced_reward, &content, capabilities).map_err(|error| error.to_string())?;
             }
             Ok::<_, String>(())
         })?
@@ -136,6 +153,7 @@ fn scenario(
     bag_key: &str,
     forced_reward: Option<(&str, u32)>,
     content: &RewardBagContent,
+    capabilities: &[u32],
 ) -> TestResult {
     run(async |admin| with_case_deadline(bag_key, async {
         eprintln!("SV11 PG starting: {bag_key}");
@@ -250,8 +268,9 @@ fn scenario(
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
         admitted.continuity.selected_capabilities =
-            SelectedCapabilities::select(owner.offered_capabilities(), &[4, 6, 11, 15, 18])
+            SelectedCapabilities::select(owner.offered_capabilities(), capabilities)
                 .ok_or("reward bag offer selectable")?;
+        assert_eq!(admitted.continuity.selected_capabilities.as_slice(), capabilities);
         let bag_definition = crate::gameplay_transport::item_look::typed_definition(index, reference(bag_key).ok_or("bag reference")?).ok_or("bag definition")?;
         let command_id = 1;
         let source = (0..=u16::MAX).find_map(|nonce| {

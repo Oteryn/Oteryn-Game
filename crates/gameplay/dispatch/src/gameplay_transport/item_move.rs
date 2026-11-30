@@ -85,8 +85,6 @@ pub enum LoopMoveResult {
     TooFar,
     /// Whether it committed is unknown: the replay decides on the resend.
     Unknown,
-    /// Checkout failed before a durable pass began.
-    HolderUnavailable,
 }
 
 /// The §4 result of one refused loop move. The wire has no weight result: an overweight or
@@ -98,6 +96,7 @@ pub(super) const fn loop_outcome(refusal: LoopMoveRefusal) -> ItemMoveOutcome {
         LoopMoveRefusal::NoRoom => ItemMoveOutcome::NoRoom,
         LoopMoveRefusal::Blocked => ItemMoveOutcome::Blocked,
         LoopMoveRefusal::NotSupported => ItemMoveOutcome::NotSupported,
+        LoopMoveRefusal::NotPickupable => ItemMoveOutcome::NotPickupable,
         LoopMoveRefusal::Overweight
         | LoopMoveRefusal::WeightUnknown
         | LoopMoveRefusal::Rejected => ItemMoveOutcome::Rejected,
@@ -109,6 +108,7 @@ pub(super) const fn loop_outcome(refusal: LoopMoveRefusal) -> ItemMoveOutcome {
 pub(super) const fn loop_detail(refusal: LoopMoveRefusal) -> Option<RefusalDetail> {
     match refusal {
         LoopMoveRefusal::Overweight => Some(RefusalDetail::NotEnoughCapacity),
+        LoopMoveRefusal::NotPickupable => Some(RefusalDetail::CannotPickup),
         _ => None,
     }
 }
@@ -121,8 +121,6 @@ pub enum EquipmentMoveResult {
     Refused(EquipmentMoveRefusal),
     /// Whether it committed is unknown: the replay decides on the resend.
     Unknown,
-    /// Checkout failed before a durable pass began.
-    HolderUnavailable,
 }
 
 /// The §4 result of one refused equipment move.
@@ -185,19 +183,6 @@ pub(super) async fn observe_inventory<A: FreshAdmissionAuthority>(
     None
 }
 
-pub(super) fn transfer_holder_busy(error: &ItemTransferError) -> bool {
-    matches!(error, ItemTransferError::Unavailable(error) if super::root_holder_busy(error))
-}
-
-/// Equipment/loop receipt reconciliation after the transfer receipt was absent.
-pub enum MoveReceipt {
-    Absent,
-    Moved,
-    Conflicting,
-    HolderUnavailable,
-    Unknown,
-}
-
 /// What the connection does with one command 9.
 #[derive(Debug, PartialEq, Eq)]
 pub(super) enum ItemMoveStep {
@@ -209,8 +194,6 @@ pub(super) enum ItemMoveStep {
     /// The outcome is unknown or a committed view cannot be shown: end the connection without
     /// sequencing the CommandId.
     Disconnect,
-    /// The owner could not check out a holder before starting this move.
-    HolderUnavailable,
 }
 
 /// The WIRE-0 §5 result of one corpse-entry TRANSFER.
@@ -334,6 +317,32 @@ pub(super) async fn item_move_with_house_capacity<A: FreshAdmissionAuthority>(
     }
 }
 
+/// Read a historical receipt without turning a busy checkout into an unknown command.
+pub(super) async fn retry_receipt<T, E: From<crate::durability::DurabilityError>>(
+    root: &crate::durability::DurabilityRoot,
+    session: super::GameSessionId,
+    substep: &str,
+    mut read: impl AsyncFnMut() -> Result<T, E>,
+    busy: impl Fn(&E) -> bool,
+) -> Result<T, E> {
+    let budget = super::AdmissionRetryBudget::for_foreground_root(&session, root)?;
+    let mut attempted = false;
+    budget
+        .retry_borrowing_holder(
+            async || {
+                if attempted {
+                    super::transport_diagnostic(&format!(
+                        "item_move Retry substep={substep} reason=holder_busy"
+                    ));
+                }
+                attempted = true;
+                read().await
+            },
+            busy,
+        )
+        .await
+}
+
 pub(super) fn decode_move(
     payload: &[u8],
     selection: ItemMoveSelection,
@@ -370,20 +379,33 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
     match authority.committed_item_move(actor, command).await {
         Ok(Some(_)) => return moved(authority, actor, command, view).await,
         Ok(None) => {}
-        Err(error) if transfer_holder_busy(&error) => return ItemMoveStep::HolderUnavailable,
         Err(ItemTransferError::Unavailable(_)) => {
+            super::transport_diagnostic("item_move item transfer receipt was unavailable");
             return ItemMoveStep::Disconnect;
         }
         Err(_) => return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new()),
     }
-    match authority.move_receipt(actor, command).await {
-        MoveReceipt::Moved => return moved(authority, actor, command, view).await,
-        MoveReceipt::Absent => {}
-        MoveReceipt::Conflicting => {
+    match authority.committed_equipment_move(actor, command).await {
+        Some(EquipmentMoveReplay::Moved) => return moved(authority, actor, command, view).await,
+        Some(EquipmentMoveReplay::Absent) => {}
+        Some(EquipmentMoveReplay::Conflicting) => {
             return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
         }
-        MoveReceipt::HolderUnavailable => return ItemMoveStep::HolderUnavailable,
-        MoveReceipt::Unknown => return ItemMoveStep::Disconnect,
+        None => {
+            super::transport_diagnostic("item_move equipment receipt was unavailable");
+            return ItemMoveStep::Disconnect;
+        }
+    }
+    match authority.committed_loop_move(actor, command).await {
+        Some(LoopMoveReplay::Moved) => return moved(authority, actor, command, view).await,
+        Some(LoopMoveReplay::Absent) => {}
+        Some(LoopMoveReplay::Conflicting) => {
+            return ItemMoveStep::Result(ItemMoveOutcome::Rejected, Vec::new());
+        }
+        None => {
+            super::transport_diagnostic("item_move loop receipt was unavailable");
+            return ItemMoveStep::Disconnect;
+        }
     }
     let Some(source) = view.resolve(intent.source) else {
         return ItemMoveStep::Result(ItemMoveOutcome::Stale, Vec::new());
@@ -473,7 +495,6 @@ async fn item_move_inner<A: FreshAdmissionAuthority>(
     };
     match authority.move_equipment(actor, command, request).await {
         EquipmentMoveResult::Committed => moved(authority, actor, command, view).await,
-        EquipmentMoveResult::HolderUnavailable => ItemMoveStep::HolderUnavailable,
         EquipmentMoveResult::Unknown => ItemMoveStep::Disconnect,
         EquipmentMoveResult::Refused(refusal) => {
             ItemMoveStep::Result(admitted(equipment_outcome(refusal), selection), Vec::new())
@@ -544,7 +565,6 @@ async fn loop_move<A: FreshAdmissionAuthority>(
     {
         LoopMoveResult::Committed => moved(authority, actor, command, view).await,
         LoopMoveResult::TooFar => ItemMoveStep::Result(ItemMoveOutcome::TooFar, Vec::new()),
-        LoopMoveResult::HolderUnavailable => ItemMoveStep::HolderUnavailable,
         LoopMoveResult::Unknown => ItemMoveStep::Disconnect,
         LoopMoveResult::Refused(refusal) => refused(
             admitted(loop_outcome(refusal), selection),
@@ -607,9 +627,11 @@ pub(super) async fn moved<A: FreshAdmissionAuthority>(
 ) -> ItemMoveStep {
     let Some(inventory) = observe_inventory(authority, actor, command.game_session_id, view).await
     else {
+        super::transport_diagnostic("item_move committed but inventory projection was unavailable");
         return ItemMoveStep::Disconnect;
     };
     let Ok(inventory_delta) = view.inventory_committed(inventory) else {
+        super::transport_diagnostic("item_move committed but inventory projection was invalid");
         return ItemMoveStep::Disconnect;
     };
     let mut deltas = Vec::new();

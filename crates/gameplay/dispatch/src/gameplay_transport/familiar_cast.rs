@@ -863,21 +863,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             Ok(fence) => fence,
             Err(save) => return save,
         };
-        let Ok(Some(progression)) = self
-            .root
-            .read_character_progression(self.character, fence.character_id)
+        let budget = AdmissionRetryBudget::for_root(&session, self.root);
+        let busy = |error: &CharacterProgressionError| {
+            matches!(
+                error,
+                CharacterProgressionError::Unavailable(DurabilityError::RootUnavailable)
+            )
+        };
+        let Ok(Some(progression)) = budget
+            .retry_holder(
+                || {
+                    self.root
+                        .read_character_progression(self.character, fence.character_id)
+                },
+                busy,
+            )
             .await
         else {
             return FamiliarLogoutSave::Unknown;
         };
-        let Ok(loaded) = self
-            .root
-            .read_character_familiar_state(self.character, fence.character_id)
+        let Ok(loaded) = budget
+            .retry_holder(
+                || {
+                    self.root
+                        .read_character_familiar_state(self.character, fence.character_id)
+                },
+                busy,
+            )
             .await
         else {
             return FamiliarLogoutSave::Unknown;
         };
-        let Ok(unix) = self.root.read_familiar_unix_time(self.character).await else {
+        let Ok(unix) = budget
+            .retry_holder(|| self.root.read_familiar_unix_time(self.character), busy)
+            .await
+        else {
             return FamiliarLogoutSave::Unknown;
         };
         let runtime = self.runtime.lock().await;
@@ -993,6 +1013,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             FamiliarActorEnd::GraceExpiry(epoch) => FamiliarCleanEndProof::GraceExpiry(epoch),
         };
         #[cfg(test)]
+        super::super::logout::pause_logout_checkout("familiar_write").await;
+        #[cfg(test)]
         let held_for_test = FAMILIAR_CLEAN_END_FAULT
             .try_with(|fault| {
                 (*fault == Some(false))
@@ -1003,26 +1025,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .flatten();
         #[cfg(test)]
         let _ = FAMILIAR_CLEAN_END_WRITES.try_with(|writes| writes.set(writes.get() + 1));
-        let outcome = self
-            .root
-            .commit_character_familiar_clean_end(
+        let write = || {
+            self.root.commit_character_familiar_clean_end(
                 self.character,
                 self.holder,
                 prepared.fence,
                 prepared.request.clone(),
                 proof,
             )
-            .await;
+        };
         #[cfg(test)]
         if let Some(held) = held_for_test {
             assert!(matches!(
-                &outcome,
+                write().await,
                 Err(crate::durability::character_progression::CharacterProgressionError::Unavailable(
                     crate::durability::DurabilityError::RootUnavailable
                 ))
             ));
             assert!(held.run(|_, _| Box::pin(async { Ok(()) })).await.is_ok());
+            // Exercise the later reconciliation of a retained uncommitted write.
+            return FamiliarLogoutSave::Unknown;
         }
+        let outcome = AdmissionRetryBudget::for_root(&session, self.root)
+            .retry_holder(write, busy)
+            .await;
         #[cfg(test)]
         if matches!(&outcome, Ok(FamiliarStateOutcome::Committed(_)))
             && FAMILIAR_CLEAN_END_FAULT
@@ -1105,9 +1131,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !same_familiar_writer(original.fence, fresh) {
             return None;
         }
-        let resolution = self
-            .root
-            .reconcile_familiar_clean_end(self.character, original.fence, original.request.clone())
+        let resolution = AdmissionRetryBudget::for_root(&session, self.root)
+            .retry_holder(
+                || {
+                    self.root.reconcile_familiar_clean_end(
+                        self.character,
+                        original.fence,
+                        original.request.clone(),
+                    )
+                },
+                |error| {
+                    matches!(
+                        error,
+                        CharacterProgressionError::Unavailable(DurabilityError::RootUnavailable)
+                    )
+                },
+            )
             .await
             .ok()?;
         // The historical receipt is never current authority. Re-read the
@@ -1182,8 +1221,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         end: FamiliarActorEnd,
     ) -> FamiliarFenceRead<CurrentCharacterGameplayFence> {
-        let read = FreshAdmissionStore::from_root(self.root.clone())
-            .current_session_at(session)
+        let store = FreshAdmissionStore::from_root(self.root.clone());
+        let budget = AdmissionRetryBudget::for_root(&session, self.root);
+        let read = budget
+            .retry_durability("familiar_logout", || store.current_session_at(session))
             .await;
         let row = read.as_ref().ok().map(|(current, _)| {
             (
@@ -1204,9 +1245,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return FamiliarFenceRead::Unavailable;
         };
-        let Ok(root) = self
-            .root
-            .read_current_character(self.character, character)
+        let Ok(root) = budget
+            .retry_holder(|| self.root.read_current_character(self.character, character), |error| {
+                matches!(error, crate::durability::character_authority::CharacterAuthorityError::Unavailable(DurabilityError::RootUnavailable))
+            })
             .await
         else {
             return FamiliarFenceRead::Unavailable;
@@ -1306,12 +1348,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(state) = states.get(&runtime, actor, session) else {
                 return Some(SpellCastOutcome::rejected());
             };
-            super::native_combat_cast::cast_cooldown_refused(
-                &state.cooldowns,
-                spell,
-                now,
-                command_id,
-            );
             let Ok(caster) = owned.caster(
                 state,
                 spell,
@@ -1321,46 +1357,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             ) else {
                 return Some(SpellCastOutcome::rejected());
             };
-            let Ok(position) = runtime.read_actor_position(actor) else {
-                return Some(SpellCastOutcome::rejected());
-            };
-            let pos = position.position();
-            let cell = crate::spell::chain::TilePosition {
-                x: pos.x,
-                y: pos.y,
-                floor: pos.floor,
-            };
-            let operational = OperationalCastFacts {
-                caster_position: cell,
-                target_position: None,
-                target: None,
-                line_of_sight_clear: None,
-                direction_available: false,
-                wheel_unlocked: None,
-                in_protection_zone: false,
-                target_tile_solid: None,
-                target_tile_creature: None,
-            };
-            // Crystal checks the engine cooldowns and cost gates before invoking
-            // CreateFamiliarSpell, including when an active summon fills the slot.
-            if let Err(disposition) = crate::spell::cast::admit_condition_gates(state, spell, now)
-                .and_then(|()| {
-                    crate::spell::resolve_native_callback_common(
-                        spell,
-                        &caster,
-                        &state.cooldowns,
-                        now,
-                        &operational,
-                    )
-                    .map(|_| ())
-                    .map_err(|error| crate::spell::cast::disposition(&error))
-                })
-            {
-                return Some(SpellCastOutcome {
-                    disposition,
-                    vitals: None,
-                });
-            }
             let Some(settings) = source
                 .read_current(owned.binding(), now.get())
                 .filter(|p| p.current(owned.binding(), now.get()))
@@ -1370,6 +1366,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if settings.value.benefit_use != FamiliarBenefitUse::CurrentEligibility {
                 return Some(SpellCastOutcome::rejected());
             }
+            let Ok(position) = runtime.read_actor_position(actor) else {
+                return Some(SpellCastOutcome::rejected());
+            };
+            let pos = position.position();
+            let cell = crate::spell::chain::TilePosition {
+                x: pos.x,
+                y: pos.y,
+                floor: pos.floor,
+            };
             let raw = nonce(b"oteryn:familiar-cast:v1", actor, session, command_id);
             let revisions = crate::ability::RevisionSet::new(
                 &progression.context.ruleset,
@@ -1445,6 +1450,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 None,
             ) else {
                 return Some(SpellCastOutcome::rejected());
+            };
+            let operational = OperationalCastFacts {
+                caster_position: cell,
+                target_position: None,
+                target: None,
+                line_of_sight_clear: None,
+                direction_available: false,
+                wheel_unlocked: None,
+                in_protection_zone: false,
+                target_tile_solid: None,
+                target_tile_creature: None,
             };
             let Ok(mut paid) = crate::spell::cast::prepare_native_owner_cast_with_caster(
                 state,

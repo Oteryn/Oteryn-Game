@@ -149,6 +149,13 @@ fn project(
         state.history_page = 0;
         return;
     };
+    if panel.preview.selected
+        && panel.preview.refresh
+        && panel.editing()
+        && let Some(play) = &owner.play
+    {
+        play.link.forge_dispatch_bound(&panel, Intent::Refresh);
+    }
     let generation = owner.generation();
     if state
         .snapshot

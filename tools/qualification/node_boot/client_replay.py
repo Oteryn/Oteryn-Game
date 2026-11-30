@@ -1,31 +1,30 @@
 #!/usr/bin/env python3
 """Gate node boot's selected client rows on their fresh Rust replays."""
 
+import argparse
 import hashlib
 import os
 from pathlib import Path
 import re
+import stat
 import subprocess
 import sys
 
 ROOT = Path(__file__).resolve().parents[3]
 PHASES = ROOT / "apps/game-server/src/qualification/client_phases"
-SCENARIO = r"[A-Za-z0-9_.-]+\.(?:full|client)"
-ROW_SELECTOR = re.compile(r"\be2e_row_selected\s*\(\s*(\d+)\s*\)")
-ROW_REPORTER = re.compile(
-    rf'\s*\{{\s*(?:verdict::indexed\s*\(\s*"({SCENARIO})"\s*,'
-    r'|(\w+::\w+)\s*\(\s*clients\s*[,\)])'
+ROW = re.compile(
+    r'e2e_row_selected\((\d+)\)\s*\{\s*(?://[^\n]*\n\s*)*(?:verdict::indexed\(\s*"([A-Za-z0-9]+\.(?:full|client))"'
+    r'|(\w+::\w+)\(clients\))'
 )
 # These older indexed call sites invoke their reporters directly.
 LEGACY_REPORTERS = {
     "full_e2ef19::run_packet": "S04b.full",
     "full_e2ef18::run_packet": "C14.full",
     "full_e2ef20::run_packet": "E02.full",
-    "full_e2ef20::greet_ten": "NPC-GREET-10.full",
     "client_row_c07::run_client_packet": "C07.client",
 }
 SERVER_ROW = re.compile(
-    rf"^SEAM_EVIDENCE (e2e_all|e2e_capture) scenario=({SCENARIO}) "
+    r"^SEAM_EVIDENCE (e2e_all|e2e_capture) scenario=([A-Za-z0-9]+\.(?:full|client)) "
     r"status=(PASS|FAIL|SKIPPED|MISSING-SERVER|MISSING-CLIENT|CAPTURED)(?:\s|$)"
 )
 PACKAGES = (
@@ -52,21 +51,22 @@ def selected_rows(batch):
     else:
         raise ValueError("invalid OTERYN_E2E_ROW_BATCH")
     source = (PHASES / "world.rs").read_text()
-    rows = {}
-    for selector in ROW_SELECTOR.finditer(source):
-        index = int(selector[1])
-        match = ROW_REPORTER.match(source, selector.end())
-        if match is None:
-            raise RuntimeError(f"unmapped row selector {index}")
-        scenario, reporter = match.groups()
-        if reporter is not None:
-            scenario = LEGACY_REPORTERS.get(reporter)
-            if scenario is None:
-                raise RuntimeError(f"unmapped row selector {index}: {reporter}")
-        if index in rows:
-            raise RuntimeError(f"duplicate row selector {index}")
-        rows[index] = scenario
-    return {scenario for index, scenario in rows.items() if index in selected}, set(rows.values())
+    rows = {
+        int(index): scenario or LEGACY_REPORTERS[reporter]
+        for index, scenario, reporter in ROW.findall(source)
+    }
+    if len(rows) != len(re.findall(r"e2e_row_selected\(\d+\)", source)):
+        raise RuntimeError("unmapped row selector")
+    scenarios = {scenario for index, scenario in rows.items() if index in selected}
+    if "C20c.full" in scenarios:
+        scenarios.add("C20c.client")
+    if "C20b.full" in scenarios:
+        scenarios.add("C20b.client")
+    return scenarios, set(rows.values())
+
+
+S04C_ROWS = {"S04c.full", "S04c.client"}
+S04C_REPLAY = "evidence=replay:qualification::client_world::client_row_s04c::e2e_s04c_public_channels_and_mute_replay "
 
 
 def read_verdicts(log):
@@ -74,9 +74,12 @@ def read_verdicts(log):
     for line in log.read_text(errors="replace").splitlines():
         if match := SERVER_ROW.match(line):
             kind, scenario, status = match.groups()
-            if kind == "e2e_capture" and (not scenario.endswith(".client") or status != "CAPTURED"):
+            captures = scenario.endswith(".client") or scenario in S04C_ROWS
+            if kind == "e2e_capture" and (not captures or status != "CAPTURED"):
                 continue
-            if kind == "e2e_all" and status == "CAPTURED":
+            if status == "CAPTURED" and not captures:
+                continue
+            if scenario in S04C_ROWS and status == "PASS" and S04C_REPLAY in line:
                 continue
             verdicts.setdefault(scenario, []).append((kind, status))
     return verdicts
@@ -106,46 +109,57 @@ def capture_names(row, source):
 
 
 def replay_targets():
+    registration = ROOT / "tools/qualification/e2e_all/capture_replays.txt"
+    registered = dict(
+        line.split() for line in registration.read_text().splitlines()
+        if line and not line.startswith("#") and line.split()[0].endswith(".client")
+    )
     targets = {}
     for package in PACKAGES:
-        for path in (ROOT / package / "src").rglob("e2e_*.rs"):
-            module = path.stem
+        for path in (ROOT / package / "src").rglob("*.rs"):
             source = path.read_text()
             if "E2E_ALL_CAPTURE_DIR" not in source:
                 continue
-            tests = re.findall(r"#\[test\]\s*fn (\w+)\(", source)
-            if len(tests) != 1:
-                tests = [test for test in tests if test.startswith(f"{module}_")]
-            names = capture_names(module.removeprefix("e2e_"), source)
-            targets.setdefault(module, []).extend(
-                (f"oteryn-{Path(package).name}", test, names) for test in tests
-            )
-    # The mail replay lives alongside the existing panel tests in play.rs.
-    mail = ROOT / "apps/client/src/features/0115-mail/tests/play.rs"
-    targets["e2e_e09"] = [(
-        "oteryn-client", "e2e_e09_real_mail_outcomes_replay_into_mail_panel",
-        capture_names("e09", mail.read_text()),
-    )]
+            tests = set(re.findall(r"#\[test\]\s*(?:#\[ignore[^\n]*\]\s*)?fn (\w+)\(", source))
+            matches = [(row, name) for row, name in registered.items() if name in tests]
+            module = path.stem.removesuffix("_tests")
+            if module.startswith("e2e_") and len(tests) == 1:
+                inferred = module.removeprefix("e2e_")
+                if not any(row.lower() == f"{inferred}.client" for row in registered):
+                    matches.append((f"{inferred}.client", next(iter(tests))))
+            for scenario, test in matches:
+                row = scenario.removesuffix(".client").lower()
+                targets.setdefault(row, []).append(
+                    (f"oteryn-{Path(package).name}", test, capture_names(row, source))
+                )
     return targets
 
 
-def replay_cause(row, package, test, names, captures, server, log):
+def replay_cause(row, package, test, names, captures, started_ns, server, log):
     # Some replays construct filenames from a prefix. Those replays check the
     # individual reads themselves, but still need at least one row-owned file.
-    files = {path.name for path in captures.glob(f"{row.lower()}[-_.]*")
-             if path.is_file() and path.stat().st_size}
+    files = set()
+    if started_ns is None:
+        return "replay-not-run"
+    for path in captures.glob(f"{row.lower()}[-_.]*"):
+        info = path.lstat()
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mtime_ns <= started_ns:
+            return "capture-stale"
+        if info.st_size:
+            files.add(path.name)
     if not files or not names <= files:
         return "capture-missing"
     if not package or not server:
         return "replay-not-run"
 
-    selector = test
-    cargo_options = []
-    options = ["--nocapture"]
+    environment = os.environ.copy()
+    test_filter = [test, "--", "--nocapture"]
+    cargo_features = []
     if row == "C17b":
-        selector = f"play::e2e_c17b::{test}"
-        cargo_options.extend(["--features", "bevy-shell"])
-        options.extend(["--exact", "--ignored"])
+        if server != [("e2e_capture", "CAPTURED")]:
+            return "server-failed"
+        cargo_features = ["--features", "bevy-shell"]
+        test_filter = [f"play::e2e_c17b::{test}", "--", "--ignored", "--exact", "--nocapture"]
         marker = re.compile(r"^SEAM_EVIDENCE C17B_CAPTURE run=(\S+) file=(\S+) sha256=([0-9a-f]{64})$", re.MULTILINE)
         marked = marker.findall(log.read_text(errors="replace"))
         if len(marked) != len(names) or {(run, name) for run, name, _ in marked} != {
@@ -156,16 +170,50 @@ def replay_cause(row, package, test, names, captures, server, log):
             path = captures / name
             if path.is_symlink() or hashlib.sha256(path.read_bytes()).hexdigest() != digest:
                 return "capture-missing"
-        print(f"NODE_BOOT_REPLAY scenario=C17b.client captures={captures} log={log.with_name(f'{log.stem}-{row}.replay.log')}")
+    if row == "C20b":
+        if server not in ([("e2e_capture", "CAPTURED")], [("e2e_all", "CAPTURED")]):
+            return "server-failed"
+        evidence = re.findall(
+            r"^SEAM_EVIDENCE C20b inventory capture session=([0-9a-f-]{36}) "
+            r"sequence=0 revision=[1-9][0-9]* domain=[0-9]+ bytes=[1-9][0-9]* (.+)$",
+            log.read_text(errors="replace"), re.MULTILINE,
+        )
+        if len(evidence) != 1:
+            return "capture-missing"
+        session, hashes = evidence[0]
+        recorded = hashes.split()
+        observed = {
+            f"{name}={hashlib.sha256((captures / name).read_bytes()).hexdigest()}"
+            for name in names
+        }
+        if len(recorded) != len(names) or set(recorded) != observed:
+            return "capture-stale"
+        environment["OTERYN_C20B_REPLAY_SESSION"] = session
+        test_filter = [
+            f"play::feature_0004_item_view_move::protocol::e2e_c20b::{test}",
+            "--", "--ignored", "--exact", "--nocapture",
+        ]
+
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
-             "--lib", *cargo_options, selector, "--", *options],
+             "--lib", *cargo_features, *test_filter],
+            env=environment,
             cwd=ROOT, stdout=subprocess.PIPE, stderr=subprocess.STDOUT, text=True,
         )
     except OSError:
         return "replay-not-run"
     log.with_name(f"{log.stem}-{row}.replay.log").write_text(result.stdout)
+    if row == "C17b":
+        (captures / "c17b.replay.log").write_text(result.stdout)
+        if any(hashlib.sha256((captures / name).read_bytes()).hexdigest() != digest
+               for _, name, digest in marked):
+            return "capture-stale"
+    if row == "C20b":
+        (captures / "c20b.replay.log").write_text(result.stdout)
+        if any(f"{name}={hashlib.sha256((captures / name).read_bytes()).hexdigest()}"
+               not in observed for name in names):
+            return "capture-stale"
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout
@@ -180,14 +228,40 @@ def replay_cause(row, package, test, names, captures, server, log):
     passed_test = re.search(rf"^test (?:\w+::)*{test} \.\.\. ok$", result.stdout, re.MULTILINE)
     if counts != [("1", "0")] or not passed_test:
         return "replay-failed"
-    if row == "C17b" and server != [("e2e_capture", "CAPTURED")]:
-        return "server-failed"
-    if len(server) != 1 or server[0] not in {("e2e_all", "PASS"), ("e2e_capture", "CAPTURED")}:
+    if len(server) != 1 or server[0] not in {
+        ("e2e_all", "PASS"), ("e2e_all", "CAPTURED"), ("e2e_capture", "CAPTURED"),
+    }:
         return "server-failed"
     return None
 
 
-def main(log, batch, validate=False):
+def c20c_replay_cause(captures, started_ns, server):
+    if server != [("e2e_all", "PASS")]:
+        return "server-failed"
+    if started_ns is None:
+        return "replay-not-run"
+    names = ("c20c-death-protection.bin", "c20c-expected.txt",
+             "c20c-binding.txt", "c20c-replay.log")
+    for name in names:
+        path = captures / name
+        try:
+            info = path.lstat()
+        except FileNotFoundError:
+            return "capture-missing"
+        if not info.st_size:
+            return "capture-missing"
+        if not stat.S_ISREG(info.st_mode) or info.st_nlink != 1 or info.st_mtime_ns <= started_ns:
+            return "capture-stale"
+    output = (captures / names[-1]).read_text(errors="replace")
+    counts = re.findall(r"^test result: ok\. (\d+) passed; 0 failed; (\d+) ignored\b",
+                        output, re.MULTILINE)
+    test = "play::tests::feature_local_death_respawn::replays_real_death_protection_receipt"
+    if counts != [("1", "0")] or output.splitlines().count(f"test {test} ... ok") != 1:
+        return "replay-not-run"
+    return None
+
+
+def main(log, batch, validate=False, started=None):
     try:
         selected, registered = selected_rows(batch)
     except ValueError:
@@ -195,28 +269,59 @@ def main(log, batch, validate=False):
     if not selected:
         return batch_failure("empty-batch")
     server_rows = read_verdicts(log)
-    if validate:
-        return validate_rows(selected, registered, server_rows)
+    failed = validate_rows(selected, registered, server_rows)
+    if validate or failed:
+        return failed
 
     rows = sorted(scenario for scenario in selected if scenario.endswith(".client"))
     if not rows:
         return 0
-    captures = Path(os.environ.get("E2E_ALL_CAPTURE_DIR") or "/dev/null")
+    capture_dir = os.environ.get("E2E_ALL_CAPTURE_DIR")
+    started_ns = started.stat().st_mtime_ns if started and capture_dir else None
+    captures = Path(capture_dir or ".")
     targets = replay_targets()
-    failed = False
+    failed = "C20c.full" in selected and server_rows["C20c.full"] != [("e2e_all", "PASS")]
     for scenario in rows:
+        if scenario == "S04c.client":
+            # The stage validates S04c's manifest and runs its two-session replay.
+            continue
+        # C20c's stage verifies the binding and executes the exact replay before
+        # reporting PASS. Publish that result in the format the Cloud summary consumes.
+        if scenario == "C20c.client":
+            cause = c20c_replay_cause(captures, started_ns, server_rows[scenario])
+            verdict = "FAIL" if cause else "PASS"
+            detail = f" cause={cause} root={scenario}/replay" if cause else ""
+            print(
+                f"SEAM_EVIDENCE e2e_all scenario={scenario} status={verdict} "
+                f"seconds=0.000 evidence=replay:replays_real_death_protection_receipt{detail}"
+            )
+            failed |= cause is not None
+            continue
         row = scenario.removesuffix(".client")
         module = f"e2e_{row.lower()}"
-        matches = targets.get(module, [])
+        matches = targets.get(row.lower(), [])
         package, test, names = matches[0] if len(matches) == 1 else (None, module, set())
-        cause = replay_cause(row, package, test, names, captures, server_rows.get(scenario), log)
-        verdict = f"FAIL cause={cause}" if cause else "PASS"
-        print(f"SEAM_EVIDENCE e2e_all scenario={scenario} replay={test} status={verdict}")
+        cause = replay_cause(row, package, test, names, captures, started_ns, server_rows.get(scenario), log)
+        verdict = "FAIL" if cause else "PASS"
+        detail = f" cause={cause} root={scenario}/replay" if cause else ""
+        print(f"SEAM_EVIDENCE e2e_all scenario={scenario} status={verdict} "
+              f"seconds=0.000 evidence=replay:{test}{detail}")
         failed |= cause is not None
+        if row == "C20b" and "C20b.full" in selected:
+            server_pass = server_rows.get("C20b.full") == [("e2e_all", "PASS")]
+            full_cause = "server-failed" if not server_pass else cause
+            full_verdict = "FAIL" if full_cause else "PASS"
+            full_detail = f" cause={full_cause}" if full_cause else ""
+            print(f"SEAM_EVIDENCE e2e_all scenario=C20b.full status={full_verdict} "
+                  f"seconds=0.000 evidence=replay:{test}{full_detail}")
+            failed |= full_cause is not None
     return int(failed)
 
 
 if __name__ == "__main__":
-    args = sys.argv[1:]
-    validate = args[0] == "--validate"
-    sys.exit(main(Path(args[-1]), os.environ.get("OTERYN_E2E_ROW_BATCH"), validate))
+    parser = argparse.ArgumentParser()
+    parser.add_argument("--validate", action="store_true")
+    parser.add_argument("--started", type=Path)
+    parser.add_argument("log", type=Path)
+    args = parser.parse_args()
+    sys.exit(main(args.log, os.environ.get("OTERYN_E2E_ROW_BATCH"), args.validate, args.started))

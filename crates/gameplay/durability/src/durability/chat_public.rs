@@ -1,5 +1,7 @@
 //! Current Control-issued channel roles and session-fenced Help moderation.
-use super::character_authority::{ReconciledCharacterAuthority, assert_recovery_fence};
+use super::character_authority::{
+    ReconciledCharacterAuthority, assert_recovery_fence, recovery_fence_is_current,
+};
 use super::character_progression::assert_session_fence;
 use super::db::{
     begin_semantic_transaction, commit_semantic_transaction, lock_admission_relations,
@@ -331,13 +333,16 @@ impl DurabilityRoot {
     ) -> Result<Option<PublicChatAccess>, DurabilityError> {
         let recovery = authority
             .record_for(self)
-            .map_err(|_| DurabilityError::InvalidStoredState)?;
+            .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_command_semantic_pass()
+            .await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
-                    assert_recovery_fence(&mut tx, &recovery).await?;
+                    if !recovery_fence_is_current(&mut tx, &recovery, true).await? {
+                        return Ok(None);
+                    }
                     lock_admission_relations(&mut tx).await?;
                     if !active(&mut tx, &fence, &node).await? {
                         return Ok(None);

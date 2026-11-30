@@ -32,89 +32,49 @@ fn command_result_backpressure_does_not_hold_the_connection_forever() -> Result<
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(|| {
-            let mut checked = Ok(());
-            let lines = oteryn_error_codes::capture(|| {
-                checked = run(async {
-                    tokio::time::pause();
-                    let authority = StepAuthority {
-                        steps: RefCell::new(Vec::new()),
-                        tutorial_notices: Default::default(),
-                    };
-                    let (mut server, mut client) = tokio::io::duplex(1);
-                    let serving = serve_admitted(&mut server, positioned()?, &authority, IDLE_LIVENESS);
-                    let reading = async {
-                        loop {
-                            let frame =
-                                crate::gameplay_transport::tcp_tls::read_frame(&mut client).await?;
-                            if decode_wire_envelope(&frame)?.message_type()
-                                == MessageType::SnapshotCommit
-                            {
-                                break;
-                            }
+            run(async {
+                tokio::time::pause();
+                let authority = StepAuthority {
+                    steps: RefCell::new(Vec::new()),
+                    tutorial_notices: Default::default(),
+                };
+                let (mut server, mut client) = tokio::io::duplex(1);
+                let serving = serve_admitted(&mut server, positioned()?, &authority, IDLE_LIVENESS);
+                let reading = async {
+                    loop {
+                        let frame =
+                            crate::gameplay_transport::tcp_tls::read_frame(&mut client).await?;
+                        if decode_wire_envelope(&frame)?.message_type()
+                            == MessageType::SnapshotCommit
+                        {
+                            break;
                         }
-                        client
-                            .write_all(&framed(&command(1, 1, 0x7fff, StepDirection::North)))
-                            .await?;
-                        Ok::<_, Box<dyn Error>>(())
-                    };
-                    let result = tokio::time::timeout(IDLE_LIVENESS.interval * 2, async {
-                        tokio::join!(serving, reading)
-                    })
-                    .await;
-                    assert!(
-                        result.is_ok(),
-                        "command result write exceeded the liveness deadline"
-                    );
-                    let (end, read) = result?;
-                    read?;
-                    assert!(
-                        matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
-                        "{end:?}"
-                    );
-                    Ok(())
+                    }
+                    client
+                        .write_all(&framed(&command(1, 1, 0x7fff, StepDirection::North)))
+                        .await?;
+                    Ok::<_, Box<dyn Error>>(())
+                };
+                let result = tokio::time::timeout(IDLE_LIVENESS.interval * 2, async {
+                    tokio::join!(serving, reading)
                 })
-                    .map_err(|e| e.to_string());
-            });
-            checked?;
-            assert!(
-                lines.iter().any(|line| line.contains("event=serve_end reason=io_deadline path=write")),
-                "{lines:?}"
-            );
-            Ok::<_, String>(())
+                .await;
+                assert!(
+                    result.is_ok(),
+                    "command result write exceeded the liveness deadline"
+                );
+                let (end, read) = result?;
+                read?;
+                assert!(
+                    matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)),
+                    "{end:?}"
+                );
+                Ok(())
+            })
+            .map_err(|e| e.to_string())
         })?
         .join()
         .map_err(|_| "backpressure test thread panicked")?
-        .map_err(Into::into)
-}
-
-#[test]
-fn admitted_peer_eof_is_logged_at_the_read_boundary() -> Result<(), Box<dyn Error>> {
-    std::thread::Builder::new()
-        .stack_size(64 << 20)
-        .spawn(|| {
-            let mut result = Ok(());
-            let lines = oteryn_error_codes::capture(|| {
-                result = run(async {
-                    let authority = StepAuthority {
-                        steps: RefCell::new(Vec::new()),
-                        tutorial_notices: Default::default(),
-                    };
-                    let (end, _) = drive_session(&authority, positioned()?, &[]).await?;
-                    assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
-                    Ok(())
-                }).map_err(|error| error.to_string());
-            });
-            result?;
-            assert!(
-                lines.iter().any(|line| line.contains(
-                    "event=serve_end reason=peer_eof path=read initiator=peer io_kind=UnexpectedEof"
-                )),
-                "{lines:?}"
-            );
-            Ok::<_, String>(())
-        })?
-        .join()
-        .map_err(|_| "peer close test thread panicked")?
         .map_err(Into::into)
 }
 
@@ -143,7 +103,7 @@ fn silent_admitted_client_loses_control_after_the_missed_limit() -> Result<(), B
 
 fn refused() -> Result<AdmittedSession, Box<dyn Error>> {
     Ok(AdmittedSession {
-        first_entry: FirstEntryOutcome::RefusedUnavailable,
+        first_entry: FirstEntryOutcome::RefusedByChannel,
         ..positioned()?
     })
 }
