@@ -1,7 +1,10 @@
 use super::*;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
+use crate::gameplay_transport::actor_spell::FIND_FIEND_RETRY_BARRIER;
 use oteryn_protocol_oteryn::actor_spell_v2 as wire;
+use std::sync::Arc;
+use tokio::sync::Notify;
 
 pub(super) fn spawn(
     runtime: &mut ChannelRuntimeV1,
@@ -223,6 +226,13 @@ pub(super) async fn exercise(
         false,
         !explicit && !without_feedback && !mute_after_timeout,
     );
+    let retry_barrier = mute_after_timeout.then(|| Arc::new((Notify::new(), Notify::new())));
+    let cast = async {
+        match &retry_barrier {
+            Some(barrier) => FIND_FIEND_RETRY_BARRIER.scope(Arc::clone(barrier), cast).await,
+            None => cast.await,
+        }
+    };
     let (results, feedback) = if matches!(case, 112 | 114 | 117 | 123..=128) || expiry {
         let mut tx = h.pool.begin().await?;
         let blocker = sqlx::query_scalar("SELECT pg_backend_pid()")
@@ -249,11 +259,12 @@ pub(super) async fn exercise(
         let observe = async {
             let observed: TestResult = async {
                 wait_until_blocked(h, blocker, blocked_query).await?;
-                if let (Some((signing, fence)), Some((root, _)), Some(authority)) =
-                    (&staff, &staff_writer, &staff_authority)
+                if let (Some((signing, fence)), Some((root, _)), Some(authority), Some(barrier)) =
+                    (&staff, &staff_writer, &staff_authority, &retry_barrier)
                 {
-                    // The independent signed writer queues behind the cast's admission lock.
-                    // The result relation stays locked until the mute has committed.
+                    // The first pass must yield its admission lock before the signed
+                    // writer starts. Keep the cast parked until the mute is committed.
+                    tokio::time::timeout(Duration::from_secs(15), barrier.0.notified()).await?;
                     commit_staff_mute(root, authority, &h.node, *fence, signing).await?;
                 } else if case == 123 {
                     // Keep the result relation locked through the first pass's timeout.
@@ -307,7 +318,11 @@ pub(super) async fn exercise(
                 Ok(())
             }
             .await;
-            tx.rollback().await?;
+            let released = tx.rollback().await;
+            if let Some(barrier) = &retry_barrier {
+                barrier.1.notify_one();
+            }
+            released?;
             observed
         };
         let (cast, observed) = tokio::join!(cast, observe);

@@ -40,6 +40,12 @@ use tokio::sync::MutexGuard;
 
 const MAX_PENDING_PARAMETERS: usize = 256;
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static FIND_FIEND_RETRY_BARRIER:
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
 pub use oteryn_gameplay_spell_rules::parameter_cast::{named_player_spell, native_key};
 #[allow(
     clippy::large_enum_variant,
@@ -1079,6 +1085,10 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         // Keep the original caster binding across retries. The existing
         // retained attempt or receipt takes precedence over a new occurrence.
         let mut connection = None;
+        #[cfg(test)]
+        let mut retry_barrier = FIND_FIEND_RETRY_BARRIER
+            .try_with(std::sync::Arc::clone)
+            .ok();
         loop {
             let dispatch = self
                 .cast_parameters_inner(
@@ -1096,10 +1106,17 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             let Some(retry) = &retry else {
                 return dispatch;
             };
-            if !matches!(dispatch.cast, NativeCastDispatch::Pending)
-                || !retry
-                    .retries_unavailable(super::super::connection::AdmissionRefusal::Unavailable)
-                    .await
+            if !matches!(dispatch.cast, NativeCastDispatch::Pending) {
+                return dispatch;
+            }
+            #[cfg(test)]
+            if let Some(barrier) = retry_barrier.take() {
+                barrier.0.notify_one();
+                barrier.1.notified().await;
+            }
+            if !retry
+                .retries_unavailable(super::super::connection::AdmissionRefusal::Unavailable)
+                .await
             {
                 return dispatch;
             }
