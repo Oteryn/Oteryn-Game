@@ -16,6 +16,7 @@ import build_source_item_profiles as source
 from build_spell_item_identities import BINDINGS, binding_index, bind_profiles
 from event_item_identity import source_evidence
 sys.path.insert(0, str(ROOT / 'tools/content-schema/world-authoring'))
+from build_spider_nest import donor_bytes, project_layers, recipe
 from build_world_change_layers import BLOBS as WORLD_LAYER_BLOBS
 from build_world_change_layers import PREFIX as WORLD_LAYER_PREFIX
 from build_world_change_layers import REVISION as WORLD_LAYER_REVISION
@@ -37,19 +38,24 @@ APPEARANCE_ONLY = {48227}
 def world_layers(root):
     document = json.loads((root / WORLD_LAYERS).read_bytes())
     layers = document.get('layers', [])
+    donor = [layer for layer in layers if layer['key'] in WORLD_LAYER_BLOBS]
+    authored = [layer for layer in layers if layer['key'] not in WORLD_LAYER_BLOBS]
+    encounter = recipe(root)
+    if document.get('encounters') != [encounter] or authored != project_layers(encounter):
+        raise ValueError('EVENT_WORLD_ENCOUNTER_LAYER_DRIFT')
     if (document.get('schema') != 'OTERYN_WORLD_CHANGE_LAYERS/v1'
             or document.get('source_revision') != WORLD_LAYER_REVISION
-            or len(layers) != len(WORLD_LAYER_BLOBS)
-            or {layer['key'] for layer in layers} != WORLD_LAYER_BLOBS.keys()
+            or len(donor) != len(WORLD_LAYER_BLOBS)
+            or {layer['key'] for layer in donor} != WORLD_LAYER_BLOBS.keys()
             or any(layer['source'] != WORLD_LAYER_PREFIX + layer['key'] + '.otbm'
-                   or layer['blob'] != WORLD_LAYER_BLOBS[layer['key']] for layer in layers)):
+                   or layer['blob'] != WORLD_LAYER_BLOBS[layer['key']] for layer in donor)):
         raise ValueError('EVENT_WORLD_LAYER_SOURCE_DRIFT')
     for layer in layers:
         for tile in layer['tiles']:
             for entry in tile['entries']:
                 if len(entry) != 3 or type(entry[0]) is not int or not 0 < entry[0] <= 65535:
                     raise ValueError('EVENT_WORLD_LAYER_ITEM_ID')
-    return layers
+    return donor
 
 
 def world_layer_item_ids(root):
@@ -269,7 +275,7 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
             or overlay['world_layer_item_ids'] != sorted(world_layer_item_ids(root))
             or [(row['locked'], row['closed'], row['open']) for row in overlay['world_door_families']]
                 != world_door_families(root)
-            or overlay['world_layers_sha256'] != hashlib.sha256((root / WORLD_LAYERS).read_bytes()).hexdigest()
+            or overlay['world_layers_sha256'] != hashlib.sha256(donor_bytes((root / WORLD_LAYERS).read_bytes(), recipe(root))).hexdigest()
             or overlay['event_actions_sha256'] != hashlib.sha256((root / ACTIONS).read_bytes()).hexdigest()
             or overlay['novelty_actions_sha256'] != hashlib.sha256((root / NOVELTY).read_bytes()).hexdigest()
             or overlay['canonical_identity_unavailable_evidence'] != []

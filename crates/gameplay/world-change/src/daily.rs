@@ -163,6 +163,9 @@ pub type DailyLayer = &'static str;
 #[serde(deny_unknown_fields)]
 pub struct DailyWorldChanges {
     pub reset_epoch: u64,
+    /// Two bits per admitted encounter. Zero preserves snapshots predating this binding.
+    #[serde(default, skip_serializing_if = "crate::owner::encounters::empty")]
+    pub encounters: u64,
     #[serde(default, deserialize_with = "deserialize_fury_gate")]
     pub fury_gates: Option<DailyLayer>,
     #[serde(default = "default_fury_exit", deserialize_with = "deserialize_layer")]
@@ -253,6 +256,7 @@ impl DailyWorldChanges {
         let fury_gates = fury_active.then_some(fury_exit);
         let nightmare_isles = NIGHTMARE_LAYERS[choice(draw(nightmare), 3) as usize];
         Self {
+            encounters: crate::owner::encounters::select(reset_epoch, draw),
             stampede,
             fire_from_the_earth,
             world_counters: true,
@@ -278,6 +282,11 @@ impl DailyWorldChanges {
         self.fury_gates
             .into_iter()
             .chain([self.nightmare_isles])
+            .chain(
+                crate::owner::encounters::definitions()
+                    .iter()
+                    .filter_map(|encounter| encounter.layer(self.encounters)),
+            )
             .collect()
     }
 
@@ -400,6 +409,7 @@ mod tests {
             all,
             DailyWorldChanges {
                 reset_epoch: 9,
+                encounters: crate::owner::encounters::select(9, |_| u64::MAX),
                 fury_gates: Some("fury_gates/abdendriel"),
                 fury_exit: "fury_gates/abdendriel",
                 nightmare_isles: "nightmare_isle/ankrahmun-north",

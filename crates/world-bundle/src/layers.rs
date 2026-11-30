@@ -15,8 +15,10 @@ pub struct Layer {
     pub sectors: Vec<Sector>,
 }
 
+pub const MAX_LAYERS: usize = 24;
+
 pub fn validate(manifest: &Manifest, layers: &[Layer]) -> Result<(), Error> {
-    if layers.len() > 16 || !layers.windows(2).all(|p| p[0].key < p[1].key) {
+    if layers.len() > MAX_LAYERS || !layers.windows(2).all(|p| p[0].key < p[1].key) {
         return Err(Error::Format("layer count/order".into()));
     }
     for layer in layers {
