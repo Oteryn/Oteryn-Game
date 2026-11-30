@@ -32,6 +32,7 @@ pub(crate) fn callbacks() -> [Callback; 6] {
             quest: QUEST.into(),
             trigger: Trigger::Use,
             selector: Selector {
+                target_definition: None,
                 native: Some(NativeSelector { position, ordinal, appearance }),
                 position: Some(position),
                 action: Some(action),
@@ -213,12 +214,8 @@ mod tests {
     fn rottin_wall_bindings_are_registered_and_bounded() -> Result<(), String> {
         let expected = callbacks();
         super::super::world_callbacks::validate_callbacks(&expected)?;
-        let registered = super::super::world_callbacks::load()?;
-        assert!(
-            expected
-                .iter()
-                .all(|callback| registered.contains(callback))
-        );
+        let published = super::super::world_callbacks::load()?;
+        assert!(expected.iter().all(|callback| published.contains(callback)));
         let loaded = super::super::loader::load_embedded_quest_state("rottin-wall-test")
             .map_err(|err| format!("{err:?}"))?;
         let catalogue = loaded.catalogue();
@@ -237,12 +234,10 @@ mod tests {
         let reset = catalogue
             .transition("oteryn:quest-transition/classic/rottin-wood/start-disrepair")
             .ok_or("wall counter reset")?;
+        let resolved = super::super::world_callbacks::load_for(catalogue)?;
         let validate = |transition| {
             super::super::admission_binding::validate_resolved_world(
-                catalogue,
-                transition,
-                false,
-                &registered,
+                catalogue, transition, false, &resolved,
             )
         };
         validate(reset)?;

@@ -182,10 +182,10 @@
       "owner_gate": "DUR03_ITEM_TRANSACTION",
       "payload_schema": "docs/contracts/game-events/v1/native_one_item_transaction.proto",
       "payload_message": "oteryn.events.v1.OneItemTransactionV1",
-      "current_schema_revision": 1,
+      "current_schema_revision": 2,
       "durability_class": "DURABLE_AUDIT",
       "privacy_class_floor": "RESTRICTED_PLAYER_LINKED",
-      "retention_profile_id": "DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V1",
+      "retention_profile_id": "DUR03_ONE_ITEM_DURABLE_AUDIT_RETENTION_V2",
       "atomic_mutation_evidence": true
     },
     {

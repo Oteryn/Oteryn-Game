@@ -197,7 +197,8 @@ impl From<EntryRefusal>
         match reason {
             EntryRefusal::InvalidInput => Self::InvalidInput,
             EntryRefusal::Level => Self::Level,
-            EntryRefusal::QuestAccess | EntryRefusal::BossChain => Self::AuthorityRejected,
+            EntryRefusal::QuestAccess => Self::QuestAccess,
+            EntryRefusal::BossChain => Self::BossChain,
             EntryRefusal::ContentUnavailable => Self::ContentUnavailable,
         }
     }

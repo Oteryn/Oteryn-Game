@@ -36,7 +36,12 @@ struct State {
 pub(super) fn spawn(app: &mut App) {
     app.init_resource::<Hover>()
         .init_resource::<UiScale>()
-        .add_systems(Startup, setup.after(super::setup))
+        .add_systems(
+            Startup,
+            setup
+                .after(super::setup)
+                .after(crate::bevy_shell::ui::setup),
+        )
         .add_systems(Update, project_details.after(super::project))
         .add_systems(Update, (hover, project).chain().after(super::project));
 }
@@ -189,7 +194,7 @@ fn project_details(
         if let Some(panel) = owner.play.as_ref().map(|play| play.link.blessings_panel())
             && panel.holdings().is_some()
         {
-            text.0 = if panel.details.is_some() {
+            text.0 = if panel.details.is_some() || panel.extended_holdings.is_some() {
                 format!(
                     "{}\n{}",
                     ownership_text(panel.holdings().unwrap_or_default()),

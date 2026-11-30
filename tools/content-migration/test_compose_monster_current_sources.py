@@ -26,13 +26,29 @@ class ComposeTests(unittest.TestCase):
         # The pre-existing final binder supplies canonical attack closures and
         # explicit nullable MRL defaults. Preserve the entire qualified record.
         expected_adopted = json.loads(bind_definitions(self.root, self.adopted)[compose.CREATURES])
+        # The only intended non-melee change: Koshei's fresh remains (Crystal 201189f),
+        # in the profile and in its attack-definition copy.
+        koshei_key = "oteryn:creature.koshei_the_deathless"
+        koshei = next(row for row in expected_adopted["records"]
+                      if row["profile"]["target"]["key"] == koshei_key)
+        profiles = [koshei["profile"], next(profile for profile in koshei["attack_definitions"]["profiles"]
+                                           if profile["target"]["key"] == koshei_key)]
+        for profile in profiles:
+            profile["data"]["profile"]["details"]["corpse_item"] = {
+                "family": "Item", "key": "oteryn:item.tibia.i7535", "revision": "definition-r1",
+            }
         adopted = compose.indexed(expected_adopted)
         incoming = compose.indexed(json.loads(self.current[compose.CREATURES]))
         baseline = compose.indexed(json.loads(self.base[compose.CREATURES]))
         combined = compose.indexed(json.loads(result[compose.CREATURES]))
-        self.assertEqual(len(combined), 1871)
-        self.assertEqual(set(combined) - set(adopted), {importer.canonical_bytes({
-            "family": "Creature", "key": "oteryn:creature.cake_golem", "revision": "definition-r1"})})
+        added_names = ("cake_golem", "common_beetle", "cublarc_the_plunderer", "gorga",
+                       "grove_guardian", "herd_weevil", "rootthing_cocoon")
+        self.assertEqual(len(combined), 1877)
+        self.assertEqual(set(combined) - set(adopted), {
+            importer.canonical_bytes({
+                "family": "Creature", "key": f"oteryn:creature.{name}", "revision": "definition-r1"})
+            for name in added_names
+        })
         self.assertTrue(adopted.keys() <= combined.keys())
         changed = 0
         for key, retained in adopted.items():
@@ -54,8 +70,8 @@ class ComposeTests(unittest.TestCase):
         old_presentations = json.loads(self.adopted[presentation_path])["records"]
         new_presentations = json.loads(result[presentation_path])["records"]
         self.assertEqual(new_presentations[:len(old_presentations)], old_presentations)
-        self.assertEqual([r["target"]["key"] for r in new_presentations[len(old_presentations):]],
-                         ["oteryn:presentation.creature.cake_golem"])
+        self.assertEqual(sorted(r["target"]["key"] for r in new_presentations[len(old_presentations):]),
+                         [f"oteryn:presentation.creature.{name}" for name in added_names])
         for section in ("catalog", "source_selection"):
             self.assertEqual(
                 json.loads(result[current.MANIFEST])[section],
