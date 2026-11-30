@@ -951,13 +951,17 @@ mod wheel_projection_tests {
 #[cfg(test)]
 #[allow(clippy::expect_used)]
 mod progression_dispatch_tests {
+    use crate::content::NativeEntryMovementCells;
+    use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId, NodeId};
     use crate::gameplay_transport::actor_spell::{
         ChannelSpellStates,
         tests::{FACTS, runtime_with_player},
     };
     use crate::spell::Vocation;
     use crate::spell::cast::CharacterCastFacts;
+    use oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin;
     use oteryn_simulation_determinism::SemanticTimeMicros;
+    use std::time::Duration;
 
     #[test]
     fn food_regeneration_credits_through_the_channel_owner_fed_and_after_expiry() {
@@ -966,12 +970,53 @@ mod progression_dispatch_tests {
         }
     }
 
-    fn assert_channel_regeneration(fed: bool) {
+    #[tokio::test(start_paused = true)]
+    async fn fed_regeneration_credits_every_period_until_food_expires() {
+        let (mut runtime, cells, actor, session, mut states) = regeneration_actor(1_000);
+        assert!(states.apply_food(&runtime, actor, session, 10, 0).is_some());
+        let start = tokio::time::Instant::now();
+
+        let mut previous_health = 100;
+        for (elapsed_seconds, health, remaining_ms) in [
+            (1, 100, 9_000),
+            (1, 100, 8_000),
+            (1, 101, 7_000),
+            (3, 102, 4_000),
+            (5, 103, 0),
+            (1, 103, 0),
+            (1, 104, 0),
+        ] {
+            tokio::time::advance(Duration::from_secs(elapsed_seconds)).await;
+            let now_us = u64::try_from(start.elapsed().as_micros()).expect("test time");
+            let now = SemanticTimeMicros::from_micros(now_us);
+            let output = states.tick_in_environment(&mut runtime, &cells, actor, session, now);
+            let state = states.get(&runtime, actor, session).expect("current state");
+            assert_eq!(state.vitals().health, health, "owner time {now_us} us");
+            assert_eq!(state.bed_rest_snapshot(now_us)[1], remaining_ms);
+            if health != previous_health {
+                assert_eq!(output.map(|(_, vitals)| vitals.health), Some(health));
+            }
+            previous_health = health;
+            let before = state.clone();
+            assert!(
+                states
+                    .tick_in_environment(&mut runtime, &cells, actor, session, now)
+                    .is_none()
+            );
+            assert_eq!(states.get(&runtime, actor, session), Some(&before));
+        }
+    }
+
+    fn regeneration_actor(
+        max_health: u32,
+    ) -> (
+        ChannelRuntimeV1,
+        NativeEntryMovementCells,
+        ExactActorRef,
+        GameSessionId,
+        ChannelSpellStates,
+    ) {
         use crate::map::boot::tests::{floor_bundle, floor_items, floor_pins};
-        use {
-            crate::foundation::{ChannelRuntimeV1, NodeId},
-            oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin,
-        };
 
         let (template, _, session) = runtime_with_player(0x78);
         let world = template.binding().world_id();
@@ -1026,6 +1071,7 @@ mod progression_dispatch_tests {
                 session,
                 CharacterCastFacts {
                     vocation: Vocation::Knight,
+                    max_health,
                     max_mana: 200,
                     ..FACTS
                 },
@@ -1037,6 +1083,11 @@ mod progression_dispatch_tests {
             .get_mut(&runtime, actor, session)
             .expect("current state")
             .restore_saved_vitals(100, 100);
+        (runtime, cells, actor, session, states)
+    }
+
+    fn assert_channel_regeneration(fed: bool) {
+        let (mut runtime, cells, actor, session, mut states) = regeneration_actor(FACTS.max_health);
         if fed {
             assert!(states.apply_food(&runtime, actor, session, 6, 0).is_some());
         }
@@ -1074,13 +1125,13 @@ mod progression_dispatch_tests {
                 .vitals();
             let fed_seconds = if fed { second.min(6) } else { 0 };
             let hungry_seconds = second - fed_seconds;
-            // REGEN-PCT-4: fed ticks every 3 s for both pools, hungry 4 s (health)
-            // and 6 s (mana); progress carries across the food change. Knight
+            // Fed ticks every 3 s (health) and 5 s (mana), hungry every 4 s
+            // (health) and 6 s (mana); progress carries across the food change. Knight
             // 185 max health: 10 bp is below the Global floor of 1 HP / 6 s, so
             // each tick credits half a point. 200 max mana: 8 bp is below the
             // floor of 2 mana / 6 s, so each tick credits one point.
             let health_ticks = fed_seconds / 3 + (hungry_seconds + fed_seconds % 3) / 4;
-            let mana_ticks = fed_seconds / 3 + (hungry_seconds + fed_seconds % 3) / 6;
+            let mana_ticks = fed_seconds / 5 + (hungry_seconds + fed_seconds % 5) / 6;
             let expected = (100 + health_ticks / 2, 100 + mana_ticks);
             assert_eq!(
                 (u64::from(vitals.health), u64::from(vitals.mana)),

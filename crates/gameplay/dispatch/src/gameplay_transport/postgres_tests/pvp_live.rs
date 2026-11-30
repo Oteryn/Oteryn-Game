@@ -1,5 +1,5 @@
 //! Existing admitted-session transport -> PvP rules -> PostgreSQL -> result bytes and reload.
-use super::pvp_live_fixtures::{scenario};
+use super::pvp_live_fixtures::{HOLDERWAIT_CONTEXT_AND_ATTACK, scenario};
 
 use super::TestResult;
 
@@ -64,4 +64,9 @@ fn pvp_poison_arrow_joins_the_reconciled_hit() -> TestResult {
 #[test]
 fn pvp_paid_splash_survives_a_later_unknown_shot() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(16))
+}
+
+#[test]
+fn holderwait_pvp_context_and_first_attack_postgres() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(HOLDERWAIT_CONTEXT_AND_ATTACK))
 }

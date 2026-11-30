@@ -7,16 +7,20 @@ use oteryn_simulation_determinism::{
 use sha2::{Digest, Sha256};
 
 pub(in super::super) async fn seed_bank(h: &Harness) -> TestResult {
+    seed_bank_with_balance(h, 1_000_000_000).await
+}
+
+pub(super) async fn seed_bank_with_balance(h: &Harness, balance: i64) -> TestResult {
     let mut tx = h.pool.begin().await?;
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
     sqlx::query("INSERT INTO game_account_bank_operations(operation_occurrence_id,transaction_id,event_id,kind,request_binding,acting_character_id,account_id,world_id,channel_id,runtime_scope_ownership_generation,amount,outcome,occurred_at,envelope_sha256,committed_at,planned_platinum_item_instance_id,planned_gold_item_instance_id,backpack_item_instance_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,1,sha256('seed'),encode($4,'hex')::uuid,encode($5,'hex')::uuid,encode($6,'hex')::uuid,encode($7,'hex')::uuid,1,1,0,1,sha256('seed'),0,encode($8,'hex')::uuid,encode($9,'hex')::uuid,encode($10,'hex')::uuid)")
         .bind(id(240).as_slice()).bind(id(241).as_slice()).bind(id(242).as_slice()).bind(id(41).as_slice()).bind(id(40).as_slice()).bind(id(42).as_slice()).bind(id(43).as_slice()).bind(id(243).as_slice()).bind(id(244).as_slice()).bind(id(70).as_slice()).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_account_bank_entries(entry_id,transaction_id,account_id,world_id,kind,amount,balance_before,balance_after,acting_character_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,1,1000000000,0,1000000000,encode($5,'hex')::uuid)")
-        .bind(id(245).as_slice()).bind(id(241).as_slice()).bind(id(40).as_slice()).bind(id(42).as_slice()).bind(id(41).as_slice()).execute(&mut *tx).await?;
-    sqlx::query("INSERT INTO game_account_bank_balances(account_id,world_id,balance,last_entry_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1000000000,encode($3,'hex')::uuid)")
-        .bind(id(40).as_slice()).bind(id(42).as_slice()).bind(id(245).as_slice()).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_account_bank_entries(entry_id,transaction_id,account_id,world_id,kind,amount,balance_before,balance_after,acting_character_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,encode($4,'hex')::uuid,1,$6,0,$6,encode($5,'hex')::uuid)")
+        .bind(id(245).as_slice()).bind(id(241).as_slice()).bind(id(40).as_slice()).bind(id(42).as_slice()).bind(id(41).as_slice()).bind(balance).execute(&mut *tx).await?;
+    sqlx::query("INSERT INTO game_account_bank_balances(account_id,world_id,balance,last_entry_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,$4,encode($3,'hex')::uuid)")
+        .bind(id(40).as_slice()).bind(id(42).as_slice()).bind(id(245).as_slice()).bind(balance).execute(&mut *tx).await?;
     tx.commit().await?;
     Ok(())
 }

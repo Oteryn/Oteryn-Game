@@ -206,11 +206,14 @@ fn plan_hunt_route(
 ) -> TestResult<Vec<StepDirection>> {
     // Snapshot occupants once for the planned route. A new occupant on a
     // later STEP is still a failure, so the journey never replans after refusal.
-    let occupied = client
+    let view = client
         .world_entities()
-        .ok_or("W01b route needs the admitted entity view")?
+        .ok_or("W01b route needs the admitted entity view")?;
+    let occupied = view
         .iter()
-        .filter(|entity| occupied_by_actor(entity))
+        .filter(|entity| {
+            &entity.entity.identity != view.own_identity() && occupied_by_actor(entity)
+        })
         .map(|entity| tile(entity.position))
         .collect::<TestResult<std::collections::BTreeSet<_>>>()?;
     route_avoiding(world, from, goal, |at| {
@@ -239,48 +242,7 @@ async fn walk_hunt_route(
         let expected = destination(world, from, direction)
             .filter(|to| *to != from)
             .ok_or("W01b route step has no distinct authored landing")?;
-        let occupant_at_landing = |client: &DevClientSession| {
-            client.world_entities().and_then(|view| {
-                view.iter()
-                    .find(|entity| {
-                        occupied_by_actor(entity) && tile(entity.position).ok() == Some(expected)
-                    })
-                    .map(|entity| entity.entity)
-            })
-        };
-        let before = occupant_at_landing(client);
-        let outcome = client.step(direction).await?;
-        if outcome.disposition == StepDisposition::Blocked {
-            let stationary = tile(client.world_spatial().actor_position)? == from
-                && outcome.world_spatial_delta.is_none();
-            let occupant = harness_support::route_occupant(
-                stationary,
-                before.filter(|id| occupant_at_landing(client) == Some(*id)),
-            );
-            return Err(format!(
-                "W01b first STEP blocked from={from:?} expected={expected:?} occupant={occupant:?} reply={outcome:?}"
-            ).into());
-        }
-        let observed = tile(client.world_spatial().actor_position)?;
-        if outcome.status != CommandStatus::Accepted
-            || outcome.disposition != StepDisposition::Moved
-            || outcome.world_spatial_delta.is_none()
-            || observed != expected
-        {
-            let occupant = client.world_entities().and_then(|entities| {
-                entities
-                    .iter()
-                    .find(|entity| tile(entity.position).ok() == Some(expected))
-            });
-            return Err(format!(
-                "W01b first STEP {direction:?} from={from:?} expected={expected:?} observed={observed:?} occupant={occupant:?} reply={outcome:?}"
-            )
-            .into());
-        }
-        verdict::Harness::global().progress("walk");
-        client
-            .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
-            .await?;
+        harness_support::route_step_expected(client, direction, expected).await?;
         events.extend(take_hunt_events(client)?);
     }
     Ok(events)
@@ -328,7 +290,7 @@ pub(super) async fn logout(
         }
         pump(client).await?;
     }
-    let reply = harness_support::asserted_logout(client, clients.url).await?;
+    let reply = harness_support::asserted_logout_outcome(client, clients.url).await?;
     take_hunt_events(client)?;
     Ok(reply)
 }

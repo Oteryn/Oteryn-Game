@@ -160,14 +160,14 @@ impl FreshAdmissionAuthority for Authority {
         _: Option<ItemKey>,
         _: Option<ItemKey>,
         _: bool,
-    ) -> Result<Option<UseOutcome>, ()> {
+    ) -> Result<Option<UseOutcome>, crate::gameplay_transport::connection::UseOwnerError> {
         if self.failure == Failure::MapToolProbe && command.command_id == 1 {
             assert!(matches!(
                 intent.use_with_map_item,
                 Some(MapUseTarget::Object(_))
             ));
             self.hits.set(self.hits.get() + 1);
-            return Err(());
+            return Err(().into());
         }
         Ok(None)
     }
@@ -263,7 +263,7 @@ fn fresh_corpse_use_does_not_enter_carried_receipt_probe() -> Result<(), Box<dyn
     assert_eq!(authority.hits.get(), 0, "corpse USE probed a carried receipt");
     assert!(matches!(
         dispatch,
-        Some(Dispatch::UseItem(OpenDecision::Open, Some(_)))
+        Ok(Dispatch::UseItem(OpenDecision::Open, Some(_)))
     ));
     Ok(())
 }

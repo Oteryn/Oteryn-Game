@@ -8,7 +8,7 @@ use crate::content::native_gameplay::NativeGameplayState;
 use crate::content::{ProjectV2RangedWeapon, ReferenceItemField, ReferenceWeaponType};
 use crate::domain::equipment_policy_abi::{EquipmentBaseVocation, EquipmentPolicyLookup};
 use crate::durability::character_build::DurableBuildState;
-use crate::durability::character_equipment::{EquipmentSnapshot, EquippedItem};
+use crate::durability::character_equipment::{CombatMode, EquipmentSnapshot, EquippedItem};
 use crate::foundation::{ExactActorRef, GameSessionId};
 use std::collections::{BTreeMap, BTreeSet};
 
@@ -346,8 +346,20 @@ impl OwnedCastFacts {
         harmony: HarmonyMultiplier,
         now: u64,
     ) -> Result<CasterState, OwnedFactsError> {
-        self.caster_projection(state, spell, content, harmony, now, true)
+        self.caster_projection(state, spell, content, harmony, now, (true, true))
     }
+    /// Leave absent equipment to the ordered cast admission rules.
+    pub fn caster_for_admission(
+        &self,
+        state: &PlayerSpellState,
+        spell: &SpellDefinition,
+        content: &NativeGameplayState,
+        harmony: HarmonyMultiplier,
+        now: u64,
+    ) -> Result<CasterState, OwnedFactsError> {
+        self.caster_projection(state, spell, content, harmony, now, (true, false))
+    }
+
     /// An already accepted chain callback reads current numerical owners without
     /// re-running the initial premium/learning admission. It cannot pay a cast.
     pub fn numerical_caster(
@@ -358,7 +370,7 @@ impl OwnedCastFacts {
         harmony: HarmonyMultiplier,
         now: u64,
     ) -> Result<CasterState, OwnedFactsError> {
-        self.caster_projection(state, spell, content, harmony, now, false)
+        self.caster_projection(state, spell, content, harmony, now, (false, true))
     }
     fn caster_projection(
         &self,
@@ -367,7 +379,7 @@ impl OwnedCastFacts {
         content: &NativeGameplayState,
         harmony: HarmonyMultiplier,
         now: u64,
-        require_cast_access: bool,
+        (require_cast_access, require_equipment): (bool, bool),
     ) -> Result<CasterState, OwnedFactsError> {
         let facts = state.character_facts();
         let vitals = state.vitals();
@@ -503,7 +515,7 @@ impl OwnedCastFacts {
                             if needs_attack {
                                 self.equipment
                                     .combat_mode
-                                    .ok_or(OwnedFactsError::UnknownCombatMode)?
+                                    .unwrap_or(CombatMode::Attack)
                                     .attack_factor()
                             } else {
                                 0.0
@@ -514,10 +526,12 @@ impl OwnedCastFacts {
                 }
             }
         }
-        if spell.needs_weapon && attack.is_none() {
-            return Err(OwnedFactsError::UnavailableEquipment);
-        }
-        if spell.needs_shield && shield.is_none() {
+        // Initial casts admit equipment in source order with the other cast rules.
+        // An already accepted callback has no admission phase to check required inputs.
+        if require_equipment
+            && ((spell.needs_weapon && attack.is_none())
+                || (spell.needs_shield && shield.is_none()))
+        {
             return Err(OwnedFactsError::UnavailableEquipment);
         }
         // Crystal COMBAT_FORMULA_SKILL initializes these inputs before looking up the weapon.

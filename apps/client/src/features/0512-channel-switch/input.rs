@@ -2,6 +2,7 @@
 use super::protocol::now_ms;
 use crate::combat_input::PlayCommand;
 use crate::play::{PlayLink, mailbox::lock};
+use oteryn_client_runtime::channel_switch::SwitchLock;
 use oteryn_client_ui::channel_switch;
 use oteryn_foundation::CancellationToken;
 use oteryn_platform_client::channel_probe::{PROBE_REFRESH_INTERVAL, measure_all, probe_client};
@@ -47,21 +48,29 @@ impl PlayLink {
             row.ping_ms = channel_ping(row.channel, current, live, &mailbox.channel_probe_pings);
         }
         panel.confirming = None;
-        if let Some(command) = channel_switch::request_status(panel)
-            && self.commands.send(PlayCommand::Feature(command)).is_err()
-        {
-            panel.pending = false;
-            panel.error = Some(tr!("The session has ended").to_owned());
-        }
+        self.refresh_channel_switch_status(panel);
         // The online column; a lost query leaves it at "—".
         if let Some(command) = channel_switch::request_load(panel) {
             let _ = self.commands.send(PlayCommand::Feature(command));
         }
     }
 
+    fn refresh_channel_switch_status(&self, panel: &mut channel_switch::ChannelSwitchPanel) {
+        if let Some(command) = channel_switch::request_status(panel)
+            && self.commands.send(PlayCommand::Feature(command)).is_err()
+        {
+            panel.pending = false;
+            panel.error = Some(tr!("The session has ended").to_owned());
+        }
+    }
+
     /// A click on a Channel row: the confirmation, or the error of the lock in the way.
     pub fn channel_switch_select(&self, channel: [u8; 16]) {
-        channel_switch::select(&mut lock(&self.mailbox).channel_switch, channel, now_ms());
+        let mut mailbox = lock(&self.mailbox);
+        let panel = &mut mailbox.channel_switch;
+        if !panel.pending {
+            channel_switch::select(panel, channel, now_ms());
+        }
     }
 
     /// The confirmed switch request.
@@ -83,8 +92,17 @@ impl PlayLink {
     /// Back from a confirmation or an error dialog to the Channel list.
     pub fn channel_switch_back(&self) {
         let mut mailbox = lock(&self.mailbox);
-        mailbox.channel_switch.confirming = None;
-        mailbox.channel_switch.error = None;
+        let panel = &mut mailbox.channel_switch;
+        panel.confirming = None;
+        let dismissed_error = panel.error.take().is_some();
+        if panel.open
+            && dismissed_error
+            && panel.status.is_some_and(|status| {
+                matches!(status.lock, SwitchLock::Combat | SwitchLock::Checkpoint)
+            })
+        {
+            self.refresh_channel_switch_status(panel);
+        }
     }
 
     pub fn channel_switch_close(&self) {

@@ -267,6 +267,16 @@ pub(super) fn build(
             "Imbue",
             selection.can_apply(panel),
         );
+        if panel.affordability_selected {
+            button(
+                commands,
+                skins,
+                window,
+                control(Kind::RequestProtection),
+                "Request protection",
+                selection.has_apply_selection(panel) && panel.can_request_protection(),
+            );
+        }
         button(
             commands,
             skins,

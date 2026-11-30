@@ -130,7 +130,7 @@ fn house_podium_dispatch_unavailable_target_sends_no_result() -> TestResult {
 }
 
 #[test]
-fn house_podium_dispatch_busy_guard_sends_no_result() -> TestResult {
+fn house_podium_dispatch_busy_guard_sends_retryable_result() -> TestResult {
     postgres_case(
         "house_podium_guard_busy",
         Case::GuardBusy(wire::COMMAND_QUERY),
@@ -138,7 +138,7 @@ fn house_podium_dispatch_busy_guard_sends_no_result() -> TestResult {
 }
 
 #[test]
-fn house_podium_dispatch_busy_guard_sends_no_projection_result() -> TestResult {
+fn house_podium_dispatch_busy_guard_sends_retryable_projection_result() -> TestResult {
     postgres_case(
         "house_podium_projection_guard_busy",
         Case::GuardBusy(wire::COMMAND_PROJECTION),
@@ -511,7 +511,20 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
                 ConnectionEnd::AdmittedThenDisconnected(_)
             ));
             assert!(!result.protocol_error);
-            assert!(result.replies.is_empty());
+            if !matches!(case, Case::GuardBusy(_)) {
+                assert!(result.replies.is_empty());
+            } else {
+                assert_eq!(
+                    result.replies,
+                    [(
+                        command,
+                        CommandStatus::Rejected,
+                        oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                    )]
+                );
+                assert_eq!(admitted.continuity.next_command_id, command + 1);
+                assert_eq!(result.steps, 0);
+            }
             if matches!(case, Case::GuardBusyResume) {
                 let session = admitted.game_session_id;
                 let generation = admitted.continuity.connection_generation;
@@ -1053,6 +1066,9 @@ async fn conversation(
                 MessageType::CommandResult => {
                     let result = decode_command_result(envelope.payload()).map_err(debug)?;
                     replies.push((result.command_id, result.status, result.payload.to_vec()));
+                    if let Some(tx) = guard_lock.take() {
+                        tx.rollback().await?;
+                    }
                     if !interrupt || steps == 0 {
                         client.shutdown().await?;
                     }
