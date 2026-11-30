@@ -57,7 +57,17 @@ impl FreshAdmissionAuthority for RetainedBankOutcomeFixture {
 #[test]
 fn original_bank_command_precedes_replacement_text_npc_and_command_type()
 -> Result<(), Box<dyn Error>> {
+    use oteryn_protocol_oteryn::forge_world_open::{COMMAND_TYPE_FORGE_WORLD_OPEN, Request};
+
     run(async {
+        let forge = Request {
+            x: 1,
+            y: 1,
+            z: 7,
+            stack_index: 0,
+            item_type_id: oteryn_protocol_oteryn::forge_world_open::FORGE_ITEM_TYPE_IDS[0],
+        }
+        .encode();
         // All replacements keep the original sequenced CommandId. Neither decoding a new
         // talk nor a different/unselected command may orphan its accepted original work.
         for (kind, payload) in [
@@ -71,6 +81,8 @@ fn original_bank_command_precedes_replacement_text_npc_and_command_type()
                 b"replacement step".as_slice(),
             ),
             (999, b"".as_slice()),
+            (COMMAND_TYPE_FORGE_WORLD_OPEN, &forge[..]),
+            (COMMAND_TYPE_FORGE_WORLD_OPEN, &forge[..7]),
         ] {
             for guard_deferred in [false, true] {
                 let authority = RetainedBankOutcomeFixture {

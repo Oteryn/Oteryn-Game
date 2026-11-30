@@ -164,7 +164,7 @@ fn inventory_capacity_real_connection_postgres() -> TestResult {
                     tokio::task::yield_now().await;
                 }
             }).await??;
-            assert!(owner.states.timed_items.imbuements.try_lock().is_ok(),
+            assert!(owner.states.timed_items.imbuement_clocks_available_for_test(),
                 "a capacity query blocked on SQL must leave the Channel's clock available");
             blocker.rollback().await?;
             Ok::<_, Box<dyn std::error::Error>>(())

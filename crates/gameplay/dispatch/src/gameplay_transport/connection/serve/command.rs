@@ -110,10 +110,9 @@ where
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
-    if forge_world_open && ForgeWorldOpenRequest::decode(command.payload).is_none() {
-        // Ingress already handled retained and pending IDs. This refusal consumes the
-        // first new ID on resume, so the Bank lookup must not move to its successor.
-        session.reconcile_original_bank = false;
+    let forge_malformed =
+        forge_world_open && ForgeWorldOpenRequest::decode(command.payload).is_none();
+    if forge_malformed && !session.reconcile_original_bank {
         return reject_malformed_forge(stream, session, command).await;
     }
     let selected_hotkey = command.command_type
@@ -163,17 +162,21 @@ where
         tokio::time::Instant::now().saturating_duration_since(received_at),
     )
     .await?;
-    let forge_unavailable = forge_world_open
-        && !forge_world_open_selected(&session.admitted.continuity.selected_capabilities);
-    let mut input_permit = if forge_unavailable {
+    let forge_refused = forge_malformed
+        || (forge_world_open
+            && !forge_world_open_selected(&session.admitted.continuity.selected_capabilities));
+    // The replacement Forge bytes need no input grant. A pending Bank lookup still
+    // needs one to reconcile the original command ID.
+    let mut input_permit = if forge_refused && !session.reconcile_original_bank {
         None
     } else {
         authority
             .enter_input(session.admitted.game_session_id)
             .await
     };
-    let guard_deferred =
-        input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
+    let guard_deferred = input_permit.is_some()
+        && !forge_refused
+        && !guards(authority, &mut session.admitted, command).await?;
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
     }
@@ -199,8 +202,8 @@ where
     let second_logout = false;
     // A read that failed while a logout ran: the peer is gone once the result is written.
     let lost_while_logging_out = false;
-    // CAP-NEG-1: a command type owned by a capability the session did not select is refused
-    // like an unregistered one, before any decode or authority call.
+    // CAP-NEG-1: refuse an unselected command before its effect. Any Bank
+    // reconciliation here belongs to the original reserved command ID.
     // OPS-SAVE-2: the permit is held while the command runs, not while its result is
     // written, so the shutdown snapshot waits for the effect only.
     if input_permit.is_some()
@@ -241,8 +244,11 @@ where
     // A resumed original Bank operation must retain its historical outcome even
     // when this replacement input is deferred. Only a proven new command gets
     // the ordinary unavailable-input refusal below.
-    if guard_deferred && retained_bank.is_none() {
+    if retained_bank.is_none() && (guard_deferred || forge_refused) {
         drop(input_permit.take());
+        if forge_malformed {
+            return reject_malformed_forge(stream, session, command).await;
+        }
     }
     let npc_relocation = None;
     use oteryn_protocol_oteryn::loop_training::{
@@ -255,6 +261,7 @@ where
             && decode_offline_training_skill(command.payload).is_ok());
     if input_permit.is_some()
         && !guard_deferred
+        && !forge_refused
         && training_action
         && !authority
             .training_activity(session.admitted, command.command_type)
@@ -294,7 +301,7 @@ where
             .is_ok())
             || (command.command_type == 11 && decode_attack_target_intent(command.payload).is_ok())
             || (command.command_type == 23 && decode_logout_intent(command.payload).is_ok())
-            || forge_world_open
+            || (forge_world_open && !forge_refused)
             || walk_target.is_some())
     {
         session.target_walk = None;

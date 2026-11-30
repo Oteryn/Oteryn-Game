@@ -50,6 +50,7 @@ struct ForgeAuthority {
     holder_busy: bool,
     commands: SessionCommands,
     input_calls: Cell<usize>,
+    bank_command: Cell<Option<u64>>,
     calls: Cell<usize>,
     training_calls: Cell<usize>,
     walk: Option<WalkProbe>,
@@ -75,6 +76,15 @@ impl FreshAdmissionAuthority for ForgeAuthority {
     async fn enter_input(&self, _: GameSessionId) -> Option<InputPermit<'_>> {
         self.input_calls.set(self.input_calls.get() + 1);
         Some(InputPermit::ungated())
+    }
+
+    async fn resume_npc_bank(
+        &self,
+        _: ExactActorRef,
+        command: UseCommand,
+    ) -> Option<NpcTalkOutcome> {
+        assert_eq!(self.bank_command.replace(Some(command.command_id)), None);
+        None
     }
 
     async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
@@ -265,6 +275,7 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
                         holder_busy: busy,
                         commands: SessionCommands::default(),
                         input_calls: Cell::new(0),
+                        bank_command: Cell::new(None),
                         calls: Cell::new(0),
                         training_calls: Cell::new(0),
                         walk: None,
@@ -323,15 +334,30 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
 #[test]
 fn forge_world_open_resume_rejects_malformed_before_gameplay()
 -> Result<(), Box<dyn Error + Send + Sync>> {
-    resumed_malformed_forge(FULL, CommandStatus::Rejected, &[])
+    resumed_forge(FULL, false, CommandStatus::Rejected, &[])
 }
 
 #[test]
 fn forge_world_open_resume_replies_unavailable_with_either_capability_missing()
 -> Result<(), Box<dyn Error + Send + Sync>> {
-    for supported in [&FULL[..5], &[4, 6, 12, 14, CAPABILITY_FORGE_WORLD_OPEN_V1]] {
-        resumed_malformed_forge(
+    resumed_unavailable_forge(false)
+}
+
+#[test]
+fn forge_world_open_resume_replies_unavailable_for_well_formed_request()
+-> Result<(), Box<dyn Error + Send + Sync>> {
+    resumed_unavailable_forge(true)
+}
+
+fn resumed_unavailable_forge(well_formed: bool) -> Result<(), Box<dyn Error + Send + Sync>> {
+    for supported in [
+        &FULL[..4],
+        &FULL[..5],
+        &[4, 6, 12, 14, CAPABILITY_FORGE_WORLD_OPEN_V1],
+    ] {
+        resumed_forge(
             supported,
+            well_formed,
             CommandStatus::Accepted,
             &Status::Unavailable.encode(),
         )?;
@@ -339,8 +365,9 @@ fn forge_world_open_resume_replies_unavailable_with_either_capability_missing()
     Ok(())
 }
 
-fn resumed_malformed_forge(
+fn resumed_forge(
     supported: &'static [u32],
+    well_formed: bool,
     status: CommandStatus,
     expected_payload: &[u8],
 ) -> Result<(), Box<dyn Error + Send + Sync>> {
@@ -359,6 +386,7 @@ fn resumed_malformed_forge(
                         holder_busy: false,
                         commands: SessionCommands::default(),
                         input_calls: Cell::new(0),
+                        bank_command: Cell::new(None),
                         calls: Cell::new(0),
                         training_calls: Cell::new(0),
                         walk: None,
@@ -380,11 +408,12 @@ fn resumed_malformed_forge(
                             },
                         )
                     };
+                    let first = if well_formed { &valid[..] } else { &valid[..7] };
                     // Both retries must replay the refusal regardless of the replacement bytes.
                     let (end, frames) = drive_session(
                         &authority,
                         admitted,
-                        &[command(&valid[..7])?, command(&[])?, command(&valid)?],
+                        &[command(first)?, command(&[])?, command(&valid)?],
                     )
                     .await?;
                     let mut results = frames
@@ -410,7 +439,8 @@ fn resumed_malformed_forge(
                         );
                     }
                     assert!(results.next().is_none());
-                    assert_eq!(authority.input_calls.get(), 0, "entered gameplay input");
+                    assert_eq!(authority.input_calls.get(), 1);
+                    assert_eq!(authority.bank_command.get(), Some(command_id));
                     assert_eq!(authority.training_calls.get(), 0);
                     assert_eq!(authority.calls.get(), 0);
                     assert!(matches!(
@@ -493,6 +523,7 @@ fn forge_world_open_cancels_target_walk() -> Result<(), Box<dyn Error + Send + S
                         holder_busy: false,
                         commands: SessionCommands::default(),
                         input_calls: Cell::new(0),
+                        bank_command: Cell::new(None),
                         calls: Cell::new(0),
                         training_calls: Cell::new(0),
                         walk: Some(WalkProbe {

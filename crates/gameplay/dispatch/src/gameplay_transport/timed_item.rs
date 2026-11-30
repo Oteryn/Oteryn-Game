@@ -136,6 +136,11 @@ impl TimedRuntime {
             .unwrap_or_else(std::sync::PoisonError::into_inner)
     }
 
+    #[cfg(test)]
+    pub(super) fn imbuement_clocks_available_for_test(&self) -> bool {
+        self.imbuements.try_lock().is_ok()
+    }
+
     pub(super) fn suspended_imbuements(&self) -> Vec<String> {
         self.imbuement_clocks()
             .values()
