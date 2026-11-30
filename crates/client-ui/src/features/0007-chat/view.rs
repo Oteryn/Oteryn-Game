@@ -300,7 +300,11 @@ fn local_tab_text(panel: &ChatPanel, tab: &super::ChannelTab) -> String {
 }
 
 /// A channel tab shows its own lines; a dropped-lines marker belongs to every tab.
-fn channel_line(channel: &super::ChannelTab, line: &ChatLine, recipient: Option<&str>) -> bool {
+pub(super) fn channel_line(
+    channel: &super::ChannelTab,
+    line: &ChatLine,
+    recipient: Option<&str>,
+) -> bool {
     use super::ChannelTab;
     match (channel, line) {
         (ChannelTab::Room(room), ChatLine::Room { room: line, .. }) => room == line,
