@@ -208,20 +208,24 @@ impl PendingCallbacks {
 
 impl PendingCallbacks {
     pub(super) fn next_encounter_due_us(&self) -> Option<u64> {
-        self.timed
+        let timed = self.timed.lock().ok().and_then(|pending| {
+            pending
+                .iter()
+                .map(timed_encounter::TimedEncounter::next_due_us)
+                .min()
+        });
+        let visits = self.encounters.lock().ok().and_then(|visits| {
+            visits
+                .iter()
+                .filter_map(encounter::EncounterVisit::next_due_us)
+                .min()
+        });
+        let shared_trials = self
+            .shared_trials
             .lock()
-            .ok()?
-            .iter()
-            .map(|pending| pending.next_due_us())
-            .min()
-            .into_iter()
-            .chain(
-                self.shared_trials
-                    .lock()
-                    .ok()
-                    .and_then(|trials| trials.next_due()),
-            )
-            .min()
+            .ok()
+            .and_then(|trials| trials.next_due());
+        timed.into_iter().chain(visits).chain(shared_trials).min()
     }
 }
 
@@ -389,9 +393,10 @@ fn shared_added_source(
         || callback.selector.appearance != Some(appearance)
         || callback.selector.unique.is_some()
         || callback.selector.action.is_some()
-        || !(oteryn_gameplay_quests::quest::shared_world_progress::callbacks()
-            .iter()
-            .any(|expected| expected == callback)
+        || !(world_callbacks::light_period::owns(callback)
+            || oteryn_gameplay_quests::quest::shared_world_progress::callbacks()
+                .iter()
+                .any(|expected| expected == callback)
             || oteryn_gameplay_quests::quest::fire_feathered_native::callbacks()
                 .iter()
                 .any(|expected| expected == callback)
@@ -457,6 +462,9 @@ pub(super) fn matches(map: &BundleMap, callback: &Callback, key: u64) -> bool {
         || oteryn_gameplay_items::event_planting::world_change_item_source(key).is_some()
     {
         return shared_added_source(map, callback, key).is_some();
+    }
+    if world_callbacks::light_period::owns(callback) {
+        return false;
     }
     let Some((pos, ordinal)) = crate::map::view::placement_of(key) else {
         return false;

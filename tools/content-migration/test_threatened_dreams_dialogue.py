@@ -100,7 +100,9 @@ keywordHandler:addAliasKeyword({ "stag" })
         callback = authoring.kroazur_exit()['callbacks'][0]
         self.assertEqual(callback['selector'], {
             'position': {'x': 33591, 'y': 32321, 'floor': -10},
-            'unique': None, 'action': 25029, 'appearance': None})
+            'unique': None, 'action': 25029, 'appearance': None,
+            'native': {'position': {'x': 33591, 'y': 32321, 'floor': -10},
+                       'ordinal': 1, 'appearance': 10840}})
         self.assertEqual(callback['teleport'], {'x': 33619, 'y': 32306, 'floor': -9})
         self.assertEqual(callback['storage'], [])
         self.assertEqual(callback['offerings'], [])

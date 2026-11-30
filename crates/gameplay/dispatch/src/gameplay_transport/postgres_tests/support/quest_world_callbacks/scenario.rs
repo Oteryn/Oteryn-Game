@@ -173,7 +173,9 @@ fn scenario_case(
     let orcsoberfest = name.starts_with("authored-orcsoberfest-ferry");
     let katana_lever = name == "katana-hidden-lever";
     let hunter_hymn = name == "hunter-hymn-piano";
-    let native_crop = hot_cuisine_books || pinned_qc_world || orcsoberfest
+    let kroazur = name == "threatened-dreams-kroazur-entry";
+    let native_crop = hot_cuisine_books || pinned_qc_world
+        || kroazur
         || katana_lever
         || hunter_hymn
         || eroth_mirror
@@ -1239,7 +1241,24 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if orcsoberfest {
+        let world = if kroazur {
+            use crate::map::overlay::TilePos;
+            let room = callback.effects.encounter.as_ref().ok_or("Kroazur encounter")?;
+            let exit = room.visit_timeout.ok_or("Kroazur timeout")?.exit;
+            super::super::source_world_crop::compiled_region(
+                TilePos { x: room.room_min.x, y: room.room_min.y, floor: room.room_min.floor },
+                TilePos { x: exit.x, y: room.room_max.y, floor: exit.floor },
+                TilePos { x: start.x, y: start.y, floor: start.floor },
+                generation.native_gameplay().ok_or("Kroazur native policies")?,
+            )?
+        } else if oteryn_gameplay_quests::quest::world_callbacks::light_period::owns(&callback) {
+            use crate::map::overlay::TilePos;
+            let start = TilePos { x: start.x, y: start.y, floor: start.floor };
+            let source = TilePos { x: trigger.x, y: trigger.y, floor: trigger.floor };
+            super::super::source_world_crop::world(
+                start, source, start, generation.native_gameplay().ok_or("light-period native policies")?,
+            )?
+        } else if orcsoberfest {
             super::super::qc_pinned_world::crop(
                 generation.native_gameplay().ok_or("festival native policies")?,
                 start,
@@ -2455,6 +2474,10 @@ fn scenario_case(
                 admitted,
             ))
             .await?;
+        } else if kroazur {
+            Box::pin(super::super::threatened_dreams_kroazur_fixtures::exercise(
+                &mut owner, &mut admitted, &h, &callback,
+            )).await?;
         } else if qready_workbench {
             Box::pin(super::super::qready1_workbenches_fixtures::exercise(
                 &owner,

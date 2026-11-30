@@ -382,6 +382,16 @@ pub struct Encounter {
     /// Source phases run on the shared encounter owner after atomic party admission.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<EncounterPhase>,
+    /// Eject a fenced solo visitor and retire the encounter at its deadline.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub visit_timeout: Option<VisitTimeout>,
+}
+
+#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct VisitTimeout {
+    pub seconds: u32,
+    pub exit: Position,
 }
 
 #[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
@@ -1100,7 +1110,18 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 .phase
                 .is_some_and(|phase| super::super::podzilla::room(phase).is_some());
         if foreign_podzilla
-            || (delayed && !super::court_warlock::exact(callback))
+            || encounter.visit_timeout.is_some_and(|timeout| {
+            !personal_encounter
+                || source_party
+                || callback.trigger != Trigger::StepIn
+                || !callback.return_on_failure
+                || !callback.has_repeating_clock()
+                || !(1..=3_600).contains(&timeout.seconds)
+                || !pos(timeout.exit)
+                || in_room(timeout.exit)
+                || !matches!(encounter.players.as_slice(), [player]
+                    if callback.selector.native.as_ref().is_some_and(|source| source.position == player.from))
+        }) || (delayed && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
             || (encounter.minimum_level == 0 && !source_party && !callback.starts_merchant_wave())
             || if let Some(timing) = encounter.timing {
@@ -1369,6 +1390,55 @@ mod phase_tests {
         }))?;
         let encoded = serde_json::to_value(encounter)?;
         assert_eq!(encoded["phase"], "cults_boss_phase_closures");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod kroazur_visit_tests {
+    use super::*;
+
+    #[test]
+    fn kroazur_visit_requires_a_fenced_solo_step_and_clock() -> Result<(), String> {
+        let data = crate::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = super::super::load_for(data.catalogue())?;
+        let callback = callbacks
+            .iter()
+            .find(|callback| {
+                callback.key == "oteryn:quest-callback/threatened-dreams-kroazur-entry"
+            })
+            .ok_or("Kroazur entry")?;
+        let transition = super::super::primary_transition(callback)?;
+        assert_eq!(
+            data.catalogue().transition(&callback.key),
+            Some(&transition)
+        );
+        assert!(crate::quest::admission_binding::validate(&transition, true).is_ok());
+        assert!(crate::quest::admission_binding::validate(&transition, false).is_err());
+        let room = callback.effects.encounter.as_ref().ok_or("room")?;
+        assert_eq!(room.visit_timeout.ok_or("visit timeout")?.seconds, 600);
+        assert!(callback.operations().any(|operation| matches!(
+            operation.from,
+            crate::quest::reward_callbacks::StateCondition::ElapsedAtLeast { seconds: 7200 }
+        )));
+        let mut no_clock = callback.clone();
+        no_clock.state_operations.clear();
+        assert!(!valid(&no_clock));
+        let mut unbound = callback.clone();
+        unbound.requires_world_admission = false;
+        assert!(!valid(&unbound));
+        let mut wrong_exit = callback.clone();
+        wrong_exit
+            .effects
+            .encounter
+            .as_mut()
+            .ok_or("room")?
+            .visit_timeout
+            .as_mut()
+            .ok_or("timeout")?
+            .exit = room.players[0].to;
+        assert!(!valid(&wrong_exit));
         Ok(())
     }
 }

@@ -1979,6 +1979,55 @@ impl BundleFacts {
         true
     }
 
+    /// Reconcile a clock-owned, nonportable source under the map callback lock.
+    pub fn project_light_period_item(&self, pos: TilePos, appearance: u16, present: bool) -> bool {
+        let Some(id) = EntryId::world_change(pos, appearance) else {
+            return false;
+        };
+        if self.house_tile(pos) {
+            return false;
+        }
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        let source = view::EntrySource::Added(id);
+        let existing = states
+            .movement_items
+            .get(&pos)
+            .and_then(|entries| entries.iter().position(|entry| entry.source == source));
+        if present == existing.is_some() {
+            return true;
+        }
+        if states.position_reserved(pos) || (present && !states.has_capacity(2)) {
+            return false;
+        }
+        let Some(mut facts) = self.movement_item_facts(appearance) else {
+            return false;
+        };
+        let Some(revision) = states
+            .changed
+            .get(&id.get())
+            .map_or(0, |(revision, _)| *revision)
+            .checked_add(1)
+        else {
+            return false;
+        };
+        let states = Arc::make_mut(&mut states);
+        facts.pickupable = false;
+        facts.bound = true;
+        let entries = states.movement_items.entry(pos).or_default();
+        if let Some(index) = existing {
+            entries.remove(index);
+            if entries.is_empty() {
+                states.movement_items.remove(&pos);
+            }
+        } else {
+            entries.push(view::ComposedEntry { source, facts });
+        }
+        states.changed.insert(id.get(), (revision, facts));
+        true
+    }
+
     /// Remove a committed shared world source while retaining its revision fence.
     pub fn remove_world_change_callback_item(&self, key: u64, revision: u64) -> bool {
         let Some((_, x, y, z)) =
@@ -3297,6 +3346,47 @@ mod primal_pod_removal_tests {
         assert_eq!(states.movement_items.get(&tile).map(Vec::len), Some(1));
         assert!(states.solid_items.contains(&tile));
         assert_eq!(states.scene_reserved_capacity, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn light_period_projection_owns_one_nonportable_occurrence_and_fences_stale_targets()
+    -> Result<(), String> {
+        use view::MapFacts;
+        let item =
+            &oteryn_gameplay_quests::quest::world_callbacks::light_period::shared_items()?[0];
+        let pos = TilePos {
+            x: item.position.x,
+            y: item.position.y,
+            floor: item.position.floor,
+        };
+        let mut facts = BundleFacts::default();
+        facts.movement_definitions.insert(
+            item.appearance,
+            EntryFacts {
+                definition: MapDefinition::Item(NonZeroU32::MIN),
+                terrain_kind: None,
+                appearance_id: item.appearance,
+                blocks_projectile: false,
+                pickupable: true,
+                bound: false,
+                count: 1,
+                sub_type: 0,
+            },
+        );
+        let id = EntryId::world_change(pos, item.appearance).ok_or("light-period item identity")?;
+        assert!(facts.project_light_period_item(pos, item.appearance, true));
+        let first_revision = facts.object_revision(id.get());
+        assert!(facts.project_light_period_item(pos, item.appearance, true));
+        let entries = facts.movement_items(pos);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].source, view::EntrySource::Added(id));
+        assert!(!entries[0].facts.pickupable && entries[0].facts.bound);
+        assert_eq!(facts.object_revision(id.get()), first_revision);
+        assert!(facts.project_light_period_item(pos, item.appearance, false));
+        assert!(facts.movement_item(id.get()).is_none());
+        assert!(facts.project_light_period_item(pos, item.appearance, true));
+        assert!(facts.object_revision(id.get()) > first_revision);
         Ok(())
     }
 

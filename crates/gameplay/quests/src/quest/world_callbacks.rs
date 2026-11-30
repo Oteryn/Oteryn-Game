@@ -69,6 +69,7 @@ mod guarded_routes;
 mod ice_islands_tests;
 mod imported_explore;
 mod legacy_world_claims;
+pub mod light_period;
 pub use legacy_world_claims::{
     OUTFOX_CACHE, SERPENTINE_PEARL_CLAIM, legacy_world_claim, legacy_world_source_unique,
 };
@@ -682,6 +683,8 @@ impl Callback {
 struct Document {
     schema: u32,
     callbacks: Vec<Callback>,
+    #[serde(default)]
+    light_period_items: Vec<light_period::Binding>,
 }
 
 /// Shared World prerequisites for exact native source callbacks. Ordinary quest
@@ -903,8 +906,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
         "../../../../../content/quests/world-callbacks/rathleton-civic.json"
     ))?);
     callbacks.push(super::barbarian_mead::callback()?);
+    callbacks.extend(parse(light_period::CLOCK_CALLBACKS)?);
     callbacks.extend(parse(include_str!(
-        "../../../../../content/quests/world-callbacks/qready1-clocks.json"
+        "../../../../../content/quests/world-callbacks/threatened-dreams-kroazur.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/qd-steal-from-thieves.json"
@@ -1705,6 +1709,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             return Err(format!("invalid callback {}", callback.key));
         }
     }
+    light_period::validate(&document)?;
     Ok(document.callbacks)
 }
 

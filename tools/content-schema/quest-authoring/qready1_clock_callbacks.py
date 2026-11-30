@@ -220,8 +220,13 @@ def build(root=ROOT):
     }
     offers = [contribution(item, points, cauldron["selector"])
               for item, _, points in [*INGREDIENTS, (FIREWOOD, "firewood", 1)]]
+    light_period_items = [{
+        "callback": HERB,
+        "period": "night",
+        "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/event_raven_herb_bush.lua:1-28",
+    }]
     return {
-        OUTPUT: {"schema": 1, "callbacks": [cauldron, herb, *offers]},
+        OUTPUT: {"schema": 1, "callbacks": [cauldron, herb, *offers], "light_period_items": light_period_items},
         LANDMARK: landmark,
         REWARDS: rewards(),
         ROUNDS: rounds,

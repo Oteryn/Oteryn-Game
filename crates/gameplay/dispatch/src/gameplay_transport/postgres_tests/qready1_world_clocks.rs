@@ -20,7 +20,7 @@ fn qready1_bewitched_daily_callback_cannot_consume_fresh_offerings() -> TestResu
 }
 
 #[test]
-fn qready1_raven_herb_interval_real_dispatch() -> TestResult {
+fn raven_herb_light_period_and_cooldown_real_dispatch() -> TestResult {
     run(
         "qready1-threatened-raven-herb",
         Position {
