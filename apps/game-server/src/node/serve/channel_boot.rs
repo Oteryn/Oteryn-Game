@@ -474,6 +474,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         flower_month: false,
         down_the_drain: None,
         stampede: false,
+        lake_state: Default::default(),
         noodles_anchor: None,
         dog_lady: false,
         noodles_state: None,

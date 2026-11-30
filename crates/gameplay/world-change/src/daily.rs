@@ -194,6 +194,8 @@ pub struct DailyWorldChanges {
     #[serde(skip)]
     pub noodles_state: Option<crate::escort::EscortState>,
     #[serde(default)]
+    pub lake_state: crate::contribution::LakeState,
+    #[serde(default)]
     pub fire_from_the_earth: bool,
     #[serde(default)]
     pub world_counters: bool,
@@ -318,6 +320,7 @@ impl DailyWorldChanges {
             noodles_state: None,
             fire_from_the_earth,
             world_counters: true,
+            lake_state: Default::default(),
             thornfire_stage: 0,
             swamp_fever: None,
             poacher_caves: true,
@@ -518,6 +521,7 @@ mod tests {
                 fire_from_the_earth: false,
                 down_the_drain: Some(false),
                 world_counters: true,
+                lake_state: Default::default(),
                 thornfire_stage: 0,
                 swamp_fever: None,
                 poacher_caves: true,

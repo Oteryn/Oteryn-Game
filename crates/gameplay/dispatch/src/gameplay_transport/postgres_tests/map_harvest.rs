@@ -259,6 +259,7 @@ fn scenario(
                     grimvale_full_moon: false,
                     items: vec![(13842, (target_pos.x, target_pos.y, -target_pos.floor))],
                     trader: None,
+                    lake_state: None,
                     rotating_spawns: None,
                 })
             } else {

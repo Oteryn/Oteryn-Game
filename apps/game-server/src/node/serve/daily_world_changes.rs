@@ -54,6 +54,7 @@ fn map_changes(world: WorldId, changes: &DailyWorldChanges) -> crate::map::daily
         thornfire_stage: changes.thornfire_stage,
         grimvale_full_moon: changes.grimvale_full_moon,
         items: changes.items().collect(),
+        lake_state: Some(changes.lake_state),
         trader: changes.oriental_trader.map(|town| town.layer()),
         rotating_spawns: changes
             .spirit_grounds_binding()

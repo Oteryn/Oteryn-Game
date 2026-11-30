@@ -1,6 +1,6 @@
 {
   "schema_version": 1,
-  "input_sha256": "8fc46a7b9e5c3d2f317335a1a669e4bc701952ca0bb3a635618c0c78227580f8",
+  "input_sha256": "ca62148599b0c892d38ec8eee4b01594aea9c976ec228745711563c9f3a0d85b",
   "seed": 20261101,
   "prey_seconds": 7200,
   "presets": [
@@ -2415,7 +2415,6 @@
     "oteryn:creature.sugar_cube_worker",
     "oteryn:creature.sulphider",
     "oteryn:creature.sulphur_spouter",
-    "oteryn:creature.swamp_troll",
     "oteryn:creature.swampling",
     "oteryn:creature.swan_maiden",
     "oteryn:creature.swarmer",
@@ -3027,7 +3026,6 @@
     "oteryn:creature.sugar_cube_worker",
     "oteryn:creature.sulphider",
     "oteryn:creature.sulphur_spouter",
-    "oteryn:creature.swamp_troll",
     "oteryn:creature.swampling",
     "oteryn:creature.swan_maiden",
     "oteryn:creature.swarmer",

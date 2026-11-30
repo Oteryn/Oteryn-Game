@@ -17,6 +17,7 @@ pub const CATALOGUE_JSON: &str =
 #[serde(rename_all = "snake_case")]
 pub enum ContributionKind {
     Coal,
+    Corpses,
     Medicine,
     Votes,
 }
@@ -25,6 +26,7 @@ impl ContributionKind {
     pub fn key(self) -> &'static str {
         match self {
             Self::Coal => "coal",
+            Self::Corpses => "corpses",
             Self::Medicine => "medicine",
             Self::Votes => "votes",
         }
@@ -274,6 +276,7 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         "oriental_trader" => day.oriental_trader.is_some(),
         "grimvale" => day.grimvale_full_moon,
         "stampede" => day.stampede,
+        "twisted_waters" => day.lake_state != crate::contribution::LakeState::Clean,
         crate::escort::NOODLES_CHANGE => day.noodles_anchor.is_some(),
         "swamp_fever" => day.swamp_fever == Some(ContributionPhase::BelowThreshold),
         "down_the_drain" => day.down_the_drain == Some(true),

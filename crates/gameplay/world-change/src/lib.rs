@@ -2,6 +2,7 @@
 pub mod bindings;
 pub mod breach;
 pub mod content;
+pub mod contribution;
 pub mod counter;
 pub mod daily;
 pub mod decision;

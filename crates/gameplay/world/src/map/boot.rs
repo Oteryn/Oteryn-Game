@@ -1982,6 +1982,7 @@ pub mod tests {
                 grimvale_full_moon: false,
                 items: Vec::new(),
                 trader: None,
+                lake_state: None,
                 rotating_spawns: None,
             })
             .boot(WorldId::decode(&id(1))?, ChannelId::decode(&id(2))?, served)?;

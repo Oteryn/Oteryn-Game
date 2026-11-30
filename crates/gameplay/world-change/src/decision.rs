@@ -94,6 +94,7 @@ impl NativeDecision {
             swamp_fever: self.swamp_fever,
             down_the_drain: self.down_the_drain,
             stampede: false,
+            lake_state: Default::default(),
             noodles_anchor: None,
             dog_lady: false,
             noodles_state: None,

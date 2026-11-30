@@ -5,6 +5,7 @@ use super::{Dependencies, TestResult, prepare_current_session};
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1, MovementLocalPosition};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
+use oteryn_gameplay_world_change::contribution::{CORPSE_POLLUTION, LakeState};
 use oteryn_protocol_oteryn::world_object::{
     MapUseTarget, UseDisposition, UseIntent, UseTarget, WorldObjectTarget, encode_item_use_intent,
 };
@@ -564,9 +565,13 @@ fn gathering_scenario(
         let bag = "oteryn:item.tibia.i2854";
         let tool_key = format!("oteryn:item.tibia.i{tool}");
         let rod = tool_key.as_str();
+        let lake = matches!(target_id, 4610 | 12558..=12563);
+        let deposit = tool == 4178;
+        if lake {
+            seed_day(&harness, deps.admitted.world_id, target_id).await?;
+        }
         for key in [
             rod,
-            water,
             "oteryn:item.tibia.i3492",
             "oteryn:item.tibia.i3578",
         ] {
@@ -574,6 +579,9 @@ fn gathering_scenario(
                 native.item_policy(key, "definition-r1").is_some(),
                 "native fishing profile {key}"
             );
+        }
+        if !deposit {
+            assert!(native.item_policy(water, "definition-r1").is_some());
         }
         let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
         let sewer = in_sewers
@@ -584,31 +592,31 @@ fn gathering_scenario(
         } else {
             oteryn_gameplay_items::fishing::WORM
         };
+        let (offset_x, offset_y) = if sewer { (32736, 31168) } else if lake { (32608, 32640) } else { (0, 0) };
         let start = crate::map::overlay::TilePos {
-            x: if sewer { 32742 } else { 6 },
-            y: if sewer { 31168 } else { 0 },
+            x: offset_x + 6,
+            y: offset_y + if lake { 2 } else { 0 },
             floor: if sewer { -8 } else { -7 },
         };
         let (mut bytes, mut pins) = crate::map::boot::tests::bundle_with_item_ids(
             (bag, reference(bag).ok_or("bag")?.get() - 1),
             (water, reference(water).ok_or("water")?.get() - 1),
         );
-        if sewer {
-            // Place the fixture inside Crystal's Yalahar sewer rectangle. The original
-            // room at (7, 0, -7) cannot reach the location-qualified mechanical branch.
+        if sewer || lake {
+            // Move the room into the source bounds for location-qualified actions.
             let mut data = oteryn_world_bundle::bundle::read(&bytes)?;
-            data.manifest.world.min_x += 32736;
-            data.manifest.world.max_x += 32736;
-            data.manifest.world.min_y += 31168;
-            data.manifest.world.max_y += 31168;
-            data.manifest.world.floors = vec![-8];
+            data.manifest.world.min_x += offset_x;
+            data.manifest.world.max_x += offset_x;
+            data.manifest.world.min_y += start.y;
+            data.manifest.world.max_y += start.y;
+            data.manifest.world.floors = vec![start.floor];
             for sector in &mut data.sectors {
-                sector.floor = -8;
-                sector.sx += 32736 / 32;
-                sector.sy += 31168 / 32;
+                sector.floor = start.floor;
+                sector.sx += offset_x / 32;
+                sector.sy += offset_y / 32;
                 for tile in &mut sector.tiles {
-                    tile.x += 32736;
-                    tile.y += 31168;
+                    tile.x += offset_x;
+                    tile.y += start.y;
                 }
             }
             bytes = oteryn_world_bundle_compiler::bundle::write_with_npcs(
@@ -939,6 +947,7 @@ fn gathering_scenario(
         // sculpture material is issued the second handle, ahead of the tool.
         let counter = (admitted.continuity.item_view.handle_counter..).take(100_000)
             .find(|counter| {
+                if deposit { return true; }
                 let mut candidate = intent.clone();
                 candidate.target = UseTarget::Item(
                     std::num::NonZeroU64::new(counter + source_handle).unwrap_or(std::num::NonZeroU64::MAX),
@@ -1080,6 +1089,18 @@ fn gathering_scenario(
         } else {
             exchange(&owner, admitted, command_id, &payload, reference(rod)).await?
         };
+        if deposit {
+            assert_eq!(result, UseDisposition::Committed);
+            assert_deposit(&harness).await?;
+            let (_, replay, _) = exchange(&owner, next, command_id, &actual, None).await?;
+            assert_eq!(replay, UseDisposition::Committed);
+            assert_deposit(&harness).await?;
+            assert_next_save(&harness, deps.admitted.world_id).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         let actual_intent = oteryn_protocol_oteryn::world_object::decode_use_intent_target(
             &[4, 6, 11, 15, 18],
             &actual,
@@ -1127,6 +1148,9 @@ fn gathering_scenario(
         let live_yield: Option<i64> = sqlx::query_scalar("SELECT sum(quantity)::bigint FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1")
             .bind(format!("oteryn:item.tibia.i{}", yield_item.unwrap_or(5878))).fetch_one(&harness.pool).await?;
         assert_eq!(live_yield, yield_item.map(|_| 1));
+        if yield_item == Some(12557) {
+            assert_catch(&harness).await?;
+        }
         if carried && let Some(next_stage) = after {
             let minted: i64 = sqlx::query_scalar(
                 "SELECT count(*) FROM game_item_instances WHERE definition_production_key=$1 AND lifecycle=1",
@@ -1376,4 +1400,79 @@ fn gathering_scenario(
         drop(seal);
         harness.cleanup().await
     })
+}
+
+#[test]
+fn twisted_waters_wire_debits_corpse_and_replays_one_contribution() -> TestResult {
+    run_gathering(4178, LakeState::Clean.water(), None, None, true)
+}
+
+#[test]
+fn twisted_waters_wire_spends_water_and_worm_and_records_shimmer_catch() -> TestResult {
+    let water = LakeState::Dirty.water();
+    run_gathering(3483, water, Some(water - 3), Some(12557), true)
+}
+
+#[test]
+fn twisted_waters_wire_spent_water_refuses_a_cast() -> TestResult {
+    let spent = LakeState::Dirty.water() - 3;
+    run_gathering(3483, spent, Some(spent), None, false)
+}
+
+async fn seed_day(h: &Harness, world: crate::foundation::WorldId, water: u16) -> TestResult {
+    let mut day = crate::durability::world_event::changes::roll(world, 0, 0)?;
+    day.lake_state = if water == LakeState::Clean.water() {
+        LakeState::Clean
+    } else {
+        LakeState::Dirty
+    };
+    sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) VALUES(encode($1,'hex')::uuid,0,$2,'map-1',$2,$2,$2,'TIBIA_SERVER_SAVE_BERLIN_06',1,'2031-06-13T12:00:00Z','2031-06') ON CONFLICT DO NOTHING")
+        .bind(world.as_bytes().as_slice()).bind([1u8;32].as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_world_reset_active VALUES(encode($1,'hex')::uuid,0) ON CONFLICT DO NOTHING")
+        .bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
+    sqlx::query("INSERT INTO game_world_change_days(world_id,reset_epoch,decision) VALUES(encode($1,'hex')::uuid,0,$2)")
+        .bind(world.as_bytes().as_slice()).bind(serde_json::to_value(day)?).execute(&h.pool).await?;
+    if day.lake_state == LakeState::Clean {
+        sqlx::query("INSERT INTO game_world_change_tallies VALUES(encode($1,'hex')::uuid,0,'corpses',$2::text::numeric)")
+            .bind(world.as_bytes().as_slice()).bind((CORPSE_POLLUTION - 1).to_string()).execute(&h.pool).await?;
+    }
+    Ok(())
+}
+
+async fn assert_deposit(h: &Harness) -> TestResult {
+    let (quantity, lifecycle): (i64, i16) = sqlx::query_as("SELECT quantity,lifecycle FROM game_item_instances WHERE definition_production_key='oteryn:item.tibia.i4178'").fetch_one(&h.pool).await?;
+    assert_eq!((quantity, lifecycle), (0, 2));
+    let (count, tally): (i64, i64) = sqlx::query_as(
+        "SELECT count(*),max(resulting_tally)::bigint FROM game_world_change_contributions WHERE resource='corpses'",
+    ).fetch_one(&h.pool).await?;
+    assert_eq!((count, u64::try_from(tally)?), (1, CORPSE_POLLUTION));
+    let world = crate::foundation::WorldId::decode(&super::fixture::id(42))
+        .map_err(super::fixture::debug)?;
+    let day = h.root.world_changes(world, 0).await?.ok_or("current day")?;
+    assert_eq!(day.lake_state, LakeState::Clean);
+    Ok(())
+}
+
+async fn assert_catch(h: &Harness) -> TestResult {
+    let recorded: bool = sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_twisted_water_catches c JOIN game_item_craft_records r USING(transaction_id) WHERE c.character_id=r.character_id AND r.outputs->0->>'key'='oteryn:item.tibia.i12557')",
+    ).fetch_one(&h.pool).await?;
+    assert!(recorded);
+    let progress: i64 = sqlx::query_scalar(
+        "SELECT progress FROM game_character_achievement_progress WHERE achievement_key='oteryn:achievement/biodegradable'",
+    ).fetch_one(&h.pool).await?;
+    assert_eq!(progress, 1);
+    Ok(())
+}
+
+async fn assert_next_save(h: &Harness, world: crate::foundation::WorldId) -> TestResult {
+    for (epoch, expected) in [(1_i64, LakeState::Dirty), (2, LakeState::Clean)] {
+        sqlx::query("INSERT INTO game_world_reset_epochs(world_id,reset_epoch,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at,reset_month) SELECT world_id,$2,target_digest,map_revision,server_digest,client_digest,frame_digest,calendar,calendar_revision,activated_at+($2 * interval '1 day'),reset_month FROM game_world_reset_epochs WHERE world_id=encode($1,'hex')::uuid AND reset_epoch=0")
+            .bind(world.as_bytes().as_slice()).bind(epoch).execute(&h.pool).await?;
+        sqlx::query("UPDATE game_world_reset_active SET reset_epoch=$2 WHERE world_id=encode($1,'hex')::uuid")
+            .bind(world.as_bytes().as_slice()).bind(epoch).execute(&h.pool).await?;
+        let day = h.root.world_changes(world, u64::try_from(epoch)?).await?.ok_or("saved day")?;
+        assert_eq!(day.lake_state, expected);
+    }
+    Ok(())
 }
