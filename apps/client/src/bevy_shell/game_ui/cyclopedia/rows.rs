@@ -27,6 +27,13 @@ pub(super) fn project(tab: Tab, panel: &CyclopediaCharacterPanel) -> Vec<String>
                 })
                 .collect()
         }
+        Tab::KillCredits => panel
+            .kill_credits
+            .rows()
+            .into_iter()
+            .flatten()
+            .map(oteryn_client_ui::cyclopedia_death_details::kill_credit_label)
+            .collect(),
         Tab::Character(CharacterTab::Achievements) => {
             let Some(page) = &panel.achievements.page else {
                 return Vec::new();

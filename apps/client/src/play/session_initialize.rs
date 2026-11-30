@@ -42,10 +42,11 @@ pub(super) fn initialize<T: Stepper>(
         mailbox.party.typed_feedback = session.feature_selected(617);
     }
     outbox.properties_initialize(session);
-    outbox.analyser_initialize(session.feature_selected(10));
+    outbox.analyser_initialize_for_session(session);
     outbox
         .spell_catalog_initialize(session.feature_selected(287), session.feature_snapshot(100))?;
     outbox.battle_metadata_initialize(session.server_mechanic_selected(17));
+    outbox.live_status_initialize(session);
     outbox.bar_item_cooldowns_initialize(session.feature_selected(463));
     outbox.appearance_initialize(session);
     outbox.actor_motion_initialize(session.feature_selected(502));
@@ -60,12 +61,19 @@ pub(super) fn initialize<T: Stepper>(
         session.container_views(),
         session.feature_selected(446),
     );
+    outbox.container_windows_initialize(
+        session.open_corpse().unwrap_or_default(),
+        session.feature_selected(oteryn_session::container_tree::CAPABILITY_CONTAINER_PAGES_V1),
+    );
     outbox.target_walk_initialize(session.feature_selected(64));
     outbox.vitals(session.actor_vitals());
     outbox.channel_list_initialize(session.feature_snapshot(48));
     outbox.world_light_initialize(session.feature_snapshot(18));
     outbox.world_weather_initialize(session.feature_snapshot(22));
-    outbox.animus_initialize(session.animus_selected());
+    outbox.animus_initialize(
+        session.animus_selected(),
+        session.feature_selected(oteryn_session::animus_mastery::CAPABILITY_ANIMUS_MASTERY_XP_V1),
+    );
     outbox.wheel_initialize(
         session.wheel_selected(),
         session.feature_selected(oteryn_session::atelier::v2::CAPABILITY_GEM_ATELIER_V2),
@@ -84,15 +92,29 @@ pub(super) fn initialize<T: Stepper>(
     outbox.party_effects_initialize(session.feature_selected(280));
     outbox.potion_durations_initialize(session.feature_selected(381));
     outbox.death_protection_initialize(session.feature_selected(382));
+    outbox.death_report_extensions(
+        session
+            .feature_selected(oteryn_session::death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1),
+        session
+            .feature_selected(oteryn_session::death_protection::CAPABILITY_COMBAT_OCCURRENCES_V1),
+    );
     outbox.quest_initialize(session.quest_state());
     outbox.server_info_initialize(session.feature_selected(500));
     outbox.task_board_initialize(session.task_board_selected());
     outbox.task_board_weekly_results_initialize(session.feature_selected(474));
+    outbox.task_board_daily_bounty_initialize(
+        session.feature_selected(
+            oteryn_session::task_board::full::CAPABILITY_TASK_BOARD_DAILY_BOUNTY_V1,
+        ),
+    );
     outbox.stash_initialize(session.stash_selected());
     outbox.dialogue_initialize(session);
     outbox.npc_shop_initialize(session);
     outbox.prey_initialize(session.prey_selected());
-    outbox.daily_reward_initialize(session.daily_reward_selected());
+    outbox.daily_reward_initialize(
+        session.daily_reward_selected(),
+        session.feature_selected(oteryn_session::daily_reward::CAPABILITY_DAILY_REWARD_ACCESS_V1),
+    );
     outbox.boss_rewards_initialize(session.boss_rewards_selected());
     outbox.imbue_initialize(session.imbue_selected());
     outbox.player_trade_initialize(
@@ -136,6 +158,10 @@ pub(super) fn initialize<T: Stepper>(
         session.feature_selected(oteryn_session::cyclopedia_character::gallery::owned::CAPABILITY),
     );
     outbox.blessings_details_initialize(session.feature_selected(503));
+    outbox.blessing_holdings_initialize(
+        session
+            .feature_selected(oteryn_session::death_protection::CAPABILITY_DEATH_AND_BLESSINGS_V1),
+    );
     outbox.cyclopedia_character_extensions(
         session.feature_selected(
             oteryn_session::cyclopedia_character::CAPABILITY_CYCLOPEDIA_CHARACTER_VOCATION_V1,
@@ -145,6 +171,13 @@ pub(super) fn initialize<T: Stepper>(
         ),
     );
     outbox.holdings_initialize(session.feature_selected(506));
+    outbox.kill_credits_initialize(
+        session
+            .feature_selected(oteryn_session::death_protection::CAPABILITY_COMBAT_OCCURRENCES_V1),
+    );
+    outbox.movement_speed_initialize(session.feature_selected(
+        oteryn_session::cyclopedia_character::CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1,
+    ));
     outbox.cyclopedia_tracker_initialize(session.feature_selected(197));
     outbox.world_event_initialize(session.feature_selected(53));
     outbox.daily_boost_initialize(session.feature_selected(151));
@@ -152,7 +185,10 @@ pub(super) fn initialize<T: Stepper>(
         session.server_mechanic_selected(9),
         session.feature_selected(498),
     );
-    outbox.highscores_catalogue_initialize(session.feature_selected(507));
+    outbox.highscores_catalogue_initialize(
+        session.feature_selected(oteryn_session::highscores_catalogue::CAPABILITY),
+        session.feature_selected(oteryn_session::highscores_catalogue::CAPABILITY_BATTLEYE),
+    );
     outbox.tutorial_vocation_initialize(session.feature_selected(504));
     outbox.sanction_initialize(session.feature_selected(497));
     outbox.depot_search_initialize(session.server_mechanic_selected(153));
@@ -172,6 +208,15 @@ pub(super) fn initialize<T: Stepper>(
         session.server_mechanic_selected(154),
         session.feature_selected(450),
     );
+    {
+        use oteryn_client_runtime::cui3::store::{
+            CAPABILITY_NAME_INPUT_V1, browse::CAPABILITY_HOME_V1,
+        };
+        outbox.store_extensions_initialize(
+            session.server_mechanic_selected(CAPABILITY_HOME_V1),
+            session.server_mechanic_selected(CAPABILITY_NAME_INPUT_V1),
+        );
+    }
     outbox.store_tokens_initialize(session.server_mechanic_selected(479));
     outbox.premium_game_initialize(session.feature_selected(97));
     outbox.vip_presence_initialize(session.feature_selected(258), session.feature_selected(513));

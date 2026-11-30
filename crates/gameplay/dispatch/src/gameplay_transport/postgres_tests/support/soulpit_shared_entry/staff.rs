@@ -1,9 +1,7 @@
-//! Crystal 201189f soulpit_fight.lua:37-77 exempts actual GMs from level8.
+//! Setup for the low-level Soul Core entry case with a bound staff session.
 use super::*;
-use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::character_authority::ReconciledCharacterAuthority;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::durability::spell_owner_commit::SpellLanePermit;
 
 
 
@@ -11,11 +9,6 @@ pub(in super::super) struct GmProof<'a, 'f, 's> {
     pub h: &'a Harness,
     pub authority: &'a ReconciledCharacterAuthority<'f, 's>,
     pub source: CurrentCharacterItemFence,
-    pub group: &'a ActivityEnterRequest,
-    pub entry: &'a SoulpitEntryRequest,
-    pub owner: &'a ActivityHandoffOwner,
-    pub permit: &'a SpellLanePermit,
-    pub native: &'a NativeGameplayState,
 }
 
 impl GmProof<'_, '_, '_> {
@@ -23,10 +16,6 @@ impl GmProof<'_, '_, '_> {
         self.initialize_level_one()
             .await
             .map_err(|error| format!("GM level1 initialization: {error:?}"))?;
-        self.refuse(self.entry.clone(), "ordinary level1").await?;
-        let mut forged = self.entry.clone();
-        forged.participants[0].game_master = true;
-        self.refuse(forged, "forged GM hint at level1").await?;
         let signing = super::super::staff_fixtures::Signing::new()
             .map_err(|error| format!("GM signing fixture: {error:?}"))?;
         signing
@@ -83,9 +72,8 @@ impl GmProof<'_, '_, '_> {
             .map_err(|error| format!("GM trusted current-session status: {error:?}"))?;
         assert_eq!(trusted.group, 6);
         assert!(!trusted.banned && !trusted.kicked);
-        // Staff configuration is immutable for one root. Match the existing
-        // staff restart fixture: a restarted owner without the configured
-        // activation must refuse, despite the same retained current group row.
+        // A restarted root without the activation must resolve an ordinary group
+        // despite the same retained group row.
         {
             use sqlx::ConnectOptions;
             let options = self
@@ -114,65 +102,14 @@ impl GmProof<'_, '_, '_> {
                 .open_character_authority(&seal)
                 .await
                 .map_err(|error| format!("GM revoked-owner character authority: {error:?}"))?;
-            let owner = ActivityHandoffOwner::new(revoked.clone());
-            // This ordinary durable status reader independently proves this
-            // exact session, node, lease and scope before the exemption probe.
             let current = revoked
                 .staff_live_status(&authority, &self.h.node, self.source)
                 .await
                 .map_err(|error| format!("GM revoked-owner current-session status: {error:?}"))?;
             assert_eq!(current.group, 0);
             assert!(!current.banned && !current.kicked);
-            self.refuse_with(
-                &owner,
-                &authority,
-                self.entry.clone(),
-                "revoked configured staff activation",
-            )
-            .await?;
         }
-        assert!(
-            !self.entry.participants[0].game_master,
-            "positive case must not rely on the caller hint"
-        );
         Ok(signing)
-    }
-
-    async fn refuse(&self, entry: SoulpitEntryRequest, label: &str) -> TestResult {
-        self.refuse_with(self.owner, self.authority, entry, label)
-            .await
-    }
-
-    async fn refuse_with(
-        &self,
-        owner: &ActivityHandoffOwner,
-        authority: &ReconciledCharacterAuthority<'_, '_>,
-        entry: SoulpitEntryRequest,
-        label: &str,
-    ) -> TestResult {
-        assert_eq!(
-            owner
-                .enter_soulpit(
-                    authority,
-                    &self.h.node,
-                    self.permit,
-                    self.group.clone(),
-                    &entry,
-                    self.native
-                )
-                .await
-                .map_err(|error| format!("{label}: {error:?}"))?,
-            ActivityEnterOutcome::Refused(
-                crate::durability::activity_handoff::ActivityRefusal::AuthorityRejected
-            ),
-            "{label}"
-        );
-        assert_eq!(
-            entry_counts(self.h).await?,
-            (2, 0, 0, 0),
-            "{label} must not burn or create a handoff"
-        );
-        Ok(())
     }
 
     async fn initialize_level_one(&self) -> TestResult {

@@ -7,6 +7,8 @@ use crate::charm_wire::{
 use crate::item_view::ItemHandle;
 use crate::world_spatial_entities::EntityRef;
 
+/// Allows command 38 to report the current revision on Rejected and Stale results.
+pub const CAPABILITY_TIMED_ITEM_REFUSAL_REVISION_V1: u32 = 673;
 pub const CAPABILITY_TIMED_ITEM_V1: u32 = 39;
 pub const COMMAND_TYPE_TIMED_ITEM_INTENT: u32 = 38;
 pub const MAX_TIMED_ITEM_INTENT_BYTES: usize = 64;
@@ -131,11 +133,31 @@ pub fn decode_timed_item_intent(input: &[u8]) -> WireResult<TimedItemIntent> {
 }
 
 pub fn encode_timed_item_result(value: TimedItemResult) -> WireResult<Vec<u8>> {
+    encode_result(value, false)
+}
+
+pub fn encode_timed_item_result_with_refusal_revision(
+    value: TimedItemResult,
+) -> WireResult<Vec<u8>> {
+    encode_result(value, true)
+}
+
+fn encode_result(value: TimedItemResult, allow_refusal_revision: bool) -> WireResult<Vec<u8>> {
+    let refusal_revision = match value.disposition {
+        TimedDisposition::Rejected | TimedDisposition::Stale if allow_refusal_revision => {
+            value.revision
+        }
+        _ => 0,
+    };
     if value.charges.is_some_and(|n| n == 0 || n > 65_535)
         || value.remaining_ms.is_some_and(|n| n > 604_800_000)
         || ![0, 10_000].contains(&value.fee_gold)
         || (value.disposition != TimedDisposition::Ok
-            && value != TimedItemResult::refused(value.disposition))
+            && value
+                != TimedItemResult {
+                    revision: refusal_revision,
+                    ..TimedItemResult::refused(value.disposition)
+                })
     {
         return malformed();
     }
@@ -154,6 +176,14 @@ pub fn encode_timed_item_result(value: TimedItemResult) -> WireResult<Vec<u8>> {
 }
 
 pub fn decode_timed_item_result(input: &[u8]) -> WireResult<TimedItemResult> {
+    decode_result(input, false)
+}
+
+pub fn decode_timed_item_result_with_refusal_revision(input: &[u8]) -> WireResult<TimedItemResult> {
+    decode_result(input, true)
+}
+
+fn decode_result(input: &[u8], allow_refusal_revision: bool) -> WireResult<TimedItemResult> {
     if input.len() > MAX_TIMED_ITEM_RESULT_BYTES {
         return malformed();
     }
@@ -192,13 +222,60 @@ pub fn decode_timed_item_result(input: &[u8]) -> WireResult<TimedItemResult> {
             .and_then(|v| u32::try_from(v).ok())
             .ok_or(CyclopediaWireError::Malformed)?,
     };
-    encode_timed_item_result(value)?;
+    encode_result(value, allow_refusal_revision)?;
     Ok(value)
 }
 
 #[cfg(test)]
 mod tests {
     use super::*;
+    #[test]
+    fn timed_item_revision_refusals_keep_v1_field_order_and_layout() -> WireResult<()> {
+        for (disposition, legacy) in [
+            (TimedDisposition::Stale, [8, 3, 16, 0, 40, 0, 48, 0]),
+            (TimedDisposition::Rejected, [8, 2, 16, 0, 40, 0, 48, 0]),
+        ] {
+            let refusal = TimedItemResult::refused(disposition);
+            assert_eq!(encode_timed_item_result(refusal)?, legacy);
+            assert_eq!(decode_timed_item_result(&legacy)?, refusal);
+            let result = TimedItemResult {
+                revision: 9,
+                ..refusal
+            };
+            let mut current = legacy;
+            current[3] = 9;
+            assert_eq!(
+                encode_timed_item_result_with_refusal_revision(result)?,
+                current
+            );
+            assert_eq!(
+                decode_timed_item_result_with_refusal_revision(&current)?,
+                result
+            );
+        }
+        Ok(())
+    }
+
+    #[test]
+    fn timed_item_v1_decodes_legacy_stale_bytes_and_rejects_refusal_revisions() -> WireResult<()> {
+        let legacy = [8, 3, 16, 0, 40, 0, 48, 0];
+        let stale = TimedItemResult::refused(TimedDisposition::Stale);
+        assert_eq!(decode_timed_item_result(&legacy)?, stale);
+        assert_eq!(encode_timed_item_result(stale)?, legacy);
+        assert_eq!(
+            decode_timed_item_result(&[8, 3, 16, 9, 40, 0, 48, 0]),
+            Err(CyclopediaWireError::Malformed)
+        );
+        assert_eq!(
+            encode_timed_item_result(TimedItemResult {
+                revision: 9,
+                ..stale
+            }),
+            Err(CyclopediaWireError::Malformed)
+        );
+        Ok(())
+    }
+
     #[test]
     fn timed_item_codecs_are_bounded_and_closed() -> WireResult<()> {
         for action in [TimedAction::Inspect, TimedAction::Use, TimedAction::Repair] {
