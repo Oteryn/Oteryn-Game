@@ -8,6 +8,14 @@ fn runtime() -> ChannelRuntimeV1 {
         WorldId::decode(&[1, 0, 0, 0, 0, 1, 0x70, 0, 0x80, 0, 0, 0, 0, 0, 0, 1]).expect("world");
     crate::monster_summon::summon_execution_fixture_for_world(world).0
 }
+async fn drive(
+    runtime: &tokio::sync::Mutex<ChannelRuntimeV1>,
+    wake: &impl RespawnWake,
+    shutdown: &CancellationToken,
+) -> RespawnExit {
+    super::drive(runtime, wake, shutdown, |_, _| Ok(())).await
+}
+
 struct Wake {
     now: AtomicU64,
     stop: CancellationToken,

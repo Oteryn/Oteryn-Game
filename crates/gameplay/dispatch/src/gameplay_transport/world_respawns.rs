@@ -9,6 +9,8 @@ use sqlx::types::Uuid;
 
 #[path = "world_respawns/elemental.rs"]
 pub(super) mod elemental;
+#[path = "world_respawns/night_cycle.rs"]
+pub(super) mod night_cycle;
 
 pub(super) trait RespawnWake: OwnerClock {
     fn sleep_until(&self, due: SemanticTimeMicros) -> impl Future<Output = ()> + Send;
@@ -72,10 +74,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
         }
         let ordinary = async {
+            let mut night_cycle = night_cycle::NightCycle::default();
             drive(
                 &self.runtime,
                 &MonotonicRespawnWake::from_origin(self.clock_origin),
                 shutdown,
+                |runtime, utc_ms| night_cycle.tick_stag(self, runtime, utc_ms),
             )
             .await
         };
@@ -334,6 +338,10 @@ pub(super) async fn drive(
     runtime: &tokio::sync::Mutex<crate::foundation::ChannelRuntimeV1>,
     wake: &impl RespawnWake,
     shutdown: &CancellationToken,
+    mut drive_world_population: impl FnMut(
+        &mut crate::foundation::ChannelRuntimeV1,
+        Option<u64>,
+    ) -> Result<(), RespawnExit>,
 ) -> RespawnExit {
     let mut installed: Option<(ScopeRuntimeAssignmentBinding, MonsterRespawnJob)> = None;
     loop {
@@ -369,7 +377,9 @@ pub(super) async fn drive(
                 *previous = binding;
             }
             let now = wake.now().get();
-            job.pass(&mut runtime, now, wake.world_clock_utc_ms())?;
+            let utc_ms = wake.world_clock_utc_ms();
+            job.pass(&mut runtime, now, utc_ms)?;
+            drive_world_population(&mut runtime, utc_ms)?;
             job.next_owner_window(now)
                 .ok_or(RespawnExit::ClockExhausted)
         };
