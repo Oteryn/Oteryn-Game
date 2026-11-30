@@ -615,5 +615,6 @@
  "You cannot take this object.": "Nie możesz zabrać tego przedmiotu.",
  "Tracked drop: {item} from {creature}": "Śledzony łup: {item} z {creature}",
  "Item #{item}": "Przedmiot #{item}",
- "No recent drops match the tracked item selection\r\n": "Żaden z ostatnich łupów nie pasuje do wyboru śledzonych przedmiotów\r\n"
+ "No recent drops match the tracked item selection\r\n": "Żaden z ostatnich łupów nie pasuje do wyboru śledzonych przedmiotów\r\n",
+ "Moved {}. {} remaining.": "Przeniesiono {}. Pozostało {}."
 }

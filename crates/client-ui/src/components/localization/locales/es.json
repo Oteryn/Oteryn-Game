@@ -615,5 +615,6 @@
  "You cannot take this object.": "No puedes coger este objeto.",
  "Tracked drop: {item} from {creature}": "Botín rastreado: {item} de {creature}",
  "Item #{item}": "Objeto #{item}",
- "No recent drops match the tracked item selection\r\n": "Ningún botín reciente coincide con la selección de objetos rastreados\r\n"
+ "No recent drops match the tracked item selection\r\n": "Ningún botín reciente coincide con la selección de objetos rastreados\r\n",
+ "Moved {}. {} remaining.": "Se movieron {}. Quedan {}."
 }

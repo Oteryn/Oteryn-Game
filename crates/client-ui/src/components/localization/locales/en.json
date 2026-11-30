@@ -615,5 +615,6 @@
  "You cannot take this object.": "You cannot take this object.",
  "Tracked drop: {item} from {creature}": "Tracked drop: {item} from {creature}",
  "Item #{item}": "Item #{item}",
- "No recent drops match the tracked item selection\r\n": "No recent drops match the tracked item selection\r\n"
+ "No recent drops match the tracked item selection\r\n": "No recent drops match the tracked item selection\r\n",
+ "Moved {}. {} remaining.": "Moved {}. {} remaining."
 }
