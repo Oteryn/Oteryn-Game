@@ -141,7 +141,6 @@ pub(super) async fn settle_captured_endgame_death<K: AsRef<[u8]>>(
                 base_xp: source.raw_xp,
                 death_at_ms: source.death_at_ms,
                 death_at_us: source.death_at_us,
-                event_rate: 100,
                 died_at_unix_ms: 0,
                 shared: false,
                 party_id: None,
