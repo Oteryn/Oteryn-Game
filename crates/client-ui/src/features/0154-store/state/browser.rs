@@ -31,6 +31,77 @@ impl Default for Browser {
         }
     }
 }
+pub(super) const BLESSINGS_CATEGORY: &str = "consumables.blessings";
+
+pub fn open_blessings(panel: &mut StorePanel) -> Option<ServerMechanicCommand> {
+    if !panel.selected
+        || panel.pending
+        || panel.confirmed_purchase.is_some()
+        || panel.gift.confirmed.is_some()
+        || panel.gift.pending.is_some()
+    {
+        return None;
+    }
+    panel.category = BLESSINGS_CATEGORY.into();
+    panel.catalogue = None;
+    let command = super::protocol::catalogue(panel)?;
+    panel.open = true;
+    panel.product_navigation = panel.product_navigation.wrapping_add(1);
+
+    let browser = &mut panel.browser;
+    browser.category = BLESSINGS_CATEGORY.into();
+    browser.search.clear();
+    browser.recent = false;
+    browser.sort = 0;
+    browser.selected = 0;
+    browser.cursors = vec![String::new()];
+    if let Some(page) = &mut browser.page {
+        page.products.clear();
+        page.next.clear();
+    }
+    Some(command)
+}
+
+pub(super) fn apply_blessings(panel: &mut StorePanel, catalogue: store::StoreCataloguePage) {
+    let categories = panel.browser.page.take().map_or_else(
+        || {
+            vec![
+                b::Category {
+                    key: "featured".into(),
+                    parent: String::new(),
+                    title: tr!("Store").into(),
+                },
+                b::Category {
+                    key: BLESSINGS_CATEGORY.into(),
+                    parent: String::new(),
+                    title: tr!("Blessings").into(),
+                },
+            ]
+        },
+        |page| page.categories,
+    );
+    panel.browser.page = Some(b::Page {
+        categories,
+        products: catalogue
+            .offers
+            .into_iter()
+            .map(|offer| b::Product {
+                category: BLESSINGS_CATEGORY.into(),
+                revision: catalogue.catalog_revision.clone(),
+                offer,
+                artwork: b::Artwork::default(),
+            })
+            .collect(),
+        // The blessings catalogue fits on one page. Its cursor is a different type
+        // from the search and sort cursors returned by the Store browser.
+        next: String::new(),
+        total: catalogue.total_coins,
+        transferable: catalogue.transferable_coins,
+        transferable_known: true,
+    });
+    select_product(panel, 0);
+}
+
 pub fn browse(
     panel: &mut StorePanel,
     category: &str,
