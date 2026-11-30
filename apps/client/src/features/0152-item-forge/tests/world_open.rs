@@ -1,0 +1,241 @@
+use crate::combat_input::{CombatCommand, CombatReport, PlayCommand};
+use crate::play::{PlayLink, Stepper, mailbox::lock, play_channel};
+use oteryn_client_runtime::{
+    forge_preview,
+    raw_feature::FeatureCommand,
+    server_mechanic::ServerMechanicCommand,
+    world_interaction::{Action, Command},
+};
+use oteryn_client_ui::localization::{self, Language};
+use oteryn_renderer::TileCoord;
+use oteryn_session::{
+    CommandStatus, GatedCommandResult, LogoutResult, SessionError, SessionEvent, StepDirection,
+    StepOutcome,
+    forge_world_open::{CAPABILITY_FORGE_WORLD_OPEN_V1, COMMAND_TYPE_FORGE_WORLD_OPEN, Status},
+    item_forge::CAPABILITY_ITEM_FORGE_V1,
+    world_map::{MapDefinition, MapOrigin},
+};
+use std::{num::NonZeroU32, time::Duration};
+
+type TestResult<T = ()> = Result<T, Box<dyn std::error::Error>>;
+const BOTH: &[u32] = &[CAPABILITY_ITEM_FORGE_V1, CAPABILITY_FORGE_WORLD_OPEN_V1];
+
+struct Peer {
+    caps: &'static [u32],
+    reply: Status,
+    commands: Vec<ServerMechanicCommand>,
+    previews: Vec<FeatureCommand>,
+    ordinary_uses: usize,
+}
+
+impl Stepper for Peer {
+    fn server_mechanic_selected(&self, capability: u32) -> bool {
+        self.caps.contains(&capability)
+    }
+
+    async fn server_mechanic(
+        &mut self,
+        request: &ServerMechanicCommand,
+    ) -> Result<GatedCommandResult, SessionError> {
+        self.commands.push(request.clone());
+        Ok(GatedCommandResult {
+            command_id: 1,
+            status: CommandStatus::Accepted,
+            server_sequence: 1,
+            payload: self.reply.encode().into(),
+        })
+    }
+
+    async fn feature(
+        &mut self,
+        request: &FeatureCommand,
+    ) -> Result<GatedCommandResult, SessionError> {
+        self.previews.push(request.clone());
+        Ok(GatedCommandResult {
+            command_id: 2,
+            status: CommandStatus::Rejected,
+            server_sequence: 2,
+            payload: Vec::new(),
+        })
+    }
+
+    async fn world_context(&mut self, command: &Command, _: bool) -> Result<String, SessionError> {
+        assert_eq!(command.action, Action::Use);
+        self.ordinary_uses += 1;
+        Ok("Ordinary use handled".into())
+    }
+
+    async fn step(&mut self, _: StepDirection) -> Result<StepOutcome, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+
+    async fn serve(&mut self, _: Duration) -> Result<(), SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+
+    fn drain(&mut self) -> Vec<SessionEvent> {
+        Vec::new()
+    }
+
+    async fn combat(&mut self, _: CombatCommand) -> Result<CombatReport, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+
+    async fn logout(&mut self) -> Result<Option<LogoutResult>, SessionError> {
+        Err(SessionError::SessionUnusable)
+    }
+}
+
+async fn use_map_item(
+    caps: &'static [u32],
+    reply: Status,
+    floor: i16,
+) -> TestResult<(PlayLink, Peer)> {
+    let (link, mut rx, outbox) = play_channel();
+    outbox.world_context_initialize(true, false);
+    outbox.item_forge_initialize(caps.contains(&CAPABILITY_ITEM_FORGE_V1));
+    let mut map = super::super::feature_local_world_view::live_snapshot(101);
+    map.header.origin.floor = floor;
+    map.header.first_visible_floor = floor;
+    let tile = &mut map.tiles[0];
+    tile.position.floor = floor;
+    let mut forge = tile.items[0];
+    forge.origin = MapOrigin::BaseOrdinal {
+        ordinal: 7,
+        object_revision: 1,
+    };
+    forge.appearance_id = 37122;
+    tile.items[0].definition = MapDefinition::Terrain(NonZeroU32::MIN);
+    tile.items.push(forge);
+    let mut view = super::super::view()?;
+    view.set_live_map(&map)?;
+    {
+        let mut mailbox = lock(&link.mailbox);
+        mailbox.map = Some(Box::new(map));
+        mailbox.item_forge.preview.selected = caps.contains(&CAPABILITY_ITEM_FORGE_V1);
+    }
+
+    let menu = view
+        .world_context(TileCoord::new(101, 200), &link)
+        .ok_or("map item menu")?;
+    assert!(view.world_context_choose(&link, &menu, Action::Use));
+    let PlayCommand::WorldContext(command) = rx.try_recv()? else {
+        return Err("Use did not reach the world-context dispatcher".into());
+    };
+    let mut peer = Peer {
+        caps,
+        reply,
+        commands: Vec::new(),
+        previews: Vec::new(),
+        ordinary_uses: 0,
+    };
+    outbox.world_context_run(&mut peer, &command).await?;
+    assert!(!lock(&link.mailbox).world_context.pending);
+    assert!(rx.try_recv().is_err());
+    Ok((link, peer))
+}
+
+#[tokio::test]
+async fn forge_world_open_use_sends_published_stack_index_with_both_capabilities() -> TestResult {
+    let (_, peer) = use_map_item(BOTH, Status::Opened, 0).await?;
+    assert_eq!(
+        peer.commands,
+        [ServerMechanicCommand {
+            capability: CAPABILITY_FORGE_WORLD_OPEN_V1,
+            command_type: COMMAND_TYPE_FORGE_WORLD_OPEN,
+            payload: vec![101, 0, 200, 0, 0, 1, 2, 145],
+        }]
+    );
+    assert_eq!(peer.ordinary_uses, 0);
+    for caps in [
+        &[CAPABILITY_ITEM_FORGE_V1][..],
+        &[CAPABILITY_FORGE_WORLD_OPEN_V1][..],
+        &[],
+    ] {
+        let (link, peer) = use_map_item(caps, Status::Opened, 0).await?;
+        assert!(peer.commands.is_empty());
+        assert_eq!(peer.ordinary_uses, 1);
+        assert_eq!(
+            link.world_context_feedback().as_deref(),
+            Some("Ordinary use handled")
+        );
+    }
+    Ok(())
+}
+
+#[tokio::test]
+async fn forge_world_open_world_interaction_resolves_static_object_on_bundle_floor() -> TestResult {
+    let (link, peer) = use_map_item(BOTH, Status::Opened, -7).await?;
+    assert_eq!(
+        peer.commands,
+        [ServerMechanicCommand {
+            capability: CAPABILITY_FORGE_WORLD_OPEN_V1,
+            command_type: COMMAND_TYPE_FORGE_WORLD_OPEN,
+            payload: vec![101, 0, 200, 0, 7, 1, 2, 145],
+        }]
+    );
+    assert!(link.item_forge_panel().open);
+    Ok(())
+}
+
+#[tokio::test]
+async fn forge_world_open_opens_existing_panel_and_refreshes_preview() -> TestResult {
+    let (link, peer) = use_map_item(BOTH, Status::Opened, 0).await?;
+    assert!(link.item_forge_panel().open);
+    assert!(link.world_context_feedback().is_none());
+    assert_eq!(peer.previews.len(), 1);
+    assert_eq!(
+        peer.previews[0].kind,
+        forge_preview::COMMAND_TYPE_FORGE_PREVIEW
+    );
+    assert!(matches!(
+        forge_preview::Request::decode(&peer.previews[0].payload),
+        Some(forge_preview::Request {
+            selection: forge_preview::Selection::Browse { after: 0 },
+            ..
+        })
+    ));
+    Ok(())
+}
+
+#[tokio::test]
+async fn forge_world_open_refusals_show_localized_feedback_without_retrying() -> TestResult {
+    for (status, message) in [
+        (Status::NotAForge, "That object is not a Forge."),
+        (Status::OutOfReach, "The Forge is out of reach."),
+        (Status::Busy, "The Forge is busy. You may try again."),
+        (
+            Status::Unavailable,
+            "The Forge is unavailable in this session.",
+        ),
+    ] {
+        let (link, peer) = use_map_item(BOTH, status, 0).await?;
+        assert_eq!(peer.commands.len(), 1, "{status:?}");
+        assert!(peer.previews.is_empty(), "{status:?}");
+        assert!(!link.item_forge_panel().open, "{status:?}");
+        let localized = localization::translate(localization::current(), message);
+        let expected = if status == Status::NotAForge {
+            assert_eq!(peer.ordinary_uses, 1);
+            format!("{localized} Ordinary use handled")
+        } else {
+            assert_eq!(peer.ordinary_uses, 0);
+            localized.to_owned()
+        };
+        assert_eq!(
+            link.world_context_feedback().as_deref(),
+            Some(expected.as_str()),
+            "{status:?}"
+        );
+        for language in Language::ALL
+            .into_iter()
+            .filter(|lang| *lang != Language::En)
+        {
+            assert_ne!(
+                localization::translate(language, message),
+                message,
+                "{language:?}"
+            );
+        }
+    }
+    Ok(())
+}

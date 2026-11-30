@@ -616,5 +616,9 @@
  "Tracked drop: {item} from {creature}": "Spårat fynd: {item} från {creature}",
  "Item #{item}": "Föremål #{item}",
  "No recent drops match the tracked item selection\r\n": "Inga nya fynd matchar urvalet av spårade föremål\r\n",
- "Moved {}. {} remaining.": "{} flyttade. {} återstår."
+ "Moved {}. {} remaining.": "{} flyttade. {} återstår.",
+ "That object is not a Forge.": "Det där föremålet är ingen smedja.",
+ "The Forge is out of reach.": "Smedjan är utom räckhåll.",
+ "The Forge is busy. You may try again.": "Smedjan är upptagen. Du kan försöka igen.",
+ "The Forge is unavailable in this session.": "Smedjan är inte tillgänglig i den här sessionen."
 }

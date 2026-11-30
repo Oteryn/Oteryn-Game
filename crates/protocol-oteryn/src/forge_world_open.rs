@@ -14,6 +14,22 @@ pub struct Request {
 }
 
 impl Request {
+    pub fn encode(&self) -> [u8; 8] {
+        let [x_lo, x_hi] = self.x.to_le_bytes();
+        let [y_lo, y_hi] = self.y.to_le_bytes();
+        let [item_lo, item_hi] = self.item_type_id.to_le_bytes();
+        [
+            x_lo,
+            x_hi,
+            y_lo,
+            y_hi,
+            self.z,
+            self.stack_index,
+            item_lo,
+            item_hi,
+        ]
+    }
+
     pub fn decode(payload: &[u8]) -> Option<Self> {
         let &[x_lo, x_hi, y_lo, y_hi, z, stack_index, item_lo, item_hi] = payload else {
             return None;
@@ -47,6 +63,14 @@ impl Status {
 #[cfg(test)]
 mod tests {
     use super::*;
+
+    #[test]
+    fn forge_world_open_request_round_trips() -> Result<(), &'static str> {
+        let bytes = [0x23, 0x81, 0x45, 0x82, 7, 3, 0x02, 0x91];
+        let request = Request::decode(&bytes).ok_or("valid Forge request")?;
+        assert_eq!(request.encode(), bytes);
+        Ok(())
+    }
 
     #[test]
     fn decodes_exact_little_endian_request() {
