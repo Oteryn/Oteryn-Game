@@ -36,6 +36,7 @@ pub struct HouseBaseDecorationSet {
     pub before_key: String,
     pub after_key: String,
     pub intent: Vec<u8>,
+    pub rotate: bool,
     /// Server-resolved source House cell (the adjoining cell for a boundary window).
     pub house_cell: [i32; 3],
 }
@@ -228,6 +229,16 @@ impl DurabilityRoot {
                     lock_admission_relations(&mut tx).await?;
                     if !prove_current_incarnation(&mut tx, &node).await? {
                         return Err(DurabilityError::Unavailable);
+                    }
+                    if !request.rotate
+                        && !super::consume_transform::transform_allowed(
+                            &mut tx,
+                            context.fence().character_id,
+                            &request.before_key,
+                        )
+                        .await?
+                    {
+                        return Ok(UseDisposition::NotPossible);
                     }
                     let row = query(SET, &node, &context)
                         .bind(request.bundle.to_vec())

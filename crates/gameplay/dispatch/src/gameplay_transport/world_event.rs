@@ -89,15 +89,19 @@ pub(super) async fn use_board(
     let items = active.native_gameplay()?.item_index()?;
     // Crystal's world_board.lua registers 19236. The Fandom World Board
     // article identifies 19245 as the second orientation of the same object.
+    let matches_item = |key: &str| {
+        items
+            .revision(key)
+            .and_then(|revision| items.definition_ref("Item", key, revision))
+            == Some(reference)
+    };
     let is_board = ["oteryn:item.tibia.i19236", "oteryn:item.tibia.i19245"]
-        .iter()
-        .any(|key| {
-            items
-                .revision(key)
-                .and_then(|revision| items.definition_ref("Item", key, revision))
-                == Some(reference)
-        });
-    if !is_board || entry.pickupable {
+        .into_iter()
+        .any(matches_item);
+    let memorial = (31518..=31523)
+        .any(|id| matches_item(&format!("oteryn:item.tibia.i{id}")))
+        .then_some("oteryn:quest.golden_outfits_quest");
+    if (!is_board && memorial.is_none()) || entry.pickupable {
         return None;
     }
     if owner.states.spell_states.lock().await.is_dead(actor)
@@ -142,19 +146,29 @@ pub(super) async fn use_board(
         }) else {
             return Some(UseOutcome::rejected());
         };
-        // Like the Towncryer, read the robbery directly. The Board does not
-        // display the separate, byte-limited V1 World Event payload.
-        let Ok(announced) = owner
-            .root
-            .bank_robbery_board_announcement(
-                owner.character,
-                owner.holder,
-                fence,
-                owner.reset_epoch,
-            )
-            .await
-        else {
-            return Some(UseOutcome::rejected());
+        let feedback = if let Some(quest) = memorial {
+            let Ok(names) = owner
+                .root
+                .quest_memorial_names(owner.holder, fence, quest.into())
+                .await
+            else {
+                return Some(UseOutcome::rejected());
+            };
+            Some(memorial_feedback(&names))
+        } else {
+            let Ok(announced) = owner
+                .root
+                .bank_robbery_board_announcement(
+                    owner.character,
+                    owner.holder,
+                    fence,
+                    owner.reset_epoch,
+                )
+                .await
+            else {
+                return Some(UseOutcome::rejected());
+            };
+            announced.then(|| BOARD_LINE.to_owned())
         };
         let runtime = owner.runtime.lock().await;
         if owner.states.spell_states.lock().await.is_dead(actor)
@@ -170,11 +184,11 @@ pub(super) async fn use_board(
         {
             return Some(UseOutcome::rejected());
         }
-        if announced {
+        if let Some(feedback) = feedback {
             owner
                 .states
                 .chat
-                .push_quest_feedback(command.game_session_id, BOARD_LINE);
+                .push_quest_feedback(command.game_session_id, &feedback);
         }
         UseDisposition::Committed
     };
@@ -182,4 +196,19 @@ pub(super) async fn use_board(
         disposition,
         ..UseOutcome::rejected()
     })
+}
+
+fn memorial_feedback(names: &[String]) -> String {
+    if names.is_empty() {
+        return "The Golden Outfit memorial has no inscriptions yet.".into();
+    }
+    let mut line = format!(
+        "Golden Outfit commissioners: {}",
+        names[..names.len().min(20)].join(", ")
+    );
+    if names.len() > 20 {
+        line.push_str(", and others");
+    }
+    line.push('.');
+    line
 }

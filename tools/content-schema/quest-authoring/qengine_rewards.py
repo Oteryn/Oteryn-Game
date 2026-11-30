@@ -33,6 +33,7 @@ from jsonschema import Draft202012Validator
 ROOT = Path(__file__).resolve().parents[3]
 PIN = "9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d"
 GOLDEN_NPC_SOURCE = "data-global/npc/king_tibianus.lua"
+GOLDEN_ALTERNATE_NPCS = ("emperor_kruzak", "queen_eloise")
 PROVENANCE = "crystal-9f5a72c-quest-rewards-v1"
 DECISION = "owner:QENGINE-2:canonical-donor-outfit-and-atomic-quest-grants:2026-11-06"
 
@@ -247,6 +248,7 @@ def donor_inputs():
         "data/XML/imbuements.xml",
         "data-global/scripts/quests/25_years_of _tibia_quest/lord_retro_death.lua",
     ]
+    paths += [f"data-global/npc/{npc}.lua" for npc in GOLDEN_ALTERNATE_NPCS]
     paths += qmech_m39.source_paths()
     paths = sorted(set(paths))
     result = {}
@@ -2911,6 +2913,7 @@ def build():
         f"crystal:{PIN}:{GOLDEN_NPC_SOURCE}:131-200:sha256:{sha(inputs[GOLDEN_NPC_SOURCE])}",
         f"canonical:{path}:1#/records/{index}/definition:sha256:{sha(raw)}",
     ]
+    first_callback, first_offer = len(callbacks), len(offers)
     for bit, (suffix, topic, word) in enumerate(
         [
             ("base", 3, "armor"),
@@ -2975,6 +2978,18 @@ def build():
                 "reply": ["Choose armor, boots or helmet for your golden commission."],
             }
         )
+    king_callbacks, king_offers = callbacks[first_callback:], offers[first_offer:]
+    for npc in GOLDEN_ALTERNATE_NPCS:
+        donor = f"data-global/npc/{npc}.lua"
+        if golden_source_prices(inputs[donor]) != prices:
+            raise ValueError("Golden commissioners disagree on prices")
+        identity = f"oteryn:npc.{npc}"
+        sources = [f"crystal:{PIN}:{donor}:sha256:{sha(inputs[donor])}", golden_sources[1]]
+        callbacks.extend(
+            {**row, "key": row["key"].replace("/l10-", "/questpc7-commission-") + "-" + npc, "npc": identity, "sources": sources}
+            for row in king_callbacks
+        )
+        offers.extend({**row, "npc": identity} for row in king_offers)
     # The pinned Crystal Phillip contains no book quest dialogue.
     between = "between_the_lines_quest"
     book_stage = prefix + "between_the_lines/phase"

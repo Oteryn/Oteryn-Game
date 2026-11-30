@@ -81,6 +81,532 @@
   ],
   "callbacks": [
     {
+      "key": "oteryn:quest-reward/questpc7-commission-golden-base-emperor_kruzak",
+      "quest": "oteryn:quest.golden_outfits_quest",
+      "npc": "oteryn:npc.emperor_kruzak",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": {
+        "outfit": "oteryn:outfit.golden",
+        "addons": 0
+      },
+      "achievement": null,
+      "reply": [
+        "Thank you for your help."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/emperor_kruzak.lua:sha256:be8ed468050218e4486d879f8f4fdc6416f5c14bce8c4718fb52d46376470e08",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+      ],
+      "fee": {
+        "gold": 500000000,
+        "include_bank": true
+      },
+      "forbids_outfits": [
+        "oteryn:outfit.golden"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-commission-golden-base-owned-emperor_kruzak",
+      "quest": "oteryn:quest.golden_outfits_quest",
+      "npc": "oteryn:npc.emperor_kruzak",
+      "keywords": [
+        "already owned"
+      ],
+      "topic": 3,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your account already owns it. I have recorded this commission step."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/emperor_kruzak.lua:sha256:be8ed468050218e4486d879f8f4fdc6416f5c14bce8c4718fb52d46376470e08",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+      ],
+      "requires_outfits": [
+        "oteryn:outfit.golden"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-commission-golden-base-owned-queen_eloise",
+      "quest": "oteryn:quest.golden_outfits_quest",
+      "npc": "oteryn:npc.queen_eloise",
+      "keywords": [
+        "already owned"
+      ],
+      "topic": 3,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your account already owns it. I have recorded this commission step."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/queen_eloise.lua:sha256:6d20d616a1472fcacecaee7724bb870766c6f6328f45b6f2fbcb69b58f56a32e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+      ],
+      "requires_outfits": [
+        "oteryn:outfit.golden"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-commission-golden-base-queen_eloise",
+      "quest": "oteryn:quest.golden_outfits_quest",
+      "npc": "oteryn:npc.queen_eloise",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": {
+        "outfit": "oteryn:outfit.golden",
+        "addons": 0
+      },
+      "achievement": null,
+      "reply": [
+        "Thank you for your help."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/queen_eloise.lua:sha256:6d20d616a1472fcacecaee7724bb870766c6f6328f45b6f2fbcb69b58f56a32e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+      ],
+      "fee": {
+        "gold": 500000000,
+        "include_bank": true
+      },
+      "forbids_outfits": [
+        "oteryn:outfit.golden"
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-commission-golden-boots-emperor_kruzak",
+      "quest": "oteryn:quest.golden_outfits_quest",
+      "npc": "oteryn:npc.emperor_kruzak",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 5,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": {
+        "outfit": "oteryn:outfit.golden",
+        "addons": 1
+      },
+      "achievement": null,
+      "reply": [
+        "Thank you for your help."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/emperor_kruzak.lua:sha256:be8ed468050218e4486d879f8f4fdc6416f5c14bce8c4718fb52d46376470e08",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+      ],
+      "fee": {
+        "gold": 250000000,
+        "include_bank": true
+      },
+      "forbids_addons": [
+        {
+          "outfit": "oteryn:outfit.golden",
+          "addons": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-commission-golden-boots-owned-emperor_kruzak",
+      "quest": "oteryn:quest.golden_outfits_quest",
+      "npc": "oteryn:npc.emperor_kruzak",
+      "keywords": [
+        "already owned"
+      ],
+      "topic": 5,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your account already owns it. I have recorded this commission step."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/emperor_kruzak.lua:sha256:be8ed468050218e4486d879f8f4fdc6416f5c14bce8c4718fb52d46376470e08",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+      ],
+      "requires_addons": [
+        {
+          "outfit": "oteryn:outfit.golden",
+          "addons": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-commission-golden-boots-owned-queen_eloise",
+      "quest": "oteryn:quest.golden_outfits_quest",
+      "npc": "oteryn:npc.queen_eloise",
+      "keywords": [
+        "already owned"
+      ],
+      "topic": 5,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your account already owns it. I have recorded this commission step."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/queen_eloise.lua:sha256:6d20d616a1472fcacecaee7724bb870766c6f6328f45b6f2fbcb69b58f56a32e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+      ],
+      "requires_addons": [
+        {
+          "outfit": "oteryn:outfit.golden",
+          "addons": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-commission-golden-boots-queen_eloise",
+      "quest": "oteryn:quest.golden_outfits_quest",
+      "npc": "oteryn:npc.queen_eloise",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 5,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": {
+        "outfit": "oteryn:outfit.golden",
+        "addons": 1
+      },
+      "achievement": null,
+      "reply": [
+        "Thank you for your help."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/queen_eloise.lua:sha256:6d20d616a1472fcacecaee7724bb870766c6f6328f45b6f2fbcb69b58f56a32e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+      ],
+      "fee": {
+        "gold": 250000000,
+        "include_bank": true
+      },
+      "forbids_addons": [
+        {
+          "outfit": "oteryn:outfit.golden",
+          "addons": 1
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-commission-golden-complete-owned-emperor_kruzak",
+      "quest": "oteryn:quest.golden_outfits_quest",
+      "npc": "oteryn:npc.emperor_kruzak",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you for your help."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/emperor_kruzak.lua:sha256:be8ed468050218e4486d879f8f4fdc6416f5c14bce8c4718fb52d46376470e08",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+      ],
+      "completes": true,
+      "requires_addons": [
+        {
+          "outfit": "oteryn:outfit.golden",
+          "addons": 3
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-commission-golden-complete-owned-queen_eloise",
+      "quest": "oteryn:quest.golden_outfits_quest",
+      "npc": "oteryn:npc.queen_eloise",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Thank you for your help."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/queen_eloise.lua:sha256:6d20d616a1472fcacecaee7724bb870766c6f6328f45b6f2fbcb69b58f56a32e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+      ],
+      "completes": true,
+      "requires_addons": [
+        {
+          "outfit": "oteryn:outfit.golden",
+          "addons": 3
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-commission-golden-helmet-emperor_kruzak",
+      "quest": "oteryn:quest.golden_outfits_quest",
+      "npc": "oteryn:npc.emperor_kruzak",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 4,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 4
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": {
+        "outfit": "oteryn:outfit.golden",
+        "addons": 2
+      },
+      "achievement": null,
+      "reply": [
+        "Thank you for your help."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/emperor_kruzak.lua:sha256:be8ed468050218e4486d879f8f4fdc6416f5c14bce8c4718fb52d46376470e08",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+      ],
+      "fee": {
+        "gold": 250000000,
+        "include_bank": true
+      },
+      "forbids_addons": [
+        {
+          "outfit": "oteryn:outfit.golden",
+          "addons": 2
+        }
+      ],
+      "completes": true
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-commission-golden-helmet-owned-emperor_kruzak",
+      "quest": "oteryn:quest.golden_outfits_quest",
+      "npc": "oteryn:npc.emperor_kruzak",
+      "keywords": [
+        "already owned"
+      ],
+      "topic": 4,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 4
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your account already owns it. I have recorded this commission step."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/emperor_kruzak.lua:sha256:be8ed468050218e4486d879f8f4fdc6416f5c14bce8c4718fb52d46376470e08",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+      ],
+      "completes": true,
+      "requires_addons": [
+        {
+          "outfit": "oteryn:outfit.golden",
+          "addons": 2
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-commission-golden-helmet-owned-queen_eloise",
+      "quest": "oteryn:quest.golden_outfits_quest",
+      "npc": "oteryn:npc.queen_eloise",
+      "keywords": [
+        "already owned"
+      ],
+      "topic": 4,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 4
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "Your account already owns it. I have recorded this commission step."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/queen_eloise.lua:sha256:6d20d616a1472fcacecaee7724bb870766c6f6328f45b6f2fbcb69b58f56a32e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+      ],
+      "completes": true,
+      "requires_addons": [
+        {
+          "outfit": "oteryn:outfit.golden",
+          "addons": 2
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/questpc7-commission-golden-helmet-queen_eloise",
+      "quest": "oteryn:quest.golden_outfits_quest",
+      "npc": "oteryn:npc.queen_eloise",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 4,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 4
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": {
+        "outfit": "oteryn:outfit.golden",
+        "addons": 2
+      },
+      "achievement": null,
+      "reply": [
+        "Thank you for your help."
+      ],
+      "sources": [
+        "crystal:9f5a72c64b87b222a0c8f7c130dadf8e2f125c6d:data-global/npc/queen_eloise.lua:sha256:6d20d616a1472fcacecaee7724bb870766c6f6328f45b6f2fbcb69b58f56a32e",
+        "canonical:content/quests/definitions/quests-00100-00199.json:1#/records/52/definition:sha256:22f1cdf1dcc6008361611d108fe2357be5dd1f4bef6c7b1cc1b2d8f1828d5bdf"
+      ],
+      "fee": {
+        "gold": 250000000,
+        "include_bank": true
+      },
+      "forbids_addons": [
+        {
+          "outfit": "oteryn:outfit.golden",
+          "addons": 2
+        }
+      ],
+      "completes": true
+    },
+    {
       "key": "oteryn:quest-reward/questpc7-feaster-mission",
       "quest": "oteryn:quest.feaster_of_souls_quest",
       "npc": "oteryn:npc.para_norbert",
