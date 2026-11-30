@@ -31,6 +31,8 @@ const CRYSTAL: &str = "oteryn:item.tibia.i3043";
 /// Strike tier 1 consumes 20 protective charms (Canary `imbuements.xml`).
 const CHARM: &str = "oteryn:item.tibia.i11444";
 
+const GOLD_INGOT: &str = "oteryn:item.tibia.i9058";
+
 const ETCHER: &str = "oteryn:item.tibia.i51443";
 
 #[path = "imbuement/catalogue.rs"]
@@ -219,6 +221,12 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
             .await?;
         } else if details {
             super::item_look_fixtures::seed_main_backpack(&harness, &[(SWORD, 1), (CRYSTAL, 1)]).await?;
+        } else if elapsed {
+            super::item_look_fixtures::seed_main_backpack(
+                &harness,
+                &[(SWORD, 1), (GOLD_INGOT, 1), (GOLD_INGOT, 1)],
+            )
+            .await?;
         } else if shrine {
             super::item_look_fixtures::seed_main_backpack(
                 &harness,
@@ -238,6 +246,9 @@ pub(super) fn scenario(shrine: bool, elapsed: bool, details: bool, catalogue: bo
         let mut capabilities = vec![4, 6, 11, 12, 14, 15, 18, CAPABILITY_IMBUE_V1];
         if catalogue {
             capabilities.push(CAPABILITY_IMBUEMENT_SCROLL_CATALOGUE_V1);
+        }
+        if elapsed {
+            capabilities.push(oteryn_protocol_oteryn::inventory_capacity::CAPABILITY_INVENTORY_CAPACITY_V1);
         }
         if details {
             use oteryn_protocol_oteryn::imbuement_details::*;
