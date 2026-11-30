@@ -11,11 +11,13 @@ use crate::durability::db::{
 use crate::durability::runtime_scope_assignment::{
     NodeIncarnationProof, prove_current_incarnation,
 };
+use crate::durability::world_event::changes::timed_hatch;
 use crate::durability::{DurabilityError, DurabilityRoot};
 use crate::foundation::{ChannelId, ScopeOwnershipGeneration};
 use oteryn_gameplay_encounter_rules::raid::{
     CalendarDay, FiringState, MAX_CANDIDATES, RaidAction, RaidDefinition, RaidPolicy,
 };
+use oteryn_gameplay_world_change::owner::timed_hatch as hatch_policy;
 use sqlx::Row;
 use std::collections::BTreeSet;
 
@@ -182,6 +184,19 @@ impl DurabilityRoot {
                     before = reset.after().clone();
                 }
                 if before.retired { continue; }
+                let hatch = if hatch_policy::managed_raid(candidate.key.as_str()) {
+                    let Some(event) = hatch_policy::raid(candidate.key.as_str()) else { continue; };
+                    if candidate.calendar_window.is_none()
+                        || candidate.definition.despawn_after_ms != Some(event.hatch.lifetime_ms) {
+                        return Err(DurabilityError::InvalidStoredState);
+                    }
+                    if before.latest_firing.as_ref().is_some_and(|f| f.state == FiringState::Running) {
+                        continue;
+                    }
+                    let Some(season) = timed_hatch::due(&mut tx, request.world,
+                        request.reset_epoch, event, candidate.key.as_str(), request.now_ms).await? else { continue; };
+                    Some((event, season))
+                } else { None };
                 // The retained XML supplies physical waves; Grimvale's source
                 // state owns occurrence selection independently of XML odds.
                 let feroxa_definition = (candidate.key.as_str() == super::FEROXA_KEY).then(|| {
@@ -190,7 +205,12 @@ impl DurabilityRoot {
                     definition
                 });
                 let definition = feroxa_definition.as_ref().unwrap_or(&candidate.definition);
-                let action = if feroxa_definition.is_some() {
+                let action = if hatch.is_some() {
+                    RaidAction::ResolvedCheck {
+                        now_ms: request.now_ms, selected: true,
+                        firing_id: candidate.firing_id, bundle_digest: request.bundle_digest,
+                    }
+                } else if feroxa_definition.is_some() {
                     if request.now_ms < before.next_check_at_ms { continue; }
                     // The runner advances source Active under firing -> occurrence
                     // locks. Match that order before selected() locks the occurrence;
@@ -242,6 +262,10 @@ impl DurabilityRoot {
                         clock.minute_of_day % 60 == 4
                             && before.last_fired_at_ms.is_none_or(|last| last < clock.minute_started_at_ms)
                             && phase.is_some_and(|progress| progress.phase_one_active())
+                    } else if candidate.key.as_str() == "oteryn:raid.bewitched" {
+                        crate::durability::world_event::rounds::bewitched_wave_due(
+                            &mut tx, request.now_ms, before.last_fired_at_ms,
+                        ).await?
                     } else { interval_due };
                     let persistent_fired = !window.repeat && candidate.definition.despawn_after_ms.is_none()
                         && before.latest_firing.as_ref().is_some_and(|f| f.reset_epoch == request.reset_epoch);
@@ -274,6 +298,10 @@ impl DurabilityRoot {
                         .bind(candidate.firing_id.as_slice()).bind(request.world.as_bytes().as_slice())
                         .execute(&mut *tx).await?;
                     if targets.rows_affected() == 0 { return Err(DurabilityError::InvalidStoredState); }
+                    if let Some((event, season)) = hatch {
+                        timed_hatch::fired(&mut tx, request.world, event, season, request.reset_epoch,
+                            candidate.key.as_str(), candidate.firing_id).await?;
+                    }
                     if legacy { legacy_running = true; }
                     fired.push((candidate.firing_id, candidate.key));
                 }

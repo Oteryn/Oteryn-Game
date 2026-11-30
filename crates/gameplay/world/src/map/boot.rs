@@ -778,7 +778,10 @@ impl BundleWorld {
             sources.retain(|(points, _)| !points.is_empty());
         }
         if let Some(daily) = &self.daily {
-            sources.extend(super::daily::grimvale_spawns(self, daily, profile)?);
+            sources.extend(super::daily::grimvale_spawns(self, daily, &profile)?);
+            if let Some(variants) = &daily.variants {
+                super::daily::variant_spawns(self, variants, &mut sources, profile)?;
+            }
         }
         Some(sources)
     }
@@ -1258,6 +1261,154 @@ pub mod tests {
         crate::foundation::{ChannelRuntimeV1, GameSessionId, MovementLocalPosition, NodeId},
         oteryn_gameplay_content::content::channel_content_pin::ChannelContentPin,
     };
+
+    #[test]
+    fn nomads_projection_admits_only_selected_cache_and_spawn_points() -> Result<(), Box<dyn Error>>
+    {
+        use oteryn_gameplay_quests::quest::world_callbacks::{self, Trigger};
+        use oteryn_gameplay_world_change::variants::{NomadCamp, nomads};
+        use oteryn_world_bundle::{bundle, sector, writer};
+        let callbacks: Vec<_> = world_callbacks::load()?
+            .into_iter()
+            .filter(|row| row.quest == "oteryn:quest.authored.nomads_mini_world_change")
+            .collect();
+        assert!(!callbacks.is_empty());
+        let (bytes, mut load) = self::bundle();
+        let mut base = bundle::read(&bytes)?;
+        base.manifest.palette[0].key = "oteryn:terrain.tibia.i231".into();
+        let source = nomads(None)?;
+        let mut spawn_cells = BTreeSet::new();
+        for spawn in source
+            .group
+            .variants
+            .iter()
+            .flat_map(|variant| &variant.spawns)
+        {
+            spawn_cells.insert(spawn.position);
+        }
+        let mut sectors = std::collections::BTreeMap::new();
+        for (x, y, z) in spawn_cells.iter().copied() {
+            base.manifest.world.max_x = base.manifest.world.max_x.max(x + 1);
+            base.manifest.world.max_y = base.manifest.world.max_y.max(y + 1);
+            sectors
+                .entry((-z, x / 32, y / 32))
+                .or_insert_with(Vec::new)
+                .push(sector::Tile {
+                    x,
+                    y,
+                    flags: 0,
+                    house: 0,
+                    zones: Vec::new(),
+                    items: vec![sector::Item {
+                        palette: 0,
+                        depth: 0,
+                        attrs: Default::default(),
+                    }],
+                });
+        }
+        for row in &callbacks {
+            let at = row.selector.position.ok_or("camp position")?;
+            base.manifest.world.max_x = base.manifest.world.max_x.max(at.x + 1);
+            base.manifest.world.max_y = base.manifest.world.max_y.max(at.y + 1);
+        }
+        base.sectors
+            .extend(sectors.into_iter().map(|((floor, sx, sy), mut tiles)| {
+                tiles.sort_by_key(|tile| (tile.y, tile.x));
+                bundle::Sector {
+                    floor,
+                    sx,
+                    sy,
+                    tiles,
+                }
+            }));
+        base.sectors
+            .sort_by_key(|sector| (sector.floor, sector.sy, sector.sx));
+        let bytes = writer::write(&base.manifest, &base.sectors, &Default::default())?;
+        load.digest = bundle::read(&bytes)?.digest;
+        for camp in NomadCamp::ALL.map(Some).into_iter().chain([None]) {
+            let selected = nomads(camp)?;
+            let day = super::super::daily::DailyMap {
+                seed: [0; 32],
+                fungus: false,
+                grimvale_full_moon: false,
+                items: Vec::new(),
+                seasonal_items: Vec::new(),
+                trader: None,
+                variants: Some(selected.clone()),
+            };
+            let world = check(bytes.clone(), pins(load.clone(), 2))?
+                .with_daily_map(day)
+                .boot(
+                    WorldId::decode(&id(1))?,
+                    ChannelId::decode(&id(2))?,
+                    |key| {
+                        items(key).or_else(|| {
+                            let appearance = super::super::palette_appearance(key)?;
+                            Some(ItemDefinition {
+                                reference: std::num::NonZeroU32::new(u32::from(appearance) + 1)?,
+                                solid: Some(false),
+                                blocks_projectile: false,
+                                pickupable: false,
+                                door: false,
+                            })
+                        })
+                    },
+                )?;
+            for row in &callbacks {
+                let at = row.selector.position.ok_or("cache selector position")?;
+                let pos = TilePos {
+                    x: at.x,
+                    y: at.y,
+                    floor: at.floor,
+                };
+                let placement =
+                    crate::map::view::placement_key(pos, u8::from(row.trigger == Trigger::Use))
+                        .ok_or("cache placement")?;
+                let matching = camp.is_some_and(|camp| {
+                    row.world_change
+                        .as_deref()
+                        .and_then(|key| key.strip_prefix("nomads/"))
+                        == Some(camp.key())
+                });
+                assert_eq!(
+                    world.facts().quest_callback_matches(
+                        placement,
+                        row.selector.unique,
+                        row.selector.action,
+                        row.selector.appearance
+                    ),
+                    matching,
+                    "{}",
+                    row.key
+                );
+                if matching && row.trigger == Trigger::StepIn {
+                    assert!(world.enterable(pos));
+                }
+            }
+            let spawns = world
+                .activation_spawns(|_| Some((100, false)))
+                .ok_or("spawn facts")?;
+            let points: BTreeSet<_> = spawns
+                .into_iter()
+                .flat_map(|(points, _)| points.into_iter())
+                .map(|point| (point.position, point.creature))
+                .collect();
+            let expected: BTreeSet<_> = selected
+                .active()
+                .into_iter()
+                .flat_map(|variant| &variant.spawns)
+                .map(|spawn| {
+                    let (x, y, z) = spawn.position;
+                    (
+                        (i32::from(x), i32::from(y), i16::from(z)),
+                        spawn.creature.clone(),
+                    )
+                })
+                .collect();
+            assert_eq!(points, expected);
+        }
+        Ok(())
+    }
 
     /// SPAWN-1b (Codex P1 on #1981): a bundle source stays one runtime source whatever its
     /// points mix, including timed points and sources comprised entirely of them.
@@ -1983,7 +2134,9 @@ pub mod tests {
                 fungus: true,
                 grimvale_full_moon: false,
                 items: Vec::new(),
+                seasonal_items: Vec::new(),
                 trader: None,
+                variants: None,
             })
             .boot(WorldId::decode(&id(1))?, ChannelId::decode(&id(2))?, served)?;
         assert_eq!(world.base().digest(), load.digest);

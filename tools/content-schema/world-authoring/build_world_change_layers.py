@@ -8,8 +8,10 @@ from __future__ import annotations
 
 import argparse
 import hashlib
+import json
 from pathlib import Path
 
+from build_spider_nest import ROOT, append_layers, donor_bytes, recipe
 from otbm_reader import read_tiles
 from project_reset_variants import project, render_layers
 
@@ -71,14 +73,58 @@ def extract(donor: Path) -> dict:
     }
 
 
+def river_layers(world_map: Path) -> list[dict]:
+    """Extract the exact North Zao river footprint from the pinned base map."""
+    raw = world_map.read_bytes()
+    if hashlib.sha256(raw).hexdigest() != "c0549a4c94e1706861252a6cd7db7a3545cdd2f96259f405c5481e45d02a3f85":
+        raise ValueError("River Runs Deep requires the pinned Crystal world.otbm")
+    flowing = []
+
+    def tile(x, y, z, flags, house, zones, items):
+        if not (33400 <= x < 33500 and 31500 <= y < 31600 and z == 11
+                and any(i == 13989 for i, _, _ in items)):
+            return
+        if house is not None or zones or any(
+            depth or set(attrs) - {4, 5, 15} or attrs.get(15, 0)
+            for _, depth, attrs in items
+        ):
+            raise ValueError(f"unsupported river tile at {(x, y, z)}")
+        flowing.append({"position": [x, y, z], "flags": flags,
+                        "entries": [[i, a.get(4), a.get(5)] for i, _, a in items]})
+
+    read_tiles(raw, tile)
+    if len(flowing) != 102:
+        raise ValueError("River Runs Deep footprint differs from the qualified source")
+    flowing.sort(key=lambda row: (row["position"][2], row["position"][1], row["position"][0]))
+    dry = [{**row, "entries": [[231 if i == 13989 else i, a, u]
+                               for i, a, u in row["entries"]]} for row in flowing]
+    blob = hashlib.sha1(b"blob " + str(len(raw)).encode() + b"\0" + raw).hexdigest()
+    return [{"key": "river_runs_deep/" + variant, "source": "data-global/world/world.otbm",
+             "blob": blob, "tiles": tiles}
+            | ({"successor_appearances": [13988]} if variant == "flowing" else {})
+            for variant, tiles in [("dry", dry), ("flowing", flowing)]]
+
+
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
-    parser.add_argument("--donor", type=Path, required=True)
+    source = parser.add_mutually_exclusive_group(required=True)
+    source.add_argument("--donor", type=Path)
+    source.add_argument("--refresh-river", type=Path,
+                        help="Refresh the river from world.otbm and retain other generated layers")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
-    result = project(extract(args.donor))
+    spider = recipe(ROOT)
+    if args.donor:
+        result = extract(args.donor)
+        world_map = args.donor / "data-global/world/world.otbm"
+    else:
+        result = json.loads(donor_bytes(args.out.read_bytes(), spider))
+        world_map = args.refresh_river
+    result["layers"] = [
+        layer for layer in result["layers"] if not layer["key"].startswith("river_runs_deep/")
+    ] + river_layers(world_map)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(render_layers(result))
+    args.out.write_bytes(append_layers(render_layers(project(result)).encode(), spider))
 
 
 if __name__ == "__main__":

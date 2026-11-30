@@ -16,10 +16,12 @@ import build_source_item_profiles as source
 from build_spell_item_identities import BINDINGS, binding_index, bind_profiles
 from event_item_identity import source_evidence
 sys.path.insert(0, str(ROOT / 'tools/content-schema/world-authoring'))
+from build_spider_nest import project_layers, recipe
 from build_world_change_layers import BLOBS as WORLD_LAYER_BLOBS
 from build_world_change_layers import PREFIX as WORLD_LAYER_PREFIX
 from build_world_change_layers import REVISION as WORLD_LAYER_REVISION
 from project_reset_variants import SOURCE as RESET_VARIANT_SOURCE
+from project_reset_variants import render_layers
 from project_reset_variants import variants as reset_variants
 
 PATH = 'tools/content-schema/native-gameplay/event-item-profiles.json'
@@ -42,25 +44,44 @@ def world_layers(root):
     reset_source = root / RESET_VARIANT_SOURCE.relative_to(ROOT)
     expected_reset = list(reset_variants(json.loads(reset_source.read_bytes())))
     reset_keys = {layer['key'] for layer in expected_reset}
-    authored = sorted((layer for layer in layers if layer['key'] in reset_keys),
-                      key=lambda layer: layer['key'])
-    if json.dumps(authored, sort_keys=True) != json.dumps(
+    authored_reset = sorted((layer for layer in layers if layer['key'] in reset_keys),
+                            key=lambda layer: layer['key'])
+    if json.dumps(authored_reset, sort_keys=True) != json.dumps(
             sorted(expected_reset, key=lambda layer: layer['key']), sort_keys=True):
         raise ValueError('EVENT_WORLD_LAYER_SOURCE_DRIFT')
-    layers = [layer for layer in layers if layer['key'] not in reset_keys]
+    donor = [layer for layer in layers if layer['key'] in WORLD_LAYER_BLOBS]
+    encounter = recipe(root)
+    encounter_layers = project_layers(encounter)
+    encounter_keys = {layer['key'] for layer in encounter_layers}
+    authored = [layer for layer in layers if layer['key'] in encounter_keys]
+    reset_keys |= {'river_runs_deep/dry', 'river_runs_deep/flowing'}
+    expected_keys = WORLD_LAYER_BLOBS.keys() | encounter_keys | reset_keys
+    if ({layer['key'] for layer in layers} != expected_keys
+            or len(layers) != len(expected_keys)
+            or document.get('encounters') != [encounter] or authored != encounter_layers):
+        raise ValueError('EVENT_WORLD_ENCOUNTER_LAYER_DRIFT')
     if (document.get('schema') != 'OTERYN_WORLD_CHANGE_LAYERS/v1'
             or document.get('source_revision') != WORLD_LAYER_REVISION
-            or len(layers) != len(WORLD_LAYER_BLOBS)
-            or {layer['key'] for layer in layers} != WORLD_LAYER_BLOBS.keys()
+            or len(donor) != len(WORLD_LAYER_BLOBS)
+            or {layer['key'] for layer in donor} != WORLD_LAYER_BLOBS.keys()
             or any(layer['source'] != WORLD_LAYER_PREFIX + layer['key'] + '.otbm'
-                   or layer.get('blob') != WORLD_LAYER_BLOBS[layer['key']] for layer in layers)):
+                   or layer.get('blob') != WORLD_LAYER_BLOBS[layer['key']] for layer in donor)):
         raise ValueError('EVENT_WORLD_LAYER_SOURCE_DRIFT')
     for layer in layers:
         for tile in layer['tiles']:
             for entry in tile['entries']:
                 if len(entry) != 3 or type(entry[0]) is not int or not 0 < entry[0] <= 65535:
                     raise ValueError('EVENT_WORLD_LAYER_ITEM_ID')
-    return layers
+    return donor
+
+
+def world_layer_digest(root):
+    donor = {
+        'schema': 'OTERYN_WORLD_CHANGE_LAYERS/v1',
+        'source_revision': WORLD_LAYER_REVISION,
+        'layers': world_layers(root),
+    }
+    return hashlib.sha256(render_layers(donor).encode()).hexdigest()
 
 
 def world_layer_item_ids(root):
@@ -237,7 +258,7 @@ def capture(canary, crystal):
                                           ('canary-47dfd51f/data/items/items.xml', secondary_raw),
                                           ('crystal-201189f/data/items/items.xml', xml_raw),
                                           ('crystal-201189f/' + WORLD_DOOR_SOURCE, door_raw)]] + loader_sources + layer_sources,
-            'world_layers_sha256': hashlib.sha256((ROOT / WORLD_LAYERS).read_bytes()).hexdigest(),
+            'world_layers_sha256': world_layer_digest(ROOT),
             'event_actions_sha256': hashlib.sha256((ROOT / ACTIONS).read_bytes()).hexdigest(),
             'novelty_actions_sha256': hashlib.sha256((ROOT / NOVELTY).read_bytes()).hexdigest(),
             'world_layer_item_ids': sorted(layer_donors),
@@ -280,7 +301,7 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
             or overlay['world_layer_item_ids'] != sorted(world_layer_item_ids(root))
             or [(row['locked'], row['closed'], row['open']) for row in overlay['world_door_families']]
                 != world_door_families(root)
-            or overlay['world_layers_sha256'] != hashlib.sha256((root / WORLD_LAYERS).read_bytes()).hexdigest()
+            or overlay['world_layers_sha256'] != world_layer_digest(root)
             or overlay['event_actions_sha256'] != hashlib.sha256((root / ACTIONS).read_bytes()).hexdigest()
             or overlay['novelty_actions_sha256'] != hashlib.sha256((root / NOVELTY).read_bytes()).hexdigest()
             or overlay['canonical_identity_unavailable_evidence'] != []

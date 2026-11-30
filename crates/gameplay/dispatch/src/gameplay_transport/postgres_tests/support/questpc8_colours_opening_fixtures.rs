@@ -134,3 +134,54 @@ async fn quantity(h: &Harness, item: u16) -> TestResult<i64> {
 async fn stage(h: &Harness) -> TestResult<i64> {
     Ok(sqlx::query_scalar("SELECT coalesce((SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2),-1)").bind(id(41).as_slice()).bind(STAGE).fetch_one(&h.pool).await?)
 }
+
+pub(super) async fn intake_and_claim(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+) -> TestResult {
+    use super::grizzly_npc_fixtures::wire::{talk, talk_refused};
+    const QUEST: &str = "oteryn:quest.authored.the_colours_of_magic";
+    const COLOUR: &str = "oteryn:quest-progress/chosen/colours/colour";
+
+    admitted.continuity.selected_capabilities =
+        crate::gameplay_transport::capabilities::SelectedCapabilities::select(
+            owner.offered_capabilities(), &[3, 4, 6, 11, 15, 18],
+        ).ok_or("NPC and Item capabilities")?;
+    let npc = super::questpc8_wrath_opening_fixtures::install(
+        owner, admitted, "oteryn:npc.nathaniel",
+    ).await?;
+    super::questpc8_mystery_geometry_fixtures::arrive(owner, admitted,
+        crate::map::overlay::TilePos { x: 33353, y: 31410, floor: -8 }).await?;
+    owner.refresh_quest_session(admitted.game_session_id, false).await;
+    talk(owner, admitted, npc, &[(1, "hi"), (2, "colours yellow")]).await?;
+    assert_eq!(quantity(h, 12207).await?, 1);
+    super::qengine_voucher_stories_fixtures::use_native(
+        owner, admitted, 12207, UseDisposition::Committed,
+    ).await?;
+    assert_eq!(quantity(h, 12227).await?, 1);
+    let first = admitted.continuity.next_command_id;
+    talk_refused(owner, admitted, npc, &[(first, "hi"), (first+1, "chess")]).await?;
+    assert_eq!(quantity(h, 18339).await?, 0);
+
+    // The separate peer case proves fenced peer admission. Establish an already
+    // paired save here to exercise Nathaniel's real completing reward caller.
+    let mut setup = h.pool.begin().await?;
+    sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *setup).await?;
+    sqlx::query("UPDATE game_character_quest_tracks SET value=3 WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND track_key IN ($3,$4)")
+        .bind(id(41).as_slice()).bind(QUEST).bind(STAGE).bind(COLOUR)
+        .execute(&mut *setup).await?;
+    setup.commit().await?;
+    owner.states.quest_sessions.lock().map_err(debug)?.remove(&admitted.game_session_id);
+    owner.admit_quest_session(admitted).await;
+    let first = admitted.continuity.next_command_id;
+    talk(owner, admitted, npc, &[(first, "hi"), (first+1, "chess")]).await?;
+    talk(owner, admitted, npc, &[(first+1, "chess")]).await?;
+    assert_eq!(quantity(h, 18339).await?, 1);
+    let completed: bool = sqlx::query_scalar(
+        "SELECT completed_character_revision IS NOT NULL FROM game_character_quest_states
+         WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
+    ).bind(id(41).as_slice()).bind(QUEST).fetch_one(&h.pool).await?;
+    assert!(completed);
+    Ok(())
+}

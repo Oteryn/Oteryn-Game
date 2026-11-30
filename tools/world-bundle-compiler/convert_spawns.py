@@ -36,6 +36,7 @@ DELTA = IMPORT.parent / "spawn-delta-201189f8.json"
 DELTA_REMOVALS = DELTA.with_name("spawn-removals-201189f8.json")
 DELTA_SHARD = "spawns-crystal-201189f8.json"
 BOSSES = Path(__file__).with_name("boss-spawns.json")
+PIRATE_SCUM = Path(__file__).with_name("q115-spectral-scum-spawns.json")
 BOSS_CHANCES = Path(__file__).with_name("held-boss-chances.json")
 FIRST_RECONCILIATION = Path(__file__).with_name("spawn-reconciliation-1.json")
 SCOPED_RECONCILIATION = ROOT / "imports/crystalserver/spawn-reconciliation/slice-2.json"
@@ -608,7 +609,17 @@ def convert(xml: bytes) -> dict[str, str]:
             "records": unsupported,
         }
     )
-    all_records = retained_records + bosses["records"] + delta
+    scum_bytes = PIRATE_SCUM.read_bytes()
+    scum = json.loads(scum_bytes)
+    if scum["family"] != "Spawn.Source" or scum["coordinate_frame"] != FRAME or any(
+        point["creature"] not in known or point["respawn_ms"] <= 0
+        for record in scum["records"] for point in record["declaration"]["points"]
+    ):
+        sys.exit("invalid authored spectral scum spawn")
+    scum_name = "spawns-q115-spectral-scum.json"
+    files[scum_name] = dump(scum)
+    shards.append(f"content/world/spawns/{scum_name}")
+    all_records = retained_records + bosses["records"] + delta + scum["records"]
     files["index.json"] = dump(
         {
             "coordinate_frame": FRAME,
@@ -667,6 +678,11 @@ def convert(xml: bytes) -> dict[str, str]:
                     "record_count": len(scoped_anchors),
                 },
                 delta_source,
+                {
+                    "path": PIRATE_SCUM.relative_to(ROOT).as_posix(),
+                    "sha256": hashlib.sha256(scum_bytes).hexdigest(),
+                    "record_count": len(scum["records"]),
+                },
             ],
         }
     )

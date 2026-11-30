@@ -367,6 +367,8 @@ pub(super) fn lower_embedded_quest_state(
         super::reward_callbacks::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
     lowered.catalogue =
         super::death_objectives::extend(lowered.catalogue).map_err(QuestLoadError::Json)?;
+    super::reward_callbacks::retain_golden_reward_predecessor(&mut lowered.catalogue)
+        .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_oramond_civic_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
     super::reward_callbacks::retain_warrior_reward_predecessor(&mut lowered.catalogue)
@@ -408,6 +410,7 @@ pub(super) fn lower_embedded_quest_state(
         .map_err(QuestLoadError::Json)?;
     super::rottin_walls::retain_predecessor(&mut lowered.catalogue)
         .map_err(QuestLoadError::Json)?;
+    super::bewitched::retain_predecessor(&mut lowered.catalogue).map_err(QuestLoadError::Json)?;
     let mut lowered = restrict_runtime_scope(lowered, content_revision)?;
     super::published_quest_pins::retain_predecessors(&mut lowered.catalogue);
     Ok(lowered)
@@ -1095,6 +1098,9 @@ mod tests {
             // QMECH source cohorts retain their separate registration owners.
             include_str!("../../../../../content/quests/world-callbacks/children-grease.json"),
             include_str!("../../../../../content/quests/world-callbacks/cursed-crystal.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/dangerous-depths-start.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/dream-courts.json"),
             include_str!("../../../../../content/quests/world-callbacks/engenc2-cults.json"),
             include_str!("../../../../../content/quests/world-callbacks/hot-cuisine-books.json"),
@@ -1115,6 +1121,7 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/m09-treasure.json"),
             include_str!("../../../../../content/quests/world-callbacks/m39-stories.json"),
             include_str!("../../../../../content/quests/world-callbacks/oramond-native-roots.json"),
+            include_str!("../../../../../content/quests/world-callbacks/orcsoberfest.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/podzilla-room-actions.json"
             ),
@@ -1126,6 +1133,9 @@ mod tests {
             include_str!("../../../../../content/quests/world-callbacks/qready1-crafts.json"),
             include_str!("../../../../../content/quests/world-callbacks/quest-contacts.json"),
             include_str!("../../../../../content/quests/world-callbacks/source-outfits.json"),
+            include_str!(
+                "../../../../../content/quests/world-callbacks/threatened-dreams-kroazur.json"
+            ),
             include_str!("../../../../../content/quests/world-callbacks/nomads-land.json"),
             include_str!(
                 "../../../../../content/quests/world-callbacks/questpc5-nomads-cabinet.json"
@@ -1286,6 +1296,8 @@ mod tests {
             "rottin-wood/place-net",
             "srv7-reliable-ram",
             "uneasy-alliance-crystal",
+            "worldchg-m31/down_the_drain/egress",
+            "worldchg-m31/down_the_drain/entry",
             "worldchg-m31/fire_from_the_earth/volcano",
             "worldchg-m31/fury_gates/dungeon",
             "worldchg-m31/fury_gates/egress",
@@ -1299,10 +1311,12 @@ mod tests {
             "worldchg-m31/hive_outpost/survey",
             "worldchg-m31/insectoid_invasion/incursion",
             "worldchg-m31/kingsday/royal-visit",
+            "worldchg-m31/spring_into_life/nest-1",
+            "worldchg-m31/spring_into_life/nest-2",
         ] {
             assert!(expected.insert(format!("oteryn:quest-callback/{suffix}")));
         }
-        assert_eq!(expected.len() - before_qmech_native, 81);
+        assert_eq!(expected.len() - before_qmech_native, 85);
         let before_ape_city_and_beginning = expected.len();
         for suffix in [
             "ape-city-amphora-40092",

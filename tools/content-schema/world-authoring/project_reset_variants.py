@@ -33,13 +33,14 @@ def variants(source):
 
 def render_layers(document):
     lines = ["{", '  "schema": ' + json.dumps(document["schema"]) + ",",
-             '  "source_revision": ' + json.dumps(document["source_revision"]) + ",",
-             '  "spawn_gates": ' + json.dumps(document["spawn_gates"], separators=(",", ":")) + ",",
-             '  "layers": [']
+             '  "source_revision": ' + json.dumps(document["source_revision"]) + ","]
+    if "spawn_gates" in document:
+        lines.append('  "spawn_gates": ' + json.dumps(document["spawn_gates"], separators=(",", ":")) + ",")
+    lines.append('  "layers": [')
     for index, layer in enumerate(document["layers"]):
         lines.append("    {" + ", ".join(
             json.dumps(key) + ": " + json.dumps(layer[key])
-            for key in ("key", "source", "blob") if key in layer
+            for key in ("key", "source", "blob", "successor_appearances") if key in layer
         ) + ', "tiles": [')
         lines.extend(
             "      " + json.dumps(tile, separators=(",", ":")) + ("," if i + 1 < len(layer["tiles"]) else "")
@@ -81,5 +82,11 @@ def catalogue():
 
 
 if __name__ == "__main__":
-    LAYERS.write_text(render_layers(project(json.loads(LAYERS.read_text()))))
+    from build_spider_nest import append_layers, donor_bytes, recipe
+
+    raw = LAYERS.read_bytes()
+    spider = recipe(ROOT)
+    donor = donor_bytes(raw, spider)
+    generated = render_layers(project(json.loads(donor))).encode()
+    LAYERS.write_bytes(append_layers(generated, spider) if donor != raw else generated)
     catalogue()

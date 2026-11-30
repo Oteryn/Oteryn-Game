@@ -3575,6 +3575,59 @@ pub(crate) async fn realize_bundle_spawns(
             |key| runtime.bundle_spawn_eligibility(key),
         )
         .ok_or_else(refuse)?;
+    let mut encounter_sources = Vec::new();
+    if let Some(epoch) = world.base().layer_epoch() {
+        let layers = world.base().active_layers();
+        for encounter in oteryn_gameplay_world_change::owner::encounters::definitions() {
+            let open = layers.contains(&encounter.open_layer);
+            if !open && !layers.contains(&encounter.sealed_layer) {
+                continue;
+            }
+            let enterable = |(x, y, z): (u16, u16, i8)| {
+                world.enterable(crate::map::overlay::TilePos { x, y, floor: -z })
+            };
+            if !enterable(encounter.exit.0)
+                || !enterable(encounter.exit.1)
+                || enterable(encounter.entry.0) != open
+                || open && (!enterable(encounter.home) || !enterable(encounter.entry.1))
+            {
+                return Err(BootError::Readiness("world-change encounter geometry"));
+            }
+            let (x, y, z) = encounter.home;
+            let home = (i32::from(x), i32::from(y), i16::from(z));
+            // Both layers own the home. Only the open layer adds a boss to it.
+            for (points, _) in &mut sources {
+                points.retain(|point| point.position != home);
+            }
+            if !open {
+                continue;
+            }
+            let policy = runtime
+                .companion_policy(&encounter.creature)
+                .map_err(|_| refuse())?;
+            encounter_sources.push((
+                encounter.key.as_str(),
+                epoch,
+                (
+                    vec![ActivationSpawnPoint::from((
+                        home,
+                        encounter.respawn_ms,
+                        encounter.creature.clone(),
+                        u64::try_from(policy.maximum_health).map_err(|_| refuse())?,
+                        policy.blocked_by_nearby_players,
+                    ))],
+                    5_000,
+                ),
+            ));
+        }
+    }
+    sources.retain(|(points, _)| !points.is_empty());
+    let mut encounter_cohorts = Vec::new();
+    for (key, epoch, source) in encounter_sources {
+        let index = u16::try_from(sources.len()).map_err(|_| refuse())?;
+        encounter_cohorts.push((index, key, epoch));
+        sources.push(source);
+    }
     let bindings =
         crate::durability::world_event::changes::counters::bindings().map_err(|_| refuse())?;
     for source in &bindings.spawn_sources {
@@ -3638,11 +3691,50 @@ pub(crate) async fn realize_bundle_spawns(
             }
         }
     }
+    use oteryn_gameplay_world_change::counter::ordered_use::mummy;
+    let mut mummy_sources = Vec::new();
+    if runtime.world_change_cycles().is_some() {
+        for ((x, y, floor), creature) in mummy::bindings().ok_or_else(refuse)?.homes() {
+            let Some(tile) = u16::try_from(x)
+                .ok()
+                .zip(u16::try_from(y).ok())
+                .zip(i8::try_from(-floor).ok())
+                .and_then(|((x, y), floor)| world.base().tile(x, y, floor))
+            else {
+                continue;
+            };
+            if !tile.walkable() {
+                return Err(refuse());
+            }
+            let policy = runtime.companion_policy(creature).map_err(|_| refuse())?;
+            mummy_sources.push(u16::try_from(sources.len()).map_err(|_| refuse())?);
+            sources.push((
+                vec![ActivationSpawnPoint::from((
+                    (x, y, floor),
+                    86_400_000,
+                    creature.to_owned(),
+                    u64::try_from(policy.maximum_health).map_err(|_| refuse())?,
+                    false,
+                ))],
+                5_000,
+            ));
+        }
+    }
     let realized = realize_activation_paced(runtime, sources, signalled).await?;
     if realized.is_some() {
+        for (source, key, epoch) in encounter_cohorts {
+            runtime
+                .bind_world_spawn_source(source, key, epoch)
+                .map_err(|_| refuse())?;
+        }
         for (source, cohort) in voice_sources {
             runtime
                 .bind_world_spawn_source(source, cohort, 1)
+                .map_err(|_| refuse())?;
+        }
+        for source in mummy_sources {
+            runtime
+                .bind_world_spawn_source(source, mummy::KEY, 1)
                 .map_err(|_| refuse())?;
         }
     }

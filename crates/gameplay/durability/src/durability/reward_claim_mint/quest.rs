@@ -114,6 +114,7 @@ pub(crate) async fn apply(
     admission: QuestRewardAdmission<'_>,
     achievement: Option<&AchievementGrantRequest>,
     catalogue: &oteryn_gameplay_quests::quest::QuestStateCatalogue,
+    now: i64,
     reserve_primary_state: bool,
 ) -> std::result::Result<bool, DurabilityError> {
     let command = match request.cause {
@@ -127,6 +128,14 @@ pub(crate) async fn apply(
         }
         _ => return Ok(false),
     };
+    if let Some(event) = oteryn_gameplay_world_change::owner::timed_hatch::reward(
+        &callback.key,
+        &callback.quest,
+    ) && !super::super::world_event::changes::timed_hatch::claim(
+        tx, fence.runtime_scope.world_id(), fence.character_id, event, now,
+    ).await? {
+        return Ok(false);
+    }
     if callback.carried_target.is_some()
         != admission
             .carried_use
@@ -529,6 +538,12 @@ pub(crate) async fn apply(
     } else {
         None
     };
+    if callback.completes
+        && let Some(target) = super::super::consume_transform::completion_kit(&callback.quest)?
+        && !mint_completion_kit(tx, tuple, fence, command, admission.native, &callback.quest, target).await?
+    {
+        return Ok(false);
+    }
     let progress_event = Sha256::new()
         .chain_update(fence.character_id.as_bytes())
         .chain_update(command.game_session_id().as_bytes())
@@ -605,6 +620,13 @@ pub(crate) async fn apply(
         {
             return Ok(false);
         }
+    }
+    if let Some(entrant) =
+        oteryn_gameplay_quests::quest::reward_callbacks::colours_competition_entrant(&callback.key)
+    {
+        super::super::world_event::competition::credit_colours(
+            tx, fence.runtime_scope.world_id(), entrant,
+        ).await?;
     }
     Ok(true)
 }
@@ -799,6 +821,71 @@ async fn mint_npc(
         callback.world_claim.as_ref(),
     )
     .await
+}
+
+// The completion receipt and its inbox mint share the same fenced transaction.
+async fn mint_completion_kit(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    tuple: SelectedType2Tuple,
+    fence: CurrentCharacterGameplayFence,
+    command: CommandRef,
+    native: &NativeGameplayState,
+    quest: &str,
+    target: u32,
+) -> std::result::Result<bool, DurabilityError> {
+    use crate::durability::character_inbox::{
+        RewardClaimInboxError, RewardClaimInboxMintCandidate, RewardClaimInboxMintOutput,
+        RewardClaimInboxMintRequest, RewardClaimInboxPlan,
+    };
+    let crate::foundation::RuntimeScopeRefV1::Channel { world_id, channel_id } = fence.runtime_scope
+    else {
+        return Ok(false);
+    };
+    let target = format!("oteryn:item.tibia.i{target}");
+    if !native.item_policy(&target, "definition-r1").is_some_and(|policy| policy.record().admission.materializable) {
+        return Ok(false);
+    }
+    let definition = TypedDefinitionRef {
+        family: "Item".into(),
+        production_key: "oteryn:item.tibia.i23398".into(),
+        revision_ref: "definition-r1".into(),
+    };
+    let item = oteryn_gameplay_items::item_ref_admission::generation_inbox_item_facts(native, &definition)
+        .map_err(|_| DurabilityError::InvalidStoredState)?;
+    let (transaction, instance, content_revision, ruleset_revision, sim_revision): (String, String, String, String, String) =
+        sqlx::query_as("SELECT game_character_uuid_v7()::text,game_character_uuid_v7()::text,
+            content_revision,ruleset_revision,simulation_revision
+            FROM game_character_progression_state WHERE character_id=encode($1,'hex')::uuid")
+        .bind(fence.character_id.as_bytes().as_slice()).fetch_one(&mut **tx).await?;
+    let binding = Sha256::new()
+        .chain_update(b"oteryn:quest-completion-furniture:v1\0")
+        .chain_update(fence.character_id.as_bytes())
+        .chain_update(quest.as_bytes())
+        .chain_update(target.as_bytes())
+        .finalize()
+        .into();
+    let result = RewardClaimInboxMintCandidate::mint_atomic_in_transaction(
+        tx,
+        tuple,
+        fence.item_fence(),
+        RewardClaimInboxPlan {
+            command, world_id, channel_id, character_id: fence.character_id,
+            transaction_id: uuid_text(&transaction)?,
+            source_binding: binding,
+            item_instance_ids: vec![uuid_text(&instance)?],
+        },
+        RewardClaimInboxMintRequest {
+            claim: TypedDefinitionRef { family: "QuestFurniture".into(), production_key: quest.into(), revision_ref: target },
+            content_revision, ruleset_revision, sim_revision,
+            outputs: vec![RewardClaimInboxMintOutput { source_line: 0, item, quantity: 1, key_number: None }],
+        },
+    ).await;
+    match result {
+        Ok(_) => Ok(true),
+        Err(RewardClaimInboxError::CapacityExceeded | RewardClaimInboxError::SourceRefused) => Ok(false),
+        Err(RewardClaimInboxError::Unavailable(error)) => Err(error),
+        Err(_) => Err(DurabilityError::InvalidStoredState),
+    }
 }
 
 /// The typed World owner retains its original occurrence/epoch claim identity.

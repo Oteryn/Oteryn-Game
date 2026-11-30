@@ -16,18 +16,24 @@ use oteryn_protocol_oteryn::world_event::{
 use sqlx::{Postgres, Row, Transaction};
 
 pub mod bank_robbery;
+pub mod changes;
+pub mod competition;
+pub mod creature_cycle;
+pub(super) mod minigame;
 
 #[path = "world_event/occurrence.rs"]
 mod occurrence;
+
+pub(crate) mod rounds;
+
+#[path = "world_event/scenario.rs"]
+pub(super) mod scenario;
 
 pub(super) fn prepare_catalogue()
 -> Result<oteryn_gameplay_world_change::rules::Catalogue, DurabilityError> {
     oteryn_gameplay_world_change::rules::Catalogue::embedded()
         .map_err(|_| DurabilityError::InvalidStoredState)
 }
-
-pub mod changes;
-pub mod creature_cycle;
 
 async fn seasonal_for_epoch(
     tx: &mut Transaction<'_, Postgres>,
@@ -152,6 +158,11 @@ impl DurabilityRoot {
         epoch: u64,
         definition: oteryn_gameplay_world_change::rules::Definition,
     ) -> Result<(), DurabilityError> {
+        // Cooperative transitions must be registered with the immutable
+        // scenario catalogue before the reset captures them.
+        if matches!(definition.schedule, oteryn_gameplay_world_change::rules::Schedule::Cooperative { .. }) {
+            return Err(DurabilityError::InvalidStoredState);
+        }
         // Seasonal rates are owned by the authored catalogue pinned by reset.
         if matches!(
             definition.schedule,
@@ -465,6 +476,18 @@ impl DurabilityRoot {
                     state.announcement.push('.');
                     state.active = true;
                 }
+            }
+            if state.reset_epoch != 0
+                && let Some(message) = rounds::announcement(&mut tx, world).await?
+            {
+                if state.announcement.len() + 1 + message.len() >
+                    oteryn_protocol_oteryn::world_event::MAX_ANNOUNCEMENT_BYTES
+                {
+                    state.announcement.clear();
+                }
+                if !state.announcement.is_empty() { state.announcement.push(' '); }
+                state.announcement.push_str(&message);
+                state.active = true;
             }
             let bytes = encode_world_event_state(&state).map_err(|_| DurabilityError::InvalidStoredState)?;
             sqlx::query("INSERT INTO game_world_event_query_receipts(game_session_id,command_id,character_id,world_id,result) VALUES(encode($1,'hex')::uuid,$2::text::numeric,encode($3,'hex')::uuid,encode($4,'hex')::uuid,$5)")

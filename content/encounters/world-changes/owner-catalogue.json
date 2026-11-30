@@ -993,7 +993,7 @@
       "key": "nomads",
       "title": "Nomads Mini World Change",
       "quest": "oteryn:quest.authored.nomads_mini_world_change",
-      "status": "HELD",
+      "status": "READY",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1030,10 +1030,7 @@
           "url": "https://tibia.fandom.com/index.php?curid=76252&oldid=1128611"
         }
       ],
-      "reason": "W 15/D 1055 fixes 799 permille, four camps and equal weights 1. Native camp/spawn/chest membership and selection-to-map binding are absent; base Nomad spawns do not establish camp variants.",
-      "missing_facts": [
-        "W 15/D 1055 fixes 799 permille, four camps and equal weights 1. Native camp/spawn/chest membership and selection-to-map binding are absent; base Nomad spawns do not establish camp variants."
-      ],
+      "reason": "W15/D1055 assigns equal weights to four donor-derived camp variants; the committed reset selection projects camp tiles, spawns and authored cache callbacks.",
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 799,
@@ -1340,8 +1337,12 @@
       "key": "river_runs_deep",
       "title": "River Runs Deep Mini World Change",
       "quest": "oteryn:quest.authored.river_runs_deep_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
+        {
+          "path": "content/encounters/world-changes/layers.json",
+          "locator": "river_runs_deep/dry;river_runs_deep/flowing"
+        },
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
           "locator": "oteryn:quest.authored.river_runs_deep_mini_world_change"
@@ -1377,10 +1378,15 @@
           "url": "https://tibia.fandom.com/index.php?curid=76260&oldid=887153"
         }
       ],
-      "reason": "W 15 fixes 269 permille and fishing callback exists. Flooded/dry river layer and fishing-object/spawn membership are not bound.",
-      "missing_facts": [
-        "W 15 fixes 269 permille and fishing callback exists. Flooded/dry river layer and fishing-object/spawn membership are not bound."
-      ],
+      "reason": "Committed resets select the Crystal North Zao fishing footprint or its dry sand replacement. A native Sandfish catch earns Desert Fisher and journal completion.",
+      "missing_facts": [],
+      "binding": {
+        "kind": "variant_fishing",
+        "flowing_layer": "river_runs_deep/flowing",
+        "dry_layer": "river_runs_deep/dry",
+        "catch_item": "oteryn:item.tibia.i13992",
+        "achievement": "oteryn:achievement/desert_fisher"
+      },
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 269,
@@ -1391,7 +1397,7 @@
       "key": "spider_nest",
       "title": "Spider Nest Mini World Change",
       "quest": "oteryn:quest.authored.spider_nest_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1424,10 +1430,11 @@
           "url": "https://tibia.fandom.com/index.php?curid=76262&oldid=887154"
         }
       ],
-      "reason": "Mamma Longlegs spell/base creature exists; active nest spawn membership, entry barrier, daily activation rule and kill progression are not bound.",
-      "missing_facts": [
-        "Mamma Longlegs spell/base creature exists; active nest spawn membership, entry barrier, daily activation rule and kill progression are not bound."
-      ]
+      "reason": "The saved nest selection owns entry, repeatable Mamma spawns and credited kills.",
+      "binding": {
+        "kind": "daily_encounter",
+        "recipe": "content/encounters/world-changes/layers.json"
+      }
     },
     {
       "key": "spirit_grounds",
@@ -1475,7 +1482,7 @@
       "key": "spring_into_life",
       "title": "Spring into Life",
       "quest": "oteryn:quest.authored.spring_into_life",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1508,10 +1515,26 @@
           "url": "https://tibia.fandom.com/index.php?curid=59009&oldid=1099118"
         }
       ],
-      "reason": "Egg/nest/hatchling identities are described; exact seasonal dates, native nest membership, hatch timing, reward weights and merchant admission are absent.",
-      "missing_facts": [
-        "Egg/nest/hatchling identities are described; exact seasonal dates, native nest membership, hatch timing, reward weights and merchant admission are absent."
-      ]
+      "reason": "Public dragon nests arm a seasonal Dragon Hatchling raid and admit a participation reward from Rosemarie.",
+      "missing_facts": [],
+      "binding": {
+        "kind": "timed_hatch",
+        "timed_hatch": {
+          "start": [4, 16],
+          "end": [4, 23],
+          "delay_ms": 3600000,
+          "lifetime_ms": 3600000,
+          "appearance": 14098,
+          "creature": "oteryn:creature.dragon_hatchling",
+          "npc": "oteryn:npc.rosemarie",
+          "npc_at": [32534, 32827, 7],
+          "reward_item": "oteryn:item.tibia.i14759",
+          "nests": [
+            {"position": [32344, 31604, 6], "raid": "oteryn:raid.timed_hatch.spring_nest_1"},
+            {"position": [33977, 32646, 6], "raid": "oteryn:raid.timed_hatch.spring_nest_2"}
+          ]
+        }
+      }
     },
     {
       "key": "stampede",
@@ -1813,7 +1836,7 @@
       "key": "the_mummy_s_curse",
       "title": "The Mummy's Curse World Change",
       "quest": "oteryn:quest.the_mummys_curse_world_change",
-      "status": "HELD",
+      "status": "READY",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00200-00299.json",
@@ -1826,6 +1849,10 @@
         {
           "path": "tools/content-schema/quest-authoring/samples/donor-source/corpus.tar.gz",
           "locator": "corpus-manifest.json;retained Crystal9f5/Canary04b8/Crystal-summer00ce components audited;no native title inferred from metadata"
+        },
+        {
+          "path": "content/encounters/world-changes/mummys-curse.json",
+          "locator": "Native jar, barrier and encounter bindings"
         }
       ],
       "source_refs": [
@@ -1846,10 +1873,11 @@
           "url": "https://tibia.fandom.com/index.php?curid=55049&oldid=1084983"
         }
       ],
-      "reason": "Jar actionids 50006-50010, chances and boss/wall coordinates exist. Native shared jar/world composition is absent; duplicate boss spawn and conflicting wall timing in retained donor are unresolved.",
-      "missing_facts": [
-        "Jar actionids 50006-50010, chances and boss/wall coordinates exist. Native shared jar/world composition is absent; duplicate boss spawn and conflicting wall timing in retained donor are unresolved."
-      ]
+      "reason": "Native ordered jar Use opens the Channel tomb, admits one Horestis, and projects the scheduled walls and Honour Guard recovery.",
+      "missing_facts": [],
+      "trigger": {
+        "kind": "ordered_use"
+      }
     },
     {
       "key": "their_masters_voice",

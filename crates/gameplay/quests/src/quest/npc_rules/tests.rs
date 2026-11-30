@@ -959,9 +959,22 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             .collect::<std::collections::BTreeSet<_>>(),
         std::collections::BTreeSet::from([None, Some(questpc2_gnomus_source::PROGRAM)])
     );
-    // The distinct quest set counts Gnomus once; its second source programme
-    // and the two separately checked authored programmes each add a runtime owner.
-    assert_eq!(runtime.programs().len(), expected_programmes.len() + 3);
+    let kilmaresh_programmes = runtime
+        .programs()
+        .iter()
+        .filter(|program| program.document.quest == "oteryn:quest.kilmaresh_quest")
+        .map(|program| program.document.program_key.as_deref())
+        .collect::<std::collections::BTreeSet<_>>();
+    assert_eq!(
+        kilmaresh_programmes,
+        std::collections::BTreeSet::from([
+            Some("oteryn:quest-npc-program.kilmaresh-investigation"),
+            Some("oteryn:quest-npc-program.m41_kilmaresh_finale"),
+        ])
+    );
+    // Gnomus and Kilmaresh each own two programmes. Two authored programmes
+    // sit outside the distinct schema-1 quest set.
+    assert_eq!(runtime.programs().len(), expected_programmes.len() + 4);
     assert_eq!(
         runtime
             .programs()

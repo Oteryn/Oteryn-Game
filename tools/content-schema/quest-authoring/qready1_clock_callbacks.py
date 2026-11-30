@@ -13,6 +13,99 @@ BEWITCHED = "oteryn:quest-callback/qready1-bewitched-contribution"
 HERB = "oteryn:quest-callback/qready1-threatened-raven-herb"
 
 
+# BR 437123 supplies the ingredients, their Favor values and the four-day event.
+# Oteryn rotates through the twelve ingredients in this fixed order.
+INGREDIENTS = [
+    (8031, "spider fangs", 5), (5894, "bat wings", 10),
+    (10301, "centipede legs", 10), (11472, "minotaur horns", 15),
+    (18925, "lancets", 15), (9692, "lumps of dirt", 5),
+    (17461, "marsh stalker beaks", 10), (10315, "sulphurous stones", 15),
+    (9651, "scorpion tails", 10), (11512, "small flasks of eyedrops", 15),
+    (10281, "tarantula eggs", 15), (11539, "goblin ears", 5),
+]
+FIREWOOD = 11982
+QUEST = "oteryn:quest.authored.bewitched"
+FAVOUR = "oteryn:quest-progress/bewitched/favour"
+SOURCE = "https://www.tibiawiki.com.br/index.php?curid=3285&oldid=437123"
+ROUNDS = "content/encounters/world-quests/bewitched-rounds.json"
+REWARDS = "content/quests/npc-callbacks/bewitched.json"
+
+
+def contribution(item, points, selector):
+    return {
+        "key": f"oteryn:quest-callback/bewitched/offer-{item}",
+        "quest": QUEST,
+        "trigger": "use",
+        "selector": selector,
+        "requires_world_admission": True,
+        "reversible": False,
+        "passages": [],
+        "storage": [],
+        "offerings": [],
+        "state_ops": [{
+            "track": FAVOUR,
+            "from": {"kind": "any"},
+            "effect": {"kind": "add", "value": points},
+        }],
+        "item_on_target": {
+            "item": f"oteryn:item.tibia.i{item}",
+            "count": 1,
+            "selected_instance": True,
+        },
+        "return_on_failure": False,
+        "failure_message": "There is no need for that ingredient right now.",
+        "sources": [SOURCE],
+    }
+
+
+def rewards():
+    potions = [
+        ("mana potion", 268, 5), ("strong mana potion", 237, 8),
+        ("great mana potion", 238, 12), ("ultimate mana potion", 23373, 37),
+        ("health potion", 266, 5), ("strong health potion", 236, 10),
+        ("great health potion", 239, 19), ("ultimate health potion", 7643, 31),
+        ("supreme health potion", 23375, 51), ("great spirit potion", 7642, 19),
+        ("ultimate spirit potion", 23374, 35),
+    ]
+    tracks = [{"key": FAVOUR, "quest": QUEST, "initial": 0, "min": 0,
+               "max": 2**63 - 1, "writable": True, "sources": [SOURCE]}]
+    kits = [("black raven kit", 30371, 1000), ("grey raven kit", 30372, 1000),
+            ("white raven kit", 30373, 1000)]
+    callbacks = []
+    for name, item, price in [*potions, *kits]:
+        callbacks.append({
+            "key": f"oteryn:quest-reward/bewitched/offer-{item}",
+            "quest": QUEST,
+            "npc": "oteryn:npc.minzy",
+            "keywords": [name],
+            "topic": 0,
+            "next_topic": 0,
+            "storage": [],
+            "state_ops": [{
+                "track": FAVOUR,
+                "from": {"kind": "between", "minimum": price, "maximum": 2**63-1},
+                "effect": {"kind": "add", "value": -price},
+            }],
+            "take": [],
+            "give": {"item": f"oteryn:item.tibia.i{item}", "count": 1},
+            "per_occurrence_mint": True,
+            "reply": [f"Here is your {name}."],
+            "failure_reply": [f"You need {price} Favor and space in your backpack."],
+            "sources": [SOURCE],
+        })
+        if (name, item, price) in kits:
+            stamp = f"oteryn:quest-progress/bewitched/redeemed-{item}"
+            tracks.append({"key": stamp, "quest": QUEST, "initial": 0, "min": 0,
+                           "max": 2**63 - 1, "writable": True, "sources": [SOURCE]})
+            callbacks[-1]["state_ops"].append({
+                "track": stamp,
+                "from": {"kind": "any"},
+                "effect": {"kind": "set_now"},
+            })
+            callbacks[-1]["failure_reply"].append("You can claim each raven kit once a year.")
+    return {"schema": 1, "tracks": tracks, "callbacks": callbacks}
+
+
 def build(root=ROOT):
     definitions = [
         r["definition"]
@@ -113,7 +206,31 @@ def build(root=ROOT):
         "area": "oteryn:content.area.subregion.green_claw_swamp",
         "note": "Chosen walkable room one floor beneath Green Claw Swamp; source map and Item are retained, placement is Oteryn-authored.",
     }
-    return {OUTPUT: {"schema": 1, "callbacks": [cauldron, herb]}, LANDMARK: landmark}
+    rounds = {
+        "key": "oteryn:world-event.bewitched",
+        "start_month": 6,
+        "start_day": 21,
+        "round_seconds": 8 * 60 * 60,
+        "wave_seconds": 10 * 60,
+        "goal": 200,
+        "subjects": [{"item": f"oteryn:item.tibia.i{item}", "name": name}
+                     for item, name, _ in INGREDIENTS],
+        "bonus_seconds": 10 * 24 * 60 * 60,
+        "experience_percent": 50,
+    }
+    offers = [contribution(item, points, cauldron["selector"])
+              for item, _, points in [*INGREDIENTS, (FIREWOOD, "firewood", 1)]]
+    light_period_items = [{
+        "callback": HERB,
+        "period": "night",
+        "source": "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/threatened_dreams_quest/event_raven_herb_bush.lua:1-28",
+    }]
+    return {
+        OUTPUT: {"schema": 1, "callbacks": [cauldron, herb, *offers], "light_period_items": light_period_items},
+        LANDMARK: landmark,
+        REWARDS: rewards(),
+        ROUNDS: rounds,
+    }
 
 
 if __name__ == "__main__":

@@ -76,6 +76,8 @@ pub(super) enum Case {
     CakeWorldBonusExpired,
     CakeKillBeforeActivation,
     CakeKillBeforeExpiry,
+    BewitchedSuccess,
+    BewitchedMissedRound,
     ForgeDoubleLoot,
     ForgeReducedLoot,
     ForgeBoostedExhausted,
@@ -213,7 +215,21 @@ async fn scenario(
             Ok::<_, String>(test_clock::set(schedule, 1_893_456_000))
         })
         .transpose()?;
+    let bewitched = match case {
+        Case::BewitchedSuccess | Case::BewitchedMissedRound => {
+            use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+            let rule = oteryn_gameplay_world_change::rounds::bewitched()?;
+            let starts_at: i64 = sqlx::query_scalar(
+                "SELECT extract(epoch FROM (make_date(2026,$1,$2)+time '06:00') AT TIME ZONE 'Europe/Berlin')::bigint",
+            ).bind(rule.start_month).bind(rule.start_day).fetch_one(&h.pool).await?;
+            let schedule = Schedule::parse(r#"{"events":[]}"#).map_err(debug)?;
+            Some((rule, starts_at, test_clock::set(schedule, rule.end(starts_at))))
+        }
+        _ => None,
+    };
+    let bewitched_success = matches!(case, Case::BewitchedSuccess);
     let case = match case {
+        Case::BewitchedSuccess | Case::BewitchedMissedRound => Case::Shared,
         Case::EventModifiers => Case::Modifiers,
         Case::ForgeDoubleLoot
         | Case::ForgeReducedLoot
@@ -774,6 +790,26 @@ async fn scenario(
             .ok_or("cake player")?
             .apply_owner_premium_transition(true, Some(u64::MAX))
             .map_err(debug)?;
+    }
+    if let Some((rule, starts_at, _clock)) = &bewitched {
+        let completed = i32::from(rule.rounds()) - i32::from(!bewitched_success);
+        sqlx::query(
+            "INSERT INTO game_world_event_rounds
+             SELECT encode($1,'hex')::uuid,$2,$3,round_index,$4
+             FROM generate_series(0,$5 - 1) AS round_index
+             UNION ALL
+             SELECT encode($6,'hex')::uuid,$2,$3,round_index,$4
+             FROM generate_series(0,$7 - 1) AS round_index",
+        )
+        .bind(world.as_bytes().as_slice())
+        .bind(&rule.key)
+        .bind(starts_at)
+        .bind(rule.goal)
+        .bind(completed)
+        .bind(id(89).as_slice())
+        .bind(i32::from(rule.rounds()))
+        .execute(&h.pool)
+        .await?;
     }
     if t94_case {
         t94::prepare(h, &recovery, world, first_id, second_id).await?;
@@ -1731,6 +1767,11 @@ async fn scenario(
                 // The Cave Rat's 10 base XP gives each member a share of 7.
                 // Cake rounds the Premium share to 10 before level and stamina.
                 (30, 14)
+            } else if bewitched_success {
+                let percent = bewitched.as_ref().ok_or("Bewitched rule")?.0.experience_percent;
+                // Shared fixture awards 8 XP from a neutral share of 4 at level one.
+                let award = (4 + 4 * percent / 100) * 2;
+                (award, award)
             } else if cake_case {
                 (21, 14)
             } else {

@@ -7180,7 +7180,7 @@ mod source_item_closure_tests {
         Ok(())
     }
     #[test]
-    fn source_item_closure_actual82_requires_exact_creature_schedule_membership()
+    fn source_item_closure_requires_exact_creature_schedule_membership()
     -> Result<(), Box<dyn std::error::Error>> {
         let doc = actual()?;
         let mut create = 0;
@@ -7202,7 +7202,8 @@ mod source_item_closure_tests {
                 }
             }
         }
-        assert_eq!((create, remove), (64, 21));
+        // Mamma Longlegs reuses Giant Spider's single CreateItem ability.
+        assert_eq!((create, remove), (65, 21));
         Ok(())
     }
     #[test]

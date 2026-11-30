@@ -41,19 +41,26 @@ pub(super) async fn exercise(
         _ => return Err("production clock predicate".into()),
     };
     let position = callback.selector.position.ok_or("source position")?;
-    let key = oteryn_world_bundle::bundle::placement_key(position.floor, position.x, position.y, 1)
-        .ok_or("source key")?;
-    let mut placement = owner
-        .bundle_map()
-        .ok_or("map")?
-        .overlay
-        .base()
-        .digest()
-        .to_vec();
+    use oteryn_gameplay_world::world_clock::{WorldClockSource, SUNRISE_START, TIBIAN_MINUTE_MS};
+    let map = owner.bundle_map().ok_or("map")?;
+    let clock = WorldClockSource::new(0);
+    let tick = |minute| {
+        clock.project_light_period(map.overlay.base(), &map.facts, u64::from(minute) * TIBIAN_MINUTE_MS)
+    };
+    let light_period = oteryn_gameplay_quests::quest::world_callbacks::light_period::owns(callback);
+    let key = if light_period {
+        oteryn_gameplay_items::event_planting::world_change_item_key(
+            callback.selector.appearance.ok_or("source appearance")?,
+            position.x, position.y, u8::try_from(-i16::from(position.floor))?,
+        )
+    } else {
+        oteryn_world_bundle::bundle::placement_key(position.floor, position.x, position.y, 1)
+    }.ok_or("source key")?;
+    let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
     let mut target = WorldObjectTarget {
         placement,
-        expected_revision: 0,
+        expected_revision: map.facts.object_revision(key),
     };
     let fence = admitted.item_fence.ok_or("item fence")?;
     let offset = u64::from(callback.offerings.is_empty());
@@ -68,6 +75,21 @@ pub(super) async fn exercise(
                 .await?;
         }
     }
+    let offset = if light_period {
+        tick(0)?;
+        assert!(map.facts.movement_item(key).is_some());
+        target.expected_revision = map.facts.object_revision(key);
+        tick(SUNRISE_START)?;
+        assert!(map.facts.movement_item(key).is_none());
+        assert_eq!(use_command(owner, admitted, &target, 1).await?, UseDisposition::Rejected);
+        assert_eq!(snapshot(h, callback).await?, (-1, 0, 0, 0));
+        tick(oteryn_protocol_oteryn::world_clock::TIBIAN_MINUTES_PER_DAY)?;
+        assert!(map.facts.movement_item(key).is_some());
+        target.expected_revision = map.facts.object_revision(key);
+        0
+    } else {
+        offset
+    };
     assert_eq!(
         use_command(owner, admitted, &target, 2 - offset).await?,
         UseDisposition::Committed
@@ -141,5 +163,100 @@ pub(super) async fn exercise(
         let reward:(String,i64)=sqlx::query_as("SELECT min(i.definition_production_key),sum(m.quantity)::bigint FROM game_reward_claim_mint_receipts m JOIN game_item_instances i USING(item_instance_id)").fetch_one(&h.pool).await?;
         assert_eq!(reward, ("oteryn:item.tibia.i5953".into(), 2));
     }
+    Ok(())
+}
+
+pub(super) async fn bewitched(
+    owner: &mut ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    callback: &Callback,
+) -> TestResult {
+    use oteryn_gameplay_quests::quest::{bewitched::{FAVOUR, FIREWOOD}, reward_callbacks::StateMutation};
+    let rule = oteryn_gameplay_world_change::rounds::bewitched()?;
+    let starts_at: i64 = sqlx::query_scalar(
+        "SELECT extract(epoch FROM (make_date(2026,$1,$2)+time '06:00') AT TIME ZONE 'Europe/Berlin')::bigint",
+    ).bind(rule.start_month).bind(rule.start_day).fetch_one(&h.pool).await?;
+    let position = callback.selector.position.ok_or("cauldron")?;
+    let input = callback.item_on_target.as_ref().ok_or("ingredient")?;
+    let item: u16 = input.item.rsplit_once(".i").ok_or("item identity")?.1.parse()?;
+    let StateMutation::Add { value: favour } = callback.state_ops.first().ok_or("Favor")?.effect else {
+        return Err("Favor credit missing".into());
+    };
+    let quantity = || async {
+        sqlx::query_scalar::<_, i32>("SELECT quantity FROM game_world_event_rounds WHERE event_key=$1 AND starts_at=$2 AND round_index=0")
+            .bind(&rule.key).bind(starts_at).fetch_one(&h.pool).await
+    };
+    let balance = || async {
+        sqlx::query_scalar::<_, i64>("SELECT value FROM game_character_quest_tracks WHERE track_key=$1")
+            .bind(FAVOUR).fetch_one(&h.pool).await
+    };
+    h.root.set_test_quest_clock(starts_at - 1)?;
+    super::qengine_voucher_stories_fixtures::mint(owner, admitted, item, 3, &mut 811).await?;
+    let use_tool = super::tibia_tales_fixtures::use_tool_at;
+    assert_eq!(use_tool(owner, admitted, position, 1, u32::from(item)).await?, UseDisposition::Rejected);
+    assert_eq!(super::qengine_voucher_stories_fixtures::quantity(h, item).await?, 3);
+
+    // One more ingredient remains after prior World contributions.
+    sqlx::query("INSERT INTO game_world_event_rounds VALUES(encode($1,'hex')::uuid,$2,$3,0,$4)")
+        .bind(owner.world_id.as_bytes().as_slice()).bind(&rule.key).bind(starts_at).bind(rule.goal - 1)
+        .execute(&h.pool).await?;
+    h.root.set_test_quest_clock(starts_at)?;
+    assert_eq!(use_tool(owner, admitted, position, 1, u32::from(item)).await?, UseDisposition::Committed);
+    assert_eq!(quantity().await?, rule.goal);
+    assert_eq!(balance().await?, favour);
+    assert_eq!(use_tool(owner, admitted, position, 1, u32::from(item)).await?, UseDisposition::Rejected);
+    let wood = FIREWOOD.rsplit_once(".i").ok_or("firewood ID")?.1.parse::<u16>()?;
+    let mut ordinal = 812;
+    super::qengine_voucher_stories_fixtures::mint(owner, admitted, wood, 1, &mut ordinal).await?;
+    assert_eq!(use_tool(owner, admitted, position, 1, u32::from(wood)).await?, UseDisposition::Committed);
+    assert_eq!(quantity().await?, rule.goal);
+    assert_eq!(balance().await?, favour + 1);
+    h.root.set_test_quest_clock(starts_at + rule.round_seconds)?;
+    assert_eq!(use_tool(owner, admitted, position, 1, u32::from(item)).await?, UseDisposition::Rejected);
+    assert_eq!(super::qengine_voucher_stories_fixtures::quantity(h, item).await?, 2);
+
+    let [npc] = super::classic_quests_fixtures::install(owner, admitted, ["oteryn:npc.minzy"]).await?;
+    let _ = super::classic_quests_fixtures::talk(owner, admitted, npc, 39700, "hi").await?;
+    let reward = oteryn_gameplay_quests::quest::reward_callbacks::load()?
+        .into_iter().find(|reward| reward.npc == "oteryn:npc.minzy"
+            && reward.keywords.iter().any(|word| word == "mana potion"))
+        .ok_or("Minzy's Favor exchange")?;
+    let potion = reward.give.as_ref().ok_or("potion")?.item.rsplit_once(".i").ok_or("potion ID")?.1.parse()?;
+    let before = super::qengine_voucher_stories_fixtures::quantity(h, potion).await?;
+    assert_eq!(
+        super::classic_quests_fixtures::talk(owner, admitted, npc, 39701, "mana potion").await?,
+        reward.reply,
+    );
+    assert_eq!(balance().await?, 1);
+    assert_eq!(super::qengine_voucher_stories_fixtures::quantity(h, potion).await?, before + 1);
+    assert_eq!(
+        super::classic_quests_fixtures::talk(owner, admitted, npc, 39702, "mana potion").await?,
+        reward.failure_reply,
+    );
+    Ok(())
+}
+
+pub(super) async fn legacy_bewitched(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut AdmittedSession,
+    h: &Harness,
+    callback: &Callback,
+) -> TestResult {
+    let fence = admitted.item_fence.ok_or("item fence")?;
+    for (ordinal, input) in callback.offerings.iter().enumerate() {
+        super::quest_world_callbacks_fixtures::input_item(owner, fence, input, 101 + ordinal as u64, false)
+            .await?;
+    }
+    let position = callback.selector.position.ok_or("historical cauldron")?;
+    let key = oteryn_world_bundle::bundle::placement_key(position.floor, position.x, position.y, 1)
+        .ok_or("historical cauldron placement")?;
+    let map = owner.bundle_map().ok_or("map")?;
+    let mut placement = map.overlay.base().digest().to_vec();
+    placement.extend_from_slice(&key.to_be_bytes());
+    let target = WorldObjectTarget { placement, expected_revision: map.facts.object_revision(key) };
+    let before = snapshot(h, callback).await?;
+    assert_ne!(use_command(owner, admitted, &target, 1).await?, UseDisposition::Committed);
+    assert_eq!(snapshot(h, callback).await?, before);
     Ok(())
 }

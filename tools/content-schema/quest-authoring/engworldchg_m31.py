@@ -1,4 +1,4 @@
-"""Compile the ten selected personal world-change recipes from explicit native bindings.
+"""Compile selected world-change journal recipes from explicit native bindings.
 
 Global calendars, restoration thresholds and optional rare bosses are deliberately
 not substituted for the chosen on-demand recipes. Native map cells are witnesses,
@@ -25,6 +25,7 @@ QUESTS = {
     "jungle_camp": "oteryn:quest.authored.jungle_camp_mini_world_change",
     "kingsday": "oteryn:quest.authored.kingsday_mini_world_change",
     "lumberjack": "oteryn:quest.authored.lumberjack_mini_world_change",
+    "spring_into_life": "oteryn:quest.authored.spring_into_life",
 }
 
 
@@ -295,6 +296,29 @@ def expected(root=ROOT):
     }
     p["taming"] = taming
     bind(p, ["s2", "s3", "s4"], taming["transition"])
+
+    for entry in catalogue["entries"]:
+        hatch = entry.get("binding", {}).get("timed_hatch")
+        if hatch is None or entry["status"] != "QUALIFIED":
+            continue
+        p = programs[entry["key"]]
+        p["runtime_enabled"] = True
+        p["journal"]["objectives"] = [
+            "Prepare a public dragon nest during the spring season.",
+            "After its hatchling appears, ask Rosemarie for your surprise nest.",
+            "Use the surprise nest from your backpack to reveal its contents.",
+        ]
+        for number, nest in enumerate(hatch["nests"], 1):
+            callback = world(p, f"nest-{number}", position(*nest["position"]),
+                             hatch["appearance"], (-1, 7), 1, ["s1"])
+            callback["storage"][0]["at_least"] = True
+            callback["failure_message"] = "This nest cannot take another participant right now."
+            callback["success_message"] = "You helped prepare the nest. Visit Rosemarie after it hatches."
+        reward = npc(p, "hatch-reward", hatch["npc"].removeprefix("oteryn:npc."),
+                         "spring nest", (1, 7), 2, ["s2", "s3", "s4"], completes=True)
+        reward["give"] = {"item": hatch["reward_item"], "count": 1}
+        reward["per_occurrence_mint"] = True
+        reward["reply"] = ["Thank you for helping with the hatch. Use this surprise nest from your backpack."]
 
     return {"schema": 1, "programs": list(programs.values())}
 

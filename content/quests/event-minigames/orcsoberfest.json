@@ -1,0 +1,168 @@
+{
+  "policies": {
+    "oteryn:quest-callback/orcsoberfest/bass-fishing": {
+      "quest": "oteryn:quest.authored.orcsoberfest",
+      "event": "orcsoberfest",
+      "months": [
+        3,
+        10
+      ],
+      "weekday": 5,
+      "week": 2,
+      "action": {
+        "kind": "score",
+        "activity": 1,
+        "hits": 3,
+        "points": 10,
+        "max_awards": 1,
+        "cooldown_seconds": 15,
+        "currency": "reward"
+      }
+    },
+    "oteryn:quest-callback/orcsoberfest/feast-calming": {
+      "quest": "oteryn:quest.authored.orcsoberfest",
+      "event": "orcsoberfest",
+      "months": [
+        3,
+        10
+      ],
+      "weekday": 5,
+      "week": 2,
+      "action": {
+        "kind": "feast_step",
+        "phase": 2,
+        "hits": 5
+      }
+    },
+    "oteryn:quest-callback/orcsoberfest/feast-elementals": {
+      "quest": "oteryn:quest.authored.orcsoberfest",
+      "event": "orcsoberfest",
+      "months": [
+        3,
+        10
+      ],
+      "weekday": 5,
+      "week": 2,
+      "action": {
+        "kind": "feast_step",
+        "phase": 1,
+        "hits": 4
+      }
+    },
+    "oteryn:quest-callback/orcsoberfest/feast-ingredients": {
+      "quest": "oteryn:quest.authored.orcsoberfest",
+      "event": "orcsoberfest",
+      "months": [
+        3,
+        10
+      ],
+      "weekday": 5,
+      "week": 2,
+      "action": {
+        "kind": "feast_step",
+        "phase": 0,
+        "hits": 5
+      }
+    },
+    "oteryn:quest-callback/orcsoberfest/feast-treasure": {
+      "quest": "oteryn:quest.authored.orcsoberfest",
+      "event": "orcsoberfest",
+      "months": [
+        3,
+        10
+      ],
+      "weekday": 5,
+      "week": 2,
+      "action": {
+        "kind": "settle",
+        "phase": 3,
+        "points": 100
+      }
+    },
+    "oteryn:quest-callback/orcsoberfest/feeding-grounds": {
+      "quest": "oteryn:quest.authored.orcsoberfest",
+      "event": "orcsoberfest",
+      "months": [
+        3,
+        10
+      ],
+      "weekday": 5,
+      "week": 2,
+      "action": {
+        "kind": "enter_feast",
+        "cost": 10,
+        "duration_seconds": 7200
+      }
+    },
+    "oteryn:quest-callback/orcsoberfest/ferry": {
+      "quest": "oteryn:quest.authored.orcsoberfest",
+      "event": "orcsoberfest",
+      "months": [
+        3,
+        10
+      ],
+      "weekday": 5,
+      "week": 2,
+      "action": {
+        "kind": "join"
+      }
+    },
+    "oteryn:quest-callback/orcsoberfest/schnitzel-grinder": {
+      "quest": "oteryn:quest.authored.orcsoberfest",
+      "event": "orcsoberfest",
+      "months": [
+        3,
+        10
+      ],
+      "weekday": 5,
+      "week": 2,
+      "action": {
+        "kind": "score",
+        "activity": 4,
+        "hits": 1,
+        "points": 1,
+        "max_awards": 50,
+        "cooldown_seconds": 0,
+        "currency": "entry"
+      }
+    },
+    "oteryn:quest-callback/orcsoberfest/smash-nails": {
+      "quest": "oteryn:quest.authored.orcsoberfest",
+      "event": "orcsoberfest",
+      "months": [
+        3,
+        10
+      ],
+      "weekday": 5,
+      "week": 2,
+      "action": {
+        "kind": "score",
+        "activity": 2,
+        "hits": 1,
+        "points": 5,
+        "max_awards": 3,
+        "cooldown_seconds": 0,
+        "currency": "reward"
+      }
+    },
+    "oteryn:quest-callback/orcsoberfest/whack-the-orc": {
+      "quest": "oteryn:quest.authored.orcsoberfest",
+      "event": "orcsoberfest",
+      "months": [
+        3,
+        10
+      ],
+      "weekday": 5,
+      "week": 2,
+      "action": {
+        "kind": "score",
+        "activity": 3,
+        "hits": 8,
+        "points": 5,
+        "max_awards": 1,
+        "cooldown_seconds": 0,
+        "currency": "reward"
+      }
+    }
+  }
+}

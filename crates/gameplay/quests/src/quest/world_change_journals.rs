@@ -510,6 +510,14 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
             });
         }
     }
+    let river = &oteryn_gameplay_world_change::fishing::RIVER;
+    tracks.push(QuestTrack {
+        key: river.track.into(),
+        quest: river.quest.into(),
+        initial: 0,
+        min: 0,
+        max: 1,
+    });
     QuestStateCatalogue::new(
         catalogue.content_revision,
         tracks,
@@ -737,6 +745,25 @@ pub(super) fn append_journals(entries: &mut Vec<super::log::QuestLogQuest>) -> R
             }],
         });
     }
+    let river = &oteryn_gameplay_world_change::fishing::RIVER;
+    entries.retain(|entry| entry.key != river.quest);
+    entries.push(QuestLogQuest {
+        key: river.quest.into(),
+        title: "River Runs Deep Mini World Change".into(),
+        kind: QuestLogKind::Storyline,
+        shown_in_quest_log: true,
+        start: Some((river.track.into(), 1)),
+        hide_when_completed: false,
+        missions: vec![QuestLogMission {
+            name: "Desert Fisher".into(),
+            track: river.track.into(),
+            start_value: 1,
+            end_value: 1,
+            journal: QuestJournal::Fixed(JournalText::Template(vec![JournalPiece::Text(
+                "You caught a Sandfish in the flooded river in northern Zao.".into(),
+            )])),
+        }],
+    });
     Ok(())
 }
 
@@ -1125,6 +1152,61 @@ mod tests {
         Ok(())
     }
 
+    #[test]
+    fn seasonal_hatch_registers_native_use_reward_and_journal() -> Result<(), String> {
+        let event = oteryn_gameplay_world_change::owner::timed_hatch::events()
+            .iter()
+            .find(|event| event.key == "spring_into_life")
+            .ok_or("Spring event")?;
+        let program = super::document()?
+            .programs
+            .iter()
+            .find(|program| program.quest == event.quest)
+            .ok_or("Spring journal")?;
+        assert!(program.runtime_enabled);
+        for (index, nest) in event.hatch.nests.iter().enumerate() {
+            let callback = program
+                .compiled_world_callbacks
+                .iter()
+                .find(|callback| callback.key == event.start_callback(index))
+                .ok_or("nest callback")?;
+            let (x, y, z) = nest.position;
+            assert_eq!(
+                callback.selector.position,
+                Some(super::super::world_callbacks::Position { x, y, floor: -z })
+            );
+            assert_eq!(callback.selector.appearance, Some(event.hatch.appearance));
+        }
+        let callback = super::npc_callbacks()?
+            .into_iter()
+            .find(|callback| callback.key == event.reward_callback())
+            .ok_or("hatch reward callback")?;
+        assert_eq!(callback.npc, event.hatch.npc);
+        assert!(callback.completes && callback.per_occurrence_mint);
+        assert_eq!(
+            callback.give.ok_or("surprise nest")?.item,
+            event.hatch.reward_item
+        );
+        let lowered = super::super::loader::load_embedded_quest_state("spring-test")
+            .map_err(|error| format!("{error:?}"))?;
+        assert!(
+            lowered
+                .catalogue()
+                .transition(&event.reward_callback())
+                .is_some_and(|reward| reward.completes)
+        );
+        let journal = super::super::log::loader::load_embedded_quest_log(&lowered)?;
+        assert!(
+            journal
+                .content
+                .active()
+                .quests()
+                .iter()
+                .any(|quest| quest.key == event.quest && quest.shown_in_quest_log)
+        );
+        Ok(())
+    }
+
     fn npc_programme_fixture() -> Result<serde_json::Value, String> {
         let mut value: serde_json::Value = serde_json::from_str(include_str!(
             "../../../../../content/quests/world-change-journals.json"
@@ -1483,6 +1565,29 @@ mod tests {
             None
         ));
     }
+    #[test]
+    fn variant_fishing_journal_reads_the_native_catch_track() -> Result<(), String> {
+        let site = &oteryn_gameplay_world_change::fishing::RIVER;
+        let lowered = super::super::loader::load_embedded_quest_state("river-test")
+            .map_err(|error| format!("{error:?}"))?;
+        let track = lowered.catalogue().track(site.track).ok_or("catch track")?;
+        let journal = super::super::log::loader::load_embedded_quest_log(&lowered)?;
+        let quest = journal
+            .content
+            .active()
+            .quests()
+            .iter()
+            .find(|quest| quest.key == site.quest)
+            .ok_or("river journal")?;
+        let [mission] = quest.missions.as_slice() else {
+            return Err("river mission".into());
+        };
+        assert_eq!(quest.start, Some((track.key.clone(), track.max)));
+        assert_eq!((&mission.track, mission.end_value), (&track.key, track.max));
+        assert!(lowered.catalogue().transition(site.transition).is_none());
+        Ok(())
+    }
+
     #[test]
     fn m31_selected_native_journals_are_lowered_without_calendar_gates() -> Result<(), String> {
         let lowered = super::super::loader::load_embedded_quest_state("m31-test")

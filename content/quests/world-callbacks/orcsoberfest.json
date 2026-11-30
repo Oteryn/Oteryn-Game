@@ -1,0 +1,120 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/orcsoberfest/ferry",
+      "quest": "oteryn:quest.authored.orcsoberfest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32359,
+          "y": 32295,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 4515,
+        "native": {
+          "position": {
+            "x": 32359,
+            "y": 32295,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 4515
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 33769,
+        "y": 31057,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/orcsoberfest/arrival",
+          "minimum": 0,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?title=Orcsoberfest&oldid=445923",
+        "https://tibia.fandom.com/index.php?curid=89535&oldid=1041563",
+        "https://tibia.fandom.com/index.php?curid=89536&oldid=1133781",
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/23/definition:sha256:2651cbcf9f4e77cd7c35a1e970bcb0bcb5fc55618c21e9780942e73511e22fa5",
+        "content/world/placements/region-z07-x126-y126.b3",
+        "content/world/placements/region-z07-x131-y121.b3"
+      ],
+      "admission": {
+        "premium": true
+      },
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/orcsoberfest/arrival": 0
+      }
+    },
+    {
+      "key": "oteryn:quest-callback/orcsoberfest/return",
+      "quest": "oteryn:quest.authored.orcsoberfest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 33770,
+          "y": 31054,
+          "floor": -7
+        },
+        "unique": null,
+        "action": null,
+        "appearance": 799,
+        "native": {
+          "position": {
+            "x": 33770,
+            "y": 31054,
+            "floor": -7
+          },
+          "ordinal": 0,
+          "appearance": 799
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": {
+        "x": 32359,
+        "y": 32294,
+        "floor": -7
+      },
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/orcsoberfest/arrival",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "at_least": true
+        }
+      ],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?title=Orcsoberfest&oldid=445923",
+        "https://tibia.fandom.com/index.php?curid=89535&oldid=1041563",
+        "https://tibia.fandom.com/index.php?curid=89536&oldid=1133781",
+        "canonical:content/quests/definitions/quests-00300-00351.json:1#/records/23/definition:sha256:2651cbcf9f4e77cd7c35a1e970bcb0bcb5fc55618c21e9780942e73511e22fa5",
+        "content/world/placements/region-z07-x131-y121.b3",
+        "content/world/placements/region-z07-x126-y126.b3"
+      ],
+      "requires_world_admission": true,
+      "track_initials": {
+        "oteryn:quest-progress/orcsoberfest/arrival": 0
+      }
+    }
+  ]
+}

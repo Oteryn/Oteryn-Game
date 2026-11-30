@@ -1,5 +1,6 @@
 //! Bounded reset rules. Native schedules delegate to the existing daily owner.
 use crate::daily::{self, DailyWorldChanges};
+use crate::scenario::{Action, Scenario};
 use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use std::collections::BTreeSet;
@@ -22,6 +23,14 @@ pub struct Definition {
 #[derive(Clone, Debug, PartialEq, Eq, Deserialize, Serialize)]
 #[serde(tag = "kind", rename_all = "snake_case", deny_unknown_fields)]
 pub enum Schedule {
+    Cooperative {
+        #[serde(default, skip_serializing_if = "Vec::is_empty")]
+        excluded_months: Vec<u8>,
+        weekday: u8,
+        first_day: u8,
+        last_day: u8,
+        scenario: Scenario,
+    },
     NativeDaily {
         change: NativeChange,
     },
@@ -111,6 +120,26 @@ impl Definition {
             return Err(RuleError::Definition);
         }
         match &self.schedule {
+            Schedule::Cooperative {
+                excluded_months,
+                weekday,
+                first_day,
+                last_day,
+                scenario,
+            } if !(1..=7).contains(weekday)
+                || !(1..=31).contains(first_day)
+                || !(*first_day..=31).contains(last_day)
+                || excluded_months.len() >= 12
+                || excluded_months
+                    .iter()
+                    .any(|month| !(1..=12).contains(month))
+                || excluded_months.iter().collect::<BTreeSet<_>>().len()
+                    != excluded_months.len()
+                || self.counter.is_some()
+                || !scenario.is_valid() =>
+            {
+                Err(RuleError::Schedule)
+            }
             Schedule::AtReset { chance_permille } if *chance_permille > 1000 => {
                 Err(RuleError::Schedule)
             }
@@ -153,6 +182,19 @@ impl Definition {
         day: u8,
         native: &DailyWorldChanges,
     ) -> bool {
+        self.selected_on(world, epoch, month, day, 0, native)
+    }
+
+    /// ISO weekday (Monday = 1) captured from the authoritative reset date.
+    pub fn selected_on(
+        &self,
+        world: &[u8; 16],
+        epoch: u64,
+        month: u8,
+        day: u8,
+        iso_weekday: u8,
+        native: &DailyWorldChanges,
+    ) -> bool {
         if self.validate().is_err()
             || epoch == 0
             || !(1..=12).contains(&month)
@@ -162,6 +204,17 @@ impl Definition {
             return false;
         }
         match &self.schedule {
+            Schedule::Cooperative {
+                excluded_months,
+                weekday,
+                first_day,
+                last_day,
+                ..
+            } => {
+                *weekday == iso_weekday
+                    && (*first_day..=*last_day).contains(&day)
+                    && !excluded_months.contains(&month)
+            }
             Schedule::NativeDaily { change } => match change {
                 NativeChange::FuryGates => native.fury_gates.is_some(),
                 NativeChange::Grimvale => native.grimvale_full_moon,
@@ -251,9 +304,17 @@ impl Catalogue {
         }
         document.changes.sort_by(|a, b| a.key.cmp(&b.key));
         let mut keys = BTreeSet::new();
+        let mut scenario_keys = BTreeSet::new();
+        let mut scenario_quests = BTreeSet::new();
         for definition in &document.changes {
             definition.validate()?;
             if !keys.insert(&definition.key) {
+                return Err(RuleError::Definition);
+            }
+            if let Schedule::Cooperative { scenario, .. } = &definition.schedule
+                && (!scenario_quests.insert(&scenario.quest)
+                    || !scenario.keys().all(|key| scenario_keys.insert(key)))
+            {
                 return Err(RuleError::Definition);
             }
         }
@@ -279,6 +340,16 @@ impl Catalogue {
             document,
             encoded,
             digest,
+        })
+    }
+    pub fn scenario_action(&self, transition: &str) -> Option<(&Definition, &Scenario, Action)> {
+        self.definitions().iter().find_map(|definition| {
+            let Schedule::Cooperative { scenario, .. } = &definition.schedule else {
+                return None;
+            };
+            scenario
+                .action(transition)
+                .map(|action| (definition, scenario, action))
         })
     }
     pub fn definitions(&self) -> &[Definition] {

@@ -13,7 +13,13 @@ pub(super) fn keys() -> Result<BTreeSet<String>, String> {
         include_str!("../../../../../../content/quests/npc-callbacks/l6-stories.json"),
     ] {
         let document: Document = serde_json::from_str(source).map_err(|error| error.to_string())?;
-        keys.extend(document.callbacks.into_iter().map(|callback| callback.key));
+        keys.extend(
+            document
+                .callbacks
+                .into_iter()
+                .map(|callback| callback.key)
+                .filter(|key| !key.starts_with("oteryn:quest-reward/questpc7-commission-golden-")),
+        );
     }
     Ok(keys)
 }

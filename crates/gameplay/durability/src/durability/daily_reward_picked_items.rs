@@ -53,8 +53,10 @@ pub(super) async fn mint(
     else {
         return Err(DurabilityError::InvalidStoredState);
     };
+    let tuple = tx.tuple();
     RewardClaimInboxMintCandidate::mint_atomic_in_transaction(
         tx,
+        tuple,
         fence,
         RewardClaimInboxPlan {
             command: request.command,

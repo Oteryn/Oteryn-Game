@@ -601,8 +601,8 @@ mod tests {
         // 160 Crystal XML definitions + Sugar Mommy + 78 unresolved wiki identities,
         // plus Crystal's seasonal cake raid and Oteryn's iceberg raid.
         // Regenerate pins: tools/content-migration/refresh_season_creature_inventory.py.
-        assert_eq!(catalogue.records().len(), 241);
-        assert_eq!(catalogue.active().count(), 139);
+        assert_eq!(catalogue.records().len(), 244);
+        assert_eq!(catalogue.active().count(), 142);
         for record in catalogue.records() {
             if record.active {
                 record.select([7; 32], [9; 16])?.definition.validate()?;

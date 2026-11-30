@@ -210,6 +210,157 @@ pub(super) struct CallbackStates {
     batch_blockers: BTreeSet<TilePos>,
     presences: BTreeMap<u64, (TilePos, EntryId)>,
     naginata_picks: Vec<NaginataPick>,
+    mummy_projection: Option<(u8, bool, bool)>,
+}
+
+impl BundleFacts {
+    /// Select the exact native jar. A decorative jar of the same appearance
+    /// never acquires this position and top-level ordinal.
+    pub fn mummy_jar_step(&self, base: &super::super::WorldBase, key: u64) -> Option<u8> {
+        use oteryn_gameplay_world_change::counter::ordered_use::mummy;
+        let (at, ordinal) = view::placement_of(key)?;
+        let step = mummy::bindings()?.jars.iter().position(|jar| {
+            let (x, y, floor) = jar.cell();
+            (
+                i32::from(at.x),
+                i32::from(at.y),
+                i16::from(at.floor),
+                ordinal,
+            ) == (x, y, floor, jar.ordinal)
+        })?;
+        self.exact_mummy_entry(base, at, ordinal, mummy::JAR)?;
+        u8::try_from(step).ok()
+    }
+
+    fn exact_mummy_entry(
+        &self,
+        base: &super::super::WorldBase,
+        at: TilePos,
+        ordinal: u8,
+        appearance: u16,
+    ) -> Option<EntryFacts> {
+        if self.house_tile(at) {
+            return None;
+        }
+        let tile = base.tile(at.x, at.y, at.floor)?;
+        let (&id, _) = tile
+            .ids()
+            .iter()
+            .zip(tile.depths())
+            .filter(|(_, depth)| **depth == 0)
+            .nth(usize::from(ordinal))?;
+        // The projection may already own the callback mutex. Authenticate the
+        // immutable placement directly, without entering the composed view.
+        let facts = self.entry(at, ordinal, id, None, &RotationStates::default())?;
+        (facts.appearance_id == appearance).then_some(facts)
+    }
+
+    pub fn project_mummy_objects(
+        &self,
+        base: &super::super::WorldBase,
+        state: oteryn_gameplay_world_change::counter::ordered_use::State,
+        now_ms: u64,
+    ) -> bool {
+        use oteryn_gameplay_world_change::counter::ordered_use::mummy;
+        let Some(bindings) = mummy::bindings() else {
+            return false;
+        };
+        let (wall, barrier) = mummy::walls(state, now_ms);
+        let stamp = (state.completed, wall, barrier);
+        let Ok(mut guard) = self.callbacks.lock() else {
+            return false;
+        };
+        if guard.mummy_projection == Some(stamp) {
+            return true;
+        }
+        let mut staged = (**guard).clone();
+        let position = |placement: &mummy::Placement| {
+            let (x, y, floor) = placement.cell();
+            Some(TilePos {
+                x: u16::try_from(x).ok()?,
+                y: u16::try_from(y).ok()?,
+                floor: i8::try_from(floor).ok()?,
+            })
+        };
+        for (index, jar) in bindings.jars.iter().enumerate() {
+            let Some(at) = position(jar) else {
+                return false;
+            };
+            if base.tile(at.x, at.y, at.floor).is_none() {
+                continue;
+            }
+            let Some(key) = placement_key(at, jar.ordinal) else {
+                return false;
+            };
+            let Some(native) = self.exact_mummy_entry(base, at, jar.ordinal, mummy::JAR) else {
+                return false;
+            };
+            let after = if index < usize::from(state.completed) {
+                let Some(mut facts) = self.movement_item_facts(mummy::BROKEN) else {
+                    return false;
+                };
+                facts.bound = true;
+                facts
+            } else {
+                native
+            };
+            let (revision, before) = staged.changed.get(&key).copied().unwrap_or((0, native));
+            if before.appearance_id != after.appearance_id {
+                let Some(revision) = revision.checked_add(1) else {
+                    return false;
+                };
+                if staged.key_reserved(key) {
+                    return false;
+                }
+                staged.changed.insert(key, (revision, after));
+            }
+        }
+        for placement in &bindings.walls {
+            let Some(at) = position(placement) else {
+                return false;
+            };
+            if base.tile(at.x, at.y, at.floor).is_none() {
+                continue;
+            }
+            let Some(key) = placement_key(at, placement.ordinal) else {
+                return false;
+            };
+            if self
+                .exact_mummy_entry(base, at, placement.ordinal, mummy::WALL)
+                .is_none()
+                || staged.key_reserved(key)
+            {
+                return false;
+            }
+            if wall {
+                staged.hidden.remove(&key);
+            } else {
+                staged.hidden.insert(key);
+            }
+            if barrier || staged.presences.contains_key(&key) {
+                let Some(mut facts) = self.movement_item_facts(mummy::BARRIER) else {
+                    return false;
+                };
+                facts.bound = true;
+                if !staged.project(
+                    key,
+                    &QuestCallbackProjection::ItemPresence {
+                        position: at,
+                        entry: facts,
+                    },
+                    !barrier,
+                ) {
+                    return false;
+                }
+            }
+        }
+        if !staged.has_capacity(0) {
+            return false;
+        }
+        staged.mummy_projection = Some(stamp);
+        *guard = Arc::new(staged);
+        true
+    }
 }
 
 impl CallbackStates {
@@ -1828,6 +1979,55 @@ impl BundleFacts {
         true
     }
 
+    /// Reconcile a clock-owned, nonportable source under the map callback lock.
+    pub fn project_light_period_item(&self, pos: TilePos, appearance: u16, present: bool) -> bool {
+        let Some(id) = EntryId::world_change(pos, appearance) else {
+            return false;
+        };
+        if self.house_tile(pos) {
+            return false;
+        }
+        let Ok(mut states) = self.callbacks.lock() else {
+            return false;
+        };
+        let source = view::EntrySource::Added(id);
+        let existing = states
+            .movement_items
+            .get(&pos)
+            .and_then(|entries| entries.iter().position(|entry| entry.source == source));
+        if present == existing.is_some() {
+            return true;
+        }
+        if states.position_reserved(pos) || (present && !states.has_capacity(2)) {
+            return false;
+        }
+        let Some(mut facts) = self.movement_item_facts(appearance) else {
+            return false;
+        };
+        let Some(revision) = states
+            .changed
+            .get(&id.get())
+            .map_or(0, |(revision, _)| *revision)
+            .checked_add(1)
+        else {
+            return false;
+        };
+        let states = Arc::make_mut(&mut states);
+        facts.pickupable = false;
+        facts.bound = true;
+        let entries = states.movement_items.entry(pos).or_default();
+        if let Some(index) = existing {
+            entries.remove(index);
+            if entries.is_empty() {
+                states.movement_items.remove(&pos);
+            }
+        } else {
+            entries.push(view::ComposedEntry { source, facts });
+        }
+        states.changed.insert(id.get(), (revision, facts));
+        true
+    }
+
     /// Remove a committed shared world source while retaining its revision fence.
     pub fn remove_world_change_callback_item(&self, key: u64, revision: u64) -> bool {
         let Some((_, x, y, z)) =
@@ -2176,7 +2376,7 @@ impl BundleFacts {
             // Source transforms may name a served state which is never placed in the base map.
             return self.movement_definitions.get(&appearance).copied();
         };
-        if entries.next().is_some() {
+        if entries.any(|entry| entry.facts != replacement.facts) {
             return None;
         }
         Some(replacement.facts)
@@ -3146,6 +3346,47 @@ mod primal_pod_removal_tests {
         assert_eq!(states.movement_items.get(&tile).map(Vec::len), Some(1));
         assert!(states.solid_items.contains(&tile));
         assert_eq!(states.scene_reserved_capacity, 0);
+        Ok(())
+    }
+
+    #[test]
+    fn light_period_projection_owns_one_nonportable_occurrence_and_fences_stale_targets()
+    -> Result<(), String> {
+        use view::MapFacts;
+        let item =
+            &oteryn_gameplay_quests::quest::world_callbacks::light_period::shared_items()?[0];
+        let pos = TilePos {
+            x: item.position.x,
+            y: item.position.y,
+            floor: item.position.floor,
+        };
+        let mut facts = BundleFacts::default();
+        facts.movement_definitions.insert(
+            item.appearance,
+            EntryFacts {
+                definition: MapDefinition::Item(NonZeroU32::MIN),
+                terrain_kind: None,
+                appearance_id: item.appearance,
+                blocks_projectile: false,
+                pickupable: true,
+                bound: false,
+                count: 1,
+                sub_type: 0,
+            },
+        );
+        let id = EntryId::world_change(pos, item.appearance).ok_or("light-period item identity")?;
+        assert!(facts.project_light_period_item(pos, item.appearance, true));
+        let first_revision = facts.object_revision(id.get());
+        assert!(facts.project_light_period_item(pos, item.appearance, true));
+        let entries = facts.movement_items(pos);
+        assert_eq!(entries.len(), 1);
+        assert_eq!(entries[0].source, view::EntrySource::Added(id));
+        assert!(!entries[0].facts.pickupable && entries[0].facts.bound);
+        assert_eq!(facts.object_revision(id.get()), first_revision);
+        assert!(facts.project_light_period_item(pos, item.appearance, false));
+        assert!(facts.movement_item(id.get()).is_none());
+        assert!(facts.project_light_period_item(pos, item.appearance, true));
+        assert!(facts.object_revision(id.get()) > first_revision);
         Ok(())
     }
 
