@@ -279,6 +279,7 @@ fn map_item_mint_loop_preflight_and_overlay_acceptance_batch() -> TestResult {
             harness
                 .root
                 .preflight_map_item_loop_pickup(
+                    &SpellLanePermit::of_fresh_scope(fence()?.runtime_scope).await?,
                     &authority,
                     &harness.node,
                     &fence()?,
@@ -394,6 +395,7 @@ fn map_item_mint_loop_preflight_and_overlay_acceptance_batch() -> TestResult {
             harness
                 .root
                 .preflight_map_item_loop_pickup(
+                    &SpellLanePermit::of_fresh_scope(fence()?.runtime_scope).await?,
                     &authority,
                     &harness.node,
                     &fence()?,
