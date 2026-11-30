@@ -15,6 +15,7 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
         return;
     }
     let mut receipt = panel.loot_receipt_sequence;
+    let mut omitted_pending = false;
     for fact in facts {
         if let AnalyserFact::KillLoot {
             corpse_items, race, ..
@@ -26,9 +27,9 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
             let unresolved: Vec<_> = corpse_items
                 .iter()
                 .map(|item| item.item_type.get())
-                .filter(|&item| {
+                .filter_map(|item| {
                     let pending = tracking::check_value(panel, item, threshold, defer);
-                    defer |= pending;
+                    defer |= pending.is_some();
                     pending
                 })
                 .collect();
@@ -45,7 +46,7 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
                 }
             }
             if !unresolved.is_empty() {
-                panel.pending_drop_groups.push(tracking::PendingDropGroup {
+                omitted_pending |= panel.pending_drop_groups.push(tracking::PendingDropGroup {
                     receipt,
                     received_at: now,
                     race: *race,
@@ -66,6 +67,9 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
     panel.reports = reports;
     apply_facts(panel, facts, now);
     panel.loot_receipt_sequence = receipt;
+    if omitted_pending {
+        tracking::resolve_pending(panel);
+    }
 }
 fn apply_facts(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
     let seconds = now.as_secs();
@@ -249,6 +253,33 @@ pub fn recover(panel: &mut Panel) {
 pub fn catalogue_request(
     panel: &mut Panel,
 ) -> Option<oteryn_client_runtime::raw_feature::FeatureCommand> {
+    request_catalogue(panel, None, true)
+}
+
+/// The first catalogue identity needed to continue ordered tracker replay.
+pub fn tracker_catalogue_blocker(panel: &Panel) -> Option<u32> {
+    panel
+        .pending_drop_groups
+        .oldest_unresolved(&panel.pending_drop_values)
+}
+
+/// Prioritize the blocked tracker even when observed-item catalogue lookup is disabled.
+pub fn catalogue_request_for_frame(
+    panel: &mut Panel,
+    observed: bool,
+) -> Option<oteryn_client_runtime::raw_feature::FeatureCommand> {
+    let blocking = tracker_catalogue_blocker(panel);
+    if blocking.is_none() && !observed {
+        return None;
+    }
+    request_catalogue(panel, blocking, observed)
+}
+
+fn request_catalogue(
+    panel: &mut Panel,
+    blocking: Option<u32>,
+    observed: bool,
+) -> Option<oteryn_client_runtime::raw_feature::FeatureCommand> {
     use oteryn_client_runtime::analyser::{
         COMMAND_TYPE_ANALYSER_ITEM_QUERY, MAX_ITEMS, encode_request,
     };
@@ -263,7 +294,7 @@ pub fn catalogue_request(
         return None;
     }
     let mut ids = Vec::new();
-    for id in panel
+    let observed_ids = panel
         .loot
         .keys()
         .chain(panel.supply.keys())
@@ -274,7 +305,10 @@ pub fn catalogue_request(
                 .values()
                 .flat_map(|report| report.loot.keys().chain(report.supply.keys())),
         )
-        .chain(panel.pending_drop_values.iter())
+        .chain(panel.pending_drop_values.iter());
+    for id in blocking
+        .iter()
+        .chain(observed.then_some(observed_ids).into_iter().flatten())
     {
         if !panel.item_info.contains_key(id) && !ids.contains(id) {
             ids.push(*id);

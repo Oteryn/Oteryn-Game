@@ -1,12 +1,12 @@
 //! Bounded in-memory retention of deferred loot receipts.
 
 use std::{
-    collections::{BTreeMap, BTreeSet, VecDeque},
+    collections::{BTreeSet, VecDeque},
     num::NonZeroU32,
     sync::Arc,
 };
 
-use super::{MAX_RECENT, PendingDropGroup};
+use super::{MAX_RECENT, PendingDropGroup, PendingDropItem};
 use crate::analyser::state::items::MAX_ITEM_DETAILS;
 
 #[derive(Debug, Clone, Default)]
@@ -16,12 +16,12 @@ pub struct PendingDropGroups(Arc<Receipts>);
 pub(super) struct Receipts {
     pub(super) recent: VecDeque<PendingDropGroup>,
     pub(super) overflow: VecDeque<(OverflowGroup, ReceiptCount)>,
-    pub(super) fallback: BTreeMap<u32, u64>,
+    omitted: u64,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub(super) struct OverflowGroup {
-    pub(super) items: Vec<u32>,
+    pub(super) items: Vec<PendingDropItem>,
     pub(super) threshold: u64,
     pub(super) counted: bool,
     pub(super) race: Option<NonZeroU32>,
@@ -39,21 +39,40 @@ impl PendingDropGroups {
     }
 
     pub(in crate::analyser) fn is_empty(&self) -> bool {
-        self.0.recent.is_empty() && self.0.overflow.is_empty() && self.0.fallback.is_empty()
+        self.0.recent.is_empty() && self.0.overflow.is_empty()
     }
 
     pub(super) fn receipts_mut(&mut self) -> &mut Receipts {
         Arc::make_mut(&mut self.0)
     }
 
-    pub(in crate::analyser) fn push(&mut self, group: PendingDropGroup) {
-        let receipts = self.receipts_mut();
-        if receipts.recent.len() == MAX_RECENT
-            && let Some(evicted) = receipts.recent.pop_front()
-        {
-            receipts.fold_evicted(evicted);
+    pub(in crate::analyser) fn oldest_unresolved(&self, pending: &BTreeSet<u32>) -> Option<u32> {
+        if pending.is_empty() {
+            return None;
         }
+        self.0
+            .overflow
+            .iter()
+            .map(|(group, _)| &group.items)
+            .chain(self.0.recent.iter().map(|group| &group.items))
+            .flatten()
+            .map(|item| item.id)
+            .find(|item| pending.contains(item))
+    }
+
+    pub(super) fn omitted(&self) -> u64 {
+        self.0.omitted
+    }
+
+    pub(in crate::analyser) fn push(&mut self, group: PendingDropGroup) -> bool {
+        let receipts = self.receipts_mut();
+        let omitted = receipts.recent.len() == MAX_RECENT
+            && receipts
+                .recent
+                .pop_front()
+                .is_some_and(|evicted| receipts.fold_evicted(evicted));
         receipts.recent.push_back(group);
+        omitted
     }
 
     pub(super) fn remove_item(&mut self, item: u32) {
@@ -61,13 +80,12 @@ impl PendingDropGroups {
             return;
         }
         let receipts = self.receipts_mut();
-        receipts.fallback.remove(&item);
         receipts.recent.retain_mut(|group| {
-            group.items.retain(|id| *id != item);
+            group.items.retain(|entry| entry.id != item);
             !group.items.is_empty()
         });
         for (mut group, count) in std::mem::take(&mut receipts.overflow) {
-            group.items.retain(|id| *id != item);
+            group.items.retain(|entry| entry.id != item);
             if !group.items.is_empty() && !merge_tail(&mut receipts.overflow, &group, count) {
                 receipts.overflow.push_back((group, count));
             }
@@ -76,10 +94,10 @@ impl PendingDropGroups {
 }
 
 impl Receipts {
-    fn fold_evicted(&mut self, evicted: PendingDropGroup) {
+    fn fold_evicted(&mut self, evicted: PendingDropGroup) -> bool {
         let mut items = evicted.items;
         let mut seen = BTreeSet::new();
-        items.retain(|&item| seen.insert(item));
+        items.retain(|item| seen.insert(item.id));
         let group = OverflowGroup {
             items,
             threshold: evicted.threshold,
@@ -90,25 +108,17 @@ impl Receipts {
             oldest: evicted.receipt,
             corpses: 1,
         };
-        if self.fallback.is_empty() {
-            if merge_tail(&mut self.overflow, &group, count) {
-                return;
-            }
-            if self.overflow.len() < MAX_ITEM_DETAILS {
-                self.overflow.push_back((group, count));
-                return;
-            }
+        if merge_tail(&mut self.overflow, &group, count) {
+            return false;
         }
-        // Once the run cap is reached, keep bounded minimum thresholds between older runs and recent receipts.
-        if group.threshold != 0 {
-            for item in group.items {
-                if let Some(minimum) = self.fallback.get_mut(&item) {
-                    *minimum = (*minimum).min(group.threshold);
-                } else if self.fallback.len() < MAX_ITEM_DETAILS {
-                    self.fallback.insert(item, group.threshold);
-                }
-            }
-        }
+        // Beyond the run cap, omit the oldest run and preserve the order and outcomes of retained receipts.
+        let omitted = self.overflow.len() >= MAX_ITEM_DETAILS
+            && self.overflow.pop_front().is_some_and(|(_, expired)| {
+                self.omitted = self.omitted.saturating_add(expired.corpses);
+                true
+            });
+        self.overflow.push_back((group, count));
+        omitted
     }
 }
 
@@ -129,7 +139,7 @@ fn merge_tail(
 
 #[cfg(test)]
 mod tests {
-    use super::{MAX_RECENT, OverflowGroup, ReceiptCount};
+    use super::{MAX_RECENT, OverflowGroup, PendingDropItem, ReceiptCount};
     use crate::analyser::{Panel, protocol};
     use oteryn_client_runtime::{
         CommandStatus,
@@ -208,7 +218,10 @@ mod tests {
             groups.overflow.front(),
             Some(&(
                 OverflowGroup {
-                    items: vec![gold.get()],
+                    items: vec![PendingDropItem {
+                        id: gold.get(),
+                        qualifies: None
+                    }],
                     threshold: 1,
                     counted: false,
                     race,

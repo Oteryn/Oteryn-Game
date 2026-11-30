@@ -8,10 +8,15 @@ impl PlayLink {
     pub(crate) fn analyser_text_for(&self, tool: oteryn_client_ui::analyser::Tool) -> String {
         panel_text(&lock(&self.mailbox), tool)
     }
-    #[cfg(bevy_shell)]
+    #[cfg(all(bevy_shell, test))]
     pub(crate) fn take_tracked_drop_alert(&self) -> Option<String> {
+        self.take_tracked_drop_alerts(oteryn_client_ui::analyser::tracking::MAX_TRACKED)
+    }
+
+    #[cfg(bevy_shell)]
+    pub(crate) fn take_tracked_drop_alerts(&self, limit: usize) -> Option<String> {
         let mut mailbox = lock(&self.mailbox);
-        let drops = mailbox.analyser.pending_drop_alerts.take_batch();
+        let drops = mailbox.analyser.pending_drop_alerts.take_batch(limit);
         if drops.is_empty() {
             return None;
         }

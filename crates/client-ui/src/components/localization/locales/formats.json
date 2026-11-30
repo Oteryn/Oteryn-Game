@@ -81,6 +81,7 @@
  "Daily XP boost +{}%", "Daily spotlight\nReset epoch: {}\n", "Damage analyser\r\nDamage dealt: {} | Damage received: {}",
  "Day {} of 30\nStreak: {}\nJokers: {}\nStatus: {}\n", "Death {} ({}s before observation)\r\n", "Death — consumed: {}",
  "Death: {}", "Delivery {}. {}: {}/{}  delivered: {}", "Depot Search\nItem id: {}\nSelected tier: {}\nRetrieve one retrieves one unit. Retrieve all includes every tier of the selected item.",
+ "Deferred tracker receipts omitted at the retention limit: {}\r\n",
  "Display: {} | kind {} | facing {} | revision {}", "Earlier recent entries omitted: {}. Item counters and minute charts remain available.\r\n", "Enter a valid {}.",
  "Entity {:02x?} / {} | Shield: {} | Skull: {}", "Equip result: {outcome:?}", "Error: {error:?}",
  "Estimated time to level goal: {value} seconds", "Events {year:04}-{month:02}\r\n", "Exiva allow list ({}/100)\r\n{}",

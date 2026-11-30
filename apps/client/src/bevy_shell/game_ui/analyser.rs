@@ -61,6 +61,7 @@ struct IdentityProgress {
     generation: u64,
     items: Vec<u32>,
     resolved: usize,
+    blocker: Option<u32>,
 }
 fn resolve_items(
     owner: NonSend<HostOwner>,
@@ -73,27 +74,34 @@ fn resolve_items(
         return;
     };
     let panel = play.link.analyser_panel();
-    if !panel.open || !panel.selected {
+    let blocker = oteryn_client_ui::analyser::protocol::tracker_catalogue_blocker(&panel);
+    if !panel.selected || (!panel.open && blocker.is_none()) {
+        *previous = None;
         return;
     }
-    let mut items = panel
-        .loot
-        .keys()
-        .chain(panel.supply.keys())
-        .chain(panel.loot_tracked.iter())
-        .chain(
+    let mut items = Vec::new();
+    if panel.open {
+        items.extend(
             panel
-                .reports
-                .values()
-                .flat_map(|report| report.loot.keys().chain(report.supply.keys())),
-        )
-        .copied()
-        .collect::<Vec<_>>();
-    items.sort_unstable();
-    items.dedup();
+                .loot
+                .keys()
+                .chain(panel.supply.keys())
+                .chain(panel.loot_tracked.iter())
+                .chain(
+                    panel
+                        .reports
+                        .values()
+                        .flat_map(|report| report.loot.keys().chain(report.supply.keys())),
+                )
+                .copied(),
+        );
+        items.sort_unstable();
+        items.dedup();
+    }
     let progress = IdentityProgress {
         generation: owner.generation(),
         resolved: panel.item_info.len(),
+        blocker,
         items,
     };
     if previous.as_ref() != Some(&progress) || time.elapsed() >= *retry_at {
@@ -101,12 +109,13 @@ fn resolve_items(
             .elapsed()
             .saturating_add(std::time::Duration::from_secs(2));
         if panel.catalogue_pending.is_empty()
-            && progress
-                .items
-                .iter()
-                .any(|id| !panel.item_info.contains_key(id))
+            && (progress.blocker.is_some()
+                || progress
+                    .items
+                    .iter()
+                    .any(|id| !panel.item_info.contains_key(id)))
         {
-            play.link.analyser_resolve_items();
+            play.link.analyser_resolve_items_for_frame(panel.open);
         }
         *previous = Some(progress);
     }
