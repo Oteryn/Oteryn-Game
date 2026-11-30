@@ -1,0 +1,187 @@
+{
+  "quest_callbacks": "content/quests/questpc7-world-callbacks.json",
+  "shops": [
+    {
+      "npc": "oteryn:npc.domizian",
+      "unlock_callback": "oteryn:quest-callback/questpc7-grimvale-ritual",
+      "track": "oteryn:quest-progress/questpc7/grimvale/investigation_access",
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?curid=49184&oldid=401878",
+        "English TibiaWiki archive Grimvale Quest, 2025-04-04T19:18:34Z, An Ancient Feud reward",
+        "Crystal 201189f871d23597b82caf88fd611454a2ddefb8 and Canary 47dfd51f45280a59a1d3e50ba7edd573d7234446 contain no Domizian NPC script. Wiki NPC and item evidence supplies the shop."
+      ],
+      "offers": [
+        {
+          "item": "oteryn:item.tibia.i9691",
+          "direction": "BuyFromPlayer",
+          "price": 60,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=7056&oldid=381130",
+            "English TibiaWiki archive page 41920 (Lion's Mane), 2025-04-01T23:31:17Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L26180"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i10317",
+          "direction": "BuyFromPlayer",
+          "price": 380,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=7145&oldid=382970",
+            "English TibiaWiki archive page 41948 (Werewolf Fur), 2026-08-22T20:13:49Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L26957"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i22051",
+          "direction": "BuyFromPlayer",
+          "price": 160,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=36234&oldid=382953",
+            "English TibiaWiki archive page 75189 (Werebadger Claws), 2026-08-22T20:12:48Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L43934"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i22052",
+          "direction": "BuyFromPlayer",
+          "price": 180,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=36233&oldid=382969",
+            "English TibiaWiki archive page 75082 (Werewolf Fangs), 2025-10-21T14:09:09Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L43939"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i22053",
+          "direction": "BuyFromPlayer",
+          "price": 175,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=36228&oldid=382959",
+            "English TibiaWiki archive page 75080 (Wereboar Hooves), 2024-02-19T17:27:03Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L43944"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i22054",
+          "direction": "BuyFromPlayer",
+          "price": 165,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=36227&oldid=382962",
+            "English TibiaWiki archive page 75078 (Wereboar Tusks), 2026-08-22T20:12:55Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L43949"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i22055",
+          "direction": "BuyFromPlayer",
+          "price": 185,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=36230&oldid=382954",
+            "English TibiaWiki archive page 75085 (Werebadger Skull), 2026-08-22T20:12:49Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L43954"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i22056",
+          "direction": "BuyFromPlayer",
+          "price": 195,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=36231&oldid=382957",
+            "English TibiaWiki archive page 75086 (Werebear Skull), 2026-08-22T20:12:53Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L43959"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i22057",
+          "direction": "BuyFromPlayer",
+          "price": 185,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=36232&oldid=382956",
+            "English TibiaWiki archive page 75089 (Werebear Fur), 2026-08-22T20:12:52Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L43964"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i22085",
+          "direction": "BuyFromPlayer",
+          "price": 5000,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=36243&oldid=437159",
+            "English TibiaWiki archive page 75095 (Fur Armor), 2026-08-22T19:31:52Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L44102"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i22086",
+          "direction": "BuyFromPlayer",
+          "price": 7500,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=36240&oldid=417902",
+            "English TibiaWiki archive page 75097 (Badger Boots), 2026-08-22T19:33:41Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L44114"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i22087",
+          "direction": "BuyFromPlayer",
+          "price": 1500,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=36256&oldid=407710",
+            "English TibiaWiki archive page 75098 (Wereboar Loincloth), 2026-08-22T19:41:31Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L44129"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i27462",
+          "direction": "BuyFromPlayer",
+          "price": 100,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=42694&oldid=380349",
+            "English TibiaWiki archive page 83200 (Fox Paw), 2026-08-22T19:58:10Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L52092"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i27463",
+          "direction": "BuyFromPlayer",
+          "price": 200,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=42700&oldid=382963",
+            "English TibiaWiki archive page 83201 (Werefox Tail), 2026-08-22T20:12:58Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L52096"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i33943",
+          "direction": "BuyFromPlayer",
+          "price": 220,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=49252&oldid=382965",
+            "English TibiaWiki archive page 91613 (Werehyaena Nose), 2026-08-22T20:13:45Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L63673"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i33944",
+          "direction": "BuyFromPlayer",
+          "price": 350,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=49255&oldid=382966",
+            "English TibiaWiki archive page 91612 (Werehyaena Talisman), 2026-08-22T20:13:47Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L63677"
+          ]
+        },
+        {
+          "item": "oteryn:item.tibia.i33945",
+          "direction": "BuyFromPlayer",
+          "price": 300,
+          "sources": [
+            "https://www.tibiawiki.com.br/index.php?curid=49305&oldid=380902",
+            "English TibiaWiki archive page 91611 (Ivory Carving), 2026-08-22T20:02:38Z, npcvalue",
+            "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data/items/items.xml#L63681"
+          ]
+        }
+      ]
+    }
+  ]
+}
