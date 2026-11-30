@@ -229,11 +229,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         "knight".into(),
     )
     .await?;
-    let logout = setup.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("I06 fixture logout refused: {logout:?}").into());
-    }
-    setup.session_mut().drain_through_logout().await?;
+    harness_support::asserted_logout(&mut setup, clients.url).await?;
     drop(setup);
     let mut client = connect_character(clients, 0xc6, 0).await?;
     if client.join_snapshot().game_session_id == setup_id {
@@ -483,10 +479,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         client.service_liveness(Duration::from_millis(100)).await?;
     }
     let old_session = client.join_snapshot().game_session_id;
-    let logout = client.session_mut().logout().await?;
-    if logout.result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
-        return Err(format!("I06 retirement logout refused: {logout:?}").into());
-    }
+    harness_support::asserted_logout(&mut client, clients.url).await?;
     for event in client.take_events() {
         match event {
             SessionEvent::Inventory(frame) if frame.value != inventory => {
@@ -509,7 +502,6 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
             _ => {}
         }
     }
-    client.session_mut().drain_through_logout().await?;
     drop(client);
     let fresh = connect_character(clients, 0xc7, 0).await?;
     if fresh.join_snapshot().game_session_id == old_session

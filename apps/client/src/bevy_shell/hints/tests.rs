@@ -559,3 +559,304 @@ fn highlight_marks_the_hovered_world_object_with_tooltips_off() -> TestResult {
     assert!(!shown(&mut app));
     Ok(())
 }
+
+/// Run the real admitted session against one checked, encoded query reply.
+pub(in crate::bevy_shell) fn with_hud_reply<F, Fut>(
+    capability: u32,
+    command_type: u32,
+    payload: Vec<u8>,
+    exercise: F,
+) -> TestResult
+where
+    F: FnOnce(oteryn_session::Session<tokio::io::DuplexStream>) -> Fut + Send + 'static,
+    Fut: Future<Output = TestResult>,
+{
+    use oteryn_session::{
+        Admission, CommandStatus, Session, read_frame, test_support::wire, write_frame,
+    };
+    use std::time::Duration;
+
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(move || -> Result<(), String> {
+            let run = || -> TestResult {
+                tokio::runtime::Builder::new_current_thread()
+                    .enable_all()
+                    .build()?
+                    .block_on(async {
+                        let (client, mut server) = tokio::io::duplex(64 * 1024);
+                        let id = [1, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16];
+                        let caps = [capability];
+                        let accepted = wire::encode_server_accepted(&wire::ServerAcceptedValue {
+                            game_session_id: wire::GameSessionId::decode(&id)?,
+                            world_id: wire::WorldId::decode(&id)?,
+                            channel_id: wire::ChannelId::decode(&id)?,
+                            connection_generation: 1,
+                            current_server_sequence: 0,
+                            next_command_id: 1,
+                            schema_revision: 1,
+                            selected_capabilities: &caps,
+                        })?;
+                        let spatial = wire::world_spatial::encode_world_spatial(
+                            &wire::world_spatial::WorldSpatialObservation {
+                                content_generation: [17; 32],
+                                actor_position: oteryn_session::ActorPosition {
+                                    x: 100,
+                                    y: 100,
+                                    floor: 7,
+                                },
+                            },
+                        );
+                        let overlay = wire::world_object::encode_world_object_overlay_snapshot(&[])
+                            .map_err(|error| format!("overlay: {error:?}"))?;
+                        let vitals =
+                            wire::actor_spell::encode_actor_vitals(&oteryn_session::ActorVitals {
+                                health: 100,
+                                max_health: 100,
+                                harmony: 3,
+                                ..default()
+                            })
+                            .map_err(|error| format!("vitals: {error:?}"))?;
+                        let frames = wire::encode_single_chunk_snapshot(
+                            1,
+                            1,
+                            0,
+                            &[
+                                wire::DomainSnapshot {
+                                    domain_id:
+                                        wire::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY,
+                                    revision: 1,
+                                    snapshot_type: 1,
+                                    payload: &spatial,
+                                },
+                                wire::DomainSnapshot {
+                                    domain_id:
+                                        wire::world_object::STATE_DOMAIN_WORLD_OBJECT_OVERLAY,
+                                    revision: 1,
+                                    snapshot_type: 1,
+                                    payload: &overlay,
+                                },
+                                wire::DomainSnapshot {
+                                    domain_id: wire::actor_spell::STATE_DOMAIN_ACTOR_VITALS,
+                                    revision: 1,
+                                    snapshot_type: wire::actor_spell::SNAPSHOT_TYPE_ACTOR_VITALS_V1,
+                                    payload: &vitals,
+                                },
+                            ],
+                        )?;
+                        let peer = tokio::spawn(async move {
+                            read_frame(&mut server).await?;
+                            write_frame(&mut server, &accepted).await?;
+                            for frame in frames {
+                                write_frame(&mut server, &frame).await?;
+                            }
+                            let frame = read_frame(&mut server).await?;
+                            let envelope = wire::decode_wire_envelope(&frame)?;
+                            let command = envelope.client_command(1)?;
+                            assert_eq!(
+                                (command.command_type, command.command_id),
+                                (command_type, 1)
+                            );
+                            assert!(command.payload.is_empty());
+                            write_frame(
+                                &mut server,
+                                &wire::encode_command_result(
+                                    1,
+                                    1,
+                                    command.command_id,
+                                    CommandStatus::Accepted,
+                                    &payload,
+                                )?,
+                            )
+                            .await?;
+                            // Keep the session live while the native UI consumes the reply.
+                            Ok::<_, Box<dyn std::error::Error + Send + Sync>>(server)
+                        });
+                        let deadline = Duration::from_secs(10);
+                        let session = Session::admit(
+                            client,
+                            Admission {
+                                appearance_items: None,
+                                schema_revision: 1,
+                                character_id: wire::CharacterId::decode(&id)?,
+                                admission_material: b"grant",
+                                client_build_id: "hud-reply-test",
+                                supported_capabilities: &caps,
+                                deadline,
+                            },
+                        )
+                        .await?;
+                        tokio::time::timeout(deadline, exercise(session)).await??;
+                        peer.await?.map_err(|error| error.to_string())?;
+                        Ok(())
+                    })
+            };
+            run().map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "HUD session scenario panicked")?
+        .map_err(Into::into)
+}
+
+#[test]
+fn lens_help_selects_monk_row_and_conditions_strip_entries() -> TestResult {
+    use bevy::picking::{
+        backend::HitData,
+        events::Pointer,
+        pointer::{Location, PointerButton, PointerId},
+    };
+    use oteryn_session::condition_status::{
+        ActiveCondition, CAPABILITY_CONDITION_STATUS_V1, COMMAND_TYPE_CONDITION_STATUS_QUERY,
+        ConditionStatus,
+    };
+
+    let status = ConditionStatus {
+        conditions: vec![ActiveCondition {
+            icon: 1,
+            sub_id: 0,
+            remaining_ms: -1,
+        }],
+    };
+    with_hud_reply(
+        CAPABILITY_CONDITION_STATUS_V1,
+        COMMAND_TYPE_CONDITION_STATUS_QUERY,
+        status.encode().ok_or("condition reply")?,
+        move |session| async move {
+            let (link, commands, outbox) = play_channel();
+            let task = tokio::spawn(crate::play::run_session(session, commands, outbox));
+            let mut owner = HostOwner::new(None)?;
+            owner.play = Some(ActivePlay {
+                view: PlayView::new(oteryn_renderer::TileCoord::new(100, 100), 7, &[])?,
+                link,
+            });
+            owner.phase = Phase::Playing;
+            let plugins = DefaultPlugins
+                .build()
+                .disable::<bevy::winit::WinitPlugin>()
+                .disable::<bevy::log::LogPlugin>()
+                .set(bevy::render::RenderPlugin {
+                    render_creation: bevy::render::settings::WgpuSettings {
+                        backends: None,
+                        ..default()
+                    }
+                    .into(),
+                    ..default()
+                });
+            let mut app = super::super::build_app(
+                super::super::Options {
+                    ui_assets: std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+                        .join("installer/ui-assets"),
+                    preferences: None,
+                    ui_audit: None,
+                    login_settings: None,
+                    smoke: false,
+                },
+                owner,
+                plugins,
+            );
+            app.add_message::<bevy::winit::RawWinitWindowEvent>();
+            app.finish();
+            app.cleanup();
+            loop {
+                app.update();
+                if active_link(&app)?
+                    .condition_status_panel()
+                    .snapshot
+                    .as_ref()
+                    == Some(&status)
+                {
+                    break;
+                }
+                tokio::task::yield_now().await;
+            }
+            app.update();
+
+            let monk = app
+                .world_mut()
+                .query::<(&super::super::game_ui::art::ArtSlot, &ChildOf)>()
+                .iter(app.world())
+                .find_map(|(art, parent)| (art.key == "status-harmony").then_some(parent.parent()))
+                .ok_or("Monk row")?;
+            let conditions = app
+                .world_mut()
+                .query::<(Entity, &Name)>()
+                .iter(app.world())
+                .find_map(|(entity, name)| (name.as_str() == "Status icons").then_some(entity))
+                .ok_or("conditions strip")?;
+            let lens = app
+                .world_mut()
+                .query_filtered::<Entity, With<LensRoot>>()
+                .single(app.world())?;
+            let mut feedback = Vec::new();
+            for target in [monk, conditions] {
+                assert_eq!(
+                    app.world()
+                        .get::<Node>(target)
+                        .ok_or("target node")?
+                        .display,
+                    Display::Flex
+                );
+                assert!(active_link(&app)?.lens_toggle());
+                app.update();
+                assert_eq!(
+                    app.world().get::<Node>(lens).ok_or("lens node")?.display,
+                    Display::Flex
+                );
+                let point = app
+                    .world()
+                    .get::<UiGlobalTransform>(target)
+                    .ok_or("target transform")?
+                    .translation;
+                let computed = app
+                    .world()
+                    .get::<ComputedNode>(target)
+                    .ok_or("target geometry")?;
+                assert!(
+                    computed.size.x > 0. && computed.size.y > 0.,
+                    "target needs visible geometry"
+                );
+                let scale = app
+                    .world_mut()
+                    .query_filtered::<&Window, With<PrimaryWindow>>()
+                    .single(app.world())?
+                    .scale_factor();
+                app.world_mut().trigger(PointerClick {
+                    entity: lens,
+                    pointer: Pointer::new(
+                        PointerId::Mouse,
+                        Location {
+                            target: bevy::camera::NormalizedRenderTarget::None {
+                                width: 1024,
+                                height: 720,
+                            },
+                            position: point / scale,
+                        },
+                    ),
+                    button: PointerButton::Primary,
+                    hit: HitData::new(Entity::PLACEHOLDER, 0., None, None),
+                    duration: std::time::Duration::ZERO,
+                    count: 1,
+                });
+                let link = active_link(&app)?;
+                assert!(!link.lens_active());
+                feedback.push(link.chat_panel().feedback);
+            }
+            assert_eq!(
+                feedback.iter().map(Option::as_deref).collect::<Vec<_>>(),
+                ["monk", "conditions"].map(oteryn_client_ui::lens_help::help_text)
+            );
+            task.abort();
+            Ok(())
+        },
+    )
+}
+
+fn active_link(app: &App) -> Result<&crate::play::PlayLink, Box<dyn std::error::Error>> {
+    Ok(&app
+        .world()
+        .non_send::<HostOwner>()
+        .play
+        .as_ref()
+        .ok_or("play")?
+        .link)
+}

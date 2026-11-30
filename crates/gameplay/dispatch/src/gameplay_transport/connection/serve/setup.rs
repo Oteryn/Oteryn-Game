@@ -13,14 +13,17 @@ struct LiveSetup {
 /// Why the join did not complete: before its snapshot reached the transport, while writing it,
 /// or after the client already holds it.
 enum JoinFailure {
-    Unprepared(ServeEnd),
+    Unprepared(ServeEnd, &'static str),
     Transport,
     Delivered(ServeEnd),
 }
 
-impl From<ServeEnd> for JoinFailure {
-    fn from(end: ServeEnd) -> Self {
-        Self::Unprepared(end)
+impl JoinFailure {
+    fn preparation_phase(phase: &'static str) -> impl FnOnce(ServeEnd) -> Self {
+        move |end| {
+            let end = failed(&format!("event=join_prepare_failed phase={phase}"), end);
+            Self::Unprepared(end, phase)
+        }
     }
 }
 
@@ -47,7 +50,11 @@ where
     .await
     {
         Ok(state) => Ok(state),
-        Err(JoinFailure::Unprepared(end)) => {
+        Err(JoinFailure::Unprepared(end, cause)) => {
+            operator_event(&format!(
+                "event=join_preparation_refused reason_code={} cause={cause}",
+                FoundationProtocolError::SessionJoinUnavailable.code(),
+            ));
             send_join_unavailable(stream, generation).await;
             Err(end)
         }
@@ -84,20 +91,16 @@ where
                 snapshot_type: 1,
                 payload: oteryn_protocol_oteryn::cast::Message::CasterChatEmpty
                     .encode()
-                    .map_err(|_| ServeEnd::Disconnected)?,
+                    .map_err(|_| JoinFailure::Unprepared(ServeEnd::Disconnected, "cast_chat"))?,
             },
         );
     }
     record_join_progress("activity_scope", admitted.first_entry);
     if let Some(payload) = authority
-        .activity_scope_snapshot(*admitted)
+        .activity_scope_snapshot(admitted)
         .await
-        .map_err(|_| {
-            failed(
-                "event=join_prepare_failed phase=activity_scope",
-                ServeEnd::Disconnected,
-            )
-        })?
+        .map_err(|_| ServeEnd::Disconnected)
+        .map_err(JoinFailure::preparation_phase("activity_scope"))?
     {
         // Initial/recovery projection is in the already admitted destination
         // stream. Its receipt binding precedes spatial and item state atomically.
@@ -113,7 +116,7 @@ where
     record_join_progress("initial", admitted.first_entry);
     let mut initial = snapshot::initial(authority, actor, admitted, &mut payloads)
         .await
-        .map_err(|end| failed("event=join_prepare_failed phase=initial", end))?;
+        .map_err(JoinFailure::preparation_phase("initial"))?;
     record_join_progress("items", admitted.first_entry);
     let mut items = snapshot::items(
         authority,
@@ -124,7 +127,7 @@ where
         revision,
     )
     .await
-    .map_err(|end| failed("event=join_prepare_failed phase=items", end))?;
+    .map_err(JoinFailure::preparation_phase("items"))?;
     if let Some((notice_revision, payload)) = initial.notices.take() {
         payloads.push(
             crate::gameplay_transport::item_view::ItemViewSnapshotDomain {
@@ -144,7 +147,7 @@ where
         &mut items.item_view,
     )
     .await
-    .map_err(|end| failed("event=join_prepare_failed phase=sessions", end))?;
+    .map_err(JoinFailure::preparation_phase("sessions"))?;
     record_join_progress("world", admitted.first_entry);
     let world = snapshot::world(
         authority,
@@ -156,32 +159,31 @@ where
         baseline,
     )
     .await
-    .map_err(|end| failed("event=join_prepare_failed phase=world", end))?;
+    .map_err(JoinFailure::preparation_phase("world"))?;
     if admitted
         .continuity
         .selected_capabilities
         .contains(oteryn_protocol_oteryn::player_trade::CAPABILITY_PLAYER_TRADE_V1)
     {
         record_join_progress("trade_open", admitted.first_entry);
-        authority
-            .player_trade_open(*admitted)
+        retry_projection(async || authority.player_trade_open(*admitted).await)
             .await
             .ok_or_else(|| {
-                failed(
-                    "event=join_prepare_failed phase=trade_open",
-                    ServeEnd::Disconnected,
-                )
+                JoinFailure::Unprepared(unavailable("trade_open", admitted), "trade_open")
             })?;
         record_join_progress("trade_observation", admitted.first_entry);
-        let (revision, state, _) = authority
-            .player_trade_observation(admitted.game_session_id)
-            .await
-            .ok_or_else(|| {
-                failed(
-                    "event=join_prepare_failed phase=trade_observation",
-                    ServeEnd::Disconnected,
-                )
-            })?;
+        let (revision, state, _) = retry_projection(async || {
+            authority
+                .player_trade_observation(admitted.game_session_id)
+                .await
+        })
+        .await
+        .ok_or_else(|| {
+            JoinFailure::Unprepared(
+                unavailable("trade_observation", admitted),
+                "trade_observation",
+            )
+        })?;
         payloads.push(
             crate::gameplay_transport::item_view::ItemViewSnapshotDomain {
                 domain_id: oteryn_protocol_oteryn::player_trade::STATE_DOMAIN_PLAYER_TRADE,
@@ -196,14 +198,26 @@ where
                         oteryn_protocol_oteryn::player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1,
                     ),
                 )
-                .map_err(|_| ServeEnd::Disconnected)?,
+                .map_err(|_| JoinFailure::Unprepared(ServeEnd::Disconnected, "trade_encode"))?,
             },
         );
     }
     if let Some(message) = zones_nologout_transport::snapshot(authority, admitted) {
-        payloads.push(message.map_err(|()| ServeEnd::Disconnected)?);
+        payloads.push(
+            message
+                .map_err(|()| JoinFailure::Unprepared(ServeEnd::Disconnected, "zones_nologout"))?,
+        );
     }
-    native_cues::snapshot_observations(authority, actor, admitted, &mut payloads).await?;
+    native_cues::snapshot_observations(authority, actor, admitted, &mut payloads)
+        .await
+        .map_err(|end| JoinFailure::Unprepared(end, "native_cues"))?;
+    cooldowns::snapshot(
+        authority,
+        admitted,
+        initial.cooldowns.as_mut(),
+        &mut payloads,
+    )
+    .map_err(|end| JoinFailure::Unprepared(end, "cooldowns"))?;
     let mut domains = payloads
         .iter()
         .map(|domain| DomainSnapshot {
@@ -230,11 +244,19 @@ where
     ));
     let snapshot = encode_snapshot(generation, 1, admitted.continuity.server_sequence, &domains);
     let Ok(snapshot) = snapshot else {
-        return Err(ServeEnd::Disconnected.into());
+        return Err(JoinFailure::Unprepared(
+            ServeEnd::Disconnected,
+            "snapshot_encode",
+        ));
     };
     record_join_progress("snapshot_write", admitted.first_entry);
     for frame in &snapshot {
-        if write_frame(stream, frame).await.is_err() {
+        if let Err(error) = write_frame(stream, frame).await {
+            operator_event(&format!(
+                "event=join_prepare_failed phase=snapshot_write error={:?} command_id={}",
+                error.kind(),
+                admitted.continuity.next_command_id,
+            ));
             return Err(JoinFailure::Transport);
         }
     }
@@ -259,6 +281,11 @@ where
     if let Some((revision, state)) = &sessions.combat_sent {
         admitted.continuity.combat.snapshot_sent(*revision, *state);
     }
+    if sessions.npc_active {
+        recovered_npc_reply(stream, authority, admitted)
+            .await
+            .map_err(JoinFailure::Delivered)?;
+    }
     live(
         authority,
         admitted,
@@ -278,8 +305,63 @@ where
     .map_err(JoinFailure::Delivered)
 }
 
+/// A reconnect closes focus in the snapshot. Deliver the committed command's
+/// dialogue as a following delta, retaining it if the write is interrupted.
+pub(super) async fn recovered_npc_reply<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &mut S,
+    authority: &A,
+    admitted: &mut AdmittedSession,
+) -> Result<(), ServeEnd> {
+    while let Some((command, reply)) = authority.recovered_npc_reply(admitted.game_session_id) {
+        let (sequence, frame, revision) = npc_conversation_delta(
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            admitted.continuity.npc.conversation_revision,
+            &reply,
+        )
+        .ok_or(ServeEnd::Disconnected)?;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
+        admitted.continuity.server_sequence = sequence;
+        admitted.continuity.npc.conversation_revision = revision;
+        authority.npc_reply_sent(admitted.game_session_id, command, sequence);
+    }
+    Ok(())
+}
+
+/// Read a required projection again before any of it is published. Trade opening
+/// is also replay-safe for the same connection generation.
+pub(super) async fn retry_projection<T>(mut observe: impl AsyncFnMut() -> Option<T>) -> Option<T> {
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    tokio::time::timeout_at(deadline, async {
+        let mut value = observe().await;
+        for _ in 0..2 {
+            if value.is_some() {
+                break;
+            }
+            tokio::time::sleep(crate::gameplay_transport::RECONCILE_BACKOFF).await;
+            value = observe().await;
+        }
+        value
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+pub(super) fn unavailable(phase: &'static str, admitted: &AdmittedSession) -> ServeEnd {
+    let error = FoundationProtocolError::SessionJoinUnavailable;
+    operator_event(&format!(
+        "event=join_prepare_failed phase={phase} error=ProjectionUnavailable command_id={} code={}",
+        admitted.continuity.next_command_id,
+        error.code(),
+    ));
+    ServeEnd::Closed(error)
+}
+
 /// Logs the failed join phase with the code the client is sent.
-pub(super) fn failed(event: &'static str, end: ServeEnd) -> ServeEnd {
+pub(super) fn failed(event: &str, end: ServeEnd) -> ServeEnd {
     crate::gameplay_transport::operator_event(&format!(
         "{event} code={}",
         FoundationProtocolError::SessionJoinUnavailable.code()
@@ -304,6 +386,7 @@ async fn live<A: FreshAdmissionAuthority>(
         world,
     } = setup;
     let snapshot::InitialSnapshot {
+        cooldowns,
         spell_catalog,
         overlay_served,
         notices_selected,
@@ -415,9 +498,8 @@ async fn live<A: FreshAdmissionAuthority>(
         refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         refresh
     });
-    // VIS-3: only a session with capability 6 looks for entities that changed without its own
-    // step.
-    let visibility_refresh = visibility.is_some().then(|| {
+    // Follow changes made outside this connection to its entity or item views.
+    let visibility_refresh = (visibility.is_some() || item_view.is_some()).then(|| {
         let mut refresh = tokio::time::interval_at(
             tokio::time::Instant::now() + VISIBILITY_REFRESH,
             VISIBILITY_REFRESH,
@@ -480,6 +562,7 @@ async fn live<A: FreshAdmissionAuthority>(
         .unwrap_or(0);
     record_join_progress("live_ready", admitted.first_entry);
     Ok(ServeState {
+        cooldowns,
         input_after_refresh: false,
         next_periodic_refresh: 0,
         activity_ack: None,

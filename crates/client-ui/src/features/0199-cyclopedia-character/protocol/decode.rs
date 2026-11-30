@@ -26,6 +26,7 @@ pub(super) fn decode_tab(
     requested: cyclopedia_character::CharacterTab,
     limit: u8,
     ext: TabExtensions,
+    movement_speed_selected: bool,
 ) -> Option<String> {
     use cyclopedia_character::{
         CharacterTab as Tab,
@@ -76,6 +77,8 @@ pub(super) fn decode_tab(
             if ext.vocation {
                 rows.push(format!("Vocation: {}", vocation_title(r.u8()?)?));
             }
+            crate::cyclopedia_movement_speed::decode_suffix(r.0, movement_speed_selected)?;
+            r.0 = &[];
         }
         Tab::RecentDeaths | Tab::RecentPvpKills => {
             let count = r.count(limit)?;
@@ -295,7 +298,12 @@ pub(super) fn decode_history(
 pub(super) fn decode_general(
     b: &[u8],
     ext: TabExtensions,
-) -> Option<(cyclopedia_character::GeneralStats, Option<u8>)> {
+    movement_speed_selected: bool,
+) -> Option<(
+    cyclopedia_character::GeneralStats,
+    Option<u8>,
+    Option<cyclopedia_character::MovementSpeed>,
+)> {
     if b.len() > max_reply_bytes(ext)
         || b.first() != Some(&(cyclopedia_character::CharacterTab::GeneralStats as u8))
     {
@@ -322,7 +330,9 @@ pub(super) fn decode_general(
     if ext.vocation && vocation.is_none_or(|id| vocation_title(id).is_none()) {
         return None;
     }
-    r.0.is_empty().then_some((
+    let movement_speed =
+        crate::cyclopedia_movement_speed::decode_suffix(r.0, movement_speed_selected)?;
+    Some((
         cyclopedia_character::GeneralStats {
             experience,
             level,
@@ -333,6 +343,7 @@ pub(super) fn decode_general(
             last_vitals,
         },
         vocation,
+        movement_speed,
     ))
 }
 

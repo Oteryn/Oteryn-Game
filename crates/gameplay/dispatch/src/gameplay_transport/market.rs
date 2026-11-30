@@ -186,11 +186,13 @@ pub(super) async fn execute(
     if request.action >= 5 && crate::durability::bank::fee_payer_is_junior(fence.character_id) {
         return refusal(13);
     }
-    if owner
-        .root
-        .advance_market(owner.character, owner.holder, admitted.world_id)
-        .await
-        .is_err()
+    // History settles the caller's due offers in the fenced query.
+    if request.action != 4
+        && owner
+            .root
+            .advance_market(owner.character, owner.holder, admitted.world_id)
+            .await
+            .is_err()
     {
         // The requested trade has not started; background market work can retry later.
         return refusal(9);
