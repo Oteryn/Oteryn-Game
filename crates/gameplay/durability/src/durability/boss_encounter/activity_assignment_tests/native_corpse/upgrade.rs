@@ -94,7 +94,9 @@ async fn drain_legacy_scope(h: &fixture::Harness) -> TestResult {
         .read_scoped_corpse_decay_schedule(&authority, scope)
         .await
         .map_err(fixture::debug)?;
-    assert_eq!(schedule.corpses.len(), 64);
+    // The schedule includes Koshei remains headroom above the ordinary corpse cap.
+    assert!(schedule.complete);
+    assert_eq!(schedule.corpses.len(), 65);
     assert!(schedule.corpses.iter().any(|c| {
         c.corpse_item_instance_id == due
             && c.decay_at_unix_ms

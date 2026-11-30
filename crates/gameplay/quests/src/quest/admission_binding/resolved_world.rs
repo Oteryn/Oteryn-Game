@@ -162,9 +162,10 @@ mod tests {
         for route in door_routes {
             assert!(base.iter().any(|callback| route["key"] == callback.key));
         }
-        assert_eq!(base.len(), 1_365 + 5 + 8);
-        // Main's Threatened Dreams journey adds 12 authored world callbacks.
-        assert_eq!(bindings.world_callbacks().count(), 109);
+        // Train 7b adds 74 Twenty Miles, three door, and seven Koshei callbacks.
+        assert_eq!(base.len(), 1_365 + 5 + 8 + 74 + 3 + 7);
+        // Train 7b adds 19 Top of the City callbacks and the Old Silver Key desk.
+        assert_eq!(bindings.world_callbacks().count(), 109 + 19 + 1);
         assert!(base.len() <= MAX_RESOLVED_CALLBACKS);
         assert!(bindings.world_callbacks().next().is_some());
         assert_eq!(

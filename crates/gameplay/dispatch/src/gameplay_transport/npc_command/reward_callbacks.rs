@@ -731,6 +731,7 @@ pub(super) fn prepare(
                     failure_topic = offer.failure_topic.or(failure_topic);
                 }
                 let mut choice = offer.choice();
+                choice.transition.clone_from(&offer.transition);
                 if context.2 == storkus::NPC
                     && text == "mission"
                     && offer.next_topic == storkus::COLLECTION_TOPIC
