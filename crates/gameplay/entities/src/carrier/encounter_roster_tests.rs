@@ -472,3 +472,41 @@ fn m49_arrival_spawn_rolls_back_when_the_world_readset_fence_fails() -> TestResu
     );
     Ok(())
 }
+
+#[test]
+fn ward_waves_exact_damage_floor_and_nearby_hits_survive_replay() -> TestResult {
+    let mut runtime = runtime(1)?;
+    let target = checked(runtime.admit_encounter_actor("creature:rat", 20, position(111)))?;
+    checked(runtime.install_creature_policy(target, "creature:rat"))?;
+    checked(runtime.set_encounter_health_floor(target, 10))?;
+    checked(runtime.track_encounter_hits_near(target, position(112), 1))?;
+    let hit = |runtime: &mut ChannelRuntimeV1, occurrence: &[u8], damage| {
+        let binding = [occurrence, b"\0ward-waves:damage"].concat();
+        checked(runtime.borrow_exact_actor_commit().commit_damage(
+            target,
+            OwnerDamageCommand {
+                target: b"creature:rat",
+                occurrence,
+                binding: &binding,
+                damage,
+            },
+        ))
+    };
+    assert_eq!(hit(&mut runtime, b"overshoot", 20)?.health_after, 10);
+    assert_eq!(hit(&mut runtime, b"blocked", 20)?.health_after, 10);
+    assert_eq!(
+        checked(runtime.encounter_health_and_hits(target))?,
+        (10, 20, 1)
+    );
+    checked(runtime.set_encounter_health_floor(target, 5))?;
+    assert_eq!(hit(&mut runtime, b"overshoot", 20)?.health_after, 10);
+    checked(runtime.track_encounter_hits_near(target, position(114), 1))?;
+    assert_eq!(hit(&mut runtime, b"out-of-range", 20)?.health_after, 5);
+    assert_eq!(
+        checked(runtime.encounter_health_and_hits(target))?,
+        (5, 20, 1)
+    );
+    checked(runtime.set_encounter_health_floor(target, 0))?;
+    assert_eq!(hit(&mut runtime, b"terminal", 20)?.health_after, 0);
+    Ok(())
+}

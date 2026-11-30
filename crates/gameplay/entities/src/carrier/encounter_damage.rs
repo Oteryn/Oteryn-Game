@@ -4,6 +4,7 @@ use super::*;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub enum EncounterDamageRule {
     Immune,
+    HealthFloor(i64),
     /// Cancel the triggering hit and latch the transition for the phase owner.
     Threshold {
         percent: u8,
@@ -18,6 +19,7 @@ impl EncounterDamageRule {
     pub(super) fn resolve(&mut self, health: i64, maximum: i64, damage: i64) -> i64 {
         match self {
             Self::Immune | Self::Threshold { reached: true, .. } => 0,
+            Self::HealthFloor(floor) => damage.min(health.saturating_sub(*floor).max(0)),
             Self::Threshold { percent, reached } => {
                 let threshold = i128::from(maximum) * i128::from(*percent) / 100;
                 *reached = i128::from(health.saturating_sub(damage)) <= threshold;

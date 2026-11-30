@@ -98,7 +98,7 @@ pub use effects::{
     CallbackEffectSet, CallbackEffects, ClearedEncounterWave, Encounter, EncounterDeployment,
     EncounterMonster, EncounterPhase, EncounterPlayer, EncounterSex, EncounterTiming, Facing,
     ItemCycle, ItemDisguiseRequirement, ItemPresence, MagicEffect, MountReward, PartyStation,
-    PartyTransfer, Portal, PortalPair, QuestCompletion, RewardDoor, StartupTransform, TargetTransform, TimedObstruction,
+    PartyTransfer, Portal, PortalPair, QuestCompletion, RewardDoor, StartupTransform, TargetTransform, TimedObstruction, WardWaves,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -955,6 +955,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/tibia-tales.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/too-hot-finale.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/too-hot-repairs.json"

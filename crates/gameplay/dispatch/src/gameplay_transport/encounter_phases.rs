@@ -2,6 +2,7 @@
 use super::{actor_spell::ChannelSpellStates, grizzly_kills, kill_reward::PendingKillSettlement};
 use crate::foundation::{
     CarrierError, ChannelRuntimeV1, ExactActorRef, GameSessionId, MovementLocalPosition,
+    MovementPositionSnapshot,
 };
 use oteryn_gameplay_encounters::bosses::phase_controller::{
     arbaziloth::{self, ArbazilothEncounter},
@@ -13,6 +14,9 @@ use oteryn_gameplay_quests::quest::podzilla;
 use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 use oteryn_gameplay_world::map::{boot::BundleCollisionIndexExt, view::MapFacts};
 use std::sync::Mutex;
+
+mod ward_waves;
+pub(super) use ward_waves::is_curse;
 
 mod cradle;
 
@@ -44,6 +48,7 @@ enum Fight {
     CourtWarlock(Box<CourtWarlock>),
     Cradle(Box<cradle::MonsterFight>),
     Cults(Box<CultsEncounter>),
+    WardWaves(Box<ward_waves::FightState>),
     RoomDeaths(Box<RoomDeaths>),
     Interactions(Box<InteractionEncounter>),
 }
@@ -55,6 +60,7 @@ impl Fight {
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cradle(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
+            Self::WardWaves(_) => true,
             Self::RoomDeaths(fight) => fight.is_current(runtime),
             Self::Interactions(fight) => fight.is_current(runtime),
         }
@@ -66,6 +72,7 @@ impl Fight {
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cradle(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
+            Self::WardWaves(fight) => actor == fight.boss,
             Self::RoomDeaths(fight) => fight.contains(actor),
             Self::Interactions(fight) => fight.contains(actor),
         }
@@ -77,6 +84,7 @@ impl Fight {
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cradle(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
+            Self::WardWaves(fight) => actor == fight.boss,
             Self::RoomDeaths(fight) => fight.is_terminal(actor),
             Self::Interactions(_) => false,
         }
@@ -93,6 +101,7 @@ impl Fight {
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cradle(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
+            Self::WardWaves(fight) => Ok(fight.projected_death(actor)),
             Self::RoomDeaths(fight) => fight.projected_death(runtime, actor, now_us),
             Self::Interactions(fight) => fight.projected_death(runtime, actor, now_us),
         }
@@ -107,6 +116,7 @@ impl Fight {
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cradle(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
+            Self::WardWaves(fight) => Ok(fight.won().then_some(&[])),
             Self::RoomDeaths(fight) => Ok(fight.victors()),
             Self::Interactions(_) => Ok(None),
         }
@@ -165,7 +175,7 @@ impl Registry {
             if !phase.fight.is_current(runtime) {
                 return !phase.clear_terrain();
             }
-            if matches!(phase.fight, Fight::CourtWarlock(_) | Fight::Cradle(_) | Fight::RoomDeaths(_)) {
+            if matches!(phase.fight, Fight::CourtWarlock(_) | Fight::Cradle(_) | Fight::RoomDeaths(_) | Fight::WardWaves(_)) {
                 return true;
             }
             match phase.fight.victors(runtime) {
@@ -274,7 +284,7 @@ impl Registry {
             .iter()
             .find(|p| matches!(&p.fight, Fight::Cradle(fight) if fight.contains_terminal(target)))
         else {
-            return runtime.encounter_damage_rule(target).is_none();
+            return matches!(runtime.encounter_damage_rule(target), None | Some(oteryn_gameplay_entities::carrier::encounter_damage::EncounterDamageRule::HealthFloor(_)));
         };
         phase
             .fight
@@ -320,6 +330,20 @@ impl Registry {
             .iter_mut()
             .find(|p| p.fight.contains_terminal(target))
         {
+            if matches!(phase.fight, Fight::WardWaves(_)) {
+                let won = phase
+                    .fight
+                    .victors(runtime)
+                    .is_ok_and(|victors| victors.is_some());
+                if let Some(frozen) = &mut entry.grizzly {
+                    std::sync::Arc::make_mut(frozen).native.retain(|recipient| {
+                        won && phase
+                            .participants
+                            .contains(&(recipient.actor, recipient.session))
+                    });
+                }
+                return;
+            }
             // Court Warlock uses the source room-player recipient rule already
             // captured by quest_batch3_c, including non-damaging participants.
             if matches!(phase.fight, Fight::CourtWarlock(_) | Fight::RoomDeaths(_)) {
@@ -361,6 +385,24 @@ pub(super) fn bind(
     cells: crate::content::NativeEntryMovementCells,
     now_us: u64,
 ) -> Result<ActivePhase, CarrierError> {
+    if let Some(EncounterPhase::WardWaves(config)) = &encounter.phase {
+        let [boss] = actors else {
+            return Err(CarrierError::PlanConflict);
+        };
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::WardWaves(Box::new(ward_waves::FightState::bind(
+                runtime, *boss, config, now_us,
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+        });
+    }
     if encounter.phase == Some(EncounterPhase::Cradle) {
         return Ok(ActivePhase {
             key,
@@ -954,6 +996,10 @@ fn tick_phases(
                 Ok(keep) => return keep,
                 Err(error) => Err(error),
             },
+            Fight::WardWaves(fight) => match fight.advance(runtime, room, states, cells, now_us) {
+                Ok(keep) => return keep,
+                Err(error) => Err(error),
+            },
             Fight::Cradle(fight) => match fight.tick(runtime, cells, room, *key, now_us) {
                 Ok(keep) => return keep,
                 Err(error) => Err(error),
@@ -1149,4 +1195,34 @@ fn tick_interaction_room(
     eject(runtime, &phase.cells, players, exit)?;
     fight.retire(runtime)?;
     Ok(true)
+}
+
+pub(super) fn apply_wave_curses(
+    runtime: &ChannelRuntimeV1,
+    states: &mut ChannelSpellStates,
+    now: u64,
+) {
+    let mut applications = Vec::new();
+    if let Ok(mut active) = states.encounter_phases.active.lock() {
+        for phase in active.iter_mut() {
+            if let Fight::WardWaves(fight) = &mut phase.fight
+                && let Some(curse) = fight.take_curse()
+            {
+                applications.extend(
+                    phase
+                        .participants
+                        .iter()
+                        .filter(|(actor, _)| {
+                            runtime.read_actor_position(*actor).is_ok_and(|p| {
+                                super::quest_callbacks::room_contains(&phase.room, p.position())
+                            })
+                        })
+                        .map(|&(actor, session)| (curse, actor, session)),
+                );
+            }
+        }
+    }
+    for (curse, actor, session) in applications {
+        curse.apply(runtime, states, actor, session, now);
+    }
 }

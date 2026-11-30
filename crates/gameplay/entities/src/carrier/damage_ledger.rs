@@ -1131,6 +1131,18 @@ impl ChannelActorCarrier {
                 .try_reserve(1)
                 .map_err(|_| CarrierError::CommitAllocationFailed)?;
         }
+        if result.health_after < result.health_before
+            && let Some((center, radius)) = spell_combat.encounter_hit_range
+            && self
+                .read_position(continuity, actor_ref)
+                .is_ok_and(|snapshot| {
+                    let at = snapshot.version.position;
+                    at.floor == center.floor
+                        && at.x.abs_diff(center.x).max(at.y.abs_diff(center.y)) <= u32::from(radius)
+                })
+        {
+            spell_combat.encounter_hits = spell_combat.encounter_hits.saturating_add(1);
+        }
         spell_combat.activity_boss_forms = activity_boss_forms;
         spell_combat.arbaziloth_shields = arbaziloth_shields;
         spell_combat.encounter_damage_rule = encounter_damage_rule;

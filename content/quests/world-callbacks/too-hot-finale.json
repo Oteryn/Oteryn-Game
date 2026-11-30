@@ -1,0 +1,222 @@
+{
+  "schema": 1,
+  "callbacks": [
+    {
+      "key": "oteryn:quest-callback/too-hot/brainstealer-access",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "trigger": "step_in",
+      "selector": {
+        "position": {
+          "x": 32054,
+          "y": 31461,
+          "floor": -15
+        },
+        "appearance": 37001,
+        "ordinal": null,
+        "native": {
+          "position": {
+            "x": 32054,
+            "y": 31461,
+            "floor": -15
+          },
+          "appearance": 37001,
+          "ordinal": 1
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/too-hot/crystal-shield",
+          "minimum": 6,
+          "maximum": 7,
+          "set": 6,
+          "read_only": true
+        }
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_brainstealer.lua:1-23",
+        "https://www.tibiawiki.com.br/index.php?curid=51796&oldid=424113"
+      ],
+      "teleport": {
+        "x": 32537,
+        "y": 31122,
+        "floor": -15
+      },
+      "effects": {
+        "scripted_teleport": true
+      },
+      "failure_message": "You need a level 6 crystal shield."
+    },
+    {
+      "key": "oteryn:quest-callback/too-hot/brainstealer-lever",
+      "quest": "oteryn:quest.too_hot_to_handle_quest",
+      "trigger": "use",
+      "selector": {
+        "position": {
+          "x": 32529,
+          "y": 31122,
+          "floor": -15
+        },
+        "appearance": 8911,
+        "ordinal": 2,
+        "native": {
+          "position": {
+            "x": 32529,
+            "y": 31122,
+            "floor": -15
+          },
+          "appearance": 8911,
+          "ordinal": 2
+        }
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "storage": [],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_brainstealer.lua:1-23",
+        "https://www.tibiawiki.com.br/index.php?curid=51796&oldid=424113"
+      ],
+      "teleport": null,
+      "effects": {
+        "encounter": {
+          "minimum_level": 250,
+          "players": [
+            {
+              "from": {
+                "x": 32530,
+                "y": 31122,
+                "floor": -15
+              },
+              "to": {
+                "x": 32495,
+                "y": 31129,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 32531,
+                "y": 31122,
+                "floor": -15
+              },
+              "to": {
+                "x": 32495,
+                "y": 31129,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 32532,
+                "y": 31122,
+                "floor": -15
+              },
+              "to": {
+                "x": 32495,
+                "y": 31129,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 32533,
+                "y": 31122,
+                "floor": -15
+              },
+              "to": {
+                "x": 32495,
+                "y": 31129,
+                "floor": -15
+              }
+            },
+            {
+              "from": {
+                "x": 32534,
+                "y": 31122,
+                "floor": -15
+              },
+              "to": {
+                "x": 32495,
+                "y": 31129,
+                "floor": -15
+              }
+            }
+          ],
+          "monsters": [
+            {
+              "position": {
+                "x": 32499,
+                "y": 31124,
+                "floor": -15
+              },
+              "creature": "oteryn:creature.the_brainstealer"
+            }
+          ],
+          "room_min": {
+            "x": 32490,
+            "y": 31117,
+            "floor": -15
+          },
+          "room_max": {
+            "x": 32506,
+            "y": 31132,
+            "floor": -15
+          },
+          "phase": {
+            "ward_waves": {
+              "thresholds": [
+                50,
+                25
+              ],
+              "wards": [
+                {
+                  "x": 32494,
+                  "y": 31124,
+                  "floor": -15
+                },
+                {
+                  "x": 32503,
+                  "y": 31124,
+                  "floor": -15
+                }
+              ],
+              "add_spawns": [
+                {
+                  "x": 32495,
+                  "y": 31123,
+                  "floor": -15
+                },
+                {
+                  "x": 32502,
+                  "y": 31123,
+                  "floor": -15
+                }
+              ],
+              "ward_creature": "oteryn:creature.a_shielded_astral_glyph",
+              "add_creature": "oteryn:creature.brain_parasite",
+              "hits_per_ward": 70,
+              "reflection_range": 1,
+              "time_limit_ms": 1200000,
+              "victory_exit_ms": 60000,
+              "exit": {
+                "x": 32536,
+                "y": 31122,
+                "floor": -15
+              },
+              "curse_interval_ms": 5000,
+              "curse_damage_percent": 7,
+              "curse_ticks": 5
+            }
+          }
+        }
+      }
+    }
+  ]
+}

@@ -440,7 +440,7 @@ pub enum EncounterDeployment {
     },
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 #[serde(rename_all = "snake_case")]
 pub enum EncounterSex {
     Female,
@@ -479,7 +479,7 @@ impl EncounterDeployment {
     }
 }
 
-#[derive(Clone, Copy, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum EncounterPhase {
     #[serde(rename = "court_warlock")]
     CourtWarlock,
@@ -503,6 +503,59 @@ pub enum EncounterPhase {
         after_kill_ms: u32,
         exit: Position,
     },
+    #[serde(rename = "ward_waves")]
+    WardWaves(WardWaves),
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct WardWaves {
+    pub thresholds: Vec<u8>,
+    pub wards: Vec<Position>,
+    pub add_spawns: Vec<Position>,
+    pub ward_creature: String,
+    pub add_creature: String,
+    pub hits_per_ward: u16,
+    pub reflection_range: u8,
+    pub time_limit_ms: u32,
+    pub victory_exit_ms: u32,
+    pub exit: Position,
+    pub curse_interval_ms: u32,
+    pub curse_damage_percent: u8,
+    pub curse_ticks: u8,
+}
+
+impl WardWaves {
+    fn valid(&self, encounter: &Encounter, in_room: impl Fn(Position) -> bool) -> bool {
+        let points = self.wards.iter().chain(&self.add_spawns);
+        encounter.monsters.len() == 1
+            && encounter.minimum_level > 0
+            && (1..=4).contains(&self.thresholds.len())
+            && self.thresholds.iter().all(|value| (1..100).contains(value))
+            && self.thresholds.windows(2).all(|pair| pair[0] > pair[1])
+            && (1..=4).contains(&self.wards.len())
+            && self.wards.len() == self.add_spawns.len()
+            && points.clone().all(|point| {
+                in_room(*point)
+                    && encounter.monsters[0].position != *point
+                    && encounter.players.iter().all(|station| station.to != *point)
+            })
+            && points.clone().copied().collect::<BTreeSet<_>>().len() == points.count()
+            && self.ward_creature != self.add_creature
+            && [&self.ward_creature, &self.add_creature].iter().all(|key| {
+                super::super::valid_quest_key(key) && *key != &encounter.monsters[0].creature
+            })
+            && (1..=1000).contains(&self.hits_per_ward)
+            && (1..=4).contains(&self.reflection_range)
+            && (1..=3_600_000).contains(&self.time_limit_ms)
+            && (1..=120_000).contains(&self.victory_exit_ms)
+            && (-15..=0).contains(&self.exit.floor)
+            && !in_room(self.exit)
+            && (1_000..=60_000).contains(&self.curse_interval_ms)
+            && (1..=25).contains(&self.curse_damage_percent)
+            && (1..=10).contains(&self.curse_ticks)
+    }
+
 }
 
 impl Encounter {
@@ -1245,6 +1298,18 @@ pub(super) fn valid(callback: &Callback) -> bool {
             && effects.item_reward.is_none()
             && effects.outfit_reward.is_none()
     });
+    let native_ward_lever = effects.encounter.as_ref().is_some_and(|encounter| {
+        matches!(encounter.phase, Some(EncounterPhase::WardWaves(_)))
+            && callback.trigger == Trigger::Use
+            && callback.actor_kind == ActorKind::Player
+            && callback.selector.native.is_some()
+            && !callback.has_state()
+            && !callback.reversible
+            && callback.lever.is_none()
+            && callback.offerings.is_empty()
+            && callback.item_on_target.is_none()
+            && callback.native_rule.is_none()
+    });
     if operations > 1
         || (operations > 0
             && ((!personal_encounter
@@ -1252,6 +1317,7 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !super::personal_trial::admitted(callback)
                 && !super::court_warlock::exact(callback)
                 && !exact_arbaziloth
+                && !native_ward_lever
                 && !exact_cradle
                 && !podzilla_room
                 && !callback.starts_merchant_wave()
@@ -1393,6 +1459,8 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 .phase
                 .is_some_and(|phase| super::super::podzilla::room(phase).is_some());
         if foreign_podzilla
+            || matches!(&encounter.phase, Some(EncounterPhase::WardWaves(waves))
+                if callback.trigger != Trigger::Use || !waves.valid(encounter, in_room))
              || matches!(encounter.phase, Some(EncounterPhase::RoomDeaths {
             timeout_ms, after_kill_ms, exit, ..
         }) if !(1..=3_600_000).contains(&timeout_ms) || after_kill_ms > timeout_ms || !pos(exit) || in_room(exit)
@@ -1674,6 +1742,50 @@ mod phase_tests {
         }))?;
         let encoded = serde_json::to_value(encounter)?;
         assert_eq!(encoded["phase"], "cults_boss_phase_closures");
+        Ok(())
+    }
+}
+
+#[cfg(test)]
+mod ward_waves_tests {
+    use super::*;
+
+    #[test]
+    fn ward_waves_embedded_finale_uses_the_existing_quest_catalogue() -> Result<(), String> {
+        let loaded = crate::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(|error| format!("{error:?}"))?;
+        let callbacks = super::super::load_for(loaded.catalogue())?;
+        let lever = callbacks
+            .iter()
+            .find(|callback| callback.key.ends_with("/brainstealer-lever"))
+            .ok_or("lever binding")?;
+        let encounter = lever.effects.encounter.as_ref().ok_or("ward encounter")?;
+        let Some(EncounterPhase::WardWaves(config)) = &encounter.phase else {
+            return Err("ward waves missing".into());
+        };
+        assert_eq!(config.thresholds, [50, 25]);
+        assert_eq!(config.wards.len(), 2);
+        let mut invalid = lever.clone();
+        let invalid_config = invalid
+            .effects
+            .encounter
+            .as_mut()
+            .and_then(|e| e.phase.as_mut());
+        if let Some(EncounterPhase::WardWaves(waves)) = invalid_config {
+            waves.thresholds.reverse();
+        }
+        assert!(!valid(&invalid));
+        let access = callbacks
+            .iter()
+            .find(|callback| callback.key.ends_with("/brainstealer-access"))
+            .ok_or("access binding")?;
+        assert!(access.is_read_only() && access.effects.scripted_teleport);
+        for key in [
+            "oteryn:quest-transition/too-hot/brainstealer-defeated",
+            "oteryn:quest-reward/too-hot-brainstealer-hand-in",
+        ] {
+            assert!(loaded.catalogue().transition(key).is_some(), "{key}");
+        }
         Ok(())
     }
 }

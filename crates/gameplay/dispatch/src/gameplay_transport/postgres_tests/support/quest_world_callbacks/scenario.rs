@@ -97,6 +97,8 @@ fn scenario_case(
     let ring_offering =
         name == "m07-ring-offering" || name == super::super::m07_dreamer_ring_lost_ack_fixtures::NAME;
     let tower_defence = name == super::super::tower_defence_journey_fixtures::NAME;
+    use super::super::too_hot_finale;
+    let too_hot_finale = name == too_hot_finale::NAME;
     let too_hot_research = name == super::super::too_hot_research_fixtures::NAME;
     let m07_too_hot = name.starts_with("m07/too-hot-column-") || too_hot_research;
     let m07_repair = name.starts_with("m07/machinery-repair-");
@@ -193,6 +195,7 @@ fn scenario_case(
         || gravedigger
         || qm50
         || m44
+        || too_hot_finale
         || lions_fountain
         || m07_too_hot
         || last_creep
@@ -280,7 +283,7 @@ fn scenario_case(
         Position { x: trigger.x - 1, ..trigger }
     } else if engenc_asura {
         super::super::engenc_asura_dispatch_fixtures::start(name)?
-    } else if too_hot_research || tower_defence {
+    } else if too_hot_finale || too_hot_research || tower_defence {
         trigger
     } else if m07_too_hot {
         super::super::m07_too_hot_columns_fixtures::start()
@@ -1483,6 +1486,8 @@ fn scenario_case(
                     .native_gameplay()
                     .ok_or("Tower Defence policies")?,
             )?
+        } else if too_hot_finale {
+            too_hot_finale::world(generation.native_gameplay().ok_or("Brainstealer native policies")?)?
         } else if too_hot_research {
             super::super::too_hot_research_fixtures::world(
                 generation.native_gameplay().ok_or("Too Hot policies")?,
@@ -1701,6 +1706,7 @@ fn scenario_case(
             "questpc7-outfits-formal" => Some(20),
             "questpc7-outfits-fiend" | "questpc7-outfits-inquisition" => Some(250),
             _ if paradox_source_probe => Some(30),
+            too_hot_finale::NAME => Some(250),
             super::super::too_hot_research_fixtures::NAME => Some(80),
             _ => None,
         };
@@ -2474,6 +2480,8 @@ fn scenario_case(
                 &authority,
             ))
             .await?;
+        } else if too_hot_finale {
+            Box::pin(too_hot_finale::exercise(&mut owner, &mut admitted, &h, &authority, &callback)).await?;
         } else if too_hot_research {
             Box::pin(super::super::too_hot_research_fixtures::exercise(
                 &mut owner,

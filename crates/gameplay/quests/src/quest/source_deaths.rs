@@ -193,6 +193,7 @@ const DOCUMENTS: &[&[u8]] = &[
     include_bytes!("../../../../../content/quests/native-death-bindings/q115-feaster.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/secret-service.json"),
     include_bytes!("../../../../../content/quests/native-death-bindings/thieves-guild.json"),
+    include_bytes!("../../../../../content/quests/native-death-bindings/too-hot-finale.json"),
 ];
 fn documents() -> Result<Vec<Document>, String> {
     let mut documents: Vec<Document> = DOCUMENTS
