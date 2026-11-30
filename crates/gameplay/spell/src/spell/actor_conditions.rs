@@ -1943,11 +1943,6 @@ pub struct OwnedSkillAdjustments {
     source: oteryn_gameplay_domain::domain::condition::attributes::AttributeModifiers,
 }
 impl OwnedSkillAdjustments {
-    pub fn with_imbuement_skills(mut self, skills: [u32; 8]) -> Self {
-        self.imbuement_skills = skills;
-        self
-    }
-
     /// Casts replace the actor cache with their same-transaction Wheel/Atelier projection.
     pub fn with_wheel(
         mut self,

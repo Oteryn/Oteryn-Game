@@ -129,6 +129,10 @@ pub trait ItemWeightLookup: Send + Sync {
     fn wheel_premium_current(&self, _account: [u8; 16]) -> bool {
         false
     }
+    /// Whether the current runtime is holding an unresolved checkpoint for this application.
+    fn imbuement_suspended(&self, _occurrence: &str) -> bool {
+        false
+    }
     fn weight_of(
         &self,
         definition: &TypedDefinitionRef,
@@ -1388,11 +1392,12 @@ async fn derived_transfer_capacity(
     };
     // The same character root serializes the main-backpack swap and imbuement checkpoint.
     // The observation variant reads these facts in its repeatable-read snapshot.
-    let featherweight: Option<(i16, i64)> = sqlx::query_as(
-        "SELECT b.tier,b.remaining_ms FROM game_item_container_slots s \
+    let featherweight: Option<(i16, i64, String)> = sqlx::query_as(
+        "SELECT b.tier,b.remaining_ms,b.applying_occurrence_id::text FROM game_item_container_slots s \
          JOIN game_item_instances i USING(item_instance_id,world_id) \
          JOIN game_item_imbuements b USING(item_instance_id) \
-         WHERE s.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 AND b.category=$2",
+         WHERE s.character_id=encode($1,'hex')::uuid AND i.lifecycle=1 AND b.category=$2 \
+         AND b.remaining_ms>0",
     )
     .bind(character.as_bytes().as_slice())
     .bind(i16::from(
@@ -1401,7 +1406,8 @@ async fn derived_transfer_capacity(
     .fetch_optional(&mut **tx)
     .await?;
     let featherweight = featherweight
-        .map(|(tier, remaining_ms)| Ok((u8::try_from(tier)?, u32::try_from(remaining_ms)?)))
+        .filter(|(_, _, occurrence)| !weights.imbuement_suspended(occurrence))
+        .map(|(tier, remaining_ms, _)| Ok((u8::try_from(tier)?, u32::try_from(remaining_ms)?)))
         .transpose()
         .map_err(|_: std::num::TryFromIntError| DurabilityError::InvalidStoredState)?;
     oteryn_gameplay_items::item_capacity::capacity_with_featherweight(base, wheel, featherweight)
