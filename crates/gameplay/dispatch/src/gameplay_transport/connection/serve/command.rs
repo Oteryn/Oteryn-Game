@@ -287,6 +287,13 @@ where
     {
         session.target_walk = None;
     }
+    #[cfg(test)]
+    if let Ok(gate) = COMMAND_CHECKOUT_GATE.try_with(std::sync::Arc::clone) {
+        gate.ready.notify_one();
+        gate.proceed.notified().await;
+    }
+    let holder_deadline =
+        tokio::time::Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
     let mut dispatch = if let Some(outcome) = retained_bank {
         Dispatch::Npc(
             outcome.disposition,
@@ -338,9 +345,16 @@ where
             route::StepAction::Dispatch(dispatch) => dispatch,
         }
     } else {
-        route::execute(stream, authority, session, command, &mut outcome)
-            .await
-            .map_err(|end| end.in_phase("command_route"))?
+        route::execute_with_holder(
+            stream,
+            authority,
+            session,
+            command,
+            &mut outcome,
+            holder_deadline,
+        )
+        .await
+        .map_err(|end| end.in_phase("command_route"))?
     };
     if let Dispatch::Training(result) = &dispatch
         && matches!(result.disposition, 1 | 2)
@@ -381,12 +395,13 @@ where
                 }
                 // Exactly one retry of the original CommandId and bytes. Source identity,
                 // custody, reach, capacity and fences are read by the existing route.
-                dispatch = Box::pin(route::execute(
+                dispatch = Box::pin(route::execute_with_holder(
                     stream,
                     authority,
                     session,
                     command,
                     &mut outcome,
+                    holder_deadline,
                 ))
                 .await
                 .map_err(|end| end.in_phase("autowalk_redispatch"))?;

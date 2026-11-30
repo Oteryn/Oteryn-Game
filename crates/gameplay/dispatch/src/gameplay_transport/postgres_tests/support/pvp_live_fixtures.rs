@@ -775,7 +775,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 generation: p.generation,
             }
         };
-        if matches!(mode, 15 | 19) || splash.is_some() {
+        if matches!(mode, 15 | 19 | 22) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if let Some(case) = splash {
@@ -814,8 +814,18 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             seed_protective_charges(&h, native).await?;
         }
         let original_health = health(&owner, target).await?;
+        let gate = std::sync::Arc::new(super::command_holder_wire::CheckoutGate::default());
+        let serving_gate = gate.clone();
         let (mut server, mut client) = tokio::io::duplex(1 << 20);
-        let serving = async { serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS).await };
+        let serving = async {
+            let serving = Box::pin(serve_admitted(&mut server, admitted, &owner, IDLE_LIVENESS));
+            if mode == 22 {
+                crate::gameplay_transport::connection::COMMAND_CHECKOUT_GATE
+                    .scope(serving_gate, serving).await
+            } else {
+                serving.await
+            }
+        };
         let driving = async {
             let mut snapshot_body = Vec::new();
             loop {
@@ -830,6 +840,25 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 if env.message_type() == MessageType::SnapshotCommit {
                     break;
                 }
+            }
+            if mode == 22 {
+                use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode, COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT, encode_expert_fight_modes};
+                let modes = ExpertFightModes {
+                    modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
+                    expert: ExpertMode::RedFist,
+                };
+                let result = super::command_holder_wire::round_trip(
+                    owner.root, &mut client, 1, COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+                    &encode_expert_fight_modes(&modes), false, &gate,
+                ).await?;
+                assert_eq!(attack::decode_attack_intent_result(&result).map_err(debug)?, attack::AttackIntentDisposition::Ok);
+                let result = super::command_holder_wire::round_trip(
+                    owner.root, &mut client, 3, attack::COMMAND_TYPE_ATTACK_TARGET_INTENT,
+                    &attack::encode_attack_target_intent(Some(&entity)).map_err(debug)?, false, &gate,
+                ).await?;
+                assert_eq!(attack::decode_attack_intent_result(&result).map_err(debug)?, attack::AttackIntentDisposition::Ok);
+                client.shutdown().await?;
+                return Ok::<(), Box<dyn std::error::Error>>(());
             }
             if (7..17).contains(&mode) {
                 let domains =
@@ -1170,6 +1199,12 @@ pub(super) fn scenario(mode: i16) -> TestResult {
         let (_, result) =
             tokio::time::timeout(Duration::from_secs(45), join_two(serving, driving)).await?;
         result?;
+        if mode == 22 {
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         let receipt_count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_character_pvp_harm")
             .fetch_one(&h.pool)
             .await?;

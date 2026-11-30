@@ -588,7 +588,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ImbuementWriteError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_command_semantic_pass().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -726,7 +726,7 @@ impl DurabilityRoot {
         let recovery = authority
             .record_for(self)
             .map_err(|_| ImbuementWriteError::AuthorityRejected)?;
-        self.try_issue_semantic_pass()?
+        self.issue_command_semantic_pass().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;
@@ -767,7 +767,7 @@ impl DurabilityRoot {
             .record_for(self)
             .map_err(|_| ImbuementWriteError::AuthorityRejected)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?
+        self.issue_command_semantic_pass().await?
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = begin_type2_transaction(holder, deadline).await?;

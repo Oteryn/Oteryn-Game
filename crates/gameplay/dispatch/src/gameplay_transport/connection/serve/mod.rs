@@ -45,6 +45,19 @@ mod result;
 mod route;
 mod use_effects;
 
+#[cfg(test)]
+#[derive(Default)]
+pub(in crate::gameplay_transport) struct CommandCheckoutGate {
+    pub(in crate::gameplay_transport) ready: tokio::sync::Notify,
+    pub(in crate::gameplay_transport) proceed: tokio::sync::Notify,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static COMMAND_CHECKOUT_GATE:
+        std::sync::Arc<CommandCheckoutGate>;
+}
+
 /// Observe a slow owner without cancelling, retrying or extending its work. One pending
 /// event is emitted even if it never returns; normal fast calls remain silent.
 async fn observed<T>(phase: &'static str, work: impl std::future::Future<Output = T>) -> T {
@@ -625,6 +638,8 @@ where
                 Ok(None) => continue,
                 Err(end) => {
                     authority.player_trade_disconnected(session.admitted.game_session_id);
+                    // A frame read error is transport loss. Required holder
+                    // expiry is returned later as a normal command result.
                     return end.finish_with_command(
                         authority.current_activity_connection(session.admitted),
                         Some(inbound_phase),

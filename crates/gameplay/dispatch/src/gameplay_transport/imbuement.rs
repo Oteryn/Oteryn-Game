@@ -391,6 +391,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             disposition,
             ..UseOutcome::rejected()
         };
+        // Only a carried-item target can have an imbuement receipt. A map
+        // object (including a keyed door) belongs to its own owner.
+        if !matches!(
+            intent.use_with_map_item,
+            Some(oteryn_protocol_oteryn::world_object::MapUseTarget::Item(_))
+        ) {
+            return None;
+        }
         let fence = command.item_fence?;
         let encoded = encode_item_use_intent(&intent).ok()?;
         let binding: [u8; 32] = Sha256::digest(encoded).into();
@@ -413,11 +421,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return None;
         };
-        let source_facts = self
+        let source_facts = match self
             .root
             .read_imbuement_target(self.character, fence.character_id, source)
             .await
-            .ok()??;
+        {
+            Ok(facts) => facts?,
+            Err(_) if crate::durability::DurabilityRoot::command_holder_refused() => {
+                return Some(outcome(UseDisposition::Rejected));
+            }
+            Err(_) => return None,
+        };
         let source_id = source_facts
             .definition
             .production_key
