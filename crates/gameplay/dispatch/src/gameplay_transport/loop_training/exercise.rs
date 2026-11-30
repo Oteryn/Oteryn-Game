@@ -450,30 +450,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(false);
         }
-        let (runtime, mut states) = loop {
-            let runtime = self.runtime.lock().await;
-            if let Ok(states) = self.states.spell_states.try_lock() {
-                break (runtime, states);
-            }
-            // Keep the owner lock order without making the Channel wait on the
-            // spell state mutex.
-            drop(runtime);
-            drop(self.states.spell_states.lock().await);
-        };
+        // The training owner, spell lane and Character revision slot still
+        // serialize this receipt. Requalify the live actor after durable I/O.
+        let (runtime, mut states, _) = self.lock_spell_cast_owners(false).await;
         if runtime.owner_fence().is_err()
             || runtime
                 .player_control_facts(run.actor, run.fence.game_session_id)
                 .is_err()
             || runtime.binding().runtime_scope() != run.fence.runtime_scope
             || runtime.binding().scope_generation() != run.fence.scope_ownership_generation
+            || !states.current_cooldown_transport(
+                run.actor,
+                run.fence.game_session_id,
+                run.fence.connection_generation.get(),
+            )
         {
-            return Some(false);
-        }
-        if !states.current_cooldown_transport(
-            run.actor,
-            run.fence.game_session_id,
-            run.fence.connection_generation.get(),
-        ) {
             return Some(false);
         }
         let state = states.get_mut(&runtime, run.actor, run.fence.game_session_id)?;

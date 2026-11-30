@@ -4,6 +4,7 @@ from __future__ import annotations
 
 import argparse
 import copy
+import hashlib
 import importlib
 import imbuement_item_profiles
 import json
@@ -537,6 +538,7 @@ def regenerate(
     engine_npc_shared=(),
     duplicate_keys=(),
     *,
+    library_corpses=None,
     custody=None,
     frozen=None,
     overlap_keys=frozenset(),
@@ -703,7 +705,13 @@ def regenerate(
         pick = "oteryn:item.tibia.i3456"
         if pick not in keys(base) or pick not in keys(qengine):
             raise ValueError("declared pick overlap lacks both source owners")
-    actual = keys(base) | keys(updates) | keys(starting or {"records": []})
+    profile_documents = (
+        base,
+        library_corpses or {"records": []},
+        updates,
+        starting or {"records": []},
+    )
+    actual = set().union(*(keys(document) for document in profile_documents))
     if frozen is not None and actual != expected:
         raise ValueError("generated profile keys differ from frozen published union")
     engine_keys, npc_keys = keys(qengine), keys(npc)
@@ -716,7 +724,7 @@ def regenerate(
         declared -= len(duplicate_keys)
     actual_rows = {
         row["production_definition"]["production_key"]: row
-        for document in (base, updates, starting or {"records": []})
+        for document in profile_documents
         for row in document["records"]
     }
     coowner_rows = {}
@@ -998,6 +1006,15 @@ def main():
         )
         baseline_qengine_count = len(keys(json.loads(baseline_qengine)))
     documents = [json.loads((ROOT / p).read_text()) for p in paths]
+    manifest = json.loads((ROOT / "content/spells.manifest.json").read_bytes())
+    library_corpses = None
+    if pin := manifest.get("library_corpse_item_profiles"):
+        raw = (ROOT / "content" / pin["path"]).read_bytes()
+        if hashlib.sha256(raw).hexdigest() != pin["sha256"]:
+            raise ValueError("library corpse profile pin differs")
+        library_corpses = json.loads(raw)
+        if library_corpses["schema"] != "OTERYN_NATIVE_ITEM_PROFILES/v1":
+            raise ValueError("library corpse profile schema differs")
     documents[2], documents[3] = registered_engine_npc_documents(
         ROOT, documents[2], documents[3]
     )
@@ -1029,6 +1046,7 @@ def main():
         coowners=coowners,
         engine_npc_shared=("oteryn:item.tibia.i27654",),
         duplicate_keys=merged_source_duplicates(ROOT, source),
+        library_corpses=library_corpses,
         custody=custody,
         baseline_cohorts=baseline_cohorts,
         baseline_qengine_count=baseline_qengine_count,
