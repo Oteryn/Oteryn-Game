@@ -475,6 +475,23 @@ pub(super) async fn capacity_scenario(
     };
     assert_eq!(capacity, 25);
     assert!(entries.is_empty());
+    {
+        use super::super::player_trade_fixtures::{lock_trade_table, wait_for_trade_read};
+
+        let mut blocker = lock_trade_table(
+            &h.pool, "LOCK TABLE game_character_roots IN ACCESS EXCLUSIVE MODE",
+        ).await?;
+        let mut observation = std::pin::pin!(owner.observe_container_with_house_capacity(
+            actor, Some(fence), rack, true,
+        ));
+        wait_for_trade_read(&h.pool, &mut blocker, observation.as_mut()).await?;
+        assert!(owner.runtime.try_lock().is_ok());
+        assert!(owner.spell_lane.idle_sequence().is_some());
+        let writer = owner.spell_lane.acquire().await.map_err(|_| "House lane writer refused")?;
+        drop(writer);
+        blocker.rollback().await?;
+        assert!(matches!(observation.await, Some(ContainerObservation::Retry)));
+    }
     let command = |command_id| UseCommand {
         game_session_id: admitted.game_session_id,
         command_id,

@@ -52,6 +52,8 @@ pub const VIEW_COMMAND_WINDOW: Duration = Duration::from_secs(1);
 /// already decided against the actor's position.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum ContainerObservation {
+    /// The observation lost a race to a writer and may be read again.
+    Retry,
     /// The item is gone or no longer visible to this session.
     Gone,
     /// A visible item that is not a container, or a corpse (domain 11).
@@ -462,7 +464,7 @@ impl ContainerViewState {
         observation: Option<ContainerObservation>,
     ) -> Result<(ContainerViewOutcome, Option<ItemViewDelta>), ItemViewError> {
         match &observation {
-            None | Some(ContainerObservation::Gone) => {
+            None | Some(ContainerObservation::Gone | ContainerObservation::Retry) => {
                 return Ok((ContainerViewOutcome::Stale, None));
             }
             Some(ContainerObservation::NotAContainer) => {

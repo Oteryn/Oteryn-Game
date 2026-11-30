@@ -48,7 +48,8 @@ pub(in super::super) async fn observe<A: FreshAdmissionAuthority>(
                 key,
                 views.house_capacity_v2(),
             )
-            .await?;
+            .await
+            .filter(|read| !matches!(read, ContainerObservation::Retry))?;
         observed.push((key, Some(observation)));
     }
     Some(observed)

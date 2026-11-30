@@ -80,6 +80,23 @@ pub(super) async fn exercise(
         Some(ContainerObservation::Container { parent: Some(ItemKey::Instance(parent)), entries, .. })
             if parent == root && entries.is_empty())
     );
+    if !movement {
+        use super::super::player_trade_fixtures::{lock_trade_table, wait_for_trade_read};
+
+        owner.states.loop_ground.invalidate();
+        let mut blocker = lock_trade_table(
+            pool, "LOCK TABLE game_item_ground_locations IN ACCESS EXCLUSIVE MODE",
+        ).await?;
+        let mut observation = std::pin::pin!(owner.observe_container_with_house_capacity(
+            actor, Some(fence), ItemKey::Instance(child), false,
+        ));
+        wait_for_trade_read(pool, &mut blocker, observation.as_mut()).await?;
+        assert!(owner.runtime.try_lock().is_ok());
+        assert!(owner.spell_lane.idle_sequence().is_some());
+        owner.states.loop_ground.invalidate();
+        blocker.rollback().await?;
+        assert_eq!(observation.await, Some(ContainerObservation::Retry));
+    }
     assert!(
         owner
             .root
@@ -558,20 +575,12 @@ async fn revalidate_session_after_lock(
         .bind(root.as_slice()).execute(&mut *blocker).await?;
     client.write_all(&open(11, handle)?).await?;
     wait_for_blocker(pool, pid).await?;
-    // Queue behind the real read while it still owns the gameplay lane. FIFO
-    // admission then fences periodic refresh until the temporary fixture session
-    // displacement is restored, without suppressing any production refresh check.
-    let mut restoring_lane = std::pin::pin!(owner.spell_lane.acquire());
-    std::future::poll_fn(|cx| {
-        assert!(restoring_lane.as_mut().poll(cx).is_pending());
-        Poll::Ready(())
-    })
-    .await;
+    // The detached read leaves the lane available during its row wait. Keep
+    // refresh behind the fixture barrier until the temporary generation is restored.
+    let sequence = owner.spell_lane.idle_sequence().ok_or("Ground read held the gameplay lane")?;
+    let restoring_lane = owner.spell_lane.try_observe(sequence).ok_or("fixture refresh barrier")?;
     fixture(pool, "UPDATE game_durability_reconnect_sessions SET current_generation=current_generation+1 WHERE game_session_id=encode($1,'hex')::uuid", &[*session.as_bytes()]).await?;
     blocker.commit().await?;
-    let restoring_lane = restoring_lane
-        .await
-        .map_err(|_| "fixture lane unresolved")?;
     read_outcome(client, 11, ContainerViewOutcome::Stale).await?;
     // Prove a real refresh also waits for the fixture restoration barrier.
     let mut refresh = std::pin::pin!(owner.staff_refresh(admitted));

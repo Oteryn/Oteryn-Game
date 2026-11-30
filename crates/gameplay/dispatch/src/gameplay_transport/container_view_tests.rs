@@ -651,6 +651,7 @@ mod connection {
     struct TreeAuthority {
         containers: RefCell<VecDeque<Option<ContainerObservation>>>,
         container_reads: RefCell<Vec<ItemKey>>,
+        observation_delay: std::cell::Cell<Option<std::time::Duration>>,
         closed_sources: RefCell<Vec<ItemKey>>,
         house_capacity_flags: RefCell<Vec<bool>>,
     }
@@ -660,6 +661,7 @@ mod connection {
             Self {
                 containers: RefCell::new(containers.into()),
                 container_reads: RefCell::new(Vec::new()),
+                observation_delay: std::cell::Cell::new(None),
                 closed_sources: RefCell::new(Vec::new()),
                 house_capacity_flags: RefCell::new(Vec::new()),
             }
@@ -727,7 +729,11 @@ mod connection {
             target: ItemKey,
         ) -> Option<ContainerObservation> {
             self.container_reads.borrow_mut().push(target);
-            self.containers.borrow_mut().pop_front().flatten()
+            let observation = self.containers.borrow_mut().pop_front().flatten();
+            if let Some(delay) = self.observation_delay.take() {
+                tokio::time::sleep(delay).await;
+            }
+            observation
         }
 
         async fn observe_container_with_house_capacity(
@@ -967,8 +973,69 @@ mod connection {
         })
     }
 
+    fn fence_container_session(admitted: &mut AdmittedSession) -> TestResult {
+        admitted.item_fence = Some(
+            crate::durability::item_transfer::CurrentCharacterItemFence {
+                character_id: crate::domain::CharacterId::from_bytes(uuid_v7(0x55))
+                    .map_err(|error| format!("{error:?}"))?,
+                game_session_id: admitted.game_session_id,
+                connection_generation: crate::foundation::ConnectionGeneration::new(1)
+                    .map_err(|error| format!("{error:?}"))?,
+                character_lease_generation: 1,
+                runtime_scope: crate::foundation::RuntimeScopeRefV1::channel(
+                    admitted.world_id,
+                    admitted.channel_id,
+                ),
+                scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(1)
+                    .map_err(|error| format!("{error:?}"))?,
+            },
+        );
+        Ok(())
+    }
+
     #[test]
-    fn container_open_retries_an_unavailable_observation() -> TestResult {
+    fn container_open_permanent_miss_is_observed_once() -> TestResult {
+        run(async {
+            tokio::time::pause();
+            let mut admitted = session(&[4, 6, 12, 14])?;
+            fence_container_session(&mut admitted)?;
+            let authority = TreeAuthority::new(vec![None]);
+            let (view, _) = mirror(true);
+            let bag = instance(1);
+            let command = view_command(1, open(handle_of(&view, bag)))?;
+            let (end, _) = serve(&authority, admitted, &[command]).await?;
+            ended(end)?;
+            assert_eq!(*authority.container_reads.borrow(), vec![bag]);
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn container_open_deadline_bounds_the_in_flight_observation() -> TestResult {
+        run(async {
+            tokio::time::pause();
+            let mut admitted = session(&[4, 6, 12, 14])?;
+            fence_container_session(&mut admitted)?;
+            let authority = TreeAuthority::new(vec![Some(container(None, &[]))]);
+            authority
+                .observation_delay
+                .set(Some(std::time::Duration::from_secs(10)));
+            let (view, _) = mirror(true);
+            let command = view_command(1, open(handle_of(&view, instance(1))))?;
+            let started = tokio::time::Instant::now();
+            let (end, _) = serve(&authority, admitted, &[command]).await?;
+            ended(end)?;
+            assert!(
+                started.elapsed()
+                    <= crate::gameplay_transport::COMMAND_HOLDER_WINDOW
+                        + std::time::Duration::from_millis(1)
+            );
+            Ok(())
+        })
+    }
+
+    #[test]
+    fn container_open_retries_a_contended_observation() -> TestResult {
         use oteryn_protocol_oteryn::{MessageType, decode_wire_envelope};
 
         std::thread::Builder::new()
@@ -976,20 +1043,8 @@ mod connection {
             .spawn(|| {
                 run(async {
                     let mut admitted = session(&[4, 6, 12, 14])?;
-                    admitted.item_fence = Some(crate::durability::item_transfer::CurrentCharacterItemFence {
-                        character_id: crate::domain::CharacterId::from_bytes(uuid_v7(0x55))
-                            .map_err(|error| format!("{error:?}"))?,
-                        game_session_id: admitted.game_session_id,
-                        connection_generation: crate::foundation::ConnectionGeneration::new(1)
-                            .map_err(|error| format!("{error:?}"))?,
-                        character_lease_generation: 1,
-                        runtime_scope: crate::foundation::RuntimeScopeRefV1::channel(
-                            admitted.world_id, admitted.channel_id,
-                        ),
-                        scope_ownership_generation: crate::foundation::ScopeOwnershipGeneration::new(1)
-                            .map_err(|error| format!("{error:?}"))?,
-                    });
-                    let authority = TreeAuthority::new(vec![None, Some(container(None, &[]))]);
+                    fence_container_session(&mut admitted)?;
+                    let authority = TreeAuthority::new(vec![Some(ContainerObservation::Retry), Some(container(None, &[]))]);
                     let (view, _) = mirror(true);
                     let bag = instance(1);
                     let open = view_command(1, open(handle_of(&view, bag)))?;

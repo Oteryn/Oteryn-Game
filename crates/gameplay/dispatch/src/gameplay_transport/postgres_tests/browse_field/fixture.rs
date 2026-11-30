@@ -163,8 +163,8 @@ pub(super) fn scenario(case: Case) -> TestResult {
                     .ok_or("map bag placement")?,
                 reset_epoch: owner.reset_epoch,
             };
+            use super::super::player_trade_fixtures::{lock_trade_table, wait_for_trade_read};
             for target in [field, map_bag] {
-                use super::super::player_trade_fixtures::{lock_trade_table, wait_for_trade_read};
                 owner.states.loop_ground.invalidate();
                 let mut blocker = lock_trade_table(
                     &harness.pool, "LOCK TABLE game_item_ground_locations IN ACCESS EXCLUSIVE MODE",
@@ -192,6 +192,38 @@ pub(super) fn scenario(case: Case) -> TestResult {
                     }).map_err(debug)?;
                 }
             }
+            for target in [field, map_bag] {
+                owner.states.loop_ground.invalidate();
+                let mut blocker = lock_trade_table(
+                    &harness.pool, "LOCK TABLE game_item_ground_locations IN ACCESS EXCLUSIVE MODE",
+                ).await?;
+                let mut observation = std::pin::pin!(owner.observe_container_with_house_capacity(
+                    deps.actor, Some(fence), target, false,
+                ));
+                wait_for_trade_read(&harness.pool, &mut blocker, observation.as_mut()).await?;
+                owner.states.loop_ground.invalidate();
+                blocker.rollback().await?;
+                assert!(matches!(observation.await, Some(ContainerObservation::Retry)), "{target:?}");
+            }
+            let carried = ItemKey::Instance(id(70));
+            assert!(matches!(
+                owner.observe_container(deps.actor, Some(stale_connection), carried).await,
+                Some(ContainerObservation::Gone)
+            ));
+            let mut blocker = lock_trade_table(
+                &harness.pool, "LOCK TABLE game_item_container_entries IN ACCESS EXCLUSIVE MODE",
+            ).await?;
+            let mut observation = std::pin::pin!(owner.observe_container(deps.actor, Some(fence), carried));
+            wait_for_trade_read(&harness.pool, &mut blocker, observation.as_mut()).await?;
+            owner.runtime.lock().await.record_control_loss(
+                deps.actor,
+                admitted.game_session_id,
+                crate::foundation::ControlLossMark { epoch: 1, grace_deadline: 100 },
+            ).map_err(debug)?;
+            blocker.rollback().await?;
+            assert!(matches!(observation.await, Some(ContainerObservation::Gone)));
+            owner.runtime.lock().await.restore_control(deps.actor, admitted.game_session_id, 1)
+                .map_err(debug)?;
             assert_eq!(
                 sqlx::query_scalar::<_, i64>("SELECT count(*) FROM game_item_loop_move_receipts")
                     .fetch_one(&harness.pool).await?,

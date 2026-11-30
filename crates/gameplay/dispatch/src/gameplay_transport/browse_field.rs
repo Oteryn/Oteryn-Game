@@ -5,7 +5,8 @@ use super::container_view::{ContainerObservation, browse_projection, browse_rule
 use super::item_ref_admission::pinned_index;
 use super::item_view::ItemKey;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
-use crate::foundation::ExactActorRef;
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, RuntimeScopeRefV1};
+use crate::spell::source_map_initialization::CurrentNativeMapInitialization;
 use crate::map::overlay::TilePos;
 use oteryn_protocol_oteryn::item_view::WorldTilePosition;
 
@@ -19,16 +20,23 @@ pub(super) async fn observe(
     let fence = fence?;
     let position = WorldTilePosition { x, y, floor };
     let pos = TilePos { x: u16::try_from(x).ok()?, y: u16::try_from(y).ok()?, floor: i8::try_from(floor.checked_neg()?).ok()? };
-    if !(-15..=0).contains(&pos.floor) || !admission.ensure_source_map_initialized().await {
+    if !(-15..=0).contains(&pos.floor) {
         return Some(ContainerObservation::Gone);
     }
-    let sequence = admission.spell_lane.idle_sequence()?;
+    let Some(sequence) = admission.spell_lane.idle_sequence() else {
+        return Some(ContainerObservation::Retry);
+    };
     if !current(admission, fence).await? { return Some(ContainerObservation::Gone); }
     let map = admission.bundle_map()?;
     let index = {
         let mut runtime = admission.runtime.lock().await;
-        if !super::loop_move::container_actor_current(admission, &runtime, actor, fence)? {
-            return Some(ContainerObservation::Gone);
+        match super::loop_move::container_actor_current(admission, &runtime, actor, fence) {
+            Some(true) => {}
+            Some(false) => return Some(ContainerObservation::Gone),
+            None => return Some(ContainerObservation::Retry),
+        }
+        if let Err(outcome) = source_ready(admission, &runtime) {
+            return Some(outcome);
         }
         let at = super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)?;
         let here = WorldTilePosition { x: at.at.x, y: at.at.y, floor: -at.at.floor };
@@ -42,6 +50,7 @@ pub(super) async fn observe(
         return Some(ContainerObservation::Gone);
     }
     let native = admission.active_generation?.native_gameplay()?;
+    let ground_epoch = admission.states.loop_ground.epoch()?;
     let ground = super::loop_move::loop_ground(admission, map.overlay.base(), Some(index)).await?;
     let facts = map.facts.pinned();
     let entries = browse_projection::project(ground.overlay(), &ground.facts(&facts), native, index, pos, admission.reset_epoch)?;
@@ -49,9 +58,20 @@ pub(super) async fn observe(
     // Durable custody reads may wait while reconnect advances the generation.
     let current = current(admission, fence).await?;
     let mut runtime = admission.runtime.lock().await;
-    let _snapshot = admission.spell_lane.try_observe(sequence)?;
-    if !current || !super::loop_move::container_actor_current(admission, &runtime, actor, fence)? {
+    let Some(_snapshot) = admission.spell_lane.try_observe(sequence) else {
+        return Some(ContainerObservation::Retry);
+    };
+    let Some(actor_current) = super::loop_move::container_actor_current(admission, &runtime, actor, fence) else {
+        return Some(ContainerObservation::Retry);
+    };
+    if !current || !actor_current {
         return Some(ContainerObservation::Gone);
+    }
+    if let Err(outcome) = source_ready(admission, &runtime) {
+        return Some(outcome);
+    }
+    if admission.states.loop_ground.epoch()? != ground_epoch {
+        return Some(ContainerObservation::Retry);
     }
     let at = super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)?;
     if at.map.overlay.base().digest() != map.overlay.base().digest()
@@ -70,7 +90,37 @@ pub(super) async fn observe(
 }
 
 async fn current(admission: &ComposedFreshAdmission<'_, '_, '_>, fence: CurrentCharacterItemFence) -> Option<bool> {
-    let session = super::FreshAdmissionStore::from_root(admission.root.clone())
-        .current_session_at(fence.game_session_id).await.ok()?.0;
+    let sessions = super::FreshAdmissionStore::from_root(admission.root.clone());
+    let (session, _) = super::loop_move::container_read(|| sessions.current_session_at(fence.game_session_id)).await?;
     Some(session.session_state() == super::GameSessionState::Active && super::item_fence_of(session) == Some(fence))
+}
+
+
+// The source owner initializes placements on its regular cycle. A view command
+// only observes that readiness and can safely cancel its read at its deadline.
+fn source_ready(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    runtime: &ChannelRuntimeV1,
+) -> Result<(), ContainerObservation> {
+    let Some(room) = admission.rooms().gate_source_map_initialization() else {
+        return Ok(());
+    };
+    let Some(source) = room.source_world() else {
+        return Ok(());
+    };
+    let native = admission.active_generation.and_then(|generation| generation.native_gameplay())
+        .ok_or(ContainerObservation::Gone)?;
+    if matches!(runtime.binding().runtime_scope(), RuntimeScopeRefV1::Instance { .. }) {
+        return CurrentNativeMapInitialization::qualify_static_instance(runtime, room, native)
+            .map_err(|_| ContainerObservation::Gone);
+    }
+    let binding = CurrentNativeMapInitialization::qualify_current_binding(runtime, room, native)
+        .map_err(|_| ContainerObservation::Gone)?;
+    let states = admission.states.spell_states.try_lock().map_err(|_| ContainerObservation::Retry)?;
+    if !source.pending_mutable_placements().is_empty()
+        && states.source_map_initialized.as_ref() != Some(&binding)
+    {
+        return Err(ContainerObservation::Retry);
+    }
+    Ok(())
 }

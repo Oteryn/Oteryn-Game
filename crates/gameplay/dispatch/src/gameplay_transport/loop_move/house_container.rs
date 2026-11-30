@@ -24,7 +24,9 @@ pub(super) async fn observe(
     let ItemKey::Instance(container) = target else {
         return Some(ContainerObservation::Gone);
     };
-    let _lane = admission.spell_lane_permit().await?;
+    let Some(sequence) = admission.spell_lane.idle_sequence() else {
+        return Some(ContainerObservation::Retry);
+    };
     let (context, index) = {
         let runtime = admission.runtime.lock().await;
         let context = match HouseActionContext::from_native_owner(
@@ -41,57 +43,67 @@ pub(super) async fn observe(
             pinned_index(&runtime, admission.active_generation)?,
         )
     };
-    if !admission
-        .root
-        .house_action_current(admission.holder, &context)
-        .await
-        .ok()?
-    {
+    let current = || {
+        super::container_read(|| {
+            admission
+                .root
+                .house_action_current(admission.holder, &context)
+        })
+    };
+    if !current().await? {
         return Some(ContainerObservation::Gone);
     }
     // Preserve carried custody; only the actual same-House owner may supply a
     // separate bounded House graph. Neither path falls through to Channel Ground.
-    let carried = admission
-        .root
-        .read_item_loop_container(admission.character, fence.character_id, container)
-        .await
-        .ok()?;
+    let carried = super::container_read(|| {
+        admission
+            .root
+            .read_item_loop_container(admission.character, fence.character_id, container)
+    })
+    .await?;
     let (read, is_house) = match carried {
         Some(read) => (Some(read), false),
         None => (
-            admission
-                .root
-                .read_house_item_loop_container_with_capacity(
+            super::container_read(|| {
+                admission.root.read_house_item_loop_container_with_capacity(
                     admission.character,
                     admission.holder,
                     &context,
                     container,
                     house_capacity_v2,
                 )
-                .await
-                .ok()?,
+            })
+            .await?,
             true,
         ),
     };
     let Some(read) = read else {
         return Some(ContainerObservation::Gone);
     };
-    if !admission
-        .root
-        .house_action_current(admission.holder, &context)
-        .await
-        .ok()?
-    {
+    if !current().await? {
         return Some(ContainerObservation::Gone);
     }
-    {
-        let runtime = admission.runtime.lock().await;
-        if !HouseActionContext::from_native_owner(&runtime, actor, fence.game_session_id, fence)
+    let runtime = admission.runtime.lock().await;
+    let Some(_snapshot) = admission.spell_lane.try_observe(sequence) else {
+        return Some(ContainerObservation::Retry);
+    };
+    let Ok(spells) = admission.states.spell_states.try_lock() else {
+        return Some(ContainerObservation::Retry);
+    };
+    if spells.has_pending_spell_commit(actor, fence.game_session_id) {
+        return Some(ContainerObservation::Retry);
+    }
+    if spells.is_dead(actor)
+        || !spells.current_cooldown_transport(
+            actor,
+            fence.game_session_id,
+            fence.connection_generation.get(),
+        )
+        || !HouseActionContext::from_native_owner(&runtime, actor, fence.game_session_id, fence)
             .is_ok_and(|current| current.position() == context.position())
-            || pinned_index(&runtime, admission.active_generation).is_none()
-        {
-            return Some(ContainerObservation::Gone);
-        }
+        || pinned_index(&runtime, admission.active_generation).is_none()
+    {
+        return Some(ContainerObservation::Gone);
     }
     let native = admission.active_generation?.native_gameplay()?;
     let limit = if is_house && house_capacity_v2 {

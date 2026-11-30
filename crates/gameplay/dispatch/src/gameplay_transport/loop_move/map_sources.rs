@@ -8,18 +8,9 @@ pub(super) async fn observe(
     target: ItemKey,
 ) -> Option<ContainerObservation> {
     let fence = fence?;
-    let sequence = admission.spell_lane.idle_sequence()?;
-    let sessions = super::super::FreshAdmissionStore::from_root(admission.root.clone());
-    let current = sessions
-        .current_session_at(fence.game_session_id)
-        .await
-        .ok()?
-        .0;
-    if current.session_state() != super::super::GameSessionState::Active
-        || super::super::item_fence_of(current) != Some(fence)
-    {
-        return Some(ContainerObservation::Gone);
-    }
+    let Some(sequence) = admission.spell_lane.idle_sequence() else {
+        return Some(ContainerObservation::Retry);
+    };
     let ItemKey::MapBase {
         bundle_digest,
         placement_key,
@@ -35,8 +26,10 @@ pub(super) async fn observe(
     };
     let (at, index) = {
         let mut runtime = admission.runtime.lock().await;
-        if !container_actor_current(admission, &runtime, actor, fence)? {
-            return Some(ContainerObservation::Gone);
+        match container_actor_current(admission, &runtime, actor, fence) {
+            Some(true) => {}
+            Some(false) => return Some(ContainerObservation::Gone),
+            None => return Some(ContainerObservation::Retry),
         }
         let index = pinned_index(&runtime, admission.active_generation)?;
         (
@@ -54,17 +47,6 @@ pub(super) async fn observe(
         (i32::from(pos.x), i32::from(pos.y), i16::from(pos.floor)),
     ) {
         return Some(ContainerObservation::TooFar);
-    }
-    let ground = loop_ground(admission, base, Some(index)).await?;
-    let mut ancestor = placement_key;
-    loop {
-        if ground.taken_sources.contains(&ancestor) {
-            return Some(ContainerObservation::Gone);
-        }
-        let Some(node) = at.map.facts.captured_map_item(ancestor) else {
-            break;
-        };
-        ancestor = node.parent;
     }
     let node = at.map.facts.captured_map_item(placement_key);
     let (facts, parent) = if let Some(node) = node {
@@ -98,6 +80,18 @@ pub(super) async fn observe(
         children.len(),
         MAX_CONTAINER_VIEW_ENTRIES,
     )?;
+    let ground_epoch = admission.states.loop_ground.epoch()?;
+    let ground = loop_ground(admission, base, Some(index)).await?;
+    let mut ancestor = placement_key;
+    loop {
+        if ground.taken_sources.contains(&ancestor) {
+            return Some(ContainerObservation::Gone);
+        }
+        let Some(node) = at.map.facts.captured_map_item(ancestor) else {
+            break;
+        };
+        ancestor = node.parent;
+    }
     let entries = children
         .into_iter()
         .filter(|child| !ground.taken_sources.contains(&child.placement_key))
@@ -114,18 +108,24 @@ pub(super) async fn observe(
             })
         })
         .collect::<Option<Vec<_>>>()?;
-    let current = sessions
-        .current_session_at(fence.game_session_id)
-        .await
-        .ok()?
-        .0;
+    let sessions = super::super::FreshAdmissionStore::from_root(admission.root.clone());
+    let (current, _) =
+        container_read(|| sessions.current_session_at(fence.game_session_id)).await?;
     let mut runtime = admission.runtime.lock().await;
-    let _snapshot = admission.spell_lane.try_observe(sequence)?;
+    let Some(_snapshot) = admission.spell_lane.try_observe(sequence) else {
+        return Some(ContainerObservation::Retry);
+    };
+    let Some(actor_current) = container_actor_current(admission, &runtime, actor, fence) else {
+        return Some(ContainerObservation::Retry);
+    };
     if current.session_state() != super::super::GameSessionState::Active
         || super::super::item_fence_of(current) != Some(fence)
-        || !container_actor_current(admission, &runtime, actor, fence)?
+        || !actor_current
     {
         return Some(ContainerObservation::Gone);
+    }
+    if admission.states.loop_ground.epoch()? != ground_epoch {
+        return Some(ContainerObservation::Retry);
     }
     let at = super::super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)?;
     if at.map.overlay.base().digest() != bundle_digest

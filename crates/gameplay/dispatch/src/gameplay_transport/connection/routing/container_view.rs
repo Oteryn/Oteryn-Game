@@ -90,28 +90,32 @@ async fn seek_page<A: FreshAdmissionAuthority>(
     }
 }
 
-/// A detached observation can yield to a writer. Give a foreground view command
-/// its normal contention window before exposing an unavailable read to the client.
+/// Retry a detached observation only when its owner reports contention.
 pub(super) async fn observe_for_command<A: FreshAdmissionAuthority>(
     authority: &A,
     actor: ExactActorRef,
     admitted: AdmittedSession,
     key: super::super::super::item_view::ItemKey,
 ) -> Option<super::super::super::container_view::ContainerObservation> {
+    use super::super::super::{COMMAND_HOLDER_WINDOW, HOLDER_RETRY_FLOOR};
+    use super::super::super::container_view::ContainerObservation;
+
     let house_capacity = admitted.continuity.selected_capabilities
         .contains(wire::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2);
-    let deadline = tokio::time::Instant::now() + super::super::super::COMMAND_HOLDER_WINDOW;
-    loop {
-        if let Some(observation) = authority
-            .observe_container_with_house_capacity(actor, admitted.item_fence, key, house_capacity)
-            .await
-        {
-            return Some(observation);
+    let deadline = tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW;
+    tokio::time::timeout_at(deadline, async {
+        while tokio::time::Instant::now() < deadline {
+            match authority
+                .observe_container_with_house_capacity(actor, admitted.item_fence, key, house_capacity)
+                .await
+            {
+                Some(ContainerObservation::Retry) => tokio::time::sleep(HOLDER_RETRY_FLOOR).await,
+                observed => return observed,
+            }
         }
-        let retry_at = tokio::time::Instant::now() + super::super::super::HOLDER_RETRY_FLOOR;
-        if admitted.item_fence.is_none() || retry_at >= deadline {
-            return None;
-        }
-        tokio::time::sleep_until(retry_at).await;
-    }
+        None
+    })
+    .await
+    .ok()
+    .flatten()
 }
