@@ -30,6 +30,7 @@ pub struct PendingDropGroup {
     pub(super) received_at: Duration,
     pub(super) race: Option<NonZeroU32>,
     pub(super) items: Vec<u32>,
+    pub(super) threshold: u64,
     // The screenshot counter tracks corpses, including those with more than one tracked item.
     pub(super) counted: bool,
 }
@@ -75,31 +76,44 @@ pub fn select_confirmed(panel: &mut Panel, item: u32, tracked: bool) -> bool {
     panel.feedback = None;
     true
 }
-/// A catalogue reply can arrive after the loot fact; retain the threshold for that drop.
-pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64) {
-    if threshold == 0
-        || panel.loot_tracked.contains(&item)
-        || panel.loot_tracked.len() >= MAX_TRACKED
-    {
-        return;
-    }
-    if let Some(info) = panel.item_info.get(&item) {
+fn meets_threshold(panel: &Panel, item: u32, threshold: u64) -> bool {
+    panel.item_info.get(&item).is_some_and(|info| {
         let value = if info.coin_worth > 0 {
             Some(info.coin_worth)
         } else {
             panel.loot_unit_value(item)
         };
-        if value.is_some_and(|value| value >= threshold) {
+        value.is_some_and(|value| value >= threshold)
+    })
+}
+
+/// Returns whether this drop is eligible for auto-tracking once its catalogue value arrives.
+pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64) -> bool {
+    if threshold == 0
+        || panel.loot_tracked.contains(&item)
+        || panel.loot_tracked.len() >= MAX_TRACKED
+    {
+        return false;
+    }
+    if panel.item_info.contains_key(&item) {
+        if meets_threshold(panel, item, threshold) {
             panel.loot_tracked.insert(item);
             panel.auto_tracked.insert(item);
         }
-    } else if panel.pending_drop_values.len() < super::state::items::MAX_ITEM_DETAILS {
-        panel
-            .pending_drop_values
-            .entry(item)
-            .and_modify(|old| *old = (*old).min(threshold))
-            .or_insert(threshold);
+        return false;
     }
+    if panel.pending_drop_values.len() >= super::state::items::MAX_ITEM_DETAILS
+        && !panel.pending_drop_values.contains_key(&item)
+    {
+        return false;
+    }
+    // The minimum determines whether to add the item to the tracker. Each group retains its own threshold.
+    panel
+        .pending_drop_values
+        .entry(item)
+        .and_modify(|old| *old = (*old).min(threshold))
+        .or_insert(threshold);
+    true
 }
 
 pub(super) fn queue_alert(alerts: &mut VecDeque<DropAlert>, item: u32, race: Option<NonZeroU32>) {
@@ -111,9 +125,10 @@ pub(super) fn queue_alert(alerts: &mut VecDeque<DropAlert>, item: u32, race: Opt
 
 pub(super) fn resolve_pending(panel: &mut Panel) {
     let mut deadlines = BTreeMap::new();
-    panel.pending_drop_groups.retain_mut(|group| {
+    let mut groups = std::mem::take(&mut panel.pending_drop_groups);
+    groups.retain_mut(|group| {
         group.items.retain(|&item| {
-            if panel.auto_tracked.contains(&item) {
+            if panel.auto_tracked.contains(&item) && meets_threshold(panel, item, group.threshold) {
                 if !group.counted {
                     panel.tracked_loot_receipts = panel.tracked_loot_receipts.saturating_add(1);
                     group.counted = true;
@@ -129,6 +144,7 @@ pub(super) fn resolve_pending(panel: &mut Panel) {
         });
         !group.items.is_empty()
     });
+    panel.pending_drop_groups = groups;
     if deadlines.is_empty() {
         return;
     }
