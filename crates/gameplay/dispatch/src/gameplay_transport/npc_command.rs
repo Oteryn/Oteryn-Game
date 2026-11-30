@@ -878,6 +878,7 @@ pub(super) async fn npc_bank_talk(
     let source_inventory = catalogue::inventory(admission, actor, command, &intent).await;
     let blank_scroll_available =
         quest_shop::blank_scroll_available(admission, actor, command, &intent).await;
+    let hive_scent_open = hive_shared::scent_offer_open(admission, actor, command, &intent).await;
     let mut runtime = admission.runtime.lock().await;
     let points = admission
         .states
@@ -1133,7 +1134,14 @@ pub(super) async fn npc_bank_talk(
         drop(_trade_permit);
         return quest_dialogue::apply(admission, actor, command, intent, step).await;
     }
-    if let Some(step) = hive_shared::prepare(admission, actor, command, &intent, &runtime) {
+    if let Some(step) = hive_shared::prepare(
+        admission,
+        actor,
+        command,
+        &intent,
+        &runtime,
+        hive_scent_open,
+    ) {
         drop(runtime);
         drop(_trade_permit);
         return quest_dialogue::apply(admission, actor, command, intent, step).await;

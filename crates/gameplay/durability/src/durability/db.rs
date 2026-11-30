@@ -1359,7 +1359,7 @@ pub struct DurabilityRoot {
     /// Connect options for the chat relay pool (CHAT-2B): the root endpoint without the WP3
     /// budget. `None` when the root was built without them.
     relay_options: Option<Box<PgConnectOptions>>,
-    /// A separately admitted holder shared by all retained-receipt publishers for this root.
+    /// A separate bounded holder used by retained receipt publication and detached map reads.
     retained_receipt_publisher_pool: Arc<OnceLock<Option<PgPool>>>,
     _root_i_charge: Option<Arc<RootICharge>>,
     pub(super) staff_trust: Arc<
@@ -2220,6 +2220,23 @@ pub struct IssuedSemanticPass {
     owner: PassOwner,
 }
 
+/// A completed operation whose holder still needs an observed pool return.
+#[must_use = "finish the observed holder return after releasing volatile guards"]
+pub struct SemanticPassReturn<T> {
+    pass: IssuedSemanticPass,
+    result: Result<T, DurabilityError>,
+}
+
+impl<T> SemanticPassReturn<T> {
+    pub fn result(&self) -> &Result<T, DurabilityError> {
+        &self.result
+    }
+
+    pub async fn finish(self) -> Result<T, DurabilityError> {
+        self.pass.return_result(self.result).await
+    }
+}
+
 impl IssuedSemanticPass {
     pub async fn run<T, F>(self, operation: F) -> Result<T, DurabilityError>
     where
@@ -2243,10 +2260,30 @@ impl IssuedSemanticPass {
     /// copied authority. Holder acquisition, deadline, unknown-COMMIT handling
     /// and observed pool return are exactly the ordinary semantic-pass path.
     pub async fn run_with_context<T, C, F>(
-        mut self,
+        self,
         context: &mut C,
         operation: F,
     ) -> Result<T, DurabilityError>
+    where
+        T: Send,
+        C: Send,
+        F: for<'a> FnOnce(
+                &'a mut PoolConnection<Postgres>,
+                TokioInstant,
+                &'a mut C,
+            )
+                -> Pin<Box<dyn Future<Output = Result<T, DurabilityError>> + Send + 'a>>
+            + Send,
+    {
+        self.run_before_pool_return(context, operation).await.finish().await
+    }
+
+    /// Lets an owner release volatile guards before observing SQLx's return ping.
+    pub async fn run_before_pool_return<T, C, F>(
+        mut self,
+        context: &mut C,
+        operation: F,
+    ) -> SemanticPassReturn<T>
     where
         T: Send,
         C: Send,
@@ -2268,7 +2305,10 @@ impl IssuedSemanticPass {
             Err(_) => Err(DurabilityError::RootPassDeadlineExceeded),
         };
         self.owner.finished = true;
+        SemanticPassReturn { pass: self, result }
+    }
 
+    async fn return_result<T>(mut self, result: Result<T, DurabilityError>) -> Result<T, DurabilityError> {
         let held = self.owner.issued.elapsed();
         let deadline_exceeded = matches!(&result, Err(DurabilityError::RootPassDeadlineExceeded));
         if deadline_exceeded || held >= SLOW_PASS_REPORT {
@@ -2474,6 +2514,7 @@ pub(super) async fn commit_semantic_read(
 #[cfg(any(test, feature = "test-support"))]
 tokio::task_local! {
     static STALL_COMMIT_RESPONSE: std::cell::Cell<bool>;
+    static LOSE_COMMIT_TRANSPORT: Arc<AtomicBool>;
 }
 
 /// Withhold a successful COMMIT response until the pass deadline cancels it.
@@ -2488,7 +2529,19 @@ pub async fn with_stalled_commit_response<F: Future>(operation: F) -> (F::Output
         .await
 }
 
+/// Inject a transport failure at the next armed COMMIT write boundary.
+#[cfg(any(test, feature = "test-support"))]
+pub async fn with_commit_transport_loss<F: Future>(armed: Arc<AtomicBool>, operation: F) -> F::Output {
+    LOSE_COMMIT_TRANSPORT.scope(armed, operation).await
+}
+
 async fn commit_transaction(transaction: Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
+    #[cfg(any(test, feature = "test-support"))]
+    if LOSE_COMMIT_TRANSPORT.try_with(|armed| armed.swap(false, Ordering::AcqRel)) == Ok(true) {
+        // Dropping the transaction rolls back its staged writes. The real
+        // COMMIT error path then classifies the loss and retires the holder.
+        return Err(sqlx::Error::Io(std::io::ErrorKind::ConnectionReset.into()));
+    }
     transaction.commit().await?;
     #[cfg(any(test, feature = "test-support"))]
     if STALL_COMMIT_RESPONSE.try_with(|reached| reached.set(true)).is_ok() {

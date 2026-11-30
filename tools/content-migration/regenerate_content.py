@@ -130,6 +130,11 @@ PREPROD_MANIFEST = "deploy/synology-game/preprod-topology.toml"
 # Merged key by key with its digests re-hashed; see the module docstring.
 SPELLS_MANIFEST = "content/spells.manifest.json"
 
+AUTHORING_TOOLS_WITHOUT_CONTENT_ARG = (
+    "tools/content-schema/encounters/kilmaresh_activity.py",
+    "tools/content-schema/quest-authoring/kilmaresh_investigation.py",
+)
+
 AUTHORING_TOOLS = (
     "tools/content-schema/world-authoring/questl2_chest_bindings.py",
     "tools/content-migration/qengine_equipment_audit.py",
@@ -141,8 +146,6 @@ AUTHORING_TOOLS = (
     "tools/content-schema/charm-authoring/charm_authoring.py",
     "tools/content-schema/proficiency-authoring/proficiency_authoring.py",
     "tools/content-schema/reward-claim-authoring/reward_claim_authoring.py",
-    "tools/content-schema/encounters/kilmaresh_activity.py",
-    "tools/content-schema/quest-authoring/kilmaresh_investigation.py",
     "tools/content-schema/quest-authoring/first_dragon_activity.py",
     "tools/content-schema/starter-kit-authoring/starter_kit_authoring.py",
     "tools/content-migration/qengine_equipment_audit.py",
@@ -232,6 +235,7 @@ CHECKS = (
     ["python3", "tools/content-census/item_key_references.py"],
     ["python3", "tools/world-bundle-compiler/convert_spawns.py", "--check"],
     *(["python3", tool, "content", "--check"] for tool in AUTHORING_TOOLS),
+    *(["python3", tool, "--check"] for tool in AUTHORING_TOOLS_WITHOUT_CONTENT_ARG),
     ["python3", "tools/content-schema/item-authoring/test_engine_items.py"],
     [
         "python3",
@@ -1189,6 +1193,8 @@ def main() -> int:
     run(["python3", "tools/content-schema/world-authoring/last_creep_arena.py"])
     run(["python3", "tools/content-schema/world-authoring/qh_jimmy_stub.py"])
     run(["python3", "tools/content-schema/world-authoring/spirit_will_pickups.py"])
+    for tool in AUTHORING_TOOLS_WITHOUT_CONTENT_ARG:
+        run(["python3", tool])
     for tool in AUTHORING_TOOLS:
         if tool.endswith("/reward_claim_authoring.py"):
             run(

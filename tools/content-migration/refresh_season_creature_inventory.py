@@ -322,12 +322,15 @@ def generated(root):
     held = raid_catalogue.GLOBAL_RAID_HOLDS.keys() | raid_catalogue.HALLOWEEN.keys()
     inactive = {row["key"] for row in raids if not row["active"]}
     backpack_raid = [row for row in raids if row["key"] == "raid:venore.orcsambackpack"]
+    chakoya_raid = [row for row in raids if row["key"] == "raid:porthope.chakoya_iceberg"]
     if (
-        len(raids) != 239 + 1
-        or active != 136 + 1 + 1
+        len(raids) != 239 + 1 + 1
+        or active != 136 + 1 + 1 + 1
         or not held <= inactive
         or len(backpack_raid) != 1
         or not backpack_raid[0]["active"]
+        or len(chakoya_raid) != 1
+        or not chakoya_raid[0]["active"]
     ):
         raise ValueError("Non-seasonal raid inventory changed; review its source first")
     path = "crates/gameplay/encounter-rules/src/raid/catalogue.rs"

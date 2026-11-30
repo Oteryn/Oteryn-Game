@@ -627,6 +627,30 @@ mod tests {
                 (fare, x, y, floor)
             );
         }
+        for (key, destination, x, y) in [
+            (
+                "oteryn:service.travel.appaloosa/thais",
+                "thais",
+                32_449,
+                32_226,
+            ),
+            (
+                "oteryn:service.travel.palomino/venore",
+                "venore",
+                32_850,
+                32_124,
+            ),
+        ] {
+            let route = corrections
+                .iter()
+                .find(|route| route.key == key)
+                .ok_or(key)?;
+            assert!(route.native_addition && !route.held && !route.premium);
+            assert_eq!(route.keyword, "transport");
+            assert_eq!(route.aliases, [destination]);
+            assert_eq!((route.price, route.x, route.y, route.floor), (125, x, y, 7));
+            assert_eq!(route.world_change.as_deref(), Some("horse_station/stabled"));
+        }
         let sources = source["rows"].as_array().ok_or("source rows")?;
         let evidence = evidence["records"].as_array().ok_or("evidence rows")?;
         let nargor = "oteryn:service.travel.sebastian/nargor";
@@ -635,7 +659,7 @@ mod tests {
             .filter(|row| !row.native_addition || row.key == nargor)
             .collect::<Vec<_>>();
         assert_eq!(corrected.len(), 195);
-        assert_eq!(corrections.len() - corrected.len(), 62);
+        assert_eq!(corrections.len() - corrected.len(), 64);
         assert_eq!(sources.len(), 195);
         assert_eq!(evidence.len(), 195);
         for ((row, source), evidence) in corrected.into_iter().zip(sources).zip(evidence) {

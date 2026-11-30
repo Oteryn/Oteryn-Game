@@ -875,7 +875,162 @@ async fn hive_journey(
             NpcIntentDisposition::Ok
         );
     }
-    assert_eq!(value(h, hive_access::FAVOUR).await?, 0);
+    assert_eq!(value(h, hive_access::FAVOUR).await?, 50);
+    assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
+    for (name, command) in ["kollos", "monolith"].into_iter().zip(serial..) {
+        assert_eq!(
+            talk(owner, admitted, orockle, command, name).await?,
+            NpcIntentDisposition::Ok
+        );
+    }
+    serial += 2;
+    // Seed completed objectives while keeping mission acceptance and turn-in on their live paths.
+    // Both are reportable in the same conversation.
+    let objectives = [4, 5].map(|task| {
+        let binding = &shared_world_progress::BINDINGS[task];
+        (binding.track.into(), binding.required)
+    });
+    super::qengine_outfit_stories_fixtures::seed_quest_prerequisites(
+        h, owner, admitted, &objectives, 91,
+    )
+    .await?;
+    for task in [4, 5] {
+        assert_eq!(
+            value(h, shared_world_progress::ACTIVE_TRACKS[task]).await?,
+            1
+        );
+    }
+    assert_eq!(value(h, hive_access::FAVOUR).await?, 50);
+    assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
+    owner.refresh_quest_session(admitted.game_session_id, false).await;
+    // Each sequence stays on one wire connection and within the NPC talk rate limit.
+    let earned = hive_access::favour_reward(4) + hive_access::favour_reward(5);
+    let set_hive_stage = |stage: i32| async move {
+        // Simulate the Hive closing/reopening while this NPC conversation stays live.
+        sqlx::query("UPDATE game_world_change_counters SET state=jsonb_set(state,'{stage}',to_jsonb($1::integer)) WHERE world_id=encode($2,'hex')::uuid AND change_key=$3")
+            .bind(stage).bind(world.as_bytes().as_slice()).bind(kind.key()).execute(&h.pool).await?;
+        h.root.await_ready().await?;
+        assert_eq!(
+            h.root.world_changes(world, 2).await?.ok_or("Hive stage")?.counter_stages[kind.index()],
+            u8::try_from(stage)?,
+        );
+        Ok::<_, Box<dyn std::error::Error>>(())
+    };
+    for (words, closed_after) in [
+        (&["hi", "reward", "report", "yes"][..], None),
+        (&["hi", "reward", "mission", "yes"], None), // No completed mission remains.
+        (&["hi", "reward", "antenna", "yes"], None), // Refused at stage two.
+        (&["hi", "reward", "kollos", "yes"], None),
+        (&["hi", "reward", "yes", "yes"], Some(0)), // Closed before the quote.
+        (&["hi", "reward", "yes", "yes"], Some(1)), // Closed before confirmation.
+        (&["hi", "reward", "trade", "yes"], None),
+        (&["hi", "reward", "offers", "yes"], None),
+        (&["Hi", "Rewards", "Yes"], None), // Documented Orockle purchase transcript.
+    ] {
+        let repeat_quote = words == ["Hi", "Rewards", "Yes"];
+        let quote_command = crate::gameplay_transport::connection::UseCommand {
+            game_session_id: admitted.game_session_id,
+            command_id: serial + 2,
+            // The advisory quote requires no item fence. This keeps marriage receipt
+            // reconciliation from taking the holder before the Hive stage lookup.
+            item_fence: None,
+        };
+        owner.clock_origin = owner
+            .clock_origin
+            .checked_sub(std::time::Duration::from_secs(2))
+            .ok_or("NPC clock")?;
+        let commands = words
+            .iter()
+            .zip(admitted.continuity.next_command_id..)
+            .map(|(&text, command)| {
+                let payload = encode_npc_talk_intent(&NpcTalkIntent {
+                    npc_actor: orockle,
+                    text: text.into(),
+                })
+                .map_err(debug)?;
+                Ok((command, 7, payload))
+            })
+            .collect::<TestResult<_>>()?;
+        let before = admitted.continuity.npc;
+        let results = super::questl2_fixture::wire_sequence_observed(
+            owner, admitted, commands, async |index, _| {
+                if repeat_quote && index == 0 {
+                    h.root.await_ready().await?;
+                }
+                if index == 1 {
+                    assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
+                    if repeat_quote {
+                        h.root.await_ready().await?;
+                        let mut holder = h.root.try_acquire_ready()?;
+                        assert!(matches!(
+                            h.root.world_changes(world, 2).await,
+                            Err(crate::durability::DurabilityError::RootUnavailable)
+                        ));
+                        // Hold the connection only during NPC talk so wire ingress can run normally.
+                        let unavailable = owner
+                            .npc_talk(
+                                actor,
+                                quote_command,
+                                NpcTalkIntent {
+                                    npc_actor: orockle,
+                                    text: "Rewards".into(),
+                                },
+                            )
+                            .await;
+                        holder.return_to_pool().await;
+                        h.root.await_ready().await?;
+                        assert_eq!(unavailable.disposition, NpcIntentDisposition::Rejected);
+                        assert!(!unavailable.unknown);
+                        assert_eq!(
+                            unavailable.conversation.ok_or("missing retry reply")?.lines,
+                            ["I cannot check whether the Hive is open right now. Please try again."]
+                        );
+                        assert_eq!(value(h, hive_access::PURCHASED).await?, 0);
+                    }
+                }
+                if closed_after == Some(index) {
+                    set_hive_stage(1).await?;
+                } else if closed_after.is_some() && index == 2 {
+                    set_hive_stage(2).await?;
+                }
+                Ok(())
+            },
+        )
+        .await?;
+        assert_eq!(results.len(), words.len());
+        for (index, (&word, result)) in words.iter().zip(results).enumerate() {
+            let expected = if word == "antenna" || (closed_after == Some(1) && index == 2) {
+                NpcIntentDisposition::Rejected
+            } else {
+                NpcIntentDisposition::Ok
+            };
+            assert_eq!(
+                decode_npc_intent_result(&result).map_err(debug)?,
+                expected,
+                "{words:?} closed_after={closed_after:?} at {index}",
+            );
+        }
+        if matches!(words[2], "trade" | "offers") {
+            // The initial snapshot sends a closed window. The keyword must send a shop delta.
+            assert!(
+                admitted.continuity.npc.window_revision > before.window_revision + 1,
+                "{words:?} must open Orockle's shop",
+            );
+        }
+        if closed_after == Some(1) {
+            // The snapshot and all four commands must send dialogue, including the refusal.
+            assert_eq!(
+                admitted.continuity.npc.conversation_revision,
+                before.conversation_revision + 1 + u64::try_from(words.len())?,
+            );
+        }
+        if words.len() == 4 {
+            assert_eq!(value(h, hive_access::PURCHASED).await?, 0, "{words:?}");
+            assert_eq!(value(h, hive_access::FAVOUR).await?, 50 + earned);
+            assert_eq!(value(h, shared_world_progress::ACTIVE_TRACKS[5]).await?, 0);
+        }
+    }
+    assert_eq!(value(h, hive_access::FAVOUR).await?, earned);
     assert!(value(h, hive_access::PURCHASED).await? > 0);
 
     let gates = hive_access::callbacks();
@@ -903,7 +1058,7 @@ async fn hive_journey(
         use_marker(owner, admitted, west, command + 3).await?,
         UseDisposition::Rejected
     );
-    // Retain the earned twenty-five stage-two completions; the remaining
+    // Retain the earned stage-two completions; the remaining
     // actions are credited by other characters before the next server save.
     assert_eq!(
         h.root
@@ -911,7 +1066,7 @@ async fn hive_journey(
             .await?
             .ok_or("stage two")?
             .counter_progress[kind.index()][1],
-        25
+        27
     );
     sqlx::query("UPDATE game_world_change_counters SET state=jsonb_set(state,'{counts,1}','200') WHERE change_key='hive_born'")
         .execute(&h.pool).await?;
@@ -974,18 +1129,23 @@ async fn exercise_outfit_claims(
     };
     let report = &shared_world_progress::BINDINGS[4];
     let points = hive_access::favour_reward(4);
-    let earned: i64 = sqlx::query_scalar(
-        "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND transition_key=$2",
-    )
-    .bind(shared_world_progress::HIVE_QUEST)
-    .bind(report.key)
-    .fetch_one(&h.pool)
-    .await?;
-    let mut war_exp = earned * points;
+    let mut war_exp = 0;
+    for task in [4_u8, 5] {
+        let binding = &shared_world_progress::BINDINGS[usize::from(task)];
+        let earned: i64 = sqlx::query_scalar(
+            "SELECT count(*) FROM game_character_quest_receipts WHERE quest_key=$1 AND transition_key=$2",
+        )
+        .bind(shared_world_progress::HIVE_QUEST)
+        .bind(binding.key)
+        .fetch_one(&h.pool)
+        .await?;
+        war_exp += earned * hive_access::favour_reward(task);
+    }
     let favour = value(h, hive_access::FAVOUR).await?;
     assert_eq!(
-        favour, 0,
-        "buying scent spent the Favour from earlier turn-ins"
+        favour,
+        war_exp - 50,
+        "buying scent spent fifty Favour without reducing lifetime War Experience"
     );
 
     for stage in 0..3 {
@@ -1065,9 +1225,6 @@ async fn exercise_outfit_claims(
             .fetch_one(&h.pool)
             .await?;
     assert!(completed);
-    assert_eq!(
-        value(h, hive_access::FAVOUR).await?,
-        war_exp - earned * points
-    );
+    assert_eq!(value(h, hive_access::FAVOUR).await?, war_exp - 50);
     Ok(admitted.continuity.next_command_id)
 }

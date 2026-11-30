@@ -538,6 +538,7 @@ def regenerate(
     duplicate_keys=(),
     *,
     custody=None,
+    library_corpses=None,
     frozen=None,
     overlap_keys=frozenset(),
     baseline_cohorts=None,
@@ -703,7 +704,8 @@ def regenerate(
         pick = "oteryn:item.tibia.i3456"
         if pick not in keys(base) or pick not in keys(qengine):
             raise ValueError("declared pick overlap lacks both source owners")
-    actual = keys(base) | keys(updates) | keys(starting or {"records": []})
+    documents = (base, updates, starting or {"records": []}, library_corpses or {"records": []})
+    actual = set().union(*(keys(document) for document in documents))
     if frozen is not None and actual != expected:
         raise ValueError("generated profile keys differ from frozen published union")
     engine_keys, npc_keys = keys(qengine), keys(npc)
@@ -716,7 +718,7 @@ def regenerate(
         declared -= len(duplicate_keys)
     actual_rows = {
         row["production_definition"]["production_key"]: row
-        for document in (base, updates, starting or {"records": []})
+        for document in documents
         for row in document["records"]
     }
     coowner_rows = {}
@@ -1022,6 +1024,9 @@ def main():
         for row in document["records"]:
             if row["production_definition"]["production_key"] not in exact_keys:
                 omit_unknown_attributes(row)
+    library_corpses = json.loads(
+        (ROOT / "content/items/definitions/library-corpse-profiles.json").read_bytes()
+    )
     generated, count = regenerate(
         register(source),
         *documents,
@@ -1030,6 +1035,7 @@ def main():
         engine_npc_shared=("oteryn:item.tibia.i27654",),
         duplicate_keys=merged_source_duplicates(ROOT, source),
         custody=custody,
+        library_corpses=library_corpses,
         baseline_cohorts=baseline_cohorts,
         baseline_qengine_count=baseline_qengine_count,
         overlap_keys=(

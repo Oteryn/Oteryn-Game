@@ -633,11 +633,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
             {
                 Ok(next) => next,
-                Err(()) => {
+                Err(super::monster_profile_cycle::ProfileTurnStop::GhuloshBeam(returning)) => {
+                    let lane_fence = permit.read_fence();
+                    #[cfg(test)]
+                    let pause = states
+                        .native_profile_pass
+                        .ghulosh_profile_return_pause
+                        .take();
+                    drop((attack, states, runtime, permit));
+                    if let Some(returning) = returning {
+                        #[cfg(test)]
+                        if let Some((entered, resume)) = pause {
+                            entered.notify_one();
+                            resume.notified().await;
+                        }
+                        if returning.finish().await.is_err() {
+                            return;
+                        }
+                    }
+                    let _ = self
+                        .drain_detached_ghulosh_beam(&lane_fence, room, content, now.get())
+                        .await;
+                    return;
+                }
+                Err(super::monster_profile_cycle::ProfileTurnStop::Unavailable) => {
                     let source_action = states.source_death_action.is_some();
-                    drop(attack);
-                    drop(states);
-                    drop(runtime);
+                    drop((attack, states, runtime));
                     if source_action {
                         self.finish_prepared_source_death_action(&permit).await;
                     }

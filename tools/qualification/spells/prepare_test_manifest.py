@@ -10,6 +10,7 @@ PINS = (
     "familiar_defenses", "wheel_profile", "source_world", "progression", "item_keys",
     "loot_tables",
     "cosmetics", "starting_loadout_item_profiles", "item_profile_updates",
+    "library_corpse_item_profiles",
 )
 REQUIRED_V5_PINS = frozenset(PINS[:8]) | {"familiar_config"}
 

@@ -19,6 +19,8 @@ sys.path.insert(0, str(ROOT / 'tools/content-schema/world-authoring'))
 from build_world_change_layers import BLOBS as WORLD_LAYER_BLOBS
 from build_world_change_layers import PREFIX as WORLD_LAYER_PREFIX
 from build_world_change_layers import REVISION as WORLD_LAYER_REVISION
+from project_reset_variants import SOURCE as RESET_VARIANT_SOURCE
+from project_reset_variants import variants as reset_variants
 
 PATH = 'tools/content-schema/native-gameplay/event-item-profiles.json'
 ACTIONS = 'tools/content-schema/native-gameplay/event-item-actions.json'
@@ -37,12 +39,21 @@ APPEARANCE_ONLY = {48227}
 def world_layers(root):
     document = json.loads((root / WORLD_LAYERS).read_bytes())
     layers = document.get('layers', [])
+    reset_source = root / RESET_VARIANT_SOURCE.relative_to(ROOT)
+    expected_reset = list(reset_variants(json.loads(reset_source.read_bytes())))
+    reset_keys = {layer['key'] for layer in expected_reset}
+    authored = sorted((layer for layer in layers if layer['key'] in reset_keys),
+                      key=lambda layer: layer['key'])
+    if json.dumps(authored, sort_keys=True) != json.dumps(
+            sorted(expected_reset, key=lambda layer: layer['key']), sort_keys=True):
+        raise ValueError('EVENT_WORLD_LAYER_SOURCE_DRIFT')
+    layers = [layer for layer in layers if layer['key'] not in reset_keys]
     if (document.get('schema') != 'OTERYN_WORLD_CHANGE_LAYERS/v1'
             or document.get('source_revision') != WORLD_LAYER_REVISION
             or len(layers) != len(WORLD_LAYER_BLOBS)
             or {layer['key'] for layer in layers} != WORLD_LAYER_BLOBS.keys()
             or any(layer['source'] != WORLD_LAYER_PREFIX + layer['key'] + '.otbm'
-                   or layer['blob'] != WORLD_LAYER_BLOBS[layer['key']] for layer in layers)):
+                   or layer.get('blob') != WORLD_LAYER_BLOBS[layer['key']] for layer in layers)):
         raise ValueError('EVENT_WORLD_LAYER_SOURCE_DRIFT')
     for layer in layers:
         for tile in layer['tiles']:

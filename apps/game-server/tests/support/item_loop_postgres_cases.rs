@@ -415,7 +415,7 @@ fn item_loop_moves_nests_splits_merges_and_replays_once_per_command_ref() -> Tes
                     .read_item_loop_move_receipt(&authority, who, command(n)?)
                     .await
                     .map_err(debug)?,
-                expected
+                (expected, None)
             );
         }
 

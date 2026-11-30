@@ -455,7 +455,11 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 )
                 .map_err(|_| ActivityRefusal::ContentUnavailable)?;
                 runtime
-                    .install_companion_policies(native.policies().clone())
+                    .install_companion_policies(
+                        native
+                            .activity_creature_policies(template)
+                            .map_err(|_| ActivityRefusal::ContentUnavailable)?,
+                    )
                     .map_err(|_| ActivityRefusal::ContentUnavailable)?;
                 runtime
                     .realize_activity_boss(template, active)
@@ -484,22 +488,36 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     allocation.generation,
                 )
                 .map_err(|_| ActivityRefusal::ContentUnavailable)?;
-                self.register_activity_runtime(
-                    ActivityTemplateKey {
-                        key: template.template_key().into(),
-                        revision: template.template_revision().into(),
-                    },
-                    &assignment,
-                    runtime,
-                    door,
-                    ActivityRuntimeAssets {
-                        movement_cells: std::sync::Arc::new(room.movement_cells().clone()).into(),
-                        // Keep the origin qualification gate: a private Instance
-                        // cannot open source-room mechanics for a bundle origin.
-                        rooms: SeamRooms::owned(room, self.rooms.gate_source_world().is_some()),
-                    },
-                )
-                .await
+                if template.is_ghulosh() {
+                    super::monster_profile_cycle::native_callbacks::ghulosh::spawn_initial(
+                        &mut runtime,
+                        &room,
+                    )
+                    .map_err(|_| ActivityRefusal::ContentUnavailable)?;
+                }
+                let key = ActivityTemplateKey {
+                    key: template.template_key().into(),
+                    revision: template.template_revision().into(),
+                };
+                let assets = ActivityRuntimeAssets {
+                    movement_cells: std::sync::Arc::new(room.movement_cells().clone()).into(),
+                    // Keep the origin qualification gate for a private Instance.
+                    rooms: SeamRooms::owned(room, self.rooms.gate_source_world().is_some()),
+                };
+                if template.is_ghulosh() {
+                    self.register_activity_runtime_with_callbacks(
+                        key,
+                        &assignment,
+                        runtime,
+                        door,
+                        assets,
+                        None,
+                    )
+                    .await
+                } else {
+                    self.register_activity_runtime(key, &assignment, runtime, door, assets)
+                        .await
+                }
                 .map_err(|_| ActivityRefusal::ContentUnavailable)?;
                 return Ok(());
             }

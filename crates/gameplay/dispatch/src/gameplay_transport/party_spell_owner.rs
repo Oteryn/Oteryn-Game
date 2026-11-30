@@ -354,28 +354,31 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         let Some(permit) = self.spell_lane_permit().await else {
             return false;
         };
-        let mut runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
-        if runtime.assert_actor_spell_unreserved(actor).is_err()
-            || states.has_pending_spell_commit(actor, session)
-        {
-            return false;
-        }
+        let presence = {
+            let (runtime, states, _) = self.lock_spell_cast_owners(false).await;
+            if runtime.assert_actor_spell_unreserved(actor).is_err()
+                || states.has_pending_spell_commit(actor, session)
+            {
+                return false;
+            }
+            let Some(presence) = crate::durability::world_party::CurrentPartyPresence::qualify(
+                &runtime, actor, session,
+            ) else {
+                return false;
+            };
+            presence
+        };
         let Ok(view) = self
             .root
-            .refresh_current_world_party_presence(
-                &permit,
-                self.character,
-                self.holder,
-                &runtime,
-                actor,
-                session,
-            )
+            .refresh_sampled_world_party_presence(&permit, self.character, self.holder, &presence)
             .await
         else {
             return false;
         };
-        runtime.project_world_party(actor, session, view).is_ok()
+        let (mut runtime, states, _) = self.lock_spell_cast_owners(false).await;
+        presence.matches_current(&runtime)
+            && !states.has_pending_spell_commit(actor, session)
+            && runtime.project_world_party(actor, session, view).is_ok()
     }
     /// Idempotent source World deadline pass; no player command or invented caster identity.
     pub async fn drain_source_party_expiry(&self) -> Option<usize> {

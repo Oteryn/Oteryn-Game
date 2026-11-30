@@ -15,6 +15,7 @@ mod first_dragon;
 mod galthen;
 pub use galthen::{BossCallbackSourceClosure, QualifiedBossExitTeleporter};
 mod kilmaresh;
+pub mod library;
 mod outburst;
 #[path = "activity_template/rotten_blood.rs"]
 mod rotten_blood;
@@ -324,6 +325,7 @@ pub fn captured_boss_levers() -> Result<Vec<BossLeverCandidate>, ActivityTemplat
         return Err(ActivityTemplateRefusal::InvalidSourceCapture);
     }
     let mut records = document.records;
+    records.iter_mut().for_each(library::resolve_capture);
     records.push(first_dragon::candidate()?);
     let staged = kilmaresh::source()?;
     let original = records
@@ -771,13 +773,15 @@ impl ContentActivationController {
             "oteryn:creature.ahau" | "oteryn:creature.mitmah_vanguard"
         ) && !galthen)
             || candidate.blockers.iter().any(|hook| {
-                spite
-                    .as_ref()
-                    .is_none_or(|closure| !closure.implements_setup(hook))
+                !library::implements_ghulosh(candidate, hook)
+                    && spite
+                        .as_ref()
+                        .is_none_or(|closure| !closure.implements_setup(hook))
             })
             || !candidate.callbacks_known
             || unavailable_source_hooks(candidate).any(|hook| {
                 !(boss_forms.is_some() && hook == "UrmahlulluChanges")
+                    && !library::implements_ghulosh(candidate, hook)
                     && primal
                         .as_ref()
                         .is_none_or(|closure| !closure.implements(hook))
@@ -835,8 +839,16 @@ impl ContentActivationController {
             .row(terminal)
             .map_err(|_| R::CreatureClosureUnavailable)?;
         qualify_instance_death_descendant(&terminal_record.profile.data, &rewards)?;
-        if !super::primal_closure::abilities_closed(record) {
+        let abilities_closed = if creature == library::BRAINSTEALER {
+            library::brainstealer_abilities_closed(native, record)
+        } else {
+            super::primal_closure::abilities_closed(record)
+        };
+        if !abilities_closed {
             return Err(R::CreatureClosureUnavailable);
+        }
+        if creature == library::GHULOSH {
+            library::qualify_ghulosh(room, native)?;
         }
         let first = entries[0];
         let start = crate::content::NativeEntryStart {
