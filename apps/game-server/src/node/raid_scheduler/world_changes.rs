@@ -23,11 +23,10 @@ pub(in crate::node) fn project(
     let bindings = counters::bindings()
         .map_err(|_| crate::foundation::CarrierError::InvalidSpawnDefinition)?;
     let mut profiles = std::collections::BTreeMap::new();
-    for rule in bindings
-        .spawn_rules
-        .iter()
-        .filter(|rule| oteryn_gameplay_world_change::owner::counter_admitted(rule.kind))
-    {
+    for rule in bindings.spawn_rules.iter().filter(|rule| {
+        day.counter_enabled(rule.kind)
+            && oteryn_gameplay_world_change::owner::counter_admitted(rule.kind)
+    }) {
         for key in rule.stages.iter().flatten() {
             let policy = runtime.companion_policy(key)?;
             profiles.insert(
@@ -96,14 +95,10 @@ pub(in crate::node) fn project(
             });
         }
 
-        let rule = bindings.spawn_rules.iter().find(|rule| {
-            let [x0, x1, y0, y1, z0, z1] = rule.area;
-            rule.creature == base
-                && (x0..=x1).contains(&at.x)
-                && (y0..=y1).contains(&at.y)
-                && (z0..=z1).contains(&i32::from(at.floor))
-        })?;
-        if !oteryn_gameplay_world_change::owner::counter_admitted(rule.kind) {
+        let rule = bindings.spawn_rule(base, (at.x, at.y, at.floor))?;
+        if !day.counter_enabled(rule.kind)
+            || !oteryn_gameplay_world_change::owner::counter_admitted(rule.kind)
+        {
             return None;
         }
         let target = rule

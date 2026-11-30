@@ -212,6 +212,7 @@ fn world_counter_configured_population_and_deepling_weights_are_distinct() {
         deepling_points: 7,
         deer_kills: 5,
         wolf_recovery: 20,
+        ..Parameters::default()
     };
     let initial = CounterState::new(K::Deeplings, 1, false);
     assert!(

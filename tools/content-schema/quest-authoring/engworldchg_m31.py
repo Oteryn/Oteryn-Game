@@ -7,6 +7,7 @@ from __future__ import annotations
 
 import argparse
 import json
+import poacher_caves
 from pathlib import Path
 
 ROOT = Path(__file__).resolve().parents[3]
@@ -25,6 +26,7 @@ QUESTS = {
     "kingsday": "oteryn:quest.authored.kingsday_mini_world_change",
     "lumberjack": "oteryn:quest.authored.lumberjack_mini_world_change",
     "noodles_is_gone": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
+    poacher_caves.KEY: poacher_caves.QUEST,
 }
 
 
@@ -151,7 +153,7 @@ def expected(root=ROOT):
                    "requires_premium": recipe["requirements"]["premium"],
                    "minimum_level": recipe["requirements"]["min_level"],
                    "journal": {"name": definition["display_name"], "objectives": [s["objective"] for s in stages]},
-                   "runtime_enabled": key in {"down_the_drain", "fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost", "kingsday", "insectoid_invasion"},
+                   "runtime_enabled": key in {"down_the_drain", "fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost", "kingsday", "insectoid_invasion", poacher_caves.KEY},
                    "phase_track": track(key), "tracks": [], "world_callbacks": [],
                    "npc_callbacks": [], "counters": [], "stage_bindings": {},
                    "completion": {"callbacks": [], "counter_track": None, "counter_target": None},
@@ -250,6 +252,19 @@ def expected(root=ROOT):
     npc(p, "greeting", "king_tibianus", "hail the king", (1, 1), 3, ["s2", "s3"],
         achievement=p["achievement"], completes=True)
 
+    p = programs[poacher_caves.KEY]
+    recipe = definitions[poacher_caves.QUEST]["recipe"]
+    goal = next(stage["count"] for stage in recipe["stages"] if stage["key"] == "s2")
+    progress, active = kills(p, ["poacher"], goal, ["s2"], poacher_caves.cave_area())
+    p["counters"][0]["spawn_cohort"] = poacher_caves.KEY
+    world(p, "survey", position(*poacher_caves.DISCOVER), poacher_caves.GROUND,
+          (0, 0), 1, ["s1"], trigger="step_in", writes=[state(active, 0, 0, 1)])
+    world(p, "observe-game", position(*poacher_caves.OBSERVE_GAME), poacher_caves.GROUND,
+          (1, 1), 2, ["s3"], trigger="step_in",
+          guards=[state(progress, goal, goal, goal, preserve=True)],
+          writes=[state(active, 1, 1, 0)], teleport=position(*poacher_caves.GAME_LANDING),
+          completes=True)
+
     p = programs["lumberjack"]
     p["achievement"] = "oteryn:achievement/whistle_blower"
     world(p, "clearing", position(32418, 31701, 7), 4518, (-1, 0), 1, ["s1"], trigger="step_in")
@@ -328,7 +343,10 @@ def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
-    text = json.dumps(expected(), indent=2, ensure_ascii=False, sort_keys=True) + "\n"
+    document = expected()
+    poacher = next(p for p in document["programs"] if p["key"] == poacher_caves.KEY)
+    poacher_caves.generate(ROOT, poacher["counters"][0]["maximum"], check=args.check)
+    text = json.dumps(document, indent=2, ensure_ascii=False, sort_keys=True) + "\n"
     path = ROOT / OUTPUT
     if args.check:
         if not path.exists() or path.read_text() != text:

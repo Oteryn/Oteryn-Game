@@ -13,9 +13,11 @@ pub enum CounterKind {
     FireFeathered,
     MagesTower,
     TheirMastersVoice,
+    // Append to preserve the positions in previously sealed credit receipts.
     Nimmersatt,
+    PoacherCaves,
 }
-pub const COUNTER_COUNT: usize = 9;
+pub const COUNTER_COUNT: usize = CounterKind::PoacherCaves.index() + 1;
 
 impl CounterKind {
     pub const ALL: [Self; COUNTER_COUNT] = [
@@ -28,6 +30,7 @@ impl CounterKind {
         Self::MagesTower,
         Self::TheirMastersVoice,
         Self::Nimmersatt,
+        Self::PoacherCaves,
     ];
     pub const fn key(self) -> &'static str {
         match self {
@@ -39,6 +42,7 @@ impl CounterKind {
             Self::FireFeathered => "the_fire_feathered_serpent",
             Self::MagesTower => "the_mage_s_tower",
             Self::TheirMastersVoice => "their_masters_voice",
+            Self::PoacherCaves => "poacher_caves",
             Self::Nimmersatt => crate::breach::NIMMERSATT_KEY,
         }
     }
@@ -57,7 +61,23 @@ pub struct Parameters {
     pub deepling_points: u64,
     pub deer_kills: u64,
     pub wolf_recovery: u64,
+    #[serde(default)]
+    pub poacher_caves: PopulationCycle,
 }
+/// One population at a time. A phase advances at server save once its
+/// current population has the required credited deaths. Zero is time-only.
+#[derive(Debug, Default, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct PopulationCycle {
+    pub kills_to_advance: [u64; 3],
+}
+
+impl PopulationCycle {
+    fn goal(self, stage: u8) -> u64 {
+        self.kills_to_advance[usize::from(stage - 1)]
+    }
+}
+
 #[derive(Debug, Clone, Copy, PartialEq, Eq, Serialize, Deserialize)]
 pub enum Credit {
     Kill(u8),
@@ -183,6 +203,7 @@ impl CounterState {
             next.entered_epoch = next.epoch;
         }
         if (kind == CounterKind::Nimmersatt && next.epoch != self.epoch)
+            || (kind == CounterKind::PoacherCaves && next.stage != self.stage)
             || (kind == CounterKind::FireFeathered && self.stage == 3 && next.stage == 1)
             || (kind == CounterKind::TheirMastersVoice
                 && (next.stage != self.stage || next.counts[1] != self.counts[1]))
@@ -215,7 +236,7 @@ impl CounterState {
         self,
         kind: CounterKind,
         credit: Credit,
-        _parameters: &Parameters,
+        parameters: &Parameters,
         now_ms: u64,
     ) -> Result<Self, CounterError> {
         self.validate(kind)?;
@@ -344,6 +365,14 @@ impl CounterState {
                 add(&mut next.counts[0], 1)?
             }
             (CounterKind::FireEarth, Credit::Kill(0)) => {}
+            (CounterKind::PoacherCaves, Credit::Kill(lane))
+                if lane == self.stage - 1 && parameters.poacher_caves.goal(self.stage) > 0 =>
+            {
+                let goal = parameters.poacher_caves.goal(self.stage);
+                if next.counts[0] < goal {
+                    add(&mut next.counts[0], 1)?;
+                }
+            }
             _ => return Err(CounterError::InvalidCredit),
         }
         if kind == CounterKind::FireFeathered
@@ -406,6 +435,12 @@ impl CounterState {
         let mut next = self.tick(kind, now_ms)?;
         next.epoch = epoch;
         match kind {
+            CounterKind::PoacherCaves => {
+                if next.counts[0] >= p.poacher_caves.goal(next.stage) {
+                    next.stage = next.stage % 3 + 1;
+                    next.counts = [0; 3];
+                }
+            }
             CounterKind::Nimmersatt => {
                 next.stage = crate::breach::NIMMERSATT.stage_at_reset(epoch);
                 next.counts = [0; 3];
@@ -512,6 +547,8 @@ pub struct Definition {
     pub kind: CounterKind,
     pub sources: Vec<KillSource>,
     #[serde(default)]
+    pub requires_spawn_cohort: bool,
+    #[serde(default)]
     pub personal_kill_rewards: Vec<PersonalKillReward>,
 }
 #[derive(Debug, Deserialize)]
@@ -531,6 +568,18 @@ impl Bindings {
     pub fn validate(&self) -> Result<(), CounterError> {
         if self.schema != "OTERYN_WORLD_CREDIT_COUNTERS/v1"
             || self.definitions.len() != COUNTER_COUNT
+            || self
+                .parameters
+                .poacher_caves
+                .kills_to_advance
+                .iter()
+                .all(|&n| n == 0)
+            || self
+                .parameters
+                .poacher_caves
+                .kills_to_advance
+                .iter()
+                .any(|&n| n > 1_000_000_000)
             || self.parameters.deepling_points == 0
             || self.parameters.deer_kills == 0
             || self.parameters.wolf_recovery == 0
@@ -652,19 +701,40 @@ impl Bindings {
     pub fn credits(&self, creature: &str, position: (i32, i32, i16)) -> Vec<(CounterKind, Credit)> {
         self.definitions
             .iter()
-            .filter_map(|d| {
-                d.sources
-                    .iter()
-                    .find(|source| {
-                        let [x0, x1, y0, y1, z0, z1] = source.area;
-                        source.creature == creature
-                            && (x0..=x1).contains(&position.0)
-                            && (y0..=y1).contains(&position.1)
-                            && (z0..=z1).contains(&i32::from(position.2))
-                    })
-                    .map(|source| (d.kind, Credit::Kill(source.lane)))
-            })
+            .filter(|d| !d.requires_spawn_cohort)
+            .filter_map(|d| Self::matched_credit(d, creature, position))
             .collect()
+    }
+
+    /// Recover credit from the projected point's home, even if the actor moved.
+    pub fn cohort_credit(
+        &self,
+        cohort: &str,
+        creature: &str,
+        home: (i32, i32, i16),
+    ) -> Option<(CounterKind, Credit)> {
+        let definition = self
+            .definitions
+            .get(CounterKind::from_key(cohort)?.index())?;
+        definition.requires_spawn_cohort.then_some(())?;
+        Self::matched_credit(definition, creature, home)
+    }
+
+    fn matched_credit(
+        d: &Definition,
+        creature: &str,
+        position: (i32, i32, i16),
+    ) -> Option<(CounterKind, Credit)> {
+        d.sources
+            .iter()
+            .find(|source| {
+                let [x0, x1, y0, y1, z0, z1] = source.area;
+                source.creature == creature
+                    && (x0..=x1).contains(&position.0)
+                    && (y0..=y1).contains(&position.1)
+                    && (z0..=z1).contains(&i32::from(position.2))
+            })
+            .map(|source| (d.kind, Credit::Kill(source.lane)))
     }
 }
 
@@ -679,26 +749,28 @@ pub struct SpawnRule {
     pub stages: [Option<String>; 6],
 }
 impl Bindings {
+    pub fn spawn_rule(&self, creature: &str, position: (i32, i32, i16)) -> Option<&SpawnRule> {
+        self.spawn_rules.iter().find(|rule| {
+            let [x0, x1, y0, y1, z0, z1] = rule.area;
+            rule.creature == creature
+                && (x0..=x1).contains(&position.0)
+                && (y0..=y1).contains(&position.1)
+                && (z0..=z1).contains(&i32::from(position.2))
+        })
+    }
+
     pub fn spawn_projection<'a>(
         &'a self,
         creature: &str,
         position: (i32, i32, i16),
         stages: [u8; COUNTER_COUNT],
     ) -> Option<Option<&'a str>> {
-        self.spawn_rules
-            .iter()
-            .find(|rule| {
-                let [x0, x1, y0, y1, z0, z1] = rule.area;
-                rule.creature == creature
-                    && (x0..=x1).contains(&position.0)
-                    && (y0..=y1).contains(&position.1)
-                    && (z0..=z1).contains(&i32::from(position.2))
-            })
-            .map(|rule| {
-                rule.stages
-                    .get(usize::from(stages[rule.kind.index()]))
-                    .and_then(Option::as_deref)
-            })
+        let rule = self.spawn_rule(creature, position)?;
+        Some(
+            rule.stages
+                .get(usize::from(stages[rule.kind.index()]))
+                .and_then(Option::as_deref),
+        )
     }
 }
 
@@ -729,6 +801,84 @@ pub struct SpawnSourceCell {
 #[cfg(test)]
 mod tests {
     use super::{CounterError, CounterKind, CounterState, Parameters};
+
+    #[test]
+    fn poacher_caves_advances_only_at_save_after_credited_deaths()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let bindings: super::Bindings = serde_json::from_str(super::BINDINGS_JSON)?;
+        let kind = CounterKind::from_key("poacher_caves").ok_or("missing population owner")?;
+        let assert_state = |result: Result<CounterState, CounterError>| {
+            result.map_err(|error| format!("{error:?}"))
+        };
+        bindings.validate().map_err(|error| format!("{error:?}"))?;
+        let initial = CounterState::new(kind, 1, false);
+        let mut state = initial;
+        let parameters = &bindings.parameters;
+        let goal = parameters.poacher_caves.kills_to_advance[0];
+        for n in 1..goal {
+            state = assert_state(state.credit(kind, super::Credit::Kill(0), parameters, n))?;
+            assert_eq!(state.stage, 1);
+        }
+        state = assert_state(state.at_save(kind, 2, false, parameters, 0))?;
+        assert_eq!(state.stage, 1);
+        assert_eq!(state.counts[0], goal - 1);
+        state = assert_state(state.credit(kind, super::Credit::Kill(0), parameters, 0))?;
+        assert_eq!(
+            assert_state(state.at_save(kind, 2, false, parameters, 0))?,
+            state
+        );
+        let game = assert_state(state.at_save(kind, 3, false, parameters, 0))?;
+        assert_eq!(game.stage, 2);
+        assert!(game.credit_generation > initial.credit_generation);
+        assert!(
+            game.credit(kind, super::Credit::Kill(0), parameters, 0)
+                .is_err()
+        );
+        let gloomy = assert_state(game.at_save(kind, 4, false, parameters, 0))?;
+        assert_eq!(gloomy.stage, 3);
+        assert_eq!(
+            assert_state(gloomy.at_save(kind, 5, false, parameters, 0))?.stage,
+            1
+        );
+        Ok(())
+    }
+
+    #[test]
+    fn poacher_caves_uses_only_the_projected_home_for_credit()
+    -> Result<(), Box<dyn std::error::Error>> {
+        let bindings: super::Bindings = serde_json::from_str(super::BINDINGS_JSON)?;
+        let kind = CounterKind::PoacherCaves;
+        let definition = &bindings.definitions[kind.index()];
+        assert!(!definition.sources.is_empty());
+        for source in &definition.sources {
+            let [x, _, y, _, floor, _] = source.area;
+            let home = (x, y, i16::try_from(floor)?);
+            assert!(bindings.credits(&source.creature, home).is_empty());
+            assert_eq!(
+                bindings.cohort_credit(kind.key(), &source.creature, home),
+                Some((kind, super::Credit::Kill(0)))
+            );
+            assert!(
+                bindings
+                    .cohort_credit(kind.key(), &source.creature, (x, y, home.2 - 1))
+                    .is_none()
+            );
+            let rule = bindings
+                .spawn_rules
+                .iter()
+                .find(|r| r.kind == kind && r.area == source.area)
+                .ok_or("Poacher home")?;
+            for stage in 1..=3 {
+                let mut stages = [1; super::COUNTER_COUNT];
+                stages[kind.index()] = stage;
+                assert_eq!(
+                    bindings.spawn_projection(&rule.creature, home, stages),
+                    Some(rule.stages[usize::from(stage)].as_deref())
+                );
+            }
+        }
+        Ok(())
+    }
 
     #[test]
     fn demon_wars_net_balance_prince_threshold() -> Result<(), CounterError> {

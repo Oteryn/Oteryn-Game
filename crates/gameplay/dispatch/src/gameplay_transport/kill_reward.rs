@@ -2306,8 +2306,13 @@ pub fn record_creature_kill(
         runtime.world_change_cycles().and_then(|(epoch, cycles)| {
             let mut credits = world_change_credits(&creature, facts.corpse);
             let cohort = runtime.world_spawn_cohort(target);
-            use crate::durability::world_event::changes::counters::{CounterKind, Credit};
+            use crate::durability::world_event::changes::counters::{
+                self, COUNTER_COUNT, CounterKind, Credit,
+            };
             if let Some((key, _, home)) = cohort {
+                credits.extend(counters::bindings().ok().and_then(|bindings| {
+                    bindings.cohort_credit(key, &creature, (home.x, home.y, home.floor))
+                }));
                 if let Some(wave) = key
                     .strip_prefix("their_masters_voice.wave.")
                     .and_then(|wave| wave.parse::<u8>().ok())

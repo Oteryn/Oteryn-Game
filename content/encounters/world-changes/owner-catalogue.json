@@ -1219,7 +1219,7 @@
       "key": "poacher_caves",
       "title": "Poacher Caves Mini World Change",
       "quest": "oteryn:quest.authored.poacher_caves_mini_world_change",
-      "status": "HELD",
+      "status": "QUALIFIED",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1232,6 +1232,10 @@
         {
           "path": "tools/content-schema/quest-authoring/samples/donor-source/corpus.tar.gz",
           "locator": "corpus-manifest.json;retained Crystal9f5/Canary04b8/Crystal-summer00ce components audited;no native title inferred from metadata"
+        },
+        {
+          "path": "docs/reference/WPKG-CONTRACT-NOTES.md",
+          "locator": "WVAR Poacher rules"
         }
       ],
       "source_refs": [
@@ -1252,10 +1256,13 @@
           "url": "https://tibia.fandom.com/index.php?curid=76258&oldid=1175805"
         }
       ],
-      "reason": "Native three-state population transition, credited kills and active Game/poacher map/spawn membership are absent.",
-      "missing_facts": [
-        "Native three-state population transition, credited kills and active Game/poacher map/spawn membership are absent."
-      ]
+      "reason": "Credited cave Poacher deaths qualify the Game population for the next server save. Game and Gloomy each last until the next save. The personal journal requires exploration, its own ten credited kills, and a return while Game is active.",
+      "binding": {
+        "kind": "counter",
+        "counter_key": "poacher_caves",
+        "counter_bindings": "content/encounters/world-changes/credited-kills.json",
+        "journal": "content/quests/world-change-journals.json"
+      }
     },
     {
       "key": "rathleton",
