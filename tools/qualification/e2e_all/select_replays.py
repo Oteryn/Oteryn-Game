@@ -48,6 +48,7 @@ def select(log, captures, ignored, listing):
 
 
 def verify_passes(logs):
+    logs = list(logs)
     registered = registrations()
     expected = expected_writers(registered)
     passed = {
@@ -55,6 +56,10 @@ def verify_passes(logs):
         for log in logs if log.is_file()
         for name in re.findall(r"(?m)^test (\S+) \.\.\. ok$", log.read_text())
     }
+    m09_evidence = r"(?m)^SEAM_EVIDENCE e2e_all scenario=M09\.client status=PASS "
+    m09_evidence += r"seconds=0\.000 evidence=replay:e2e_m09_replays_yield_inventory_and_rejects_invalid_payload$"
+    if any(re.search(m09_evidence, log.read_text()) for log in logs if log.is_file()):
+        passed.add("M09.client")
     if missing := expected - passed:
         raise SystemExit("\n".join(f"{row}: no passing capture replay" for row in sorted(missing)))
 

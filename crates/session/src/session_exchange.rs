@@ -287,6 +287,7 @@ impl<S: SessionStream> Session<S> {
         );
 
         self.record_replay_exchange(true, &frame)?;
+        self.retain_qualification_frame(&frame)?;
         Ok(command_id)
     }
 
@@ -307,8 +308,6 @@ impl<S: SessionStream> Session<S> {
         mut result_frame: Option<&mut Vec<u8>>,
     ) -> Result<ReceivedResult, SessionError> {
         let command_id = self.write_next_command(command_type, payload).await?;
-
-        self.retain_qualification_frame(&frame)?;
 
         loop {
             let (message_type, server_sequence, result_payload) = self

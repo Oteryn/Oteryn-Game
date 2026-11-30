@@ -40,26 +40,6 @@ replay_suite() {
     fi
 }
 
-replay_m09() {
-    local test
-    test="$(sed -n 's/^\(.*::e2e_m09_replays_yield_inventory_and_rejects_invalid_payload\): test$/\1/p' "$RUN/oteryn-client-ui.ignored")"
-    [[ -n "$test" && "$test" != *$'\n'* ]] || return 1
-    local manifest="$RUN/node.log" capture="$CLIENT_CAPTURES/m09-wire.bin"
-    local digest session output="$RUN/oteryn-m09.log"
-    digest="$(sha256sum -- "$capture")" || return 1
-    if [[ "$(grep -c "^SEAM_EVIDENCE M09_CAPTURE sha256=${digest%% *} " "$manifest")" != 1 ]]; then
-        printf 'M09 capture does not match this node invocation\n' >&2
-        return 1
-    fi
-    session="$(sed -n "s/^SEAM_EVIDENCE M09_CAPTURE sha256=${digest%% *} session=\([^ ]*\) .*/\1/p" "$manifest")"
-    session="${session//-/}"
-    [[ "$session" =~ ^[0-9a-f]{32}$ ]] || return 1
-    M09_REPLAY_SESSION="$session" "$CARGO" test --offline --locked -p oteryn-client-ui --lib -- "$test" --ignored --exact 2>&1 |
-        tee "$output" || return 1
-    [[ "$(grep -Fc "test $test ... ok" "$output")" == 1 ]] &&
-        grep -q '^test result: ok\. 1 passed; 0 failed; 0 ignored;' "$output"
-}
-
 # Exact M09 entry point. Keep the two Platform lifecycles sequential because their
 # default listener ports are shared. Both rows and exactly one replay are required.
 if [[ ${1:-} == --m09 ]]; then
@@ -70,19 +50,10 @@ if [[ ${1:-} == --m09 ]]; then
                 OTERYN_E2E_ROW_BATCH="$selected" bash tools/qualification/node_boot/run.sh
         ) 2>&1 | tee "$RUN/$selected.log" || node_status=1
     done
-    cat "$RUN/81:1.log" "$RUN/136:1.log" > "$RUN/node.log" || exit 1
-    cp -a -- "$SERVER_CAPTURES/." "$CLIENT_CAPTURES/" || exit 1
-    export E2E_ALL_CAPTURE_DIR="$CLIENT_CAPTURES"
-    "$CARGO" test --offline --locked -p oteryn-client-ui --lib -- --list --ignored \
-        > "$RUN/oteryn-client-ui.ignored" || exit 1
-    client_status=1
-    if [[ "$(grep -Ec '^SEAM_EVIDENCE e2e_capture scenario=M09.client status=CAPTURED( |$)' "$RUN/136:1.log")" == 1 ]] &&
-        replay_m09; then
-        client_status=0
-    fi
     printf 'Evidence: %s\n' "$RUN"
-    [[ "$node_status" == 0 && "$client_status" == 0 ]] &&
-        [[ "$(grep -Ec '^SEAM_EVIDENCE e2e_all scenario=M09.full status=PASS( |$)' "$RUN/81:1.log")" == 1 ]]
+    [[ "$node_status" == 0 ]] &&
+        [[ "$(grep -Ec '^SEAM_EVIDENCE e2e_all scenario=M09.full status=PASS( |$)' "$RUN/81:1.log")" == 1 ]] &&
+        [[ "$(grep -Ec '^SEAM_EVIDENCE e2e_all scenario=M09.client status=PASS .*evidence=replay:e2e_m09_replays_yield_inventory_and_rejects_invalid_payload( |$)' "$RUN/136:1.log")" == 1 ]]
     exit $?
 fi
 
@@ -105,11 +76,8 @@ fi
     replay_suite -p oteryn-client || status=1
     replay_suite -p oteryn-session || status=1
     replay_suite -p oteryn-dev-client || status=1
-    if grep -q 'scenario=M09.client status=CAPTURED' "$RUN/node.log"; then
-        replay_m09 || status=1
-    fi
     python3 "$ROOT/tools/qualification/e2e_all/select_replays.py" --verify-passes \
-        "$RUN"/oteryn-*.log || status=1
+        "$RUN"/oteryn-*.log "$RUN/node.log" || status=1
     exit "$status"
 ) 2>&1 | tee "$RUN/client.log" || client_status=$?
 

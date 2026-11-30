@@ -178,6 +178,24 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
             "--", "--ignored", "--exact", "--nocapture",
         ]
 
+    if row == "M09":
+        if server not in ([("e2e_capture", "CAPTURED")], [("e2e_all", "CAPTURED")]):
+            return "server-failed"
+        evidence = re.findall(
+            r"^SEAM_EVIDENCE M09_CAPTURE sha256=([0-9a-f]{64}) session=([0-9a-f-]{36}) ",
+            log.read_text(errors="replace"), re.MULTILINE,
+        )
+        if len(evidence) != 1 or files != {"m09-wire.bin"}:
+            return "capture-missing"
+        digest, session = evidence[0]
+        if hashlib.sha256((captures / "m09-wire.bin").read_bytes()).hexdigest() != digest:
+            return "capture-stale"
+        environment["M09_REPLAY_SESSION"] = session.replace("-", "")
+        test_filter = [
+            f"inventory::tests::m09_replay::{test}",
+            "--", "--ignored", "--exact", "--nocapture",
+        ]
+
     try:
         result = subprocess.run(
             [os.environ.get("CARGO", "cargo"), "test", "--locked", "-p", package,
@@ -192,6 +210,10 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
         (captures / "c20b.replay.log").write_text(result.stdout)
         if any(f"{name}={hashlib.sha256((captures / name).read_bytes()).hexdigest()}"
                not in observed for name in names):
+            return "capture-stale"
+    if row == "M09":
+        (captures / "m09.replay.log").write_text(result.stdout)
+        if hashlib.sha256((captures / "m09-wire.bin").read_bytes()).hexdigest() != digest:
             return "capture-stale"
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
