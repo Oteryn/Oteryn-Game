@@ -37,7 +37,7 @@ pub(super) fn scenario(name: &'static str) -> TestResult {
         return Ok(());
     }
     let started = std::time::Instant::now();
-    let result = super::kill_reward_e2e_fixtures::scenario_thread::run(name, move || {
+    let scenario = move || {
         super::quest_world_callbacks_fixtures::scenario(
             name,
             if name == super::tower_defence_journey_fixtures::NAME {
@@ -104,7 +104,16 @@ pub(super) fn scenario(name: &'static str) -> TestResult {
             },
             false,
         )
-    });
+    };
+    use super::kill_reward_e2e_fixtures::scenario_thread;
+    let result = if name.starts_with("qengine-rewards-qb-")
+        || name.starts_with("qengine-rewards-l12-cave-explorer")
+    {
+        // Composed reward and item dispatch exceed the default stack in debug builds.
+        scenario_thread::run_with_stack(name, 128 << 20, scenario)
+    } else {
+        scenario_thread::run(name, scenario)
+    };
     eprintln!(
         "POSTGRES_CASE_COMPLETED {name} duration={:?} success={}",
         started.elapsed(),

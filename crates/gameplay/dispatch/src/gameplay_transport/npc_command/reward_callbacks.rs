@@ -341,6 +341,12 @@ pub(super) fn prepare(
         command.game_session_id,
         intent.npc_actor,
     );
+    // The authored Spike offers and hand-ins share a topic. Let them handle
+    // matching commission dialogue before the older NPC rule programme.
+    let spike_commission = matches!(
+        context.2.as_str(),
+        "oteryn:npc.gnomilly" | "oteryn:npc.gnombold" | "oteryn:npc.gnomargery"
+    );
     let text = callback_keyword(admission, command, &context.2, &intent.text);
     let raw_text = intent.text.trim().to_ascii_lowercase();
     let amount_prompt = context.2 == "oteryn:npc.gnomally"
@@ -406,7 +412,7 @@ pub(super) fn prepare(
             && offers.clone().any(|offer| {
                 offer.matches_npc(&context.2)
                     && !(awaiting_amount && offer.next_topic == 5)
-                    && (phase == Phase::Offers || offer.reward_order.is_some())
+                    && (phase == Phase::Offers || spike_commission || offer.reward_order.is_some())
                     && offer.matches_keyword(requests_offer)
             }))
     {
@@ -631,7 +637,7 @@ pub(super) fn prepare(
                     let meets_requirements = |c: &reward_callbacks::RewardCallback| {
                         c.meets_track_requirements(catalogue, tracks)
                     };
-                    let matching_stage = callbacks.filter(|c| {
+                    let matching_stage = callbacks.clone().filter(|c| {
                         c.carried_item.is_none()
                             && (c.quest != TWENTY_MILES || placement)
                             && c.npc == context.2
@@ -788,7 +794,9 @@ pub(super) fn prepare(
                         choice = Some(offer.choice());
                     }
                 }
-                return choice;
+                if choice.is_some() || !spike_commission {
+                    return choice;
+                }
             }
             if context.2 == oteryn_gameplay_quests::quest::classic_talk::ROTTIN {
                 return rottin_dialogue(topic, &text, tracks, |lines| refusal(lines, None));
@@ -881,6 +889,9 @@ pub(super) fn prepare(
                     choice.reply = storkus::collection_prompt(&offer.reply, inventory?);
                 }
                 return Some(choice);
+            }
+            if phase != Phase::Offers {
+                return None;
             }
             // Earlier stages may share the terminal reward's keyword. Grizzly's
             // dedicated native dialogue and admitted programmes retain those stages;
