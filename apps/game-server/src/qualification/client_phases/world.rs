@@ -7,6 +7,9 @@ use std::path::Path;
 
 pub(super) mod harness_support;
 
+#[path = "character_prep.rs"]
+mod character_prep;
+
 #[path = "full_e2ef3.rs"]
 mod full_e2ef3;
 

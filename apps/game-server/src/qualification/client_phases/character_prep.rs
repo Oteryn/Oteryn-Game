@@ -3,7 +3,6 @@
 //! re-admit to read the durable state through the ordinary player path.
 use super::*;
 
-
 /// Fixture placement for an explicitly released character in the disposable world.
 pub(super) async fn place_released_character(
     clients: &SeamClients<'_>,

@@ -618,6 +618,3 @@ fn damage_oracle_requires_exact_correlation_and_value_integrated() -> TestResult
     }
     Ok(())
 }
-
-#[path = "audit_inventory.rs"]
-mod audit_inventory;

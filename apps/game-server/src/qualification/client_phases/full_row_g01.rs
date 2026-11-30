@@ -14,6 +14,28 @@ use oteryn_dev_client::client_runtime::{
 use oteryn_dev_client::client_ui::house as panel_ui;
 use sqlx::Connection;
 
+const TOWNS: [&str; 5] = ["thais", "carlin", "venore", "edron", "ab_dendriel"];
+
+/// Query every town until a catalogue page carries rows; returns the town key used.
+async fn catalogue(
+    client: &mut DevClientSession,
+    panel: &mut panel_ui::Panel,
+) -> TestResult<Option<String>> {
+    for town in TOWNS {
+        panel.town = format!("oteryn:content.area.city.{town}");
+        let reply = send(client, panel, None, false).await?;
+        if reply.status != CommandStatus::Accepted {
+            return Err(
+                format!("step=query town={town} observed=status:{:?}", reply.status).into(),
+            );
+        }
+        if !panel.page.rows.is_empty() {
+            return Ok(Some(panel.town.clone()));
+        }
+    }
+    Ok(None)
+}
+
 pub(super) const HOUSE: &str = "oteryn:content.house.upper_swamp_lane_4";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {

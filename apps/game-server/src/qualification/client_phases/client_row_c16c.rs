@@ -5,9 +5,15 @@ use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 
 const SELLER: &str = "oteryn:npc.alexander";
 
-async fn place_buyer(clients: &SeamClients<'_>, at: TilePos, purpose: &str) -> TestResult {
-    if !character_prep::place_released_character(clients, C16C_CHARACTER, at).await? {
-        return Err("C16c fixture needs a saved position for the released buyer".into());
+pub(super) async fn place_released_character(
+    clients: &SeamClients<'_>,
+    index: usize,
+    at: TilePos,
+    row: &str,
+    purpose: &str,
+) -> TestResult {
+    if !character_prep::place_released_character(clients, index, at).await? {
+        return Err(format!("{row} fixture needs a saved position for the released character").into());
     }
     evidence(&format!(
         "FIXTURE_PLACEMENT row={row} purpose={purpose} tile={at:?}"

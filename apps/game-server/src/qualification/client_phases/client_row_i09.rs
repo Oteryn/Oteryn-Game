@@ -86,18 +86,17 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         ChannelId::decode(&clients.channel)?,
     )?;
     let at = CHAIR;
+    if world.facts().house_id(at).is_some() {
+        return Err("I09 fixed chair belongs to a House".into());
+    }
     let mut client = connect_world(clients, 0xc9).await?;
     let path = route(
         world,
         tile(client.world_spatial().actor_position)?,
-        |cell| approaches.contains_key(&cell),
+        |cell| cell.floor == at.floor && cell.x.abs_diff(at.x) <= 1 && cell.y.abs_diff(at.y) <= 1,
     )
     .ok_or("no route to fixed chair 2358")?;
     walk(&mut client, world, &path).await?;
-    let arrived = tile(client.world_spatial().actor_position)?;
-    let &(at, ordinal) = approaches
-        .get(&arrived)
-        .ok_or("arrived outside use distance of a fixed chair 2358")?;
     // STEP can return before the trailing map-view update. Apply it before
     // taking the predecessor so it cannot be mistaken for the rotation.
     client.service_liveness(Duration::from_millis(500)).await?;
@@ -196,6 +195,10 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         )
         .as_bytes(),
     )?;
+    let rotated = MapOrigin::BaseOrdinal {
+        ordinal,
+        object_revision: 1,
+    };
     let tile = delta
         .value
         .tiles
