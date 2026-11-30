@@ -585,3 +585,122 @@ fn arbaziloth_replacement_retries_refused_placement() {
     runtime.remove_encounter_actor(actors[0]).unwrap();
     assert!(!next.is_current(&runtime));
 }
+
+#[test]
+fn ferumbras_linked_deaths_require_exact_actors_and_retry_at_the_recorded_position()
+-> Result<(), CarrierError> {
+    use crate::content::creature_policy::CompiledCreaturePolicies;
+    use oteryn_gameplay_entities::*;
+    let world = WorldId::decode(&uuid(1)).unwrap();
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&uuid(2)).unwrap(),
+        NodeId::decode(&uuid(3)).unwrap(),
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        64,
+        ChannelContentPin::test(world),
+    )?;
+    runtime.install_companion_policies(
+        CompiledCreaturePolicies::from_active_artifact(
+            runtime.content_pin().server_artifact_digest(),
+            ferumbras::plan()
+                .roles
+                .iter()
+                .map(|role| role.creature)
+                .collect::<std::collections::BTreeSet<_>>()
+                .into_iter()
+                .map(policy)
+                .collect(),
+        )
+        .unwrap(),
+    )?;
+    let session = GameSessionId::decode(&uuid(4)).unwrap();
+    let reservation = runtime.reserve_fresh_session(session)?;
+    let player = runtime.commit_fresh_session(reservation)?;
+    let anchor = MovementLocalPosition {
+        x: 100,
+        y: 100,
+        floor: 7,
+    };
+    let mut fight =
+        ferumbras::FerumbrasEncounter::bind(&mut runtime, (player, session), anchor, |_, _| true)?;
+    let foreign = runtime.commit_quest_creature_spawn(&[(ferumbras::SPLINTER, 100, anchor)])?[0];
+    assert!(!fight.contains(foreign));
+    assert!(fight.projected_death(&mut runtime, foreign).is_err());
+    let splinters: Vec<_> = fight.phase.actors[..ferumbras::SPLINTER_COUNT]
+        .iter()
+        .copied()
+        .flatten()
+        .collect();
+    assert_eq!(splinters.len(), ferumbras::SPLINTER_COUNT);
+    let kill = |runtime: &mut ChannelRuntimeV1, actor, key: &str| -> Result<(), CarrierError> {
+        runtime.borrow_exact_actor_commit().commit_damage(
+            actor,
+            OwnerDamageCommand {
+                target: key.as_bytes(),
+                occurrence: b"ferumbras-phase-death",
+                binding: b"ferumbras-phase-death\0lethal",
+                damage: 100,
+            },
+        )?;
+        let mut owner = runtime.borrow_combat_death();
+        let receipt = owner.committed_lethal_receipt(actor)?;
+        owner.project_committed_lethal(receipt)?;
+        Ok(())
+    };
+    for (ordinal, actor) in splinters.into_iter().enumerate() {
+        let before = runtime.read_actor_position(actor)?;
+        let death_cell = MovementLocalPosition {
+            x: anchor.x + 1,
+            ..anchor
+        };
+        runtime
+            .borrow_movement_position()
+            .commit_creature_relocation(actor, before, death_cell)?;
+        assert!(fight.projected_death(&mut runtime, actor).is_err());
+        kill(&mut runtime, actor, ferumbras::SPLINTER)?;
+        let (_, at) = runtime.borrow_combat_death().projected_death(actor)?;
+        assert!(fight.projected_death(&mut runtime, actor)?);
+        assert!(!fight.projected_death(&mut runtime, actor)?);
+        assert!(fight.advance(&mut runtime, |_, _| false).is_err());
+        runtime.remove_encounter_actor(actor)?;
+        assert!(runtime.read_actor_position(actor).is_err());
+        fight.advance(&mut runtime, |_, _| true)?;
+        fight.advance(&mut runtime, |_, _| true)?;
+        if ordinal + 1 < ferumbras::SPLINTER_COUNT {
+            let essence = fight.phase.actors[ferumbras::SPLINTER_COUNT + ordinal].unwrap();
+            assert!(runtime.matches_live_creature_identity(essence, ferumbras::ESSENCE.as_bytes()));
+            assert_eq!(runtime.read_actor_position(essence)?.position(), at);
+            assert!(kill(&mut runtime, essence, ferumbras::ESSENCE).is_err());
+            assert_eq!(fight.phase.actors[ferumbras::DESTABILIZED_ROLE], None);
+        }
+    }
+    let destabilized = fight.phase.actors[ferumbras::DESTABILIZED_ROLE].unwrap();
+    assert_eq!(fight.terminal(), None);
+    assert!(!fight.completed(&runtime));
+    let before = runtime.read_actor_position(destabilized)?;
+    runtime
+        .borrow_movement_position()
+        .commit_creature_relocation(
+            destabilized,
+            before,
+            MovementLocalPosition {
+                y: anchor.y + 1,
+                ..anchor
+            },
+        )?;
+    kill(&mut runtime, destabilized, ferumbras::DESTABILIZED)?;
+    assert!(fight.projected_death(&mut runtime, destabilized)?);
+    fight.advance(&mut runtime, |_, _| true)?;
+    let shell = fight.terminal().unwrap();
+    assert_ne!(shell, destabilized);
+    assert_eq!(runtime.read_actor_position(shell)?.position(), anchor);
+    assert!(!fight.completed(&runtime));
+    kill(&mut runtime, shell, ferumbras::SHELL)?;
+    assert!(fight.projected_death(&mut runtime, shell)?);
+    assert!(fight.completed(&runtime));
+    Ok(())
+}

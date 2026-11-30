@@ -340,6 +340,7 @@ fn qn5_grimvale_area_uses_frozen_victim_position_and_retains_first_capture() -> 
                 floor: i16::try_from(floor).expect("fixture floor"),
             }),
             &snapshots,
+            None,
         )
     };
     for position in [
