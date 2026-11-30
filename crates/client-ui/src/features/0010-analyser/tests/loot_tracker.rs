@@ -480,3 +480,70 @@ fn auto_track_catalogue_counts_overflow_corpse_once_across_pages()
     assert_eq!(alerts, [(platinum, race), (crystal, race)]);
     Ok(())
 }
+
+#[test]
+fn auto_track_catalogue_keeps_incoming_platinum_at_capacity()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::{
+        CommandStatus,
+        analyser::{AnalyserItemCount, ItemInfo, decode_request, encode_reply},
+        raw_feature::GatedCommandResult,
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let gold = NonZeroU32::new(3031).ok_or("gold coin")?;
+    let platinum = NonZeroU32::new(3035).ok_or("platinum coin")?;
+    let platinum_race = NonZeroU32::new(2);
+    let drop = |item_type, race, gold| AnalyserFact::KillLoot {
+        race,
+        corpse_items: vec![AnalyserItemCount {
+            item_type,
+            count: NonZeroU16::MIN,
+        }],
+        gold,
+    };
+    let mut panel = Panel {
+        selected: true,
+        auto_track_value: 50,
+        ..Default::default()
+    };
+    let gold_drop = drop(gold, None, 1);
+    let capacity = super::tracking::MAX_RECENT as u64;
+    for seconds in 0..capacity {
+        apply_at(&mut panel, std::slice::from_ref(&gold_drop), seconds);
+    }
+    apply_at(&mut panel, &[drop(platinum, platinum_race, 100)], capacity);
+    assert_eq!(panel.loot_receipt_sequence, capacity + 1);
+    assert_eq!(panel.tracked_loot_receipts, 0);
+    assert!(panel.pending_drop_alerts.is_empty());
+
+    let query = super::protocol::catalogue_request(&mut panel).ok_or("catalogue request")?;
+    assert_eq!(
+        decode_request(&query.payload)?,
+        [gold.get(), platinum.get()]
+    );
+    let reply = GatedCommandResult {
+        command_id: 1,
+        server_sequence: 2,
+        status: CommandStatus::Accepted,
+        payload: encode_reply(&[
+            ItemInfo {
+                item_type: gold.get(),
+                name: "Gold coin".into(),
+                coin_worth: 1,
+            },
+            ItemInfo {
+                item_type: platinum.get(),
+                name: "Platinum coin".into(),
+                coin_worth: 100,
+            },
+        ])?,
+    };
+    assert!(super::protocol::catalogue_result(&mut panel, &reply));
+    assert_eq!(panel.loot_tracked, [platinum.get()].into());
+    assert_eq!(panel.tracked_loot_receipts, 1);
+    assert_eq!(panel.pending_drop_alerts.len(), 1);
+    let alert = panel.pending_drop_alerts.front().ok_or("platinum alert")?;
+    assert_eq!((alert.item, alert.race), (platinum.get(), platinum_race));
+    Ok(())
+}

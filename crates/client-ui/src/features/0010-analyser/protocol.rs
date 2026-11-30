@@ -25,7 +25,7 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
             let unresolved: Vec<_> = corpse_items
                 .iter()
                 .map(|item| item.item_type.get())
-                .filter(|&item| tracking::check_value(panel, item, threshold, receipt))
+                .filter(|&item| tracking::check_value(panel, item, threshold))
                 .collect();
             let mut tracked = corpse_items
                 .iter()
@@ -305,29 +305,21 @@ pub fn catalogue_result(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) && let Ok(rows) = decode_reply(&result.payload)
-        && rows
-            .iter()
-            .map(|row| row.item_type)
-            .eq(requested.iter().copied())
+        && rows.iter().map(|row| row.item_type).eq(requested)
     {
-        let mut resolved = std::collections::BTreeMap::new();
+        let mut fallback = Vec::new();
         for row in rows {
             let item = row.item_type;
             panel.item_info.insert(item, row);
-            if let Some(first) = panel.pending_drop_values.remove(&item) {
-                resolved.insert(item, first);
+            if let Some(Some(threshold)) = panel.pending_drop_values.remove(&item) {
+                fallback.push((item, threshold));
             }
         }
-        if tracking::resolve_pending(panel, &resolved).is_ok() {
-            panel.feedback = Some(tr!(
-                "Item identities received; resolve again if more items remain"
-            ));
-            return true;
-        }
-        panel.pending_drop_values.extend(resolved);
-        for item in requested {
-            panel.item_info.remove(&item);
-        }
+        tracking::resolve_pending(panel, fallback);
+        panel.feedback = Some(tr!(
+            "Item identities received; resolve again if more items remain"
+        ));
+        return true;
     }
     panel.feedback = Some(tr!(
         "Item identities unavailable; unresolved values remain excluded"

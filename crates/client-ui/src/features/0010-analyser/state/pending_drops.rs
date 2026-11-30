@@ -1,218 +1,184 @@
-//! Ordered deferred receipts. Only the recent portion is held in memory.
+//! Bounded in-memory retention of deferred loot receipts.
 
 use std::{
-    collections::VecDeque,
-    fs::{File, OpenOptions},
-    io::{self, BufReader, Read, Seek, SeekFrom, Write},
+    collections::{BTreeMap, VecDeque, btree_map::Entry},
     num::NonZeroU32,
-    sync::{
-        Arc, Mutex,
-        atomic::{AtomicU64, Ordering},
-    },
-    time::Duration,
 };
 
 use super::{MAX_RECENT, PendingDropGroup};
+use crate::analyser::state::items::MAX_ITEM_DETAILS;
 
 #[derive(Debug, Clone, Default)]
 pub struct PendingDropGroups {
-    overflow: Option<Journal>,
-    recent: VecDeque<PendingDropGroup>,
+    pub(super) recent: VecDeque<PendingDropGroup>,
+    overflow: BTreeMap<OverflowGroup, ReceiptCount>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, PartialOrd, Ord)]
+pub(super) struct OverflowGroup {
+    pub(super) items: Vec<u32>,
+    pub(super) threshold: u64,
+    pub(super) counted: bool,
+    pub(super) race: Option<NonZeroU32>,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+struct ReceiptCount {
+    oldest: u64,
+    corpses: u64,
 }
 
 impl PendingDropGroups {
     pub fn clear(&mut self) {
-        *self = Self::default();
+        self.recent.clear();
+        self.overflow.clear();
     }
 
-    pub(super) fn push(&mut self, group: PendingDropGroup) -> io::Result<()> {
+    pub(super) fn push(
+        &mut self,
+        group: PendingDropGroup,
+        pending_values: &mut BTreeMap<u32, Option<u64>>,
+    ) {
         if self.recent.len() == MAX_RECENT
-            && let Some(oldest) = self.recent.front()
+            && let Some(evicted) = self.recent.pop_front()
         {
-            Journal::append(&mut self.overflow, oldest)?;
-            self.recent.pop_front();
+            self.fold_evicted(evicted, pending_values);
         }
         self.recent.push_back(group);
-        Ok(())
     }
 
-    /// Replay the overflow first. A failed rewrite leaves the original groups available for retry.
-    pub(super) fn retain_mut(
+    fn fold_evicted(
         &mut self,
-        mut keep: impl FnMut(&mut PendingDropGroup, bool) -> bool,
-    ) -> io::Result<()> {
-        if let Some(journal) = &self.overflow {
-            let mut remaining = None;
-            journal.read(|mut group| {
-                if keep(&mut group, false) {
-                    Journal::append(&mut remaining, &group)?;
+        evicted: PendingDropGroup,
+        pending_values: &mut BTreeMap<u32, Option<u64>>,
+    ) {
+        let mut items = evicted.items;
+        items.sort_unstable();
+        items.dedup();
+        let key = OverflowGroup {
+            items,
+            threshold: evicted.threshold,
+            counted: evicted.counted,
+            race: evicted.race,
+        };
+        let has_room = self.overflow.len() < MAX_ITEM_DETAILS;
+        match self.overflow.entry(key) {
+            Entry::Occupied(mut entry) => {
+                let count = entry.get_mut();
+                count.corpses = count.corpses.saturating_add(1);
+            }
+            Entry::Vacant(entry) if has_room => {
+                entry.insert(ReceiptCount {
+                    oldest: evicted.receipt,
+                    corpses: 1,
+                });
+            }
+            Entry::Vacant(entry) => {
+                // Beyond the aggregate cap, keep only the lowest enabled threshold per item.
+                let threshold = entry.key().threshold;
+                if threshold != 0 {
+                    for item in &entry.key().items {
+                        if let Some(minimum) = pending_values.get_mut(item) {
+                            *minimum = Some(minimum.map_or(threshold, |old| old.min(threshold)));
+                        }
+                    }
                 }
-                Ok(())
-            })?;
-            self.overflow = remaining;
-        }
-        self.recent.retain_mut(|group| keep(group, true));
-        Ok(())
-    }
-}
-
-#[derive(Debug, Clone)]
-struct Journal {
-    file: Arc<Mutex<JournalFile>>,
-    // A cloned Panel sees its own prefix even if the live panel keeps appending.
-    end: u64,
-}
-
-#[derive(Debug)]
-struct JournalFile {
-    file: File,
-    end: u64,
-    #[cfg(not(any(unix, windows)))]
-    _path: TempPath,
-}
-
-#[cfg(not(any(unix, windows)))]
-#[derive(Debug)]
-struct TempPath(std::path::PathBuf);
-
-#[cfg(not(any(unix, windows)))]
-impl Drop for TempPath {
-    fn drop(&mut self) {
-        let _ = std::fs::remove_file(&self.0);
-    }
-}
-
-impl JournalFile {
-    fn create() -> io::Result<Self> {
-        static NEXT: AtomicU64 = AtomicU64::new(0);
-        let mut options = OpenOptions::new();
-        options.read(true).write(true).create_new(true);
-        #[cfg(unix)]
-        {
-            use std::os::unix::fs::OpenOptionsExt;
-            options.mode(0o600);
-        }
-        #[cfg(windows)]
-        {
-            use std::os::windows::fs::OpenOptionsExt;
-            const FILE_FLAG_DELETE_ON_CLOSE: u32 = 0x0400_0000;
-            options.custom_flags(FILE_FLAG_DELETE_ON_CLOSE);
-        }
-        loop {
-            let serial = NEXT.fetch_add(1, Ordering::Relaxed);
-            let path = std::env::temp_dir().join(format!(
-                "oteryn-tracked-loot-{}-{serial}",
-                std::process::id()
-            ));
-            match options.open(&path) {
-                Ok(file) => {
-                    // Keep the handle for replay and let the OS reclaim the file on exit.
-                    #[cfg(unix)]
-                    std::fs::remove_file(&path)?;
-                    return Ok(Self {
-                        file,
-                        end: 0,
-                        #[cfg(not(any(unix, windows)))]
-                        _path: TempPath(path),
-                    });
-                }
-                Err(error) if error.kind() == io::ErrorKind::AlreadyExists => continue,
-                Err(error) => return Err(error),
             }
         }
     }
-}
 
-impl Journal {
-    fn append(journal: &mut Option<Self>, group: &PendingDropGroup) -> io::Result<()> {
-        if let Some(current) = journal {
-            let mut shared = current
-                .file
-                .lock()
-                .map_err(|_| io::Error::other("deferred loot journal lock poisoned"))?;
-            if current.end == shared.end {
-                current.end = write_group(&mut shared, group)?;
-                return Ok(());
+    pub(super) fn retain_overflow(
+        &mut self,
+        mut retain: impl FnMut(&mut OverflowGroup, u64) -> bool,
+    ) {
+        let mut groups: Vec<_> = std::mem::take(&mut self.overflow).into_iter().collect();
+        groups.sort_unstable_by_key(|(_, count)| count.oldest);
+        for (mut group, count) in groups {
+            if retain(&mut group, count.corpses) {
+                self.overflow
+                    .entry(group)
+                    .and_modify(|old| old.corpses = old.corpses.saturating_add(count.corpses))
+                    .or_insert(count);
             }
         }
+    }
 
-        let mut target = JournalFile::create()?;
-        if let Some(current) = journal {
-            let mut shared = current
-                .file
-                .lock()
-                .map_err(|_| io::Error::other("deferred loot journal lock poisoned"))?;
-            shared.file.rewind()?;
-            let copied = io::copy(&mut (&mut shared.file).take(current.end), &mut target.file)?;
-            if copied != current.end {
-                return Err(io::ErrorKind::UnexpectedEof.into());
-            }
-            target.end = copied;
-        }
-        let end = write_group(&mut target, group)?;
-        *journal = Some(Self {
-            file: Arc::new(Mutex::new(target)),
-            end,
+    pub(super) fn remove_item(&mut self, item: u32) {
+        self.retain_overflow(|group, _| {
+            group.items.retain(|id| *id != item);
+            !group.items.is_empty()
         });
-        Ok(())
+        self.recent.retain_mut(|group| {
+            group.items.retain(|id| *id != item);
+            !group.items.is_empty()
+        });
     }
+}
 
-    fn read(&self, mut visit: impl FnMut(PendingDropGroup) -> io::Result<()>) -> io::Result<()> {
-        let mut shared = self
-            .file
-            .lock()
-            .map_err(|_| io::Error::other("deferred loot journal lock poisoned"))?;
-        shared.file.rewind()?;
-        let mut input = BufReader::new(&mut shared.file).take(self.end);
-        while input.limit() != 0 {
-            visit(read_group(&mut input)?)?;
+#[cfg(test)]
+mod tests {
+    use super::{MAX_RECENT, OverflowGroup, ReceiptCount};
+    use crate::analyser::{Panel, protocol};
+    use oteryn_client_runtime::{
+        CommandStatus,
+        analyser::{AnalyserItemCount, ItemInfo, encode_reply},
+        raw_feature::GatedCommandResult,
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    #[test]
+    fn overflow_folds_1023_gold_receipts_into_one_entry() -> Result<(), &'static str> {
+        let gold = NonZeroU32::new(3031).ok_or("gold coin")?;
+        let race = Some(NonZeroU32::MIN);
+        let gold_drop = protocol::AnalyserFact::KillLoot {
+            race,
+            corpse_items: vec![AnalyserItemCount {
+                item_type: gold,
+                count: NonZeroU16::MIN,
+            }],
+            gold: 1,
+        };
+        let mut panel = Panel {
+            selected: true,
+            auto_track_value: 1,
+            ..Default::default()
+        };
+        let total = MAX_RECENT as u64 + 1023;
+        for seconds in 0..total {
+            protocol::apply_at(&mut panel, std::slice::from_ref(&gold_drop), seconds);
         }
+        let groups = &panel.pending_drop_groups;
+        assert_eq!(groups.recent.len(), MAX_RECENT);
+        assert_eq!(groups.overflow.len(), 1);
+        assert_eq!(
+            groups.overflow.get(&OverflowGroup {
+                items: vec![gold.get()],
+                threshold: 1,
+                counted: false,
+                race,
+            }),
+            Some(&ReceiptCount {
+                oldest: 1,
+                corpses: 1023,
+            })
+        );
+        assert_eq!(panel.tracked_loot_receipts, 0);
+
+        assert!(protocol::catalogue_request(&mut panel).is_some());
+        let reply = GatedCommandResult {
+            command_id: 1,
+            server_sequence: 2,
+            status: CommandStatus::Accepted,
+            payload: encode_reply(&[ItemInfo {
+                item_type: gold.get(),
+                name: "Gold coin".into(),
+                coin_worth: 1,
+            }])?,
+        };
+        assert!(protocol::catalogue_result(&mut panel, &reply));
+        assert_eq!(panel.tracked_loot_receipts, total);
+        assert!(panel.pending_drop_groups.overflow.is_empty());
+        assert!(panel.pending_drop_groups.recent.is_empty());
         Ok(())
     }
-}
-
-fn write_group(target: &mut JournalFile, group: &PendingDropGroup) -> io::Result<u64> {
-    let count = u32::try_from(group.items.len()).map_err(io::Error::other)?;
-    let mut bytes = Vec::with_capacity(37 + group.items.len() * 4);
-    bytes.extend_from_slice(&group.receipt.to_le_bytes());
-    bytes.extend_from_slice(&group.received_at.as_secs().to_le_bytes());
-    bytes.extend_from_slice(&group.received_at.subsec_nanos().to_le_bytes());
-    bytes.extend_from_slice(&group.threshold.to_le_bytes());
-    bytes.extend_from_slice(&group.race.map_or(0, NonZeroU32::get).to_le_bytes());
-    bytes.extend_from_slice(&count.to_le_bytes());
-    bytes.push(u8::from(group.counted));
-    for item in &group.items {
-        bytes.extend_from_slice(&item.to_le_bytes());
-    }
-    target.file.seek(SeekFrom::Start(target.end))?;
-    target.file.write_all(&bytes)?;
-    target.end += bytes.len() as u64;
-    Ok(target.end)
-}
-
-fn read_group(input: &mut impl Read) -> io::Result<PendingDropGroup> {
-    let receipt = u64::from_le_bytes(read_bytes(input)?);
-    let seconds = u64::from_le_bytes(read_bytes(input)?);
-    let nanos = u32::from_le_bytes(read_bytes(input)?);
-    let threshold = u64::from_le_bytes(read_bytes(input)?);
-    let race = NonZeroU32::new(u32::from_le_bytes(read_bytes(input)?));
-    let count = u32::from_le_bytes(read_bytes(input)?);
-    let [counted] = read_bytes(input)?;
-    let items = (0..count)
-        .map(|_| Ok(u32::from_le_bytes(read_bytes(input)?)))
-        .collect::<io::Result<_>>()?;
-    Ok(PendingDropGroup {
-        receipt,
-        received_at: Duration::new(seconds, nanos),
-        race,
-        items,
-        threshold,
-        counted: counted != 0,
-    })
-}
-
-fn read_bytes<const N: usize>(input: &mut impl Read) -> io::Result<[u8; N]> {
-    let mut bytes = [0; N];
-    input.read_exact(&mut bytes)?;
-    Ok(bytes)
 }
