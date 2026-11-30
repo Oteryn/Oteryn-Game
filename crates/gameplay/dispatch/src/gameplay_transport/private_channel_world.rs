@@ -2,7 +2,7 @@
 //! Runtime state is only negotiated bindings and last shown metadata; egress uses the shared bound.
 use super::ComposedFreshAdmission;
 use super::connection::AdmittedSession;
-use crate::chat::{ChatText, relay::RelayDestination};
+use crate::chat::ChatText;
 use crate::domain::premium::PremiumStatus;
 use crate::durability::{
     item_transfer::CurrentCharacterItemFence,
@@ -50,6 +50,8 @@ pub(super) type ExtendedChannelList = (
 
 #[path = "private_channel_members.rs"]
 mod members;
+#[path = "private_channel_send.rs"]
+mod send;
 fn same(left: &AdmittedSession, right: &AdmittedSession) -> bool {
     left.world_id == right.world_id
         && left.channel_id == right.channel_id
@@ -384,7 +386,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .await
                     .ok();
             };
-            if let Some(wait_seconds) = self.staff_mute_wait(admitted.game_session_id).await {
+            if let Some(wait_seconds) = self
+                .private_channel_mute_wait(admitted.game_session_id)
+                .await
+            {
                 return prepared
                     .refuse(ChatIntentResult {
                         disposition: ChatDisposition::Muted,
@@ -394,30 +399,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .ok();
             }
             if let Some(publication) = prepared.publication.as_ref() {
-                if let Some(refused) = self.states.chat.pre_gate_relay(
+                match send::seal(
+                    &self.states.chat,
                     admitted.game_session_id,
-                    None,
-                    text.as_str(),
-                    self.owner_now(),
-                ) {
-                    return prepared.refuse(refused).await.ok();
-                }
-                let Some(relay) = self.states.chat.relay() else {
-                    return prepared
-                        .refuse(result(ChatDisposition::ChatUnavailable))
-                        .await
-                        .ok();
-                };
-                match relay.seal_line(
-                    RelayDestination::PrivateChannel {
-                        channel_id: publication.channel_id,
-                        epoch: publication.epoch,
-                    },
-                    publication.sender_name.clone(),
+                    publication,
                     text,
                 ) {
                     Ok(sealed) => Some(sealed),
-                    Err(disposition) => return prepared.refuse(result(disposition)).await.ok(),
+                    Err(refusal) => return prepared.refuse(refusal).await.ok(),
                 }
             } else {
                 None

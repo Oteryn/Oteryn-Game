@@ -64,6 +64,54 @@ fn activity_recovery_never_erases_command_or_result_truth() -> Result<(), Box<dy
     Ok(())
 }
 
+#[test]
+fn reconciled_local_dialogue_retains_the_chat_ack() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::chat::{ChatDisposition, decode_chat_intent_result};
+    use oteryn_protocol_oteryn::npc_service::NpcIntentDisposition;
+    for (npc, chat) in [
+        (NpcIntentDisposition::Ok, ChatDisposition::Ok),
+        (
+            NpcIntentDisposition::Rejected,
+            ChatDisposition::ChatUnavailable,
+        ),
+    ] {
+        let owner = SessionCommands::default();
+        let mut admitted = session()?;
+        let mut stream = SessionCommandStream::open(Some(&owner), &admitted).ok_or("open")?;
+        assert!(matches!(
+            stream.begin(1, 1, 0, false),
+            Ok(CommandAction::Execute)
+        ));
+        stream.mark_chat(1).ok_or("chat reservation")?;
+        drop(stream);
+        let command =
+            crate::foundation::CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+        owner.complete_npc(command, npc).ok_or("reconcile")?;
+        owner
+            .recover_trade_continuity(&mut admitted)
+            .ok_or("recover")?;
+        assert!(owner.resumable(&admitted));
+        let commands = owner.0.lock().map_err(|_| "commands")?;
+        let state = commands
+            .get(&admitted.game_session_id)
+            .ok_or("session")?
+            .lock()
+            .map_err(|_| "stream")?;
+        let frame =
+            oteryn_protocol_oteryn::decode_wire_envelope(state.retained.as_deref().ok_or("ack")?)?;
+        let result = oteryn_protocol_oteryn::decode_command_result(frame.payload())?;
+        assert_eq!(result.command_id, 1);
+        assert_eq!(result.status, CommandStatus::Accepted);
+        assert_eq!(
+            decode_chat_intent_result(result.payload)
+                .map_err(|e| format!("{e:?}"))?
+                .disposition,
+            chat
+        );
+    }
+    Ok(())
+}
+
 fn session() -> Result<AdmittedSession, Box<dyn std::error::Error>> {
     fn id(seed: u8) -> [u8; 16] {
         let mut bytes = [seed; 16];
@@ -81,6 +129,30 @@ fn session() -> Result<AdmittedSession, Box<dyn std::error::Error>> {
         continuity: SessionContinuity::FRESH,
         item_fence: None,
     })
+}
+
+#[test]
+fn autowalk_use_redispatch_keeps_the_original_reservation() -> Result<(), Box<dyn std::error::Error>>
+{
+    let owner = SessionCommands::default();
+    let admitted = session()?;
+    let mut stream = SessionCommandStream::open(Some(&owner), &admitted).ok_or("open")?;
+    assert!(matches!(
+        stream.begin(1, 1, 0, false),
+        Ok(CommandAction::Execute)
+    ));
+    let command = crate::foundation::CommandRef::new(admitted.game_session_id, CommandId::new(1)?);
+    let wire = [3, 7];
+    assert_eq!(owner.remember_use_wire(command, &wire), Some(true));
+    owner.set_use_receipt(command, Some(UseReceipt::Terrain));
+    assert_eq!(owner.remember_use_wire(command, &wire), Some(false));
+    assert_eq!(owner.remember_use_wire(command, &[3, 8]), None);
+    drop(stream);
+    assert!(matches!(
+        owner.pending_use_receipt(admitted.game_session_id),
+        Some(Some((retained, payload, UseReceipt::Terrain))) if retained == command && payload == wire
+    ));
+    Ok(())
 }
 
 #[test]

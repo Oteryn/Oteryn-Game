@@ -43,6 +43,11 @@ impl PlayLink {
         lock(&self.mailbox).skill_progress.open = true;
         true
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn take_skills_widget_open_request(&self) -> bool {
+        std::mem::take(&mut lock(&self.mailbox).skill_progress.open)
+    }
+
     pub(in crate::play) fn refresh_skill_progress_if_due(&self) {
         let mut mailbox = lock(&self.mailbox);
         if !mailbox.shared_frontend {

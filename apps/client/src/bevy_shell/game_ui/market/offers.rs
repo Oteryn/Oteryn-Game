@@ -25,7 +25,10 @@ pub(super) enum Field {
     Quantity,
 }
 #[derive(Component)]
-struct Summary;
+enum Preview {
+    Summary,
+    PriceWarning,
+}
 #[derive(Resource, Default)]
 struct Pending(Option<(Entity, Control, Vec<Entity>)>);
 #[derive(Resource, Default)]
@@ -296,7 +299,7 @@ fn validate(
     state: Res<State>,
     controls: Query<(Entity, &Control, Has<InteractionDisabled>)>,
     mut fields: Query<(&Field, &mut EditableText)>,
-    mut summary: Query<&mut Text, With<Summary>>,
+    mut preview: Query<(&Preview, &mut Text)>,
     anonymity: Res<Anonymity>,
 ) {
     let Some(key) = state.key else {
@@ -323,16 +326,37 @@ fn validate(
             .filter(|(_, text)| !editing(text))
             .map(|(_, text)| text.value().to_string())
     };
+    let piece_price = value(Field::Price);
     let request = panel.as_ref().and_then(|panel| {
         create(
             &state,
             panel,
             &value(Field::Amount)?,
-            &value(Field::Price)?,
+            piece_price.as_deref()?,
             anonymity.value(owner.generation()),
         )
     });
-    for mut text in &mut summary {
+    let warning = panel.as_ref().and_then(|panel| {
+        let ware = state.selected.as_ref()?;
+        let stats = panel.details.statistics.as_ref()?;
+        if stats.definition != ware.definition {
+            return None;
+        }
+        let average = u128::from(stats.average?);
+        let price = piece_price.as_deref()?.trim().parse::<u64>().ok()?;
+        let scaled_price = u128::from(price) * 100;
+        // soc-008 applies the Tibia trading manual's 25% deviation to draft prices with strict bounds.
+        (price > 0 && (scaled_price < average * 75 || scaled_price > average * 125))
+            .then_some("Piece price is far from the market average.")
+    });
+    for (kind, mut text) in &mut preview {
+        if matches!(kind, Preview::PriceWarning) {
+            let message = warning.unwrap_or_default();
+            if text.0 != message {
+                text.0 = message.into();
+            }
+            continue;
+        }
         text.0 = if let Some(request) = request {
             let gross = u128::from(request.amount) * u128::from(request.price);
             // Same accepted placement rule as gameplay/economy::market::placement_fee.

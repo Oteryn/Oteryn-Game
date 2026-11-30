@@ -1,5 +1,5 @@
 use oteryn_client_runtime::cui3::store::{
-    StoreCataloguePage, StoreClaimReceipt, StoreHistoryPage, StorePurchaseResult,
+    StoreCataloguePage, StoreClaimReceipt, StoreHistoryPage, StoreInboxPage, StorePurchaseResult,
 };
 #[derive(Debug, Clone, Copy, Default, PartialEq, Eq)]
 pub enum StorePage {
@@ -12,6 +12,11 @@ pub enum StorePage {
 #[derive(Debug, Clone, Default, PartialEq, Eq)]
 pub struct StorePanel {
     pub product_navigation: u64,
+    pub home_supported: bool,
+    pub home_banners: Option<oteryn_client_runtime::cui3::store::browse::Banners>,
+    pub home_banners_pending: bool,
+    pub name_input_supported: bool,
+    pub name_input: Option<(String, NameInputStatus)>,
     pub cosmetic_tokens: Option<u64>,
     pub token_supported: bool,
     pub token_balance_refresh: bool,
@@ -46,6 +51,9 @@ pub struct StorePanel {
     pub history: Option<StoreHistoryPage>,
     pub purchase: Option<StorePurchaseResult>,
     pub claim: Option<StoreClaimReceipt>,
+    pub inbox: StoreInboxPage,
+    pub inbox_page_cursor: Option<[u8; 16]>,
+    pub inbox_query_pending: Option<Option<[u8; 16]>>,
     pub feedback: Option<String>,
 }
 
@@ -61,4 +69,13 @@ pub enum StoreSort {
 pub struct GiftDraft {
     pub recipient: String,
     pub amount: u64,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub enum NameInputStatus {
+    Checking,
+    Valid,
+    Invalid,
+    TooLong,
+    Unavailable,
 }

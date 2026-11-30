@@ -179,6 +179,8 @@ pub(crate) fn scan(root: &Path) -> Result<(Vec<Value>, Vec<Value>), String> {
         {
             if handler["commands"].as_array().is_some_and(Vec::is_empty)
                 && handler["direction"] == "server_to_client"
+                // Native routes validate an existing renderer or HUD entry and its reducer.
+                && handler["entry_owner"] != "native"
                 && !discovered
                     .iter()
                     .any(|entry| entry["kind"] == "panels" && entry["status"] == "supported")
@@ -210,10 +212,29 @@ pub(crate) fn scan(root: &Path) -> Result<(Vec<Value>, Vec<Value>), String> {
             if declared != expected || handlers.is_empty() {
                 return Err(format!("missing/extra command handler: {name}"));
             }
-            let unsupported = handlers.iter().any(|e| e["status"] != "supported");
-            coverage.push(
-                json!({"mechanic":name,"status":if unsupported {"unsupported"} else {"supported"}}),
-            );
+            // An offered capability can keep a retired command number while its other commands
+            // remain live. Only retiring the entire capability requires all offers to be off.
+            let status = if handlers.iter().all(|entry| entry["status"] == "retired") {
+                if handlers.len() != 1 {
+                    return Err(format!(
+                        "retired mechanic needs exactly one handler: {name}"
+                    ));
+                }
+                if !fact["offers"].as_object().is_some_and(|offers| {
+                    !offers.is_empty() && offers.values().all(|offer| offer == false)
+                }) {
+                    return Err("retired handler capability must be unoffered".into());
+                }
+                "retired"
+            } else if handlers
+                .iter()
+                .any(|entry| entry["status"] == "unsupported")
+            {
+                "unsupported"
+            } else {
+                "supported"
+            };
+            coverage.push(json!({"mechanic":name,"status":status}));
         }
         entries.extend(discovered);
     }
@@ -223,6 +244,22 @@ pub(crate) fn scan(root: &Path) -> Result<(Vec<Value>, Vec<Value>), String> {
         .collect();
     if covered != facts.keys().map(String::as_str).collect() {
         return Err("mechanic coverage must include every server capability".into());
+    }
+    for entry in entries.iter().filter(|entry| entry["status"] == "retired") {
+        let replacement = &entry["replacement"];
+        if !coverage.iter().any(|candidate| {
+            candidate["status"] == "supported"
+                && candidate["mechanic"].as_str().is_some_and(|name| {
+                    facts
+                        .get(name)
+                        .is_some_and(|fact| fact["id"] == *replacement)
+                })
+        }) {
+            return Err(format!(
+                "missing supported replacement: {}",
+                entry["mechanic"]
+            ));
+        }
     }
     let baseline = unsupported_baseline(root)?;
     let baseline: BTreeSet<_> = baseline.iter().map(String::as_str).collect();

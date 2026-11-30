@@ -19,6 +19,26 @@ fn questpc8_remaining_trader_complete_native_journey() -> TestResult {
     scenario("authored-trader", Position { x: 32307, y: 32834, floor: -7 })
 }
 #[test]
+fn travelling_trader_available_only_on_its_weekday() -> TestResult {
+    scenario("authored-trader-weekday", Position { x: 32307, y: 32834, floor: -7 })
+}
+
+#[test]
+fn trader_cheese_decays() -> TestResult {
+    scenario("authored-trader-cheese", Position { x: 32307, y: 32834, floor: -7 })
+}
+
+#[test]
+fn trader_vase_breaks_when_dropped() -> TestResult {
+    scenario("authored-trader-vase", Position { x: 32307, y: 32834, floor: -7 })
+}
+
+#[test]
+fn trader_price_dialogue_matches_global() -> TestResult {
+    scenario("authored-trader-prices", Position { x: 32307, y: 32834, floor: -7 })
+}
+
+#[test]
 fn questpc8_remaining_treasure_island_paid_ship_tools_cave_return() -> TestResult {
     scenario("authored-treasure-island", Position { x: 32131, y: 32913, floor: -7 })
 }
