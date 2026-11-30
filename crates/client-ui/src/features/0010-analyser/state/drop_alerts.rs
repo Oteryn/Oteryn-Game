@@ -1,4 +1,4 @@
-use super::{DropAlert, MAX_DEFERRED_RECEIPTS, MAX_TRACKED};
+use super::{DropAlert, MAX_TRACKED};
 use std::{
     collections::VecDeque,
     sync::{
@@ -7,8 +7,8 @@ use std::{
     },
 };
 
-// One complete FIFO flush can report every selected item in every retained receipt.
-const MAX_ALERT_DETAILS: usize = (MAX_DEFERRED_RECEIPTS + 1) * MAX_TRACKED;
+// Keep the existing HUD detail budget independently of deferred receipt retention.
+const MAX_ALERT_DETAILS: usize = 16_385 * MAX_TRACKED;
 
 #[derive(Debug, Clone, Default)]
 pub struct DropAlerts {

@@ -467,6 +467,14 @@ fn native_tracker_retries_foreground_restore_after_rate_refusal() -> Result<(), 
 }
 
 #[test]
+fn native_tracker_restores_listed_quest_after_two_saturated_windows() -> Result<(), Error> {
+    native_tracker_case(DiscoveryReply::LegacyPeer {
+        list_view: false,
+        refusal: Some(LegacyRefusal::RestoreTwice),
+    })
+}
+
+#[test]
 fn native_tracker_resumes_after_permanently_rejected_foreground_restore() -> Result<(), Error> {
     native_tracker_case(DiscoveryReply::LegacyPeer {
         list_view: false,
@@ -505,6 +513,7 @@ enum DiscoveryReply {
 enum LegacyRefusal {
     Detail,
     Restore,
+    RestoreTwice,
     RestoreUnavailable,
 }
 
@@ -650,37 +659,38 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
                 (fallback.clone(), LegacyRefusal::Detail),
                 (restore, LegacyRefusal::Restore),
             ] {
-                if kind == LegacyRefusal::Restore
-                    && refusal == Some(LegacyRefusal::RestoreUnavailable)
-                {
-                    // Quest 1 is still tracked but no longer listed. Both the first
-                    // restore after discovery and its rate-limit retry are refused.
-                    for _ in 0..2 {
-                        link.quest_tracker_tick(tick_at);
-                        let frame = read_frame(&mut server).await?;
-                        let restore = decode_wire_envelope(&frame)?.client_command(1)?;
-                        assert_eq!(restore.command_type, 22);
-                        assert_eq!(decode_quest_log_query(restore.payload), Ok(query.clone()));
-                        sequence += 1;
-                        write_frame(
-                            &mut server,
-                            &encode_command_result(
-                                1,
-                                sequence,
-                                restore.command_id,
-                                CommandStatus::Rejected,
-                                &[],
-                            )?,
-                        )
-                        .await?;
-                        wait_for(owner, |panel| !panel.tracking_pending()).await?;
-                        tick_at = tick_at.max(std::time::Instant::now()) + Duration::from_secs(1);
+                let refusals = match (kind, refusal) {
+                    (
+                        LegacyRefusal::Restore,
+                        Some(LegacyRefusal::RestoreTwice | LegacyRefusal::RestoreUnavailable),
+                    ) => 2,
+                    (kind, Some(refused)) if kind == refused => 1,
+                    _ => 0,
+                };
+                let quest_list = || {
+                    let mut list = vec![QuestListEntry {
+                        quest_index: discovered.quest_index,
+                        completed: false,
+                    }];
+                    if refusal == Some(LegacyRefusal::RestoreTwice) {
+                        list.insert(
+                            0,
+                            QuestListEntry {
+                                quest_index: 1,
+                                completed: false,
+                            },
+                        );
                     }
-                    break;
-                }
-                if refusal == Some(kind) {
+                    list
+                };
+                for _ in 0..refusals {
                     // Refresh shares the command-22 window with both background requests.
-                    for _ in 0..2 {
+                    let refreshes = if refusal == Some(LegacyRefusal::RestoreUnavailable) {
+                        0
+                    } else {
+                        2
+                    };
+                    for _ in 0..refreshes {
                         link.quest_request(&QuestLogQuery::ListOnly);
                         let frame = read_frame(&mut server).await?;
                         let refresh = decode_wire_envelope(&frame)?.client_command(1)?;
@@ -690,10 +700,7 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
                             Ok(QuestLogQuery::ListOnly)
                         );
                         let payload = encode_quest_log(&QuestLog {
-                            view: Some(QuestLogView::List(vec![QuestListEntry {
-                                quest_index: discovered.quest_index,
-                                completed: false,
-                            }])),
+                            view: Some(QuestLogView::List(quest_list())),
                             ..default()
                         })
                         .map_err(|_| "refresh encode")?;
@@ -736,6 +743,42 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
                         "wait for command-22 capacity"
                     );
                     tick_at = tick_at.max(std::time::Instant::now()) + Duration::from_secs(1);
+                }
+                if refusals == 2 {
+                    link.quest_tracker_tick(tick_at);
+                    assert!(
+                        panel(owner)?.tracking_pending(),
+                        "verify listing after repeated refusal"
+                    );
+                    let frame = read_frame(&mut server).await?;
+                    let verify = decode_wire_envelope(&frame)?.client_command(1)?;
+                    assert_eq!(verify.command_type, 22);
+                    assert_eq!(
+                        decode_quest_log_query(verify.payload),
+                        Ok(QuestLogQuery::ListOnly)
+                    );
+                    let payload = encode_quest_log(&QuestLog {
+                        view: Some(QuestLogView::List(quest_list())),
+                        ..default()
+                    })
+                    .map_err(|_| "verify list encode")?;
+                    sequence += 1;
+                    write_frame(
+                        &mut server,
+                        &encode_command_result(
+                            1,
+                            sequence,
+                            verify.command_id,
+                            CommandStatus::Accepted,
+                            &payload,
+                        )?,
+                    )
+                    .await?;
+                    wait_for(owner, |panel| !panel.tracking_pending()).await?;
+                    tick_at = tick_at.max(std::time::Instant::now()) + Duration::from_secs(1);
+                    if refusal == Some(LegacyRefusal::RestoreUnavailable) {
+                        break;
+                    }
                 }
                 link.quest_tracker_tick(tick_at);
                 assert!(
@@ -784,6 +827,25 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
                 tick_at = tick_at.max(std::time::Instant::now()) + Duration::from_secs(1);
             }
 
+            if refusal == Some(LegacyRefusal::RestoreTwice) {
+                let Some(QuestLogView::Line(line)) = &mut peer_log.view else {
+                    return Err("restored foreground line".into());
+                };
+                line.missions[0].done = true;
+                let delta = encode_quest_log_missions(&peer_log)
+                    .map_err(|_| "foreground progress encode")?;
+                write_frame(
+                    &mut server,
+                    &encode_state_delta(1, sequence + 1, 16, revision, revision + 1, 1, &delta)?,
+                )
+                .await?;
+                wait_for(owner, |panel| panel.state.revision == Some(revision + 1)).await?;
+                link.update_quest_snapshot(&mut journal);
+                assert_eq!(journal.state.log.view, peer_log.view);
+                drop(app);
+                task.await?;
+                return Ok(());
+            }
             if refusal == Some(LegacyRefusal::Restore) {
                 // Refresh invalidates the discovery candidate. The restored
                 // projection is independent of the next discovery lookup.

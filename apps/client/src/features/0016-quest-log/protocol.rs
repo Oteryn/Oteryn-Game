@@ -142,10 +142,12 @@ impl Outbox {
         if result.status != CommandStatus::Accepted
             && let Some(restore) = mailbox.quest_restore_view.as_mut().filter(|restore| restore.query == query)
         {
-            // The legacy peer uses the same rejection for throttling and a quest
-            // that is no longer listed. Retry once, then let automation proceed.
-            if empty_rejection && !restore.retried {
-                restore.at = std::time::Instant::now() + std::time::Duration::from_secs(1);
+            if empty_rejection {
+                // The legacy reply conflates throttling with an unlisted quest.
+                // After a second refusal, ask for a fresh list before giving up.
+                restore.at = restore_retry_at();
+                restore.verify_listing =
+                    restore.retried && matches!(query, QuestLogQuery::Quest { .. });
                 restore.retried = true;
                 return;
             }
@@ -158,6 +160,11 @@ impl Outbox {
                 mailbox.quest_background_quest = None;
             }
             mailbox.quest_restore_view = None;
+        }
+        if query == QuestLogQuery::ListOnly
+            && let Some(restore) = mailbox.quest_restore_view.as_mut().filter(|restore| restore.verify_listing)
+        {
+            restore.at = restore_retry_at();
         }
         let preserve_cap = query.is_read_only()
             && matches!(mailbox.quest.state.refusal, Some(QuestRefusal::TrackingCapReached { .. }));
@@ -188,6 +195,21 @@ impl Outbox {
                         view: Some(oteryn_client_runtime::quest_log::QuestLogView::List(list)),
                         tracked,
                     }) if tracked.is_empty() => {
+                        if let Some(restore) = mailbox.quest_restore_view.as_mut().filter(|restore| restore.verify_listing)
+                            && let QuestLogQuery::Quest { quest_index } = restore.query
+                        {
+                            if list.iter().any(|entry| entry.quest_index == quest_index) {
+                                restore.verify_listing = false;
+                                restore.retried = false;
+                            } else {
+                                mailbox.quest_restore_view = None;
+                            }
+                            if automated {
+                                // This probe only needs listing authority. A regular
+                                // Refresh still updates the tracker and journal list.
+                                return;
+                            }
+                        }
                         let panel = &mut mailbox.quest;
                         #[cfg(bevy_shell)]
                         let prior = before_list(panel);
@@ -225,6 +247,10 @@ impl Outbox {
             mailbox.quest.state.refusal = Some(refusal);
         }
     }
+}
+
+fn restore_retry_at() -> std::time::Instant {
+    std::time::Instant::now() + std::time::Duration::from_secs(1)
 }
 
 #[cfg(bevy_shell)]
@@ -331,8 +357,9 @@ pub(in crate::play) fn reduce(
             // Let the shared command-22 rate window drain before restoring.
             .map(|query| QuestViewRestore {
                 query,
-                at: std::time::Instant::now() + std::time::Duration::from_secs(1),
+                at: restore_retry_at(),
                 retried: false,
+                verify_listing: false,
             });
         }
         mailbox.quest_staged_blocked = false;

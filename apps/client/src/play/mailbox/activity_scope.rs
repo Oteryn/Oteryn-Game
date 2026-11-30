@@ -188,7 +188,6 @@ impl Mailbox {
         self.bar_actions.scope = crate::play::feature_0017_attack::view::next_edit();
         self.capture_observations = Default::default();
         self.analyser.pending_drop_groups.clear();
-        self.analyser.pending_drop_values.clear();
         self.before = Pushed::default();
         self.pushed = Pushed {
             scope_changed: true,

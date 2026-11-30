@@ -25,13 +25,6 @@ fn apply_timed(panel: &mut Panel, facts: &[AnalyserFact], now: Duration) {
             tracking::receive(panel, receipt, *race, corpse_items, &mut tracked_entries);
         }
     }
-    // Eviction can unblock an earlier receipt whose history was already recorded.
-    if tracked_entries
-        .first()
-        .is_some_and(|&(id, _)| id <= panel.loot_receipt_sequence)
-    {
-        tracking::update_deadlines(panel, &tracked_entries);
-    }
     // Stamp every report with the same receipt IDs before advancing the sequence.
     let mut reports = std::mem::take(&mut panel.reports);
     for report in reports.values_mut() {
@@ -434,7 +427,6 @@ pub fn start_hunt(panel: &mut Panel) {
         .get(super::Tool::Xp.key())
         .map_or(panel.gained_xp, |report| report.gained_xp);
     panel.goal_xp = panel.goal_xp.map(|goal| goal.saturating_sub(gained));
-    panel.pending_drop_values.clear();
     tracking::clear_selection(panel, true);
     panel.reports.clear();
     super::state::Report::default().swap(panel);

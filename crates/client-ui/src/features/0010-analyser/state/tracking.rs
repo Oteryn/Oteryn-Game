@@ -30,24 +30,8 @@ pub struct DropAlert {
     pub race: Option<NonZeroU32>,
 }
 
-pub const MAX_DEFERRED_RECEIPTS: usize = 16_384;
-
 #[derive(Debug, Clone, Default)]
 pub struct DeferredReceipts(Arc<VecDeque<Receipt>>);
-
-/// Deferred receipts omitted when the FIFO is full.
-#[derive(Debug, Clone, Copy, Default)]
-pub struct DeferredReceiptOmissions(u64);
-
-impl DeferredReceiptOmissions {
-    pub fn clear(&mut self) {
-        self.0 = 0;
-    }
-
-    pub fn count(&self) -> u64 {
-        self.0
-    }
-}
 
 #[derive(Debug, Clone)]
 struct Receipt {
@@ -130,14 +114,15 @@ impl DeferredReceipts {
         &'a self,
         panel: &'a Panel,
     ) -> impl Iterator<Item = u32> + 'a {
-        self.0.front().into_iter().flat_map(|receipt| {
-            receipt.items.iter().filter_map(|&(item, qualification)| {
-                qualification
-                    .qualifies(panel, item)
-                    .is_none()
+        let mut seen = BTreeSet::new();
+        self.0
+            .front()
+            .into_iter()
+            .flat_map(|receipt| receipt.items.iter())
+            .filter_map(move |&(item, qualification)| {
+                (qualification.qualifies(panel, item).is_none() && seen.insert(item))
                     .then_some(item)
             })
-        })
     }
 }
 
@@ -217,11 +202,9 @@ pub(super) fn receive(
     items: &[oteryn_client_runtime::analyser::AnalyserItemCount],
     tracked_entries: &mut TrackedEntries,
 ) {
-    let mut seen = BTreeSet::new();
     let items: VecDeque<_> = items
         .iter()
         .map(|row| row.item_type.get())
-        .filter(|&item| seen.insert(item))
         .map(|item| (item, Qualification::capture(panel, item)))
         .collect();
     if items.is_empty() {
@@ -237,18 +220,9 @@ pub(super) fn receive(
     if panel.pending_drop_groups.is_empty() && advance(panel, &mut receipt, tracked_entries) {
         return;
     }
-    let queue = Arc::make_mut(&mut panel.pending_drop_groups.0);
-    if queue.len() < MAX_DEFERRED_RECEIPTS {
-        queue.push_back(receipt);
-        return;
-    }
-    queue.pop_front();
-    queue.push_back(receipt);
-    panel.pending_drop_values.0 = panel.pending_drop_values.0.saturating_add(1);
-
-    let mut deferred = std::mem::take(&mut panel.pending_drop_groups);
-    drain(panel, Arc::make_mut(&mut deferred.0), tracked_entries);
-    panel.pending_drop_groups = deferred;
+    // Recent history is bounded independently. Dropping a deferred receipt
+    // would also erase the auto-track decisions it makes for later receipts.
+    Arc::make_mut(&mut panel.pending_drop_groups.0).push_back(receipt);
 }
 
 /// Consume a contiguous prefix of the head. An incomplete receipt stays in the same queue slot.
@@ -440,13 +414,6 @@ pub fn text(panel: &Panel, now: Duration) -> String {
             text,
             "Earlier recent entries omitted: {}. Item counters and minute charts remain available.\r\n",
             panel.omitted_drops
-        );
-    }
-    if panel.pending_drop_values.count() != 0 {
-        let _ = lwrite!(
-            text,
-            "Deferred loot receipts omitted: {}\r\n",
-            panel.pending_drop_values.count()
         );
     }
     if panel.omitted_items != 0 {

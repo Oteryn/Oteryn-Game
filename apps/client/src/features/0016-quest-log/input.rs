@@ -151,8 +151,14 @@ impl PlayLink {
         }
         if let Some(restore) = &mailbox.quest_restore_view {
             if now >= restore.at {
-                let query = restore.query.clone();
-                self.enqueue_quest_request(&mut mailbox, &query);
+                let verify_listing = restore.verify_listing;
+                let query = if verify_listing {
+                    QuestLogQuery::ListOnly
+                } else {
+                    restore.query.clone()
+                };
+                let queued = self.enqueue_quest_request(&mut mailbox, &query);
+                mailbox.quest_automated_query = queued && verify_listing;
             }
             return;
         }

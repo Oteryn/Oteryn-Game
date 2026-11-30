@@ -1022,7 +1022,46 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
                 ).await
             };
             let status = if committed {
-                send(2, &[8, 3]).await.ok_or("stop after committed checkpoint")?
+                use std::future::{Future, poll_fn};
+                use std::task::Poll;
+
+                let observer_session = crate::foundation::GameSessionId::decode(&id(110)).map_err(debug)?;
+                let observer = {
+                    let mut runtime = owner.runtime.lock().await;
+                    let reservation = runtime.reserve_fresh_session(observer_session).map_err(debug)?;
+                    let actor = runtime.commit_fresh_session(reservation).map_err(debug)?;
+                    let position = runtime.read_actor_position(deps.actor).map_err(debug)?.position();
+                    runtime.initialize_pinned_test_position(actor, position).map_err(debug)?;
+                    actor
+                };
+                let observer_admission = crate::gameplay_transport::AdmittedSession {
+                    game_session_id: observer_session,
+                    runtime_actor: Some(observer),
+                    item_fence: Some(crate::durability::item_transfer::CurrentCharacterItemFence {
+                        game_session_id: observer_session,
+                        ..admitted.item_fence.ok_or("exercise actor item fence")?
+                    }),
+                    ..admitted
+                };
+                let barrier = Arc::new((tokio::sync::Notify::new(), tokio::sync::Notify::new()));
+                let stop = EXERCISE_READBACK_BARRIER.scope(Arc::clone(&barrier), send(2, &[8, 3]));
+                let inspect = async {
+                    // The retained receipt bypasses commit. This barrier is the
+                    // fresh successor, after its commit and before durable readback.
+                    barrier.0.notified().await;
+                    let mut preflight = std::pin::pin!(owner.training_activity(
+                        observer_admission,
+                        oteryn_protocol_oteryn::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                    ));
+                    let step = poll_fn(|cx| Poll::Ready(preflight.as_mut().poll(cx))).await;
+                    barrier.1.notify_one();
+                    step
+                };
+                let (status, step) = tokio::time::timeout(Duration::from_secs(15), async {
+                    tokio::join!(stop, inspect)
+                }).await?;
+                assert_eq!(step, Poll::Ready(true), "another player's STEP preflight must complete while Stop settles its successor checkpoint");
+                status.ok_or("stop after committed checkpoint")?
             } else {
                 assert!(EXERCISE_COMMIT_ERROR.scope(
                     Cell::new(Some(DurabilityError::RootUnavailable)),

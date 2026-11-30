@@ -56,7 +56,6 @@ pub struct Panel {
     pub loot_receipt_sequence: u64,
     // These field names are also used by the mailbox activity-scope reset.
     pub pending_drop_groups: super::tracking::DeferredReceipts,
-    pub pending_drop_values: super::tracking::DeferredReceiptOmissions,
     pub tracked_loot_receipts: u64,
     pub pending_drop_alerts: super::tracking::DropAlerts,
     pub loot_tracked: std::collections::BTreeSet<u32>,

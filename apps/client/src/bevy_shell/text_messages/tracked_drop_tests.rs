@@ -211,17 +211,18 @@ fn replay_hud_progresses_with_a_fresh_receipt_each_reading_interval() -> TestRes
 
 #[test]
 fn replay_hud_keeps_a_fresh_alert_behind_a_saturated_replay() -> TestResult {
-    use oteryn_client_ui::analyser::tracking::{MAX_DEFERRED_RECEIPTS, MAX_TRACKED};
+    use oteryn_client_ui::analyser::tracking::MAX_TRACKED;
+    const RECEIPTS: usize = 16_384;
 
     let mut hud = Hud::new()?;
     let platinum = NonZeroU32::new(2).ok_or("platinum")?;
     let crystal = NonZeroU32::new(3).ok_or("crystal")?;
     hud.deliver(&[platinum, crystal], 41, MAX_TRACKED);
-    hud.deliver(&[crystal], 41, MAX_DEFERRED_RECEIPTS - MAX_TRACKED);
+    hud.deliver(&[crystal], 41, RECEIPTS - MAX_TRACKED);
     hud.resolve()?;
     hud.deliver(&[platinum], 77, 1);
     hud.app.update();
-    let total = MAX_DEFERRED_RECEIPTS + MAX_TRACKED;
+    let total = RECEIPTS + MAX_TRACKED;
     let mut replay = 0;
     for _ in 0..total.div_ceil(4) {
         let shown = hud.shown()?;

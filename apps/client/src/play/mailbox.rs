@@ -151,6 +151,7 @@ pub(super) struct QuestViewRestore {
     pub(super) query: oteryn_client_ui::quest_log::QuestLogQuery,
     pub(super) at: std::time::Instant,
     pub(super) retried: bool,
+    pub(super) verify_listing: bool,
 }
 
 #[derive(Debug, Default)]

@@ -615,7 +615,6 @@
  "This object is too heavy for you to carry.": "This object is too heavy for you to carry.",
  "Too far away.": "Too far away.",
  "You cannot take this object.": "You cannot take this object.",
- "Deferred loot receipts omitted: {}\r\n": "Deferred loot receipts omitted: {}\r\n",
  "Additional tracked drops: {count}": "Additional tracked drops: {count}",
  "Tracked drop: {item} from {creature}": "Tracked drop: {item} from {creature}",
  "Item #{item}": "Item #{item}",

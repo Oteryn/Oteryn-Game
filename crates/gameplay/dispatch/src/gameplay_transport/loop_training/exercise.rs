@@ -174,46 +174,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         intent: AdvanceIntent,
         bound: Option<CurrentCharacterItemFence>,
     ) -> ExerciseAdvance {
-        let mut sessions = self.states.training.sessions.lock().await;
-        let Some(state) = sessions.get_mut(&session) else {
+        let Some(state) = self.states.training.exercise_session(session).await else {
             return ExerciseAdvance::Ready;
         };
-        let Some(mut run) = state.exercise.take() else {
+        // The run stays in its session owner if this caller is cancelled while
+        // settling a retained checkpoint. Other sessions can keep moving.
+        let mut state = state.lock().await;
+        let Some(run) = state.run.as_mut() else {
             return ExerciseAdvance::Ready;
         };
         if run.actor != actor || bound.is_some_and(|fence| fence != run.fence) {
-            state.exercise = Some(run);
             return ExerciseAdvance::ControlLost;
         }
-        let result = self.advance_exercise(&mut run, intent).await;
-        match result {
-            Some(running) => {
-                state.last_weapon = Some(run.latest_weapon().clone());
-                if !running {
-                    self.release_house_dummy(&run).await;
-                    return ExerciseAdvance::Ready;
+        let Some(running) = self.advance_exercise(run, intent).await else {
+            return ExerciseAdvance::ControlLost;
+        };
+        let weapon = run.latest_weapon().clone();
+        let outcome = if running {
+            match &run.pending {
+                // Report the retained run without another pass through the busy holder.
+                Some(Checkpoint::Pending(fence, _)) => {
+                    ExerciseAdvance::Deferred(Some(TrainingResult {
+                        disposition: 1,
+                        revision: fence.expected_character_revision.get(),
+                        pool_seconds: 0,
+                        charges: run.remaining_charges(),
+                    }))
                 }
-                let outcome = match &run.pending {
-                    // Report the retained run without another pass through the busy holder.
-                    Some(Checkpoint::Pending(fence, _)) => {
-                        ExerciseAdvance::Deferred(Some(TrainingResult {
-                            disposition: 1,
-                            revision: fence.expected_character_revision.get(),
-                            pool_seconds: 0,
-                            charges: run.remaining_charges(),
-                        }))
-                    }
-                    _ if run.stop_at.is_some() => ExerciseAdvance::Deferred(None),
-                    _ => ExerciseAdvance::Ready,
-                };
-                state.exercise = Some(run);
-                outcome
+                _ if run.stop_at.is_some() => ExerciseAdvance::Deferred(None),
+                _ => ExerciseAdvance::Ready,
             }
-            None => {
-                state.exercise = Some(run);
-                ExerciseAdvance::ControlLost
-            }
-        }
+        } else {
+            self.release_house_dummy(run).await;
+            state.run = None;
+            ExerciseAdvance::Ready
+        };
+        state.last_weapon = Some(weapon);
+        outcome
     }
     async fn release_house_dummy(&self, run: &Run) {
         let Some(key) = run.house_dummy else { return };
@@ -572,21 +569,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let ExerciseIntent::Start { .. } = intent {
             // Serialize Starts for this session through spell save and run installation.
             // A forced spell save also stops exercise, so refuse before calling it.
-            let start = {
+            let (start, exercise) = {
                 let mut sessions = self.states.training.sessions.lock().await;
                 let state = sessions.entry(admitted.game_session_id).or_default();
-                Arc::clone(&state.exercise_start)
+                (
+                    Arc::clone(&state.exercise_start),
+                    Arc::clone(&state.exercise),
+                )
             };
             let _start = start.lock().await;
-            if self
-                .states
-                .training
-                .sessions
-                .lock()
-                .await
-                .get(&admitted.game_session_id)
-                .is_some_and(|state| state.exercise.is_some())
-            {
+            if exercise.lock().await.run.is_some() {
                 // Crystal 201189f exercise_training_weapons.lua:159-164.
                 return Some(TrainingResult::REFUSED);
             }
@@ -601,8 +593,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(TrainingResult::REFUSED);
             };
             let now = self.owner_now().get();
-            let mut sessions = self.states.training.sessions.lock().await;
-            let state = sessions.entry(admitted.game_session_id).or_default();
+            let mut state = exercise.lock().await;
             if now < state.ready_at_us {
                 return Some(TrainingResult::REFUSED);
             }
@@ -690,7 +681,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             state.ready_at_us = now.checked_add(EXERCISE_START_EXHAUST_US)?;
-            state.exercise = Some(Run {
+            state.run = Some(Run {
                 actor,
                 fence: item,
                 weapon,
@@ -732,23 +723,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .read_current_character(self.character, item.character_id)
             .await
             .ok()?;
-        let sessions = self.states.training.sessions.lock().await;
-        let run = sessions
-            .get(&admitted.game_session_id)
-            .and_then(|state| state.exercise.as_ref());
+        let state = self
+            .states
+            .training
+            .exercise_session(admitted.game_session_id)
+            .await;
+        let (running, charges) = match state {
+            Some(state) => {
+                let state = state.lock().await;
+                match &state.run {
+                    Some(run) => (true, run.remaining_charges()),
+                    None => (
+                        false,
+                        state
+                            .last_weapon
+                            .as_ref()
+                            .map_or(0, |weapon| weapon.charges),
+                    ),
+                }
+            }
+            None => (false, 0),
+        };
         Some(TrainingResult {
-            disposition: if run.is_some() { 1 } else { 2 },
+            disposition: if running { 1 } else { 2 },
             revision: root.revision.get(),
             pool_seconds: 0,
-            charges: run.map_or_else(
-                || {
-                    sessions
-                        .get(&admitted.game_session_id)
-                        .and_then(|state| state.last_weapon.as_ref())
-                        .map_or(0, |weapon| weapon.charges)
-                },
-                Run::remaining_charges,
-            ),
+            charges,
         })
     }
 }

@@ -609,6 +609,82 @@ fn auto_track_nonconsecutive_receipts_keep_their_arrival_order()
 }
 
 #[test]
+fn deferred_loot_keeps_first_receipt_and_repeated_item_alerts_beyond_overflow()
+-> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_client_runtime::{
+        CommandStatus,
+        analyser::{AnalyserItemCount, ItemInfo, decode_request, encode_reply},
+        raw_feature::GatedCommandResult,
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let platinum = NonZeroU32::new(3035).ok_or("platinum")?;
+    let gold = NonZeroU32::new(3031).ok_or("gold")?;
+    let drop = |items: &[NonZeroU32], race| AnalyserFact::KillLoot {
+        race: NonZeroU32::new(race),
+        corpse_items: items
+            .iter()
+            .map(|&item_type| AnalyserItemCount {
+                item_type,
+                count: NonZeroU16::MIN,
+            })
+            .collect(),
+        gold: 0,
+    };
+    let mut panel = Panel {
+        selected: true,
+        auto_track_value: 50,
+        ..Default::default()
+    };
+    apply_at(&mut panel, &[drop(&[platinum, gold, platinum], 7)], 0);
+    panel.auto_track_value = 200;
+    // Distinct races used to fill the 16,384 overflow keys in addition to recent history.
+    for race in 8..=(16_384 + super::tracking::MAX_RECENT as u32 + 8) {
+        apply_at(&mut panel, &[drop(&[gold], race)], u64::from(race));
+    }
+    apply_at(&mut panel, &[drop(&[platinum], 9)], 20_000);
+    let query = super::protocol::catalogue_request(&mut panel).ok_or("catalogue request")?;
+    let items = decode_request(&query.payload)?;
+    assert_eq!(items, [gold.get(), platinum.get()]);
+    let rows = items
+        .into_iter()
+        .map(|item_type| ItemInfo {
+            item_type,
+            name: format!("Coin {item_type}"),
+            coin_worth: 100,
+        })
+        .collect::<Vec<_>>();
+    assert!(super::protocol::catalogue_result(
+        &mut panel,
+        &GatedCommandResult {
+            command_id: 1,
+            server_sequence: 2,
+            status: CommandStatus::Accepted,
+            payload: encode_reply(&rows)?,
+        }
+    ));
+    assert_eq!(panel.tracked_loot_receipts, panel.loot_receipt_sequence);
+    assert_eq!(
+        panel
+            .pending_drop_alerts
+            .iter()
+            .take(3)
+            .map(|alert| (alert.item, alert.race))
+            .collect::<Vec<_>>(),
+        [
+            (platinum.get(), NonZeroU32::new(7)),
+            (gold.get(), NonZeroU32::new(7)),
+            (platinum.get(), NonZeroU32::new(7))
+        ]
+    );
+    assert_eq!(
+        panel.pending_drop_alerts.len() as u64,
+        panel.loot_receipt_sequence + 2
+    );
+    Ok(())
+}
+
+#[test]
 fn deferred_fifo_retains_and_resolves_all_2047_gold_receipts()
 -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_client_runtime::{
@@ -637,7 +713,6 @@ fn deferred_fifo_retains_and_resolves_all_2047_gold_receipts()
         apply_at(&mut panel, std::slice::from_ref(&drop), seconds);
     }
     assert_eq!(panel.pending_drop_groups.len(), total as usize);
-    assert_eq!(panel.pending_drop_values.count(), 0);
     assert_eq!(panel.tracked_loot_receipts, 0);
     assert!(super::protocol::catalogue_request(&mut panel).is_some());
     assert!(super::protocol::catalogue_result(
