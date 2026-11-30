@@ -108,9 +108,11 @@ async fn toggle(
     door: Door,
     before: (u16, u64),
     appearance: u16,
-    label: &str,
+    action: (&str, TilePos),
     capacity: &mut CapacityAssertions,
 ) -> TestResult<(u16, u64)> {
+    let (label, landing) = action;
+    let origin = tile(client.world_spatial().actor_position)?;
     let session = client.session_mut();
     let map = session
         .world_map_snapshot()
@@ -163,11 +165,22 @@ async fn toggle(
                 event => check_collateral([event], None, capacity)?,
             }
         }
-        if let Some(changed) = changed {
+        let position = tile(client.world_spatial().actor_position)?;
+        if position != origin && position != landing {
+            return Err(
+                format!("M05 {label} displaced to {position:?}, expected {landing:?}").into(),
+            );
+        }
+        if let Some(changed) = changed
+            && position == landing
+        {
             break changed;
         }
         if tokio::time::Instant::now() >= deadline {
-            return Err(format!("M05 {label} timed out waiting for exact map change").into());
+            return Err(format!(
+                "M05 {label} timed out waiting for exact door state and landing {landing:?}"
+            )
+            .into());
         }
         client.service_liveness(Duration::from_millis(25)).await?;
     };
@@ -578,41 +591,45 @@ async fn journey(clients: &SeamClients<'_>, full: bool) -> TestResult {
             door,
             (appearance, 0),
             opened,
-            "open",
+            ("open", approach),
             &mut capacity,
         )
         .await?;
         require_empty_door(&client, door)?;
         harness_support::route_step(&mut client, enter, target, StepDisposition::Moved).await?;
         check_collateral(client.take_events(), Some((door, open)), &mut capacity)?;
-        let occupied = client.use_object(&placement(world, door)?, open.1).await?;
-        evidence(&format!(
-            "M05_OCCUPIED family={family} position={target:?} reply={occupied:?}"
-        ));
-        if occupied.disposition != UseDisposition::Occupied
-            || occupied.world_object_overlay_delta.is_some()
-            || occupied.world_spatial_delta.is_some()
-        {
-            return Err(format!("M05 {family} expected Occupied, got {occupied:?}").into());
-        }
-        check_collateral(client.take_events(), Some((door, open)), &mut capacity)?;
-        harness_support::route_step(&mut client, StepDirection::West, at, StepDisposition::Moved)
-            .await?;
+        // Crystal checks east, south, north and west in that order.
+        // The basic door's east tile has blocking grass. The unlocked key door
+        // has bare ground immediately east.
+        let (at, toward_closed) = if family == "basic" {
+            (approach, StepDirection::East)
+        } else {
+            (
+                TilePos {
+                    x: 32380,
+                    y: 32198,
+                    floor: -7,
+                },
+                StepDirection::West,
+            )
+        };
         let close = toggle(
             &mut client,
             world,
             door,
             open,
             appearance,
-            "close",
+            ("occupied-close", at),
             &mut capacity,
         )
         .await?;
         require_empty_door(&client, door)?;
-        harness_support::route_step(&mut client, enter, at, StepDisposition::Blocked).await?;
         evidence(&format!(
-            "M05_COLLISION family={family} before=Blocked open=Moved exit=Moved closed=Blocked"
+            "M05_OCCUPIED_CLOSE family={family} threshold={target:?} landing={at:?}"
         ));
+        harness_support::route_step(&mut client, toward_closed, at, StepDisposition::Blocked)
+            .await?;
+        check_collateral(client.take_events(), Some((door, close)), &mut capacity)?;
         let deadline = tokio::time::Instant::now() + Duration::from_secs(70);
         while client
             .session_mut()
@@ -672,6 +689,13 @@ async fn journey(clients: &SeamClients<'_>, full: bool) -> TestResult {
                 format!("M05 {family} relog did not retain position and door revision").into(),
             );
         }
+        require_empty_door(&client, door)?;
+        harness_support::route_step(&mut client, toward_closed, at, StepDisposition::Blocked)
+            .await?;
+        check_collateral(client.take_events(), Some((door, close)), &mut capacity)?;
+        evidence(&format!(
+            "M05_RELOG_COLLISION family={family} landing={at:?} result=Blocked"
+        ));
         evidence(&format!(
             "M05_RELOG family={family} position={at:?} door={:?}",
             close

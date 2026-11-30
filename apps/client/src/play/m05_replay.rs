@@ -76,8 +76,8 @@ fn scene_door(view: &PlayView, tile: TileCoord) -> Result<(u16, u64), Error> {
 async fn replay(
     records: Vec<Record>,
     character_id: CharacterId,
-    door: Option<(TileCoord, u16, u16)>,
-    relog_door: Option<(TileCoord, u16)>,
+    door: Option<(TileCoord, u16, u16, TileCoord)>,
+    relog_door: Option<(TileCoord, u16, TileCoord)>,
 ) -> Result<([u8; 16], TileCoord), Error> {
     let mut commands = Vec::new();
     let mut preceding_sequence = 0;
@@ -144,7 +144,8 @@ async fn replay(
     let mut view = PlayView::from_join(session.join_snapshot())?.with_join_scene(&session)?;
     let session_id = *session.join_snapshot().game_session_id.as_bytes();
     let mut held = Vec::new();
-    let mut threshold_steps = [0; 4];
+    let mut threshold_steps = [0; 3];
+    let mut relog_steps = 0;
     let tick = |view: &mut PlayView| {
         view.tick(&link)
             .map_err(|error| format!("M05 play tick: {error:?}"))
@@ -154,8 +155,8 @@ async fn replay(
     if outbox.scope_needs_initialize() {
         initialize_door_controls(&session);
     }
-    if let Some((tile, closed)) = relog_door {
-        assert_eq!(view.own, TileCoord::new(tile.x - 1, tile.y));
+    if let Some((tile, closed, landing)) = relog_door {
+        assert_eq!(view.own, landing);
         assert_eq!(scene_door(&view, tile)?, (closed, 2));
     }
     let mut uses = 0;
@@ -184,6 +185,14 @@ async fn replay(
             }
         }
         assert_eq!(session.last_server_sequence(), preceding_sequence);
+        if relog_door.is_some()
+            && relog_steps == 0
+            && command.command_type != wire::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT
+        {
+            return Err(
+                "M05 fresh relog must probe the closed threshold before any other command".into(),
+            );
+        }
         match command.command_type {
             wire::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => {
                 let direction = wire::world_spatial::decode_step_intent_selected(
@@ -202,11 +211,18 @@ async fn replay(
                     StepDirection::NorthWest => StepDir::NorthWest,
                 };
                 let before = view.own;
-                let expected = door.and_then(|(tile, _, _)| {
+                let relog_probe = relog_steps == 0 && relog_door.is_some();
+                if relog_probe {
+                    let (tile, closed, landing) = relog_door.ok_or("M05 relog door missing")?;
+                    assert_eq!(before, landing);
+                    assert_eq!(direction.from(before), tile);
+                    assert_eq!(scene_door(&view, tile)?, (closed, 2));
+                }
+                let expected = door.and_then(|(tile, _, _, landing)| {
                     let approach = TileCoord::new(tile.x - 1, tile.y);
                     match (uses, before, direction) {
-                        (0 | 1 | 3, at, StepDir::East) if at == approach => Some(uses),
-                        (2, at, StepDir::West) if at == tile => Some(2),
+                        (0 | 1, at, StepDir::East) if at == approach => Some(uses),
+                        (2, at, _) if at == landing && direction.from(at) == tile => Some(2),
                         _ => None,
                     }
                 });
@@ -231,55 +247,65 @@ async fn replay(
                     super::session_loop::run_step(&mut session, &outbox, &mut held, native).await?;
                 assert_eq!(outcome.command_id, command.command_id);
                 tick(&mut view)?;
-                match expected {
-                    Some(index @ (0 | 3)) => {
-                        threshold_steps[index] += 1;
-                        assert_eq!(outcome.disposition, StepDisposition::Blocked);
-                        assert_eq!(view.own, before);
-                        assert!(view.prewalk.is_none());
-                        assert!(view.walk.is_none());
-                        assert!(!view.in_flight);
-                    }
-                    expected => {
-                        assert_eq!(outcome.disposition, StepDisposition::Moved);
-                        if let Some(index) = expected {
-                            threshold_steps[index] += 1;
-                            assert_eq!(view.own, direction.from(before));
-                        }
+                if let Some(index) = expected {
+                    threshold_steps[index] += 1;
+                }
+                if relog_probe || matches!(expected, Some(0 | 2)) {
+                    assert_eq!(outcome.disposition, StepDisposition::Blocked);
+                    assert_eq!(view.own, before);
+                    assert!(view.prewalk.is_none());
+                    assert!(view.walk.is_none());
+                    assert!(!view.in_flight);
+                    relog_steps += usize::from(relog_probe);
+                } else {
+                    assert_eq!(outcome.disposition, StepDisposition::Moved);
+                    if expected.is_some() {
+                        assert_eq!(view.own, direction.from(before));
                     }
                 }
             }
             wire::world_object::COMMAND_TYPE_USE_INTENT => {
-                let (tile, closed, open) = door.ok_or("M05 unexpected use on final admission")?;
+                let (tile, closed, open, landing) =
+                    door.ok_or("M05 unexpected use on final admission")?;
                 let (before, after) = match uses {
                     0 => ((closed, 0), (open, 1)),
-                    1 => ((open, 1), (open, 1)),
-                    2 => ((open, 1), (closed, 2)),
+                    1 => ((open, 1), (closed, 2)),
                     _ => return Err("M05 replay found an extra door command".into()),
                 };
+                let origin = if uses == 0 {
+                    TileCoord::new(tile.x - 1, tile.y)
+                } else {
+                    tile
+                };
+                let destination = if uses == 0 { origin } else { landing };
+                assert_eq!(view.own, origin);
                 assert_eq!(scene_door(&view, tile)?, before);
                 assert!(view.modifier_click(tile, &link, Modifier::Control));
                 let PlayCommand::WorldContext(native) = inputs.try_recv()? else {
                     return Err("M05 native input failed to dispatch USE".into());
                 };
                 outbox.world_context_run(&mut session, &native).await?;
-                let feedback = if uses == 1 {
-                    "Use: occupied"
-                } else {
-                    "Use: completed"
-                };
                 publish(&mut session, &outbox, &mut held);
                 tick(&mut view)?;
-                assert_eq!(view.world_context_feedback.as_deref(), Some(feedback));
+                if view.world_context_feedback.as_deref() != Some("Use: completed") {
+                    return Err(format!(
+                        "M05 native use at {origin:?} refused: {:?}",
+                        view.world_context_feedback
+                    )
+                    .into());
+                }
                 let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
                 loop {
                     let observed = scene_door(&view, tile)?;
-                    if observed == after {
+                    if observed == after && view.own == destination {
                         break;
                     }
-                    if observed != before || tokio::time::Instant::now() >= deadline {
+                    if (observed != before && observed != after)
+                        || (view.own != origin && view.own != destination)
+                        || tokio::time::Instant::now() >= deadline
+                    {
                         return Err(format!(
-                            "M05 native door state {observed:?}, expected {after:?}"
+                            "M05 native door state {observed:?} at {:?}, expected {after:?} at {destination:?}", view.own
                         )
                         .into());
                     }
@@ -304,13 +330,14 @@ async fn replay(
             _ => return Err("M05 capture contains an unrelated command".into()),
         }
     }
-    if !logout || uses != if door.is_some() { 3 } else { 0 } {
+    if !logout || uses != if door.is_some() { 2 } else { 0 } {
         return Err("M05 capture is missing a door transaction or logout".into());
     }
     assert_eq!(
         threshold_steps,
-        if door.is_some() { [1; 4] } else { [0; 4] }
+        if door.is_some() { [1; 3] } else { [0; 3] }
     );
+    assert_eq!(relog_steps, usize::from(relog_door.is_some()));
     tokio::time::timeout(Duration::from_secs(5), replay_peer).await???;
     Ok((session_id, view.own))
 }
@@ -332,30 +359,99 @@ fn m05_replays_four_live_door_transitions() -> Result<(), Error> {
         let (basic_id, _) = replay(
             basic,
             character,
-            Some((TileCoord::new(32402, 32235), 2177, 2178)),
+            Some((
+                TileCoord::new(32402, 32235),
+                2177,
+                2178,
+                TileCoord::new(32401, 32235),
+            )),
             None,
         )
         .await?;
         let (key_id, _) = replay(
             key,
             character,
-            Some((TileCoord::new(32379, 32198), 1629, 1630)),
-            Some((TileCoord::new(32402, 32235), 2177)),
+            Some((
+                TileCoord::new(32379, 32198),
+                1629,
+                1630,
+                TileCoord::new(32380, 32198),
+            )),
+            Some((
+                TileCoord::new(32402, 32235),
+                2177,
+                TileCoord::new(32401, 32235),
+            )),
         )
         .await?;
         let (relog_id, position) = replay(
             relog,
             character,
             None,
-            Some((TileCoord::new(32379, 32198), 1629)),
+            Some((
+                TileCoord::new(32379, 32198),
+                1629,
+                TileCoord::new(32380, 32198),
+            )),
         )
         .await?;
         assert_ne!(basic_id, key_id);
         assert_ne!(basic_id, relog_id);
         assert_ne!(key_id, relog_id);
-        assert_eq!(position, TileCoord::new(32378, 32198));
+        assert_eq!(position, TileCoord::new(32380, 32198));
         Ok::<(), Error>(())
     })?;
     println!("M05_NATIVE_REPLAY status=PASS transitions=4");
     Ok(())
+}
+
+#[test]
+#[ignore = "requires a saved M05 audit capture that accepted Occupied and skipped the relog probe"]
+fn m05_rejects_the_audited_occupied_and_missing_relog_probe() -> Result<(), Error> {
+    let root =
+        std::env::var_os("M05_REJECTED_CAPTURE_DIR").ok_or("M05 audit capture is required")?;
+    let root = Path::new(&root);
+    let character = CharacterId::decode(&std::fs::read(root.join("m05.character"))?)?;
+    let [basic, _, relog] = open_capture(&root.join("m05.wire"))?
+        .try_into()
+        .map_err(|_| "M05 audit capture requires exactly three sessions")?;
+    let runtime = tokio::runtime::Builder::new_current_thread()
+        .enable_all()
+        .build()?;
+    runtime.block_on(async {
+        let occupied = replay(
+            basic,
+            character,
+            Some((
+                TileCoord::new(32402, 32235),
+                2177,
+                2178,
+                TileCoord::new(32401, 32235),
+            )),
+            None,
+        )
+        .await
+        .expect_err("occupied-close refusal must fail the native replay");
+        assert!(occupied.to_string().contains("Use: occupied"), "{occupied}");
+        // The old final admission is already west of the door. Bind that actual
+        // landing here to isolate the missing probe from the old displacement.
+        let missing = replay(
+            relog,
+            character,
+            None,
+            Some((
+                TileCoord::new(32379, 32198),
+                1629,
+                TileCoord::new(32378, 32198),
+            )),
+        )
+        .await
+        .expect_err("relogging without a threshold probe must fail the native replay");
+        assert_eq!(
+            missing.to_string(),
+            "M05 fresh relog must probe the closed threshold before any other command"
+        );
+        println!("M05_AUDIT_NEGATIVE rejected=occupied-close,missing-relog-probe");
+        Ok(())
+    })
 }

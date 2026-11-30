@@ -4,7 +4,7 @@
 //! The client names a base entry by the 40-byte map target and the object revision it last saw
 //! (`WorldObjectTargetV1`, contract §4). The server resolves the target, reaches it (same floor,
 //! Chebyshev distance <= 1 from the door's tile) and toggles the door's state once, refusing to
-//! close a door whose tile an actor stands on. The new state reaches every session through the
+//! close a door when an occupant cannot be displaced by this use. The new state reaches every session through the
 //! next map view update (the connection loop refreshes it every 250 ms and after its own steps);
 //! the overlay stays empty (MAP track packets §1.2), so a commit sends no domain 2 delta.
 
@@ -306,6 +306,47 @@ pub(super) fn use_owned_door(
                     )
                 });
                 return if moved.is_ok() {
+                    outcome(UseDisposition::Committed)
+                } else {
+                    UseOutcome::rejected()
+                };
+            }
+            // Crystal's ordinary and unlocked key door handlers displace the user
+            // before closing an open door used from its threshold.
+            if actor_tile == pos && !doors.blocks(pos) && !map.overlay.has_added_item(pos) {
+                if runtime
+                    .position_occupied_by_other(actor, expected.position())
+                    .unwrap_or(true)
+                {
+                    return outcome(UseDisposition::Occupied);
+                }
+                if states.has_pending_spell_commit(actor, session) {
+                    return UseOutcome::rejected();
+                }
+                let pz_blocked = super::pvp_live::pz_blocked(states, actor, session, now);
+                let Ok(proof) = crate::map::floor::prepare_quest_door_displacement(
+                    runtime, cells, doors, key, actor, expected, pz_blocked,
+                ) else {
+                    return outcome(UseDisposition::NotPossible);
+                };
+                if !authorize_step() {
+                    return UseOutcome::rejected();
+                }
+                return if runtime
+                    .commit_source_step_and_project(proof, || {
+                        matches!(
+                            doors.toggle(
+                                key,
+                                target.expected_revision,
+                                false,
+                                actor_level,
+                                quest_storage_met
+                            ),
+                            Some(DoorUse::Toggled { open: false, .. })
+                        )
+                    })
+                    .is_ok()
+                {
                     outcome(UseDisposition::Committed)
                 } else {
                     UseOutcome::rejected()

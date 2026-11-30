@@ -139,7 +139,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .and_then(|bytes| bytes.try_into().ok())
             .map(u64::from_be_bytes);
         let doors = map.facts.doors();
-        let permit = if key.and_then(|key| doors.opening_requirement(key)).is_some() {
+        let permit = if key.is_some_and(|key| {
+            doors.opening_requirement(key).is_some()
+                || crate::map::view::placement_of(key)
+                    .is_some_and(|(tile, _)| doors.contains(key) && !doors.blocks(tile))
+        }) {
             let Some(permit) = self.spell_lane_permit().await else {
                 return UseOutcome::rejected();
             };
@@ -239,9 +243,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             reset_epoch: 0,
         };
         if let Some(key) = key
-            && let Some(requirement) = doors.opening_requirement(key)
             && let Ok(resolved) = resolve_map_target(&source, target, |_| None::<()>)
             && map_door::reachable(actor_tile, resolved.pos)
+            && (doors.opening_requirement(key).is_some()
+                || (doors.contains(key)
+                    && !doors.blocks(resolved.pos)
+                    && actor_tile == resolved.pos))
         {
             let outcome = |disposition| UseOutcome {
                 disposition,
@@ -250,10 +257,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(permit) = permit.as_ref() else {
                 return outcome(UseDisposition::StaleState);
             };
-            if !self
-                .states
-                .admits_door_requirement(session, actor_level, requirement)
-            {
+            if doors.opening_requirement(key).is_some_and(|requirement| {
+                !self
+                    .states
+                    .admits_door_requirement(session, actor_level, requirement)
+            }) {
                 return outcome(UseDisposition::Locked);
             }
             let now = self.owner_now();
@@ -277,6 +285,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Ok(snapshot) = runtime.read_actor_position(actor) else {
                 return used;
             };
+            if snapshot.position() == expected.position() {
+                return used;
+            }
             spell_states.stage_special_movement_step(
                 &runtime,
                 map,
