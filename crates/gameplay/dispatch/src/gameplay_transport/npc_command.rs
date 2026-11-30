@@ -811,9 +811,10 @@ pub(super) async fn npc_bank_talk(
     intent: NpcTalkIntent,
     received_at: SemanticTimeMicros,
 ) -> NpcTalkOutcome {
-    use super::bank_npc::{self, BankAmountKind, BankNpcError, BankNpcIntent};
+    use super::bank_npc::{self, BankNpcError, BankNpcIntent};
     use crate::durability::bank::{BankError, BankNpcSource};
     use crate::foundation::{CommandId, CommandRef};
+    use oteryn_gameplay_npc::bank_npc::BankAmountKind;
     if let Some(outcome) = marriage::replay(admission, command, Some(&intent)).await {
         return outcome;
     }

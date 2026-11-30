@@ -1,5 +1,6 @@
 use super::{BankDialogueContext, GameSessionId, NpcConversations, NpcTalkIntent, NpcTalkOutcome};
-use crate::gameplay_transport::bank_npc::{self, BankAmountKind, BankNpcError, BankNpcIntent};
+use crate::gameplay_transport::bank_npc::{self, BankNpcError, BankNpcIntent};
+use oteryn_gameplay_npc::bank_npc::BankAmountKind;
 use oteryn_protocol_oteryn::npc_service::{
     MAX_TALK_TEXT_BYTES, TRAVEL_CONFIRMATION_TIMEOUT_SECONDS,
 };
