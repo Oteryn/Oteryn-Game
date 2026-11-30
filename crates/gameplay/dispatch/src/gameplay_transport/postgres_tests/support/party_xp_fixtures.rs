@@ -82,6 +82,7 @@ pub(super) enum Case {
     ForgeBoostedExhaustedDoubleLoot,
     ForgeDuplexRetry,
     DoubleExperience,
+    EventModifiers,
 }
 
 impl Case {
@@ -192,9 +193,10 @@ async fn scenario(
     let forge_boosted_exhausted = matches!(
         case, Case::ForgeBoostedExhausted | Case::ForgeBoostedExhaustedDoubleLoot
     );
+    let event_modifiers = matches!(case, Case::EventModifiers);
     let double_experience = matches!(case, Case::DoubleExperience);
     let event_rate = match case {
-        Case::DoubleExperience => Some(("exprate", 200)),
+        Case::DoubleExperience | Case::EventModifiers => Some(("exprate", 200)),
         Case::ForgeDoubleLoot | Case::ForgeBoostedExhaustedDoubleLoot => Some(("lootrate", 200)),
         Case::ForgeReducedLoot => Some(("lootrate", 1)),
         _ => None,
@@ -212,6 +214,7 @@ async fn scenario(
         })
         .transpose()?;
     let case = match case {
+        Case::EventModifiers => Case::Modifiers,
         Case::ForgeDoubleLoot
         | Case::ForgeReducedLoot
         | Case::ForgeBoostedExhausted
@@ -774,6 +777,10 @@ async fn scenario(
     }
     if t94_case {
         t94::prepare(h, &recovery, world, first_id, second_id).await?;
+    }
+    if event_modifiers {
+        sqlx::query("INSERT INTO game_character_store_xp_boosts(operation_id,character_id,world_id,starts_at,expires_at,percent) VALUES(game_character_uuid_v7(),encode($1,'hex')::uuid,encode($2,'hex')::uuid,game_daily_effect_now(),game_daily_effect_now()+interval '5 minutes',50)")
+            .bind(second_id.as_bytes().as_slice()).bind(world.as_bytes().as_slice()).execute(&h.pool).await?;
     }
     if matches!(case, Case::Modifiers) {
         for (index, kind) in [(0, 1_u8), (1, 3_u8)] {
@@ -1662,8 +1669,13 @@ async fn scenario(
         .map(|r| r.1)
         .sum::<i64>();
     // Every Character here is level 1: the Global low-level bonus (+100%) doubles each award.
-    if double_experience {
-        assert_eq!((first_award, second_award), (14, 14));
+    if event_modifiers {
+        // The second member's neutral share is 3. Apply 40% Prey, then
+        // 50% Store and 100% low-level bonuses, add 2 event XP and halve for stamina.
+        assert_eq!((first_award, second_award), (8, 6));
+    } else if double_experience {
+        // The event share rounds to 7 before the low-level bonus adds the neutral share of 4.
+        assert_eq!((first_award, second_award), (11, 11));
     } else if matches!(case, Case::Inactive) {
         assert_eq!((first_award, second_award), (10, 0));
     } else if matches!(case, Case::Concurrent) {
