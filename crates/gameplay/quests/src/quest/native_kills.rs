@@ -311,6 +311,8 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
             transitions.push(exact);
         }
     }
+    let dream_courts = phase_settlements::DREAM_COURTS;
+    let prior_dream_courts = catalogue.definition_hash(dream_courts);
     let mut extended = QuestStateCatalogue::new(catalogue.content_revision, tracks, transitions)
         .map_err(|error| format!("{error:?}"))?;
     for (quest, hash) in &catalogue.hashes {
@@ -330,6 +332,20 @@ pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalog
     }
     extended.npc_legacy = catalogue.npc_legacy;
     extended.predecessors = catalogue.predecessors;
+    // The two encounter-only transitions use existing tracks and defaults.
+    // Stricken Soul and previously written donor progress can resume on the additive catalogue.
+    if let Some(hash) = prior_dream_courts
+        && extended.definition_hash(dream_courts) != Some(hash)
+    {
+        extended
+            .predecessors
+            .entry(dream_courts.into())
+            .or_default()
+            .push(super::NpcDefinitionPredecessor {
+                hash,
+                defaults: BTreeMap::new(),
+            });
+    }
     extended.authored_bindings = catalogue.authored_bindings;
     extended.native_recipe_evidence = catalogue.native_recipe_evidence;
     extended.completion_sets = catalogue.completion_sets;

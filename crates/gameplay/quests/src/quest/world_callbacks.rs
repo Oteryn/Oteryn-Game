@@ -93,7 +93,7 @@ pub use effects::{
     CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
     EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence,
     MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
-    RewardDoor, TargetTransform,
+    RewardDoor, TargetTransform, TimedInteraction, TimedMechanic,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -754,6 +754,27 @@ pub(super) fn embedded_callbacks() -> Result<&'static [Callback], String> {
         .map_err(Clone::clone)
 }
 
+const DREAM_COURTS_ENCOUNTERS: &str =
+    include_str!("../../../../../content/quests/world-callbacks/dream-courts-encounters.json");
+
+fn exact_timed_encounter(callback: &Callback) -> bool {
+    if !matches!(
+        callback
+            .effects
+            .encounter
+            .as_ref()
+            .and_then(|encounter| encounter.phase.as_ref()),
+        Some(EncounterPhase::TimedInteraction(_))
+    ) {
+        return false;
+    }
+    static WITNESSES: OnceLock<Option<Document>> = OnceLock::new();
+    WITNESSES
+        .get_or_init(|| serde_json::from_str(DREAM_COURTS_ENCOUNTERS).ok())
+        .as_ref()
+        .is_some_and(|document| document.schema == 1 && document.callbacks.contains(callback))
+}
+
 fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     let mut callbacks = parse(EMBEDDED)?;
     callbacks.extend(parse(
@@ -786,6 +807,7 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/postman.json"
     ))?);
+    callbacks.extend(parse(DREAM_COURTS_ENCOUNTERS)?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/dream-courts.json"
     ))?);

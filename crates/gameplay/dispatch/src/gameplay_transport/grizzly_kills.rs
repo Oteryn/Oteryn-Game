@@ -751,7 +751,7 @@ mod tests;
 /// entry publishes. Social-party membership does not choose encounter recipients.
 #[derive(Debug, Clone)]
 pub(super) struct EncounterCredit {
-    actor: ExactActorRef,
+    pub(super) actor: ExactActorRef,
     session: GameSessionId,
     character: [u8; 16],
     lease_generation: u64,
