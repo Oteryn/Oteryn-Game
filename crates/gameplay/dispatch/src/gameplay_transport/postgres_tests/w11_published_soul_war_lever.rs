@@ -194,7 +194,7 @@ async fn scenario(
     } else {
         assert_eq!(
             result,
-            wire::BossActivityReply::Refused(wire::BossActivityRefusal::AuthorityRejected),
+            wire::BossActivityReply::Refused(wire::BossActivityRefusal::BossChain),
             "access is granted but the final chain is incomplete"
         );
         assert!(barrier.is_none());

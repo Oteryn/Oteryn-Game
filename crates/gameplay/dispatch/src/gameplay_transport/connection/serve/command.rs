@@ -577,12 +577,11 @@ pub(super) fn busy_guard_reply(
         return Some((CommandStatus::Accepted, payload));
     }
     if command.command_type == oteryn_protocol_oteryn::boss_encounter::COMMAND_TYPE_BOSS_LEVER {
-        use oteryn_protocol_oteryn::boss_encounter as wire;
-        return wire::encode_boss_activity_reply(&wire::BossActivityReply::Refused(
-            wire::BossActivityRefusal::ContentUnavailable,
-        ))
-        .ok()
-        .map(|payload| (CommandStatus::Rejected, payload));
+        use crate::durability::activity_handoff::ActivityRefusal;
+        return crate::gameplay_transport::boss_activity::refusal(
+            command.command_id,
+            ActivityRefusal::Retryable,
+        );
     }
     let core = matches!(
         command.command_type,

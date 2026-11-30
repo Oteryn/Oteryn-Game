@@ -1,10 +1,9 @@
 //! Boss lever commands compose authored content, native participants and the
 //! shared scope handoff. A client key never supplies an actor, position or grant.
 use super::connection::{
-    AdmittedSession, CommandFailure, ConnectionIdentifiers, retryable_command_read,
+    AdmittedSession, CommandFailure, ConnectionIdentifiers,
 };
 use super::native_activity::{NativeActivityError, NativeActivityOutcome, boss_room_native_ready};
-use super::soul_war_entry::SoulWarCatalogueError;
 use super::{ComposedFreshAdmission, SecureIdentifiers};
 use crate::durability::DurabilityError;
 use crate::durability::activity_handoff::{
@@ -18,6 +17,23 @@ use oteryn_protocol_oteryn::boss_encounter as wire;
 mod staged_room_admission;
 
 pub(super) type BossActivityResult = Result<(CommandStatus, Vec<u8>), CommandFailure>;
+
+pub(super) enum BossCatalogueError {
+    Refused(ActivityRefusal),
+    Durable(DurabilityError),
+}
+
+impl From<ActivityRefusal> for BossCatalogueError {
+    fn from(reason: ActivityRefusal) -> Self {
+        Self::Refused(reason)
+    }
+}
+
+impl From<DurabilityError> for BossCatalogueError {
+    fn from(error: DurabilityError) -> Self {
+        Self::Durable(error)
+    }
+}
 
 impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
     pub(super) async fn boss_activity_wire(
@@ -127,7 +143,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .await
                 .map_err(|error| native_activity_failure(id, error))?
         {
-            return self.boss_activity_result(retained);
+            return self.boss_activity_result(id, retained);
         }
         let (origin_pin, source_activation_sequence) = {
             let runtime = self.runtime.lock().await;
@@ -155,36 +171,40 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .prepare_outburst_catalogue(admitted, &intent.boss_key)
                 .await
         {
-            return refusal(reason);
+            return refusal(id, reason);
         }
-        if kind == wire::COMMAND_TYPE_BOSS_LEVER
-            && primal
-            && let Err(reason) = self.prepare_primal_catalogue(admitted, id).await
-        {
-            return refusal(reason);
-        }
-        if kind == wire::COMMAND_TYPE_BOSS_LEVER && soul_war.is_some() {
-            match self
-                .prepare_soul_war_catalogue(admitted, &intent.boss_key)
-                .await
-            {
+        if kind == wire::COMMAND_TYPE_BOSS_LEVER {
+            let prepared = if primal {
+                self.prepare_primal_catalogue(admitted).await
+            } else if soul_war.is_some() {
+                self.prepare_soul_war_catalogue(admitted, &intent.boss_key)
+                    .await
+            } else if rotten.is_some() {
+                self.prepare_rotten_blood_catalogue(admitted, &intent.boss_key)
+                    .await
+            } else {
+                Ok(())
+            };
+            match prepared {
                 Ok(()) => {}
-                Err(SoulWarCatalogueError::Refused(reason)) => return refusal(reason),
-                Err(SoulWarCatalogueError::Outstanding) => {
-                    return Err(CommandFailure::new(
-                        "soul_war_catalogue",
-                        "CommitOutcomeUnknown",
-                    ));
+                Err(BossCatalogueError::Refused(reason)) => return refusal(id, reason),
+                Err(BossCatalogueError::Durable(error)) => {
+                    let reason = match error {
+                        // An unknown write outcome still needs reconciliation.
+                        DurabilityError::CommitOutcomeUnknown | DurabilityError::RootTaskFailed => {
+                            return Err(native_activity_failure(
+                                id,
+                                NativeActivityError::Durable("catalogue", error),
+                            ));
+                        }
+                        DurabilityError::SessionUseAuthorization(_) => {
+                            ActivityRefusal::AuthorityRejected
+                        }
+                        _ => ActivityRefusal::Retryable,
+                    };
+                    return traced_refusal(id, "catalogue", reason, format_args!("{error:?}"));
                 }
             }
-        }
-        if kind == wire::COMMAND_TYPE_BOSS_LEVER
-            && rotten.is_some()
-            && let Err(reason) = self
-                .prepare_rotten_blood_catalogue(admitted, &intent.boss_key)
-                .await
-        {
-            return refusal(reason);
         }
         if kind == wire::COMMAND_TYPE_BOSS_LEVER
             && !primal
@@ -193,19 +213,9 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             && super::endgame_entry::encounter_for_boss_key(&intent.boss_key).is_some()
         {
             match self.endgame_boss_entry(admitted, payload).await {
-                Ok(Err(reason)) => {
-                    return refusal(reason.into());
-                }
-                Err(CharacterProgressionError::AuthorityRejected) => {
-                    return refusal(ActivityRefusal::AuthorityRejected);
-                }
+                Ok(Err(reason)) => return refusal(id, reason.into()),
                 Ok(Ok(())) => {}
-                Err(CharacterProgressionError::Unavailable(error))
-                    if retryable_command_read(&error) =>
-                {
-                    return refusal(ActivityRefusal::ContentUnavailable);
-                }
-                Err(error) => return Err(CommandFailure::coded("endgame_entry", error)),
+                Err(error) => return boss_entry_read_refusal("endgame_entry", id, error),
             };
         }
         let owner = ActivityHandoffOwner::new(self.root.clone());
@@ -227,13 +237,13 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         };
         let definition = match room {
             Ok(Some(definition)) => definition,
-            Ok(None) => return refusal(ActivityRefusal::ContentUnavailable),
+            Ok(None) => return refusal(id, ActivityRefusal::ContentUnavailable),
             Err(error) => return boss_room_read_error(kind, id, error),
         };
         if kind == wire::COMMAND_TYPE_BOSS_LEVER
             && !staged_room_admission::matches_source_policy(&definition)
         {
-            return refusal(ActivityRefusal::ContentChanged);
+            return refusal(id, ActivityRefusal::ContentChanged);
         }
         if kind == wire::COMMAND_TYPE_BOSS_LEVER
             && !difficulty_start
@@ -250,7 +260,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .selected_capabilities
                 .contains(difficulty::CAPABILITY_BOSS_DIFFICULTY_V1)
             {
-                return refusal(ActivityRefusal::AuthorityRejected);
+                return refusal(id, ActivityRefusal::AuthorityRejected);
             }
             let request = difficulty::encode_request(&difficulty::Request::OpenWithProgress {
                 boss_key: intent.boss_key,
@@ -267,20 +277,20 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         if kind == wire::COMMAND_TYPE_BOSS_LEVER
             && !super::endgame_room_policy::matches_source_cooldown(&definition)
         {
-            return refusal(ActivityRefusal::ContentChanged);
+            return refusal(id, ActivityRefusal::ContentChanged);
         }
         if kind != wire::COMMAND_TYPE_BOSS_LEVER {
             let Some(scope_owner) = self
                 .activity_runtimes
                 .get(fence.runtime_scope, fence.scope_ownership_generation.get())
             else {
-                return refusal(ActivityRefusal::AuthorityRejected);
+                return refusal(id, ActivityRefusal::AuthorityRejected);
             };
             if scope_owner.template.as_ref().is_none_or(|template| {
                 template.key != definition.room_template_key
                     || template.revision != definition.template_revision
             }) {
-                return refusal(ActivityRefusal::ContentChanged);
+                return refusal(id, ActivityRefusal::ContentChanged);
             }
             // These are requests to the deadline/state owner. The writer checks
             // the recorded native defeat or the actual server deadline itself.
@@ -295,10 +305,10 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 .map_err(|()| {
                     CommandFailure::new("native_handoff_return", "OwnerOutcomeUnavailable")
                 })?;
-            return self.boss_activity_result(result);
+            return self.boss_activity_result(id, result);
         }
         if !matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
-            return refusal(ActivityRefusal::AuthorityRejected);
+            return refusal(id, ActivityRefusal::AuthorityRejected);
         }
         let template_ready = if outburst {
             self.ensure_outburst_definition_runtime(&definition).await
@@ -311,7 +321,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             self.ensure_activity_template_runtime(&definition).await
         };
         if let Err(reason) = template_ready {
-            return refusal(reason);
+            return refusal(id, reason);
         }
         let loaded = self
             .activity_runtimes
@@ -323,7 +333,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     && template.revision == definition.template_revision
             })
         }) {
-            return refusal(ActivityRefusal::ContentUnavailable);
+            return refusal(id, ActivityRefusal::ContentUnavailable);
         }
         let mut after = None;
         let mut selected = None;
@@ -378,7 +388,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             after = Some(instance_id);
         }
         let Some((destination, allocation)) = selected else {
-            return refusal(ActivityRefusal::NoCapacity);
+            return refusal(id, ActivityRefusal::NoCapacity);
         };
         let mut participants = Vec::new();
         {
@@ -396,7 +406,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     .iter()
                     .position(|p| (p.x, p.y, p.floor) == (cell.x, cell.y, cell.floor));
                 let Some(ordinal) = ordinal else {
-                    return refusal(ActivityRefusal::Position);
+                    return refusal(id, ActivityRefusal::Position);
                 };
                 Some(ordinal / 5)
             } else {
@@ -417,15 +427,15 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                     continue;
                 };
                 if occupants.next().is_some() {
-                    return refusal(ActivityRefusal::Position);
+                    return refusal(id, ActivityRefusal::Position);
                 }
                 let Some(member) = self.activity_runtimes.connection(*session) else {
-                    return refusal(ActivityRefusal::AuthorityRejected);
+                    return refusal(id, ActivityRefusal::AuthorityRejected);
                 };
                 let (Some(member_fence), Some(_controller)) =
                     (member.item_fence, member.controller)
                 else {
-                    return refusal(ActivityRefusal::AuthorityRejected);
+                    return refusal(id, ActivityRefusal::AuthorityRejected);
                 };
                 if member.runtime_actor != Some(*member_actor)
                     || member_fence.runtime_scope != fence.runtime_scope
@@ -438,7 +448,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                         .player_control_facts(*member_actor, *session)
                         .is_ok_and(|facts| facts.control_loss.is_none())
                 {
-                    return refusal(ActivityRefusal::AuthorityRejected);
+                    return refusal(id, ActivityRefusal::AuthorityRejected);
                 }
                 let saved = self.placed_record(&runtime, position.position());
                 let exit = self.placed_record(
@@ -475,12 +485,12 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
             .iter()
             .any(|participant| participant.source == fence)
         {
-            return refusal(ActivityRefusal::Position);
+            return refusal(id, ActivityRefusal::Position);
         }
         if !(definition.policy.minimum_players..=definition.policy.maximum_players)
             .contains(&participants.len())
         {
-            return refusal(ActivityRefusal::PartyCount);
+            return refusal(id, ActivityRefusal::PartyCount);
         }
         // Crystal 201189f boss_lever.lua:183-218 validates the entire lever
         // roster. Endgame quest gates therefore apply to every participant.
@@ -496,7 +506,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                 loop {
                     match self.endgame_boss_entry(member, payload).await {
                         Ok(Ok(())) => break,
-                        Ok(Err(reason)) => return refusal(reason.into()),
+                        Ok(Err(reason)) => return refusal(id, reason.into()),
                         Err(error) => {
                             if let CharacterProgressionError::Unavailable(cause) = &error
                                 && super::transient_preparation(cause)
@@ -509,10 +519,7 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
                                 }
                                 return boss_read_refusal("participant_entry", id, cause);
                             }
-                            super::operator_event(&format!(
-                                "event=boss_activity_refused phase=participant_entry error={error:?} command_id={id}",
-                            ));
-                            return refusal(ActivityRefusal::AuthorityRejected);
+                            return boss_entry_read_refusal("participant_entry", id, error);
                         }
                     }
                 }
@@ -549,15 +556,16 @@ impl<'a, 'f, 's> ComposedFreshAdmission<'a, 'f, 's> {
         use sha2::Digest;
         let wire_binding = sha2::Sha256::digest(payload).into();
         self.boss_activity_result(
+            id,
             self.enter_native_boss_activity(request, wire_binding)
                 .await
                 .map_err(|error| native_activity_failure(id, error))?,
         )
     }
 
-    fn boss_activity_result(&self, result: NativeActivityOutcome) -> BossActivityResult {
+    fn boss_activity_result(&self, id: u64, result: NativeActivityOutcome) -> BossActivityResult {
         match result {
-            NativeActivityOutcome::Refused(reason) => refusal(reason),
+            NativeActivityOutcome::Refused(reason) => refusal(id, reason),
             NativeActivityOutcome::Committed(commit) => {
                 self.publish_activity_commit(&commit).map_err(|()| {
                     CommandFailure::new(
@@ -604,17 +612,39 @@ fn boss_room_read_error(kind: u32, id: u64, error: DurabilityError) -> BossActiv
 }
 
 fn boss_read_refusal(phase: &'static str, id: u64, error: &DurabilityError) -> BossActivityResult {
-    super::operator_event(&format!(
-        "event=boss_activity_unavailable phase={phase} error={error:?} command_id={id}",
-    ));
-    if retryable_command_read(error) {
-        refusal(ActivityRefusal::ContentUnavailable)
-    } else {
-        Err(CommandFailure::coded(phase, error))
-    }
+    traced_refusal(
+        id,
+        phase,
+        ActivityRefusal::Retryable,
+        format_args!("{error:?}"),
+    )
 }
 
-fn refusal(reason: ActivityRefusal) -> BossActivityResult {
+fn boss_entry_read_refusal(
+    phase: &'static str,
+    id: u64,
+    error: CharacterProgressionError,
+) -> BossActivityResult {
+    let reason = match error {
+        CharacterProgressionError::AuthorityRejected => ActivityRefusal::AuthorityRejected,
+        _ => ActivityRefusal::Retryable,
+    };
+    traced_refusal(id, phase, reason, format_args!("{error:?}"))
+}
+
+pub(super) fn refusal(id: u64, reason: ActivityRefusal) -> BossActivityResult {
+    traced_refusal(id, "command", reason, format_args!("{reason:?}"))
+}
+
+fn traced_refusal(
+    id: u64,
+    phase: &'static str,
+    reason: ActivityRefusal,
+    cause: std::fmt::Arguments<'_>,
+) -> BossActivityResult {
+    super::operator_event(&format!(
+        "event=boss_activity_refused phase={phase} reason={reason:?} cause={cause} command_id={id}",
+    ));
     use wire::BossActivityRefusal as Refusal;
     let reason = match reason {
         ActivityRefusal::InvalidInput => Refusal::InvalidInput,
@@ -630,6 +660,9 @@ fn refusal(reason: ActivityRefusal) -> BossActivityResult {
         ActivityRefusal::Position => Refusal::Position,
         ActivityRefusal::Level => Refusal::Level,
         ActivityRefusal::Cooldown => Refusal::Cooldown,
+        ActivityRefusal::QuestAccess => Refusal::QuestAccess,
+        ActivityRefusal::BossChain => Refusal::BossChain,
+        ActivityRefusal::Retryable => Refusal::Retryable,
     };
     Ok((
         CommandStatus::Rejected,
@@ -662,11 +695,12 @@ mod tests {
     }
 
     #[test]
-    fn boss_lever_transient_room_read_returns_typed_refusal()
+    fn boss_lever_failed_room_read_returns_retryable_refusal()
     -> Result<(), Box<dyn std::error::Error>> {
         for error in [
             DurabilityError::RootUnavailable,
             DurabilityError::RootPassDeadlineExceeded,
+            DurabilityError::InvalidStoredState,
             DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement),
         ] {
             let (status, payload) = boss_room_read_error(wire::COMMAND_TYPE_BOSS_LEVER, 1, error)
@@ -675,13 +709,13 @@ mod tests {
             assert_eq!(
                 wire::decode_boss_activity_reply(&payload),
                 Ok(wire::BossActivityReply::Refused(
-                    wire::BossActivityRefusal::ContentUnavailable,
+                    wire::BossActivityRefusal::Retryable,
                 )),
             );
         }
         assert!(
             boss_room_read_error(
-                wire::COMMAND_TYPE_BOSS_LEVER,
+                wire::COMMAND_TYPE_BOSS_DEFEATED,
                 1,
                 DurabilityError::InvalidStoredState,
             )

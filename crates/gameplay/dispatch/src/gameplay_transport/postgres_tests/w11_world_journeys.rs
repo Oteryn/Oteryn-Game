@@ -221,7 +221,7 @@ async fn journey(admin: String, chain: &[(Room, &str)], soul_war: bool) -> TestR
         super::boss_activity_fixtures::exchange(&owner, &mut admitted, final_key, false).await?;
     assert_eq!(
         refused,
-        wire::BossActivityReply::Refused(wire::BossActivityRefusal::AuthorityRejected)
+        wire::BossActivityReply::Refused(wire::BossActivityRefusal::BossChain)
     );
     assert!(barrier.is_none());
 

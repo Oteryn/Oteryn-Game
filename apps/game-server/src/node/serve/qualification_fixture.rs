@@ -11,6 +11,8 @@ use crate::qualification_wild_spawn as wild_spawn;
 use oteryn_gameplay_domain::domain::forge_creature::ForgeCreature;
 use oteryn_gameplay_quests::quest::{rotten_blood, soul_war};
 
+const G35_ACCOUNT: &str = "01934f10-7c00-7000-8000-000000000023";
+
 pub(crate) const W11_BOSS_PROFILE: &str = "w11-boss-chains";
 pub(crate) const W11_BOSS_LEVEL: u32 = if soul_war::MINIMUM_LEVEL > rotten_blood::REQUIRED_LEVEL {
     soul_war::MINIMUM_LEVEL
@@ -31,6 +33,7 @@ fn request(bytes: &[u8]) -> Option<([u8; 16], &str)> {
 fn spell_build(profile: &str) -> Option<(&str, u32, bool)> {
     match profile {
         "c16c-sorcerer" => Some(("sorcerer", 100, false)),
+        "g35-knight" => Some(("knight", 500, false)),
         "w10-primal" => Some(("knight", 1000, false)),
         W11_BOSS_PROFILE => Some(("knight", W11_BOSS_LEVEL, false)),
         "explorer" => Some(("knight", 100, false)),
@@ -849,6 +852,15 @@ async fn prepare_build(
     }
     #[cfg(not(feature = "qualification-spawn"))]
     let _ = premium;
+    if profile == "g35-knight" {
+        let record = root
+            .read_current_character(authority, character)
+            .await
+            .map_err(qualification_build::debug)?;
+        if uuid_text(record.account_id.as_bytes()) != G35_ACCOUNT {
+            return Err("G35 preparation profile requires its dedicated account".into());
+        }
+    }
     let interpretation = qualification_build::retry_holder(
         Some(root),
         deadline,
@@ -872,6 +884,9 @@ async fn prepare_build(
         root, authority, proof, &current, spec, policy, deadline,
     )
     .await?;
+    if profile == "g35-knight" {
+        return Ok(());
+    }
     let gear: &[(u32, u32)] = if profile == "w10-primal" {
         qualification_build::prepare_w10_axe(
             root,

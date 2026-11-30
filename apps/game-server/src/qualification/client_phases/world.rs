@@ -11,6 +11,9 @@ mod full_e2ef3;
 #[path = "general_stats.rs"]
 mod general_stats;
 
+pub(super) mod harness_support;
+use harness_support::logout_retrying_busy;
+
 #[path = "creature_sweep.rs"]
 mod creature_sweep;
 #[path = "mp/mount.rs"]
@@ -623,15 +626,6 @@ fn near_locker(world: &BundleWorld, at: TilePos) -> bool {
     })
 }
 
-fn town_route_retry_delay(
-    disposition: StepDisposition,
-    stationary: bool,
-    attempt: u8,
-) -> Option<Duration> {
-    (disposition == StepDisposition::Rejected && stationary && attempt <= 5)
-        .then_some(Duration::from_millis(500))
-}
-
 struct HuntDeath {
     actor: crate::foundation::ExactActorRef,
     stamina: u16,
@@ -763,8 +757,17 @@ pub(crate) async fn request_fixture_control(
     operation: &'static str,
     argument: impl Into<Option<String>>,
 ) -> Result<String, String> {
+    request_fixture_control_at("NODE_BOOT_CONTROL_SOCKET", session, operation, argument).await
+}
+
+async fn request_fixture_control_at(
+    socket_env: &str,
+    session: String,
+    operation: &'static str,
+    argument: impl Into<Option<String>>,
+) -> Result<String, String> {
     let argument = argument.into();
-    let socket = required("NODE_BOOT_CONTROL_SOCKET").map_err(|error| error.to_string())?;
+    let socket = required(socket_env).map_err(|error| error.to_string())?;
     let script = Path::new(env!("CARGO_MANIFEST_DIR"))
         .join("../../tools/qualification/node_boot/provision.py");
     let output = tokio::task::spawn_blocking(move || {
@@ -832,31 +835,7 @@ async fn walk_with_landing_budget(
     let mut blocked = std::collections::BTreeSet::new();
     while let Some(direction) = path.pop_front() {
         let before = client.world_spatial().actor_position;
-        let movement = async {
-            let mut outcome = client.step_retrying(direction).await?;
-            for attempt in 1..=6 {
-                if outcome.disposition != StepDisposition::Rejected
-                    || client.world_spatial().actor_position != before
-                {
-                    break;
-                }
-                evidence(&format!(
-                    "town_route step_rejected attempt={attempt} direction={direction:?} from={before:?} expected={:?} actual={:?}",
-                    landing(tile(before)?, direction),
-                    client.world_spatial().actor_position,
-                ));
-                let Some(delay) = town_route_retry_delay(
-                    outcome.disposition,
-                    client.world_spatial().actor_position == before,
-                    attempt,
-                ) else {
-                    break;
-                };
-                tokio::time::sleep(delay).await;
-                outcome = client.step_retrying(direction).await?;
-            }
-            TestResult::Ok(outcome)
-        };
+        let movement = async { TestResult::Ok(client.step(direction).await?) };
         let outcome = match step_budget {
             Some(budget) => tokio::time::timeout(budget, movement).await.map_err(|_| {
                 format!("town route step deadline direction={direction:?} from={before:?}")
@@ -865,13 +844,17 @@ async fn walk_with_landing_budget(
         }?;
         let from = tile(before)?;
         let expected = landing(from, direction);
+        if outcome.disposition != StepDisposition::Moved {
+            evidence(&format!(
+                "ROUTE_STEP from={before:?} expected={expected:?} reply={outcome:?}"
+            ));
+        }
         if outcome.disposition == StepDisposition::Blocked
-            && client.world_spatial().actor_position == before
             && let Some(occupied) = expected
             && let Some(entities) = client.world_entities()
         {
             use oteryn_dev_client::EntityKind;
-            let visible_blockers: std::collections::BTreeSet<_> = entities
+            let blockers = entities
                 .iter()
                 .filter(|entity| {
                     &entity.entity.identity != entities.own_identity()
@@ -880,10 +863,17 @@ async fn walk_with_landing_budget(
                             EntityKind::Creature | EntityKind::Npc | EntityKind::Player
                         )
                 })
-                .filter_map(|entity| tile(entity.position).ok())
-                .collect();
-            if visible_blockers.contains(&occupied)
-                && blocked.len() < 8
+                .filter_map(|entity| Some((tile(entity.position).ok()?, entity.entity)))
+                .collect::<Vec<_>>();
+            let occupant = harness_support::route_occupant(
+                client.world_spatial().actor_position == before,
+                blockers
+                    .iter()
+                    .filter_map(|&(at, id)| (at == occupied).then_some(id)),
+            )?;
+            let visible_blockers: std::collections::BTreeSet<_> =
+                blockers.into_iter().map(|(at, _)| at).collect();
+            if blocked.len() < 8
                 && blocked.insert(occupied)
                 && let Some(detour) = route_around_occupant(
                     from,
@@ -894,6 +884,9 @@ async fn walk_with_landing_budget(
                     &landing,
                 )
             {
+                evidence(&format!(
+                    "ROUTE_DETOUR occupant={occupant:?} tile={occupied:?}"
+                ));
                 path = detour.into();
                 continue;
             }
@@ -926,56 +919,173 @@ pub(super) fn is_logout_rest_tile(world: &BundleWorld, at: TilePos) -> bool {
         .is_some_and(|tile| tile.protection_zone() && !tile.no_logout())
 }
 
-pub(super) async fn logout_retrying_busy(
-    client: &mut oteryn_dev_client::DevClientSession,
-) -> TestResult<(
-    Option<oteryn_protocol_oteryn::logout::LogoutResult>,
-    String,
-    usize,
-    bool,
-)> {
-    logout_retrying_busy_observed(client, None).await
+/// Use on mechanic commands that are expected to succeed on their first attempt.
+pub(super) fn require_mechanic_acceptance(
+    status: oteryn_protocol_oteryn::CommandStatus,
+    operation: &str,
+) -> TestResult {
+    if status == oteryn_protocol_oteryn::CommandStatus::Accepted {
+        Ok(())
+    } else {
+        Err(format!("{operation} refused on first attempt: {status:?}").into())
+    }
 }
 
+type LogoutResult = oteryn_protocol_oteryn::logout::LogoutResult;
+type LogoutAttempt = (Option<LogoutResult>, String);
+type LogoutReport = (Option<LogoutResult>, String, usize, bool);
 type LogoutObserver<'a> = dyn FnMut(usize, &str) + 'a;
 
-pub(super) async fn logout_retrying_busy_observed(
+/// Mechanic and durability checks observe the first command result.
+pub(super) async fn logout_once(
+    client: &mut oteryn_dev_client::DevClientSession,
+) -> TestResult<LogoutReport> {
+    logout_attempts(
+        None,
+        async |_| {
+            let outcome = client.session_mut().logout().await?;
+            Ok((outcome.result, format!("{outcome:?}")))
+        },
+        |_| {},
+    )
+    .await
+}
+
+/// Fixture setup and cleanup can wait for an explicit transient Busy reply.
+pub(super) async fn fixture_logout_retrying_busy(
+    client: &mut oteryn_dev_client::DevClientSession,
+) -> TestResult<LogoutReport> {
+    fixture_logout_retrying_busy_observed(client, None).await
+}
+
+pub(super) async fn fixture_logout_retrying_busy_observed(
     client: &mut oteryn_dev_client::DevClientSession,
     mut observe: Option<&mut LogoutObserver<'_>>,
-) -> TestResult<(
-    Option<oteryn_protocol_oteryn::logout::LogoutResult>,
-    String,
-    usize,
-    bool,
-)> {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-
+) -> TestResult<LogoutReport> {
     let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
-    let mut attempts = 0;
-    loop {
-        attempts += 1;
-        let outcome = client.session_mut().logout().await.map_err(|error| {
-            if let Some(observe) = observe.as_mut() {
-                observe(attempts, &format!("command_error={error}"));
+    logout_attempts(
+        Some(deadline),
+        async |attempt| {
+            if attempt > 1 {
+                client
+                    .service_liveness(Duration::from_millis(250))
+                    .await
+                    .map_err(|error| {
+                        format!("fixture logout Busy retry liveness failed: {error}")
+                    })?;
             }
-            format!("logout attempt {attempts} failed: {error}")
-        })?;
-        if let Some(observe) = observe.as_mut() {
-            observe(attempts, &format!("reply={outcome:?}"));
-        }
-        if outcome.result != Some(LogoutResult::Busy) {
-            return Ok((outcome.result, format!("{outcome:?}"), attempts, false));
-        }
-        if tokio::time::Instant::now() >= deadline {
-            return Ok((outcome.result, format!("{outcome:?}"), attempts, true));
-        }
-        client.service_liveness(Duration::from_millis(250)).await
-            .map_err(|error| {
+            let outcome = client.session_mut().logout().await.map_err(|error| {
                 if let Some(observe) = observe.as_mut() {
-                    observe(attempts, &format!("busy_liveness_error={error}"));
+                    observe(attempt, &format!("command_error={error}"));
                 }
-                format!("logout Busy retry liveness failed after attempt {attempts}: {outcome:?}; error={error}")
+                format!("logout attempt {attempt} failed: {error}")
             })?;
+            let detail = format!("{outcome:?}");
+            if let Some(observe) = observe.as_mut() {
+                observe(attempt, &format!("reply={detail}"));
+            }
+            Ok((outcome.result, detail))
+        },
+        |attempt| {
+            evidence(&format!(
+                "FIXTURE_RETRY step=logout reason=busy attempt={attempt}"
+            ));
+        },
+    )
+    .await
+}
+
+async fn logout_attempts(
+    fixture_deadline: Option<tokio::time::Instant>,
+    mut logout: impl AsyncFnMut(usize) -> TestResult<LogoutAttempt>,
+    mut fixture_retry: impl FnMut(usize),
+) -> TestResult<LogoutReport> {
+    let mut attempts = 1;
+    loop {
+        let (result, detail) = logout(attempts).await?;
+        if result != Some(LogoutResult::Busy) {
+            return Ok((result, detail, attempts, false));
+        }
+        let Some(deadline) = fixture_deadline else {
+            return Err(format!("mechanic logout refused Busy on first attempt: {detail}").into());
+        };
+        if tokio::time::Instant::now() >= deadline {
+            return Ok((result, detail, attempts, true));
+        }
+        attempts += 1;
+        fixture_retry(attempts);
+    }
+}
+
+#[cfg(test)]
+mod logout_attempt_tests {
+    use super::*;
+
+    #[test]
+    fn required_mechanic_reply_rejects_nonaccepted_status() {
+        use oteryn_protocol_oteryn::CommandStatus;
+        assert!(require_mechanic_acceptance(CommandStatus::Accepted, "badge-query").is_ok());
+        assert!(require_mechanic_acceptance(CommandStatus::Rejected, "badge-query").is_err());
+        assert!(
+            require_mechanic_acceptance(CommandStatus::DuplicateReplay, "badge-query").is_err()
+        );
+    }
+
+    #[tokio::test]
+    async fn mechanic_busy_stops_after_one_attempt() -> TestResult {
+        let retries = std::cell::Cell::new(0);
+        let outcome = logout_attempts(
+            None,
+            async |attempt| {
+                assert_eq!(attempt, 1);
+                Ok((Some(LogoutResult::Busy), String::new()))
+            },
+            |_| retries.set(retries.get() + 1),
+        )
+        .await;
+        assert!(outcome.is_err());
+        assert_eq!(retries.get(), 0);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn fixture_busy_retry_is_observed_before_the_next_attempt() -> TestResult {
+        let deadline = tokio::time::Instant::now() + Duration::from_secs(15);
+        let retries = std::cell::Cell::new(0);
+        let outcome = logout_attempts(
+            Some(deadline),
+            async |attempt| {
+                assert_eq!(retries.get(), attempt - 1);
+                let result = if attempt == 1 {
+                    LogoutResult::Busy
+                } else {
+                    LogoutResult::Accepted
+                };
+                Ok((Some(result), String::new()))
+            },
+            |attempt| retries.set(attempt - 1),
+        )
+        .await?;
+        assert_eq!(outcome.0, Some(LogoutResult::Accepted));
+        assert_eq!(outcome.2, 2);
+        assert_eq!(retries.get(), 1);
+        Ok(())
+    }
+
+    #[tokio::test]
+    async fn expired_fixture_busy_is_not_retried() -> TestResult {
+        let retries = std::cell::Cell::new(0);
+        let outcome = logout_attempts(
+            Some(tokio::time::Instant::now()),
+            async |_| Ok((Some(LogoutResult::Busy), String::new())),
+            |_| retries.set(retries.get() + 1),
+        )
+        .await?;
+        assert_eq!(retries.get(), 0);
+        assert_eq!(outcome.0, Some(LogoutResult::Busy));
+        assert_eq!(outcome.2, 1);
+        assert!(outcome.3);
+        Ok(())
     }
 }
 
@@ -1083,7 +1193,8 @@ pub(super) async fn journeys(
         )
         .into());
     }
-    let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
+    let (result, logout, attempts, busy_timed_out) =
+        fixture_logout_retrying_busy(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("first town entry logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
@@ -3430,6 +3541,16 @@ async fn profile_journey(
                 format!("profile combat lock did not settle before logout: {logout:?}").into(),
             );
         }
+        if !matches!(
+            logout.result,
+            Some(LogoutResult::Busy | LogoutResult::InFight { .. })
+        ) {
+            return Err(format!("profile fixture logout refused: {logout:?}").into());
+        }
+        evidence(&format!(
+            "FIXTURE_RETRY step=profile-combat-logout reply={:?}",
+            logout.result
+        ));
         client.service_liveness(Duration::from_millis(100)).await?;
         client.take_events();
     }
@@ -3440,7 +3561,8 @@ async fn profile_journey(
     })
     .ok_or("profile journey has no return route")?;
     walk(&mut client, world, &back).await?;
-    let (result, logout, attempts, busy_timed_out) = logout_retrying_busy(&mut client).await?;
+    let (result, logout, attempts, busy_timed_out) =
+        fixture_logout_retrying_busy(&mut client).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("profile journey logout refused: {logout}; attempts={attempts}; busy_timed_out={busy_timed_out}").into());
     }
@@ -3803,27 +3925,6 @@ fn qualification_nbfix_fresh_grants_for_reconnects_and_colliding_tags() -> TestR
         assert_eq!(attempt[8] >> 6, 2);
     }
     Ok(())
-}
-
-#[cfg(test)]
-#[test]
-fn qualification_nbroute_retries_only_stationary_rejections_with_a_bound() {
-    for attempt in 1..=6 {
-        assert_eq!(
-            town_route_retry_delay(StepDisposition::Rejected, true, attempt),
-            (attempt <= 5).then_some(Duration::from_millis(500)),
-        );
-        for disposition in [StepDisposition::Moved, StepDisposition::Blocked] {
-            assert_eq!(town_route_retry_delay(disposition, true, attempt), None);
-        }
-        for disposition in [
-            StepDisposition::Moved,
-            StepDisposition::Blocked,
-            StepDisposition::Rejected,
-        ] {
-            assert_eq!(town_route_retry_delay(disposition, false, attempt), None);
-        }
-    }
 }
 
 #[cfg(test)]
