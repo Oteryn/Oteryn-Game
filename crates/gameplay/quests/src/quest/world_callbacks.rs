@@ -103,7 +103,7 @@ pub use effects::{
     CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
     EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence,
     MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
-    RewardDoor, TargetTransform,
+    RewardDoor, StepInTransition, TargetTransform,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -969,6 +969,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
         "../../../../../content/quests/world-callbacks/source-outfits.json"
     ))?);
     callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/step-in-transitions.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/threatened-dreams-mosaic-treasure.json"
     ))?);
     callbacks.extend(parse_with_provenance(
@@ -1464,6 +1467,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 || callback.storage.iter().any(|storage| storage.read_only))
                 && (!callback.is_read_only()
                     || (callback.teleport.is_none()
+                        && !callback.effects.force_failure_teleport
                         && !(callback.trigger == Trigger::Use
                             && callback.effects.is_empty()
                             && callback.success_message.is_some()

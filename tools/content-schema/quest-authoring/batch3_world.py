@@ -13,6 +13,7 @@ from pathlib import Path
 WORLD = 'content/quests/world-callbacks.json'
 INDEX = 'content/quests/world-callbacks/batch3-index.json'
 GNOMEBASE = 'content/quests/world-callbacks/bigfoot-gnomebase.json'
+STEP_INS = 'content/quests/world-callbacks/step-in-transitions.json'
 SCHEMA = 'OTERYN_QUESTS3_WORLD_INDEX/v1'
 PIN = 'crystal:201189f871d23597b82caf88fd611454a2ddefb8:'
 
@@ -99,7 +100,47 @@ def compile_callbacks(existing, previous, shards):
     return {'schema': 1, 'callbacks': sorted(callbacks, key=lambda row: row['key'])}, {'schema': SCHEMA, 'sources': sources}
 
 
-def outputs(root):
+def step_in_callbacks(root):
+    held = root / 'content/quests/world-callbacks-held'
+    marapur = read(held / 'batch3-b-marapur.json')
+    [ramp] = [row for row in marapur['callbacks']
+              if row['key'] == 'oteryn:quest-callback/marapur-north-temple-ramp']
+    [ramp_witness] = [hold['map_witness'] for hold in marapur['holds']
+                      if ramp['key'] in hold.get('callback_keys', [])]
+    if (ramp_witness['position'] != ramp['selector']['position']
+            or ramp_witness['source_destination'] != ramp['teleport']):
+        raise ValueError('Marapur ramp source position or destination drift')
+    ramp['selector']['native'] = {
+        'position': ramp_witness['position'],
+        'ordinal': ramp_witness['ordinal'],
+        'appearance': ramp_witness['source_item_id'],
+    }
+    ramp['effects'] = {'step_in_transition': 'floor_change'}
+
+    isles = read(held / 'batch3-b-the_shattered_isles_quest.json')
+    barriers = [row for row in isles['callbacks']
+                if row['key'].startswith('oteryn:quest-callback/shattered-isles-energy-barrier-')]
+    [barrier_witness] = [hold for hold in isles['holds']
+                         if 'source_presentation' in hold
+                         and hold['source_presentation']['on'] == 'failed_counterspell_guard']
+    if {row['key'] for row in barriers} != set(barrier_witness['callback_keys']):
+        raise ValueError('Counterspell barrier source coverage drift')
+    cues = read(root / 'tools/content-schema/native-gameplay/spell-cues.json')
+    presentation = barrier_witness['source_presentation']
+    [effect] = {cue['value'] for cue in cues['records']
+                if cue['kind'] == 'effect' and cue['source_enum'] == presentation['effect']}
+    for row in barriers:
+        row['return_on_failure'] = True
+        row['effects'] = {'force_failure_teleport': True, 'failure_magic': effect}
+        row['sources'].append(presentation['source'])
+    return {'schema': 1, 'callbacks': sorted([ramp, *barriers], key=lambda row: row['key'])}
+
+
+def outputs(root, *, step_ins_only=False):
+    encode = lambda value: json.dumps(value, ensure_ascii=False, indent=2) + '\n'
+    step_ins = encode(step_in_callbacks(root))
+    if step_ins_only:
+        return {STEP_INS: step_ins}
     index = read(root / INDEX) if (root / INDEX).exists() else {'schema': SCHEMA, 'sources': []}
     # Each quest compiler emits only enabled rows here. Its separate authoring
     # source may also retain held branches, which must never enter the runtime.
@@ -125,17 +166,20 @@ def outputs(root):
             raise ValueError(f'QUESTPC callback source changed: {name}')
         shards[name] = {'schema': 1, 'callbacks': callbacks}
     world, index = compile_callbacks(read(root / WORLD), index, shards)
-    encode = lambda value: json.dumps(value, ensure_ascii=False, indent=2) + '\n'
-    return {WORLD: encode(world), INDEX: encode(index), GNOMEBASE: gnomebase_output(root)}
+    return {WORLD: encode(world), INDEX: encode(index), GNOMEBASE: gnomebase_output(root),
+            STEP_INS: step_ins}
 
 
 def main():
     parser = argparse.ArgumentParser(description=__doc__)
     parser.add_argument('--check', action='store_true')
-    parser.add_argument('--gnomebase-only', action='store_true')
+    only = parser.add_mutually_exclusive_group()
+    only.add_argument('--gnomebase-only', action='store_true')
+    only.add_argument('--step-ins-only', action='store_true')
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[3]
-    documents = {GNOMEBASE: gnomebase_output(root)} if args.gnomebase_only else outputs(root)
+    documents = ({GNOMEBASE: gnomebase_output(root)} if args.gnomebase_only
+                 else outputs(root, step_ins_only=args.step_ins_only))
     for name, text in documents.items():
         path = root / name
         if args.check:
