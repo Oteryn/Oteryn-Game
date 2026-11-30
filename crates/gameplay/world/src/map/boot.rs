@@ -1151,10 +1151,12 @@ impl BundleCollisionIndexExt for BundleCollisionIndex {
         {
             return None;
         }
+        // Map views must stay within the footprint covered by the copied facts.
+        let projection_base = Arc::new(source.base.activity_region(bounds)?);
         let map = Arc::new(
             BundleMap {
                 entry_start: source.map.entry_start,
-                overlay: ChannelOverlay::for_scope(Arc::clone(&source.base), scope),
+                overlay: ChannelOverlay::for_scope(projection_base, scope),
                 facts: source.map.facts.activity_copy(bounds),
                 floors: source.map.floors.clone(),
                 spell_tiles: Arc::new(source.map.spell_tiles.fork_without_phases()),
@@ -2433,12 +2435,14 @@ pub mod tests {
         let other_scope = crate::foundation::RuntimeScopeRefV1::instance(world, id(10))
             .map_err(|error| format!("{error:?}"))?;
         let activity = index
-            .fork_activity(scope, [0, 0, 8, 0, 7, 7])
+            .fork_activity(scope, [0, 0, 6, 0, 7, 7])
             .ok_or("private activity map")?;
         let other = index
             .fork_activity(other_scope, [0, 0, 8, 0, 7, 7])
             .ok_or("second private map")?;
         assert_eq!(activity.map().overlay.runtime_scope(), scope);
+        assert!(index.map().overlay.base().tile(7, 0, -7).is_some());
+        assert!(activity.map().overlay.base().tile(7, 0, -7).is_none());
         assert_eq!(other.map().overlay.runtime_scope(), other_scope);
         assert!(!std::ptr::eq(activity.map(), index.map()));
         assert!(!std::ptr::eq(activity.map(), other.map()));

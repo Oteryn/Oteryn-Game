@@ -180,8 +180,9 @@ async fn observe_once(
         failure,
         "fence",
     )?;
+    let in_house = admission.runtime.lock().await.house_actor_state(observer, session).is_ok();
     let own = read_state_result(
-        house::read_state(admission, own_fence, content.earned_grant_keys()).await,
+        house::read_state(admission, own_fence, content.earned_grant_keys(), in_house).await,
         failure,
     )?;
     let catalogue = note_none(
@@ -315,7 +316,8 @@ async fn observe_once(
         {
             return note_none(None, "fence");
         }
-        let current = match house::read_state(admission, fence, content.earned_grant_keys()).await {
+        let in_house = runtime.house_actor_state(*actor, target_session).is_ok();
+        let current = match house::read_state(admission, fence, content.earned_grant_keys(), in_house).await {
             // Another player between its durable death and the respawn placement has no
             // observable appearance yet: it gets no binding, as a hidden player does, and
             // the observer's projection is not lost to it.
@@ -325,7 +327,6 @@ async fn observe_once(
             }
             result => read_state_result(result, failure)?,
         };
-        let in_house = runtime.house_actor_state(*actor, target_session).is_ok();
         let player = if in_house {
             note_none(
                 states
@@ -420,7 +421,7 @@ async fn observe_once(
         }
         // The selection and root are re-read after observer preparation. Runtime pin,
         // incarnation and condition state stay locked through this bounded DB read.
-        let reread = match house::read_state(admission, fence, content.earned_grant_keys()).await {
+        let reread = match house::read_state(admission, fence, content.earned_grant_keys(), in_house).await {
             Err(ReadFailure::RespawnPending) if target_session != session => {
                 skipped.push(entity);
                 continue;

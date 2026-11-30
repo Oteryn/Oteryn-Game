@@ -6,11 +6,22 @@ pub(in crate::gameplay_transport::appearance_change) async fn read_state(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     fence: CurrentCharacterGameplayFence,
     grant_keys: Vec<String>,
+    in_house: bool,
 ) -> Result<Option<CurrentCharacterAppearance>, super::ReadFailure> {
     // Each owner attempts holder acquisition once. A caller may wait only after
     // returning from its projection attempt and releasing the runtime guards.
-    let result = match fence.runtime_scope {
-        RuntimeScopeRefV1::Channel { .. } => {
+    let result = if in_house {
+        admission
+            .root
+            .read_current_house_character_appearance_state(
+                admission.character,
+                admission.holder,
+                fence,
+                *admission.channel_id.as_bytes(),
+                grant_keys,
+            )
+            .await
+    } else {
             admission
                 .root
                 .read_current_character_appearance_state(
@@ -20,24 +31,11 @@ pub(in crate::gameplay_transport::appearance_change) async fn read_state(
                     grant_keys,
                 )
                 .await
-        }
-        RuntimeScopeRefV1::Instance { .. } => {
-            admission
-                .root
-                .read_current_house_character_appearance_state(
-                    admission.character,
-                    admission.holder,
-                    fence,
-                    *admission.channel_id.as_bytes(),
-                    grant_keys,
-                )
-                .await
-        }
     };
     match result {
         Err(AppearanceWriteError::Unavailable(crate::durability::DurabilityError::Database(
             crate::durability::SqlxFailureClass::RetryableStatement,
-        ))) if matches!(fence.runtime_scope, RuntimeScopeRefV1::Instance { .. }) => {
+        ))) if in_house => {
             Err(super::ReadFailure::HouseAccessBusy)
         }
         Ok(state) => Ok(Some(state)),
@@ -63,7 +61,7 @@ pub(in crate::gameplay_transport::appearance_change) fn current_runtime_for_read
     fence: &CurrentCharacterGameplayFence,
     content: &NativeCosmeticsView,
 ) -> bool {
-    if matches!(fence.runtime_scope, RuntimeScopeRefV1::Channel { .. }) {
+    if runtime.binding().runtime_scope() == fence.runtime_scope {
         return current_runtime(runtime, actor, session, fence, content);
     }
     runtime

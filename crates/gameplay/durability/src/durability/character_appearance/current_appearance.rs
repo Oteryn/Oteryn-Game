@@ -7,7 +7,7 @@ use oteryn_protocol_oteryn::cyclopedia_character::gallery::owned::Source;
 
 #[derive(Clone, Copy)]
 enum ReadScope {
-    Channel { gallery: bool },
+    Gameplay { gallery: bool },
     House { origin_channel: [u8; 16] },
 }
 
@@ -44,7 +44,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         grant_keys: Vec<String>,
     ) -> Result<CurrentCharacterAppearance, AppearanceWriteError> {
-        self.read_appearance_state_in_scope(authority, node, fence, grant_keys, ReadScope::Channel { gallery: false })
+        self.read_appearance_state_in_scope(authority, node, fence, grant_keys, ReadScope::Gameplay { gallery: false })
             .await
     }
 
@@ -56,7 +56,7 @@ impl DurabilityRoot {
         fence: CurrentCharacterGameplayFence,
         grant_keys: Vec<String>,
     ) -> Result<CurrentCharacterAppearance, AppearanceWriteError> {
-        self.read_appearance_state_in_scope(authority, node, fence, grant_keys, ReadScope::Channel { gallery: true })
+        self.read_appearance_state_in_scope(authority, node, fence, grant_keys, ReadScope::Gameplay { gallery: true })
             .await
     }
 
@@ -92,7 +92,8 @@ impl DurabilityRoot {
         if fence.character_lease_generation == 0
             || !matches!(
                 (scope, fence.runtime_scope),
-                (ReadScope::Channel { .. }, RuntimeScopeRefV1::Channel { .. })
+                (ReadScope::Gameplay { .. }, RuntimeScopeRefV1::Channel { .. })
+                    | (ReadScope::Gameplay { gallery: false }, RuntimeScopeRefV1::Instance { .. })
                     | (ReadScope::House { .. }, RuntimeScopeRefV1::Instance { .. })
             )
         {
@@ -106,12 +107,12 @@ impl DurabilityRoot {
             .run(move |holder, deadline| {
                 Box::pin(async move {
                     let mut tx = match scope {
-                        ReadScope::Channel { .. } => super::super::db::begin_observation_transaction(holder, deadline).await?,
+                        ReadScope::Gameplay { .. } => super::super::db::begin_observation_transaction(holder, deadline).await?,
                         ReadScope::House { .. } => super::super::db::begin_locking_observation_transaction(holder, deadline).await?,
                     };
                     super::super::character_authority::observe_recovery_fence(&mut tx, &recovery).await?;
                     let root = match scope {
-                        ReadScope::Channel { .. } => super::super::character_progression::observe_fenced_root(
+                        ReadScope::Gameplay { .. } => super::super::character_progression::observe_fenced_root(
                             &mut tx, &fence.item_fence(), Some(fence.expected_character_revision.get()), &node,
                         ).await?,
                         ReadScope::House { origin_channel } => {
@@ -150,7 +151,7 @@ impl DurabilityRoot {
                     };
                     let (earned, earned_sources) = earned_unlocks::read_with_sources(&mut tx, fence.character_id, &grant_keys)
                         .await.map_err(read_storage_error)?.into_iter().unzip();
-                    let familiar_looks = if matches!(scope, ReadScope::Channel { gallery: true }) {
+                    let familiar_looks = if matches!(scope, ReadScope::Gameplay { gallery: true }) {
                         let familiar = super::super::character_familiar::read_familiar_projection(&mut tx, fence.character_id).await?;
                         if familiar.committed_character_revision().is_some_and(|revision| revision.get() > root.revision) {
                             return Err(DurabilityError::InvalidStoredState);

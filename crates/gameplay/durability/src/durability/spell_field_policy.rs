@@ -67,9 +67,20 @@ pub async fn read_world_field_policy_in_transaction(
     scope: RuntimeScopeRefV1,
     generation: u64,
 ) -> Result<Option<WorldFieldPolicyData>, DurabilityError> {
-    let RuntimeScopeRefV1::Channel { world_id, .. } = scope else {
+    if !matches!(scope, RuntimeScopeRefV1::Channel { .. }) {
         return Err(DurabilityError::Unavailable);
-    };
+    }
+    read_published_world_policy_in_transaction(tx, root, scope, generation).await
+}
+
+/// Read the World policy bound to a current Channel or activity runtime guard.
+pub(super) async fn read_published_world_policy_in_transaction(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    scope: RuntimeScopeRefV1,
+    generation: u64,
+) -> Result<Option<WorldFieldPolicyData>, DurabilityError> {
+    let world_id = scope.world_id();
     let guard = super::admission_authority_guards::AdmissionGuardStore::from_root(root.clone())
         .load_locked(tx, &AdmissionAuthorityGuardKeyV1::Runtime(scope))
         .await?

@@ -106,7 +106,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Some(false);
         }
         let (_, content) = self.appearance_context()?;
-        let state = observation::read_state(self, fence, content.earned_grant_keys())
+        let house = matches!(
+            fence.runtime_scope,
+            crate::foundation::RuntimeScopeRefV1::Instance { .. }
+        );
+        let state = observation::read_state(self, fence, content.earned_grant_keys(), house)
             .await
             .ok()??;
         let (base, _) = catalogue::base(&content, &state);

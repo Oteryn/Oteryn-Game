@@ -1,7 +1,10 @@
 //! Current same-transaction PvP observations and write-ahead harm, shared by swings and spells.
 use super::admission_journal::party_target_binding::current_colocated_party_character_in_transaction;
 use super::character_progression::CharacterProgressionError;
-use super::spell_field_policy::{FieldWorldType, read_world_field_policy_in_transaction};
+use super::spell_field_policy::{
+    FieldWorldType, read_published_world_policy_in_transaction,
+    read_world_field_policy_in_transaction,
+};
 use super::spell_item_transaction::{SpellItemAuthority, SpellItemError, check_transaction};
 use super::{DurabilityError, DurabilityRoot};
 use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
@@ -23,7 +26,7 @@ pub async fn read_expert_pvp_context_in_transaction(
     authority: &SpellItemAuthority,
 ) -> Result<(WorldPvpType, bool)> {
     check_transaction(tx, authority).await?;
-    let policy = read_world_field_policy_in_transaction(
+    let policy = read_published_world_policy_in_transaction(
         tx,
         root,
         authority.runtime_scope(),
