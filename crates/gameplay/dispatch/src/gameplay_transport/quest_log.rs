@@ -11,8 +11,8 @@
 //!   closes at every reconnect and transfer, and the last payload sent.
 //! - **Query.** Over the rate, malformed, with the copy not loaded, or naming a quest that is not
 //!   listed, a query is `REJECTED` with an empty payload and changes nothing. Otherwise it is
-//!   `ACCEPTED` with an empty payload and the whole domain follows as a delta. ListOnly instead
-//!   returns a bounded list-only result without changing the view, tracked set or revision.
+//!   `ACCEPTED` with an empty payload and the whole domain follows as a delta. Read-only queries
+//!   return bounded results without changing the view, tracked set or revision.
 //! - **Refresh.** Every [`QUEST_LOG_REFRESH`] the connection asks the owner for a copy changed
 //!   since the one it projected; a committed receipt that changes what the domain shows sends a
 //!   delta.
@@ -26,7 +26,7 @@ use oteryn_protocol_oteryn::quest_log::{
     MAX_QUEST_LINE_BYTES, MAX_QUEST_LOG_QUERIES_PER_SECOND, MAX_TRACKED_MISSIONS,
     MAX_TRACKED_QUESTS, QuestLine, QuestListEntry, QuestLog, QuestLogQuery, QuestLogView,
     QuestMission, TrackedMission, encode_quest_log, encode_quest_log_missions,
-    worst_case_line_bytes,
+    encode_quest_mission_track, worst_case_line_bytes,
 };
 use tokio::time::{Duration, Instant};
 
@@ -302,6 +302,29 @@ impl QuestLogState {
         .ok()
     }
 
+    pub(super) fn first_unfinished_mission(
+        &self,
+        observation: QuestLogObservation,
+        quest_index: u32,
+    ) -> Option<Vec<u8>> {
+        let QuestLogObservation::Changed(source) = observation else {
+            return None;
+        };
+        if !self.mission_tracking {
+            return None;
+        }
+        let line = source.content.0.line(&*source.copy, quest_index)?;
+        let pair = line
+            .missions
+            .iter()
+            .find(|mission| !mission.done)
+            .map(|mission| TrackedMission {
+                quest_index,
+                mission_index: mission.index,
+            });
+        encode_quest_mission_track(pair.as_slice()).ok()
+    }
+
     /// The domain 16 snapshot of a new connection: no view, the carried tracked quests, above
     /// every revision the session has seen.
     pub fn snapshot(
@@ -408,7 +431,7 @@ impl QuestLogState {
         let content = &*source.content.0;
         let (view, tracked) = match query {
             QuestLogQuery::List => (Some(RequestedView::List), continuity.tracked),
-            QuestLogQuery::ListOnly => return None,
+            QuestLogQuery::ListOnly | QuestLogQuery::FirstUnfinishedMission { .. } => return None,
             QuestLogQuery::Quest { quest_index } => {
                 if !content.is_listed(&*source.copy, *quest_index) {
                     return None;

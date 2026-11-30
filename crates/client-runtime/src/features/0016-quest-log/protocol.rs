@@ -8,6 +8,12 @@ impl QuestState {
         let known = match query {
             QuestLogQuery::List | QuestLogQuery::ListOnly => true,
             QuestLogQuery::Quest { quest_index } => self.known(*quest_index),
+            QuestLogQuery::FirstUnfinishedMission { quest_index } => {
+                if !self.mission_tracking {
+                    return Err(QuestRefusal::CapabilityNotSelected);
+                }
+                self.known(*quest_index)
+            }
             QuestLogQuery::Track { .. } if self.mission_tracking => {
                 return Err(QuestRefusal::Malformed);
             }
@@ -40,11 +46,14 @@ pub async fn send<S: SessionStream>(
         (CAPABILITY_QUEST_LOG_V1, COMMAND_TYPE_QUEST_LOG_QUERY)
     };
     let result = session.gated_command(capability, command, payload).await?;
-    let list_only = matches!(decode_quest_log_query(payload), Ok(QuestLogQuery::ListOnly));
-    let valid = if list_only && result.status == CommandStatus::Accepted {
-        valid_list_only(&result.payload)
-    } else {
-        result.payload.is_empty()
+    let valid = match (result.status, decode_quest_log_query(payload)) {
+        (CommandStatus::Accepted, Ok(QuestLogQuery::ListOnly)) => valid_list_only(&result.payload),
+        (CommandStatus::Accepted, Ok(QuestLogQuery::FirstUnfinishedMission { quest_index })) => {
+            decode_quest_mission_track(&result.payload).is_ok_and(|pairs| {
+                pairs.is_empty() || (pairs.len() == 1 && pairs[0].quest_index == quest_index)
+            })
+        }
+        _ => result.payload.is_empty(),
     };
     if !valid {
         return Err(SessionError::InconsistentCommandResult {

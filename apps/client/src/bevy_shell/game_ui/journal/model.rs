@@ -175,11 +175,18 @@ pub(super) fn quests(panel: &QuestPanel, page: usize, hide_completed: bool) -> P
             .nth(1)
             .unwrap_or("Quest request refused; refresh the list.")
             .to_owned()
-    } else if let Some(cap) = panel.mission_removal_cap {
+    } else if let Some(cap) = panel
+        .mission_removal_cap
+        .map(|cap| panel.mission_tracking_cap.unwrap_or(cap))
+    {
         let remaining = panel.state.log.tracked.len() - panel.mission_removals.len();
         let excess = remaining.saturating_sub(cap);
-        let plural = if excess == 1 { "" } else { "s" };
-        format!("Untrack {excess} more mission{plural} to keep {cap}.")
+        if excess == 0 {
+            "Applying staged removals…".into()
+        } else {
+            let plural = if excess == 1 { "" } else { "s" };
+            format!("Untrack {excess} more mission{plural} to keep {cap}.")
+        }
     } else {
         format!(
             "{} quests · {} completed · {} hidden · {} tracked · Page {} / {}",

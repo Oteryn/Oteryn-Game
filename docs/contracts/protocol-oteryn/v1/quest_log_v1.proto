@@ -109,6 +109,10 @@ message QuestLogQueryV1 {
     // Read-only tracker discovery: result is a list-only QuestLogV1 (<=10244 bytes).
     // Does not change the connection view, tracked set or domain revision.
     QuestLogListV1 list_only = 4;
+    // Requires capability 577. Returns a QuestMissionTrackV1 with the first visible,
+    // unfinished mission, or an empty message when the listed quest has none.
+    // Leaves the journal view, tracking and domain revision intact.
+    QuestLogQuestV1 first_unfinished_mission = 5;
   }
 }
 

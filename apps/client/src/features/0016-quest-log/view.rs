@@ -6,12 +6,15 @@ pub(super) fn mission_allowance(mailbox: &crate::play::mailbox::Mailbox) -> Opti
         return None;
     }
     let reported_cap = mailbox.quest.mission_tracking_cap_observed
-        .filter(|at| at.elapsed() < std::time::Duration::from_secs(30))
         .zip(mailbox.quest.mission_tracking_cap);
     #[cfg(bevy_shell)]
     if let Some((observed_at, premium)) = mailbox.premium_game.view.current_quest_tracker_premium()
-        && reported_cap.is_none_or(|(reported_at, _)| observed_at >= reported_at)
     {
+        if let Some((reported_at, cap)) = reported_cap
+            && reported_at > observed_at
+        {
+            return Some(cap);
+        }
         use oteryn_client_ui::quest_log::{MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS};
         return Some(if premium {
             MAX_PREMIUM_TRACKED_MISSIONS
@@ -19,7 +22,9 @@ pub(super) fn mission_allowance(mailbox: &crate::play::mailbox::Mailbox) -> Opti
             MAX_FREE_TRACKED_MISSIONS
         });
     }
-    reported_cap.map(|(_, cap)| cap)
+    reported_cap
+        .filter(|(at, _)| at.elapsed() < std::time::Duration::from_secs(30))
+        .map(|(_, cap)| cap)
 }
 
 impl PlayLink {
@@ -102,7 +107,10 @@ impl PlayLink {
             let premium = &mailbox.premium_game;
             mailbox.quest.state.mission_tracking
                 && (mailbox.quest.open || mailbox.quest.tracker_open)
-                && !premium.view.fresh()
+                && (!premium.view.fresh()
+                    || premium.view.current_quest_tracker_premium().is_some_and(|(observed_at, _)| {
+                        mailbox.quest.mission_tracking_cap_observed.is_some_and(|reported_at| reported_at > observed_at)
+                    }))
                 && premium
                     .started
                     .is_none_or(|at| at.elapsed() >= std::time::Duration::from_secs(30))
@@ -169,5 +177,50 @@ impl crate::play::Outbox {
 impl crate::play::Outbox {
     pub(crate) fn bevy_journal_quest_result(&self, result: &oteryn_session::GatedCommandResult) {
         self.quest_result(result);
+    }
+}
+
+#[cfg(all(test, bevy_shell))]
+impl crate::play::Outbox {
+    pub(crate) fn bevy_journal_tracking_refusal(&self, cap: u32, age: std::time::Duration) {
+        use oteryn_client_runtime::quest_log::QuestMissionTrackRefusal;
+        use oteryn_session::{CommandStatus, GatedCommandResult};
+        self.quest_tracking_result(&GatedCommandResult {
+            command_id: 1,
+            server_sequence: 1,
+            status: CommandStatus::Rejected,
+            payload: QuestMissionTrackRefusal::TrackingCapReached { cap }.encode(),
+        });
+        if !age.is_zero() {
+            lock(&self.0).quest.mission_tracking_cap_observed =
+                Some(std::time::Instant::now() - age);
+        }
+    }
+
+    pub(crate) fn bevy_journal_premium_observation(&self, age: std::time::Duration) -> Option<()> {
+        use oteryn_protocol_oteryn::premium_overview::{Overview, State};
+        use oteryn_session::{CommandStatus, GatedCommandResult};
+        let mut mailbox = lock(&self.0);
+        let panel = &mut mailbox.premium_game;
+        panel.selected = true;
+        {
+            let command = panel.request()?;
+            panel.started = Some(std::time::Instant::now() - age);
+            let overview = Overview {
+                state: State::Active,
+                observed_at_us: 1,
+                expires_at_us: Some(120_000_001),
+                valid_for_us: 60_000_000,
+                authority_revision: 1,
+                features: vec![],
+            };
+            panel.apply(&command, &GatedCommandResult {
+                command_id: 1,
+                server_sequence: 1,
+                status: CommandStatus::Accepted,
+                payload: overview.encode()?,
+            });
+        }
+        Some(())
     }
 }

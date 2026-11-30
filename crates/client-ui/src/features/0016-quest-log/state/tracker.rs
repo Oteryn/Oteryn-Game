@@ -18,6 +18,7 @@ pub struct QuestTracker {
     pub search: String,
     seen: Option<BTreeSet<u32>>,
     added: BTreeSet<u32>,
+    candidate: Option<TrackedMission>,
     auto_tracked: BTreeSet<TrackedMission>,
     next_poll: Option<Instant>,
     next_change: Option<Instant>,
@@ -36,6 +37,7 @@ impl QuestTracker {
         self.attempted = None;
         self.next_poll = None;
         self.needs_fresh_list = true;
+        self.candidate = None;
     }
 
     /// Consume every authoritative observation, even when several arrive between UI frames.
@@ -69,6 +71,13 @@ impl QuestTracker {
     pub fn command_failed(&mut self) {
         self.awaiting = None;
     }
+    pub fn observe_candidate(&mut self, quest_index: u32, candidate: Option<TrackedMission>) {
+        self.candidate = candidate;
+        if candidate.is_none() {
+            self.added.remove(&quest_index);
+        }
+    }
+
     /// First observation is a baseline; enabling automation never adds every old quest.
     pub fn observe(&mut self, list: &[QuestListEntry]) {
         let current: BTreeSet<_> = list.iter().map(|q| q.quest_index).collect();
@@ -83,6 +92,7 @@ impl QuestTracker {
         }
         self.added
             .retain(|id| list.iter().any(|q| q.quest_index == *id && !q.completed));
+        self.candidate = None;
         self.seen = Some(current);
         self.needs_fresh_list = false;
         self.generation = self.generation.saturating_add(1);
@@ -172,22 +182,13 @@ pub fn tracker_request(
         if t.awaiting.is_none() && t.next_change.is_none_or(|at| now >= at) {
             if mission_tracking {
                 if let Some(id) = t.added.first().copied().filter(|_| desired.len() < limit) {
-                    let Some(QuestLogView::Line(line)) = panel.state.log.view.as_ref().filter(
-                        |view| matches!(view, QuestLogView::Line(line) if line.quest_index == id),
-                    ) else {
+                    let Some(candidate) = t.candidate.filter(|pair| pair.quest_index == id) else {
                         t.next_change = Some(now + Duration::from_secs(1));
-                        return Some(TrackerRequest::Query(QuestLogQuery::Quest {
-                            quest_index: id,
-                        }));
+                        return Some(TrackerRequest::Query(
+                            QuestLogQuery::FirstUnfinishedMission { quest_index: id },
+                        ));
                     };
-                    if let Some(mission) = line.missions.iter().find(|mission| !mission.done) {
-                        desired.push(TrackedMission {
-                            quest_index: id,
-                            mission_index: mission.mission_index,
-                        });
-                    } else {
-                        t.added.remove(&id);
-                    }
+                    desired.push(candidate);
                 }
             } else {
                 for id in &t.added {

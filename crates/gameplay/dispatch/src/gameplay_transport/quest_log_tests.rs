@@ -1005,6 +1005,54 @@ mod connection {
     }
 
     #[test]
+    fn tracker_mission_lookup_replies_without_changing_the_journal() -> TestResult {
+        run(async {
+            let journal = query(1, &QuestLogQuery::List)?;
+            // The command-22 oneof field 5 asks for the first unfinished mission.
+            let request = encode_client_command(
+                1,
+                &ClientCommandValue {
+                    command_id: 2,
+                    command_type: COMMAND_TYPE_QUEST_LOG_QUERY,
+                    payload: &[0x2a, 0],
+                },
+            )?;
+            let pair =
+                oteryn_protocol_oteryn::quest_log::encode_quest_mission_track(&[TrackedMission {
+                    quest_index: RATS_INDEX,
+                    mission_index: 0,
+                }])
+                .map_err(|error| format!("{error:?}"))?;
+            let requests = [journal, request];
+            for (caps, facts, status, payload) in [
+                (
+                    &[16, 577][..],
+                    listed(),
+                    CommandStatus::Accepted,
+                    pair.as_slice(),
+                ),
+                (
+                    &[16, 577],
+                    Facts::with(&[(RATS_START, 1)]),
+                    CommandStatus::Accepted,
+                    &[],
+                ),
+                (&[16], listed(), CommandStatus::Rejected, &[]),
+            ] {
+                let authority = QuestAuthority::new(Some(facts));
+                let (end, frames) = serve(&authority, session(selected(caps))?, &requests).await?;
+                let mut expected = snapshot(Some((1, &QuestLog::default())));
+                expected.push(result(1, 1, CommandStatus::Accepted));
+                expected.push(delta(2, 2, &list_view()));
+                expected.push(encode_command_result(1, 3, 2, status, payload)?);
+                assert_eq!(frames, expected);
+                assert_eq!(ended(end)?.quest_log.revision, 2);
+            }
+            Ok(())
+        })
+    }
+
+    #[test]
     fn tracker_list_only_has_a_bounded_reply_and_no_domain_delta() -> TestResult {
         run(async {
             let authority = QuestAuthority::new(Some(listed()));

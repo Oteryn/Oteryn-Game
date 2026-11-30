@@ -1,6 +1,7 @@
 use crate::play::{Outbox, Pushed};
 use oteryn_client_runtime::quest_log::{
-    QuestLog, QuestMissionTrackRefusal, QuestRefusal, QuestState, QuestUpdate,
+    QuestLog, QuestLogQuery, QuestMissionTrackRefusal, QuestRefusal, QuestState, QuestUpdate,
+    decode_quest_mission_track,
 };
 use oteryn_session::{AppliedDelta, Session, SessionError, SessionStream};
 
@@ -90,9 +91,29 @@ impl Outbox {
         if result.status != oteryn_client_runtime::CommandStatus::Accepted {
             mailbox.quest.tracker.command_failed();
         }
-        if mailbox.quest.pending_query.take()
-            == Some(oteryn_client_runtime::quest_log::QuestLogQuery::ListOnly)
+        let query = mailbox.quest.pending_query.take();
+        let preserve_cap = query.as_ref().is_some_and(QuestLogQuery::is_read_only)
+            && matches!(mailbox.quest.state.refusal, Some(QuestRefusal::TrackingCapReached { .. }));
+        if result.status != oteryn_client_runtime::CommandStatus::Accepted && preserve_cap {
+            return;
+        }
+        if let Some(QuestLogQuery::FirstUnfinishedMission { quest_index }) = query
+            && result.status == oteryn_client_runtime::CommandStatus::Accepted
         {
+            let panel = &mut mailbox.quest;
+            match decode_quest_mission_track(&result.payload) {
+                Ok(pairs) if pairs.is_empty() || (pairs.len() == 1 && pairs[0].quest_index == quest_index) => {
+                    panel.tracker.observe_candidate(quest_index, pairs.first().copied());
+                    if !preserve_cap {
+                        panel.state.refusal = None;
+                    }
+                }
+                _ if !preserve_cap => panel.state.refusal = Some(QuestRefusal::Malformed),
+                _ => {}
+            }
+            return;
+        }
+        if query == Some(QuestLogQuery::ListOnly) {
             if result.status == oteryn_client_runtime::CommandStatus::Accepted {
                 match oteryn_client_runtime::quest_log::decode_quest_log(&result.payload) {
                     Ok(QuestLog {
@@ -106,17 +127,19 @@ impl Outbox {
                         panel.tracker.observe(&list);
                         panel.state.list = list;
                         panel.tracker.confirm_state(&panel.state);
-                        panel.state.refusal = None;
+                        if !preserve_cap {
+                            panel.state.refusal = None;
+                        }
                         #[cfg(bevy_shell)]
                         if let Some(prior) = prior {
                             let changes = list_changes(panel, &prior);
                             mailbox.achievement_banners.extend(changes);
                         }
                     }
-                    _ => {
-                        mailbox.quest.state.refusal =
-                            Some(oteryn_client_runtime::quest_log::QuestRefusal::Malformed)
+                    _ if !preserve_cap => {
+                        mailbox.quest.state.refusal = Some(QuestRefusal::Malformed);
                     }
+                    _ => {}
                 }
             } else if let Err(refusal) = mailbox
                 .quest

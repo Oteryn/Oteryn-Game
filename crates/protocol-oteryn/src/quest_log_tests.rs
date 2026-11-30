@@ -324,6 +324,10 @@ fn queries_round_trip_within_62_bytes_and_fail_closed() {
         QuestLogQuery::Quest {
             quest_index: u32::MAX,
         },
+        QuestLogQuery::FirstUnfinishedMission { quest_index: 0 },
+        QuestLogQuery::FirstUnfinishedMission {
+            quest_index: u32::MAX,
+        },
         QuestLogQuery::Track {
             quest_indexes: Vec::new(),
         },
@@ -370,8 +374,8 @@ fn queries_round_trip_within_62_bytes_and_fail_closed() {
         vec![0x1a, 0x03, 0x0a, 0x01, 0x05],
         vec![0x0a, 0x02, 0x08, 0x01],
         vec![0x12, 0x02, 0x10, 0x01],
-        vec![0x2a, 0x00], // a tracked mission requires a one-mission line
-        vec![0x32, 0x00], // unknown field
+        vec![0x2a, 0x02, 0x10, 0x01], // a mission lookup requires a quest index field
+        vec![0x32, 0x00],             // unknown field
         vec![0x22, 0x02, 0x08, 0x01],
     ] {
         assert_eq!(

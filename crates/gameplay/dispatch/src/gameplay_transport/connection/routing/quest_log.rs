@@ -8,7 +8,7 @@ use super::Dispatch;
 use oteryn_protocol_oteryn::ClientCommandView;
 use oteryn_protocol_oteryn::quest_log::{
     COMMAND_TYPE_QUEST_MISSION_TRACK, MAX_FREE_TRACKED_MISSIONS, MAX_PREMIUM_TRACKED_MISSIONS,
-    QuestMissionTrackRefusal, decode_quest_mission_track,
+    QuestLogQuery, QuestMissionTrackRefusal, decode_quest_mission_track,
 };
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
@@ -62,19 +62,24 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                 let observation = authority
                     .observe_quest_log(actor, admitted.game_session_id, None)
                     .await;
-                if query == oteryn_protocol_oteryn::quest_log::QuestLogQuery::ListOnly {
-                    return Some(match QuestLogState::list_only(observation,
+                let payload = match query {
+                    QuestLogQuery::ListOnly => QuestLogState::list_only(
+                        observation,
                         admitted.continuity.selected_capabilities.contains(
-                            oteryn_protocol_oteryn::personal_map_marks::CAPABILITY_PERSONAL_MAP_MARKS_V1)) {
-                        Some(payload) => {
-                            Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload)
-                        }
-                        None => Dispatch::Unregistered,
-                    });
-                }
-                match state.query(&mut admitted.continuity.quest_log, &query, observation) {
-                    Some(Ok(domain)) => Dispatch::QuestLog(domain),
-                    Some(Err(_)) => return None,
+                            oteryn_protocol_oteryn::personal_map_marks::CAPABILITY_PERSONAL_MAP_MARKS_V1,
+                        ),
+                    ),
+                    QuestLogQuery::FirstUnfinishedMission { quest_index } => {
+                        state.first_unfinished_mission(observation, quest_index)
+                    }
+                    _ => return match state.query(&mut admitted.continuity.quest_log, &query, observation) {
+                        Some(Ok(domain)) => Some(Dispatch::QuestLog(domain)),
+                        Some(Err(_)) => None,
+                        None => Some(Dispatch::Unregistered),
+                    },
+                };
+                match payload {
+                    Some(payload) => Dispatch::Reply(crate::foundation::CommandStatus::Accepted, payload),
                     None => Dispatch::Unregistered,
                 }
             }

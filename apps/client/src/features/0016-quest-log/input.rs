@@ -132,13 +132,33 @@ impl PlayLink {
     pub(crate) fn quest_tracker_tick(&self, now: std::time::Instant) {
         use oteryn_client_ui::quest_log::{TrackerRequest, tracker_request};
         let mut mailbox = lock(&self.mailbox);
+        let panel = &mailbox.quest;
         if mailbox.quest_pending
-            || !mailbox.quest.mission_removals.is_empty()
-            || !(mailbox.quest.tracker.auto_add || mailbox.quest.tracker.auto_remove)
+            || (panel.mission_removals.is_empty() && !(panel.tracker.auto_add || panel.tracker.auto_remove))
         {
             return;
         }
         let confirmed_cap = super::view::mission_allowance(&mailbox);
+        if !panel.mission_removals.is_empty() {
+            let can_retry = match panel.state.refusal {
+                None => true,
+                Some(QuestRefusal::TrackingCapReached { cap }) => {
+                    confirmed_cap.is_some_and(|confirmed| confirmed > cap as usize)
+                }
+                _ => false,
+            };
+            if can_retry
+                && confirmed_cap.or(panel.mission_removal_cap).is_some_and(|cap| {
+                    panel.state.log.tracked.len() - panel.mission_removals.len() <= cap
+                })
+            {
+                let remaining: Vec<_> = panel.confirmed_missions()
+                    .filter(|pair| !panel.mission_removals.contains(pair))
+                    .collect();
+                self.enqueue_mission_tracking(&mut mailbox, &remaining);
+            }
+            return;
+        }
         if let Some(request) = tracker_request(&mut mailbox.quest, now, confirmed_cap) {
             let queued = match request {
                 TrackerRequest::Query(query) => self.enqueue_quest_request(&mut mailbox, &query),
@@ -223,8 +243,7 @@ impl PlayLink {
             mailbox.quest_pending = self.commands.send(PlayCommand::QuestLog(payload)).is_ok();
             if !mailbox.quest_pending {
                 mailbox.quest.pending_query = None;
-                mailbox.quest.state.refusal =
-                    Some(oteryn_client_ui::quest_log::QuestRefusal::Rejected);
+                mailbox.quest.state.refusal.get_or_insert(QuestRefusal::Rejected);
             }
             return mailbox.quest_pending;
         }
