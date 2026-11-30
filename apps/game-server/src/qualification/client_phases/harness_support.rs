@@ -615,33 +615,11 @@ pub(super) async fn route_step_expected(
     expected: super::TilePos,
 ) -> TestResult<()> {
     let from = super::tile(client.world_spatial().actor_position)?;
-    let outcome = client.step(direction).await?;
-    let actual = super::tile(client.world_spatial().actor_position)?;
-    if outcome.disposition == super::StepDisposition::Blocked {
-        let matching = client
-            .world_entities()
-            .into_iter()
-            .flat_map(|entities| entities.others())
-            .filter(|entity| super::tile(entity.position).ok() == Some(expected))
-            .map(|entity| entity.entity);
-        let occupant = route_occupant(actual == from, matching);
-        return Err(format!(
-            "first route step from={from:?} expected={expected:?} direction={direction:?} occupant={occupant:?}: {outcome:?}"
-        ).into());
-    }
-    if outcome.status != CommandStatus::Accepted
-        || outcome.disposition != super::StepDisposition::Moved
-        || outcome.world_spatial_delta.is_none()
-        || actual != expected
-    {
-        return Err(format!(
-            "first route step from={from:?} expected={expected:?} actual={actual:?} direction={direction:?}: {outcome:?}"
-        ).into());
-    }
+    let wait = route_step_to(client, direction, from, expected).await?;
     super::verdict::Harness::global().progress("asserted route step");
-    if outcome.step_wait_ms != 0 {
+    if wait != 0 {
         client
-            .service_liveness(Duration::from_millis(u64::from(outcome.step_wait_ms)))
+            .service_liveness(Duration::from_millis(u64::from(wait)))
             .await?;
     }
     Ok(())
@@ -656,6 +634,15 @@ pub(super) async fn route_step(
     let from = super::tile(client.world_spatial().actor_position)?;
     let expected =
         super::destination(world, from, direction).ok_or("planned step has no landing")?;
+    route_step_to(client, direction, from, expected).await
+}
+
+async fn route_step_to(
+    client: &mut DevClientSession,
+    direction: StepDirection,
+    from: super::TilePos,
+    expected: super::TilePos,
+) -> TestResult<u32> {
     let outcome = client.step(direction).await?;
     let observed = super::tile(client.world_spatial().actor_position)?;
     if outcome.status == CommandStatus::Accepted
