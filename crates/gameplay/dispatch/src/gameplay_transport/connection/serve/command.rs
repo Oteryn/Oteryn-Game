@@ -110,9 +110,10 @@ where
     }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
     let forge_world_open = command.command_type == COMMAND_TYPE_FORGE_WORLD_OPEN;
-    let malformed_forge =
-        forge_world_open && ForgeWorldOpenRequest::decode(command.payload).is_none();
-    if malformed_forge && !session.reconcile_original_bank {
+    if forge_world_open && ForgeWorldOpenRequest::decode(command.payload).is_none() {
+        // Ingress already handled retained and pending IDs. This refusal consumes the
+        // first new ID on resume, so the Bank lookup must not move to its successor.
+        session.reconcile_original_bank = false;
         return reject_malformed_forge(stream, session, command).await;
     }
     let selected_hotkey = command.command_type
@@ -171,9 +172,8 @@ where
             .enter_input(session.admitted.game_session_id)
             .await
     };
-    let guard_deferred = input_permit.is_some()
-        && !malformed_forge
-        && !guards(authority, &mut session.admitted, command).await?;
+    let guard_deferred =
+        input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
     }
@@ -238,11 +238,6 @@ where
     } else {
         None
     };
-    // A resumed command may still carry a historical Bank result for this reserved ID.
-    if malformed_forge && retained_bank.is_none() {
-        drop(input_permit);
-        return reject_malformed_forge(stream, session, command).await;
-    }
     // A resumed original Bank operation must retain its historical outcome even
     // when this replacement input is deferred. Only a proven new command gets
     // the ordinary unavailable-input refusal below.
@@ -260,7 +255,6 @@ where
             && decode_offline_training_skill(command.payload).is_ok());
     if input_permit.is_some()
         && !guard_deferred
-        && !malformed_forge
         && training_action
         && !authority
             .training_activity(session.admitted, command.command_type)
