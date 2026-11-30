@@ -512,7 +512,7 @@ impl Machine {
                             .is_some_and(|(consume, remove, _)| consume && !remove)
                     );
                     if source == "oteryn:item.tibia.i12801" {
-                        let draw = u64::MAX / 4 * 3;
+                        let draw = 3_u64 << 62;
                         assert!(
                             target
                                 .rule
