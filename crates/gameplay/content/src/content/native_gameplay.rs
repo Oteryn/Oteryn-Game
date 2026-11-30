@@ -3436,6 +3436,45 @@ mod tests {
     }
 
     #[test]
+    fn imbuement_policy_admits_green_backpack() -> Result<(), ContentError> {
+        use super::super::{
+            ReferenceImbuementAllowance, ReferenceImbuementFamily, ReferenceImbuementTier,
+            ReferenceItemField as Field,
+        };
+
+        let root = Path::new(env!("CARGO_MANIFEST_DIR")).join("../../..");
+        let supplied =
+            NativeGameplayInput::from_manifest(&root.join("content/spells.manifest.json"))?;
+        let world = test_source(1)?.world_id;
+        let (controller, _) = try_activate_input(world, &supplied)
+            .map_err(|_| invalid("green backpack imbuement activation"))?;
+        let generation = controller
+            .active()
+            .ok_or_else(|| invalid("active content"))?;
+        let native = generation
+            .native_gameplay()
+            .ok_or_else(|| invalid("native content"))?;
+        let policy = native
+            .item_policy("oteryn:item.tibia.i2865", "definition-r1")
+            .ok_or_else(|| invalid("green backpack policy"))?;
+        let record = policy.record();
+        assert!(record.admission.materializable);
+        let Field::Known(profile) = &record.semantics.imbuement else {
+            return Err(invalid("green backpack imbuement"));
+        };
+        assert_eq!(profile.slot_count, Field::Known(1));
+        assert_eq!(
+            profile.allowed_family_tiers,
+            Field::Known(vec![ReferenceImbuementAllowance {
+                family: ReferenceImbuementFamily::IncreaseCapacity,
+                tier: ReferenceImbuementTier::Three,
+            }])
+        );
+        assert_eq!(profile.excluded_families, Field::Known(vec![]));
+        Ok(())
+    }
+
+    #[test]
     fn m18_exit_carpet_uses_validated_native_collision_and_ground_custody() {
         // Crystal201189f items.xml:35502-35504 and the pinned appearance's
         // clip/unmove flags: the source timeout exit is carpet17400, not a wall.

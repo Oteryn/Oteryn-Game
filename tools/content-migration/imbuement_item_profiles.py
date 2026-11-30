@@ -9,6 +9,8 @@ rewrites the Crystal facts; register_spell_families.py [--check] applies the ove
 
     python3 -I tools/content-migration/imbuement_item_profiles.py --stage-application-audit <201189f8 items.xml> [--check]
 captures the qualified 15.30 imbuement application policies.
+    python3 -I tools/content-migration/imbuement_item_profiles.py --publish-application-audit [--check]
+projects those policies onto the published native Item provider and its registration pins.
 """
 
 import argparse
@@ -124,6 +126,11 @@ TIERS = {"2": "Two", "3": "Three", "10": "Ten"}
 APPLICATION_FACTS = "imports/crystalserver/facts/items-imbuement-application-201189f8.json"
 APPLICATION_SCHEMA = "OTERYN_ITEM_IMBUEMENT_APPLICATION_AUDIT/v1"
 APPLICATION_COMMUNITY = "tools/content-schema/imbuement-authoring/samples/imbuement-eligibility.json"
+APPLICATION_CANARY_SOURCE = {
+    "path": CANARY,
+    "sha256": CANARY_SHA256,
+    "revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
+}
 APPLICATION_IDS = {
     2865, 2866, 2868, 2869, 2870, 2871, 2872, 3553, 5949, 8860, 9602, 9604,
     9605, 10202, 10324, 10327, 14248, 14249, 14674, 16099, 16100, 19159,
@@ -216,11 +223,7 @@ def capture_application_audit(root, crystal_xml):
     return {
         "schema": APPLICATION_SCHEMA,
         "crystal_source": AUDIT_SOURCE,
-        "canary_source": {
-            "path": CANARY,
-            "sha256": CANARY_SHA256,
-            "revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
-        },
+        "canary_source": APPLICATION_CANARY_SOURCE,
         "community_source": APPLICATION_COMMUNITY,
         "records": records,
     }
@@ -480,15 +483,34 @@ def apply_client_socket_counts(document, capture):
         )
 
 
+def application_audit_rows(root):
+    facts = json.loads((root / APPLICATION_FACTS).read_bytes())
+    if (
+        facts["schema"] != APPLICATION_SCHEMA
+        or facts["crystal_source"] != AUDIT_SOURCE
+        or facts["canary_source"] != APPLICATION_CANARY_SOURCE
+        or facts["community_source"] != APPLICATION_COMMUNITY
+        or facts["records"].keys() != {str(item_id) for item_id in APPLICATION_IDS}
+    ):
+        raise ValueError("IMBUEMENT_APPLICATION_AUDIT_SOURCE")
+    return facts["records"]
+
+
 def apply_crystal_audit(root, *providers, require_all=True):
-    """Apply the two audited cohorts to their already admitted Item owners."""
+    """Apply the audited cohorts to their already admitted Item owners."""
     facts = json.loads((root / AUDIT_FACTS).read_bytes())
     if (
         facts["schema"] != "OTERYN_CRYSTAL_ITEM_IMBUEMENT_SLOT_FACTS/v1"
         or facts["source"] != AUDIT_SOURCE
     ):
         raise ValueError("IMBUEMENT_AUDIT_SOURCE")
-    rows = facts["records"]
+    application = application_audit_rows(root)
+    if facts["records"].keys() & application.keys():
+        raise ValueError("IMBUEMENT_APPLICATION_AUDIT_OVERLAP")
+    apply_audit_rows(facts["records"] | application, *providers, require_all=require_all)
+
+
+def apply_audit_rows(rows, *providers, require_all=True):
     seen = set()
     for document in providers:
         for record in document["records"]:
@@ -516,9 +538,9 @@ def apply_crystal_audit(root, *providers, require_all=True):
                 or families.keys() - set(ORDER)
             ):
                 raise ValueError(f"IMBUEMENT_AUDIT_ITEM_PROFILE {key}")
-            # XML children form the complete allowlist. An unlisted family is
-            # ineligible without a separate exclusion overriding the allowlist.
-            record["semantics"]["imbuement"] = {
+            # These rows carry the complete accepted allowlist. An unlisted
+            # family is ineligible without a separate exclusion.
+            projected = {
                 "state": "KNOWN",
                 "value": {
                     "slot_count": {"state": "KNOWN", "value": row["slot_count"]},
@@ -533,8 +555,76 @@ def apply_crystal_audit(root, *providers, require_all=True):
                     "excluded_families": {"state": "KNOWN", "value": []},
                 },
             }
+            if int(item_id) in APPLICATION_IDS:
+                unknown = {"state": "UNKNOWN"}
+                prior = record["semantics"].get("imbuement", unknown)
+                if (
+                    "CharacterInventory" not in record["admission"]["legal_destinations"]
+                    or prior["state"] not in ("UNKNOWN", "KNOWN")
+                    or any(
+                        prior.get("value", {}).get(field, unknown) not in (unknown, value)
+                        for field, value in projected["value"].items()
+                    )
+                ):
+                    raise ValueError(f"IMBUEMENT_APPLICATION_AUDIT_CONFLICT {key}")
+            record["semantics"]["imbuement"] = projected
     if require_all and (missing := rows.keys() - seen):
         raise ValueError(f"IMBUEMENT_AUDIT_MISSING_ITEMS {sorted(missing)}")
+
+
+def application_outputs(root):
+    """Refresh only the native policies and the registration entries that pin them."""
+    from import_spell_families import canonical_bytes, digest
+    from register_spell_families import FAMILY_INDEXES, NATIVE_MANIFEST, encoded
+    from srx1_profile_updates import MAX_ITEM_PROFILES
+
+    manifest = json.loads((root / NATIVE_MANIFEST).read_bytes())
+    base_pin = manifest["item_profiles"]
+    update_pin = manifest["item_profile_updates"]
+    base_path = f"content/{base_pin['path']}"
+    update_path = f"content/{update_pin['path']}"
+    base_raw = (root / base_path).read_bytes()
+    update_raw = (root / update_path).read_bytes()
+    base, updates = json.loads(base_raw), json.loads(update_raw)
+    prior_sha = digest(base_raw)
+    if (
+        base["schema"] != "OTERYN_NATIVE_ITEM_PROFILES/v1"
+        or updates["schema"] != "OTERYN_NATIVE_ITEM_UPDATES/v1"
+        or base_pin["sha256"] != prior_sha
+        or update_pin["sha256"] != digest(update_raw)
+        or updates["base_sha256"] != prior_sha
+    ):
+        raise ValueError("IMBUEMENT_APPLICATION_PROVIDER_PIN")
+
+    rows = application_audit_rows(root)
+    apply_audit_rows(rows, base)
+    # Updates replace whole rows, so also qualify any entries for this cohort.
+    apply_audit_rows(rows, updates, require_all=False)
+    base_raw = canonical_bytes(base)
+    if len(base_raw) > MAX_ITEM_PROFILES:
+        raise ValueError("IMBUEMENT_APPLICATION_PROVIDER_SIZE")
+    base_pin["sha256"] = updates["base_sha256"] = digest(base_raw)
+    update_raw = canonical_bytes(updates)
+    update_pin["sha256"] = digest(update_raw)
+    outputs = {
+        base_path: base_raw,
+        update_path: update_raw,
+        NATIVE_MANIFEST: canonical_bytes(manifest),
+    }
+    for path in (FAMILY_INDEXES["Item"], "content/manifest.json", "content/content.lock.json"):
+        raw = (root / path).read_bytes()
+        registry = json.loads(raw)
+        entries = (
+            registry["spell_imports"]
+            if path == FAMILY_INDEXES["Item"]
+            else registry["spell_import"]["collections"]["Item"]
+        )
+        (descriptor,) = [entry for entry in entries if entry["path"] == base_path]
+        if descriptor["sha256"] != prior_sha or descriptor["record_count"] != len(base["records"]):
+            raise ValueError(f"IMBUEMENT_APPLICATION_REGISTRATION_PIN {path}")
+        descriptor["sha256"] = base_pin["sha256"]
+        outputs[path] = encoded(registry, registry=b'\n  "' in raw)
+    return outputs
 
 
 def main():
@@ -543,9 +633,20 @@ def main():
     source.add_argument("--stage-crystal", type=Path)
     source.add_argument("--stage-equipment-audit", type=Path)
     source.add_argument("--stage-application-audit", type=Path)
+    source.add_argument("--publish-application-audit", action="store_true")
     parser.add_argument("--check", action="store_true")
     args = parser.parse_args()
     root = Path(__file__).resolve().parents[2]
+    if args.publish_application_audit:
+        for path, data in application_outputs(root).items():
+            if args.check:
+                if (root / path).read_bytes() != data:
+                    raise SystemExit(f"Stale imbuement application provider: {path}")
+            else:
+                (root / path).write_bytes(data)
+        action = "Verified" if args.check else "Published"
+        print(f"{action} native imbuement application policies for {len(APPLICATION_IDS)} items")
+        return 0
     if args.stage_application_audit:
         facts = capture_application_audit(root, args.stage_application_audit.read_bytes())
         path = root / APPLICATION_FACTS
