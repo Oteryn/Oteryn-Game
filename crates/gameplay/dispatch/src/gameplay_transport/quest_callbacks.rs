@@ -1293,7 +1293,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         map: &BundleMap,
         target: &WorldObjectTarget,
-        selected_tool: Option<([u8; 16], Vec<u8>)>,
+        selected_tool: Option<(&str, [u8; 16], Vec<u8>)>,
     ) -> Option<UseOutcome> {
         if let Some(outcome) = self.use_rafzane_elevator(actor, command, map, target).await {
             return Some(outcome);
@@ -1371,6 +1371,24 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && conditional_cells::matches(map, c)
             })
             .collect::<Vec<_>>();
+        if selected
+            .iter()
+            .any(|callback| callback.effects.actor_relative_spawn.is_some())
+        {
+            if let Some((definition, _, _)) = &selected_tool {
+                selected.retain(|callback| {
+                    callback.item_on_target.as_ref().is_some_and(|tool| {
+                        super::mount_taming::quest_objects::is_required_tool(tool, definition)
+                    })
+                });
+            } else {
+                selected.retain(|callback| {
+                    callback.effects.actor_relative_spawn.is_none()
+                        || callback.item_on_target.is_none()
+                });
+            }
+        }
+        let selected_tool = selected_tool.map(|(_, item, intent)| (item, intent));
         let source_trial = selected
             .iter()
             .any(|c| c.effects.target_transform.is_some());

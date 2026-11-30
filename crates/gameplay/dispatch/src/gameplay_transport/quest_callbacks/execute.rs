@@ -1487,6 +1487,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         && let QuestCause::Use(command) = cause {
                         self.project_mead_blackout(runtime,states,actor,command,&committed.changes,map);
                     }
+                    if fresh && let Some(spawn) = &callback.effects.actor_relative_spawn {
+                        self.spawn_relative_quest_creature(runtime, map, actor, spawn);
+                    }
                     self.apply_committed_quest_copy(session, fresh, committed);
                     if callback.effects.encounter.is_some()
                         && !self.refresh_grizzly_kill_snapshot_in_turn(runtime, session)

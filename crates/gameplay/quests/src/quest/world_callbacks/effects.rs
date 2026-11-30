@@ -113,6 +113,33 @@ pub struct CallbackEffects {
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub item_presence: Option<ItemPresence>,
     pub encounter: Option<Encounter>,
+    /// Independent creature spawn at an offset from the player who committed the Use.
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub actor_relative_spawn: Option<ActorRelativeSpawn>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct ActorRelativeSpawn {
+    pub creature: String,
+    pub dx: i8,
+    pub dy: i8,
+}
+
+impl ActorRelativeSpawn {
+    pub fn resolve(&self, actor: super::Position) -> Option<super::Position> {
+        if !(-8..=8).contains(&self.dx)
+            || !(-8..=8).contains(&self.dy)
+            || (self.dx, self.dy) == (0, 0)
+        {
+            return None;
+        }
+        Some(super::Position {
+            x: actor.x.checked_add_signed(i16::from(self.dx))?,
+            y: actor.y.checked_add_signed(i16::from(self.dy))?,
+            floor: actor.floor,
+        })
+    }
 }
 
 /// The original wire shapes retain distinct owners: a child quest or the current quest.
@@ -978,6 +1005,30 @@ pub(super) fn valid(callback: &Callback) -> bool {
             || cycle.remove == 0
             || cycle.create == 0
             || cycle.remove == cycle.create)
+    {
+        return false;
+    }
+    if let Some(spawn) = &effects.actor_relative_spawn
+        && (callback.trigger != Trigger::Use
+            || callback.actor_kind != super::ActorKind::Player
+            || !callback.requires_world_admission
+            || !callback.has_personal_state()
+            || !callback.has_state_writes()
+            || callback.opening_only
+            || callback
+                .item_on_target
+                .as_ref()
+                .is_some_and(|tool| !tool.selected_instance)
+            || effects.encounter.is_some()
+            || !super::super::valid_quest_key(&spawn.creature)
+            || !spawn.creature.starts_with("oteryn:creature.")
+            || spawn
+                .resolve(Position {
+                    x: 8,
+                    y: 8,
+                    floor: 0,
+                })
+                .is_none())
     {
         return false;
     }

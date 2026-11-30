@@ -1,0 +1,510 @@
+{
+  "schema": 1,
+  "tracks": [],
+  "callbacks": [
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 18,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        }
+      ],
+      "reply": [
+        "Use this meter on the gravestones north of Edron and bring back three readings."
+      ],
+      "key": "oteryn:quest-reward/spirithunters/issue-meter",
+      "quest": "oteryn:quest.spirithunters_quest",
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4049",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:271-275"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.spectulus",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 19,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "reply": [
+        "These readings will help us calibrate the cage. Sinclair is ready for the next test."
+      ],
+      "key": "oteryn:quest-reward/spirithunters/report-measurements",
+      "quest": "oteryn:quest.spirithunters_quest",
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 5,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/spectulus.lua:276-281"
+      ],
+      "experience": 500,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/tomb_use",
+          "minimum": 3,
+          "maximum": 4
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 2,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 2,
+          "maximum": 2,
+          "set": 3
+        }
+      ],
+      "reply": [
+        "Take this spirit cage and bring me a ghost sample."
+      ],
+      "key": "oteryn:quest-reward/spirithunters/issue-cage",
+      "quest": "oteryn:quest.spirithunters_quest",
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i4050",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sinclair.lua:93-97"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "reply": [
+        "The chamber held the ghost. Come back when you are ready to help with more research."
+      ],
+      "key": "oteryn:quest-reward/spirithunters/report-ghost",
+      "quest": "oteryn:quest.spirithunters_quest",
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sinclair.lua:98-114"
+      ],
+      "experience": 500,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/charm_use",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 4,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 4,
+          "maximum": 4,
+          "set": 5
+        }
+      ],
+      "reply": [
+        "Return when you have five additional ghosts, five nightstalkers, and five souleaters."
+      ],
+      "key": "oteryn:quest-reward/spirithunters/accept-fieldwork",
+      "quest": "oteryn:quest.spirithunters_quest",
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sinclair.lua:115-127"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 6,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 5,
+          "maximum": 5,
+          "set": 6
+        }
+      ],
+      "reply": [
+        "We have enough of every specimen. Thank you for the fieldwork."
+      ],
+      "key": "oteryn:quest-reward/spirithunters/report-fieldwork",
+      "quest": "oteryn:quest.spirithunters_quest",
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i3035",
+        "count": 60,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/sinclair.lua:131-143"
+      ],
+      "experience": 10000,
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/ghost_use",
+          "minimum": 5,
+          "maximum": 2147483647
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/nightstalker_use",
+          "minimum": 5,
+          "maximum": 2147483647
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/souleater_use",
+          "minimum": 5,
+          "maximum": 2147483647
+        }
+      ],
+      "completes": true
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/charm_use",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The cage holds a ghost sample."
+      ],
+      "key": "oteryn:quest-reward/spirithunters/first-ghost",
+      "quest": "oteryn:quest.spirithunters_quest",
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-26"
+      ],
+      "carried_item": "oteryn:item.tibia.i4050",
+      "creature_target": "oteryn:creature.ghost",
+      "corpse_target": {
+        "appearance": 5993,
+        "maximum_age_ms": 10000,
+        "advance_decay": true
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i4050",
+          "count": 1
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 3,
+          "maximum": 6,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The cage holds a ghost sample."
+      ],
+      "key": "oteryn:quest-reward/spirithunters/sample-ghost-5993",
+      "quest": "oteryn:quest.spirithunters_quest",
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-40"
+      ],
+      "carried_item": "oteryn:item.tibia.i4050",
+      "creature_target": "oteryn:creature.ghost",
+      "corpse_target": {
+        "appearance": 5993,
+        "maximum_age_ms": 10000,
+        "advance_decay": true
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i4050",
+          "count": 1
+        }
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/ghost_use",
+        "maximum": 2147483647
+      },
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/charm_use",
+          "minimum": 1,
+          "maximum": 1
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 3,
+          "maximum": 6,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The cage holds a nightstalker sample."
+      ],
+      "key": "oteryn:quest-reward/spirithunters/sample-nightstalker-9001",
+      "quest": "oteryn:quest.spirithunters_quest",
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-40"
+      ],
+      "carried_item": "oteryn:item.tibia.i4050",
+      "creature_target": "oteryn:creature.nightstalker",
+      "corpse_target": {
+        "appearance": 9001,
+        "maximum_age_ms": 310000,
+        "advance_decay": true
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i4050",
+          "count": 1
+        }
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/nightstalker_use",
+        "maximum": 2147483647
+      }
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 3,
+          "maximum": 6,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The cage holds a nightstalker sample."
+      ],
+      "key": "oteryn:quest-reward/spirithunters/sample-nightstalker-9002",
+      "quest": "oteryn:quest.spirithunters_quest",
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-40"
+      ],
+      "carried_item": "oteryn:item.tibia.i4050",
+      "creature_target": "oteryn:creature.nightstalker",
+      "corpse_target": {
+        "appearance": 9002,
+        "maximum_age_ms": 310000,
+        "advance_decay": true
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i4050",
+          "count": 1
+        }
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/nightstalker_use",
+        "maximum": 2147483647
+      }
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 3,
+          "maximum": 6,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The cage holds a souleater sample."
+      ],
+      "key": "oteryn:quest-reward/spirithunters/sample-souleater-11675",
+      "quest": "oteryn:quest.spirithunters_quest",
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-40"
+      ],
+      "carried_item": "oteryn:item.tibia.i4050",
+      "creature_target": "oteryn:creature.souleater",
+      "corpse_target": {
+        "appearance": 11675,
+        "maximum_age_ms": 310000,
+        "advance_decay": true
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i4050",
+          "count": 1
+        }
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/souleater_use",
+        "maximum": 2147483647
+      }
+    },
+    {
+      "npc": "oteryn:npc.sinclair",
+      "keywords": [
+        "yes"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/mission01",
+          "minimum": 3,
+          "maximum": 6,
+          "set": 3,
+          "preserve": true
+        }
+      ],
+      "reply": [
+        "The cage holds a souleater sample."
+      ],
+      "key": "oteryn:quest-reward/spirithunters/sample-souleater-11676",
+      "quest": "oteryn:quest.spirithunters_quest",
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/spirit_hunters/actions_magical_device.lua:17-40"
+      ],
+      "carried_item": "oteryn:item.tibia.i4050",
+      "creature_target": "oteryn:creature.souleater",
+      "corpse_target": {
+        "appearance": 11676,
+        "maximum_age_ms": 310000,
+        "advance_decay": true
+      },
+      "present": [
+        {
+          "item": "oteryn:item.tibia.i4050",
+          "count": 1
+        }
+      ],
+      "counter": {
+        "track": "oteryn:quest-progress/quest/u8_7/spirit_hunters/souleater_use",
+        "maximum": 2147483647
+      }
+    }
+  ]
+}

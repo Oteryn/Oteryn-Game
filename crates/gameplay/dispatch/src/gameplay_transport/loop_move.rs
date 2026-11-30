@@ -302,6 +302,12 @@ pub struct LoopGroundOverlay {
 }
 
 impl LoopGroundOverlay {
+    pub(super) fn appearance(&self, item: [u8; 16]) -> Option<u32> {
+        self.facts
+            .get(&item)
+            .map(|entry| u32::from(entry.appearance_id))
+    }
+
     fn build_with_native(
         base: Arc<WorldBase>,
         scope: crate::foundation::RuntimeScopeRefV1,
