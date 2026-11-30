@@ -94,22 +94,6 @@ fn imbuement_catalogue_matches_tier_rules_and_covers_every_single_family() {
 }
 
 #[test]
-fn basic_scroll_ids_cover_every_basic_recipe_for_use() -> Result<(), &'static str> {
-    let mut families = std::collections::BTreeSet::new();
-    for item_id in 53_751..=53_774 {
-        let scroll = imbuement_scroll(item_id).ok_or("missing Basic scroll ID")?;
-        assert_eq!(scroll.tier, 1);
-        assert!(
-            families.insert(scroll.family),
-            "duplicate Basic scroll family"
-        );
-        assert!(imbuement_recipe(scroll.family, scroll.tier).is_some());
-        assert!(scroll_for_imbuement(scroll.family, scroll.tier).is_none());
-    }
-    Ok(())
-}
-
-#[test]
 fn filled_scroll_ids_round_trip_only_intricate_and_powerful_recipes() {
     let mut ids = std::collections::BTreeSet::new();
     for scroll in IMBUEMENT_SCROLLS {

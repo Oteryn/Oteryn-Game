@@ -301,7 +301,6 @@ fn c12_selects_spell_target_in_one_reachability_search() -> TestResult {
     let from = TilePos { x: 25, y: 25, floor: -7 };
     let points = [(0, 25), (1, 29), (2, 27), (3, 26)]
         .map(|(creature, x)| Point {
-            weight: None,
             creature,
             x,
             y: 25,

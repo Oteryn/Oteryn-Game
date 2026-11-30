@@ -162,18 +162,13 @@ class RaidCatalogueTest(unittest.TestCase):
         unanchored["waves"][0]["raw_delay_ms"] = 55000
         self.assertFalse(raids.apply_global_timeline(unanchored, timeline, []))
 
-    def test_global_conflicts_hold_unresolved_raids_and_keep_reviewed_crystal_trolls(self):
+    def test_global_conflicts_hold_crystal_raids_with_source_waves(self):
         rows = {r["key"]: r for r in json.loads(raids.outputs(raids.ROOT, register=False)[raids.CATALOGUE])["records"]}
         chayenne = rows["raid:abdendriel.chayenne"]
         self.assertFalse(chayenne["active"])
         self.assertEqual(chayenne["wiki_records"], [])
         trolls = rows["raid:carlin.trolls"]
-        self.assertTrue(trolls["active"])
-        self.assertEqual(trolls["inactive_reasons"], [])
-        self.assertEqual(trolls["schedule"], {
-            "kind": "legacy_xml", "interval_s": 86_400, "margin_ms": 10_800_000,
-            "repeat": False, "source_order": 20,
-        })
+        self.assertFalse(trolls["active"])
         self.assertEqual([e["amount"]["max"] for w in trolls["variants"][0]["waves"]
                           for e in w["entries"]], [25, 1, 25, 1, 25, 1, 25])
         self.assertTrue(trolls["global_observations"])
@@ -183,20 +178,12 @@ class RaidCatalogueTest(unittest.TestCase):
         self.assertEqual(orshabaal["variants"][0]["waves"][0]["delay_ms"], 400000)
         self.assertEqual(orshabaal["wiki_records"], ["oteryn:raid.edron_raids.orshabaal_raid_near_edron"])
 
-    def test_old_widow_keeps_global_variant_with_reviewed_canary_clock(self):
+    def test_old_widow_keeps_global_variant_without_custom_clock(self):
         rows = json.loads(raids.outputs(raids.ROOT, register=False)[raids.CATALOGUE])["records"]
         raid, = (row for row in rows if row["key"] == "raid:venore.the_old_widow")
-        self.assertTrue(raid["active"])
-        self.assertEqual(raid["inactive_reasons"], [])
-        self.assertEqual(raid["schedule"], {
-            "kind": "lua", "allowed_weekdays": [1, 2, 3, 4, 5, 6, 7],
-            "min_active_players": 3, "check_interval_ms": 60_000, "active_idle_ms": 300_000,
-            "checks_per_day": 1_380, "min_gap_ms": 0, "max_checks_per_day": None,
-            "initial_chance_milli_percent": 20, "target_chance_per_day_milli_percent": 20,
-            "max_chance_per_check_milli_percent": 800,
-        })
-        self.assertEqual([row["key"] for row in raid["global_observations"]],
-                         ["oteryn:raid.venore_raids.giant_spider_raid_on_plains_of_havoc"])
+        self.assertFalse(raid["active"])
+        self.assertIn("global_raid_clock_unregistered", raid["inactive_reasons"])
+        self.assertEqual(raid["schedule"], {"kind": "unknown"})
         variant, = raid["variants"]
         self.assertEqual([w["delay_ms"] for w in variant["waves"]], [170000, 181000])
         spider, widow = (w["entries"][0] for w in variant["waves"])

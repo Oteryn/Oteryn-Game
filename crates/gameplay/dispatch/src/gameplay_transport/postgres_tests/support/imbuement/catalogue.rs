@@ -185,49 +185,5 @@ pub(super) async fn exercise(
             );
         }
     }
-    basic_scroll_receipt(h, owner, admitted, index, command).await
-}
-
-async fn basic_scroll_receipt(
-    h: &Harness,
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-    index: &crate::content::item_ref::ItemDefinitionIndex,
-    command: u64,
-) -> TestResult {
-    let source_key = "oteryn:item.tibia.i53769";
-    supply(h, &[(source_key, 2)]).await?;
-    let source = index
-        .definition_ref("Item", source_key, "definition-r1")
-        .ok_or("Basic Strike scroll")?;
-    let target = index
-        .definition_ref("Item", SWORD, "definition-r1")
-        .ok_or("sword")?;
-    let (_, status, result) = exchange_item_use(owner, target, source, admitted, command).await?;
-    assert_eq!(status, CommandStatus::Accepted);
-    assert_eq!(
-        result,
-        oteryn_protocol_oteryn::world_object::UseDisposition::Committed
-    );
-    let (quantity, slot, category, tier, key, remaining): (i64, i16, i16, i16, String, i64) =
-        sqlx::query_as(
-            "SELECT source.quantity, applied.slot, applied.category, applied.tier, \
-                    applied.imbuement_key, applied.remaining_ms
-             FROM game_item_imbuement_item_records receipt
-             JOIN game_item_instances source ON source.item_instance_id=receipt.source_item_instance_id
-             JOIN game_item_imbuements applied ON applied.item_instance_id=receipt.target_item_instance_id
-                  AND applied.applying_transaction_id=receipt.transaction_id
-             WHERE receipt.source_production_key=$1 AND receipt.action=1 AND receipt.tier=1",
-        )
-        .bind(source_key)
-        .fetch_one(&h.pool)
-        .await?;
-    let recipe = imbuement_recipe(1, 1).ok_or("Basic Strike recipe")?;
-    assert_eq!((quantity, slot, category, tier), (1, 0, 0, 1));
-    assert_eq!(key, recipe.key);
-    assert_eq!(
-        remaining,
-        i64::try_from(oteryn_gameplay_items::imbuement::IMBUEMENT_DURATION_MS)?
-    );
     Ok(())
 }

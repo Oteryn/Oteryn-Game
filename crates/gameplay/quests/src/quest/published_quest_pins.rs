@@ -515,38 +515,10 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         )],
     ),
     (
-        "oteryn:quest.dark_trails_quest",
-        hash(b"5c2476ba54f51d48561a7f56d31801d2b2faa3df4a4ffb8ffc7b778a9f8713be"),
-        &[hash(
-            b"d5afbe8d80c2deea5f4b932f58c99c7fa9182eb792aa497fb136a36bdab21966",
-        )],
-    ),
-    (
-        "oteryn:quest.feaster_of_souls_quest",
-        hash(b"7c08681102af71573c120d922e239bcc2670ca46bf255779feeb84bc715cece2"),
-        &[hash(
-            b"8acd6fe89881104501808fa833169fcd09e67d205bb507260ace598c0760fdb5",
-        )],
-    ),
-    (
-        "oteryn:quest.liquid_black_quest",
-        hash(b"d892d8c9fc0570bce1884d7dc153a7556a2ce88cd91e1f64544abd51ac6d91cc"),
-        &[hash(
-            b"bc7dbd9fe4c0b359e6bbcb328266a29851425af32446b0b7e7894e5f0fdd6156",
-        )],
-    ),
-    (
         "oteryn:quest.the_gravedigger_of_drefia_quest",
         hash(b"35fe5d0a0cff3a0feee0c14d2d1c8a81bc1c86a3f676a450a33903202d0c7586"),
         &[hash(
             b"08c3c13a5037239a0a9d19a9b41f8b4ac6846d4569fe74897edbd10bc36a50d2",
-        )],
-    ),
-    (
-        "oteryn:quest.the_rookie_guard_quest",
-        hash(b"ef7f1632d834279c820ee761bf579d8d9cccfd8605c3f24f20df90484b9de545"),
-        &[hash(
-            b"3228871815cf661480e977d2f8b776f5983d2a16bc116d3965f1a5d2917dc033",
         )],
     ),
     (
