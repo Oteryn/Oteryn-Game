@@ -824,86 +824,35 @@ sleep() { :; }
                         result.stdout.splitlines()[-1], f"batch={expected}"
                     )
 
-    def test_assignment_waits_for_rendered_christmas_epoch(self):
-        script = r"""
-set -Eeuo pipefail
-GAME_SOURCE=$1; node_log=$2
-NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0; NODE_BOOT_UNPRIVILEGED=0
-NODE_BOOT_E2E_ONLY=rows; OTERYN_E2E_ROW_BATCH=12:1
-BASE=$GAME_SOURCE; SERVICE_UID=123; WORLD_ID=world; CHANNEL_ID=channel
-WORLD_DIGEST=digest; MAP_REVISION=revision; NODE_ACTIVATION_WAIT_SECONDS=1
-node_field() { echo value; }
-remember() { printf '%s=%s\n' "$1" "$2"; }
-ops() { case "$*" in *ungranted.json*|*content-stale.json*) return 6 ;; esac; }
-node_deployment_grants() { :; }
-assignment_report_args() { :; }
-psql_admin() {
-    case "$(cat)" in
-        "PREPARE node_boot_christmas"*) echo 1 ;;
-        "PREPARE node_boot_world_epoch"*) printf 'f\nf\n' ;;
-        "SELECT count(*)"*) echo 1 ;;
-        *) return 1 ;;
-    esac
-}
-sudo() { echo '123 600'; }
-evidence() { :; }
-fail() { echo "$1" >&2; return 1; }
-seq() { echo 1; }
-sleep() { :; }
-"""
-        # Captured from oteryn_error_codes::Line::render with and without a boot trace.
-        calendar = (
-            "oteryn-game-server ts=0 level=info module=node event=seasonal_calendar "
-        )
-        christmas = r'detail="reset_epoch=1 active=[\"christmas\"]"'
-        script += "\n".join(
-            function(name)
-            for name in (
-                "node_boot_row_selection",
-                "w19a_rows",
-                "await_log",
-                "node_complete_assignment",
-            )
-        )
-        script += '\nnode_complete_assignment "$SECONDS"\n'
+    def test_w19a_requires_a_published_christmas_epoch(self):
+        script = "\n".join((
+            "set -Eeuo pipefail",
+            "NODE_BOOT_WORLD=1; NODE_BOOT_E2E_ONLY=rows; OTERYN_E2E_ROW_BATCH=$1",
+            "node_log=$2",
+            'evidence() { echo "$*"; }',
+            function("node_boot_row_selection"),
+            function("w19a_rows"),
+            function("w19a_require_christmas"),
+            "w19a_require_christmas",
+        ))
         with tempfile.TemporaryDirectory() as work:
             log = Path(work, "node.log")
-            for detail, ready in (
-                (christmas, True),
-                ("trace=1234 " + christmas, True),
-                (r'detail="reset_epoch=0 active=[]"', False),
-                (r'detail="reset_epoch=1 active=[\"not_christmas\"]"', False),
+            for batch, detail, allowed in (
+                ("216:1", r'reset_epoch=4 active=[\"christmas\"]', True),
+                ("216:1", r'reset_epoch=0 active=[]', False),
+                ("12:1", r'reset_epoch=4 active=[\"not_christmas\"]', False),
+                ("13:1", r'reset_epoch=0 active=[]', True),
             ):
-                with self.subTest(detail=detail):
-                    log.write_text(
-                        "event=content_activated detail=activation_sequence=1 \n"
-                        "event=readiness detail=ready=true\n" + calendar + detail + "\n"
-                    )
+                with self.subTest(batch=batch, detail=detail):
+                    log.write_text(f'event=seasonal_calendar trace=123 detail="{detail}"\n')
                     result = subprocess.run(
-                        [
-                            "bash",
-                            "-c",
-                            script,
-                            "w19a",
-                            Path(__file__).resolve().parents[3],
-                            log,
-                        ],
-                        capture_output=True,
-                        text=True,
-                        check=False,
+                        ["bash", "-c", script, "w19a", batch, log],
+                        capture_output=True, text=True, check=False,
                     )
-                    self.assertEqual(
-                        result.returncode, 0 if ready else 1, result.stderr
-                    )
-                    if ready:
-                        self.assertIn(
-                            "node_seasonal_fixture=christmas_epoch_1", result.stdout
-                        )
-                    else:
-                        self.assertIn("missing node event", result.stderr)
-                        self.assertNotIn("node_seasonal_fixture=", result.stdout)
+                    self.assertEqual(result.returncode, 0 if allowed else 1, result.stderr)
+                    self.assertEqual("christmas_not_published_by_world_reset" in result.stdout, not allowed)
 
-    def test_reused_world_checks_christmas_before_running_seam(self):
+    def test_reused_world_rejects_w19a_before_running_seam(self):
         dispatch = re.search(
             r"(?ms)^seam_stage_name=seam_stages\n.*?(?=^else\n)", TEXT
         ).group(0)
@@ -928,8 +877,8 @@ sleep() { :; }
             ("216:1", "", False),
             ("+12:1", "", False),
             ("0:18446744073709551615", "", False),
-            ("12:1", "christmas_epoch_1", True),
-            ("216:1", "christmas_epoch_1", True),
+            ("12:1", "christmas_epoch_1", False),
+            ("216:1", "christmas_epoch_1", False),
         ):
             with self.subTest(batch=batch, fixture=fixture):
                 result = subprocess.run(
@@ -948,7 +897,7 @@ sleep() { :; }
                 else:
                     self.assertEqual(
                         result.stdout.strip(),
-                        "BLOCKED reason=kept_stack_requires_christmas_epoch_1",
+                        "BLOCKED reason=w19a_requires_fresh_world",
                     )
 
 

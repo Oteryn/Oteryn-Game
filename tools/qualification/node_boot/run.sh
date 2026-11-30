@@ -337,8 +337,6 @@ ACTIVE_STAGE=setup
 PG_OBS="$WORK/postgres"
 PG_SAMPLER_PID=""
 STACK_KEPT=0
-node_seasonal_fixture=""
-kept_seasonal_fixture=""
 REUSE_STATE="${TMPDIR:-/tmp}/node-boot-reuse-$WP5_PROJECT.env"
 if [[ "$NODE_BOOT_REUSE_STACK" != 0 ]]; then
   rm -rf -- "$WORK"
@@ -486,7 +484,6 @@ save_reuse_state() { # the seam stage's inputs, for NODE_BOOT_REUSE_STACK=1
     { declare -p "${names[@]}"
       printf 'kept_pvp_port=%q\n' "$PVP_GAME_PORT"
       printf 'kept_mode=%q\n' "$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/${NODE_BOOT_GAME_PORT:-17181}"
-      printf 'kept_seasonal_fixture=%q\n' "${node_seasonal_fixture:-}"
     } > "$REUSE_STATE" )
   STACK_KEPT=1
 }
@@ -1429,27 +1426,11 @@ node_complete_assignment() {
   node_deployment_grants
   ops content activate --request content-1.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --sequence 1 --previous empty
   ops content activate --request content-1.json
-  local w19a
-  w19a="$(w19a_rows)"
-  if [[ -n "$w19a" ]]; then
-    local christmas_epoch
-    christmas_epoch="$({
-      echo 'PREPARE node_boot_christmas(UUID, UUID, TEXT, TEXT) AS'
-      cat "$GAME_SOURCE/tools/qualification/node_boot/christmas_epoch.sql"
-      printf "EXECUTE node_boot_christmas('%s', '%s', '%s', '%s');\n" "$WORLD_ID" "$CHANNEL_ID" "$WORLD_DIGEST" "$MAP_REVISION"
-    } | psql_admin oteryn_node_boot)"
-    [[ "$christmas_epoch" == 1 ]] || { fail "Christmas epoch fixture"; return 1; }
-    evidence "world_epoch=1 source=qualification_fixture seasonal_event=christmas"
-  fi
   local -a report_args=()
   assignment_report_args
   ops assignment assign --request assign-a.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
   await_log "event=readiness .*ready=true" 60
-  if [[ -n "$w19a" ]]; then
-    await_log 'event=seasonal_calendar .*detail="reset_epoch=1 active=\[\\"christmas\\"\]"$' 60
-    remember node_seasonal_fixture christmas_epoch_1
-  fi
   # The canonical manifest makes each validation substantial. Prove the same
   # stale-predecessor rejection against the now-active sequence 1, without
   # spending the unassigned node's unchanged wait on this independent negative.
@@ -1471,13 +1452,8 @@ node_complete_assignment() {
       printf "EXECUTE node_boot_world_epoch('%s', '%s', %s, '%s');\n" "$WORLD_ID" "$CHANNEL_ID" "$epoch_digest_sql" "$MAP_REVISION"
       printf "EXECUTE node_boot_world_epoch('%s', '%s', %s, '%s');\n" "$WORLD_ID" "$CHANNEL_ID" "$epoch_digest_sql" "$MAP_REVISION"
     } | psql_admin oteryn_node_boot)"
-    if [[ -n "${w19a:-}" ]]; then
-      [[ "$epoch_result" == $'f\nf' ]] || fail "Christmas fixture epoch zero replay"
-      evidence "world_epoch_history=0 source=qualification_fixture replay=idempotent"
-    else
-      [[ "$epoch_result" == $'t\nf' ]] || fail "World epoch initialization/replay"
-      evidence "world_epoch=0 source=control_initializer bundle=$epoch_bundle content=issued replay=idempotent"
-    fi
+    [[ "$epoch_result" == $'t\nf' ]] || fail "World epoch initialization/replay"
+    evidence "world_epoch=0 source=control_initializer bundle=$epoch_bundle content=issued replay=idempotent"
   fi
   local control_socket_mode="uid${SERVICE_UID}_0600"
   if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
@@ -1926,7 +1902,21 @@ if [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform ]]; then
   exit "$?"
 fi
 
+w19a_require_christmas() {
+  local row selected
+  selected="$(w19a_rows)"
+  [[ -n "$selected" ]] || return 0
+  # Use the server's validated boot projection of the committed reset decision.
+  if ! grep -Eq 'event=seasonal_calendar .*detail="reset_epoch=[1-9][0-9]* active=\[\\"christmas\\"\]"$' "$node_log"; then
+    for row in $selected; do
+      evidence "e2e_all scenario=$row status=FAIL evidence=christmas_not_published_by_world_reset"
+    done
+    return 1
+  fi
+}
+
 seam_with_w19a_replay() {
+  w19a_require_christmas || return 1
   local replay_log="$WORK/w19a-replay.log"
   if [[ "$(w19a_rows)" != *W19a.client* ]]; then
     seam_stages
@@ -1958,8 +1948,8 @@ seam_stage_name=seam_stages
 [[ "$NODE_BOOT_SPELLS" != 1 ]] || seam_stage_name=spell_scenarios
 if [[ "$NODE_BOOT_REUSE_STACK" == 1 ]]; then
   reused_w19a="$(w19a_rows)"
-  if [[ -n "$reused_w19a" && "${kept_seasonal_fixture:-}" != christmas_epoch_1 ]]; then
-    result='BLOCKED reason=kept_stack_requires_christmas_epoch_1'
+  if [[ -n "$reused_w19a" ]]; then
+    result='BLOCKED reason=w19a_requires_fresh_world'
     exit 2
   fi
   stage "$seam_stage_name" -- seam_with_w19a_replay
@@ -1998,11 +1988,10 @@ NODE_PID=""
 elif [[ ${STATUS[node_assigned_ready]:-PASS} == PASS ]]; then
   # The shutdown and restart stages did not run, so this is never a qualification pass.
   if [[ "$NODE_BOOT_REUSE_STACK" == 0 ]]; then
-    # The assignment stage records the node PID and any verified seasonal fixture.
+    # The assignment stage records the node PID.
     # shellcheck source=/dev/null
     NODE_PID="$(source "$VARS"; printf '%s' "${NODE_PID:-}")"
     PVP_GAME_PORT="$(source "$VARS"; printf '%s' "$PVP_GAME_PORT")"
-    node_seasonal_fixture="$(source "$VARS"; printf '%s' "${node_seasonal_fixture:-}")"
     [[ -z "$NODE_PID" ]] || save_reuse_state
   fi
   ORDER+=(stack_kept)
