@@ -18,12 +18,12 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "content.lock.json",
         433,
-        "856e53f548fd03b767a58ae608151e541a088109d8fb7673653469b56c120dd4",
+        "66219e3fa583208c77da9b5fb266403b8a9a392bb59e202439d486e45d1907dd",
     ),
     (
         "definitions/declarations.json",
-        28_224_898,
-        "55c4b136b8afa2dbc7d633788f28f61512170fd7f75fae3b19779a8d7d2a77d4",
+        28_224_461,
+        "06e25c81611948b2d04829feb1e2042b113583253297b51e03281c31ac581b7d",
     ),
     (
         "definitions/reference.json",
@@ -38,7 +38,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "manifest.json",
         1962,
-        "44b2bc1b143373390a7d6ce25476756781fca3c15c97f64c4ce644b53e94d5a9",
+        "a5bdf074a1b65c4ed1a56643264b02f140137468c5b78c98dcbdf69874fccca8",
     ),
     (
         "presentations/bindings.json",
@@ -48,7 +48,7 @@ const DOCUMENTS: [(&str, usize, &str); 11] = [
     (
         "project.json",
         413,
-        "c4824558fbb23daae97abba8c8560952434e019e4af95d99ea105c59662c27ce",
+        "f2ec2e27866976288e62f8ded8a8a2bd6d3f8891bbd8895a389fba2b2697db3b",
     ),
     (
         "provenance/imports.json",
@@ -110,15 +110,14 @@ fn is_npc_placement_family_file(locator: &str) -> bool {
             || (name.starts_with("placements-") && name.ends_with(".json"))
     })
 }
-/// The `Spawn.Source` family (SPAWN-CONTENT-1; CREATURE-AI-0 section 6.1): its index, held
-/// point and group reports and shards sit in `spawns/`, a successor directory that is not a contract
+/// The `Spawn.Source` family (SPAWN-CONTENT-1; CREATURE-AI-0 section 6.1): its index, held boss
+/// points (BOSS-SPAWN-1) and shards sit in `spawns/`, a successor directory that is not a contract
 /// tree node and holds no legacy locator. `convert_spawns.py --check` pins their bytes and
 /// `validate_materialized_game_tree.py` pins the index against the files on disk.
 fn is_spawn_family_file(locator: &str) -> bool {
     locator.strip_prefix("spawns/").is_some_and(|name| {
         name == "index.json"
             || name == "held-bosses.json"
-            || name == "held-groups.json"
             || name == "unsupported-crystal-201189f8.json"
             || (name.starts_with("spawns-") && name.ends_with(".json"))
     })
@@ -145,7 +144,7 @@ const WORLD_CATALOGUE_SHARDS: [(&str, &str); 4] = [
 const TREE_CONTRACT: &str =
     "docs/agents/evidence/OTV2-20260925-full-game-content-ruleset-tree-v1.json";
 const TREE_DIRECTORY_NODES: usize = 97;
-const TREE_SHA256: &str = "21252c7c3bdbbcb8e56b070271bdc9931a466888c08ba9af869a23f191eb6f09";
+const TREE_SHA256: &str = "4aec602241e56e06f757967479d21ca905fc93bac5b05670fc32ab60909d7aed";
 /// A12 (ITEM-ID-1b): the protected Item family less the 4,590 D149 records, on Tibia keys,
 /// plus the 404 donor epoch-2 records and the 62 appearance-only records (ITEM-ADD-1, Snowball 53855, r25 40450),
 /// plus the 68 client-only Crystal market Items minted by E06.

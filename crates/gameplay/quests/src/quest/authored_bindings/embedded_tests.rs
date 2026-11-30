@@ -670,9 +670,8 @@ mod main_native_contract {
         assert_eq!(baseline.counts(), explicit.counts());
         let before = baseline.catalogue();
         let after = explicit.catalogue();
-        // Lowering includes the new Feaster of Souls kill flags (Dread Maiden, Fear Feaster,
-        // Pale Worm, Unwelcome) and Liquid Black kill flags (Jaul, Obujos, Tanjis).
-        assert_eq!(before.tracks.len(), 2_424);
+        // The complete lowered source includes both trains before explicit admission.
+        assert_eq!(before.tracks.len(), 2_417);
         for (name, max) in [("rank", 6), ("door", 1)] {
             let key = format!("oteryn:quest-progress/quest/u8_2/vampire_hunter_quest/{name}");
             assert_eq!(

@@ -164,8 +164,10 @@ fn death_ring_uses_crystal_active_time_budget() {
 /// `items.xml:7458-7489`, decayTo 0) are admitted with their active-time budgets and no decay
 /// item. The power, sword, axe and club rings 3050/3091/3092/3093 -> 3087/3094/3095/3096
 /// (1,800 s, Crystal `items.xml:6927-6936`, `:7339-7350`, `:7392-7457`) are admitted too.
+/// Stealth, life and healing rings are pinned below until their invisibility and
+/// regeneration effects are production-ready.
 #[test]
-fn i05_time_and_skill_rings_keep_their_worn_budgets() {
+fn i05_time_ring_is_admitted_and_remaining_rings_are_pinned() {
     let controller = native();
     let native = native_state(&controller);
     for (base, active, seconds) in [
@@ -193,17 +195,46 @@ fn i05_time_and_skill_rings_keep_their_worn_budgets() {
         assert_eq!(ring_facts.full.charges(), None, "{base}");
         assert!(target.is_none(), "{base}");
     }
+
+    // Custody of a base ring or the active hoard reward grants no worn effect.
+    for base in [3049, 3052, 3089, 3098] {
+        let definition = typed_of(native, base);
+        // W15b admits the base stealth/life rings as chest rewards and E12 (915cc3787) admits
+        // the base healing ring as Trader stock. E12 also closes their equipment path until
+        // invisibility/regeneration are hosted (`unhosted_equipment_effect`, pinned by
+        // `i05_trader_custody_keeps_unhosted_ring_equipment_closed`), so no worn form exists.
+        let equipped = definition
+            .as_ref()
+            .and_then(|definition| equipped_definition(native, definition));
+        assert!(equipped.is_none(), "{base}");
+        assert!(
+            definition
+                .as_ref()
+                .and_then(|definition| facts(native, definition))
+                .is_none(),
+            "{base}"
+        );
+    }
+    assert!(native.item_policy(&key(3089), "definition-r1").is_some());
+    for active in [3086, 3100] {
+        assert!(
+            native.item_policy(&key(active), "definition-r1").is_none(),
+            "{active}"
+        );
+    }
 }
 
+/// E12 adds genuine physical Trader stock. That must not grant an equipment
+/// writer or a timed-effect owner the previously withheld I05 mechanics.
 #[test]
-fn condition_ring_equipment_preserves_physical_custody_facts() {
+fn i05_trader_custody_keeps_unhosted_ring_equipment_closed() {
     use crate::durability::character_equipment::EquipmentMoveContent as _;
     use oteryn_gameplay_domain::domain::equipment_policy_abi::EquipmentPolicyLookup as _;
     let controller = native();
     let native = native_state(&controller);
     let weights = crate::gameplay_transport::item_ref_admission::NativeItemWeights(native);
-    for item in [3049, 3052, 3086, 3089, 3098, 3100] {
-        let definition = typed_of(native, item).expect("source ring identity");
+    for base in [3049, 3052, 3089, 3098] {
+        let definition = typed_of(native, base).expect("source Trader identity");
         let physical = crate::gameplay_transport::item_ref_admission::generation_item_facts(
             native,
             &definition,
@@ -213,7 +244,23 @@ fn condition_ring_equipment_preserves_physical_custody_facts() {
             physical.stack,
             crate::durability::item_transfer::ItemStackClass::NonStackable
         );
-        assert!(physical.weight.is_some(), "{item}");
+        assert!(physical.weight.is_some(), "{base}");
+        assert!(equipped_definition(native, &definition).is_none(), "{base}");
+        assert!(facts(native, &definition).is_none(), "{base}");
+        assert!(
+            weights
+                .equipment_policy(&definition.production_key, &definition.revision_ref)
+                .is_none(),
+            "{base}: no equipment writer grant"
+        );
+        assert!(
+            weights.is_timed_item(&definition.production_key, &definition.revision_ref),
+            "{base}: no ordinary untimed fallback"
+        );
+        assert!(weights.full_timed_values(&definition).is_none(), "{base}");
+    }
+    for admitted in [3053, 3097] {
+        let definition = typed_of(native, admitted).expect("existing hosted ring");
         assert!(
             weights
                 .equipment_policy(&definition.production_key, &definition.revision_ref)
@@ -221,175 +268,5 @@ fn condition_ring_equipment_preserves_physical_custody_facts() {
         );
         assert!(!weights.is_timed_item(&definition.production_key, &definition.revision_ref));
         assert!(weights.full_timed_values(&definition).is_some());
-    }
-}
-
-mod t3_rings {
-    use super::*;
-    use crate::durability::character_equipment::{
-        EquipmentMoveContent, EquipmentSnapshot, EquippedItem,
-    };
-    use crate::gameplay_transport::equipment_move::{durable_move, equipment_effects_owner};
-    use crate::gameplay_transport::item_move::EquipmentMove;
-    use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
-    use crate::gameplay_transport::item_view::ItemKey;
-    use crate::spell::Vocation;
-    use crate::spell::cast::{CharacterCastFacts, PlayerSpellState};
-    use oteryn_gameplay_domain::domain::equipment_policy_abi::EquipmentPolicyLookup;
-    use oteryn_gameplay_domain::domain::timed_item::{
-        ExpireReason, LaneStep, LaneWriteKind, TimedItemLane,
-    };
-    use oteryn_protocol_oteryn::item_view::EquipmentSlot;
-
-    fn equip_ring(
-        native: &NativeGameplayState,
-        base: u32,
-        worn: u32,
-        duration_ms: u64,
-    ) -> (EquipmentSnapshot, PlayerSpellState) {
-        let definition = typed_of(native, base).expect("carried ring definition");
-        let movement = durable_move(EquipmentMove::Equip {
-            item: ItemKey::Instance([2; 16]),
-            to: EquipmentSlot::Ring,
-        })
-        .expect("valid equip command");
-        let slot = movement.to_slot.expect("destination ring slot");
-        let content = NativeItemWeights(native);
-        let policy = content
-            .equipment_policy(&definition.production_key, &definition.revision_ref)
-            .expect("ring equipment policy");
-        assert!(
-            policy
-                .claims()
-                .iter()
-                .any(|(code, claims)| *code == slot && claims.is_ok())
-        );
-        assert!(!content.is_timed_item(&definition.production_key, &definition.revision_ref));
-        assert!(content.is_plain_item(&definition.production_key, &definition.revision_ref));
-
-        let active = equipped_definition(native, &definition).expect("worn ring definition");
-        assert_eq!(active.production_key, key(worn));
-        assert_eq!(
-            transform(native, &active, ReferenceTransformKind::Deequip),
-            Some(definition.clone())
-        );
-        let (budget, expiry_target) = facts(native, &definition).expect("ring decay facts");
-        assert_eq!(content.full_timed_values(&definition), Some(budget.full));
-        assert_eq!(budget.full.remaining_ms(), Some(duration_ms));
-        assert!(
-            expiry_target.is_none(),
-            "Crystal decayTo=0 consumes the worn ring"
-        );
-        let mut clock = TimedItemLane::live_from_row(1, budget.full, 0);
-        clock.advance(duration_ms - 1);
-        assert_eq!(clock.live_values().remaining_ms(), Some(1));
-        clock.advance(1);
-        let LaneStep::Write(expiry) = clock.next_step(duration_ms, [3; 16]) else {
-            panic!("expected worn ring expiry");
-        };
-        assert_eq!(
-            expiry.kind,
-            LaneWriteKind::Expire {
-                reason: ExpireReason::TimeExhausted
-            }
-        );
-
-        // The committed equipment snapshot retains the carried definition and instance.
-        let equipment = EquipmentSnapshot {
-            character: [1; 16],
-            content_digest: native.source_digest(),
-            character_revision: 1,
-            revision: 1,
-            combat_mode: None,
-            items: vec![EquippedItem {
-                slot,
-                tier: 0,
-                quantity: 1,
-                state_revision: 1,
-                item_instance_id: movement.item,
-                definition,
-            }],
-        };
-        let mut state = PlayerSpellState::new(
-            CharacterCastFacts {
-                vocation: Vocation::Knight,
-                level: 8,
-                magic_level: 0,
-                max_health: 185,
-                max_mana: 90,
-                max_soul: 100,
-            },
-            0,
-            0,
-        )
-        .expect("player spell state");
-        install_conditions(&mut state, &equipment, native);
-        (equipment, state)
-    }
-
-    fn install_conditions(
-        state: &mut PlayerSpellState,
-        equipment: &EquipmentSnapshot,
-        native: &NativeGameplayState,
-    ) {
-        equipment_effects_owner::install_worn_conditions(state, equipment, native)
-            .expect("publish worn conditions");
-    }
-
-    #[test]
-    fn stealth_ring_grants_invisibility() {
-        let controller = native();
-        let native = native_state(&controller);
-        let (mut equipment, mut state) = equip_ring(native, 3049, 3086, 600_000);
-        assert_eq!(state.owned_invisible_at(0), Ok(true));
-        equipment.items.clear();
-        install_conditions(&mut state, &equipment, native);
-        assert_eq!(state.owned_invisible_at(0), Ok(false));
-    }
-
-    fn assert_regeneration(base: u32, worn: u32, duration_ms: u64, health: u32, mana: u32) {
-        let controller = native();
-        let native = native_state(&controller);
-        let (mut equipment, mut state) = equip_ring(native, base, worn, duration_ms);
-        let mut control = state.clone();
-        equipment.items.clear();
-        install_conditions(&mut control, &equipment, native);
-        state.restore_saved_vitals(50, 20);
-        control.restore_saved_vitals(50, 20);
-        for second in 1..=12 {
-            if second == 7 {
-                install_conditions(&mut state, &equipment, native);
-            }
-            let now = second * 1_000_000;
-            assert!(
-                state
-                    .source_take_next_due(now, Default::default())
-                    .is_none()
-            );
-            assert!(
-                control
-                    .source_take_next_due(now, Default::default())
-                    .is_none()
-            );
-            let expected = if second < 6 { (0, 0) } else { (health, mana) };
-            assert_eq!(
-                (
-                    state.vitals().health - control.vitals().health,
-                    state.vitals().mana - control.vitals().mana
-                ),
-                expected,
-                "second {second}"
-            );
-        }
-    }
-
-    #[test]
-    fn life_ring_regenerates() {
-        assert_regeneration(3052, 3089, 1_200_000, 2, 8);
-    }
-
-    #[test]
-    fn healing_ring_regenerates() {
-        assert_regeneration(3098, 3100, 450_000, 6, 24);
     }
 }

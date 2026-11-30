@@ -921,7 +921,6 @@ fn dependencies(
             points: [2, 3]
                 .into_iter()
                 .map(|x| Point {
-                    weight: None,
                     creature: 0,
                     x,
                     y: 0,

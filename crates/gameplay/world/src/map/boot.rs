@@ -656,7 +656,6 @@ pub fn table_activation_spawns_with_eligibility(
                 }
             };
             points.push(ActivationSpawnPoint {
-                weight: point.weight,
                 position: (i32::from(point.x), i32::from(point.y), z),
                 respawn_ms: u64::from(point.respawn_ms),
                 creature: creature.key.clone(),
@@ -1225,7 +1224,6 @@ pub mod tests {
     fn spawn1b_keeps_each_bundle_source_whole_including_timed_points() {
         use oteryn_world_bundle::spawn::{Creature, Direction, Period, Point, Source, Table};
         let point = |creature, x, respawn_ms| Point {
-            weight: None,
             creature,
             x,
             y: 5,
@@ -1296,7 +1294,6 @@ pub mod tests {
             ))
         };
         let bat = |x| ActivationSpawnPoint {
-            weight: None,
             position: (x, 5, 7),
             respawn_ms: 60_000,
             creature: "oteryn:creature.bat".into(),
@@ -1345,7 +1342,6 @@ pub mod tests {
     fn spawn1b_keeps_point_order_for_interleaved_creatures() {
         use oteryn_world_bundle::spawn::{Creature, Direction, Period, Point, Source, Table};
         let point = |creature, x| Point {
-            weight: None,
             creature,
             x,
             y: 5,
@@ -1896,7 +1892,6 @@ pub mod tests {
                 points: [2, 3]
                     .into_iter()
                     .map(|x| oteryn_world_bundle::spawn::Point {
-                        weight: None,
                         creature: 0,
                         x,
                         y: 0,
@@ -3311,7 +3306,6 @@ mod boss_spawn_tests {
                 x: 1,
                 y: 1,
                 points: vec![Point {
-                    weight: None,
                     creature: 0,
                     x: 1,
                     y: 1,

@@ -97,9 +97,9 @@ fn qa_ghostsilver_lantern_claim_mints_once_and_use_toggles_both_ways() -> TestRe
     execute_committed(cases)
 }
 
-// TibiaWiki BR revision 201567 identifies the reward as a Power Ring.
+// Crystal 201189f chest.lua:1755–1761 grants one gold coin at UID 6151.
 #[test]
-fn qa_power_ring_quest_first_box_grants_the_global_ring_once() -> TestResult {
+fn qa_power_ring_quest_first_box_grants_crystal_gold_once() -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
     }
@@ -112,7 +112,7 @@ fn qa_power_ring_quest_first_box_grants_the_global_ring_once() -> TestResult {
                 (32599, 31776, -9),
                 &[],
                 2473,
-                "oteryn:item.tibia.i3050",
+                "oteryn:item.tibia.i3031",
                 1,
             )
             .map_err(|e| e.to_string())

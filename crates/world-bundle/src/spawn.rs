@@ -5,9 +5,6 @@
 //! varints unless noted. The writer and the reader apply the same [`validate`], so the writer
 //! never writes what the reader rejects.
 
-use std::collections::{BTreeMap, BTreeSet};
-use std::num::NonZeroU32;
-
 use crate::Error;
 use crate::bundle::Extent;
 use crate::sector::{Reader, TileLimits, put, put_text};
@@ -26,9 +23,6 @@ pub const MAX_KEY_BYTES: usize = 128;
 /// Largest raw spawn payload: derived from the three counts above and [`MAX_KEY_BYTES`]
 /// (65,536 keys of 128 bytes plus 131,072 points of at most 16 bytes is under 11 MiB).
 pub const MAX_RAW_BYTES: usize = 16 << 20;
-
-// A zero delay introduces an extended point payload. Tags 1 and 2 are boss policies.
-const WEIGHTED_POINT_TAG: u8 = 3;
 
 const KEY_LIMITS: TileLimits = TileLimits {
     max_entries: 0,
@@ -130,8 +124,6 @@ pub struct Point {
     pub direction: Direction,
     pub respawn_ms: u32,
     pub boss_policy: Option<BossPolicy>,
-    /// Weighted alternatives share a cell within a source, in authored row order.
-    pub weight: Option<NonZeroU32>,
 }
 
 #[derive(Clone, Debug, PartialEq, Eq)]
@@ -211,18 +203,7 @@ pub fn validate(table: &Table, world: &Extent) -> Result<(), Error> {
             world.floors.binary_search(&source.floor).is_ok(),
             "spawn source floor outside the World",
         )?;
-        let mut weighted = BTreeMap::<_, BTreeSet<_>>::new();
         for point in &source.points {
-            if point.weight.is_some() {
-                check(point.boss_policy.is_none(), "weighted boss spawn")?;
-                check(
-                    weighted
-                        .entry((point.x, point.y))
-                        .or_default()
-                        .insert(point.creature),
-                    "duplicate creature in weighted spawn cell",
-                )?;
-            }
             check(
                 (point.creature as usize) < table.creatures.len(),
                 "spawn creature index out of range",
@@ -241,18 +222,6 @@ pub fn validate(table: &Table, world: &Extent) -> Result<(), Error> {
                     "respawn delay outside RL-13",
                 )?,
             }
-        }
-        if !weighted.is_empty() {
-            check(
-                weighted.values().all(|choices| choices.len() >= 2),
-                "weighted spawn cell requires at least two choices",
-            )?;
-            check(
-                source.points.iter().all(|point| {
-                    point.weight.is_some() || !weighted.contains_key(&(point.x, point.y))
-                }),
-                "weighted and fixed spawns share a source cell",
-            )?;
         }
     }
     Ok(())
@@ -290,13 +259,6 @@ pub(crate) fn encode_with_floors(table: &Table, floors: crate::bundle::FloorEnco
             put(&mut out, zigzag(i32::from(point.x) - i32::from(source.x)));
             put(&mut out, zigzag(i32::from(point.y) - i32::from(source.y)));
             out.push(point.direction.byte());
-            if let Some(weight) = point.weight {
-                put(&mut out, 0);
-                out.push(WEIGHTED_POINT_TAG);
-                put(&mut out, point.respawn_ms.into());
-                put(&mut out, weight.get().into());
-                continue;
-            }
             put(&mut out, point.respawn_ms.into());
             match point.boss_policy {
                 Some(BossPolicy::Respawn { min_s, max_s }) => {
@@ -365,38 +327,26 @@ pub(crate) fn decode_with_floors(
             let px = at(x, r.varint()?)?;
             let py = at(y, r.varint()?)?;
             let direction = Direction::from_byte(r.byte()?)?;
-            let mut respawn_ms = r.bounded(u64::from(u32::MAX), "respawn delay")? as u32;
-            let mut weight = None;
+            let respawn_ms = r.bounded(u64::from(u32::MAX), "respawn delay")? as u32;
             let boss_policy = if respawn_ms == 0 {
-                match r.byte()? {
-                    1 => Some(BossPolicy::Respawn {
+                Some(match r.byte()? {
+                    1 => BossPolicy::Respawn {
                         min_s: r.varint()?,
                         max_s: r.varint()?,
-                    }),
-                    2 => Some(BossPolicy::AtReset {
+                    },
+                    2 => BossPolicy::AtReset {
                         chance: BossChance {
                             numerator: r.varint()?,
                             denominator: r.varint()?,
                         },
-                    }),
-                    WEIGHTED_POINT_TAG => {
-                        respawn_ms =
-                            r.bounded(u64::from(MAX_RESPAWN_MS), "weighted respawn delay")? as u32;
-                        let value = r.bounded(u64::from(u32::MAX), "spawn weight")? as u32;
-                        weight = Some(
-                            NonZeroU32::new(value)
-                                .ok_or_else(|| Error::Format("zero spawn weight".into()))?,
-                        );
-                        None
-                    }
-                    _ => return Err(Error::Format("unknown extended spawn point tag".into())),
-                }
+                    },
+                    _ => return Err(Error::Format("unknown boss policy tag".into())),
+                })
             } else {
                 None
             };
             list.push(Point {
                 boss_policy,
-                weight,
                 creature,
                 x: px,
                 y: py,

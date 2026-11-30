@@ -22,12 +22,12 @@ fn quest_catalogue_chests_qchk7_power_ring_use_replay_and_refusal() -> TestResul
         return Ok(());
     }
     let claims = cases()?;
-    let ring = claims
+    let gold = claims
         .iter()
         .find(|case| case.unique == 6151)
         .ok_or("Power Ring Quest first box")?;
-    assert_eq!(ring.root, "oteryn:item.tibia.i3050");
-    assert_eq!(ring.quantity, 1);
+    assert_eq!(gold.root, "oteryn:item.tibia.i3031");
+    assert_eq!(gold.quantity, 1);
     let amulet = claims
         .iter()
         .find(|case| case.unique == 6152)

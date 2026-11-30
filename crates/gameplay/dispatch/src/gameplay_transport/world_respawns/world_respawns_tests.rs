@@ -239,7 +239,6 @@ fn bundle_spawn_starts_full_and_respawn_checks_period_before_warnings() {
                 x: 33_828,
                 y: 32_242,
                 points: vec![Point {
-                    weight: None,
                     creature: 0,
                     x: 33_828,
                     y: 32_242,

@@ -97,11 +97,11 @@ const LEGACY_ITEM_PROFILE_ENCODING_LIMIT: usize = 16 * 1024 * 1024;
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// The base provider contains 10,769 records. Train 8 adds Item IDs 12519, 12547,
-/// 12550, 14143, 17858, 19136, 21439, 23526, 23527, 23530, 23532, 31576 and 39548.
-/// The Item supplement adds five identities and the starter loadout adds ten.
-/// All providers remain subject to the byte bound.
-const MAX_ITEM_RECORDS: usize = 10_784;
+/// The base provider contains 10,756 records, including 17 additional train 7c
+/// quest reward, corpse and carried-tool identities beyond the Crystal corpse
+/// train. Three SRX-1 additions and ten starter-loadout Items bring the total
+/// to 10,769. All providers remain subject to the byte bound.
+const MAX_ITEM_RECORDS: usize = 10_770;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,
@@ -5615,42 +5615,6 @@ mod tests {
         let mut invalid_section = v6_input();
         invalid_section.progression = Some(pinned(b"{}"));
         assert!(compile_native_gameplay(baseline.compiled(), &invalid_section).is_err());
-    }
-
-    #[test]
-    fn forge_profile_corrections_are_served() -> Result<(), Box<dyn std::error::Error>> {
-        #[derive(Deserialize)]
-        struct Correction {
-            item: ProjectV2DefinitionRef,
-            forge: crate::content::ProjectV2ItemForgeProfile,
-        }
-
-        let expected: Vec<Correction> = serde_json::from_slice(include_bytes!(
-            "../../../../../tools/content-migration/forge-item-profile-corrections.json"
-        ))?;
-        assert!(!expected.is_empty());
-        let manifest = std::env::var_os("OTERYN_FORGE_TEST_MANIFEST")
-            .map(std::path::PathBuf::from)
-            .unwrap_or_else(|| {
-                Path::new(env!("CARGO_MANIFEST_DIR")).join("../../../content/spells.manifest.json")
-            });
-        let mut supplied = NativeGameplayInput::from_manifest(&manifest)?;
-        supplied.source_world = None;
-        let room = qualify_native_entry_room(test_source(1)?.world_id)?;
-        let artifact = compile_native_gameplay(room.compiled(), &supplied)?;
-        let state = decode(&artifact.server_artifact)?.state;
-        for row in expected {
-            let policy = state
-                .item_policy(&row.item.key, &row.item.revision)
-                .ok_or_else(|| format!("missing native Item policy for {}", row.item.key))?;
-            assert_eq!(
-                policy.record().authoring.forge,
-                Some(row.forge),
-                "{}",
-                row.item.key
-            );
-        }
-        Ok(())
     }
 
     #[test]

@@ -188,7 +188,6 @@
     "oteryn:npc.carina",
     "oteryn:npc.carlos",
     "oteryn:npc.carlson",
-    "oteryn:npc.cassino",
     "oteryn:npc.cedrik",
     "oteryn:npc.ceiron",
     "oteryn:npc.cerdras",
@@ -3147,25 +3146,6 @@
           "position": {
             "x": 32022,
             "y": 31692,
-            "z": 7
-          },
-          "direction": "NORTH"
-        }
-      ]
-    },
-    "oteryn:npc.cassino": {
-      "source": {
-        "origin": "crystal",
-        "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
-        "path": "data-global/world/custom/global-custom-npc.xml",
-        "sha256": "3aaf7740399fc615970d5d0c5f9f4a6eaf8fdc74ad7f455f0bfcfb030c1ea8bd"
-      },
-      "basis": "Cassino's custom Thais spawn agrees at Crystal XML line 55 and Canary 47dfd51f otservbr-custom-npc.xml line 49. The donor omits facing; the engine default is north.",
-      "placements": [
-        {
-          "position": {
-            "x": 32354,
-            "y": 32226,
             "z": 7
           },
           "direction": "NORTH"

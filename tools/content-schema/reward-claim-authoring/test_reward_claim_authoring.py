@@ -521,7 +521,7 @@ def test_committed_content_carries_tibia_global_corrections() -> None:
                 for q in placement["reward"]["items"]]
 
     assert pairs("kv.captain_iglues") == [[3579, 2]]
-    assert pairs("kv.powerring1") == [[3050, 1]]
+    assert pairs("kv.powerring1") == [[3031, 1]]
     assert pairs("kv.fireaxe1") == [[3098, 1], [3085, 1], [3028, 7]]
     assert pairs("kv.fireaxe2") == [[3320, 1]]
     assert pairs("kv.ghostsilver_lantern_quest") == [[23738, 1]]

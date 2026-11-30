@@ -215,7 +215,6 @@ fn families() -> Families {
         key: "oteryn:spawn.a".into(),
         centre: (12, 1, 7),
         points: vec![SpawnPoint {
-            weight: None,
             creature: "oteryn:creature.rat".into(),
             cell: (12, 1, 7),
             direction: Direction::South,

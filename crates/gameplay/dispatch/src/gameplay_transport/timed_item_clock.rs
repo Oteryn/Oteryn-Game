@@ -510,6 +510,12 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
             retired_effects = Some(effects);
             proficiency_equipment = equipment;
         }
+        let Some(invisible) = super::equipment_move::equipment_effects_owner::equipped_invisibility(
+            &proficiency_equipment,
+            native,
+        ) else {
+            return false;
+        };
         let runtime = self.runtime.lock().await;
         if self
             .install_proficiency_equipment(&runtime, actor, session, &proficiency_equipment)
@@ -522,23 +528,15 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
         let Some(state) = states.get_mut(&runtime, actor, session) else {
             return !retired_equipment;
         };
-        use super::equipment_move::equipment_effects_owner as effects_owner;
-        if let Some(effects) = retired_effects {
-            if effects_owner::install_worn_conditions(state, &proficiency_equipment, native)
-                .is_none()
-            {
-                return false;
-            }
-            effects_owner::install_suppressions(state, effects);
-        } else {
-            let Some(invisible) =
-                effects_owner::equipped_invisibility(&proficiency_equipment, native)
-            else {
-                return false;
-            };
+        {
+            state.install_equipped_mana_shield(active_mana_shield);
             state.install_equipped_invisibility(invisible);
+            if let Some(effects) = retired_effects {
+                super::equipment_move::equipment_effects_owner::install_suppressions(
+                    state, effects,
+                );
+            }
         }
-        state.install_equipped_mana_shield(active_mana_shield);
         drop(states);
         drop(runtime);
         if retired_equipment

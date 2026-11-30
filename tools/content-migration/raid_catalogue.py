@@ -19,10 +19,6 @@ import sys
 from pathlib import Path
 from xml.parsers import expat
 
-if sys.flags.isolated:
-    # Allow the repository-local helpers when invoked as python3 -I.
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
-
 import feroxa_raid
 import seasonal_raids
 
@@ -66,55 +62,8 @@ GLOBAL_RAID_HOLDS = {
     "raid:farmine.zulazzathecorruptor": "global_siege_trigger_and_gate_transition_unbound",
     "raid:oramond.ravenger": "global_oramond_catacombs_quest_trigger_unbound",
     "raid:porthope.gorga": "global_regular_spawn_has_no_public_raid",
+    "raid:venore.the_old_widow": "global_raid_clock_unregistered",
 }
-
-# Content gap lane g2-raida uses the complete Crystal XML programs for these
-# identities. Keep the Global observations alongside the compatibility choice.
-CRYSTAL_COMPATIBILITY_RAIDS = {
-    "raid:abdendriel.dragons",
-    "raid:abdendriel.warwolves",
-    "raid:ankrahmun.cobras",
-    "raid:ankrahmun.gargoyles",
-    "raid:ankrahmun.nomads",
-    "raid:ankrahmun.terramites",
-    "raid:carlin.amazons",
-    "raid:carlin.lesserundeads",
-    "raid:carlin.trolls",
-    "raid:carlin.undeads",
-}
-
-# Reviewed discrepancies for the Crystal 15.30 firing recipes. Retain the
-# observations and clear only the specific reason resolved by each decision.
-CRYSTAL_FIRING_DECISIONS = {
-    "raid:farmine.blightfather": (
-        "global_broadcast_sequence_conflict:oteryn:raid.zao_raids.lancer_beetles_raid_on_muggy_plains"
-    ),
-    "raid:kazordoon.goblins": (
-        "global_broadcast_sequence_conflict:oteryn:raid.kazordoon_raids.goblin_raid_from_femor_hills"
-    ),
-    "raid:libertybay.quaras": (
-        "global_broadcast_sequence_conflict:oteryn:raid.vandura_raids.quara_scout_raid_on_liberty_bay_plantations"
-    ),
-    "raid:porthope.serpentspawns": (
-        "global_broadcast_time_unit_unresolved:oteryn:raid.tiquanda_raids.serpent_spawn_raid_in_deeper_banuta"
-    ),
-    "raid:svargrond.barbarianssvargrond1": (
-        "global_broadcast_sequence_conflict:oteryn:raid.hrodmir_raids.barbarian_raid_in_on_svargrond"
-    ),
-    "raid:svargrond.ghazbaran": (
-        "global_timeline_conflict_unanchored_source_waves:oteryn:raid.hrodmir_raids.ghazbaran_raid_in_the_formorgar_mines"
-    ),
-    "raid:thais.orcs": (
-        "global_broadcast_time_unit_unresolved:oteryn:raid.thais_raids.orc_raid_on_thais"
-    ),
-    "raid:venore.hunters": (
-        "global_creatures_conflict:10_bears_15_hunters_vs_donor_15_hunters_only"
-    ),
-    "raid:venore.the_old_widow": (
-        "global_broadcast_time_unit_unresolved:oteryn:raid.venore_raids.giant_spider_raid_on_plains_of_havoc"
-    ),
-}
-OLD_WIDOW = "raid:venore.the_old_widow"
 
 # Crystal registers identical Orc bodies in data-global and data-crystal;
 # the catalogue has the compact spelling used by the latter registration.
@@ -510,8 +459,6 @@ def reconcile_global(record: dict, observed: dict) -> None:
             },
         }
     )
-    if record["key"] in CRYSTAL_COMPATIBILITY_RAIDS:
-        return
     timeline = facts["broadcast_timeline"]["value"]
     known = [event for event in timeline if event.get("message")]
     announcements = variant["announcements"]
@@ -544,6 +491,11 @@ def reconcile_global(record: dict, observed: dict) -> None:
     # require a separate native access/state owner. Approximate prose counts are
     # retained as evidence; they never become fabricated exact spawn entries.
     conflicts = {
+        "raid:abdendriel.dragons": "global_counts_conflict:two_dragon_lords_per_floor_vs_donor_one",
+        "raid:abdendriel.warwolves": "global_counts_conflict:about_70_wolves_35_warwolves_vs_donor_55_70",
+        "raid:ankrahmun.gargoyles": "global_counts_conflict:about_70_gargoyles_vs_donor_15",
+        "raid:ankrahmun.terramites": "global_waves_conflict:30_then_70_terramites_vs_donor_30_once",
+        "raid:carlin.trolls": "global_counts_conflict:about_20_22_7_vs_donor_75_3_25",
         "raid:venore.hunters": "global_creatures_conflict:10_bears_15_hunters_vs_donor_15_hunters_only",
         "raid:darashia.thepalecount": "global_access_end_rule_unbound:15_minute_room_exit_and_access_gate",
         "raid:roshamuul.gaz_haragoth": "global_schedule_state_unbound:before_first_defeat_server_save_then_rare_prison_raid",
@@ -791,46 +743,6 @@ def xml_schedule(node: dict, ordinal: int) -> dict:
     }
 
 
-def old_widow_schedule(record: dict) -> None:
-    # Canary registers this same Plains of Havoc boss and fixed boss cell.
-    # Crystal's custom-map registry points to an XML that spawns Ferumbras.
-    for path, line, sha256 in (
-        (
-            "data-otservbr-global/scripts/raids/bosses/the_old_widow.lua",
-            4,
-            "321e2d2c9e8ffad9e43811ebdfb20cabf5ddc6314876d6b44a9451364c06f273",
-        ),
-        (
-            "data/libs/systems/raids.lua",
-            12,
-            "a8d60451df573ea3a69b63f5cefb3a862b233a2c261fee3cc557e2e9eb6a3be8",
-        ),
-    ):
-        record["sources"].append(
-            {
-                "repository": "opentibiabr/canary",
-                "revision": "47dfd51f45280a59a1d3e50ba7edd573d7234446",
-                "path": path,
-                "line": line,
-                "sha256": sha256,
-                "evidence": "OTS_HYPOTHESIS_ONLY",
-            }
-        )
-    record["schedule"] = {
-        "kind": "lua",
-        "allowed_weekdays": list(range(1, 8)),
-        "min_active_players": 3,
-        "check_interval_ms": 60_000,
-        "active_idle_ms": 300_000,
-        "checks_per_day": 23 * 60,
-        "min_gap_ms": 0,
-        "max_checks_per_day": None,
-        "initial_chance_milli_percent": 20,
-        "target_chance_per_day_milli_percent": 20,
-        "max_chance_per_check_milli_percent": 800,
-    }
-
-
 def build_records(
     sources: dict[str, dict],
     evidence: dict,
@@ -964,18 +876,6 @@ def build_records(
             )
         for identity in identities:
             reconcile_global(record, wiki[identity])
-        if key in CRYSTAL_COMPATIBILITY_RAIDS:
-            record["compatibility_decision"] = (
-                "g2-raida: Crystal XML program and registry clock selected; Global observations retained"
-            )
-        decision = CRYSTAL_FIRING_DECISIONS.get(key)
-        if decision in record["inactive_reasons"]:
-            record["inactive_reasons"].remove(decision)
-            record["compatibility_decision"] = (
-                f"Retain Crystal XML events for this firing recipe; reviewed {decision}"
-            )
-        if key == OLD_WIDOW:
-            old_widow_schedule(record)
         if key in GLOBAL_RAID_HOLDS:
             record["inactive_reasons"].append(GLOBAL_RAID_HOLDS[key])
         qualify(record, creatures, placements)
@@ -1183,28 +1083,8 @@ def main() -> int:
         if not (args.root / path).is_file() or (args.root / path).read_bytes() != raw
     ]
     if args.check:
-        if not stale:
-            records = {row["key"]: row for row in json.loads(generated[CATALOGUE])["records"]}
-            for key in sorted(CRYSTAL_COMPATIBILITY_RAIDS):
-                record = records.get(key)
-                if (
-                    not record
-                    or not record["active"]
-                    or record["schedule"]["kind"] != "legacy_xml"
-                    or not record["schedule"]["interval_s"]
-                    or record.get("requires_world_change")
-                ):
-                    print(f"raid scheduler admission: FAIL {key}")
-                    return 1
-                print(f"raid scheduler admission: {key} active")
         print("raid catalogue check: " + ("FAIL " + ", ".join(stale) if stale else "ok"))
-        if stale:
-            return 1
-        admitted = {key for key, record in records.items() if record["active"]}
-        inactive = CRYSTAL_FIRING_DECISIONS.keys() - admitted
-        for key in CRYSTAL_FIRING_DECISIONS:
-            print(f"raid scheduler admission: {key} {'active' if key in admitted else 'inactive'}")
-        return int(bool(inactive))
+        return int(bool(stale))
     for path, raw in generated.items():
         destination = args.root / path
         destination.parent.mkdir(parents=True, exist_ok=True)

@@ -7,11 +7,6 @@ container, extra slot, vocation or level restriction. Worn boots remain repair-o
 import copy
 import hashlib
 import json
-import sys
-from pathlib import Path
-
-if __name__ == '__main__':
-    sys.path.insert(0, str(Path(__file__).resolve().parent))
 
 from native_profile_composition import encode_native_profile
 
@@ -25,83 +20,14 @@ SKILL_RINGS = {3050: 3087, 3091: 3094, 3092: 3095, 3093: 3096}
 IDS = {3051, 3053, 3081, 3088, 3089, 3090, 3097, 3099, 3549, 6529, 6530} | set(SKILL_RINGS) | set(SKILL_RINGS.values())
 SKILL_RING_KEYS = {f'oteryn:item.tibia.i{i}' for i in set(SKILL_RINGS) | set(SKILL_RINGS.values())}
 
-# Blue and green plasma items retain custody in their base form. The active
-# definitions supply the banked timer and the worn modifiers.
-PLASMA_PAIRS = {23529: 23530, 23531: 23532, 23542: 23526, 23543: 23527}
-PLASMA_IDS = set(PLASMA_PAIRS) | set(PLASMA_PAIRS.values())
 
-
-def item_key(item_id):
-    return f'oteryn:item.tibia.i{item_id}'
-
-
-def plasma_profiles(root, definitions, bindings):
-    from qengine_reward_item_profiles import CLIENT, CLIENT_SHA, XML, XML_SHA, source
-    from crystal_equipment_slice import REGENERATION
-    from grizzly_shop_profiles import accepted_first
-    from lower_equip_abilities_packet import CANARY_MODIFIER_POINTS
-
-    xml = (root / XML).read_bytes()
-    client = (root / CLIENT).read_bytes()
-    if (hashlib.sha256(xml).hexdigest(), hashlib.sha256(client).hexdigest()) != (XML_SHA, CLIENT_SHA):
-        raise ValueError('PLASMA_SOURCE_PIN')
-    nodes = source.xml_index(xml)
-    physical = {row['server_item_id']: row for row in source.policies(client, xml, set(PLASMA_PAIRS))}
-    objects = source.engine_items.load_appearance_objects(client)
-    modifier_types = {attr: (kind, 'SIGNED_POINTS') for attr, kind in CANARY_MODIFIER_POINTS.items()}
-    modifier_types.update(REGENERATION)
-    records = []
-    for base_id, active_id in PLASMA_PAIRS.items():
-        base = definitions[item_key(base_id)]
-        active = definitions[item_key(active_id)]
-        inactive_attrs = source.attrs(nodes[base_id])
-        active_attrs = source.attrs(nodes[active_id])
-        if (inactive_attrs.get('transformequipto') != str(active_id)
-                or inactive_attrs.get('stopduration') != '1'
-                or active_attrs.get('transformdeequipto') != str(base_id)
-                or active_attrs.get('duration') != '1800' or active_attrs.get('decayto') != '0'):
-            raise ValueError(f'PLASMA_TIMER_SOURCE_DRIFT:{active_id}')
-        for definition, kind, target in ((base, 'EQUIP', active), (active, 'DEEQUIP', base)):
-            transforms = definition['semantics']['use_transform']['value']['targets']
-            if not any(transform['kind'] == kind and transform['target'] == source.K({
-                    field: target['identity'][field] for field in ('key', 'revision')
-            }) for transform in transforms):
-                raise ValueError(f'PLASMA_CANONICAL_TRANSFORM_DRIFT:{active_id}')
-        semantics = copy.deepcopy(active['semantics'])
-        base_profile = source.profile(base_id, nodes[base_id], objects[base_id], physical[base_id], bindings, None)
-        if base_profile['admission'] != {'materializable': True, 'stack_class': 'NonStackable',
-                                         'legal_destinations': ['CharacterInventory', 'Ground']}:
-            raise ValueError(f'PLASMA_BASE_CUSTODY_DRIFT:{base_id}')
-        for group in ('physical', 'stack', 'container'):
-            semantics[group] = base_profile['semantics'][group]
-        semantics['equipment'] = accepted_first(semantics['equipment'], base['semantics']['equipment'])
-        semantics['temporal']['value']['decay_target'] = source.NA
-        if semantics['temporal']['value'] != {
-                'consumption_mode': source.K('AUTHORITATIVE_ACTIVE_TIME_BUDGET'),
-                'duration': source.K(int(active_attrs['duration']) * 1000),
-                'stop_duration': source.K(True), 'decay_target': source.NA}:
-            raise ValueError(f'PLASMA_CANONICAL_TIMER_DRIFT:{active_id}')
-        semantics['protection'] = source.K({'armor': source.K(0), 'resistances': source.K([])})
-        semantics['skill_modifiers'] = source.K({'modifiers': source.K([
-            {'kind': kind, 'parameter': source.K({'kind': parameter, 'value': int(active_attrs[attr])}),
-             'evaluation_phase': source.U, 'priority': source.U, 'target_domain': source.U}
-            for attr, (kind, parameter) in sorted(modifier_types.items()) if attr in active_attrs
-        ])})
-        binding = bindings[str(active_id)]
-        if binding['disposition'] != 'EXACT' or binding['target'] != active['identity']:
-            raise ValueError(f'PLASMA_ACTIVE_BINDING_DRIFT:{active_id}')
-        records.append({
-            'authoring': {'item': active['identity']}, 'semantics': semantics,
-            'attributes': base_profile['attributes'],
-            'admission': base_profile['admission'],
-            'production_definition': {'family': 'Item', 'production_key': item_key(active_id),
-                                      'revision_ref': active['identity']['revision']},
-            'production_binding': binding, 'production_binding_qualification': None,
-        })
-    return records
-
-
-def load_definitions(root, required):
+def admit(root, generated, profile_path, manifest_path, order, canonical):
+    document = json.loads(generated[profile_path])
+    bindings = json.loads((root / 'imports/crystalserver/bindings/items.json').read_bytes())['bindings']
+    # The dragon hoard grants the active life ring directly. The callback provider
+    # already admits its base, so use 3052 only as the source of wearable facts.
+    life_ring_base = 'oteryn:item.tibia.i3052'
+    required = {f'oteryn:item.tibia.i{i}' for i in IDS} | {life_ring_base}
     definitions = {}
     for path in (root / 'content/items/definitions').glob('items-*.json'):
         for row in json.loads(path.read_bytes())['records']:
@@ -110,26 +36,8 @@ def load_definitions(root, required):
                 definitions[definition['identity']['key']] = definition
     if definitions.keys() != required:
         raise ValueError('TIMED_PROFILE_DEFINITIONS_MISSING')
-    return definitions
-
-
-def admit(root, generated, profile_path, manifest_path, order, canonical):
-    document = json.loads(generated[profile_path])
-    bindings = json.loads((root / 'imports/crystalserver/bindings/items.json').read_bytes())['bindings']
-    # The dragon hoard grants the active life ring directly. The callback provider
-    # already admits its base, so use 3052 only as the source of wearable facts.
-    life_ring_base = 'oteryn:item.tibia.i3052'
-    definitions = load_definitions(root, {item_key(i) for i in IDS | PLASMA_IDS} | {life_ring_base})
-    plasma = plasma_profiles(root, definitions, {row['external_id']: row for row in bindings})
-    existing = {row['production_definition']['production_key'] for row in document['records']}
-    for record in plasma:
-        if record['production_definition']['production_key'] in existing:
-            raise ValueError('PLASMA_ACTIVE_PROFILE_DUPLICATE')
-    document['records'].extend(plasma)
     life_ring = definitions.pop(life_ring_base)['semantics']
     for key, source in sorted(definitions.items()):
-        if int(key.rsplit('.i', 1)[1]) not in IDS:
-            continue
         if any(row['production_definition']['production_key'] == key for row in document['records']):
             raise ValueError('TIMED_PROFILE_DUPLICATE')
         binding = next(row for row in bindings if row['target'] == source['identity'])
@@ -207,37 +115,3 @@ def admit(root, generated, profile_path, manifest_path, order, canonical):
     manifest = json.loads(generated[manifest_path])
     manifest['item_profiles']['sha256'] = hashlib.sha256(data).hexdigest()
     generated[manifest_path] = canonical(manifest)
-
-
-if __name__ == '__main__':
-    from argparse import ArgumentParser
-    from qengine_reward_item_profiles import PROFILE
-    from register_spell_families import NATIVE_MANIFEST, provider_order, spell_import
-
-    parser = ArgumentParser(description=__doc__)
-    parser.add_argument('--check-plasma', action='store_true', required=True)
-    parser.parse_args()
-    root = Path(__file__).resolve().parents[2]
-    predecessor = json.loads((root / PROFILE).read_bytes())
-    old_timed_keys = {item_key(item_id) for item_id in IDS | set(PLASMA_PAIRS.values())}
-    predecessor['records'] = [
-        row for row in predecessor['records']
-        if row['production_definition']['production_key'] not in old_timed_keys
-    ]
-    generated = {PROFILE: spell_import.canonical_bytes(predecessor),
-                 NATIVE_MANIFEST: (root / NATIVE_MANIFEST).read_bytes()}
-    admit(root, generated, PROFILE, NATIVE_MANIFEST, provider_order, spell_import.canonical_bytes)
-    emitted = {
-        row['production_definition']['production_key']: row
-        for row in json.loads(generated[PROFILE])['records']
-    }
-    for base_id, active_id in PLASMA_PAIRS.items():
-        base = emitted[item_key(base_id)]
-        active = emitted[item_key(active_id)]
-        if (base['admission'] != active['admission']
-                or base['semantics']['equipment'] != active['semantics']['equipment']
-                or not any(transform['kind'] == 'EQUIP' and transform['target'] == {
-                    'state': 'KNOWN', 'value': {'key': item_key(active_id), 'revision': 'definition-r1'}
-                } for transform in base['semantics']['use_transform']['value']['targets'])):
-            raise SystemExit(f'Plasma equipped form cannot resolve from base {base_id}')
-    print(f'Plasma timers: verified {len(PLASMA_PAIRS)} native Item pairs')
