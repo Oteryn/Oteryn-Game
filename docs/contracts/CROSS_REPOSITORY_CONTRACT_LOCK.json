@@ -422,7 +422,7 @@
       "contract_name": "character-create-intent-v2",
       "status": "LOCKED",
       "canonical_repository": "Oteryn/Oteryn-Platform",
-      "canonical_commit": "6d04b52a16145723eedb0c56640ad052dbd26e94",
+      "canonical_commit": "90681496a9bfcb11bb735a629a16267b20abc528",
       "canonical_contract_path": "docs/contracts/OTERYN_V2_CHARACTER_AUTHORITY_COMMAND_CONTRACT.md",
       "schema_revision": 2,
       "schema_sha256": "1cae3592f4df021019091f6767232c2a1a3cafc39ea473a583ced14ebb1e04c0",

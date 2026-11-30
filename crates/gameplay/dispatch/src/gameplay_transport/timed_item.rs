@@ -112,7 +112,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         }
                     }
                 }
-                return encode_timed_item_result(result).ok();
+                return encode_timed_item_result_with_refusal_revision(result).ok();
             }
         }
         let Some(ItemKey::Instance(item)) = target else {
@@ -205,11 +205,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return refusal(TimedDisposition::Rejected);
         };
         if intent.action == TimedAction::Use
-            && definition
-                .production_key
-                .strip_prefix("oteryn:item.tibia.i")
-                .and_then(|id| id.parse().ok())
-                .is_some_and(oteryn_gameplay_items::remaining_consumables::is_dispenser)
+            && (definition.production_key == crate::durability::item_craft::CRUSHER_KEY
+                || definition
+                    .production_key
+                    .strip_prefix("oteryn:item.tibia.i")
+                    .and_then(|id| id.parse().ok())
+                    .is_some_and(oteryn_gameplay_items::remaining_consumables::is_dispenser))
         {
             return refusal(TimedDisposition::Rejected);
         }
@@ -249,6 +250,21 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
         } else {
             let Some((full, target)) = facts(native, &definition) else {
+                if intent.action == TimedAction::Inspect
+                    && definition.production_key == "oteryn:item.tibia.i6530"
+                {
+                    let revision = self
+                        .root
+                        .read_timed_row(self.character, self.holder, fence, item)
+                        .await
+                        .ok()?
+                        .map_or(0, |row| row.revision);
+                    return encode_timed_item_result_with_refusal_revision(TimedItemResult {
+                        revision,
+                        ..TimedItemResult::refused(TimedDisposition::Rejected)
+                    })
+                    .ok();
+                }
                 return refusal(TimedDisposition::Rejected);
             };
             (
@@ -325,7 +341,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     }
                     clock.pending = None;
                 }
-                encode_timed_item_result(result).ok()
+                encode_timed_item_result_with_refusal_revision(result).ok()
             }
             Err(TimedWriteError::Unavailable(_)) => None,
             Err(error) => {

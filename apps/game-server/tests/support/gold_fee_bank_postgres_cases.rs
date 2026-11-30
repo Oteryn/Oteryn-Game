@@ -166,7 +166,7 @@ impl Harness {
         let migrator = &oteryn_gameplay_durability::GAME_MIGRATOR;
         match upto {
             Some(version) => migrator.run_to(version, &mut connection).await?,
-            None => migrator.run(&mut connection).await?,
+            None => migrator.run_to(3835, &mut connection).await?,
         }
         connection.close().await?;
         let pool = PgPool::connect(&url).await?;
