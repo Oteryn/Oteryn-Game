@@ -19,6 +19,8 @@ pub struct Effect {
     pub set: Option<i64>,
     #[serde(default)]
     pub add: Option<i64>,
+    #[serde(default)]
+    raise_to: Option<i64>,
 }
 #[derive(Debug, Clone, Deserialize)]
 pub struct Comparison {
@@ -114,9 +116,10 @@ impl Rule {
                     Ok(QuestEffect {
                         track: e.track.clone(),
                         from: e.from.comparison()?,
-                        effect: match (e.set, e.add) {
-                            (Some(value), None) => QuestEffectKind::Set(value),
-                            (None, Some(value)) => QuestEffectKind::Add(value),
+                        effect: match (e.set, e.add, e.raise_to) {
+                            (Some(value), None, None) => QuestEffectKind::Set(value),
+                            (None, Some(value), None) => QuestEffectKind::Add(value),
+                            (None, None, Some(value)) => QuestEffectKind::RaiseTo(value),
                             _ => return Err("ambiguous source death effect".into()),
                         },
                     })
@@ -221,6 +224,7 @@ fn documents() -> Result<Vec<Document>, String> {
                     },
                     set: Some(1),
                     add: None,
+                    raise_to: None,
                 }],
                 room: None,
                 top_damage_only: false,
@@ -233,6 +237,7 @@ fn documents() -> Result<Vec<Document>, String> {
     });
     documents.push(feaster_of_souls_deaths());
     documents.push(kilmaresh_demon_deaths());
+    documents.push(liquid_black_deaths());
     // Reuse the published Mission57 transition for each damaging player.
     documents.push(Document {
         schema: 1,
@@ -251,6 +256,7 @@ fn documents() -> Result<Vec<Document>, String> {
                 },
                 set: Some(1),
                 add: None,
+                raise_to: None,
             }],
             room: None,
             top_damage_only: false,
@@ -279,6 +285,7 @@ fn documents() -> Result<Vec<Document>, String> {
                     },
                     set: Some(1),
                     add: None,
+                    raise_to: None,
                 },
                 Effect {
                     track: ROOKIE_GUARD_RAT_COUNT.into(),
@@ -289,6 +296,7 @@ fn documents() -> Result<Vec<Document>, String> {
                     },
                     set: None,
                     add: Some(1),
+                    raise_to: None,
                 },
             ],
             room: None,
@@ -333,6 +341,7 @@ fn dark_trails_deaths() -> Document {
                 },
                 set: Some(1),
                 add: None,
+                raise_to: None,
             }],
             room: None,
             top_damage_only: false,
@@ -377,6 +386,7 @@ fn feaster_of_souls_deaths() -> Document {
                     },
                     set: Some(1),
                     add: None,
+                    raise_to: None,
                 }],
                 room: None,
                 top_damage_only: false,
@@ -419,6 +429,7 @@ fn kilmaresh_demon_deaths() -> Document {
                     },
                     set: Some(2),
                     add: None,
+                    raise_to: None,
                 }],
                 room: None,
                 top_damage_only: false,
@@ -429,6 +440,65 @@ fn kilmaresh_demon_deaths() -> Document {
             })
             .collect(),
         tracks: Vec::new(),
+    }
+}
+
+fn liquid_black_deaths() -> Document {
+    const STATUS: &str = "oteryn:quest-progress/deepling_bosses/deepling_status";
+    let any = || Comparison {
+        kind: "any".into(),
+        value: 0,
+    };
+    let (tracks, rules) = [("jaul", 2), ("obujos", 4), ("tanjis", 3)]
+        .into_iter()
+        .map(|(boss, status)| {
+            let flag = format!("oteryn:quest-progress/deepling_bosses/{boss}");
+            (
+                Track {
+                    key: flag.clone(),
+                    initial: -1,
+                    min: -1,
+                    max: 1,
+                },
+                Rule {
+                    creature: format!("oteryn:creature.{boss}"),
+                    creature_aliases: Vec::new(),
+                    transition: format!("oteryn:quest-transition/liquid-black/{boss}-death"),
+                    effects: vec![
+                        Effect {
+                            track: STATUS.into(),
+                            default: 0,
+                            from: any(),
+                            set: None,
+                            add: None,
+                            raise_to: Some(status),
+                        },
+                        Effect {
+                            track: flag.clone(),
+                            default: -1,
+                            from: any(),
+                            set: Some(1),
+                            add: None,
+                            raise_to: None,
+                        },
+                    ],
+                    room: None,
+                    top_damage_only: false,
+                    top_damage_party: false,
+                    define_transition: true,
+                    // Another boss can raise the shared stage while this death is queued.
+                    epoch_tracks: Some(vec![flag]),
+                    quest: String::new(),
+                },
+            )
+        })
+        .unzip();
+    Document {
+        schema: 1,
+        runtime_enabled: true,
+        quest: "oteryn:quest.liquid_black_quest".into(),
+        rules,
+        tracks,
     }
 }
 
@@ -473,6 +543,7 @@ fn arbaziloth_first_clear_rules() -> [Rule; 3] {
         },
         set: Some(set),
         add: None,
+        raise_to: None,
     };
     let rule = |name, effects| Rule {
         creature: "oteryn:creature.arbaziloth".into(),
@@ -522,6 +593,7 @@ fn arbaziloth_hard_rules() -> Vec<Rule> {
         },
         set,
         add,
+        raise_to: None,
     };
     let hard_rule = |suffix: &str, effects| Rule {
         creature: ARBAZILOTH_ENRAGED.into(),
@@ -926,6 +998,39 @@ mod tests {
             tracks.insert(track, changes[0].after);
             assert!(!active(&tracks).contains(&key.as_str()));
         }
+        Ok(())
+    }
+
+    #[test]
+    fn liquid_black_kill_credit_advances_stage() -> Result<(), String> {
+        let book = crate::quest::loader::load_embedded_quest_state("liquid-black-death-credit")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = book.catalogue();
+        let quest = "oteryn:quest.liquid_black_quest";
+        let progress = "oteryn:quest-progress/deepling_bosses/deepling_status";
+        let mut tracks = BTreeMap::new();
+        for (boss, status) in [("jaul", 2), ("tanjis", 3), ("obujos", 4), ("jaul", 4)] {
+            let key = format!("oteryn:quest-transition/liquid-black/{boss}-death");
+            let flag = format!("oteryn:quest-progress/deepling_bosses/{boss}");
+            let rule = rule(&key).ok_or_else(|| format!("missing {boss} death binding"))?;
+            assert!(rule.matches_creature(&format!("oteryn:creature.{boss}")));
+            assert!(rule.recipient([0, 0, 0], true));
+            assert!(!rule.recipient([0, 0, 0], false));
+            assert!(active(&tracks).contains(&key.as_str()));
+            let transition = catalogue.transition(&key).ok_or("missing transition")?;
+            for change in catalogue
+                .evaluate(transition, &tracks, 0)
+                .map_err(|error| format!("{error:?}"))?
+            {
+                tracks.insert(change.track, change.after);
+            }
+            assert_eq!(tracks[progress], status);
+            assert_eq!(tracks[&flag], 1);
+        }
+        let prior = crate::quest::published_quest_pins::hash(
+            b"bc7dbd9fe4c0b359e6bbcb328266a29851425af32446b0b7e7894e5f0fdd6156",
+        );
+        assert!(crate::quest::npc_rules::legacy_defaults(catalogue, quest, &prior).is_some());
         Ok(())
     }
 

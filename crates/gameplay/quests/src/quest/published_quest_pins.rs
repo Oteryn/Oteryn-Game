@@ -529,6 +529,13 @@ const GAMEPLAY_PREDECESSORS: &[GameplayPredecessors] = &[
         )],
     ),
     (
+        "oteryn:quest.liquid_black_quest",
+        hash(b"d892d8c9fc0570bce1884d7dc153a7556a2ce88cd91e1f64544abd51ac6d91cc"),
+        &[hash(
+            b"bc7dbd9fe4c0b359e6bbcb328266a29851425af32446b0b7e7894e5f0fdd6156",
+        )],
+    ),
+    (
         "oteryn:quest.the_gravedigger_of_drefia_quest",
         hash(b"35fe5d0a0cff3a0feee0c14d2d1c8a81bc1c86a3f676a450a33903202d0c7586"),
         &[hash(
