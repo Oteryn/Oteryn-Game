@@ -1,6 +1,9 @@
 //! The key and oil use the current base-map machines.
+use super::super::house_transfer_fixtures::RecoverySource;
 use super::*;
 use crate::domain::appearance::{AccountUnlocks, AppearanceContent, EarnedCosmetics, UnlockFact};
+use crate::foundation::{AuthenticatedTransportRefV1, CharacterId, CharacterLease};
+use crate::gameplay_transport::connection::{ControlLossResult, ControllerBinding, ResumeAttempt};
 use crate::map::boot::{BootPins, BundleWorld, boot, tests::bundle_with_item_ids};
 use crate::map::facts::ItemDefinition;
 use crate::map::overlay::{TilePos, map_revision};
@@ -67,6 +70,28 @@ pub(super) async fn run(
     index: &ItemDefinitionIndex,
 ) -> TestResult {
     let mut retained = admitted(owner, actor, session)?;
+    retained.controller = Some(ControllerBinding {
+        account_id: id(40),
+        transport: AuthenticatedTransportRefV1::decode(&[9; 16]).map_err(debug)?,
+    });
+    let lease =
+        CharacterLease::new(CharacterId::decode(&id(41)).map_err(debug)?, 1).map_err(debug)?;
+    owner
+        .runtime
+        .lock()
+        .await
+        .bind_attacker_lease(actor, session, lease)
+        .map_err(debug)?;
+    owner.states.command_ingress.admit(session);
+    let wire_owner = WireOwner {
+        owner,
+        ledger: true,
+        lost_ack: false,
+    };
+    let lost_ack_owner = WireOwner {
+        lost_ack: true,
+        ..wire_owner
+    };
     let cosmetics = owner
         .active_generation
         .and_then(crate::content::ActiveGeneration::native_gameplay)
@@ -117,7 +142,13 @@ pub(super) async fn run(
             use_with_position: None,
         })
         .map_err(debug)?;
-        let (results, next) = wire::exchange(owner, retained, &[explicit_target]).await?;
+        let (results, next) = wire::exchange_with(
+            &wire_owner,
+            retained,
+            retained.continuity.next_command_id,
+            &[explicit_target],
+        )
+        .await?;
         assert_eq!(results, [UseDisposition::NothingToUse]);
         retained = next;
         assert_eq!(quantity(h, &rule.item_key).await?, before);
@@ -143,18 +174,57 @@ pub(super) async fn run(
         .await?;
         assert_eq!(quantity(h, &rule.item_key).await?, before);
         crate::gameplay_transport::mount_taming::test_draw::set(0);
-        let (results, next) =
-            wire::exchange(owner, retained, std::slice::from_ref(&payload)).await?;
+        let replay = retained;
+        let (results, lost) = wire::exchange_with(
+            &lost_ack_owner,
+            retained,
+            command,
+            std::slice::from_ref(&payload),
+        )
+        .await?;
+        assert!(results.is_empty(), "machine acknowledgement was lost");
+        assert!(!owner.states.command_ingress.resumable(&lost));
+        count += 1;
+        assert_eq!(h.count("game_mount_taming_attempts").await?, count);
+        assert_eq!(
+            owner.lose_control(lost, Duration::ZERO, None).await,
+            ControlLossResult::Recorded
+        );
+        let transport = u8::try_from(count + 1)?;
+        let token = RecoverySource::token(transport)?;
+        retained = owner
+            .resume(ResumeAttempt {
+                game_session_id: session,
+                recovery_material: token.as_bytes(),
+                transport: AuthenticatedTransportRefV1::decode(&[transport; 16]).map_err(debug)?,
+                last_applied_server_sequence: lost.continuity.server_sequence,
+                supported_capabilities: lost.continuity.selected_capabilities.as_slice(),
+            })
+            .await
+            .map_err(debug)?;
+        assert_eq!(retained.continuity.next_command_id, command + 1);
+        let (results, next) = wire::exchange_with(
+            &wire_owner,
+            retained,
+            command,
+            std::slice::from_ref(&payload),
+        )
+        .await?;
         assert_eq!(results, [UseDisposition::Committed], "{}", rule.mount_key);
         retained = next;
-        count += 1;
         assert_eq!(quantity(h, &rule.item_key).await?, before - 1);
         let state = owner
             .root
             .read_current_character_appearance_state(
                 owner.character,
                 owner.holder,
-                postgres_fixture::fence(1)?,
+                crate::durability::character_progression::CurrentCharacterGameplayFence {
+                    connection_generation: retained
+                        .item_fence
+                        .ok_or("resumed item fence")?
+                        .connection_generation,
+                    ..postgres_fixture::fence(1)?
+                },
                 cosmetics.earned_grant_keys(),
             )
             .await
@@ -167,8 +237,8 @@ pub(super) async fn run(
             .mount(&rule.mount_key),
             UnlockFact::Compatible
         );
-        let mut replay = retained;
-        replay.continuity.next_command_id = command;
+        // Probe the durable owner with the original intent and ordinal. The
+        // transport ledger would answer a duplicate before routing it to USE.
         let permit = owner.spell_lane_permit().await.ok_or("test spell lane")?;
         assert_eq!(
             wire::exchange(owner, replay, std::slice::from_ref(&payload))
@@ -189,54 +259,70 @@ pub(super) async fn run(
         );
         quest.rollback().await?;
         assert_eq!(quantity(h, &rule.item_key).await?, before - 1);
-        let (results, next) = wire::exchange(owner, retained, &[payload]).await?;
+        let (results, next) = wire::exchange_with(
+            &wire_owner,
+            retained,
+            retained.continuity.next_command_id,
+            &[payload],
+        )
+        .await?;
         assert_eq!(results, [UseDisposition::RequirementNotMet]);
         retained = next;
         assert_eq!(h.count("game_mount_taming_attempts").await?, count);
         assert_eq!(h.count("game_account_appearance_unlocks").await?, count);
     }
     assert_eq!(count, 2, "all one-item source construction pairs exercised");
-    unrelated_object_with_unavailable_receipt(owner, h, retained, index).await
+    stale_non_machine_placement(&wire_owner, retained, index).await
 }
 
-async fn unrelated_object_with_unavailable_receipt(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    h: &Harness,
+async fn stale_non_machine_placement(
+    wire_owner: &WireOwner<'_, '_, '_, '_>,
     retained: AdmittedSession,
     index: &ItemDefinitionIndex,
 ) -> TestResult {
-    let map = owner.bundle_map().ok_or("machine map")?;
+    let map = wire_owner.owner.bundle_map().ok_or("machine map")?;
     let mut placement = map.overlay.base().digest().to_vec();
     placement.extend_from_slice(
         &placement_key(START, 0)
             .ok_or("ground placement")?
             .to_be_bytes(),
     );
-    let tool = index
-        .definition_ref("Item", "oteryn:item.tibia.i12305", "definition-r1")
-        .ok_or("tin key definition")?;
-    let payload = encode_item_use_intent(&UseIntent {
-        target: UseTarget::ItemByDefinition(tool),
-        use_with: None,
-        use_with_map_item: Some(MapUseTarget::Object(WorldObjectTarget {
-            placement,
-            expected_revision: 0,
-        })),
-        use_with_position: None,
-    })
-    .map_err(debug)?;
-    // Fail just the taming receipt query in this disposable harness database.
-    sqlx::query("ALTER TABLE game_mount_taming_attempts RENAME TO test_hidden_taming_attempts")
-        .execute(&h.pool)
-        .await?;
-    let results = wire::exchange(owner, retained, &[payload.clone(), payload]).await;
-    sqlx::query("ALTER TABLE test_hidden_taming_attempts RENAME TO game_mount_taming_attempts")
-        .execute(&h.pool)
-        .await?;
-    assert_eq!(
-        results?.0,
-        [UseDisposition::Rejected, UseDisposition::Rejected]
-    );
+    let mut stale_digest = placement.clone();
+    stale_digest[0] ^= 1;
+    let mut payloads = Vec::new();
+    for tool in ["oteryn:item.tibia.i12305", "oteryn:item.tibia.i12801"] {
+        let tool = index
+            .definition_ref("Item", tool, "definition-r1")
+            .ok_or("taming tool")?;
+        for target in [
+            WorldObjectTarget {
+                placement: stale_digest.clone(),
+                expected_revision: 0,
+            },
+            WorldObjectTarget {
+                placement: placement.clone(),
+                expected_revision: 1,
+            },
+        ] {
+            payloads.push(
+                encode_item_use_intent(&UseIntent {
+                    target: UseTarget::ItemByDefinition(tool),
+                    use_with: None,
+                    use_with_map_item: Some(MapUseTarget::Object(target)),
+                    use_with_position: None,
+                })
+                .map_err(debug)?,
+            );
+        }
+    }
+    let (results, _) = wire::exchange_with(
+        wire_owner,
+        retained,
+        retained.continuity.next_command_id,
+        &payloads,
+    )
+    .await?;
+    assert_eq!(results, vec![UseDisposition::StaleState; payloads.len()]);
     Ok(())
 }
 

@@ -157,6 +157,25 @@ impl FreshAdmissionAuthority for Authority {
         Ok(None)
     }
 
+    fn is_mount_taming_machine(&self, _: &UseIntent) -> bool {
+        self.machine.is_some()
+    }
+
+    async fn use_soul_war_source_items(
+        &self,
+        _: ExactActorRef,
+        _: UseCommand,
+        _: UseIntent,
+        _: Option<ItemKey>,
+        _: Option<ItemKey>,
+    ) -> Result<Option<UseOutcome>, ()> {
+        assert!(
+            self.machine.is_none(),
+            "machine USE must reach its receipt before Soul War"
+        );
+        Ok(None)
+    }
+
     async fn tame_mount(
         &self,
         _: ExactActorRef,

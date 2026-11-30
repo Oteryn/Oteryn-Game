@@ -169,6 +169,26 @@ impl Drop for CommitGuard<'_> {
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    pub(in crate::gameplay_transport) fn is_mount_taming_machine(
+        &self,
+        intent: &UseIntent,
+    ) -> bool {
+        if matches!(
+            intent.target,
+            UseTarget::Item(_) | UseTarget::ItemByDefinition(_)
+        ) && let Some(MapUseTarget::Object(target)) = &intent.use_with_map_item
+            && let Some(map) = self.bundle_map()
+            && let Some(index) = self
+                .active_generation
+                .and_then(crate::content::ActiveGeneration::native_gameplay)
+                .and_then(|native| native.item_index())
+        {
+            is_world_machine(index, &map.overlay, &map.facts.pinned(), target).is_some()
+        } else {
+            false
+        }
+    }
+
     pub(in crate::gameplay_transport) async fn tame_mount_impl(
         &self,
         actor: ExactActorRef,
@@ -179,20 +199,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         visible: bool,
     ) -> Result<Option<UseOutcome>, ()> {
         let world_object = matches!(intent.use_with_map_item, Some(MapUseTarget::Object(_)));
-        let world_machine = if let Some(MapUseTarget::Object(target)) = &intent.use_with_map_item
-            && let Some(map) = self.bundle_map()
-            && let Some(index) = self
-                .active_generation
-                .and_then(crate::content::ActiveGeneration::native_gameplay)
-                .and_then(|native| native.item_index())
-        {
-            is_world_machine(index, &map.overlay, &map.facts.pinned(), target).is_some()
-        } else {
-            false
-        };
+        let world_machine = self.is_mount_taming_machine(&intent);
         // Machine receipts have their own durable owner. Reconcile them before
         // quest work or fresh input admission, including after tool consumption.
-        if !world_machine {
+        if world_machine {
+            self.mark_use_receipt(
+                command,
+                Some(super::session_ingress::UseReceipt::MountTaming),
+            );
+        } else {
             if world_object
                 && let Some(result) = self
                     .use_carried_quest_item(actor, command, &intent, source, None, None)
@@ -218,12 +233,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
         {
-            Ok(value) => Ok(value.map(outcome)),
+            Ok(value) => {
+                if world_machine && value.is_none() {
+                    self.mark_use_receipt(command, None);
+                }
+                Ok(value.map(outcome))
+            }
             Err(Some(disposition)) => Ok(Some(outcome(disposition))),
-            // The USE router maps a returned world-object error to a final refusal.
-            // On an unavailable taming receipt or write, leave the command pending
-            // for the router's deadline. The attempt has released its owner guards.
-            Err(None) if world_machine => std::future::pending().await,
             Err(None) => Err(()),
         }
     }
@@ -436,21 +452,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         );
         let binding: [u8; 32] =
             Sha256::digest(encode_item_use_intent(&intent).map_err(|_| reject)?).into();
+        let probe_receipt =
+            world_machine || !matches!(intent.use_with_map_item, Some(MapUseTarget::Object(_)));
         let mut permit = if world_machine {
             None
         } else {
             Some(self.spell_lane_permit().await.ok_or(reject)?)
         };
         let _permit = loop {
-            match self
-                .root
-                .read_mount_taming_receipt(self.character, fence, command_ref, binding)
-                .await
-            {
-                Ok(Some(_)) => return Ok(Some(UseDisposition::Committed)),
-                Ok(None) => {}
-                Err(ItemUseError::Unavailable(_)) => return Err(None),
-                Err(_) => return Err(reject),
+            if probe_receipt {
+                match self
+                    .root
+                    .read_mount_taming_receipt(self.character, fence, command_ref, binding)
+                    .await
+                {
+                    Ok(Some(_)) => return Ok(Some(UseDisposition::Committed)),
+                    Ok(None) => {}
+                    Err(ItemUseError::Unavailable(_)) => return Err(None),
+                    Err(_) => return Err(reject),
+                }
             }
             if let Some(permit) = permit {
                 break permit;
@@ -580,8 +600,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .map(|c| (wanted, c.actor))
         });
         let source_key = &entry.item.definition.production_key;
-        let world_target = if world_machine
-            && let Some(MapUseTarget::Object(target)) = &intent.use_with_map_item
+        let world_target = if let Some(MapUseTarget::Object(target)) = &intent.use_with_map_item
             && let Some(map) = self.bundle_map()
             && item_target.is_none()
         {

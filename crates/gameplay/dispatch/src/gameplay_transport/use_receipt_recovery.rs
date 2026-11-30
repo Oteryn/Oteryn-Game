@@ -9,6 +9,7 @@ use crate::foundation::{CommandId, CommandRef};
 use oteryn_protocol_oteryn::world_object::{
     UseDisposition, decode_use_intent_target, encode_item_use_intent,
 };
+use sha2::{Digest, Sha256};
 
 impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn finish_recovered_terrain_use(&self, admitted: &AdmittedSession) {
@@ -216,6 +217,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
                 .ok()?
                 .unwrap_or(UseDisposition::Rejected),
+            UseReceipt::MountTaming => self
+                .root
+                .read_mount_taming_receipt(
+                    self.character,
+                    fence,
+                    reference,
+                    Sha256::digest(&encoded).into(),
+                )
+                .await
+                .ok()?
+                .map_or(UseDisposition::Rejected, |_| UseDisposition::Committed),
             UseReceipt::PromotionScroll(key) => {
                 let committed = AdmissionRetryBudget::for_command(self.root)
                     .retry_unavailable(async || {

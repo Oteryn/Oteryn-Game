@@ -1279,6 +1279,13 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         self.use_backpack_item(actor, command, item).await
     }
 
+    fn is_mount_taming_machine(
+        &self,
+        intent: &oteryn_protocol_oteryn::world_object::UseIntent,
+    ) -> bool {
+        ComposedFreshAdmission::is_mount_taming_machine(self, intent)
+    }
+
     async fn tame_mount(
         &self,
         actor: ExactActorRef,

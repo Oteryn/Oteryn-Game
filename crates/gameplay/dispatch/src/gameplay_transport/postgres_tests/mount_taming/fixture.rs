@@ -8,7 +8,16 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
         Cases::Items => "mount_taming_items",
         Cases::MusicBox => "mount_taming_music",
     };
-    let harness = Harness::create(admin, tag, true).await?;
+    let construction = matches!(cases, Cases::Construction);
+    let harness = Harness::create_with_admission_seed(admin, tag, true, !construction).await?;
+    let recovery = if construction {
+        use super::super::house_transfer_fixtures::{RecoverySource, prepare_owned_session_on};
+        let recovery = RecoverySource::start_on(&harness.root, &harness.node, None).await?;
+        prepare_owned_session_on(&harness.root, &harness.node, &harness.pool).await?;
+        Some(recovery)
+    } else {
+        None
+    };
     let seal = harness.recovery.seal_current().map_err(debug)?;
     let authority = harness
         .root
@@ -127,6 +136,7 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
         rustls::pki_types::PrivateKeyDer::try_from(include_bytes!("../../../../../../../apps/game-server/tests/support/spell-save-tls-fixture/client-key.der").to_vec())?,
     ).map_err(debug)?;
     let evidence = crate::gameplay_transport::fresh_evidence::FreshEvidenceSource::new(descriptor);
+    let evidence = recovery.as_ref().map_or(&evidence, |source| &source.evidence);
     let spells = crate::spell::cast::v1_spell_book().map_err(debug)?;
     let achievements =
         crate::achievement_catalogue::AchievementCatalogue::embedded().map_err(debug)?;
@@ -138,7 +148,7 @@ pub(super) async fn scenario(admin: String, cases: Cases) -> TestResult {
         root: &harness.root,
         character: &authority,
         holder: &harness.node,
-        evidence: &evidence,
+        evidence,
         world_id: world,
         channel_id: channel,
         // Gameplay-only fixture: it never admits through this owner, so the ADMIT0 binding
