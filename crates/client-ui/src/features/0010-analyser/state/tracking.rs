@@ -25,10 +25,17 @@ pub struct PendingDropGroup {
     pub(super) receipt: u64,
     pub(super) received_at: Duration,
     pub(super) race: Option<NonZeroU32>,
-    pub(super) items: Vec<u32>,
+    pub(super) items: Vec<PendingDropItem>,
     pub(super) threshold: u64,
     // The screenshot counter tracks corpses, including those with more than one tracked item.
     pub(super) counted: bool,
+}
+
+#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+pub(super) struct PendingDropItem {
+    pub(super) id: u32,
+    // Cached identities keep their qualification even if the loot price changes before replay.
+    pub(super) qualifies: Option<bool>,
 }
 
 pub fn select(panel: &mut Panel, value: &str, tracked: bool) -> bool {
@@ -71,22 +78,19 @@ pub fn select_confirmed(panel: &mut Panel, item: u32, tracked: bool) -> bool {
     true
 }
 fn meets_threshold(panel: &Panel, item: u32, threshold: u64) -> bool {
-    panel.item_info.get(&item).is_some_and(|info| {
-        let value = if info.coin_worth > 0 {
-            Some(info.coin_worth)
-        } else {
-            panel.loot_unit_value(item)
-        };
-        value.is_some_and(|value| value >= threshold)
-    })
+    threshold != 0
+        && panel.item_info.get(&item).is_some_and(|info| {
+            let value = if info.coin_worth > 0 {
+                Some(info.coin_worth)
+            } else {
+                panel.loot_unit_value(item)
+            };
+            value.is_some_and(|value| value >= threshold)
+        })
 }
 
-fn try_auto_track(panel: &mut Panel, item: u32, threshold: u64) -> bool {
-    if threshold == 0
-        || panel.loot_tracked.contains(&item)
-        || panel.loot_tracked.len() >= MAX_TRACKED
-        || !meets_threshold(panel, item, threshold)
-    {
+fn try_auto_track(panel: &mut Panel, item: u32) -> bool {
+    if panel.loot_tracked.contains(&item) || panel.loot_tracked.len() >= MAX_TRACKED {
         return false;
     }
     panel.loot_tracked.insert(item);
@@ -94,46 +98,73 @@ fn try_auto_track(panel: &mut Panel, item: u32, threshold: u64) -> bool {
     true
 }
 
-/// Returns whether this item must wait behind a catalogue value or an older auto-track decision.
-pub(super) fn check_value(panel: &mut Panel, item: u32, threshold: u64, defer: bool) -> bool {
+/// Record an item waiting for a catalogue value or an older auto-track decision.
+pub(super) fn check_value(
+    panel: &mut Panel,
+    item: u32,
+    threshold: u64,
+    defer: bool,
+) -> Option<PendingDropItem> {
     if panel.loot_tracked.contains(&item) {
-        return false;
+        return None;
     }
+    let unresolved = PendingDropItem {
+        id: item,
+        qualifies: None,
+    };
     if panel.pending_drop_values.contains(&item) {
-        return true;
+        return Some(unresolved);
     }
     if panel.loot_tracked.len() >= MAX_TRACKED {
-        return false;
+        return None;
     }
     if panel.item_info.contains_key(&item) {
+        let qualifies = meets_threshold(panel, item, threshold);
         if defer {
-            return true;
+            return Some(PendingDropItem {
+                id: item,
+                qualifies: Some(qualifies),
+            });
         }
-        try_auto_track(panel, item, threshold);
-        return false;
+        if qualifies {
+            try_auto_track(panel, item);
+        }
+        return None;
     }
     if threshold == 0
         || panel.item_info.len() >= MAX_ITEM_DETAILS
         || panel.pending_drop_values.len() >= MAX_ITEM_DETAILS
     {
-        return false;
+        return None;
     }
     panel.pending_drop_values.insert(item);
-    true
+    Some(unresolved)
 }
 
-fn ready_prefix(panel: &Panel, items: &[u32]) -> usize {
+fn ready_prefix(panel: &Panel, items: &[PendingDropItem]) -> usize {
     items
         .iter()
-        .take_while(|item| !panel.pending_drop_values.contains(*item))
+        .take_while(|item| !panel.pending_drop_values.contains(&item.id))
         .count()
 }
 
-fn replay_items(panel: &mut Panel, items: &mut Vec<u32>, ready: usize, threshold: u64) -> Vec<u32> {
+fn replay_items(
+    panel: &mut Panel,
+    items: &mut Vec<PendingDropItem>,
+    ready: usize,
+    threshold: u64,
+) -> Vec<u32> {
     items
         .drain(..ready)
-        .filter(|&item| {
-            panel.auto_tracked.contains(&item) || try_auto_track(panel, item, threshold)
+        .filter_map(|item| {
+            let id = item.id;
+            if panel.auto_tracked.contains(&id) {
+                return Some(id);
+            }
+            let qualifies = item
+                .qualifies
+                .unwrap_or_else(|| meets_threshold(panel, id, threshold));
+            (qualifies && try_auto_track(panel, id)).then_some(id)
         })
         .collect()
 }
@@ -177,16 +208,6 @@ fn replay_overflow(panel: &mut Panel, receipts: &mut pending_drops::Receipts) ->
         }
         receipts.overflow.pop_front();
     }
-    if receipts
-        .fallback
-        .keys()
-        .any(|item| panel.pending_drop_values.contains(item))
-    {
-        return false;
-    }
-    for (item, threshold) in std::mem::take(&mut receipts.fallback) {
-        try_auto_track(panel, item, threshold);
-    }
     true
 }
 
@@ -222,6 +243,9 @@ pub(super) fn resolve_pending(panel: &mut Panel) {
         }
     }
     panel.pending_drop_groups = groups;
+    if panel.pending_drop_groups.is_empty() {
+        panel.pending_drop_values.clear();
+    }
     if deadlines.is_empty() {
         return;
     }
@@ -344,6 +368,14 @@ pub fn text(panel: &Panel, now: Duration) -> String {
             text,
             "Earlier recent entries omitted: {}. Item counters and minute charts remain available.\r\n",
             panel.omitted_drops
+        );
+    }
+    let missed_receipts = panel.pending_drop_groups.omitted();
+    if missed_receipts != 0 {
+        let _ = lwrite!(
+            text,
+            "Deferred tracker receipts omitted at the retention limit: {}\r\n",
+            missed_receipts
         );
     }
     if panel.omitted_items != 0 {

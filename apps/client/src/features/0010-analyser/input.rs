@@ -179,6 +179,15 @@ impl PlayLink {
     pub fn analyser_resolve_items(&self) {
         resolve_items(&mut lock(&self.mailbox), &self.commands);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn analyser_resolve_items_for_frame(&self, observed: bool) {
+        let mut mailbox = lock(&self.mailbox);
+        let command = oteryn_client_ui::analyser::protocol::catalogue_request_for_frame(
+            &mut mailbox.analyser,
+            observed,
+        );
+        send_catalogue_request(&mut mailbox, &self.commands, command);
+    }
     pub fn analyser_select(&self, key: &str) -> bool {
         oteryn_client_ui::analyser::select_tool(
             &mut crate::play::mailbox::lock(&self.mailbox).analyser,
@@ -207,8 +216,16 @@ pub(in crate::play) fn resolve_items(
     mailbox: &mut Mailbox,
     commands: &UnboundedSender<PlayCommand>,
 ) {
-    if let Some(command) =
-        oteryn_client_ui::analyser::protocol::catalogue_request(&mut mailbox.analyser)
+    let command = oteryn_client_ui::analyser::protocol::catalogue_request(&mut mailbox.analyser);
+    send_catalogue_request(mailbox, commands, command);
+}
+
+fn send_catalogue_request(
+    mailbox: &mut Mailbox,
+    commands: &UnboundedSender<PlayCommand>,
+    command: Option<oteryn_client_runtime::raw_feature::FeatureCommand>,
+) {
+    if let Some(command) = command
         && commands.send(PlayCommand::Feature(command)).is_err()
     {
         mailbox.analyser.catalogue_pending.clear();

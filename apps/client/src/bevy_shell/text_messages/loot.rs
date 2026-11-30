@@ -71,7 +71,7 @@ pub(super) fn project(
             if state.last_query.is_none_or(|last| {
                 clock.elapsed().saturating_sub(last) >= Duration::from_millis(500)
             }) {
-                play.link.analyser_resolve_items();
+                play.link.analyser_resolve_items_for_frame(true);
                 state.last_query = Some(clock.elapsed());
             }
             values = play.link.loot_values();

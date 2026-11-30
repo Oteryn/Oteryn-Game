@@ -13,6 +13,7 @@ pub struct DropAlert {
 pub struct DropAlerts {
     ready: VecDeque<DropAlert>,
     staged: Arc<VecDeque<DropAlert>>,
+    fresh: VecDeque<DropAlert>,
     replaying: bool,
 }
 
@@ -21,10 +22,13 @@ impl DropAlerts {
         *self = Self::default();
     }
 
-    pub fn take_batch(&mut self) -> VecDeque<DropAlert> {
-        let batch = std::mem::take(&mut self.ready);
+    pub fn take_batch(&mut self, limit: usize) -> VecDeque<DropAlert> {
+        if !self.fresh.is_empty() {
+            return self.fresh.drain(..limit.min(self.fresh.len())).collect();
+        }
+        let batch = self.ready.drain(..limit.min(self.ready.len())).collect();
         if !self.staged.is_empty() {
-            let next = MAX_TRACKED.min(self.staged.len());
+            let next = (MAX_TRACKED - self.ready.len()).min(self.staged.len());
             self.ready
                 .extend(Arc::make_mut(&mut self.staged).drain(..next));
         }
@@ -33,14 +37,16 @@ impl DropAlerts {
     }
 
     pub(in crate::analyser) fn live(&mut self, item: u32, race: Option<NonZeroU32>) {
-        if self.replaying {
-            self.replay(&[item], race, 1);
+        // Live drops have their own 128 slots while replay occupies the ready and staged queues.
+        let queue = if self.replaying {
+            &mut self.fresh
         } else {
-            if self.ready.len() == MAX_TRACKED {
-                self.ready.pop_front();
-            }
-            self.ready.push_back(DropAlert { item, race });
+            &mut self.ready
+        };
+        if queue.len() == MAX_TRACKED {
+            queue.pop_front();
         }
+        queue.push_back(DropAlert { item, race });
     }
 
     pub(super) fn replay(&mut self, items: &[u32], race: Option<NonZeroU32>, corpses: u64) {

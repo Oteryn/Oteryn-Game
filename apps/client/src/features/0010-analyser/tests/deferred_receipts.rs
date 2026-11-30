@@ -226,3 +226,63 @@ fn removing_a_pending_item_preserves_interleaved_overflow_receipts()
     );
     Ok(())
 }
+
+#[test]
+fn analyser_overflow_limit_preserves_sea_serpent_receipt_and_slot_priority()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, mut commands, outbox) = play_channel();
+    outbox.analyser_initialize(true);
+    leave_one_slot(&link);
+    link.analyser_auto_value("101");
+    let gold = [drop(1, &[GOLD])?, drop(2, &[GOLD])?];
+    receive(&outbox, gold.into_iter().cycle().take(16_384).collect(), 1);
+    link.analyser_auto_value("1");
+    receive(&outbox, vec![drop(438, &[PLATINUM, GOLD])?], 2);
+    link.analyser_auto_value("101");
+    receive(&outbox, vec![drop(1, &[GOLD])?; MAX_RECENT], 3);
+
+    resolve(&link, &outbox, &mut commands, &[GOLD, PLATINUM], 5)?;
+    let panel = link.analyser_panel();
+    assert_eq!(panel.auto_tracked, [PLATINUM.0].into());
+    assert_eq!(panel.tracked_loot_receipts, 1);
+    assert_eq!(
+        link.take_tracked_drop_alert().as_deref(),
+        Some("Tracked drop: Platinum coin from Creature race #438")
+    );
+    let report = oteryn_client_ui::analyser::tracking::text(&panel, std::time::Duration::ZERO);
+    assert!(report.contains("Deferred tracker receipts omitted at the retention limit: 1"));
+    Ok(())
+}
+
+#[test]
+fn analyser_saturated_replay_keeps_fresh_tracked_loot_alert()
+-> Result<(), Box<dyn std::error::Error>> {
+    let (link, mut commands, outbox) = play_channel();
+    outbox.analyser_initialize(true);
+    link.analyser_auto_value("100");
+    let replay = 16_512;
+    receive(&outbox, vec![drop(1, &[PLATINUM])?; replay], 1);
+    resolve(&link, &outbox, &mut commands, &[PLATINUM], 3)?;
+    receive(&outbox, vec![drop(438, &[PLATINUM])?], 2);
+    assert_eq!(
+        link.analyser_panel().tracked_loot_receipts,
+        replay as u64 + 1
+    );
+
+    let expected = "Tracked drop: Platinum coin from Creature race #438";
+    let mut fresh = 0;
+    let mut deferred = 0;
+    while let Some(batch) = link.take_tracked_drop_alert() {
+        for line in batch.lines() {
+            if line == expected {
+                fresh += 1;
+            } else {
+                assert_eq!(line, "Tracked drop: Platinum coin from Creature race #1");
+                deferred += 1;
+            }
+        }
+    }
+    assert_eq!(deferred, replay);
+    assert_eq!(fresh, 1);
+    Ok(())
+}

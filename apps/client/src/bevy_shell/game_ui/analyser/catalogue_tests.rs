@@ -373,3 +373,194 @@ fn boss_tracker_refreshes_cooldowns_after_pending_gallery_reply() -> TestResult 
     }
     Ok(())
 }
+
+fn analyser_pending_page(app: &mut App) -> Result<Vec<u32>, Box<dyn std::error::Error>> {
+    use crate::combat_input::PlayCommand;
+    let mut commands = app
+        .world_mut()
+        .non_send_mut::<tokio::sync::mpsc::UnboundedReceiver<PlayCommand>>();
+    let page = std::iter::from_fn(|| commands.try_recv().ok())
+        .find_map(|command| {
+            if let PlayCommand::Feature(command) = command
+                && command.kind == 734
+            {
+                Some(command)
+            } else {
+                None
+            }
+        })
+        .ok_or("missing identity page")?;
+    Ok(oteryn_session::analyser_catalogue::decode_request(
+        &page.payload,
+    )?)
+}
+
+fn analyser_accept_page(outbox: &crate::play::Outbox, ids: &[u32]) -> TestResult {
+    use oteryn_session::analyser_catalogue::{ItemInfo, encode_reply};
+    let rows = ids
+        .iter()
+        .map(|&item_type| {
+            let (name, coin_worth) = match item_type {
+                3031 => ("Gold coin", 1),
+                3035 => ("Platinum coin", 100),
+                _ => ("Collected item", 0),
+            };
+            ItemInfo {
+                item_type,
+                name: name.into(),
+                coin_worth,
+            }
+        })
+        .collect::<Vec<_>>();
+    outbox.bevy_analyser_catalogue_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 2,
+        status: oteryn_session::CommandStatus::Accepted,
+        payload: encode_reply(&rows)?,
+    });
+    Ok(())
+}
+
+fn analyser_loot_fact(item: u32) -> Result<AnalyserFact, &'static str> {
+    use oteryn_session::analyser_transport::AnalyserItemCount;
+    use std::num::{NonZeroU16, NonZeroU32};
+    Ok(AnalyserFact::KillLoot {
+        race: Some(NonZeroU32::MIN),
+        corpse_items: vec![AnalyserItemCount {
+            item_type: NonZeroU32::new(item).ok_or("loot item")?,
+            count: NonZeroU16::MIN,
+        }],
+        gold: match item {
+            3031 => 1,
+            3035 => 100,
+            _ => 0,
+        },
+    })
+}
+
+fn analyser_push_loot(outbox: &crate::play::Outbox, value: Vec<AnalyserFact>, revision: u64) {
+    outbox.push(vec![SessionEvent::AnalyserFacts(AppliedDelta {
+        server_sequence: revision,
+        base_revision: revision - 1,
+        new_revision: revision,
+        value,
+    })]);
+}
+
+#[test]
+fn analyser_resolver_unblocks_closed_tracker_with_loot_messages_disabled() -> TestResult {
+    let (mut app, outbox) = app()?;
+    analyser_push_loot(&outbox, vec![analyser_loot_fact(3035)?], 3);
+    {
+        let mut host = app.world_mut().non_send_mut::<HostOwner>();
+        host.settings.preferences.game_window.loot_messages = false;
+        let play = host.play.as_ref().ok_or("play")?;
+        play.link.analyser_resolve_items();
+        assert!(!play.link.analyser_panel().open);
+    }
+    let cached = analyser_pending_page(&mut app)?;
+    assert!(cached.contains(&3035));
+    analyser_accept_page(&outbox, &cached)?;
+    // These lower IDs should not get ahead of the gold blocking replay.
+    let facts = (1000..1016)
+        .map(analyser_loot_fact)
+        .collect::<Result<Vec<_>, _>>()?;
+    analyser_push_loot(&outbox, facts, 4);
+    {
+        let host = app.world().non_send::<HostOwner>();
+        let play = host.play.as_ref().ok_or("play")?;
+        play.link.analyser_auto_value("100");
+    }
+    analyser_push_loot(
+        &outbox,
+        vec![analyser_loot_fact(3031)?, analyser_loot_fact(3035)?],
+        5,
+    );
+    app.update();
+    let page = analyser_pending_page(&mut app)?;
+    assert_eq!(page.first(), Some(&3031));
+    analyser_accept_page(&outbox, &page)?;
+    let host = app.world().non_send::<HostOwner>();
+    let play = host.play.as_ref().ok_or("play")?;
+    assert_eq!(play.link.analyser_panel().tracked_loot_receipts, 1);
+    assert_eq!(
+        play.link.take_tracked_drop_alert().as_deref(),
+        Some("Tracked drop: Platinum coin from Creature race #1")
+    );
+    Ok(())
+}
+
+fn analyser_save_loot_price(app: &mut App, price: &str) -> TestResult {
+    use bevy::text::EditableText;
+    let control = app
+        .world_mut()
+        .query::<(Entity, &ConfigControl)>()
+        .iter(app.world())
+        .find_map(|(entity, control)| {
+            (control.tool == Tool::Session && matches!(control.kind, ConfigKind::Loot))
+                .then_some(entity)
+        })
+        .ok_or("loot price button")?;
+    {
+        let world = app.world_mut();
+        let mut fields = world.query::<(&ConfigField, &mut EditableText)>();
+        for (field, mut text) in fields.iter_mut(world) {
+            if field.1 == Tool::Session {
+                match field.0 {
+                    1 => text.editor_mut().set_text("202"),
+                    2 => text.editor_mut().set_text(price),
+                    _ => continue,
+                }
+            }
+        }
+    }
+    app.world_mut().trigger(Activate { entity: control });
+    app.update();
+    Ok(())
+}
+
+#[test]
+fn analyser_price_control_preserves_receipt_qualification_through_replay() -> TestResult {
+    for (original, replacement, expected) in [("150", "50", 1), ("50", "150", 0)] {
+        let (mut app, outbox) = app()?;
+        select(&mut app, Tool::Session)?;
+        let cached = analyser_pending_page(&mut app)?;
+        assert!(cached.contains(&202));
+        analyser_accept_page(&outbox, &cached)?;
+        analyser_save_loot_price(&mut app, original)?;
+        app.world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .analyser_auto_value("100");
+        analyser_push_loot(
+            &outbox,
+            vec![analyser_loot_fact(3031)?, analyser_loot_fact(202)?],
+            3,
+        );
+        app.update();
+        let page = analyser_pending_page(&mut app)?;
+        assert_eq!(page, [3031]);
+        analyser_save_loot_price(&mut app, replacement)?;
+        let price = app
+            .world()
+            .non_send::<HostOwner>()
+            .play
+            .as_ref()
+            .ok_or("play")?
+            .link
+            .analyser_panel()
+            .loot_prices
+            .get(&202)
+            .copied();
+        assert_eq!(price, Some(replacement.parse()?));
+        analyser_accept_page(&outbox, &page)?;
+        let host = app.world().non_send::<HostOwner>();
+        let play = host.play.as_ref().ok_or("play")?;
+        assert_eq!(play.link.analyser_panel().tracked_loot_receipts, expected);
+        assert_eq!(play.link.take_tracked_drop_alert().is_some(), expected == 1);
+    }
+    Ok(())
+}

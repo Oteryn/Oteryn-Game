@@ -201,15 +201,19 @@ fn project(
         if let Some(message) = play.link.look_message() {
             state.observe_look(&message, now);
         }
-        if let Some(text) = play.link.take_tracked_drop_alert() {
-            let expires = now.saturating_add(visible_time(&text));
-            state.tracked_drop = Some((text, expires));
-        }
         let (banners, popups, dismissals, _) = play.view.screen_message_controls();
         if state.dismissals != dismissals {
             state.slots = default();
             state.tracked_drop = None;
             state.dismissals = dismissals;
+        } else if state
+            .tracked_drop
+            .as_ref()
+            .is_none_or(|(_, expires)| now >= *expires)
+            && let Some(text) = play.link.take_tracked_drop_alerts(4)
+        {
+            let expires = now.saturating_add(visible_time(&text));
+            state.tracked_drop = Some((text, expires));
         }
         let feedback = play.view.take_minimap_feedback();
         if !feedback.is_empty() {

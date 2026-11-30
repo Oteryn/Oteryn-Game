@@ -969,3 +969,6 @@ fn drop_tracker_late_catalogue_reply_shows_the_original_creature() -> TestResult
     );
     Ok(())
 }
+
+#[path = "analyser_replay_tests.rs"]
+mod analyser_replay;
