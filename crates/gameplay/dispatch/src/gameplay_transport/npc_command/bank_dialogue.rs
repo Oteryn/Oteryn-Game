@@ -1,5 +1,3 @@
-use std::fmt::Write as _;
-
 use super::{BankDialogueContext, GameSessionId, NpcConversations, NpcTalkIntent, NpcTalkOutcome};
 use crate::gameplay_transport::bank_npc::{self, BankAmountKind, BankNpcError, BankNpcIntent};
 use oteryn_protocol_oteryn::npc_service::{
@@ -39,30 +37,6 @@ impl NpcConversations {
             .get_mut(&session)?
             .bank_amount
             .take()
-    }
-
-    pub(super) fn bank_balance(
-        intent: &NpcTalkIntent,
-        balance: u64,
-        reserved: u64,
-    ) -> NpcTalkOutcome {
-        let prefix = if balance > 10_000_000 {
-            "That puts you among the wealthiest! "
-        } else if balance >= 1_000_000 {
-            "You have reached the million-gold mark! "
-        } else if balance >= 100_000 {
-            "You have saved quite a sum. "
-        } else {
-            ""
-        };
-        let mut line = format!("{prefix}Your account balance is {balance} gold.");
-        if reserved > 0 {
-            let _ = write!(
-                line,
-                " {reserved} gold is reserved for your house bid and first rent."
-            );
-        }
-        Self::bank_reply(intent, line)
     }
 }
 
@@ -199,11 +173,11 @@ mod tests {
             npc_actor: context()?.npc,
             text: "balance".into(),
         };
-        let outcome = NpcConversations::bank_balance(&intent, 1_000_000, 400);
+        let outcome = super::super::bank_balance::reply(&intent, 1_000_000, 400);
         assert_eq!(
             outcome.conversation.ok_or("balance reply")?.lines,
             [
-                "You have reached the million-gold mark! Your account balance is 1000000 gold. 400 gold is reserved for your house bid and first rent."
+                "You've reached the million-gold mark! Your account balance is 1000000 gold. 400 gold is reserved for your house bid and first rent."
             ],
         );
         Ok(())

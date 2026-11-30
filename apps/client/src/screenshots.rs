@@ -103,11 +103,34 @@ pub(crate) struct CombatCaptureFacts {
     pub record_resets: u64,
     pub damage_record: u32,
     pub healing_record: u32,
-    pub player_hits: u64,
     pub reward_collections: u64,
 }
 
 const MAX_TRACKED_ATTACKERS: usize = 256;
+
+type Attacker = Option<oteryn_session::EntityRef>;
+
+#[derive(Debug, Default)]
+pub(crate) struct PlayerHits {
+    open: std::collections::BTreeSet<Attacker>,
+    pub(crate) pending: std::collections::VecDeque<(Attacker, std::time::Instant)>,
+}
+
+impl PlayerHits {
+    pub(crate) fn close_engagements(&mut self) {
+        self.open.clear();
+    }
+
+    fn observe(&mut self, attacker: Attacker) {
+        if self.open.len() < MAX_TRACKED_ATTACKERS && self.open.insert(attacker) {
+            if self.pending.len() == MAX_TRACKED_ATTACKERS {
+                self.pending.pop_front();
+            }
+            self.pending
+                .push_back((attacker, std::time::Instant::now()));
+        }
+    }
+}
 
 impl CombatCaptureFacts {
     pub(crate) fn reset_impact_records(&mut self) {
@@ -119,7 +142,7 @@ impl CombatCaptureFacts {
     pub(crate) fn observe(
         &mut self,
         fact: &oteryn_session::analyser_transport::AnalyserFact,
-        attackers: &mut std::collections::BTreeSet<Option<oteryn_session::EntityRef>>,
+        hits: &mut PlayerHits,
         attacker: Option<oteryn_session::EntityRef>,
     ) {
         use oteryn_session::analyser_transport::{
@@ -140,10 +163,8 @@ impl CombatCaptureFacts {
                 source: AnalyserDamageSource::Player,
                 ..
             }
-        ) && attackers.len() < MAX_TRACKED_ATTACKERS
-            && attackers.insert(attacker)
-        {
-            self.player_hits = self.player_hits.saturating_add(1);
+        ) {
+            hits.observe(attacker);
         }
     }
 }

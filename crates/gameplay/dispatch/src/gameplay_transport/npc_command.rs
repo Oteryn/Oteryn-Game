@@ -36,6 +36,7 @@ pub use oteryn_gameplay_npc::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpd
 
 /// The instants of the talk intents of the last second of one session.
 type RecentIntents = VecDeque<u64>;
+mod bank_balance;
 mod bank_dialogue;
 mod bank_robbery;
 #[path = "benevola.rs"]
@@ -1487,7 +1488,7 @@ pub(super) async fn npc_bank_talk(
         return rejected();
     }
     if matches!(parsed, BankNpcIntent::Balance) {
-        return NpcConversations::bank_balance(&intent, preview.balance, preview.house_reserved);
+        return bank_balance::reply(&intent, preview.balance, preview.house_reserved);
     }
     if preview.junior {
         return reply("You can use the bank once you have left the island.".into());
