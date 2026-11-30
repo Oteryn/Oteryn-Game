@@ -651,3 +651,6 @@ fn magical_archive_subject_opens_the_spellbook_and_returns_to_character() -> Tes
     }
     Ok(())
 }
+
+#[path = "report_cases.rs"]
+mod report_cases;

@@ -14,8 +14,15 @@ contents. Offset zero is valid for an empty container.
 An accepted reply contains a little-endian u16 offset, a little-endian u16
 total entry count and one byte for the accepted page size. The replacement
 domain 14 view follows the result. It retains the original capacity, and its
-entries are the requested window in display order. Entries outside the page
-are no longer exposed by this view. Refresh retains the page size and clamps
+entries are the requested window in display order. The projection omits
+entries outside the page. With capability 446, a rack scan that starts at
+offset zero and continues in 20-row seeks keeps previously returned handles
+live for direct entries still in the rack. The server refuses a continuation
+if its previously returned rows differ from the observed prefix. A seek on
+that rack outside the scan, a replacement or a close releases its retained
+rows.
+
+Refresh retains the page size and clamps
 the offset to the last page when contents shrink. Opening, replacing or
 reconnecting uses the existing view behavior. A refused request returns an
 empty payload. The same session view-command rate limit covers seek, open,

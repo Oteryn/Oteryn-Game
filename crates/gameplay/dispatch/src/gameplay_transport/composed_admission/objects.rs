@@ -18,13 +18,53 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let ItemKey::Instance(instance) = key else {
             return None;
         };
+        use crate::gameplay_transport::world_map::MapTargetRefusal;
+        use oteryn_protocol_oteryn::world_object::UseDisposition;
+
+        let placement = target
+            .placement
+            .get(32..40)?
+            .try_into()
+            .ok()
+            .map(u64::from_be_bytes)?;
+        if !map.facts.doors().contains(placement) {
+            return None;
+        }
+        let content_generation = self
+            .runtime
+            .lock()
+            .await
+            .content_pin()
+            .client_artifact_digest();
+        let source = MapViewSource {
+            overlay: &map.overlay,
+            facts: &map.facts,
+            content_generation,
+            reset_epoch: 0,
+        };
+        if let Err(error) = resolve_map_target(&source, target, |_| None::<()>) {
+            let disposition = match error {
+                MapTargetRefusal::StateRevisionMismatch => UseDisposition::StaleState,
+                MapTargetRefusal::Use(disposition) => disposition,
+            };
+            return Some(UseOutcome {
+                disposition,
+                ..UseOutcome::rejected()
+            });
+        }
         let permit = self.spell_lane_permit().await?;
         let fence = command.item_fence?;
         let inventory = self
             .root
-            .read_item_use_inventory(self.character, self.holder, fence)
-            .await
-            .ok()?;
+            .read_command_item_use_inventory(self.character, self.holder, fence)
+            .await;
+        let inventory = match inventory {
+            Ok(inventory) => inventory,
+            Err(_) if crate::durability::DurabilityRoot::command_holder_refused() => {
+                return Some(UseOutcome::rejected());
+            }
+            Err(_) => return None,
+        };
         let action = inventory.key_action(instance)?;
         let observes_door = self.quest_catalogue.as_ref()
             .and_then(|catalogue| catalogue.authored_bindings())
@@ -49,22 +89,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Some(UseOutcome::rejected());
             };
             if states.is_dead(actor)
+                || !states.current_cooldown_transport(
+                    actor,
+                    command.game_session_id,
+                    fence.connection_generation.get(),
+                )
                 || !runtime
                     .player_control_facts(actor, command.game_session_id)
                     .is_ok_and(|facts| facts.control_loss.is_none())
             {
                 return Some(UseOutcome::rejected());
-            }
-            if !self
-                .states
-                .world_gate
-                .lock()
-                .is_ok_and(|mut gate| gate.admit(actor, self.clock_origin.elapsed()))
-            {
-                return Some(UseOutcome {
-                    disposition: oteryn_protocol_oteryn::world_object::UseDisposition::Exhausted,
-                    ..UseOutcome::rejected()
-                });
             }
             let expected = runtime.borrow_movement_position().read(actor).ok()?;
             let position = expected.position();
@@ -80,6 +114,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 actor_tile,
                 action,
                 target,
+                || {
+                    self.states.world_gate.lock().is_ok_and(|mut gate| {
+                        gate.admit_use_with(actor, self.clock_origin.elapsed())
+                    })
+                },
             )
         };
         drop(permit);
@@ -158,13 +197,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
-        let mut runtime = self.runtime.lock().await;
+        let (mut runtime, mut spell_states) =
+            crate::gameplay_transport::lock_runtime_and_spell_states(
+                &self.runtime,
+                &self.states.spell_states,
+            )
+            .await;
         // Read the canonical actor-local Character facts through their owner, after taking the
         // runtime lock. `ChannelSpellStates::get` re-proves this exact actor/session against the
         // current runtime generation; a stale slot or superseded session therefore contributes
         // neither a level nor a door mutation. Keep the guard through the toggle so a level-up,
         // death or actor replacement cannot race the predicate.
-        let mut spell_states = self.states.spell_states.lock().await;
         if spell_states.is_dead(actor) {
             return UseOutcome::rejected();
         }

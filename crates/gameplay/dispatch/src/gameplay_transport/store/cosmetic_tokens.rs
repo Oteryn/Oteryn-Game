@@ -11,7 +11,7 @@ pub(super) async fn purchase(
         let retained = owner.root.has_store_purchase_request(request.purchase_request_id, admitted.controller?.account_id, *fence.character_id.as_bytes()).await.ok()?;
         if !retained { return Some(refusal(wire::StorePurchaseCode::PurchaseDisabled)); }
     }
-    let fence = gameplay_fence(owner, admitted).await?;
+    let fence = command_fence(owner, admitted).await?;
     let mut binding = wire::encode_purchase_request(&request).ok()?;
     binding.extend(admitted.world_id.as_bytes());
     let journal = PurchaseRequest {
