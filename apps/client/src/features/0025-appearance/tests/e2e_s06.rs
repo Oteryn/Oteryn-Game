@@ -4,6 +4,10 @@ use crate::combat_input::PlayCommand;
 use oteryn_client_runtime::raw_feature::CommandStatus;
 
 fn submit(panel: Panel, fields: [String; 4]) -> Result<(Panel, Option<FeatureCommand>), String> {
+    assert!(
+        panel.fields[4].is_empty(),
+        "S06 Apply must begin without an injected revision"
+    );
     let (link, mut commands, outbox) = crate::play::mailbox::play_channel();
     lock(&outbox.0).properties.appearance = panel;
     link.appearance_open();
@@ -149,6 +153,20 @@ fn e2e_s06_outfit_commit_and_unearned_refusal_replay() -> Result<(), String> {
             String::new(),
             format!("{head},{body},{legs},{feet}"),
         ];
+        let mut missing_revision = panel.clone();
+        let active_revision = missing_revision
+            .catalogue
+            .as_mut()
+            .and_then(|catalogue| catalogue.content_revision.take())
+            .ok_or("S06 live catalogue lacks its active revision")?;
+        assert_eq!(active_revision, decoded.content_revision);
+        let (blocked, queued) = submit(missing_revision, fields.clone())?;
+        assert!(queued.is_none());
+        assert!(!blocked.pending);
+        assert_eq!(
+            blocked.feedback,
+            "Appearance changes are unavailable: the server has not supplied the required outfit data"
+        );
         let (mut applying, change) = submit(panel.clone(), fields)?;
         let change = change.ok_or("appearance control did not send the live command")?;
         assert!(applying.pending);

@@ -186,17 +186,6 @@ async fn change(
     })
 }
 
-fn content_revision() -> TestResult<String> {
-    let path = Path::new(env!("CARGO_MANIFEST_DIR"))
-        .join("../..")
-        .join("content/cosmetics/outfits/authoring.json");
-    let value: serde_json::Value = serde_json::from_slice(&std::fs::read(path)?)?;
-    value["document"]["content_revision"]
-        .as_str()
-        .map(str::to_owned)
-        .ok_or_else(|| "step=input missing content revision".into())
-}
-
 fn observe_commit_look(
     binding: &appearance::Binding,
     prior: &appearance::Binding,
@@ -546,7 +535,11 @@ async fn flow(clients: &SeamClients<'_>) -> TestResult<Observed> {
     if before_look == expected_look {
         return Err("step=select visible look already equals target".into());
     }
-    let revision = content_revision()?;
+    let revision = before
+        .catalogue
+        .content_revision
+        .clone()
+        .ok_or("step=admission missing active appearance catalogue revision")?;
     let request = appearance::Change {
         context: before.catalogue.context,
         expected_root_revision: before.catalogue.root_revision,
