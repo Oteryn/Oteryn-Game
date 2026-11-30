@@ -1,4 +1,5 @@
 """Combine main's successor8 owner inputs with the train's modifier qualification."""
+
 import json
 from pathlib import Path
 
@@ -8,7 +9,10 @@ from refresh_blood_vestibule_qualification_receipt import MODULE, rebuild_promot
 
 MAIN = "7ffe0ba5a9a5f65d027e48f50e85a31b57df9e06"
 TRAIN = "70fbeec1a9d3858b20ad6ba017fcff8cd595eedc"
-SOURCE = modifiers.EVIDENCE + "20261003-item-stack-default-successor8-current-parent-receipt-v22.json"
+SOURCE = (
+    modifiers.EVIDENCE
+    + "20261003-item-stack-default-successor8-current-parent-receipt-v22.json"
+)
 GROUND = "tools/content-schema/world-authoring/scoped_spawn_ground.py"
 
 
@@ -35,11 +39,18 @@ def main():
     ):
         modifiers.rebuild(module)
         modifiers.update_consumer(module, name, MAIN)
-        advance(module.OUTPUT.relative_to(receipts.ROOT).as_posix(), module.OUTPUT.read_bytes())
+        advance(
+            module.OUTPUT.relative_to(receipts.ROOT).as_posix(),
+            module.OUTPUT.read_bytes(),
+        )
 
     receipts.write_successor(
-        receipts.ROOT, (MODULE, "RECEIPT", SOURCE, receipts.digest(raw), 24),
-        packet, raw, MAIN, "Retain main world inputs and replay train 7a modifier and ground evidence",
+        receipts.ROOT,
+        (MODULE, "RECEIPT", SOURCE, receipts.digest(raw), 24),
+        packet,
+        raw,
+        MAIN,
+        "Retain main world inputs and replay train 7a modifier and ground evidence",
         receipts.HERE + Path(__file__).name,
     )
     rebuild_promotion()
