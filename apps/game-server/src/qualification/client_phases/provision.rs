@@ -104,7 +104,7 @@ pub(in crate::qualification) async fn provision_profile(
     Ok(client)
 }
 
-pub(super) async fn request_profile(
+pub(in crate::qualification) async fn request_profile(
     client: &oteryn_dev_client::DevClientSession,
     profile: &str,
 ) -> TestResult {

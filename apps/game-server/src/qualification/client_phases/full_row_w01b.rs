@@ -195,10 +195,10 @@ async fn journey(clients: &SeamClients<'_>, progress: &mut Progress) -> TestResu
         WorldId::decode(&clients.world)?,
         ChannelId::decode(&clients.channel)?,
     )?;
-    let route = route_to_spawn(world, TOWN, &metadata.spawns, RAT)
+    let approach = route_to_spawn(world, TOWN, &metadata.spawns, RAT)
         .ok_or("W01b fixture has no authored rat route")?;
-    let setup_steps = route.len().saturating_sub(OBSERVER_APPROACH_STEPS);
-    let start = route[..setup_steps]
+    let setup_steps = approach.len().saturating_sub(OBSERVER_APPROACH_STEPS);
+    let start = approach[..setup_steps]
         .iter()
         .try_fold(TOWN, |at, &direction| destination(world, at, direction))
         .ok_or("W01b fixture route has no landing")?;
