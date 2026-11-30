@@ -21,11 +21,11 @@ use super::npc_command::NpcTradeRefusal;
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ITEM_FAMILY;
 use crate::domain::currency::{COIN_DEFINITION_FAMILY, Coin};
-use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::ItemTransferError;
 use crate::durability::npc_trade::{
     self, NpcTradeCause, NpcTradeCoins, NpcTradeError, NpcTradeReceipt, NpcTradeRequest,
 };
+use crate::durability::{DurabilityError, item_mint::TypedDefinitionRef};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 
 /// What the connection does with one command 8.
@@ -42,19 +42,6 @@ impl NpcTradeStep {
     fn rejected() -> Self {
         Self::Refused(NpcTradeRefusal::only(NpcIntentDisposition::Rejected))
     }
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(in crate::gameplay_transport) static TRADE_BACKPACK_CHECKOUT_PROBE:
-        std::cell::Cell<Option<std::sync::Arc<super::composed_admission::HolderCheckoutProbe>>>;
-}
-
-fn unknown_trade(stage: &'static str, kind: impl std::fmt::Debug) -> Box<NpcTradeStep> {
-    super::operator_event(&format!(
-        "event=session_durability_failed stage={stage} kind={kind:?}"
-    ));
-    Box::new(NpcTradeStep::Unknown)
 }
 
 /// A UUIDv7-shaped identity of the command `command_id` of `session`, distinct per `tag`.
@@ -188,18 +175,20 @@ pub(super) async fn trade(
     else {
         return Err(Box::new(NpcTradeStep::rejected()));
     };
+    let Some(permit) = admission.spell_lane_permit().await else {
+        return Err(Box::new(NpcTradeStep::Unknown));
+    };
     let command_ref = CommandRef::new(session, command_id);
     let occurrence = occurrence(session, command.command_id, intent.npc_actor);
-    // Decoding an NPC trade already proves a current trade candidate. Recheck
-    // the exact occurrence under its lock so a possibly committed trade can
-    // recover even when an earlier writer is still finishing.
-    let budget = super::AdmissionRetryBudget::for_command(admission.root);
-    let Some(permit) = admission.spell_lane_permit().await else {
-        return Err(unknown_trade("npc_trade_permit", "lane_unavailable"));
+    let Ok(budget) = super::AdmissionRetryBudget::for_foreground_root(&session, admission.root)
+    else {
+        return Err(Box::new(NpcTradeStep::Unknown));
     };
-    let receipt = budget
-        .retry_command_guard(async || {
-            match admission
+    match retry_trade_checkout(
+        &budget,
+        "receipt",
+        async || {
+            admission
                 .root
                 .read_npc_trade(
                     admission.character,
@@ -208,22 +197,24 @@ pub(super) async fn trade(
                     occurrence,
                 )
                 .await
-            {
-                Err(NpcTradeError::Unavailable(error)) => Err(error),
-                result => Ok(result),
+        },
+        trade_holder_busy,
+    )
+    .await
+    {
+        Ok(Some(receipt)) if answers(&receipt, &intent, mode) => {
+            if receipt.npc_key == crate::durability::quest_state::carlos_trade::NPC {
+                drop(permit);
+                admission.refresh_quest_session(session, false).await;
             }
-        })
-        .await;
-    match receipt {
-        Ok(Ok(Some(receipt))) if answers(&receipt, &intent, mode) => {
             return Ok(SoldUnits {
                 units: receipt.quantity,
                 gold: u64::from(receipt.quantity).saturating_mul(receipt.unit_price),
             });
         }
-        Ok(Ok(None)) => {}
-        Err(error) => return Err(unknown_trade("npc_trade_replay", error)),
-        _ => return Err(Box::new(NpcTradeStep::rejected())),
+        Ok(None) => {}
+        Err(NpcTradeError::Unavailable(_)) => return Err(Box::new(NpcTradeStep::Unknown)),
+        Ok(Some(_)) | Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
     }
 
     let mut hireling = match super::npc_command::hireling_services::authorize_trade(
@@ -232,9 +223,7 @@ pub(super) async fn trade(
     .await
     {
         Ok(selection) => selection,
-        Err(NpcTradeError::Unavailable(error)) => {
-            return Err(unknown_trade("npc_trade_service", error));
-        }
+        Err(NpcTradeError::Unavailable(_)) => return Err(Box::new(NpcTradeStep::Unknown)),
         Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
     };
     if (hireling.is_some() && (include_equipped || matches!(mode, Mode::Packed)))
@@ -242,7 +231,12 @@ pub(super) async fn trade(
     {
         return Err(Box::new(NpcTradeStep::rejected()));
     }
-    let now = unix_ms_now();
+    let wall_now = unix_ms_now();
+    let schedule_now = admission
+        .states
+        .npc_conversations
+        .schedule_now()
+        .unwrap_or(0);
     let (offer, coins, yasir_position) = {
         let runtime = admission.runtime.lock().await;
         let index = pinned_index(&runtime, admission.active_generation);
@@ -270,7 +264,7 @@ pub(super) async fn trade(
                     oteryn_gameplay_entities::rashid_schedule::trade_available(
                         &offer.npc_key,
                         npc.position,
-                        now,
+                        schedule_now,
                     )
                 });
         if !available {
@@ -388,10 +382,16 @@ pub(super) async fn trade(
     if fluid_container && offer.sub_type.is_some_and(|subtype| subtype > 20) {
         return Err(Box::new(NpcTradeStep::rejected()));
     }
-    let full_charges = if !fluid_container {
-        offer.sub_type
-    } else {
+    // The reference catalogue counts the Amulet of Loss's single use as a
+    // charge. The death owner consumes the whole item, so the native instance
+    // has no mutable charge counter for the shop to initialize or match.
+    let death_consumes_item = offer.item_key == "oteryn:item.tibia.i3057"
+        && offer.sub_type == Some(1)
+        && offer.count == 1;
+    let full_charges = if fluid_container || death_consumes_item {
         None
+    } else {
+        offer.sub_type
     };
     if let Some(charges) = full_charges {
         use crate::content::ReferenceItemField::Known;
@@ -411,54 +411,31 @@ pub(super) async fn trade(
             return Err(Box::new(NpcTradeStep::rejected()));
         }
     }
-    #[cfg(test)]
-    let probe = TRADE_BACKPACK_CHECKOUT_PROBE
-        .try_with(std::cell::Cell::take)
-        .ok()
-        .flatten();
-    #[cfg(test)]
-    if let Some(probe) = &probe {
-        probe.pause().await;
-    }
-    let backpack = match budget
-        .retry_command_guard(async || {
-            let result = admission
+    let backpack = match retry_trade_checkout(
+        &budget,
+        "backpack",
+        async || {
+            admission
                 .root
                 .read_character_backpack(admission.character, fence.character_id)
-                .await;
-            #[cfg(test)]
-            if matches!(
-                result,
-                Err(ItemTransferError::Unavailable(
-                    crate::durability::DurabilityError::RootUnavailable
-                ))
-            ) && let Some(probe) = &probe
-            {
-                probe.blocked();
-            }
-            match result {
-                Err(ItemTransferError::Unavailable(error)) => Err(error),
-                result => Ok(result),
-            }
-        })
-        .await
+                .await
+        },
+        |error| {
+            matches!(
+                error,
+                ItemTransferError::Unavailable(DurabilityError::RootUnavailable)
+            )
+        },
+    )
+    .await
     {
-        Ok(Ok(Some(current))) => {
-            match generation_item_facts(native, &current.backpack.definition) {
-                Ok(facts) => facts,
-                Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
-            }
-        }
-        Err(
-            crate::durability::DurabilityError::RootUnavailable
-            | crate::durability::DurabilityError::RootPassDeadlineExceeded,
-        ) => {
-            return Err(Box::new(NpcTradeStep::Refused(NpcTradeRefusal::only(
-                super::npc_command::busy_disposition(command, "npc_trade_backpack"),
-            ))));
-        }
-        Err(error) => return Err(unknown_trade("npc_trade_backpack", error)),
-        _ => return Err(Box::new(NpcTradeStep::rejected())),
+        Ok(Some(current)) => match generation_item_facts(native, &current.backpack.definition) {
+            Ok(facts) => facts,
+            Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
+        },
+        Ok(None) => return Err(Box::new(NpcTradeStep::rejected())),
+        Err(ItemTransferError::Unavailable(_)) => return Err(Box::new(NpcTradeStep::Unknown)),
+        Err(_) => return Err(Box::new(NpcTradeStep::rejected())),
     };
     let id = |tag: &[u8]| derived(tag, session, command.command_id);
     let shopping_bag = if matches!(mode, Mode::Packed) {
@@ -503,7 +480,7 @@ pub(super) async fn trade(
         item,
         transaction_id: id(b"oteryn:npc-trade-transaction:v1"),
         event_id: id(b"oteryn:npc-trade-event:v1"),
-        occurred_at_unix_ms: now,
+        occurred_at_unix_ms: wall_now,
         output_item_instance_ids: [
             id(b"oteryn:npc-trade-output-1:v1"),
             id(b"oteryn:npc-trade-output-2:v1"),
@@ -533,6 +510,7 @@ pub(super) async fn trade(
     {
         return Err(Box::new(NpcTradeStep::rejected()));
     }
+    let carlos_sale = crate::durability::quest_state::carlos_trade::is_food_sale(&request);
     let result = if let Some(selection) = hireling {
         admission
             .root
@@ -548,17 +526,25 @@ pub(super) async fn trade(
     } else if request.cause.side == npc_trade::NpcTradeSide::Buy {
         let weights = super::item_ref_admission::NativeItemWeights(native)
             .with_wheel(admission.premium_coordinator);
-        admission
-            .root
-            .commit_npc_shop_buy(
-                admission.character,
-                admission.holder,
-                fence,
-                request,
-                &weights,
-                yasir_position,
-            )
-            .await
+        retry_trade_checkout(
+            &budget,
+            "buy",
+            async || {
+                admission
+                    .root
+                    .commit_npc_shop_buy(
+                        admission.character,
+                        admission.holder,
+                        fence,
+                        request.clone(),
+                        &weights,
+                        yasir_position,
+                    )
+                    .await
+            },
+            trade_holder_busy,
+        )
+        .await
     } else if let Some(source) = yasir_position {
         admission
             .root
@@ -582,20 +568,11 @@ pub(super) async fn trade(
             .commit_npc_trade(admission.character, admission.holder, fence, request)
             .await
     };
-    // Settlement awaits the return of its semantic pass. Hand the lane back
-    // before transport begins its independent post-commit projection.
-    drop(hireling_runtime);
-    if let Err(NpcTradeError::Unavailable(crate::durability::DurabilityError::RootUnavailable)) =
-        result
-    {
-        return Err(Box::new(NpcTradeStep::Refused(NpcTradeRefusal::only(
-            super::npc_command::busy_disposition(command, "npc_trade_checkout"),
-        ))));
-    }
-    if let Err(NpcTradeError::Unavailable(error)) = &result {
-        return Err(unknown_trade("npc_trade_commit", error));
-    }
     let outcome = step_of(result);
+    if carlos_sale && outcome.is_ok() {
+        drop(permit);
+        admission.refresh_quest_session(session, false).await;
+    }
     if include_equipped && outcome.is_ok() {
         admission
             .states
@@ -609,14 +586,40 @@ pub(super) async fn trade(
             != Ok(true)
         {
             // The receipt is committed. Rejoin must reload equipment before the receipt is sent.
-            return Err(unknown_trade(
-                "npc_trade_equipment_refresh",
-                "inventory_unavailable",
-            ));
+            return Err(Box::new(NpcTradeStep::Unknown));
         }
     }
-    drop(permit);
     outcome
+}
+
+fn trade_holder_busy(error: &NpcTradeError) -> bool {
+    matches!(
+        error,
+        NpcTradeError::Unavailable(DurabilityError::RootUnavailable)
+    )
+}
+
+async fn retry_trade_checkout<T, E>(
+    budget: &super::AdmissionRetryBudget<'_>,
+    substep: &str,
+    mut attempt: impl AsyncFnMut() -> Result<T, E>,
+    busy: impl Fn(&E) -> bool,
+) -> Result<T, E> {
+    let mut attempted = false;
+    budget
+        .retry_borrowing_holder(
+            async || {
+                if attempted {
+                    super::transport_diagnostic(&format!(
+                        "npc_trade Retry substep={substep} reason=holder_busy"
+                    ));
+                }
+                attempted = true;
+                attempt().await
+            },
+            busy,
+        )
+        .await
 }
 
 /// The step of a commit result: any committed outcome is `OK`; a storage failure is unknown; every

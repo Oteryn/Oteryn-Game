@@ -59,8 +59,11 @@ mod container_view;
 mod control_loss;
 mod control_loss_reconciliation;
 mod corpse_decay;
+mod corpse_transform_cycle;
 mod cosmetic_item_use;
 mod creature_field;
+#[cfg(test)]
+mod crystal_map_traversal_tests;
 mod dawnport_departure;
 mod dawnport_trial;
 /// DEATH-ML-LOSS-1 (CP D1433, #2193 Codex P1 4304911165) on PostgreSQL 18.6: a trained actor
@@ -136,6 +139,8 @@ mod monster_profile_cycle;
 )]
 mod monster_quest_death;
 mod mount_taming;
+#[cfg(feature = "qualification-taming")]
+pub use mount_taming::arm_qualification_taming_draw;
 mod native_activity;
 mod native_activity_return;
 mod native_claim_reward;
@@ -226,6 +231,7 @@ pub mod spectate_session;
 mod spell_access_facts;
 mod spell_catalog;
 mod spell_character_facts;
+mod spell_cooldowns;
 mod spell_magnitude_facts;
 mod spell_parameter_cast;
 pub mod spell_premium_coordinator;
@@ -246,6 +252,7 @@ mod timed_item_wire;
 mod tutorial_corruptor;
 mod tutorial_movement;
 mod tutorial_session;
+mod use_receipt_recovery;
 mod viola_book;
 mod vip_presence;
 mod vocation_choice;
@@ -268,6 +275,7 @@ use bundle_map_position::bundle_world_map;
 pub use coin_market::reconcile_coin_market;
 pub use connection::{GameplayIdlePolicy, IDLE_LIVENESS, quest_log};
 pub use last_position::LastPositionFlush;
+pub use npc_command::validate_quest_reward_offers;
 pub use npc_talk::NpcTalkBook;
 pub use paced_movement::{AutoWalkRoute, AutoWalkTarget};
 pub use promotion_login::PremiumSessions;
@@ -322,6 +330,7 @@ use connection::{
     AccountAchievementsReply, AdmissionRefusal, AdmittedSession, ConnectionIdentifiers,
     ControlLossResult, ControllerBinding, FirstEntryOutcome, FreshAdmissionAttempt,
     FreshAdmissionAuthority, GraceExpiryResult, SessionContinuity, StepOutcome, UseOutcome,
+    admit_frame, serve_admitted,
 };
 pub use fresh_evidence::{EvidenceUnavailable, FreshEvidenceSource};
 use kill_reward::{KillRelease, KillReleaseMark, ReleaseEnd};
@@ -1310,10 +1319,29 @@ fn achievement_earned(
     )
 }
 
-/// Crystal `src/creatures/players/achievement/player_achievement.cpp:27-42` sends this
-/// advance text only for newly unlocked achievements (line 38 has no name quotes).
+/// Tibia Global achievement status text: https://tibia.fandom.com/wiki/Achievements
 fn achievement_notification_text(name: &str) -> String {
-    format!("Congratulations! You earned the achievement {name}.")
+    format!("Congratulations! You earned the achievement \"{name}\".")
+}
+
+/// Acquire both commit owners without parking the Channel behind contended spell state.
+async fn lock_runtime_and_spell_states<'a>(
+    runtime: &'a tokio::sync::Mutex<ChannelRuntimeV1>,
+    states: &'a tokio::sync::Mutex<actor_spell::ChannelSpellStates>,
+) -> (
+    tokio::sync::MutexGuard<'a, ChannelRuntimeV1>,
+    tokio::sync::MutexGuard<'a, actor_spell::ChannelSpellStates>,
+) {
+    loop {
+        let runtime = runtime.lock().await;
+        if let Ok(states) = states.try_lock() {
+            return (runtime, states);
+        }
+        // Existing spell work can hold states while waiting for Runtime.
+        // Yield both owners so neither lock order can strand the Channel.
+        drop(runtime);
+        drop(states.lock().await);
+    }
 }
 
 fn achievement_notification(notice: &connection::EarnedNotice) -> Option<String> {
@@ -1370,17 +1398,9 @@ fn record_entry_decision(outcome: &str, attempts: u64, elapsed: Duration, phase:
     oteryn_error_codes::emit("oteryn-game-server", &line);
 }
 
-fn record_admission_stage(phase: &str, wait_on: &str, outcome: &str, elapsed: Duration) {
-    operator_event(&format!(
-        "event=admission_stage phase={phase} wait_on={wait_on} outcome={outcome} elapsed_ms={}",
-        elapsed.as_millis(),
-    ));
-}
-
 /// Join boundaries are emitted before awaiting their work, so a cancelled join still names
 /// its last phase. The entry outcome is the current one, after all admission participants.
-fn record_join_progress(phase: &'static str, first_entry: connection::FirstEntryOutcome) {
-    connection::note_admission_phase(phase);
+fn record_join_progress(phase: &str, first_entry: connection::FirstEntryOutcome) {
     use oteryn_error_codes::{FieldValue, Level, Line};
     let trace = connection::diagnostic_connection_trace().map(format_connection_trace);
     let first_entry = format!("{first_entry:?}");
@@ -1393,21 +1413,65 @@ fn record_join_progress(phase: &'static str, first_entry: connection::FirstEntry
     oteryn_error_codes::emit("oteryn-game-server", &line);
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    static CORPSE_DECAY_EVENTS: tokio::sync::mpsc::UnboundedSender<String>;
+}
+
 /// One structured stderr event line for the operator, as the node's own events are written
 /// (OPS-NODE-BOOT-01 D6).
 fn operator_event(line: &str) {
+    #[cfg(test)]
+    if line.starts_with("event=corpse_decay_deferred ")
+        || line.starts_with("event=corpse_decay_committed ")
+    {
+        let _ = CORPSE_DECAY_EVENTS.try_with(|events| events.send(line.to_owned()));
+    }
     operator_event_with_trace(line, connection::diagnostic_connection_trace());
 }
 
-fn use_receipt_refused(
-    command: connection::UseCommand,
-    stage: &'static str,
-) -> connection::UseOutcome {
-    operator_event(&format!(
-        "event=use_receipt_refused command_id={} stage={stage}",
-        command.command_id,
+fn transport_diagnostic(detail: &str) {
+    use oteryn_error_codes::{Level, Line};
+    let trace = connection::diagnostic_connection_trace().map(format_connection_trace);
+    let mut line =
+        Line::new(Level::Warn, "gameplay_transport", "transport_diagnostic").detail(detail);
+    if let Some(trace) = trace.as_deref() {
+        line = line.trace(trace);
+    }
+    oteryn_error_codes::emit("oteryn-game-server", &line);
+}
+
+fn protection_window(
+    kind: &'static str,
+    started_owner_us: u64,
+    started_unix_ms: u64,
+    duration_us: u64,
+) {
+    log_monster_target_protection_start(kind, started_owner_us);
+    let expires_owner_us = started_owner_us.saturating_add(duration_us);
+    let expires_unix_ms = started_unix_ms.saturating_add(duration_us / 1000);
+    transport_diagnostic(&format!(
+        "monster_target_protection kind={kind} started_owner_us={started_owner_us} expires_owner_us={expires_owner_us} started_unix_ms={started_unix_ms} expires_unix_ms={expires_unix_ms}"
     ));
-    connection::UseOutcome::rejected()
+}
+
+fn log_monster_target_protection_start(kind: &'static str, started_owner_us: u64) {
+    use oteryn_error_codes::{FieldValue, Level, Line};
+    let Some(trace) = connection::diagnostic_connection_trace() else {
+        return;
+    };
+    let trace = format_connection_trace(trace);
+    oteryn_error_codes::emit(
+        "oteryn-game-server",
+        &Line::new(
+            Level::Info,
+            "gameplay_transport",
+            "monster_target_protection_started",
+        )
+        .trace(&trace)
+        .field("kind", FieldValue::Token(kind))
+        .field("started_owner_us", FieldValue::U64(started_owner_us)),
+    );
 }
 
 fn format_connection_trace(trace: [u8; 16]) -> String {
@@ -1500,7 +1564,6 @@ struct AdmissionRetryBudget<'r> {
     deadline: tokio::time::Instant,
     backoff: Duration,
     stale_rounds: u32,
-    admission_phase: Option<&'static str>,
     /// The root whose holder a retry waits for (NODEBOOT-1); without one a retry sleeps the
     /// whole backoff.
     root: Option<&'r DurabilityRoot>,
@@ -1536,13 +1599,19 @@ fn progression_holder_busy(
     )
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    static FIRST_ADMISSION_DEADLINE: std::cell::Cell<Option<
+        tokio::sync::oneshot::Sender<tokio::time::Instant>,
+    >>;
+}
+
 impl<'r> AdmissionRetryBudget<'r> {
     fn new(game_session_id: &GameSessionId) -> Self {
         Self {
             deadline: tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
             backoff: fresh_admission_backoff(game_session_id),
             stale_rounds: 1,
-            admission_phase: None,
             root: None,
             _foreground: None,
             waiter: std::sync::OnceLock::new(),
@@ -1552,31 +1621,25 @@ impl<'r> AdmissionRetryBudget<'r> {
     /// The budget of the durable reads that gate one in-session command, such as a step's PvP
     /// lock refresh (NODEBOOT-1): a busy holder is retried, waiting for its return, for at most
     /// [`COMMAND_HOLDER_WINDOW`], then the command fails closed as before.
-    fn holder_wait_window() -> Duration {
-        connection::IDLE_LIVENESS
-            .interval
-            .saturating_sub(crate::durability::DB_PASS_DEADLINE)
-    }
-
     fn for_command(root: &'r DurabilityRoot) -> Self {
-        Self::for_holder_window(root, COMMAND_HOLDER_WINDOW)
+        Self {
+            deadline: DurabilityRoot::command_holder_deadline()
+                .unwrap_or_else(|| tokio::time::Instant::now() + COMMAND_HOLDER_WINDOW),
+            backoff: RECONCILE_BACKOFF,
+            stale_rounds: FRESH_ADMISSION_ROUNDS,
+            root: Some(root),
+            _foreground: root.foreground_demand().ok(),
+            waiter: std::sync::OnceLock::new(),
+        }
     }
 
-    /// The same read can run during play or during preparation. Only preparation
-    /// borrows the wire deadline. Each retry releases the read's runtime guards first.
-    fn for_join_read(root: &'r DurabilityRoot, phase: &'static str) -> Self {
-        let budget = Self::for_command(root);
-        budget.with_join_deadline(phase)
-    }
-
-    fn for_holder_window(root: &'r DurabilityRoot, window: Duration) -> Self {
+    fn for_holder_window(root: Option<&'r DurabilityRoot>, window: Duration) -> Self {
         Self {
             deadline: tokio::time::Instant::now() + window,
             backoff: RECONCILE_BACKOFF,
             stale_rounds: FRESH_ADMISSION_ROUNDS,
-            admission_phase: None,
-            root: Some(root),
-            _foreground: root.foreground_demand().ok(),
+            root,
+            _foreground: root.and_then(|root| root.foreground_demand().ok()),
             waiter: std::sync::OnceLock::new(),
         }
     }
@@ -1602,17 +1665,6 @@ impl<'r> AdmissionRetryBudget<'r> {
         })
     }
 
-    /// Read commands that can collide with session setup or another semantic pass
-    /// share one idle-liveness interval. The budget is never renewed between stages.
-    fn for_session_read(
-        root: &'r DurabilityRoot,
-    ) -> Result<Self, crate::durability::DurabilityError> {
-        Ok(Self {
-            deadline: tokio::time::Instant::now() + connection::IDLE_LIVENESS.interval,
-            ..Self::for_foreground_command(root)?
-        })
-    }
-
     /// The existing root recovery budget for one foreground lifecycle operation.
     fn for_foreground_root(
         game_session_id: &GameSessionId,
@@ -1625,30 +1677,11 @@ impl<'r> AdmissionRetryBudget<'r> {
         })
     }
 
-    fn for_join_root(
-        session: &GameSessionId,
-        root: &'r DurabilityRoot,
-        phase: &'static str,
-    ) -> Result<Self, crate::durability::DurabilityError> {
-        Ok(Self::for_foreground_root(session, root)?.with_join_deadline(phase))
-    }
-
-    fn with_join_deadline(mut self, phase: &'static str) -> Self {
-        if let Some(deadline) = connection::admission_wait_deadline() {
-            self.deadline = deadline;
-            self.admission_phase = Some(phase);
-            connection::note_admission_phase(phase);
-        }
-        self
-    }
-
     /// The post-placement owners have their own recovery window after first entry,
     /// which may itself have waited for a Familiar restore.
     fn for_post_entry(mut self) -> Self {
         drop(self.waiter.take());
-        if self.admission_phase.is_none() {
-            self.deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
-        }
+        self.deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
         self
     }
 
@@ -1660,8 +1693,8 @@ impl<'r> AdmissionRetryBudget<'r> {
     }
 
     /// Whether a step that ended on `refusal` is retried. Only an unavailable outcome (such
-    /// as a busy durability holder) is transient. A queued owner can use the last partial
-    /// backoff while its deadline still permits a checkout. With a root, the attempt
+    /// as a busy durability holder) is transient: it waits at most one backoff, unless the
+    /// retry would start past the window, which fails closed at once. With a root, the attempt
     /// queues for the holder from its first retry on: a returned holder is its turn once every
     /// owner refused before it is served, and it then retries at once, ahead of later owners and
     /// of the background passes that poll the holder on their own cadence. A retrier woken
@@ -1677,34 +1710,8 @@ impl<'r> AdmissionRetryBudget<'r> {
         refusal: AdmissionRefusal,
         on_retry: impl FnOnce(),
     ) -> bool {
-        self.retry_unavailable_inner(refusal, false, on_retry).await
-    }
-
-    async fn retries_unavailable_with_cause(
-        &self,
-        refusal: AdmissionRefusal,
-        holder_busy: bool,
-    ) -> bool {
-        self.retry_unavailable_inner(refusal, holder_busy, || {})
-            .await
-    }
-
-    async fn retry_unavailable_inner(
-        &self,
-        refusal: AdmissionRefusal,
-        holder_busy: bool,
-        on_retry: impl FnOnce(),
-    ) -> bool {
         let now = tokio::time::Instant::now();
-        if let Some(phase) = self.admission_phase
-            && refusal == AdmissionRefusal::Unavailable
-        {
-            connection::record_admission_retry(phase, holder_busy);
-        }
-        if refusal != AdmissionRefusal::Unavailable
-            || now >= self.deadline
-            || (self.root.is_none() && now + self.backoff >= self.deadline)
-        {
+        if refusal != AdmissionRefusal::Unavailable || now + self.backoff >= self.deadline {
             // A given-up owner holds no later owner back.
             if let Some(Some(waiter)) = self.waiter.get() {
                 waiter.stop_waiting();
@@ -1712,55 +1719,42 @@ impl<'r> AdmissionRetryBudget<'r> {
             return false;
         }
         on_retry();
+        self.wait_before_retry(now, now + self.backoff).await;
+        true
+    }
+
+    /// Evidence custody has confirmed a pre-SQL holder refusal. Keep its queue
+    /// place through the remaining window, including a partial final backoff.
+    async fn retries_holder_until_deadline(&self) -> bool {
+        let now = tokio::time::Instant::now();
+        if now >= self.deadline {
+            return false;
+        }
+        self.wait_before_retry(now, (now + self.backoff).min(self.deadline))
+            .await;
+        tokio::time::Instant::now() < self.deadline
+    }
+
+    async fn wait_before_retry(&self, now: tokio::time::Instant, latest: tokio::time::Instant) {
         match self.root {
             Some(root) => {
+                let _ = self.waiter.get_or_init(|| root.holder_waiter());
                 let earliest = now + HOLDER_RETRY_FLOOR;
-                let latest = (now + self.backoff).min(self.deadline);
-                if let Some(phase) = self.admission_phase.filter(|_| holder_busy) {
-                    let waiter = self.waiter.get_or_init(|| root.holder_waiter()).as_ref();
-                    if let Some(waiter) = waiter {
-                        waiter.set_join_wait_deadline(Some(self.deadline));
-                    }
-                    root.report_join_holder_wait(phase);
-                    // Recovery owns its own service bound. Keep the original join
-                    // deadline across readiness and retry the checkout on return.
-                    if !root.wait_join_holder_turn(self.deadline).await
-                        && tokio::time::Instant::now() < self.deadline
-                        && !matches!(
-                            tokio::time::timeout_at(self.deadline, root.await_ready()).await,
-                            Ok(Ok(()))
-                        )
-                    {
-                        tokio::time::sleep_until(latest).await;
-                    }
-                    if let Some(waiter) = waiter {
-                        waiter.set_join_wait_deadline(None);
-                    }
-                } else {
-                    let _ = self.waiter.get_or_init(|| root.holder_waiter());
-                    if !root.wait_holder_turn(earliest, latest).await {
-                        let ready = tokio::time::timeout_at(latest, root.await_ready()).await;
-                        let retry_at = if matches!(ready, Ok(Ok(()))) {
-                            earliest.min(latest)
-                        } else {
-                            latest
-                        };
-                        tokio::time::sleep_until(retry_at).await;
-                    }
+                if !root.wait_holder_turn(earliest, latest).await {
+                    // A retired holder cannot emit a return notification. Service
+                    // real readiness within this same retry window, then retry on
+                    // its observed return; neither deadline nor refusal changes.
+                    let ready = tokio::time::timeout_at(latest, root.await_ready()).await;
+                    let retry_at = if matches!(ready, Ok(Ok(()))) {
+                        earliest.min(latest)
+                    } else {
+                        latest
+                    };
+                    tokio::time::sleep_until(retry_at).await;
                 }
             }
-            None => tokio::time::sleep(self.backoff).await,
+            None => tokio::time::sleep_until(latest).await,
         }
-        if tokio::time::Instant::now() < self.deadline {
-            if self.admission_phase.is_some() {
-                connection::clear_admission_retry();
-            }
-            return true;
-        }
-        if let Some(Some(waiter)) = self.waiter.get() {
-            waiter.stop_waiting();
-        }
-        false
     }
 
     /// Runs one durable `step` of the attempt, retrying an unavailable outcome (such as a
@@ -1793,16 +1787,8 @@ impl<'r> AdmissionRetryBudget<'r> {
         }
     }
 
-    async fn retry_admission_checkout<T>(
-        &self,
-        step: impl AsyncFnMut() -> Result<T, AdmissionRefusal>,
-    ) -> Result<T, AdmissionRefusal> {
-        self.retry_holder(step, |refusal| *refusal == AdmissionRefusal::Unavailable)
-            .await
-    }
-
     /// Retries errors that prove the operation could not acquire a holder.
-    async fn retry_holder<T, E>(
+    async fn retry_borrowing_holder<T, E>(
         &self,
         mut step: impl AsyncFnMut() -> Result<T, E>,
         busy: impl Fn(&E) -> bool,
@@ -1811,7 +1797,7 @@ impl<'r> AdmissionRetryBudget<'r> {
             match step().await {
                 Err(error) if busy(&error) => {
                     if !self
-                        .retries_unavailable_with_cause(AdmissionRefusal::Unavailable, true)
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
                         .await
                     {
                         return Err(error);
@@ -1822,55 +1808,17 @@ impl<'r> AdmissionRetryBudget<'r> {
         }
     }
 
-    /// Retry a known checkout miss with the identity of the competing holder.
-    async fn retry_logged_holder<T, E>(
-        &self,
-        purpose: &'static str,
-        mut step: impl AsyncFnMut() -> Result<T, E>,
-        busy: impl Fn(&E) -> bool,
-    ) -> Result<T, E> {
-        let mut wait = None;
-        let result = self
-            .retry_holder(
-                async || {
-                    let result = step().await;
-                    if result.as_ref().is_err_and(&busy) && wait.is_none() {
-                        wait = Some((
-                            tokio::time::Instant::now(),
-                            self.root
-                                .and_then(DurabilityRoot::checked_out_semantic_pass),
-                        ));
-                    }
-                    result
-                },
-                &busy,
-            )
-            .await;
-        if let Some((started, observed)) = wait {
-            let (owner, held_ms) = observed.map_or(("none".to_owned(), 0), |(site, held)| {
-                (site.to_string(), held.as_millis())
-            });
-            let waited_ms = started.elapsed().as_millis();
-            let outcome = if result.as_ref().is_err_and(&busy) {
-                "holder_busy"
-            } else {
-                "retry_finished"
-            };
-            operator_event(&format!(
-                "event=session_holder_wait purpose={purpose} owner={owner} held_ms={held_ms} waited_ms={waited_ms} outcome={outcome}"
-            ));
-        }
-        result
-    }
-
     /// Retry only transient pre-dispatch holder failures, retaining the exact
     /// failure when this command's fixed foreground budget is exhausted.
     async fn retry_command_guard<T>(
         &self,
         mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
     ) -> Result<T, crate::durability::DurabilityError> {
+        let mut first_error = None;
+        let mut attempts = 0;
         let mut wait = logout::LogoutFenceWait::for_budget("command_guard", self);
         loop {
+            attempts += 1;
             match logout::LogoutFenceWait::attempt(&mut wait, step()).await {
                 Err(
                     error @ (crate::durability::DurabilityError::RootUnavailable
@@ -1886,13 +1834,34 @@ impl<'r> AdmissionRetryBudget<'r> {
                     {
                         return Err(error);
                     }
+                    first_error.get_or_insert(error);
                 }
                 result => {
                     if result.is_ok() {
                         logout::LogoutFenceWait::recovered(wait);
+                        if let Some(error) = first_error {
+                            charm_progression::guard_recovered(&error, attempts);
+                        }
                     }
                     return result;
                 }
+            }
+        }
+    }
+
+    /// Retry a read or idempotent prepare step while its owner still has time.
+    async fn retry_preparation<T>(
+        &self,
+        mut step: impl AsyncFnMut() -> Result<T, crate::durability::DurabilityError>,
+    ) -> Result<T, crate::durability::DurabilityError> {
+        loop {
+            let result = step().await;
+            if !result.as_ref().is_err_and(transient_preparation)
+                || !self
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+            {
+                return result;
             }
         }
     }
@@ -1924,10 +1893,23 @@ impl<'r> AdmissionRetryBudget<'r> {
     }
 }
 
+/// These failures occur before a successful semantic commit. Read-only and
+/// replay-safe preparation can try again under the owning operation's budget.
+fn transient_preparation(error: &crate::durability::DurabilityError) -> bool {
+    use crate::durability::{DurabilityError, SqlxFailureClass};
+    matches!(
+        error,
+        DurabilityError::RootUnavailable
+            | DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+    )
+}
+
 fn post_entry_checkout_refusal(error: crate::durability::DurabilityError) -> AdmissionRefusal {
-    match error {
-        crate::durability::DurabilityError::RootUnavailable => AdmissionRefusal::Unavailable,
-        _ => AdmissionRefusal::Rejected,
+    if transient_preparation(&error) {
+        AdmissionRefusal::Unavailable
+    } else {
+        AdmissionRefusal::Rejected
     }
 }
 

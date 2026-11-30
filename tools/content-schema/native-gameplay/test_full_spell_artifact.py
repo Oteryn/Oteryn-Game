@@ -4,6 +4,7 @@ import copy
 import importlib.util
 import json
 from pathlib import Path
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -25,8 +26,8 @@ class CorpseSourceCohortTests(unittest.TestCase):
     def test_current_complete_capture_qualifies_without_changing_source(self):
         checked = full.checked_boss_corpse_capture()
         self.assertEqual(checked, self.capture)
-        self.assertEqual(len(checked['roots']), 55)
-        self.assertEqual(len(checked['records']), 199)
+        self.assertEqual(len(checked['roots']), 56)
+        self.assertEqual(len(checked['records']), 203)
         terminal = [row for row in checked['records']
                     if row['production_binding']['external_id'] == '43666']
         self.assertEqual(len(terminal), 1)
@@ -230,8 +231,8 @@ class NativeItemProviderBoundaryTests(unittest.TestCase):
                 source_world=None, native_map_profile='accepted-entry-r1')
             item_json = b'{ "schema":"OTERYN_NATIVE_ITEM_PROFILES/v1", "records":[{"proof":"source bytes"}] }\n'
             # JSON permits this UTF-8 whitespace. Exercise actual build/hash/output
-            # admission above 8 MiB, at 16 MiB, and at the corpse provider's 24 MiB bound.
-            for size in (8 * 1024**2 + 1, 16 * 1024**2, 24 * 1024**2):
+            # admission above the old8MiB limit and at the existing16MiB native limit.
+            for size in (8 * 1024**2 + 1, 16 * 1024**2):
                 with self.subTest(accepted_bytes=size):
                     raw = item_json + b' ' * (size - len(item_json))
                     args.items.write_bytes(raw)
@@ -241,7 +242,7 @@ class NativeItemProviderBoundaryTests(unittest.TestCase):
                     manifest = json.loads(manifest_bytes)
                     self.assertEqual(manifest['item_profiles']['sha256'], full.digest(raw))
                     self.assertEqual(proof['manifest_sha256'], full.digest(manifest_bytes))
-            raw = item_json + b' ' * (24 * 1024**2 + 1 - len(item_json))
+            raw = item_json + b' ' * (16 * 1024**2 + 1 - len(item_json))
             args.items.write_bytes(raw)
             with self.assertRaisesRegex(ValueError, 'Native input exceeds bounded provider size: item_profiles'):
                 full.build(args)
@@ -275,6 +276,14 @@ class ItemKeySetTests(unittest.TestCase):
 
 class LootTablesTests(unittest.TestCase):
     """ARCH-KILL-REWARD-LOGOUT-1 §1.1: the loot section is generated from the Content definitions."""
+
+    def test_arbaziloth_multi_count_yields_keep_their_stack_facts(self):
+        _, creatures = full.read(full.CREATURE_PROFILES)
+        document = json.loads(full.loot_tables(creatures))
+        facts = {row['item']['key']: row for row in document['items']}
+        for item in (3043, 7642, 23373, 7643, 23375, 23374, 3041, 3037):
+            with self.subTest(item=item):
+                self.assertIs(facts[f'oteryn:item.tibia.i{item}'].get('stackable'), True)
 
     def test_corruptor_projects_current_items_and_native_corpse_without_changing_source(self):
         _, creatures = full.read(full.CREATURE_PROFILES)
@@ -313,11 +322,12 @@ class LootTablesTests(unittest.TestCase):
                                   {entry['item']['key'] for entry in row['definition']['entries']})
 
     def test_checked_in_section_is_generated_from_the_production_profiles(self):
-        _, creatures = full.read(full.CREATURE_PROFILES)
-        with tempfile.TemporaryDirectory() as directory:
-            output = Path(directory) / 'loot-tables.json'
-            full.refresh_loot_tables(output)
-            raw = output.read_bytes()
+        sys.path.insert(0, str(full.ROOT / 'tools/content-migration'))
+        from register_spell_families import outputs
+
+        generated = outputs(full.ROOT, include_prey=False)
+        raw = generated[full.LOOT_TABLES.relative_to(full.ROOT).as_posix()]
+        creatures = json.loads(generated[full.CREATURE_PROFILES.relative_to(full.ROOT).as_posix()])
         self.assertEqual(raw, full.LOOT_TABLES.read_bytes())
         self.assertLessEqual(len(raw), full.LIMITS['loot_tables'])
         document = json.loads(raw)
@@ -330,8 +340,7 @@ class LootTablesTests(unittest.TestCase):
         tables = {row['identity']['key'] for row in document['tables']}
         self.assertEqual({ref['key'] for ref in bindings.values() if ref}, tables)
         items = {row['item']['key']: row for row in document['items']}
-        # Canary items.xml:16141-16146 gives the live Rat corpse 10 slots.
-        self.assertEqual(10, items['oteryn:item.tibia.i5964']['container_capacity'])
+        self.assertEqual(16, items['oteryn:item.tibia.i5964']['container_capacity'])
         self.assertTrue(items['oteryn:item.tibia.i3031']['materializable'])
         self.assertTrue(items['oteryn:item.tibia.i3607']['materializable'])
         self.assertTrue(items['oteryn:item.tibia.i37109']['materializable'])

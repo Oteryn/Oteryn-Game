@@ -917,6 +917,8 @@ pub enum Slot {
     NpcOccupied {
         generation: u64,
         key: Arc<str>,
+        /// Authored placement, retained when cadence moves the live NPC.
+        placement: LocalPosition,
         position: VersionedPosition,
         /// E12: House custody is attached to the existing NPC slot, never a parallel actor map.
         hireling: Option<Box<npc_actor::HouseHirelingBinding>>,
@@ -1638,6 +1640,7 @@ impl ChannelRuntimeV1 {
             };
             let timing = self.spawn_timing(point)?;
             let cell = self.spawn_cell(point)?;
+            let mut admitted = None;
             let outcome = match pending.step {
                 // Crystal spawn_monster.cpp:363–386 checks the period before staging.
                 RespawnStep::Due | RespawnStep::Retry
@@ -1699,6 +1702,7 @@ impl ChannelRuntimeV1 {
                         self.bind_spawned_creature_policy(actor);
                         self.stamp_soul_war_xml_birth(point, actor, now_micros)?;
                         report.admitted.push(actor);
+                        admitted = Some(actor);
                     }
                     self.spawn_schedule
                         .run_admit_step(point, timing, occupied, now_micros)
@@ -1713,6 +1717,15 @@ impl ChannelRuntimeV1 {
             self.spawn_deadlines.remove(&(due_micros, point));
             if let Some(next) = self.spawn_schedule.pending(point) {
                 self.spawn_deadlines.insert((next.due_micros, point));
+            }
+            if let Some(actor) = admitted {
+                spawn_realization::log_spawn_event(
+                    "creature_respawn",
+                    actor,
+                    SpawnSourceId(point.source),
+                    usize::from(point.ordinal),
+                    now_micros / 1_000,
+                );
             }
             #[cfg(any(test, feature = "test-support"))]
             if let Some(index) = self.carrier.spawn_index(SpawnSourceId(point.source)) {

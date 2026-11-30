@@ -182,6 +182,16 @@ struct Book {
     index: HashMap<GameSessionId, GameSessionId>,
     records: HashMap<GameSessionId, Record>,
 }
+impl Record {
+    fn reserves(&self, item: [u8; 16]) -> bool {
+        self.items.contains(&Some(item)) || self.offers.iter().flatten().any(|leaf| {
+            (0..=leaf.contents().len()).any(|index| {
+                u8::try_from(index).ok()
+                    .and_then(|index| leaf.instance_at(index).ok().flatten()) == Some(item)
+            })
+        })
+    }
+}
 impl Book {
     fn record_ref(&self, session: GameSessionId) -> Option<&Record> {
         self.records.get(self.index.get(&session)?)
@@ -296,6 +306,12 @@ impl Drop for SwitchTradeHold<'_> {
     }
 }
 impl TradeBook {
+    pub(super) fn needs_resolution(&self) -> bool {
+        self.0.try_lock().map_or(true, |book| {
+            book.records.values().any(|record| record.request.is_some())
+        })
+    }
+
     pub(super) fn hold_for_switch(
         &self,
         session: GameSessionId,
@@ -422,9 +438,51 @@ impl TradeBook {
         Ok(())
     }
 
+    #[cfg(test)]
+    pub(super) fn seed_offered_for_test(
+        &self,
+        binding: ChannelRuntimeAssignmentBinding,
+        session: GameSessionId,
+        partner: GameSessionId,
+        item: [u8; 16],
+    ) -> Option<()> {
+        let id = CommandId::new(1).ok()?;
+        let command = CommandRef::new(session, id);
+        let record = Record {
+            sessions: [session, partner],
+            binding,
+            digest: [0; 32],
+            lifecycle: Trade::offered(command, 0),
+            offers: [None, None],
+            items: [Some(item), None],
+            backpacks: [None, None],
+            projections: [None, None],
+            contents: [Vec::new(), Vec::new()],
+            commands: [command, CommandRef::new(partner, id)],
+            pair: None,
+            id: None,
+            accepts: [None, None],
+            staged: None,
+            request: None,
+        };
+        let mut book = self.0.lock().ok()?;
+        book.index.insert(session, session);
+        book.index.insert(partner, session);
+        book.records.insert(session, record);
+        Some(())
+    }
+
     /// Called under the mutation's spell lane. An attempt on an offered leaf is refused
     /// and invalidates the dialog; other backpack mutations invalidate before issuance.
     pub(super) fn physical(&self, session: GameSessionId, item: Option<[u8; 16]>) -> bool {
+        self.physical_items(session, [item])
+    }
+
+    pub(super) fn physical_items<const N: usize>(
+        &self,
+        session: GameSessionId,
+        items: [Option<[u8; 16]>; N],
+    ) -> bool {
         let Ok(mut book) = self.0.lock() else {
             return false;
         };
@@ -434,9 +492,42 @@ impl TradeBook {
         if record.request.is_some() {
             return false;
         }
-        let offered = item.is_some_and(|item| record.items.contains(&Some(item)));
+        let offered = items.into_iter().flatten().any(|item| record.reserves(item));
         book.close(&record, ResultCode::Stale).is_some() && !offered
     }
+    #[cfg(test)]
+    pub(super) fn fixture_open_offer(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        session: GameSessionId,
+        item: [u8; 16],
+        now: u64,
+    ) -> Option<()> {
+        let peer = GameSessionId::decode(&[2, 2, 3, 4, 5, 6, 0x70, 8, 0x80, 10, 11, 12, 13, 14, 15, 16]).ok()?;
+        let id = CommandId::new(1).ok()?;
+        let command = CommandRef::new(session, id);
+        let mut book = self.0.lock().ok()?;
+        book.index.extend([(session, session), (peer, session)]);
+        book.records.insert(session, Record {
+            sessions: [session, peer],
+            binding: runtime.binding(),
+            digest: runtime.content_pin().server_artifact_digest(),
+            lifecycle: Trade::offered(command, now),
+            offers: [None, None],
+            items: [Some(item), None],
+            backpacks: [None, None],
+            projections: [None, None],
+            contents: Default::default(),
+            commands: [command, CommandRef::new(peer, id)],
+            pair: None,
+            id: None,
+            accepts: [None, None],
+            staged: None,
+            request: None,
+        });
+        Some(())
+    }
+
     /// Services that choose inventory inputs internally cannot spend an offered leaf.
     /// Refuse this attempt and close the dialog before resolving their inputs.
     pub(super) fn physical_service(&self, session: GameSessionId) -> bool {

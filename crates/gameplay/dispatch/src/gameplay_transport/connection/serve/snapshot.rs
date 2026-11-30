@@ -5,6 +5,7 @@ use super::*;
 use crate::gameplay_transport::item_view::ItemViewSnapshotDomain as OwnedDomain;
 
 pub(super) struct InitialSnapshot {
+    pub(super) cooldowns: Option<super::cooldowns::CooldownFeed>,
     pub(super) spell_catalog: Option<super::spell_catalog::SessionCatalog>,
     pub(super) overlay_served: bool,
     pub(super) overlay_revision: u64,
@@ -20,7 +21,6 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
     admitted: &mut AdmittedSession,
     domains: &mut Vec<OwnedDomain>,
 ) -> Result<InitialSnapshot, ServeEnd> {
-    note_admission_phase("analyser");
     super::analyser::snapshot(authority, admitted, domains).await?;
     if admitted
         .continuity
@@ -44,7 +44,6 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
         .continuity
         .selected_capabilities
         .domain_selected(STATE_DOMAIN_WORLD_OBJECT_OVERLAY);
-    note_admission_phase("world_object_overlay");
     let overlay = authority.observe_world_object_overlay().await;
     match (&overlay, admitted.continuity.overlay_revision) {
         // Overlay state for a session with 18 has no domain 17 form: fail closed rather than
@@ -59,12 +58,7 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
         _ => {}
     }
     // Spell cast §3/§4: the own actor's `ACTOR_VITALS`, when it has them, in the same snapshot.
-    note_admission_phase("actor_vitals");
-    #[cfg(test)]
-    before_join_phase("actor_vitals").await;
-    let vitals = authority
-        .observe_vitals(actor, admitted.game_session_id)
-        .await;
+    let (vitals, cooldowns) = authority.observe_join_vitals(actor, *admitted, false).await;
     let vitals_payload;
     // ACHIEVEMENT-0 §5: with capability 8, the account's watermark at the current revision. A
     // join, resync or reconnect sends this snapshot and never re-sends a delta. A selected
@@ -87,9 +81,7 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
                 authority
                     .observe_achievement_notice_facts(*admitted)
                     .await
-                    .ok_or_else(|| {
-                        super::setup::failed("achievement_notices", ServeEnd::Disconnected)
-                    })?,
+                    .ok_or(ServeEnd::Disconnected)?,
             )
         } else {
             None
@@ -166,7 +158,7 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
         let payload = authority
             .cyclopedia_tracker_snapshot(*admitted)
             .await
-            .ok_or_else(|| super::setup::failed("cyclopedia_tracker", ServeEnd::Disconnected))?;
+            .ok_or(ServeEnd::Disconnected)?;
         domains.push(OwnedDomain {
             domain_id: oteryn_protocol_oteryn::cyclopedia_tracker::STATE_DOMAIN_CYCLOPEDIA_TRACKER,
             revision: 1,
@@ -175,14 +167,10 @@ pub(super) async fn initial<A: FreshAdmissionAuthority>(
             payload,
         });
     }
-    note_admission_phase("spell_catalog");
-    #[cfg(test)]
-    before_join_phase("spell_catalog").await;
     let spell_catalog =
-        super::spell_catalog::SessionCatalog::initial(authority, actor, admitted, domains)
-            .await
-            .map_err(|end| super::setup::failed("spell_catalog", end))?;
+        super::spell_catalog::SessionCatalog::initial(authority, actor, admitted, domains).await?;
     Ok(InitialSnapshot {
+        cooldowns,
         spell_catalog,
         overlay_served,
         overlay_revision,
@@ -269,24 +257,13 @@ pub(super) async fn items<A: FreshAdmissionAuthority>(
         {
             view = view.with_equip_drop();
         }
-        let Some(inventory) =
+        let inventory = super::setup::retry_projection(async || {
             item_move::observe_inventory(authority, actor, admitted.game_session_id, &view).await
-        else {
-            return Err(super::setup::failed("inventory", ServeEnd::Disconnected));
-        };
+        })
+        .await
+        .ok_or_else(|| super::setup::unavailable("items", admitted))?;
         let reopen = match view.carried_open_corpse() {
-            Some(key) => authority
-                .observe_corpse_for_use(
-                    actor,
-                    super::super::UseCommand {
-                        game_session_id: admitted.game_session_id,
-                        command_id: 0,
-                        item_fence: admitted.item_fence,
-                    },
-                    key,
-                )
-                .await
-                .ok(),
+            Some(key) => authority.observe_item_target(actor, key).await,
             None => None,
         };
         let snapshot = view.snapshot(inventory, reopen);
@@ -311,15 +288,27 @@ pub(super) async fn items<A: FreshAdmissionAuthority>(
     let mut appearances = SessionAppearance::new(selected_capabilities);
     let mut visibility = None;
     if selected_capabilities.contains(CAPABILITY_WORLD_SPATIAL_ENTITIES) {
-        let Some(channel) = crate::gameplay_transport::entity_names::observe(
-            authority,
-            actor,
-            selected_capabilities,
-        )
+        let channel = super::setup::retry_projection(async || {
+            match crate::gameplay_transport::entity_names::observe_result(
+                authority,
+                actor,
+                selected_capabilities,
+            )
+            .await
+            {
+                Err(AdmissionRefusal::Unavailable) => None,
+                result => Some(result),
+            }
+        })
         .await
-        else {
-            return Err(super::setup::failed("visibility", ServeEnd::Disconnected));
-        };
+        .ok_or_else(|| super::setup::unavailable("visibility", admitted))?
+        .map_err(|error| {
+            operator_event(&format!(
+                "event=join_prepare_failed phase=visibility error={error:?} command_id={}",
+                admitted.continuity.next_command_id,
+            ));
+            ServeEnd::Disconnected
+        })?;
         let mut view = SessionVisibility::with_objects(item_view.is_some())
             .lit(selected_capabilities.contains(CAPABILITY_WORLD_LIGHT_V1))
             .with_motion(
@@ -337,7 +326,10 @@ pub(super) async fn items<A: FreshAdmissionAuthority>(
             )
             .await
         else {
-            return Err(super::setup::failed("appearances", ServeEnd::Disconnected));
+            return Err(super::setup::failed(
+                "event=join_prepare_failed phase=appearances",
+                ServeEnd::Disconnected,
+            ));
         };
         if let Some(item_view) = &item_view {
             admitted.continuity.item_view = item_view.continuity();
@@ -539,13 +531,10 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
         .selected_capabilities
         .domain_selected(oteryn_protocol_oteryn::pvp_expert::STATE_DOMAIN_EXPERT_FIGHT_MODES)
     {
-        note_admission_phase("expert_fight_modes");
-        #[cfg(test)]
-        before_join_phase("expert_fight_modes").await;
         let state = authority
             .observe_expert_modes(actor, admitted.game_session_id)
             .await
-            .ok_or_else(|| super::setup::failed("expert_fight_modes", ServeEnd::Disconnected))?;
+            .ok_or(ServeEnd::Disconnected)?;
         let combat = &mut admitted.continuity.combat;
         combat.expert_revision = combat
             .expert_revision
@@ -625,7 +614,10 @@ pub(super) async fn world<A: FreshAdmissionAuthority>(
             .selected_capabilities
             .domain_selected(STATE_DOMAIN_WORLD_MAP_VIEW)
     }) {
-        let mut view = SessionMapView::starting_after(admitted.continuity.world_map_revision);
+        let mut view = SessionMapView::for_session(
+            admitted.continuity.world_map_revision,
+            selected_capabilities,
+        );
         let observed = authority.observe_world_map(actor, &mut view, items).await;
         admitted.continuity.item_view = items.continuity();
         let Some(Ok(Some(MapUpdate::Snapshot(snapshot)))) = observed else {

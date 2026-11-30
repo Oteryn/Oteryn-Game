@@ -82,10 +82,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             &mut None,
         ) {
             Ok(Some(receipt)) => {
-                self.record_spell_kills(&mut runtime, &states, std::iter::once(&receipt))
+                self.record_spell_combat(&mut runtime, &mut states, std::iter::once(&receipt))
                     .await;
                 NativeCastDispatch::Outcome(super::super::actor_spell::SpellCastOutcome {
-                    refresh_inventory: false,
                     disposition: SpellCastDisposition::Cast,
                     vitals: super::super::actor_spell::observe_vitals(
                         &runtime,

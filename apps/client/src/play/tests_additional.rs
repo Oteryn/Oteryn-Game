@@ -163,3 +163,10 @@ fn pushes_older_than_a_step_outcome_are_delivered_before_it() {
     ));
     assert!(link.poll().is_none());
 }
+
+#[test]
+fn cgap_0021_logout() -> Result<(), Box<dyn std::error::Error>> {
+    a_refused_logout_shows_its_line_and_an_accepted_one_ends_play()
+        .map_err(|error| format!("{error:?}"))?;
+    crate::registration_tests::assert_handler("0021-logout", "supported", &[23])
+}

@@ -35,7 +35,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             ) else {
                 return Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
             };
-            return seek_page(authority, actor, admitted, views, items, seek, command).await;
+            return seek_page(authority, actor, admitted, views, items, seek).await;
         }
         match (
             container_views.as_mut().filter(|_| admitted_rate),
@@ -47,19 +47,15 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     Ok(ContainerPlan::Decided(outcome, delta)) => Ok((outcome, delta)),
                     Ok(ContainerPlan::Observe(pending)) => {
                         let observation = authority
-                            .observe_container_with_house_capacity(actor, admitted.item_fence, pending.key(), admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2))
+                            .observe_requested_container(actor, admitted.item_fence, pending.key(), admitted.continuity.selected_capabilities.contains(oteryn_protocol_oteryn::container_tree::CAPABILITY_HOUSE_CONTAINER_CAPACITY_V2))
                             .await;
                         views.apply(view, pending, observation)
                     }
                     Err(error) => Err(error),
                 };
                 admitted.continuity.item_view = view.continuity();
-                let (outcome, delta) = match decided {
-                    Ok(result) => result,
-                    Err(error) => {
-                        log_refusal(command, "view_projection", error);
-                        (super::super::ContainerViewOutcome::Stale, None)
-                    }
+                let Ok((outcome, delta)) = decided else {
+                    return None;
                 };
                 Dispatch::ContainerView(outcome, delta)
             }
@@ -75,14 +71,13 @@ async fn seek_page<A: FreshAdmissionAuthority>(
     views: &mut ContainerViewState,
     item_view: &mut SessionItemView,
     seek: wire::ContainerSeek,
-    command: ClientCommandView<'_>,
 ) -> Option<Dispatch> {
     let rejected = || Some(Dispatch::Reply(CommandStatus::Rejected, Vec::new()));
     let Some(key) = views.ordinary_page_container(seek.view_id) else {
         return rejected();
     };
     let Some(observation) = authority
-        .observe_container_with_house_capacity(
+        .observe_requested_container(
             actor,
             admitted.item_fence,
             key,
@@ -95,28 +90,10 @@ async fn seek_page<A: FreshAdmissionAuthority>(
     else {
         return rejected();
     };
-    let result = match views.apply_page(item_view, seek, observation) {
-        Ok(result) => result,
-        Err(error) => {
-            log_refusal(command, "page_projection", error);
-            return rejected();
-        }
-    };
+    let result = views.apply_page(item_view, seek, observation).ok()?;
     admitted.continuity.item_view = item_view.continuity();
     match result {
         Some((page, delta)) => Some(Dispatch::ContainerPage(page, delta)),
         None => rejected(),
     }
-}
-
-
-fn log_refusal(
-    command: ClientCommandView<'_>,
-    reason: &'static str,
-    error: super::super::super::item_view::ItemViewError,
-) {
-    super::super::super::operator_event(&format!(
-        "event=container_view_refused reason={reason} error={error:?} command_id={}",
-        command.command_id,
-    ));
 }

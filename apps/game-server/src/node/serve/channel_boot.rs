@@ -53,6 +53,7 @@ pub(super) async fn prepare_channel(
     let scope = RuntimeScopeRefV1::channel(material.world, material.channel);
     let generation = assignment.ownership_generation;
     let fact = proof.fact();
+    let stage = Instant::now();
     let (active_content, content) =
         activate_content(root, material.world, material.channel, reset_epoch).await?;
     let qualified_room = content.qualified_room().clone();
@@ -64,6 +65,8 @@ pub(super) async fn prepare_channel(
         .active()
         .ok_or(BootError::ContentActivation("active generation"))?
         .native_gameplay();
+    boot_stage("content_activation", stage);
+    let stage = Instant::now();
     // MAP-CUTOVER-1b: a bundle World's Channel moves over the bundle from its configured start,
     // carries its map view in the movement cells and has no entry room: no door, chest, spell
     // or field qualification of the fixture room applies to it (§1.2).
@@ -85,6 +88,7 @@ pub(super) async fn prepare_channel(
             .world_change_snapshot(material.world, reset_epoch)
             .await
             .map_err(|_| BootError::Readiness("world change snapshot"))?;
+        daily.lumberjack = occurrence.lumberjack;
         daily.fury_gates = occurrence.fury_gates;
         daily.grimvale_full_moon = occurrence.grimvale_full_moon;
         daily.their_masters_voice = occurrence.their_masters_voice;
@@ -116,6 +120,8 @@ pub(super) async fn prepare_channel(
         Some(world) => bundle_combat_room(&qualified_room, world, material.world, &movement_cells),
         None => Some(qualified_room.clone()),
     };
+    boot_stage("world_load", stage);
+    let stage = Instant::now();
     let soulpit_template = combat_room.as_ref().and_then(|room| {
         match active_content
             .qualify_soulpit_activity_template(room, &config.readiness.content_revision)
@@ -144,10 +150,7 @@ pub(super) async fn prepare_channel(
     crate::durability::activity_handoff::ActivityHandoffOwner::new(root.clone())
         .publish_qualified_boss_rooms(proof, &activity_templates)
         .await
-        .map_err(|error| {
-            boot_step_failed("qualified activity catalogue publication", &error);
-            BootError::ContentActivation("qualified activity catalogue publication")
-        })?;
+        .map_err(|_| BootError::ContentActivation("qualified activity catalogue publication"))?;
     for diagnostic in activity_diagnostics {
         event(&format!(
             "event=activity_template state=unavailable source={} reason={:?} unavailable_source_hooks={:?}",
@@ -166,22 +169,25 @@ pub(super) async fn prepare_channel(
     // The generation is the operator assignment just resolved above, not config.
     // D1442 registers WORLD_SPATIAL_FIELDS=30 behind a closed offer gate; D1083 keeps
     // WORLD_INTERACTION's gate closed, so only offered floor members bind (fail closed).
-    let required_capabilities =
-        crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
-            &config.readiness.required_gameplay_capabilities,
-            scope,
-            generation,
-            &config.readiness.world_policy_revision,
-            crate::gameplay_transport::world_required_capabilities::with_native_map_presentation_offer(
-             crate::gameplay_transport::with_store_offer(
-                crate::gameplay_transport::world_required_capabilities::offered_for_scope(
-                    bundle.is_some(), active_content.active(),
-                ),
-                true, // The node's required Platform descriptor composes its Store client.
-             ),
-             active_content.active(), combat_room.as_ref(), &channel_pin,
-            ),
-        ).map_err(|_| BootError::Readiness("required gameplay capabilities"))?;
+    use crate::gameplay_transport::world_required_capabilities::{
+        BoundRequiredCapabilities, offered_for_scope, with_cyclopedia_offer,
+        with_native_map_presentation_offer,
+    };
+    let active = active_content.active();
+    let offers = crate::gameplay_transport::with_store_offer(
+        offered_for_scope(bundle.is_some(), active),
+        true, // The node's required Platform descriptor composes its Store client.
+    );
+    let offers =
+        with_native_map_presentation_offer(offers, active, combat_room.as_ref(), &channel_pin);
+    let required_capabilities = BoundRequiredCapabilities::for_channel_boot(
+        &config.readiness.required_gameplay_capabilities,
+        scope,
+        generation,
+        &config.readiness.world_policy_revision,
+        with_cyclopedia_offer(offers, active, &movement_cells),
+    )
+    .map_err(|_| BootError::Readiness("required gameplay capabilities"))?;
     let spells = match gameplay {
         Some(native) => native.spell_book().clone(),
         None => crate::spell::cast::v1_spell_book()
@@ -264,6 +270,8 @@ pub(super) async fn prepare_channel(
         ));
     }
     check_chest_quest_transitions(&chest, &quest_catalogue)?;
+    boot_stage("content_catalogues", stage);
+    let stage = Instant::now();
     let mut channel_runtime = ChannelRuntimeV1::from_committed_assignment(
         material.world,
         material.channel,
@@ -422,6 +430,7 @@ pub(super) async fn prepare_channel(
         assignment.source_revision,
         config.scope.preproduction_actor_capacity
     ));
+    boot_stage("spawn_seed", stage);
     Ok(Some(PreparedChannel {
         soulpit_template,
         activity_templates,
@@ -459,6 +468,7 @@ pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::
         stampede: false,
         fire_from_the_earth: false,
         world_counters: false,
+        lumberjack: false,
         counter_stages: [0; 8],
         counter_generations: [0; 8],
         counter_quest_occurrences: [0; 8],

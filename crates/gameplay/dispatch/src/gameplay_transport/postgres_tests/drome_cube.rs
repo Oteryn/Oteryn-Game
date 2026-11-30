@@ -25,8 +25,6 @@ mod cases;
 mod fixture;
 #[path = "drome_cube/kooldown_aid.rs"]
 mod kooldown_aid;
-#[path = "drome_cube/logout.rs"]
-mod logout;
 #[path = "drome_cube/wire.rs"]
 mod wire;
 
@@ -37,18 +35,12 @@ enum Case {
     ExistingStack,
     ConcurrentLastUnit,
     KooldownAid,
-    Logout,
-    LogoutLiveness,
 }
 
 fn scenario(case: Case) -> TestResult {
     let Some(admin) = configured_admin() else {
         return Ok(());
     };
-    routed_scenario(admin, case)
-}
-
-fn routed_scenario(admin: String, case: Case) -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
         .spawn(move || {
@@ -87,39 +79,8 @@ fn kooldown_aid_lost_ack_replays_once_and_keeps_its_durable_cooldown() -> TestRe
     scenario(Case::KooldownAid)
 }
 
-#[test]
-fn drome_cube_first_logout_waits_for_checked_out_pass_postgres() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    routed_scenario(admin, Case::Logout)
-}
-
-#[test]
-fn drome_cube_logout_services_liveness_with_holder_checked_out_postgres() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    routed_scenario(admin, Case::LogoutLiveness)
-}
-
 struct WireOwner<'a, 'b, 'f, 's>(&'a ComposedFreshAdmission<'b, 'f, 's>);
 impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
-    async fn logout(
-        &self,
-        admitted: AdmittedSession,
-    ) -> crate::gameplay_transport::logout::LogoutReply {
-        self.0.logout_session(admitted).await
-    }
-
-    async fn observe_actor_cooldowns(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-    ) -> Option<oteryn_protocol_oteryn::presentation::ActorCooldowns> {
-        self.0.observe_actor_cooldowns(actor, session).await
-    }
-
     fn take_tutorial_notice(
         &self,
         session: GameSessionId,
@@ -172,9 +133,8 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         command: UseCommand,
         intent: UseIntent,
         source: Option<ItemKey>,
-        definition: Option<std::num::NonZeroU32>,
     ) -> Result<Option<UseOutcome>, ()> {
-        self.0.use_drome_cube(actor, command, intent, source, definition).await
+        self.0.use_drome_cube(actor, command, intent, source).await
     }
 }
 
@@ -223,7 +183,6 @@ async fn run(
             },
             intent.clone(),
             Some(ItemKey::Instance(id(110))),
-            None,
         )
         .await
         .map_err(|_| "stale fence outcome unknown")?
@@ -301,9 +260,17 @@ async fn run(
         1
     );
     let mut altered = intent.clone();
-    // A retired handle still probes exact Cube history. The changed wire
-    // binding must never replay command 2's result or consume another source.
-    altered.target = UseTarget::Item(std::num::NonZeroU64::MIN);
+    altered.target = UseTarget::ItemByDefinition(
+        index
+            .definition_ref(
+                "Item",
+                "oteryn:item.tibia.i2854",
+                index
+                    .revision("oteryn:item.tibia.i2854")
+                    .ok_or("bag revision")?,
+            )
+            .ok_or("bag index")?,
+    );
     let replay = owner
         .use_drome_cube(
             actor,
@@ -313,7 +280,6 @@ async fn run(
                 item_fence: Some(item_fence()?),
             },
             altered,
-            None,
             None,
         )
         .await

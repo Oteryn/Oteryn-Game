@@ -4,10 +4,18 @@ use super::*;
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(super) static FRESH_ENTRY_BARRIER: std::sync::Arc<FreshEntryBarrier>;
     pub(super) static FRESH_SPELL_ADMISSION_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
-    pub(super) static RELOG_CONDITIONS_BARRIER:
-        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct FreshEntryBarrier {
+    pub(super) resolving: tokio::sync::Notify,
+    pub(super) writer_locked: tokio::sync::Notify,
+    pub(super) finished_resolving: tokio::sync::Notify,
+    pub(super) writer_released: tokio::sync::Notify,
 }
 
 #[cfg(test)]
@@ -35,11 +43,7 @@ mod control_loss;
 mod death;
 mod familiar;
 mod first_entry;
-#[cfg(test)]
-pub(super) use first_entry::FIRST_ENTRY_CHECKOUT_PROBE;
 mod grace_expiry;
-#[cfg(test)]
-pub(super) use grace_expiry::GRACE_RELEASE_CHECKOUT;
 mod items;
 mod npc;
 mod objects;
@@ -47,12 +51,6 @@ mod premium;
 mod progression;
 mod quest;
 mod release;
-pub(in crate::gameplay_transport) use release::ReleaseProgress;
-#[cfg(test)]
-pub(super) use release::{
-    CONDITION_RELEASE_PROBE, FAMILIAR_READ_CHECKOUT_PROBE, FAMILIAR_WRITE_CHECKOUT_PROBE,
-    HolderCheckoutProbe,
-};
 mod release_deferred;
 mod resume;
 mod spells;

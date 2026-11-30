@@ -1,26 +1,40 @@
 //! REWARD-CHEST-WIRE-1: carried reward containers use CRAFT-1's fenced consume/mint owner.
 //! Outer None delegates an ordinary item; inner None is an unknown outcome.
 use super::connection::{UseCommand, UseOutcome};
-use super::item_ref_admission::{NativeItemWeights, UseSourceHint};
-use super::{ComposedFreshAdmission, item_view::ItemKey};
+use super::item_ref_admission::NativeItemWeights;
+use super::{AdmissionRetryBudget, ComposedFreshAdmission, item_view::ItemKey};
+use crate::durability::DurabilityError;
 use crate::durability::item_craft::{
     BLUE_PRESENT, EventContainerReplaySource, ItemCraftRequest, REWARD_BAG_INSTANCE_INTENT_TAG,
 };
 use crate::durability::item_loop_move::LoopGround;
 use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::item_use::{ItemUseError, ItemUseInventory};
 use crate::foundation::{CommandId, CommandRef, ExactActorRef};
 use oteryn_gameplay_items::reward_bag::{event_containers::legacy_conversion_rule, is_reward_bag};
 use oteryn_protocol_oteryn::world_object::{UseDisposition, UseIntent, encode_item_use_intent};
 
+fn refusal(disposition: UseDisposition, reason: &str) -> UseOutcome {
+    super::operator_event(&format!("event=reward_bag_use_refused reason={reason}"));
+    outcome(disposition)
+}
+
+fn outcome(disposition: UseDisposition) -> UseOutcome {
+    UseOutcome {
+        disposition,
+        ..UseOutcome::rejected()
+    }
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// W19 binds the original client USE bytes before the handle can retire.
-    /// This is an adapter to the existing craft owner, including its exact replay.
+    /// Plain USE reaches carried reward bags before the rune fallback. W19 keeps
+    /// its wire-bound receipts, and catalogue bags keep their instance binding.
     pub(super) async fn use_reward_bag_intent(
         &self,
         actor: ExactActorRef,
         command: UseCommand,
         intent: &UseIntent,
-        source: &UseSourceHint,
+        source: Option<ItemKey>,
     ) -> Result<Option<UseOutcome>, ()> {
         let Some(fence) = command.item_fence else {
             return Ok(None);
@@ -29,99 +43,72 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command.game_session_id,
             CommandId::new(command.command_id).map_err(|_| ())?,
         );
-        let encoded = encode_item_use_intent(intent).map_err(|_| ())?;
-        let historical = match self
-            .probe_plain_use_receipt(crate::durability::PlainUseReceipt::Craft, command_ref)
-            .await
-        {
-            Ok(false) => None,
-            Ok(true) => match super::AdmissionRetryBudget::for_command(self.root)
-                .retry_command_guard(async || {
-                    self.root
-                        .read_event_container_command_source(self.character, fence, command_ref)
-                        .await
-                })
-                .await
-            {
-                Ok(source) => source,
-                Err(_) => {
-                    return Ok(Some(super::use_receipt_refused(
-                        command,
-                        "reward_bag_source",
-                    )));
-                }
-            },
-            Err(_) => {
-                return Ok(Some(super::use_receipt_refused(
-                    command,
-                    "reward_bag_existence",
-                )));
-            }
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let Ok(Ok(historical)) = tokio::time::timeout_at(
+            budget.deadline,
+            self.root
+                .read_event_container_command_source(self.character, fence, command_ref),
+        )
+        .await
+        else {
+            super::operator_event(
+                "event=reward_bag_use_unconfirmed reason=receipt_read_unavailable",
+            );
+            return Err(());
         };
-        // The existing item-completion route reconciles instance-tagged receipts.
         if matches!(historical, Some(EventContainerReplaySource::InstanceTagged)) {
             return Ok(None);
         }
-        let id = if let Some(EventContainerReplaySource::Wire(id)) = historical {
-            id
+        let (id, binding) = if let Some(EventContainerReplaySource::Wire(id)) = historical {
+            (id, encode_item_use_intent(intent).map_err(|_| ())?)
         } else {
-            let Some(ItemKey::Instance(id)) = source.key else {
+            let Some(ItemKey::Instance(id)) = source else {
                 return Ok(None);
             };
-            match source
-                .candidate(self, command, "reward_bag_candidate", |definition| {
-                    legacy_conversion_rule(&definition.production_key).is_some()
-                        || (definition.production_key == BLUE_PRESENT
-                            && self.bundle_map().is_some())
-                })
-                .await
-            {
-                Ok(true) => {}
-                Ok(false) => return Ok(None),
-                Err(refusal) => return Ok(Some(refusal.into())),
-            }
-            let inventory = match self.read_use_inventory(fence).await {
+            let inventory = match self.reward_bag_inventory(fence, &budget).await {
                 Ok(inventory) => inventory,
-                Err(crate::durability::item_use::ItemUseError::AuthorityRejected) => {
-                    return Ok(Some(UseOutcome::rejected()));
-                }
-                Err(_) => {
-                    return Ok(Some(super::use_receipt_refused(
-                        command,
-                        "reward_bag_inventory",
-                    )));
-                }
+                Err((disposition, reason)) => return Ok(Some(refusal(disposition, reason))),
             };
-            let carried = inventory
+            let backpack_entry = inventory
                 .backpack
                 .iter()
                 .flat_map(|bag| &bag.entries)
-                .chain(inventory.nested.iter().map(|(_, entry)| entry))
                 .find(|entry| entry.item.item_instance_id == id);
-            // SP04 owns ordinary carried Blue Present USE. Only the qualified
-            // bundle Ground extension needs the original wire intent here.
-            if !carried.is_some_and(|entry| {
-                let key = &entry.item.definition.production_key;
-                legacy_conversion_rule(key).is_some()
-                    || (key == BLUE_PRESENT
-                        && self.bundle_map().is_some()
-                        && self.rooms().gate_ground_item_action().is_some())
-            }) {
+            let carried = backpack_entry.or_else(|| {
+                inventory
+                    .nested
+                    .iter()
+                    .map(|(_, entry)| entry)
+                    .find(|entry| entry.item.item_instance_id == id)
+            });
+            let Some(entry) = carried else {
+                return Ok(None);
+            };
+            let key = &entry.item.definition.production_key;
+            let targeted = intent.use_with.is_some()
+                || intent.use_with_map_item.is_some()
+                || intent.use_with_position.is_some();
+            if legacy_conversion_rule(key).is_some()
+                || (key == BLUE_PRESENT
+                    && self.bundle_map().is_some()
+                    && self.rooms().gate_ground_item_action().is_some())
+            {
+                if targeted {
+                    return Ok(Some(refusal(
+                        UseDisposition::NothingToUse,
+                        "unexpected_target",
+                    )));
+                }
+                (id, encode_item_use_intent(intent).map_err(|_| ())?)
+            } else if !targeted && backpack_entry.is_some() && is_reward_bag(key) {
+                (id, [REWARD_BAG_INSTANCE_INTENT_TAG, id.as_slice()].concat())
+            } else {
                 return Ok(None);
             }
-            if intent.use_with.is_some()
-                || intent.use_with_map_item.is_some()
-                || intent.use_with_position.is_some()
-            {
-                return Ok(Some(UseOutcome {
-                    disposition: UseDisposition::NothingToUse,
-                    ..UseOutcome::rejected()
-                }));
-            }
-            id
         };
+        drop(budget);
         match self
-            .use_reward_bag_request(actor, command, id, encoded, source)
+            .use_reward_bag_request(actor, command, id, binding)
             .await
         {
             Some(Some(outcome)) => Ok(Some(outcome)),
@@ -134,9 +121,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         command: UseCommand,
-        source: &UseSourceHint,
+        item: ItemKey,
     ) -> Option<Option<UseOutcome>> {
-        let Some(ItemKey::Instance(id)) = source.key else {
+        let ItemKey::Instance(id) = item else {
             return None;
         };
         self.use_reward_bag_request(
@@ -144,9 +131,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             command,
             id,
             [REWARD_BAG_INSTANCE_INTENT_TAG, id.as_slice()].concat(),
-            source,
         )
         .await
+    }
+
+    async fn reward_bag_inventory(
+        &self,
+        fence: CurrentCharacterItemFence,
+        budget: &AdmissionRetryBudget<'_>,
+    ) -> Result<ItemUseInventory, (UseDisposition, &'static str)> {
+        match tokio::time::timeout_at(
+            budget.deadline,
+            self.root
+                .read_item_use_inventory(self.character, self.holder, fence),
+        )
+        .await
+        {
+            Ok(Ok(inventory)) => Ok(inventory),
+            Ok(Err(ItemUseError::AuthorityRejected)) => {
+                Err((UseDisposition::Rejected, "item_fence_rejected"))
+            }
+            _ => Err((UseDisposition::Occupied, "inventory_read_unavailable")),
+        }
     }
 
     /// Replay precedes inventory, liveness and trade reads. Fresh writes recheck the
@@ -157,52 +163,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         id: [u8; 16],
         intent: Vec<u8>,
-        source: &UseSourceHint,
     ) -> Option<Option<UseOutcome>> {
         let native = self.active_generation?.native_gameplay()?;
         let fence = command.item_fence?;
-        let outcome = |disposition| {
-            Some(Some(UseOutcome {
-                disposition,
-                ..UseOutcome::rejected()
+        let craft_outcome = |disposition| {
+            Some(Some(if disposition == UseDisposition::Committed {
+                outcome(disposition)
+            } else {
+                refusal(disposition, &format!("{disposition:?}"))
             }))
         };
         let Ok(command_id) = CommandId::new(command.command_id) else {
-            return outcome(UseDisposition::Rejected);
+            return Some(Some(refusal(UseDisposition::Rejected, "invalid_command")));
         };
-        let reference = CommandRef::new(command.game_session_id, command_id);
-        let historical = match self
-            .probe_plain_use_receipt(crate::durability::PlainUseReceipt::Craft, reference)
-            .await
-        {
-            Ok(present) => present,
-            Err(_) => {
-                return Some(Some(super::use_receipt_refused(
-                    command,
-                    "reward_craft_existence",
-                )));
-            }
-        };
-        if !historical {
-            match source
-                .candidate(self, command, "reward_craft_candidate", |definition| {
-                    is_reward_bag(&definition.production_key)
-                })
-                .await
-            {
-                Ok(true) => {}
-                Ok(false) => return None,
-                Err(refusal) => return Some(Some(refusal.into())),
-            }
-        }
-        let Some(permit) = self.spell_lane_permit().await else {
-            return Some(Some(super::use_receipt_refused(
-                command,
-                "reward_craft_permit",
-            )));
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let Ok(Some(permit)) =
+            tokio::time::timeout_at(budget.deadline, self.spell_lane_permit()).await
+        else {
+            return Some(Some(refusal(UseDisposition::Occupied, "spell_lane_busy")));
         };
         let request = ItemCraftRequest {
-            command: reference,
+            command: CommandRef::new(command.game_session_id, command_id),
             source: id,
             tool: None,
             ingredient: None,
@@ -212,42 +193,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             intent,
         };
         let content = NativeItemWeights(native).with_wheel(self.premium_coordinator);
-        if historical {
-            let budget = super::AdmissionRetryBudget::for_command(self.root);
-            match budget
-                .retry_command_guard(async || {
-                    self.root
-                        .craft_item(
-                            &permit,
-                            self.character,
-                            self.holder,
-                            fence,
-                            request.clone(),
-                            native,
-                            &content,
-                            true,
-                        )
-                        .await
-                })
-                .await
-            {
-                Ok(Some(result)) => return outcome(result),
-                Ok(None) | Err(_) => {
-                    return Some(Some(super::use_receipt_refused(
-                        command,
-                        "reward_craft_replay",
-                    )));
-                }
+        match tokio::time::timeout_at(
+            budget.deadline,
+            self.root.craft_item(
+                &permit,
+                self.character,
+                self.holder,
+                fence,
+                request.clone(),
+                native,
+                &content,
+                true,
+            ),
+        )
+        .await
+        {
+            Ok(Ok(Some(result))) => return craft_outcome(result),
+            Ok(Ok(None)) => {}
+            _ => {
+                super::operator_event(
+                    "event=reward_bag_use_unconfirmed reason=craft_probe_unavailable",
+                );
+                return Some(None);
             }
         }
-        let inventory = match self.read_use_inventory(fence).await {
+        let inventory = match self.reward_bag_inventory(fence, &budget).await {
             Ok(inventory) => inventory,
-            Err(_) => {
-                return Some(Some(super::use_receipt_refused(
-                    command,
-                    "reward_craft_inventory",
-                )));
-            }
+            Err((disposition, reason)) => return Some(Some(refusal(disposition, reason))),
         };
         let carried = inventory
             .backpack
@@ -258,28 +230,38 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if !is_reward_bag(&carried.item.definition.production_key) {
             return None;
         }
-        let drop = {
-            let runtime = self.runtime.lock().await;
-            let states = self.states.spell_states.lock().await;
-            if states.is_dead(actor) || !states.spell_idle(&runtime, actor, command.game_session_id)
+        let actor_refusal = match (self.runtime.try_lock(), self.states.spell_states.try_lock()) {
+            (Ok(runtime), Ok(states))
+                if !states.is_dead(actor)
+                    && runtime
+                        .player_control_facts(actor, command.game_session_id)
+                        .is_ok() =>
             {
-                return outcome(UseDisposition::Rejected);
+                (!states.spell_idle(&runtime, actor, command.game_session_id))
+                    .then_some((UseDisposition::Occupied, "actor_spell_busy"))
             }
-            if carried.item.definition.production_key == BLUE_PRESENT {
-                self.blue_present_drop_tile(&runtime, actor, fence)
-            } else {
-                None
-            }
+            (Ok(_), Ok(_)) => Some((UseDisposition::Rejected, "actor_unavailable")),
+            _ => Some((UseDisposition::Occupied, "actor_state_busy")),
         };
+        if let Some((disposition, reason)) = actor_refusal {
+            return Some(Some(refusal(disposition, reason)));
+        }
         if !self
             .states
             .player_trades
             .physical(command.game_session_id, Some(id))
         {
-            return outcome(UseDisposition::Rejected);
+            return Some(Some(refusal(
+                UseDisposition::Rejected,
+                "item_reserved_for_trade",
+            )));
         }
-        // If the acknowledgement is lost after COMMIT, the next map read still
-        // rebuilds its overlay and the craft receipt owns the exact retry.
+        let drop = if carried.item.definition.production_key == BLUE_PRESENT {
+            let runtime = self.runtime.lock().await;
+            self.blue_present_drop_tile(&runtime, actor, fence)
+        } else {
+            None
+        };
         let _ground_change =
             super::loop_move::GroundChange(drop.as_ref().map(|_| &self.states.loop_ground));
         let result = if let Some(drop) = &drop {
@@ -308,8 +290,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .await
         };
         match result {
-            Ok(Some(result)) => outcome(result),
-            _ => Some(None),
+            Ok(Some(result)) => craft_outcome(result),
+            Err(DurabilityError::RootUnavailable) => {
+                Some(Some(refusal(UseDisposition::Occupied, "craft_holder_busy")))
+            }
+            Err(DurabilityError::Database(_) | DurabilityError::CommitTransactionTimeout) => {
+                Some(Some(refusal(
+                    UseDisposition::Occupied,
+                    "craft_transaction_aborted",
+                )))
+            }
+            // The command must reconcile if COMMIT may have succeeded.
+            _ => {
+                super::operator_event(
+                    "event=reward_bag_use_unconfirmed reason=craft_write_unconfirmed",
+                );
+                Some(None)
+            }
         }
     }
     fn blue_present_drop_tile(
@@ -376,13 +373,14 @@ mod tests {
         assert_eq!(bag.rewards.len(), 14);
         let mut cumulative = 0;
         for reward in &bag.rewards {
+            assert_eq!(reward.weight, 1_000);
             let plan = reward_bag_conversion(native, &item(&bag.bag), cumulative)
                 .expect("Primal Bag reward is mintable in active content");
             assert_eq!(plan.recipe, "oteryn:reward-bag.primal_bag");
             assert_eq!(plan.outputs, vec![(item(&reward.item), 1)]);
             cumulative += reward.weight;
         }
-        assert_eq!(cumulative, 54_000);
+        assert_eq!(cumulative, 14_000);
     }
 
     #[test]

@@ -86,11 +86,27 @@ impl EvidenceUnavailable {
         self.cause == durability_cause(&DurabilityError::RootUnavailable)
     }
 
+    /// A temporary failure while reading the upstream source, before S2 accepts
+    /// any observation from this attempt.
+    #[must_use]
+    pub fn source_retryable(&self) -> bool {
+        matches!(
+            (self.step, self.cause),
+            ("exchange", "unavailable" | "io_timeout") | ("response", "unavailable")
+        )
+    }
+
     const fn after(mut self, replay: Option<&'static str>) -> Self {
         if self.replay.is_none() {
             self.replay = replay;
         }
         self
+    }
+}
+
+impl From<SourceError> for EvidenceUnavailable {
+    fn from(error: SourceError) -> Self {
+        Self::new("exchange", source_cause(&error))
     }
 }
 
@@ -105,7 +121,7 @@ impl fmt::Display for EvidenceUnavailable {
 }
 
 /// A fixed log token for a durability failure.
-pub(super) const fn durability_cause(error: &DurabilityError) -> &'static str {
+const fn durability_cause(error: &DurabilityError) -> &'static str {
     match error {
         DurabilityError::AdmissionGameSessionLedgerExhausted => "ledger_exhausted",
         DurabilityError::SessionUseAuthorization(_) => "session_use_authorization",
@@ -315,7 +331,7 @@ impl FreshEvidenceSource {
             encode_request(request).map_err(|_| EvidenceUnavailable::new("encode", "request"))?;
         let raw = http1_mtls::exchange(&self.descriptor, operation, &encoded, &mut permit)
             .await
-            .map_err(|error| EvidenceUnavailable::new("exchange", source_cause(&error)))?;
+            .map_err(EvidenceUnavailable::from)?;
         let observation = match decode_response(request, self.descriptor.source_authority(), &raw) {
             Ok(Response::Observed(observation)) => observation,
             Ok(response) => {

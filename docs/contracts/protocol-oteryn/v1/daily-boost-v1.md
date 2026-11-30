@@ -19,47 +19,9 @@ Capability 151 `DAILY_BOOST_V1`, command 177 `DAILY_BOOST_QUERY`.
 The payload is empty. The admitted route requires the negotiated capability,
 current actor control and matching connection/scope fence. It revalidates the
 World's active epoch and Channel owner in the bounded durability transaction.
-Only bundle Worlds compose the mechanic. A capability offer alone does not
-create a daily selection.
-
-## Refusal
-
-With the capability selected, a rejected command result carries a one-byte
-`DailyBoostRefusal`. The server logs the reason with the command ID and result
-sequence. A rejected query has no post-command presentation refresh.
-
-| Code | Reason |
-|---:|---|
-| 1 | `MissingFence` |
-| 2 | `SessionMismatch` |
-| 3 | `ConnectionGenerationMismatch` |
-| 4 | `InvalidCommandId` |
-| 5 | `WrongCommand` |
-| 6 | `CapabilityNotSelected` |
-| 7 | `MalformedQuery` |
-| 8 | `RuntimeBusy` |
-| 9 | `OwnerUnavailable` |
-| 10 | `ScopeMismatch` |
-| 11 | `ScopeGenerationMismatch` |
-| 12 | `WorldMismatch` |
-| 13 | `ChannelMismatch` |
-| 14 | `MissingActor` |
-| 15 | `ActorNotCurrent` |
-| 16 | `ControlLost` |
-| 17 | `HolderBusy` |
-| 18 | `DeadlineExceeded` |
-| 19 | `SelectionUnavailable` |
-| 20 | `SelectionMissing` |
-| 21 | `ViewEncoding` |
-| 22 | `Unavailable` |
-| 23 | `InputUnavailable` |
-| 24 | `InputGuardDeferred` |
-| 25 | `RuntimeBusyBeforeSelection` |
-| 26 | `RuntimeBusyAfterSelection` |
-
-The two phase-specific runtime refusals mean the command exceeded its runtime
-wait budget and can be retried as a new query. Code 8 is retained for decoding
-replies from earlier servers.
+An unavailable selection is rejected; storage/owner failures close the connection
+through the existing unavailable disposition. Only bundle Worlds compose this
+mechanic. A capability offer alone does not create a daily selection.
 
 ## View
 

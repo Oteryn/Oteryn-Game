@@ -681,9 +681,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             outcome => outcome,
         };
-        let code = self
-            .trade_verdict(&record, verdict?)
-            .ok_or(DurabilityError::Unavailable)?;
+        let code = self.trade_verdict(&record, verdict?).ok_or(DurabilityError::Unavailable)?;
         let command = record.request.as_ref().map(|r| r.participants[1].command);
         command
             .and_then(|command| self.states.command_ingress.complete_trade(command, code))

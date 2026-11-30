@@ -558,7 +558,7 @@ async fn prepare_hunter(
     character_prep::declare_seeded("W13.full", "knight-level-200", "daily boost combat");
     let mut initial = connect_character(clients, 0xd3, 0).await?;
     let session = initial.join_snapshot().game_session_id;
-    request_fixture_control(uuid_text(session.as_bytes()), "--profile", "q_w13".into()).await?;
+    request_fixture_control(uuid_text(session.as_bytes()), "--profile", Some("q_w13".to_owned())).await?;
     character_prep::grant_item(&initial, HUNTER_SWORD_ID, 1).await?;
     harness_support::asserted_logout(&mut initial, clients.url).await?;
     drop(initial);

@@ -13,10 +13,10 @@ use oteryn_protocol_oteryn as wire;
 pub(super) enum Case {
     BrowseField,
     DailyBoost,
-    DailyBoostAfterRelog,
     DepotSearch,
     Hireling,
     HotkeyEquip,
+    HotkeyEquipLeatherHelmet,
     HotkeyEquipOpenPvp,
     ItemForge,
     Store,
@@ -72,14 +72,7 @@ fn body(case: Case, admin: String) -> TestResult {
     run(async move |_| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "client_e2e", true, false).await?;
-        let recovery = if matches!(case, Case::DailyBoostAfterRelog) {
-            let recovery = super::super::house_transfer_fixtures::RecoverySource::start(&h).await?;
-            super::super::house_transfer_fixtures::prepare_owned_session(&h).await?;
-            Some(recovery)
-        } else {
-            prepare_current_session(&h).await?;
-            None
-        };
+        prepare_current_session(&h).await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -207,9 +200,6 @@ fn body(case: Case, admin: String) -> TestResult {
         }
         deps.runtime = tokio::sync::Mutex::new(runtime);
         let mut owner = deps.owner(&h, &authority);
-        if let Some(recovery) = &recovery {
-            owner.evidence = &recovery.evidence;
-        }
         owner.active_generation = Some(generation);
         owner.movement_cells = (&cells).into();
         if !matches!(case, Case::Hireling) {
@@ -233,12 +223,12 @@ fn body(case: Case, admin: String) -> TestResult {
             crate::gameplay_transport::daily_boost::offered(&offers, owner.daily_boost_available());
         let capability = match case {
             Case::BrowseField => 230,
-            Case::DailyBoost | Case::DailyBoostAfterRelog => {
-                wire::daily_boost::CAPABILITY_DAILY_BOOST_V1
-            }
+            Case::DailyBoost => 151,
             Case::DepotSearch => 153,
             Case::Hireling => 165,
-            Case::HotkeyEquip => wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1,
+            Case::HotkeyEquip | Case::HotkeyEquipLeatherHelmet => {
+                wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_V1
+            }
             Case::HotkeyEquipOpenPvp => {
                 wire::hotkey_equip::CAPABILITY_HOTKEY_EQUIP_UPGRADE_TIER_V1
             }
@@ -247,9 +237,6 @@ fn body(case: Case, admin: String) -> TestResult {
         };
         // Use the registry's real prerequisite closure; never manufacture an offer.
         let mut supported = vec![capability];
-        if matches!(case, Case::DailyBoostAfterRelog) {
-            supported.push(wire::house_transfer::CAPABILITY_HOUSE_TRANSFER_V1);
-        }
         let mut at = 0;
         while at < supported.len() {
             if let Some(offer) = offers.iter().find(|offer| offer.id == supported[at]) {
@@ -275,10 +262,12 @@ fn body(case: Case, admin: String) -> TestResult {
         match case {
             Case::BrowseField => super::browse_field::exercise(&h, &owner, &mut admitted).await?,
             Case::DailyBoost => super::daily_boost::exercise(&h, &owner, &mut admitted).await?,
-            Case::DailyBoostAfterRelog => super::daily_boost::exercise_relog(&owner, admitted).await?,
             Case::DepotSearch => super::depot_search::exercise(&h, &owner, &mut admitted).await?,
             Case::Hireling => super::hireling::exercise(&h, &owner, &mut admitted).await?,
             Case::HotkeyEquip => super::hotkey_equip::exercise(&h, &owner, &mut admitted).await?,
+            Case::HotkeyEquipLeatherHelmet => {
+                super::hotkey_equip::exercise_leather_helmet(&h, &owner, admitted).await?;
+            }
             Case::HotkeyEquipOpenPvp => {
                 super::hotkey_equip::exercise_open_pvp(&h, &owner, admitted).await?;
             }
@@ -298,7 +287,7 @@ async fn seed_values(h: &Harness) -> TestResult {
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now())")
+    sqlx::query("INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT (id) DO NOTHING")
         .execute(&mut *tx)
         .await?;
     let uuid = |n| crate::durability::item_fee_burn::test_support::uuid(n);

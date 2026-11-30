@@ -4,6 +4,7 @@
 //! vitals and cooldowns and the owner work item of one cast.
 
 mod activity_transfer;
+mod helmet_momentum;
 #[path = "novelty_item_owner.rs"]
 mod novelty_item_owner;
 #[path = "actor_spell/rotten_blood.rs"]
@@ -70,7 +71,10 @@ mod world_item_cast;
 pub(in crate::gameplay_transport) use native_combat_cast::ordinary_combat::due_chain_presentations as prepare_ordinary_due_presentations;
 pub(in crate::gameplay_transport) use native_combat_cast::ordinary_combat::prepare_due as prepare_ordinary_due_from_owners;
 pub(in crate::gameplay_transport) use native_combat_cast::{
-    NativeCastDispatch, replay_with_rune, rune_item_cast::current_revision as current_rune_revision,
+    NativeCastDispatch, replay_with_rune,
+    rune_item_cast::{
+        current_revision as current_rune_revision, source_context as rune_source_context,
+    },
 };
 #[path = "spell_periodic.rs"]
 mod spell_periodic;
@@ -83,6 +87,7 @@ pub(in crate::gameplay_transport) use training_save::TrainingSave;
 mod owner_commit;
 #[path = "stance_cast.rs"]
 mod stance_cast;
+pub(in crate::gameplay_transport) use owner_commit::DamageSplit;
 pub use owner_commit::{
     CheckedOwnerBatch, PlayerBatchPreflight, check_owner_batch, commit_owner_batch,
     install_owner_batch, stage_player_batch, stage_player_batch_with_attack,
@@ -128,19 +133,22 @@ pub struct ChannelSpellStates {
         oteryn_gameplay_domain::domain::hireling::food::GourmetConditions,
         u64,
     )>,
+    pub(super) pending_house_clues: Vec<super::house_item_use::PendingHouseClue>,
     pub(in crate::gameplay_transport) pending_item_effects:
         Vec<super::novelty_item_use::PendingItemEffect>,
     pub(in crate::gameplay_transport) pending_gourmet: Vec<super::item_use::gourmet::PendingUse>,
     pub(in crate::gameplay_transport) pending_hireling_lamps: Vec<super::hireling::PendingLampUse>,
     pub(super) prey: Vec<super::prey::LivePrey>,
-    pub(super) swing_talismans: std::collections::BTreeMap<
-        GameSessionId,
-        (ExactActorRef, crate::durability::task_board::BountyTalismanSnapshot),
-    >,
     pub(in crate::gameplay_transport) elite_bounties: Vec<(ExactActorRef, GameSessionId, String)>,
     pub(super) hunting_stamina: Vec<super::hunting_stamina::LiveStamina>,
+    helmet_momentum: helmet_momentum::Rolls,
     pub(in crate::gameplay_transport) owner_wake: std::sync::Arc<tokio::sync::Notify>,
+    pub(super) cooldown_generations: std::collections::BTreeMap<
+        [u8; 16], (ExactActorRef, GameSessionId, u64),
+    >,
+    pub(super) cooldown_subscribers: std::collections::BTreeMap<[u8; 16], super::spell_cooldowns::Subscriber>,
     pub(in crate::gameplay_transport) actors: Vec<(ExactActorRef, GameSessionId, PlayerSpellState)>,
+    hit_vitals: Vec<(ExactActorRef, GameSessionId, std::collections::VecDeque<(u64, ActorVitals)>)>,
     pub(in crate::gameplay_transport) charm_states: Vec<(
         ExactActorRef,
         GameSessionId,
@@ -340,16 +348,19 @@ impl Default for ChannelSpellStates {
             native_self_heal_content: None,
             enchanting_pending: Vec::new(),
             gourmet_checkpoints: Vec::new(),
+            pending_house_clues: Vec::new(),
             pending_item_effects: Vec::new(),
             pending_gourmet: Vec::new(),
             pending_hireling_lamps: Vec::new(),
             prey: Vec::new(),
-            swing_talismans: std::collections::BTreeMap::new(),
             elite_bounties: Vec::new(),
             hunting_stamina: Vec::new(),
+            helmet_momentum: Default::default(),
             analyser: Default::default(),
             owner_wake: Default::default(),
             actors: Vec::new(),
+            cooldown_generations: Default::default(),
+            cooldown_subscribers: Default::default(),
             charm_states: Vec::new(),
             spell_timers: Default::default(),
             pending_familiars: Default::default(),
@@ -390,6 +401,7 @@ impl Default for ChannelSpellStates {
             monster_ai_cursor: Default::default(),
             pvp_locks: Vec::new(),
             deaths: Vec::new(),
+            hit_vitals: Vec::new(),
             equipment_reflection_kills: Vec::new(),
             mint_death: mint_player_death_occurrence,
             source_secondary_memos: Vec::new(),
@@ -686,8 +698,6 @@ impl ChannelSpellStates {
                 runtime,
             ));
         }
-        self.swing_talismans
-            .retain(|session, (actor, _)| runtime.player_control_facts(*actor, *session).is_ok());
         self.elite_bounties
             .retain(|(actor, session, _)| runtime.player_control_facts(*actor, *session).is_ok());
         self.actors.retain(|(present, session, _)| {
@@ -695,6 +705,12 @@ impl ChannelSpellStates {
                 || runtime
                     .house_player_control_facts(*present, *session)
                     .is_ok()
+        });
+        self.hit_vitals
+            .retain(|(actor, session, _)| runtime.player_control_facts(*actor, *session).is_ok());
+        self.cooldown_generations.retain(|_, (actor, session, _)| {
+            runtime.player_control_facts(*actor, *session).is_ok()
+                || runtime.house_player_control_facts(*actor, *session).is_ok()
         });
         self.gourmet_checkpoints.retain(|(present, session, _, _)| {
             runtime.player_control_facts(*present, *session).is_ok()
@@ -709,6 +725,11 @@ impl ChannelSpellStates {
                 || runtime
                     .house_player_control_facts(pending.actor, pending.session)
                     .is_ok()
+        });
+        self.pending_house_clues.retain(|pending| {
+            runtime
+                .house_player_control_facts(pending.actor, pending.command.game_session_id())
+                .is_ok()
         });
         self.pending_item_effects.retain(|pending| {
             let session = pending.request.command.game_session_id();
@@ -859,6 +880,7 @@ impl ChannelSpellStates {
             return None;
         }
         let in_pz = qualified_protection_zone(runtime, cells, actor);
+        let _ = self.tick_helmet_momentum(runtime, actor, session, now, in_pz, false);
         let state = self.get_mut(runtime, actor, session)?;
         let has_dot = crate::spell::actor_conditions::has_periodic_damage(state);
         let facts = in_pz.map(|in_protection_zone| TickFacts {
@@ -1140,10 +1162,24 @@ impl ChannelSpellStates {
         occurrence: PlayerDeathOccurrence,
         now: SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
+        self.respawn_with_level(runtime, actor, game_session_id, occurrence, now, None)
+    }
+
+    pub(super) fn respawn_with_level(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        actor: ExactActorRef,
+        game_session_id: GameSessionId,
+        occurrence: PlayerDeathOccurrence,
+        now: SemanticTimeMicros,
+        level: Option<crate::spell::cast::CharacterCastFacts>,
+    ) -> Option<(u64, ActorVitals)> {
         let death = self.deaths.iter().position(|(dead, session, death)| {
             *dead == actor && *session == game_session_id && death.occurrence == occurrence
         })?;
-        let next = self.get(runtime, actor, game_session_id)?.respawned(now)?;
+        let next = self
+            .get(runtime, actor, game_session_id)?
+            .respawned_with_level(now, level)?;
         let vitals = (next.revision(), next.vitals());
         if !self.commit(runtime, actor, game_session_id, next) {
             return None;
@@ -1187,6 +1223,20 @@ impl ChannelSpellStates {
         self.get(runtime, actor, game_session_id)
     }
 
+    #[cfg(test)]
+    pub(crate) fn open_analyser_for_test(&self, actor: ExactActorRef, session: GameSessionId) {
+        assert!(self.analyser.snapshot(actor, session, 1, None).is_some());
+    }
+
+    #[cfg(test)]
+    pub(crate) fn analyser_update_for_test(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<Vec<u8>> {
+        self.analyser.next(actor, session, 1)
+    }
+
     /// Test-only numerical fixture replacement through the existing current actor/session
     /// lookup. This cannot add an actor or bypass the production mutation visibility.
     #[cfg(test)]
@@ -1222,12 +1272,66 @@ impl ChannelSpellStates {
         let Some(index) = self.index(actor, game_session_id) else {
             return false;
         };
-        let current = &mut self.actors[index].2;
-        if current.revision().checked_add(1) != Some(next.revision()) {
+        if self.actors[index].2.revision().checked_add(1) != Some(next.revision()) {
             return false;
         }
-        *current = next;
+        let before = std::mem::replace(&mut self.actors[index].2, next);
+        self.committed_cooldowns(
+            runtime,
+            actor,
+            game_session_id,
+            &before,
+            &self.actors[index].2,
+        );
         true
+    }
+
+    pub(super) fn hit_vitals_after(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        sent: u64,
+    ) -> std::collections::VecDeque<(u64, ActorVitals)> {
+        self.hit_vitals
+            .iter()
+            .find(|(owner, held, _)| *owner == actor && *held == session)
+            .map_or_else(Default::default, |(_, _, pending)| {
+                pending
+                    .iter()
+                    .copied()
+                    .filter(|(revision, _)| *revision > sent)
+                    .collect()
+            })
+    }
+
+    fn record_hit_vitals(
+        &mut self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        before: (u64, ActorVitals),
+        after: (u64, ActorVitals),
+    ) {
+        let index = self
+            .hit_vitals
+            .iter()
+            .position(|(owner, held, _)| *owner == actor && *held == session)
+            .unwrap_or_else(|| {
+                self.hit_vitals.push((actor, session, Default::default()));
+                self.hit_vitals.len() - 1
+            });
+        let pending = &mut self.hit_vitals[index].2;
+        // Keep each hit's own pre-state, including regeneration, and its committed
+        // post-state, including zero health if a refill occurs before transport wakes.
+        if pending
+            .back()
+            .is_none_or(|(revision, _)| *revision < before.0)
+        {
+            pending.push_back(before);
+        }
+        pending.push_back(after);
+        while pending.len() > 64 {
+            pending.pop_front();
+        }
     }
 
     fn index(&self, actor: ExactActorRef, game_session_id: GameSessionId) -> Option<usize> {
@@ -1605,7 +1709,8 @@ impl ChannelSpellStates {
             return None;
         }
         let state = self.get(runtime, target, target_session)?;
-        let health_before = state.vitals().health;
+        let before = (state.revision(), state.vitals());
+        let health_before = before.1.health;
         let (next, damage) = stage(state)?;
         if next.revision() == state.revision() {
             return Some(CreatureHit {
@@ -1625,13 +1730,15 @@ impl ChannelSpellStates {
         } else {
             None
         };
-        let vitals_revision = next.revision();
+        let after = (next.revision(), next.vitals());
+        let vitals_revision = after.0;
         if !self.commit(runtime, target, target_session, next) {
             return None;
         }
         if let Some(value) =
             std::num::NonZeroU32::new(health_before.saturating_sub(damage.health_after))
         {
+            self.record_hit_vitals(target, target_session, before, after);
             self.analyser.push_hit(
                 target,
                 target_session,
@@ -1713,8 +1820,6 @@ pub const SPELL_RL_01_CAST_INPUTS_PER_WORK_CYCLE: usize = 1;
 /// `ACTOR_VITALS` revision and value.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub struct SpellCastOutcome {
-    /// Reread the caster's item view after a committed inventory grant.
-    pub refresh_inventory: bool,
     pub disposition: SpellCastDisposition,
     pub vitals: Option<(u64, ActorVitals)>,
 }
@@ -1722,7 +1827,6 @@ pub struct SpellCastOutcome {
 impl SpellCastOutcome {
     pub const fn rejected() -> Self {
         Self {
-            refresh_inventory: false,
             disposition: SpellCastDisposition::Rejected,
             vitals: None,
         }
@@ -1841,7 +1945,6 @@ pub fn cast_in_channel(
             let vitals = (next.revision(), next.vitals());
             if states.commit(runtime, actor, game_session_id, next) {
                 SpellCastOutcome {
-                    refresh_inventory: false,
                     disposition: SpellCastDisposition::Cast,
                     vitals: Some(vitals),
                 }
@@ -1850,7 +1953,6 @@ pub fn cast_in_channel(
             }
         }
         Err(disposition) => SpellCastOutcome {
-            refresh_inventory: false,
             disposition,
             vitals: None,
         },
@@ -3366,9 +3468,13 @@ impl ChannelSpellStates {
             // The committed step may have started stair-hop exhaustion in the same cooldown
             // owner. Preserve it when publishing the staged field contact.
             if death.is_none() {
-                next.cooldowns = self.actors[index].2.cooldowns.clone();
+                let key = oteryn_gameplay_spell_rules::cast::STAIRHOP_COOLDOWN_KEY;
+                if let Some(deadline) = self.actors[index].2.cooldowns.group_ready_at(key) {
+                    next.cooldowns.groups.insert(key.into(), deadline);
+                }
             }
-            self.actors[index].2 = next;
+            let before = std::mem::replace(&mut self.actors[index].2, next);
+            self.committed_cooldowns(runtime, actor, session, &before, &self.actors[index].2);
         }
         if let Some(occurrence) = death {
             self.deaths.push((

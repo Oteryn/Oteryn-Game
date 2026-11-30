@@ -54,14 +54,6 @@
       "note": "Semantic transaction lifecycle; successful slow operations are promoted to warn."
     },
     {
-      "event": "equipment_move_slot_refused",
-      "level": "warn",
-      "span": false,
-      "fields": ["phase", "predicate", "command_id", "slot", "definition", "revision"],
-      "codes": [],
-      "note": "Equipment move SlotMismatch predicate from precheck or apply. Definition and revision are public Content identity."
-    },
-    {
       "event": "game_journal_quarantined",
       "level": "error",
       "span": false,
@@ -118,22 +110,6 @@
       "note": "A call site got the single holder after at least 500 ms of refused checkouts (LOGDBG-C): attempts and the owner site that refused it most; trace when the waiter had a connection trace."
     },
     {
-      "event": "holder_wait_begin",
-      "level": "warn",
-      "span": false,
-      "fields": ["phase", "cause", "state", "owner", "held_ms", "owner_trace"],
-      "codes": [],
-      "note": "Join checkout miss with the current checkout site, hold time and optional owner trace. The event trace belongs to the waiter."
-    },
-    {
-      "event": "holder_wait_timeout",
-      "level": "warn",
-      "span": false,
-      "fields": ["phase", "cause", "state", "owner", "held_ms", "owner_trace"],
-      "codes": [],
-      "note": "Join wait expiry with the current checkout site, hold time and optional owner trace. The event trace belongs to the waiter."
-    },
-    {
       "event": "holder_window",
       "level": "info",
       "span": false,
@@ -170,14 +146,6 @@
       ],
       "codes": [],
       "note": "Merged quest mechanics owner refusal; pending obligations are retained."
-    },
-    {
-      "event": "receipt_probe_wait",
-      "level": "info",
-      "span": false,
-      "fields": ["operation", "wait_on", "outcome", "elapsed_ms"],
-      "codes": [],
-      "note": "Admission receipt-probe timings distinguish PostgreSQL connection checkout from query execution. No identifiers, SQL, or payloads."
     },
     {
       "event": "wheel_reset_refused",

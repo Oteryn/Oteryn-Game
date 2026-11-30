@@ -3,6 +3,7 @@
 use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::activity_handoff::ActivityHandoffOwner;
 use crate::durability::fresh_admission::FreshAdmissionStore;
+use crate::durability::{DurabilityError, SqlxFailureClass};
 use crate::foundation::{GameSessionState, RuntimeScopeRefV1};
 use oteryn_protocol_oteryn::activity_scope::{
     ActivityScope, ActivityScopeSnapshot, encode_activity_scope,
@@ -34,33 +35,32 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (Some(fence), Some(controller)) = (admitted.item_fence, admitted.controller) else {
             return Err(crate::durability::DurabilityError::Unavailable);
         };
-        #[cfg(test)]
-        let force_probe = ACTIVITY_INPUT_HOLDER_BUSY.try_with(|_| ()).is_ok();
-        #[cfg(not(test))]
-        let force_probe = false;
-        if !force_probe
-            && admitted.continuity.non_activity_session == Some(fence.game_session_id)
+        if admitted.continuity.non_activity_session == Some(fence.game_session_id)
             && fence.game_session_id == admitted.game_session_id
         {
             return Ok(());
         }
         // Re-prove the same transport/fences on every idempotent attempt, retaining
         // the distinction between a transient holder failure and a lost fence.
-        let budget = super::AdmissionRetryBudget::for_foreground_command(self.root)?;
+        let budget =
+            super::AdmissionRetryBudget::for_foreground_root(&admitted.game_session_id, self.root)?;
+        let handoffs = ActivityHandoffOwner::new(self.root.clone());
+        let mut attempted = false;
         budget
-            .retry_command_guard(async || {
-                let decision = ActivityHandoffOwner::new(self.root.clone())
-                    .note_transfer_input(self.holder, fence, controller.transport)
-                    .await;
-                #[cfg(test)]
-                if matches!(
-                    &decision,
-                    Err(crate::durability::DurabilityError::RootUnavailable)
-                ) {
-                    let _ = ACTIVITY_INPUT_HOLDER_BUSY.try_with(|busy| busy.notify_one());
-                }
-                decision
-            })
+            .retry_borrowing_holder(
+                async || {
+                    if attempted {
+                        super::transport_diagnostic(
+                            "activity_transfer_input Retry substep=durable_guard reason=holder_busy",
+                        );
+                    }
+                    attempted = true;
+                    handoffs.note_transfer_input(self.holder, fence, controller.transport).await
+                },
+                |error| super::root_holder_busy(error)
+                    || matches!(error, DurabilityError::Database(SqlxFailureClass::RetryableStatement)
+                        | DurabilityError::CommitOutcomeUnknown),
+            )
             .await
     }
 
@@ -85,15 +85,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         ) else {
             return Ok(None);
         };
+        // House's older virtual custody remains its own accepted protocol path.
+        if actor.runtime_scope() != fence.runtime_scope {
+            return Ok(None);
+        }
         let handoffs = ActivityHandoffOwner::new(self.root.clone());
-        let retry = super::AdmissionRetryBudget::for_join_root(
-            &admitted.game_session_id,
-            self.root,
-            "activity_scope",
-        )
-        .map_err(|_| ())?;
+        let retry =
+            super::AdmissionRetryBudget::for_foreground_root(&admitted.game_session_id, self.root)
+                .map_err(|_| ())?;
         let Some(candidate) = retry
-            .retry_admission_checkout(async || {
+            .retry_unavailable(async || {
                 self.root.await_ready().await.map_err(projection_refusal)?;
                 handoffs
                     .transfer_recovery(admitted.game_session_id)
@@ -103,15 +104,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|_| ())?
         else {
-            // Activity entry and return create new GameSession IDs. Absence of
-            // their durable origin therefore stays true for this exact ID.
+            // Activity entry and return mint new GameSessions. This lookup's
+            // absence of an activity origin is stable for the exact admitted ID.
             admitted.continuity.non_activity_session = Some(admitted.game_session_id);
             return Ok(None);
         };
-        // House's older virtual custody remains its own accepted protocol path.
-        if actor.runtime_scope() != fence.runtime_scope {
-            return Ok(None);
-        }
         if candidate.current_session != admitted.game_session_id
             || candidate.runtime_scope != fence.runtime_scope
             || candidate.scope_generation != fence.scope_ownership_generation
@@ -126,7 +123,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         let store = FreshAdmissionStore::from_root(self.root.clone());
         let (current, _) = retry
-            .retry_admission_checkout(async || {
+            .retry_unavailable(async || {
                 self.root.await_ready().await.map_err(projection_refusal)?;
                 store
                     .current_session_at(admitted.game_session_id)
@@ -201,9 +198,4 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         .map(Some)
         .map_err(|_| ())
     }
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static ACTIVITY_INPUT_HOLDER_BUSY: std::sync::Arc<tokio::sync::Notify>;
 }

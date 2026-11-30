@@ -111,7 +111,11 @@ fn refused_entry_participants_never_invoke_spell_repair() -> Result<(), Box<dyn 
                     let mut admitted = positioned()?;
                     admitted.first_entry = outcome;
                     let (_, frames) = drive_session(&authority, admitted, &[]).await?;
-                    assert!(frames.is_empty());
+                    if outcome == FirstEntryOutcome::RefusedUnavailable {
+                        assert_eq!(frames, [error_frame(FoundationProtocolError::SessionJoinUnavailable, 1)]);
+                    } else {
+                        assert!(frames.is_empty());
+                    }
                 }
                 assert_eq!(authority.0.get(), 0);
                 Ok(())
@@ -213,76 +217,6 @@ fn admission_refusal_writes_no_acceptance() -> Result<(), Box<dyn Error>> {
 }
 
 #[test]
-fn contended_fresh_admission_and_snapshot_send_typed_refusals_within_budget()
--> Result<(), Box<dyn Error>> {
-    std::thread::Builder::new().stack_size(64 << 20).spawn(|| {
-        run(async {
-            struct ContendedAdmission {
-                admitted: AdmittedSession,
-                root_contended: bool,
-                contention: tokio::sync::Mutex<()>,
-            }
-
-            impl FreshAdmissionAuthority for ContendedAdmission {
-                async fn admit(&self, _: FreshAdmissionAttempt<'_>) -> Result<AdmittedSession, AdmissionRefusal> {
-                    if self.root_contended {
-                        drop(self.contention.lock().await);
-                    }
-                    Ok(self.admitted)
-                }
-
-                async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
-                    Some(at(0))
-                }
-
-                async fn activity_scope_snapshot(&self, _: &mut AdmittedSession) -> Result<Option<Vec<u8>>, ()> {
-                    drop(self.contention.lock().await);
-                    Ok(None)
-                }
-            }
-
-            tokio::time::pause();
-            for (root_contended, refusal) in [
-                (true, FoundationProtocolError::AdmissionAttemptReconciliationRequired),
-                (false, FoundationProtocolError::SessionJoinUnavailable),
-            ] {
-                let authority = ContendedAdmission {
-                    admitted: positioned()?, root_contended, contention: tokio::sync::Mutex::new(()),
-                };
-                let holder = authority.contention.lock().await;
-                let (mut server, mut client) = tokio::io::duplex(1 << 16);
-                let request = bootstrap(1, 1, b"grant");
-                let serve = async {
-                    match admit_frame_for_join(&mut server, &request, &authority, &Identifiers).await {
-                        Ok((admitted, mut acceptance)) => serve_admitted_for_join(
-                            &mut server, admitted, &authority, FAST, &mut acceptance,
-                        ).await,
-                        Err(end) => end,
-                    }
-                };
-                let read = async {
-                    let started = tokio::time::Instant::now();
-                    let frame = tokio::time::timeout(std::time::Duration::from_secs(20), read_frame(&mut client)).await??;
-                    let envelope = decode_wire_envelope(&frame)?;
-                    assert_eq!(envelope.message_type(), MessageType::ProtocolError);
-                    assert_eq!(envelope.connection_generation(), 0);
-                    assert_eq!(oteryn_protocol_oteryn::decode_protocol_error(envelope.payload())?.error_code, refusal.code());
-                    assert!(started.elapsed() <= FRESH_ADMISSION_BOUND + ADMISSION_REFUSAL_WRITE_BOUND);
-                    // In the root case the refusal arrives while the owner is still blocked.
-                    // Releasing it now must return the resulting controller for cleanup.
-                    drop(holder);
-                    Ok::<_, Box<dyn Error>>(())
-                };
-                let (end, read) = tokio::join!(serve, read);
-                read?;
-                assert!(matches!(end, ConnectionEnd::AdmittedThenClosed(_, FoundationProtocolError::SessionJoinUnavailable)));
-            }
-            Ok(())
-        }).map_err(|error| error.to_string())
-    })?.join().map_err(|_| "fresh admission contention thread panicked")?.map_err(Into::into)
-}
-
-#[test]
 fn join_progress_distinguishes_refused_baseline_and_flushed_snapshot()
 -> Result<(), Box<dyn Error + Send + Sync>> {
     std::thread::Builder::new()
@@ -317,7 +251,11 @@ fn join_progress_distinguishes_refused_baseline_and_flushed_snapshot()
                         admitted.first_entry = entry;
                         let (_, frames) =
                             drive_session(&JoinAuthority(observed), admitted, &[]).await?;
-                        assert_eq!(frames.is_empty(), expected != "snapshot_flushed");
+                        if entry == FirstEntryOutcome::RefusedUnavailable {
+                            assert_eq!(frames, [error_frame(FoundationProtocolError::SessionJoinUnavailable, 1)]);
+                        } else {
+                            assert_eq!(frames.is_empty(), expected != "snapshot_flushed");
+                        }
                         if expected == "snapshot_flushed" {
                             assert_eq!(
                                 decode_wire_envelope(frames.last().ok_or("snapshot commit")?)?
@@ -683,4 +621,79 @@ fn operator_publication_reloads_through_the_authenticated_connection_writer() ->
         std::fs::remove_file(path)?;
         Ok(())
     })
+}
+
+#[derive(Default)]
+struct JoinRetryAuthority {
+    inventory_reads: Cell<usize>,
+    trade_opens: Cell<usize>,
+}
+
+impl FreshAdmissionAuthority for JoinRetryAuthority {
+    async fn admit(
+        &self,
+        _: FreshAdmissionAttempt<'_>,
+    ) -> Result<AdmittedSession, AdmissionRefusal> {
+        Err(AdmissionRefusal::Rejected)
+    }
+
+    async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
+        Some(at(0))
+    }
+
+    async fn observe_character_inventory(
+        &self,
+        _: ExactActorRef,
+        _: GameSessionId,
+    ) -> Option<InventoryItems> {
+        let reads = self.inventory_reads.replace(self.inventory_reads.get() + 1);
+        (reads > 0).then(InventoryItems::default)
+    }
+
+    async fn player_trade_open(&self, _: AdmittedSession) -> Option<()> {
+        let opens = self.trade_opens.replace(self.trade_opens.get() + 1);
+        (opens > 0).then_some(())
+    }
+
+    async fn player_trade_observation(
+        &self,
+        _: GameSessionId,
+    ) -> Option<(u64, oteryn_protocol_oteryn::player_trade::State, bool)> {
+        Some((1, Default::default(), false))
+    }
+}
+
+#[test]
+fn join_prepare_retries_transient_holder() -> Result<(), Box<dyn Error>> {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| {
+            run(async {
+                tokio::time::pause();
+                let authority = JoinRetryAuthority::default();
+                let mut admitted = positioned()?;
+                use crate::gameplay_transport::capabilities::OfferedCapability;
+                use oteryn_protocol_oteryn::{
+                    item_view::CAPABILITY_ITEM_VIEW_MOVE_V1, player_trade::CAPABILITY_PLAYER_TRADE_V1,
+                };
+                let wanted = [CAPABILITY_ITEM_VIEW_MOVE_V1, CAPABILITY_PLAYER_TRADE_V1];
+                let offers = wanted.map(|id| OfferedCapability { id, requires: &[] });
+                admitted.continuity.selected_capabilities =
+                    SelectedCapabilities::select(&offers, &wanted).ok_or("item and trade capabilities")?;
+                let (end, frames) = drive_session(&authority, admitted, &[]).await?;
+                let kinds = frames
+                    .iter()
+                    .map(|frame| decode_wire_envelope(frame).map(|env| env.message_type()))
+                    .collect::<Result<Vec<_>, _>>()?;
+                assert!(kinds.contains(&MessageType::SnapshotCommit), "{end:?}, frames={kinds:?}");
+                assert!(matches!(end, ConnectionEnd::AdmittedThenDisconnected(_)));
+                assert_eq!(authority.inventory_reads.get(), 2);
+                assert_eq!(authority.trade_opens.get(), 2);
+                Ok(())
+            })
+            .map_err(|error| error.to_string())
+        })?
+        .join()
+        .map_err(|_| "join retry connection thread panicked")?
+        .map_err(Into::into)
 }

@@ -1,5 +1,22 @@
 //! Hunt through network attack, visibility, corpse USE and item-move replies.
 use super::*;
+use oteryn_dev_client::EntityDetail;
+use oteryn_protocol_oteryn::item_view::ItemHandle;
+
+fn corpse_handle(detail: EntityDetail) -> TestResult<ItemHandle> {
+    match detail {
+        EntityDetail::Object {
+            item_handle: Some(handle),
+            ..
+        }
+        | EntityDetail::ObjectWithAppearance {
+            item_handle: Some(handle),
+            ..
+        } => Ok(handle),
+        _ => Err("hunt corpse has no server-issued item handle".into()),
+    }
+}
+
 pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> TestResult<()> {
     use oteryn_dev_client::EntityKind;
     if !client
@@ -32,43 +49,59 @@ pub(super) async fn hunt(client: &mut oteryn_dev_client::DevClientSession) -> Te
 pub(super) async fn hunt_target(
     client: &mut oteryn_dev_client::DevClientSession,
     target: oteryn_dev_client::WorldSpatialEntity,
-    bounded_corpse_wait: Option<Duration>,
-) -> TestResult<()> {
-    use oteryn_dev_client::{EntityDetail, EntityKind};
+    corpse_wait: Option<Duration>,
+) -> TestResult {
+    use oteryn_dev_client::EntityKind;
 
-    let previous_corpses = bounded_corpse_wait.map(|_| {
-        client
-            .world_entities()
-            .into_iter()
-            .flat_map(|view| view.iter())
-            .filter(|entry| entry.kind == EntityKind::Corpse)
-            .map(|entry| entry.entity)
-            .collect::<std::collections::BTreeSet<_>>()
-    });
-    let started = tokio::time::Instant::now();
-    let mut last_health = None;
-    if bounded_corpse_wait.is_some()
-        && let EntityDetail::Actor { health_percent, .. } = target.detail
-    {
-        last_health = Some(health_percent);
-        evidence(&format!(
-            "W13_HUNT_HP target={:?} elapsed_ms=0 hp_percent={health_percent}",
-            target.entity
-        ));
-    }
+    let existing_corpses: Vec<_> = client
+        .world_entities()
+        .into_iter()
+        .flat_map(|entities| entities.iter())
+        .filter(|entity| entity.kind == EntityKind::Corpse)
+        .map(|entity| entity.entity)
+        .collect();
+    client.take_events();
+    evidence(&format!(
+        "mechanic=hunt state=attack_pending target={:?}",
+        target.entity
+    ));
     let attack = client
         .session_mut()
         .attack_target(Some(&target.entity))
-        .await?;
-    if attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok {
+        .await
+        .inspect_err(|error| {
+            evidence(&format!(
+                "mechanic=hunt state=attack_failed target={:?} error={error}",
+                target.entity
+            ));
+        })?;
+    if attack.status != CommandStatus::Accepted
+        || attack.disposition != oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
+    {
         return Err(format!("hunt attack: {attack:?}").into());
     }
-    let deadline =
-        tokio::time::Instant::now() + bounded_corpse_wait.unwrap_or(Duration::from_secs(120));
+    client_world::hunt_progress("hunt-attack-accepted");
+    evidence(&format!(
+        "mechanic=hunt state=corpse_pending target={:?}",
+        target.entity
+    ));
+    let deadline = tokio::time::Instant::now() + corpse_wait.unwrap_or(Duration::from_secs(120));
     let mut damaged = false;
+    let mut lowest_health = match target.detail {
+        EntityDetail::Actor { health_percent, .. } => health_percent,
+        _ => 100,
+    };
     let mut last_position = target.position;
     let corpse = loop {
-        client.service_liveness(Duration::from_millis(100)).await?;
+        client
+            .service_liveness(Duration::from_millis(100))
+            .await
+            .inspect_err(|error| {
+                evidence(&format!(
+                    "mechanic=hunt state=corpse_wait_failed target={:?} error={error}",
+                    target.entity
+                ));
+            })?;
         for event in client.take_events() {
             if let oteryn_dev_client::SessionEvent::WorldSpatialEntities(delta) = event {
                 if let Some(updated) = delta
@@ -78,27 +111,15 @@ pub(super) async fn hunt_target(
                     .find(|entry| entry.entity == target.entity)
                 {
                     last_position = updated.position;
-                    if bounded_corpse_wait.is_some()
-                        && let EntityDetail::Actor { health_percent, .. } = updated.detail
-                        && last_health != Some(health_percent)
-                    {
-                        last_health = Some(health_percent);
-                        evidence(&format!(
-                            "W13_HUNT_HP target={:?} elapsed_ms={} hp_percent={health_percent}",
-                            target.entity,
-                            started.elapsed().as_millis()
-                        ));
+                    if let EntityDetail::Actor { health_percent, .. } = updated.detail {
+                        damaged |= health_percent < 100;
+                        if health_percent < lowest_health {
+                            lowest_health = health_percent;
+                            client_world::hunt_progress("hunt-target-damaged");
+                        }
                     }
                 }
-                damaged |= delta.value.update.iter().any(|entry| entry.entity == target.entity && matches!(entry.detail, EntityDetail::Actor { health_percent, .. } if health_percent < 100));
             }
-        }
-        if bounded_corpse_wait.is_some()
-            && let Some(live_target) = client
-                .world_entities()
-                .and_then(|entities| entities.get(&target.entity))
-        {
-            last_position = live_target.position;
         }
         if let Some(corpse) = client
             .world_entities()
@@ -106,9 +127,7 @@ pub(super) async fn hunt_target(
                 entities.iter().find(|entry| {
                     entry.kind == EntityKind::Corpse
                         && entry.position == last_position
-                        && previous_corpses
-                            .as_ref()
-                            .is_none_or(|previous| !previous.contains(&entry.entity))
+                        && !existing_corpses.contains(&entry.entity)
                 })
             })
             .copied()
@@ -116,16 +135,7 @@ pub(super) async fn hunt_target(
             break corpse;
         }
         if tokio::time::Instant::now() >= deadline {
-            if bounded_corpse_wait.is_none() {
-                return Err("hunt produced no corpse before deadline".into());
-            }
-            let observed = client
-                .world_entities()
-                .and_then(|entities| entities.get(&target.entity));
-            return Err(format!(
-                "hunt deadline waiting for target removal and corpse: target={:?} last_position={last_position:?} damaged={damaged} observed={observed:?}",
-                target.entity
-            ).into());
+            return Err("hunt produced no corpse before deadline".into());
         }
     };
     if !damaged
@@ -135,24 +145,13 @@ pub(super) async fn hunt_target(
     {
         return Err("hunt did not observe damage and target removal".into());
     }
-    let (variant, handle) = corpse_item_handle(corpse.detail);
-    evidence(&format!(
-        "hunt corpse entity={:?} detail={variant}",
-        corpse.entity
-    ));
-    let handle = handle.ok_or("hunt corpse has no server-issued item handle")?;
-    use oteryn_protocol_oteryn::world_object::UseDisposition;
-    let previous_container = client.open_container().cloned();
-    if bounded_corpse_wait.is_some()
-        && previous_container
-            .as_ref()
-            .is_some_and(|view| view.container_handle == Some(handle))
-    {
-        return Err("hunt corpse container was already open before USE".into());
-    }
+    client_world::hunt_progress("hunt-corpse-observed");
+    let handle = corpse_handle(corpse.detail)?;
     let used = client.use_item(handle).await?;
-    if (used.status, used.disposition) != (CommandStatus::Accepted, UseDisposition::Committed) {
-        return Err(format!("hunt corpse USE refused: {used:?}").into());
+    if used.status != CommandStatus::Accepted
+        || used.disposition != oteryn_protocol_oteryn::world_object::UseDisposition::Committed
+    {
+        return Err("hunt corpse USE refused".into());
     }
     let deadline = tokio::time::Instant::now() + Duration::from_secs(5);
     while client
@@ -234,43 +233,39 @@ pub(super) async fn hunt_target(
     Ok(())
 }
 
-fn corpse_item_handle(
-    detail: oteryn_dev_client::EntityDetail,
-) -> (
-    &'static str,
-    Option<oteryn_protocol_oteryn::item_view::ItemHandle>,
-) {
-    use oteryn_dev_client::EntityDetail;
-    match detail {
-        EntityDetail::Object { item_handle, .. } => ("Object", item_handle),
-        EntityDetail::ObjectWithAppearance { item_handle, .. } => {
-            ("ObjectWithAppearance", item_handle)
-        }
-        _ => ("non-object", None),
-    }
-}
+#[cfg(test)]
+mod tests {
+    use super::*;
 
-#[test]
-fn hunt_corpse_handle_accepts_both_wire_variants() {
-    use oteryn_dev_client::EntityDetail;
-    let handle = oteryn_protocol_oteryn::item_view::ItemHandle::new(17);
-    for item_handle in [handle, None] {
-        assert_eq!(
-            corpse_item_handle(EntityDetail::Object {
-                item_definition_ref: 42,
-                quantity: 1,
-                item_handle
-            }),
-            ("Object", item_handle)
-        );
-        assert_eq!(
-            corpse_item_handle(EntityDetail::ObjectWithAppearance {
-                item_definition_ref: 42,
-                quantity: 1,
-                item_handle,
-                appearance_id: std::num::NonZeroU16::MIN,
-            }),
-            ("ObjectWithAppearance", item_handle)
-        );
+    #[test]
+    fn hunt_corpse_requires_a_handle_in_both_object_shapes() -> TestResult<()> {
+        let handle = ItemHandle::MIN;
+        for item_handle in [Some(handle), None] {
+            for detail in [
+                EntityDetail::Object {
+                    item_definition_ref: 1,
+                    quantity: 1,
+                    item_handle,
+                },
+                EntityDetail::ObjectWithAppearance {
+                    item_definition_ref: 1,
+                    quantity: 1,
+                    item_handle,
+                    appearance_id: std::num::NonZeroU16::MIN,
+                },
+            ] {
+                match item_handle {
+                    Some(expected) => assert_eq!(corpse_handle(detail)?, expected),
+                    None => assert_eq!(
+                        corpse_handle(detail)
+                            .err()
+                            .map(|error| error.to_string())
+                            .as_deref(),
+                        Some("hunt corpse has no server-issued item handle")
+                    ),
+                }
+            }
+        }
+        Ok(())
     }
 }

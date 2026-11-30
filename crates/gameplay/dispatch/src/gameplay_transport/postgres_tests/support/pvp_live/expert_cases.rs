@@ -36,6 +36,58 @@ async fn set(client: &mut DuplexStream, id: u64, state: ExpertFightModes) -> Tes
     Ok(())
 }
 
+pub(super) async fn context_retry(
+    client: &mut DuplexStream,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    pool: &sqlx::PgPool,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> TestResult {
+    async fn assert_busy(client: &mut DuplexStream, id: u64, expert: ExpertMode) -> TestResult {
+        let result = command_observing(
+            client,
+            id,
+            COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT,
+            &encode_expert_fight_modes(&modes(expert)),
+            |frame| {
+                if frame.message_type() == MessageType::CommandResult {
+                    let result = decode_command_result(frame.payload()).map_err(debug)?;
+                    assert_eq!(result.status, oteryn_protocol_oteryn::CommandStatus::Rejected);
+                }
+                Ok(())
+            },
+        )
+        .await?;
+        assert_eq!(result, oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL);
+        Ok(())
+    }
+
+    let holder = owner.root.try_issue_background_semantic_pass().map_err(debug)?;
+    assert_busy(client, 1, ExpertMode::RedFist).await?;
+    drop(holder);
+    assert_eq!(
+        owner.states.attack.lock().await.expert_modes(actor, session),
+        ExpertFightModes::default()
+    );
+
+    set(client, 2, modes(ExpertMode::RedFist)).await?;
+    delta(client, modes(ExpertMode::RedFist)).await?;
+
+    // Block the policy read on PostgreSQL while leaving the shared holder
+    // free to check out. A failed read must leave accepted modes intact.
+    let mut blocker = pool.begin().await?;
+    sqlx::query("LOCK TABLE game_spell_field_world_policies IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocker)
+        .await?;
+    assert_busy(client, 3, ExpertMode::WhiteHand).await?;
+    blocker.rollback().await?;
+    assert_eq!(
+        owner.states.attack.lock().await.expert_modes(actor, session),
+        modes(ExpertMode::RedFist)
+    );
+    Ok(())
+}
+
 async fn delta(client: &mut DuplexStream, expected: ExpertFightModes) -> TestResult {
     tokio::time::timeout(Duration::from_secs(5), async {
         loop {
@@ -92,42 +144,6 @@ pub(super) async fn drive(
     entity: EntityRef,
     scenario: i16,
 ) -> TestResult {
-    if scenario == 16 {
-        let state = modes(ExpertMode::RedFist);
-        {
-        let held = owner.root.try_issue_semantic_pass()?;
-        let mut request = std::pin::pin!(set(client, 1, state));
-        tokio::select! {
-            result = &mut request => {
-                result?;
-                return Err("expert modes completed while the sole holder was checked out".into());
-            }
-            () = tokio::time::sleep(Duration::from_millis(250)) => {}
-        }
-        held.run(|_, _| Box::pin(async { Ok(()) })).await?;
-        request.await?;
-        }
-        delta(client, state).await?;
-        return Ok(());
-    }
-    if scenario == 15 {
-        let mut tx = pool.begin().await?;
-        sqlx::query("SET LOCAL session_replication_role=replica")
-            .execute(&mut *tx)
-            .await?;
-        sqlx::query("INSERT INTO game_item_instances(item_instance_id,world_id,definition_family,definition_production_key,definition_revision_ref,quantity,lifecycle,minted_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Item','oteryn:item.tibia.i3359','definition-r1',1,1,encode($1,'hex')::uuid)")
-            .bind(id(70).as_slice()).bind(id(42).as_slice()).execute(&mut *tx).await?;
-        sqlx::query("INSERT INTO game_character_equipment_slots(character_id,world_id,slot,item_instance_id,placed_transaction_id) VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,4,encode($3,'hex')::uuid,encode($3,'hex')::uuid)")
-            .bind(id(101).as_slice()).bind(id(42).as_slice()).bind(id(70).as_slice()).execute(&mut *tx).await?;
-        tx.commit().await?;
-        wait_live(client, Duration::from_millis(10_100)).await?;
-        set(client, 1, modes(ExpertMode::RedFist)).await?;
-        delta(client, modes(ExpertMode::RedFist)).await?;
-        target(client, 2, Some(&entity), Accepted).await?;
-        wait_live(client, Duration::from_secs(5)).await?;
-        target(client, 3, None, Accepted).await?;
-        return Ok(());
-    }
     if scenario == 14 {
         // Constraint fixture only; the companion party-skull case joins through real commands.
         let mut tx = pool.begin().await?;
@@ -279,7 +295,7 @@ pub(super) async fn drive(
                     4,
                     modes(ExpertMode::YellowHand)
                 )
-                .await,
+                .await.map_err(debug)?,
             Rejected
         );
         assert_eq!(
@@ -374,13 +390,14 @@ pub(super) async fn drive(
         target(client, 11, None, Accepted).await?;
         return Ok(());
     }
-    if scenario == 11 {
+    if matches!(scenario, 11 | 15) {
         let mut tx = pool.begin().await?;
         // Fixture-only custody; the real ranged owner performs every shot and payment.
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *tx)
             .await?;
-        for (seed, item, count, slot) in [(70, 3350, 1, 6_i16), (71, 3447, 100, 10)] {
+        let ammo = if scenario == 15 { 3448 } else { 3447 };
+        for (seed, item, count, slot) in [(70, 3350, 1, 6_i16), (71, ammo, 100, 10)] {
             sqlx::raw_sql(sqlx::AssertSqlSafe(
                 crate::durability::item_fee_burn::test_support::item(
                     seed,
@@ -395,6 +412,42 @@ pub(super) async fn drive(
                 .bind(id(41).as_slice()).bind(id(42).as_slice()).bind(slot).bind(id(seed).as_slice()).execute(&mut *tx).await?;
         }
         tx.commit().await?;
+    }
+    if scenario == 15 {
+        let target_session = GameSessionId::decode(&id(110)).map_err(debug)?;
+        set(client, 1, modes(ExpertMode::RedFist)).await?;
+        delta(client, modes(ExpertMode::RedFist)).await?;
+        let before = health(owner, victim).await?;
+        melee_fault(
+            client, owner, 2, &attack::encode_attack_target_intent(Some(&entity)).map_err(debug)?,
+            crate::gameplay_transport::pvp_live::faults::Point::AfterCommit,
+        ).await?;
+        target(client, 3, None, Accepted).await?;
+        let after = health(owner, victim).await?;
+        assert!(after > 0 && after < before, "surviving player was hit");
+        let runtime = owner.runtime.lock().await;
+        let states = owner.states.spell_states.lock().await;
+        let conditions = states.get(&runtime, victim, target_session).ok_or("victim")?.owned_conditions();
+        let source = crate::spell::combat_execution::actor_atom(actor);
+        let poison = conditions.instances().iter().find(|condition| {
+            condition.provenance().source.as_ref() == Some(&source)
+        }).ok_or("reconciled PvP arrow hit omitted attributed poison")?;
+        use oteryn_gameplay_foundation::foundation::condition::DamageSchedule;
+        let Some(DamageSchedule::Fixed { delayed, segments }) = poison.definition().source_damage_schedule() else {
+            return Err("poison schedule missing".into());
+        };
+        assert!(*delayed);
+        assert_eq!(segments.iter().map(|s| (s.count, s.amount, s.interval_ms)).collect::<Vec<_>>(),
+            [(4, 3, 4_000), (9, 2, 4_000), (20, 1, 4_000)]);
+        // Periodic evaluation uses millisecond precision.
+        let first_tick = poison.started_at().div_ceil(1_000) * 1_000 + 4_000_000;
+        drop(states);
+        drop(runtime);
+        let due = oteryn_simulation_determinism::SemanticTimeMicros::from_micros(first_tick);
+        owner.tick_spell_periodic_at(victim, target_session, due).await
+            .ok_or("first PvP poison tick")?;
+        assert_eq!(health(owner, victim).await?, after - 3);
+        return Ok(());
     }
     // Malformed command is refused by dispatch without modifying authoritative modes.
     let result = command(client, 1, COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT, &[8, 1]).await?;

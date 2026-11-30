@@ -124,56 +124,14 @@ pub(super) async fn use_gourmet(
         return Some(Err(UseDisposition::Rejected));
     }
     let wire = binding(source)?;
-    let reference = crate::foundation::CommandRef::new(
-        command.game_session_id,
-        crate::foundation::CommandId::new(command.command_id).ok()?,
-    );
-    let refused = |stage| {
-        Some(Err(crate::gameplay_transport::use_receipt_refused(
-            command, stage,
-        )
-        .disposition))
-    };
     match owner
-        .probe_plain_use_receipt(crate::durability::PlainUseReceipt::Gourmet, reference)
+        .root
+        .read_gourmet_use_receipt(owner.character, fence, command.command_id, wire)
         .await
     {
+        Ok(true) => return Some(Ok(UseDisposition::Committed)),
         Ok(false) => {}
-        Ok(true) => {
-            let budget = crate::gameplay_transport::AdmissionRetryBudget::for_command(owner.root);
-            match crate::gameplay_transport::item_ref_admission::retry_use_read(
-                &budget,
-                async || {
-                    owner
-                        .root
-                        .read_gourmet_use_receipt(owner.character, fence, command.command_id, wire)
-                        .await
-                },
-            )
-            .await
-            {
-                Ok(true) => return Some(Ok(UseDisposition::Committed)),
-                Ok(false) | Err(_) => return refused("gourmet_replay"),
-            }
-        }
-        Err(_) => return refused("gourmet_existence"),
-    }
-    if let UseSource::Handle(item @ ItemKey::Instance(_)) = *source {
-        let source = crate::gameplay_transport::item_ref_admission::UseSourceHint::new(Some(item));
-        match source
-            .candidate(owner, command, "gourmet_candidate", |definition| {
-                is_gourmet_key(&definition.production_key)
-            })
-            .await
-        {
-            Ok(true) => {}
-            Ok(false) => return None,
-            Err(refusal) => {
-                return Some(Err(
-                    crate::gameplay_transport::connection::UseOutcome::from(refusal).disposition,
-                ));
-            }
-        }
+        Err(_) => return Some(Err(UseDisposition::Rejected)),
     }
     // A new definition hotkey can decline this action before a carried-tree read.
     if let UseSource::Definition(id) = source {
@@ -188,13 +146,24 @@ pub(super) async fn use_gourmet(
         }
     }
     let inventory = match fence.runtime_scope {
-        RuntimeScopeRefV1::Channel { .. } => owner.read_use_inventory(fence).await.map_err(|_| ()),
-        RuntimeScopeRefV1::Instance { .. } => {
-            owner.read_house_use_inventory(fence).await.map_err(|_| ())
-        }
+        RuntimeScopeRefV1::Channel { .. } => owner
+            .root
+            .read_item_use_inventory(owner.character, owner.holder, fence)
+            .await
+            .ok(),
+        RuntimeScopeRefV1::Instance { .. } => owner
+            .root
+            .read_hireling_use_inventory(
+                owner.character,
+                owner.holder,
+                fence,
+                *owner.channel_id.as_bytes(),
+            )
+            .await
+            .ok(),
     };
-    let Ok(inventory) = inventory else {
-        return refused("gourmet_inventory");
+    let Some(inventory) = inventory else {
+        return Some(Err(UseDisposition::Rejected));
     };
     let native = owner.active_generation?.native_gameplay()?;
     let source_id = match source {
@@ -356,7 +325,23 @@ pub(in crate::gameplay_transport) async fn checkpoint(
     session: GameSessionId,
     force: bool,
 ) -> bool {
-    checkpoint_inner(owner, actor, session, force, false).await
+    checkpoint_inner(owner, actor, session, force, false, None).await
+}
+
+pub(in crate::gameplay_transport) async fn checkpoint_for_house_transport(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    fence: CurrentCharacterItemFence,
+) -> bool {
+    checkpoint_inner(
+        owner,
+        actor,
+        fence.game_session_id,
+        false,
+        false,
+        Some(fence),
+    )
+    .await
 }
 
 /// Actor-end owners may continue after a known stale authority refusal, just as
@@ -368,7 +353,7 @@ pub(in crate::gameplay_transport) async fn checkpoint_at_actor_end(
     actor: ExactActorRef,
     session: GameSessionId,
 ) -> bool {
-    checkpoint_inner(owner, actor, session, true, true).await
+    checkpoint_inner(owner, actor, session, true, true, None).await
 }
 
 async fn checkpoint_inner(
@@ -377,6 +362,7 @@ async fn checkpoint_inner(
     session: GameSessionId,
     force: bool,
     allow_fenced_out: bool,
+    admitted_fence: Option<CurrentCharacterItemFence>,
 ) -> bool {
     if !super::super::hireling::resolve_pending_lamp(owner, actor, session).await {
         return false;
@@ -400,16 +386,26 @@ async fn checkpoint_inner(
     let Some(_permit) = owner.spell_lane_permit().await else {
         return false;
     };
-    let store =
-        crate::durability::fresh_admission::FreshAdmissionStore::from_root(owner.root.clone());
-    let Ok((current_session, _)) = store.current_session_at(session).await else {
-        return false;
-    };
-    let Some(fence) = super::super::item_fence_of(current_session) else {
-        return false;
+    let fence = if let Some(fence) = admitted_fence {
+        fence
+    } else {
+        let store =
+            crate::durability::fresh_admission::FreshAdmissionStore::from_root(owner.root.clone());
+        let Ok((current_session, _)) = store.current_session_at(session).await else {
+            return false;
+        };
+        let Some(fence) = super::super::item_fence_of(current_session) else {
+            return false;
+        };
+        fence
     };
     let runtime = owner.runtime.lock().await;
     let mut states = owner.states.spell_states.lock().await;
+    if admitted_fence.is_some()
+        && !states.current_cooldown_transport(actor, session, fence.connection_generation.get())
+    {
+        return false;
+    }
     if !current(&runtime, actor, session, fence, true) {
         return allow_fenced_out;
     }

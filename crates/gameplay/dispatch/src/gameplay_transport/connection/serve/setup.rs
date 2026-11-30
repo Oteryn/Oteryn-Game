@@ -3,7 +3,6 @@
 use super::*;
 
 struct LiveSetup {
-    cooldowns: Option<native_cues::CooldownProjection>,
     integrity: integrity::Integrity,
     initial: snapshot::InitialSnapshot,
     items: snapshot::ItemSnapshot,
@@ -14,30 +13,23 @@ struct LiveSetup {
 /// Why the join did not complete: before its snapshot reached the transport, while writing it,
 /// or after the client already holds it.
 enum JoinFailure {
-    Unprepared(JoinRefusal),
+    Unprepared(ServeEnd, &'static str),
     Transport,
     Delivered(ServeEnd),
 }
 
-impl From<ServeEnd> for JoinFailure {
-    fn from(end: ServeEnd) -> Self {
-        Self::Unprepared(match end {
-            ServeEnd::JoinRefused { refusal, .. } => refusal,
-            _ => join_refusal("join_snapshot"),
-        })
+impl JoinFailure {
+    fn preparation_phase(phase: &'static str) -> impl FnOnce(ServeEnd) -> Self {
+        move |end| {
+            let end = failed(&format!("event=join_prepare_failed phase={phase}"), end);
+            Self::Unprepared(end, phase)
+        }
     }
-}
-
-pub(super) struct JoinProjection<'a> {
-    pub(super) actor: ExactActorRef,
-    pub(super) baseline: WorldSpatialObservation,
-    pub(super) acceptance: &'a mut Option<PendingJoin>,
 }
 
 /// A join that could not be prepared reports `SESSION_JOIN_UNAVAILABLE` before the same end;
 /// a failed snapshot write has no transport left to report on, and a session that already
 /// joined ends as before (FND-02 §13.3: unresolved pending work only disconnects).
-#[cfg(test)]
 pub(super) async fn prepare<S, A>(
     stream: &mut S,
     admitted: &mut AdmittedSession,
@@ -51,47 +43,20 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    prepare_for_join(
-        stream,
-        admitted,
-        authority,
-        policy,
-        JoinProjection {
-            actor,
-            baseline,
-            acceptance: &mut None,
-        },
-        integrity,
+    let generation = admitted.continuity.connection_generation;
+    match join(
+        stream, admitted, authority, policy, actor, baseline, integrity,
     )
     .await
-}
-
-pub(super) async fn prepare_for_join<S, A>(
-    stream: &mut S,
-    admitted: &mut AdmittedSession,
-    authority: &A,
-    policy: LivenessPolicy,
-    projection: JoinProjection<'_>,
-    integrity: integrity::Integrity,
-) -> Result<ServeState, ServeEnd>
-where
-    S: AsyncRead + AsyncWrite + Unpin,
-    A: FreshAdmissionAuthority,
-{
-    let pending = projection.acceptance.is_some();
-    let generation = admitted.continuity.connection_generation;
-    match join(stream, admitted, authority, policy, projection, integrity).await {
+    {
         Ok(state) => Ok(state),
-        Err(JoinFailure::Unprepared(mut refusal)) => {
-            if matches!(refusal.cause, JoinCause::HolderBusy | JoinCause::Deadline) {
-                refusal.holder_owner =
-                    authority.report_join_holder_timeout(refusal.phase, refusal.cause.name());
-            }
-            send_join_unavailable(stream, if pending { 0 } else { generation }).await;
-            Err(ServeEnd::JoinRefused {
-                refusal,
-                unpublished: pending,
-            })
+        Err(JoinFailure::Unprepared(end, cause)) => {
+            operator_event(&format!(
+                "event=join_preparation_refused reason_code={} cause={cause}",
+                FoundationProtocolError::SessionJoinUnavailable.code(),
+            ));
+            send_join_unavailable(stream, generation).await;
+            Err(end)
         }
         Err(JoinFailure::Transport) => Err(ServeEnd::Disconnected),
         Err(JoinFailure::Delivered(end)) => Err(end),
@@ -103,86 +68,14 @@ async fn join<S, A>(
     admitted: &mut AdmittedSession,
     authority: &A,
     policy: LivenessPolicy,
-    projection: JoinProjection<'_>,
+    actor: ExactActorRef,
+    baseline: WorldSpatialObservation,
     integrity: integrity::Integrity,
 ) -> Result<ServeState, JoinFailure>
 where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
-    let JoinProjection {
-        actor,
-        baseline,
-        acceptance,
-    } = projection;
-    let generation = admitted.continuity.connection_generation;
-    let revision = admitted.continuity.spatial_revision;
-    let deadline = acceptance.as_ref().map_or_else(
-        || tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW,
-        |pending| pending.deadline,
-    );
-    #[cfg(test)]
-    before_join_phase("join_snapshot").await;
-    let (snapshot, trade_revision, setup) = admission_stage(
-        Some(deadline),
-        "join_snapshot",
-        "runtime_lock_durability_holder",
-        prepare_snapshot(admitted, authority, actor, baseline, integrity),
-    )
-    .await
-    .map_err(JoinFailure::Unprepared)??;
-    if tokio::time::Instant::now() >= deadline {
-        return Err(JoinFailure::Unprepared(JoinRefusal {
-            phase: "join_snapshot",
-            cause: JoinCause::Deadline,
-            holder_owner: None,
-        }));
-    }
-    record_join_progress("snapshot_write", admitted.first_entry);
-    if let Some(pending) = acceptance.take()
-        && write_frame(stream, &pending.frame).await.is_err()
-    {
-        return Err(JoinFailure::Transport);
-    }
-    for frame in &snapshot {
-        if write_frame(stream, frame).await.is_err() {
-            return Err(JoinFailure::Transport);
-        }
-    }
-    record_join_progress("snapshot_flushed", admitted.first_entry);
-    zones_nologout_transport::delivered(admitted);
-    if let Some(revision) = trade_revision {
-        admitted.continuity.player_trade_revision = revision;
-        authority.player_trade_delivered(admitted.game_session_id, revision);
-    }
-    // r4122508665: only a fully, successfully transmitted snapshot (every frame, including
-    // `SnapshotCommit`, above) may update continuity. The overlay is Channel-global (unlike
-    // `spatial_revision`, this actor's own counter), so the reconnect fence (`resume.rs`,
-    // r4122215795) must record what was actually confirmed delivered, never a value written
-    // before transmission could still fail partway through.
-    admitted.continuity.overlay_revision = setup.initial.overlay_revision;
-    if let Some((vitals_revision, _)) = &setup.initial.vitals {
-        admitted.continuity.vitals_revision = *vitals_revision;
-    }
-    if let Some((revision, state)) = &setup.sessions.combat_sent {
-        admitted.continuity.combat.snapshot_sent(*revision, *state);
-    }
-    live(
-        authority, admitted, policy, actor, generation, revision, setup,
-    )
-    .await
-    .map_err(JoinFailure::Delivered)
-}
-
-type PreparedSnapshot = (Vec<Vec<u8>>, Option<u64>, LiveSetup);
-
-async fn prepare_snapshot<A: FreshAdmissionAuthority>(
-    admitted: &mut AdmittedSession,
-    authority: &A,
-    actor: ExactActorRef,
-    baseline: WorldSpatialObservation,
-    integrity: integrity::Integrity,
-) -> Result<PreparedSnapshot, JoinFailure> {
     let generation = admitted.continuity.connection_generation;
     let revision = admitted.continuity.spatial_revision;
     // VIS-3: domain 1 goes first; with capability 6 it is composed after the item view below, so
@@ -198,7 +91,7 @@ async fn prepare_snapshot<A: FreshAdmissionAuthority>(
                 snapshot_type: 1,
                 payload: oteryn_protocol_oteryn::cast::Message::CasterChatEmpty
                     .encode()
-                    .map_err(|_| ServeEnd::Disconnected)?,
+                    .map_err(|_| JoinFailure::Unprepared(ServeEnd::Disconnected, "cast_chat"))?,
             },
         );
     }
@@ -206,7 +99,8 @@ async fn prepare_snapshot<A: FreshAdmissionAuthority>(
     if let Some(payload) = authority
         .activity_scope_snapshot(admitted)
         .await
-        .map_err(|_| failed("activity_scope", ServeEnd::Disconnected))?
+        .map_err(|_| ServeEnd::Disconnected)
+        .map_err(JoinFailure::preparation_phase("activity_scope"))?
     {
         // Initial/recovery projection is in the already admitted destination
         // stream. Its receipt binding precedes spatial and item state atomically.
@@ -222,7 +116,7 @@ async fn prepare_snapshot<A: FreshAdmissionAuthority>(
     record_join_progress("initial", admitted.first_entry);
     let mut initial = snapshot::initial(authority, actor, admitted, &mut payloads)
         .await
-        .map_err(|end| failed("initial", end))?;
+        .map_err(JoinFailure::preparation_phase("initial"))?;
     record_join_progress("items", admitted.first_entry);
     let mut items = snapshot::items(
         authority,
@@ -233,7 +127,7 @@ async fn prepare_snapshot<A: FreshAdmissionAuthority>(
         revision,
     )
     .await
-    .map_err(|end| failed("items", end))?;
+    .map_err(JoinFailure::preparation_phase("items"))?;
     if let Some((notice_revision, payload)) = initial.notices.take() {
         payloads.push(
             crate::gameplay_transport::item_view::ItemViewSnapshotDomain {
@@ -253,7 +147,7 @@ async fn prepare_snapshot<A: FreshAdmissionAuthority>(
         &mut items.item_view,
     )
     .await
-    .map_err(|end| failed("sessions", end))?;
+    .map_err(JoinFailure::preparation_phase("sessions"))?;
     record_join_progress("world", admitted.first_entry);
     let world = snapshot::world(
         authority,
@@ -265,22 +159,31 @@ async fn prepare_snapshot<A: FreshAdmissionAuthority>(
         baseline,
     )
     .await
-    .map_err(|end| failed("world", end))?;
+    .map_err(JoinFailure::preparation_phase("world"))?;
     if admitted
         .continuity
         .selected_capabilities
         .contains(oteryn_protocol_oteryn::player_trade::CAPABILITY_PLAYER_TRADE_V1)
     {
         record_join_progress("trade_open", admitted.first_entry);
-        authority
-            .player_trade_open(*admitted)
+        retry_projection(async || authority.player_trade_open(*admitted).await)
             .await
-            .ok_or_else(|| failed("trade_open", ServeEnd::Disconnected))?;
+            .ok_or_else(|| {
+                JoinFailure::Unprepared(unavailable("trade_open", admitted), "trade_open")
+            })?;
         record_join_progress("trade_observation", admitted.first_entry);
-        let (revision, state, _) = authority
-            .player_trade_observation(admitted.game_session_id)
-            .await
-            .ok_or_else(|| failed("trade_observation", ServeEnd::Disconnected))?;
+        let (revision, state, _) = retry_projection(async || {
+            authority
+                .player_trade_observation(admitted.game_session_id)
+                .await
+        })
+        .await
+        .ok_or_else(|| {
+            JoinFailure::Unprepared(
+                unavailable("trade_observation", admitted),
+                "trade_observation",
+            )
+        })?;
         payloads.push(
             crate::gameplay_transport::item_view::ItemViewSnapshotDomain {
                 domain_id: oteryn_protocol_oteryn::player_trade::STATE_DOMAIN_PLAYER_TRADE,
@@ -295,15 +198,26 @@ async fn prepare_snapshot<A: FreshAdmissionAuthority>(
                         oteryn_protocol_oteryn::player_trade::CAPABILITY_PLAYER_TRADE_ARTWORK_V1,
                     ),
                 )
-                .map_err(|_| ServeEnd::Disconnected)?,
+                .map_err(|_| JoinFailure::Unprepared(ServeEnd::Disconnected, "trade_encode"))?,
             },
         );
     }
     if let Some(message) = zones_nologout_transport::snapshot(authority, admitted) {
-        payloads.push(message.map_err(|()| ServeEnd::Disconnected)?);
+        payloads.push(
+            message
+                .map_err(|()| JoinFailure::Unprepared(ServeEnd::Disconnected, "zones_nologout"))?,
+        );
     }
-    let cooldowns =
-        native_cues::snapshot_observations(authority, actor, admitted, &mut payloads).await?;
+    native_cues::snapshot_observations(authority, actor, admitted, &mut payloads)
+        .await
+        .map_err(|end| JoinFailure::Unprepared(end, "native_cues"))?;
+    cooldowns::snapshot(
+        authority,
+        admitted,
+        initial.cooldowns.as_mut(),
+        &mut payloads,
+    )
+    .map_err(|end| JoinFailure::Unprepared(end, "cooldowns"))?;
     let mut domains = payloads
         .iter()
         .map(|domain| DomainSnapshot {
@@ -328,39 +242,131 @@ async fn prepare_snapshot<A: FreshAdmissionAuthority>(
             .any(|domain| domain.domain_id == STATE_DOMAIN_WORLD_MAP_VIEW),
         baseline.actor_position.floor,
     ));
-    let snapshot = encode_snapshot(generation, 1, admitted.continuity.server_sequence, &domains)
-        .map_err(|_| ServeEnd::Disconnected)?;
-    let trade_revision = payloads
+    let snapshot = encode_snapshot(generation, 1, admitted.continuity.server_sequence, &domains);
+    let Ok(snapshot) = snapshot else {
+        return Err(JoinFailure::Unprepared(
+            ServeEnd::Disconnected,
+            "snapshot_encode",
+        ));
+    };
+    record_join_progress("snapshot_write", admitted.first_entry);
+    for frame in &snapshot {
+        if let Err(error) = write_frame(stream, frame).await {
+            operator_event(&format!(
+                "event=join_prepare_failed phase=snapshot_write error={:?} command_id={}",
+                error.kind(),
+                admitted.continuity.next_command_id,
+            ));
+            return Err(JoinFailure::Transport);
+        }
+    }
+    record_join_progress("snapshot_flushed", admitted.first_entry);
+    zones_nologout_transport::delivered(admitted);
+    if let Some(trade) = payloads
         .iter()
         .find(|p| p.domain_id == oteryn_protocol_oteryn::player_trade::STATE_DOMAIN_PLAYER_TRADE)
-        .map(|trade| trade.revision);
-    Ok((
-        snapshot,
-        trade_revision,
+    {
+        admitted.continuity.player_trade_revision = trade.revision;
+        authority.player_trade_delivered(admitted.game_session_id, trade.revision);
+    }
+    // r4122508665: only a fully, successfully transmitted snapshot (every frame, including
+    // `SnapshotCommit`, above) may update continuity. The overlay is Channel-global (unlike
+    // `spatial_revision`, this actor's own counter), so the reconnect fence (`resume.rs`,
+    // r4122215795) must record what was actually confirmed delivered, never a value written
+    // before transmission could still fail partway through.
+    admitted.continuity.overlay_revision = initial.overlay_revision;
+    if let Some((vitals_revision, _)) = &initial.vitals {
+        admitted.continuity.vitals_revision = *vitals_revision;
+    }
+    if let Some((revision, state)) = &sessions.combat_sent {
+        admitted.continuity.combat.snapshot_sent(*revision, *state);
+    }
+    if sessions.npc_active {
+        recovered_npc_reply(stream, authority, admitted)
+            .await
+            .map_err(JoinFailure::Delivered)?;
+    }
+    live(
+        authority,
+        admitted,
+        policy,
+        actor,
+        generation,
+        revision,
         LiveSetup {
-            cooldowns,
             integrity,
             initial,
             items,
             sessions,
             world,
         },
-    ))
+    )
+    .await
+    .map_err(JoinFailure::Delivered)
+}
+
+/// A reconnect closes focus in the snapshot. Deliver the committed command's
+/// dialogue as a following delta, retaining it if the write is interrupted.
+pub(super) async fn recovered_npc_reply<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(
+    stream: &mut S,
+    authority: &A,
+    admitted: &mut AdmittedSession,
+) -> Result<(), ServeEnd> {
+    while let Some((command, reply)) = authority.recovered_npc_reply(admitted.game_session_id) {
+        let (sequence, frame, revision) = npc_conversation_delta(
+            admitted.continuity.connection_generation,
+            admitted.continuity.server_sequence,
+            admitted.continuity.npc.conversation_revision,
+            &reply,
+        )
+        .ok_or(ServeEnd::Disconnected)?;
+        write_frame(stream, &frame)
+            .await
+            .map_err(|_| ServeEnd::Disconnected)?;
+        admitted.continuity.server_sequence = sequence;
+        admitted.continuity.npc.conversation_revision = revision;
+        authority.npc_reply_sent(admitted.game_session_id, command, sequence);
+    }
+    Ok(())
+}
+
+/// Read a required projection again before any of it is published. Trade opening
+/// is also replay-safe for the same connection generation.
+pub(super) async fn retry_projection<T>(mut observe: impl AsyncFnMut() -> Option<T>) -> Option<T> {
+    let deadline = tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW;
+    tokio::time::timeout_at(deadline, async {
+        let mut value = observe().await;
+        for _ in 0..2 {
+            if value.is_some() {
+                break;
+            }
+            tokio::time::sleep(crate::gameplay_transport::RECONCILE_BACKOFF).await;
+            value = observe().await;
+        }
+        value
+    })
+    .await
+    .ok()
+    .flatten()
+}
+
+pub(super) fn unavailable(phase: &'static str, admitted: &AdmittedSession) -> ServeEnd {
+    let error = FoundationProtocolError::SessionJoinUnavailable;
+    operator_event(&format!(
+        "event=join_prepare_failed phase={phase} error=ProjectionUnavailable command_id={} code={}",
+        admitted.continuity.next_command_id,
+        error.code(),
+    ));
+    ServeEnd::Closed(error)
 }
 
 /// Logs the failed join phase with the code the client is sent.
-pub(super) fn failed(phase: &'static str, end: ServeEnd) -> ServeEnd {
+pub(super) fn failed(event: &str, end: ServeEnd) -> ServeEnd {
     crate::gameplay_transport::operator_event(&format!(
-        "event=join_prepare_failed phase={phase} code={}",
+        "{event} code={}",
         FoundationProtocolError::SessionJoinUnavailable.code()
     ));
-    match end {
-        ServeEnd::JoinRefused { .. } => end,
-        _ => ServeEnd::JoinRefused {
-            refusal: join_refusal(phase),
-            unpublished: false,
-        },
-    }
+    end
 }
 
 async fn live<A: FreshAdmissionAuthority>(
@@ -373,7 +379,6 @@ async fn live<A: FreshAdmissionAuthority>(
     setup: LiveSetup,
 ) -> Result<ServeState, ServeEnd> {
     let LiveSetup {
-        cooldowns,
         integrity,
         initial,
         items,
@@ -381,6 +386,7 @@ async fn live<A: FreshAdmissionAuthority>(
         world,
     } = setup;
     let snapshot::InitialSnapshot {
+        cooldowns,
         spell_catalog,
         overlay_served,
         notices_selected,
@@ -492,9 +498,8 @@ async fn live<A: FreshAdmissionAuthority>(
         refresh.set_missed_tick_behavior(tokio::time::MissedTickBehavior::Delay);
         refresh
     });
-    // VIS-3: only a session with capability 6 looks for entities that changed without its own
-    // step.
-    let visibility_refresh = visibility.is_some().then(|| {
+    // Follow changes made outside this connection to its entity or item views.
+    let visibility_refresh = (visibility.is_some() || item_view.is_some()).then(|| {
         let mut refresh = tokio::time::interval_at(
             tokio::time::Instant::now() + VISIBILITY_REFRESH,
             VISIBILITY_REFRESH,

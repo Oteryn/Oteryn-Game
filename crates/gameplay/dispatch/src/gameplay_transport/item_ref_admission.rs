@@ -13,212 +13,23 @@ use super::capabilities::{
 };
 use super::connection::UseCommand;
 use super::item_view::{
-    CorpseOpenRefusal, InventoryItems, ItemKey, ItemTargetObservation, UseItemTarget, ViewItem,
+    InventoryItems, ItemKey, ItemTargetObservation, UseItemTarget, ViewItem,
     inventory_from_backpack,
 };
 use super::world_spatial::{ActorPosition, ChannelEntity, VisibleKind};
-use super::{FreshAdmissionStore, GameSessionId, GameSessionState};
+use super::{AdmissionRetryBudget, FreshAdmissionStore, GameSessionId, GameSessionState};
 use crate::combat_pickup::GroundPickupError;
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::durability::DurabilityError;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{
-    CorpseContents, ItemStackClass, ItemTransferDestination, ItemTransferError,
-    ItemTransferOutcome, ItemTransferRequest, ItemWeightLookup, ItemWeightRefused,
+    ItemStackClass, ItemTransferDestination, ItemTransferError, ItemTransferOutcome,
+    ItemTransferRequest, ItemWeightLookup, ItemWeightRefused,
 };
 use crate::foundation::{ChannelRuntimeV1, ExactActorRef};
 use std::num::NonZeroU32;
-
-pub(super) struct UseProbeRefusal(oteryn_protocol_oteryn::world_object::UseDisposition);
-
-impl From<UseProbeRefusal> for super::connection::UseOutcome {
-    fn from(refusal: UseProbeRefusal) -> Self {
-        Self {
-            disposition: refusal.0,
-            ..Self::rejected()
-        }
-    }
-}
-
-/// One advisory definition lookup serves all fresh candidates in the item-action chain.
-pub(super) struct UseSourceHint {
-    pub(super) key: Option<ItemKey>,
-    definition: tokio::sync::OnceCell<Option<TypedDefinitionRef>>,
-}
-
-impl UseSourceHint {
-    pub(super) fn new(key: Option<ItemKey>) -> Self {
-        Self {
-            key,
-            definition: tokio::sync::OnceCell::new(),
-        }
-    }
-
-    /// A successful false delegates to the next owner. A failed read is a typed refusal.
-    pub(super) async fn candidate(
-        &self,
-        owner: &ComposedFreshAdmission<'_, '_, '_>,
-        command: UseCommand,
-        stage: &'static str,
-        qualifies: impl FnOnce(&TypedDefinitionRef) -> bool,
-    ) -> Result<bool, UseProbeRefusal> {
-        Ok(self
-            .definition(owner, command, stage)
-            .await?
-            .is_some_and(qualifies))
-    }
-
-    pub(super) async fn definition(
-        &self,
-        owner: &ComposedFreshAdmission<'_, '_, '_>,
-        command: UseCommand,
-        stage: &'static str,
-    ) -> Result<Option<&TypedDefinitionRef>, UseProbeRefusal> {
-        let (Some(ItemKey::Instance(item)), Some(fence)) = (self.key, command.item_fence) else {
-            return Ok(None);
-        };
-        let definition = self
-            .definition
-            .get_or_try_init(|| async {
-                let budget = super::AdmissionRetryBudget::for_command(owner.root);
-                budget
-                    .retry_command_guard(async || {
-                        owner
-                            .root
-                            .plain_use_item_definition(
-                                item,
-                                fence.runtime_scope.world_id(),
-                                budget.deadline,
-                            )
-                            .await
-                    })
-                    .await
-            })
-            .await
-            .map_err(|_| UseProbeRefusal(super::use_receipt_refused(command, stage).disposition))?;
-        Ok(definition.as_ref())
-    }
-}
-
-pub(super) async fn retry_use_read<T>(
-    budget: &super::AdmissionRetryBudget<'_>,
-    mut read: impl AsyncFnMut() -> Result<T, crate::durability::item_use::ItemUseError>,
-) -> Result<T, crate::durability::item_use::ItemUseError> {
-    use crate::durability::{DurabilityError, item_use::ItemUseError};
-
-    loop {
-        let result = read().await;
-        if !matches!(
-            result,
-            Err(ItemUseError::Unavailable(
-                DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded
-            ))
-        ) || !budget
-            .retries_unavailable(super::AdmissionRefusal::Unavailable)
-            .await
-        {
-            return result;
-        }
-    }
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(in crate::gameplay_transport) static USE_INVENTORY_CHECKOUT_PROBE:
-        std::cell::Cell<Option<std::sync::Arc<super::composed_admission::HolderCheckoutProbe>>>;
-}
-
-impl ComposedFreshAdmission<'_, '_, '_> {
-    pub(super) async fn probe_plain_use_receipt(
-        &self,
-        family: crate::durability::PlainUseReceipt,
-        command: crate::foundation::CommandRef,
-    ) -> Result<bool, crate::durability::DurabilityError> {
-        let budget = super::AdmissionRetryBudget::for_command(self.root);
-        budget
-            .retry_command_guard(async || self.root.plain_use_receipt_exists(family, command).await)
-            .await
-    }
-
-    pub(super) async fn read_use_backpack(
-        &self,
-        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-    ) -> Result<
-        Option<crate::durability::item_transfer::CharacterBackpack>,
-        crate::durability::DurabilityError,
-    > {
-        let budget = super::AdmissionRetryBudget::for_command(self.root);
-        budget
-            .retry_command_guard(async || {
-                self.root
-                    .read_character_backpack(self.character, fence.character_id)
-                    .await
-                    .map_err(|error| match error {
-                        ItemTransferError::Unavailable(error) => error,
-                        _ => crate::durability::DurabilityError::Unavailable,
-                    })
-            })
-            .await
-    }
-
-    pub(super) async fn read_use_inventory(
-        &self,
-        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-    ) -> Result<
-        crate::durability::item_use::ItemUseInventory,
-        crate::durability::item_use::ItemUseError,
-    > {
-        #[cfg(test)]
-        let probe = USE_INVENTORY_CHECKOUT_PROBE
-            .try_with(std::cell::Cell::take)
-            .ok()
-            .flatten();
-        #[cfg(test)]
-        if let Some(probe) = &probe {
-            probe.pause().await;
-        }
-        let budget = super::AdmissionRetryBudget::for_command(self.root);
-        retry_use_read(&budget, async || {
-            let result = self
-                .root
-                .read_item_use_inventory(self.character, self.holder, fence)
-                .await;
-            #[cfg(test)]
-            if matches!(
-                result,
-                Err(crate::durability::item_use::ItemUseError::Unavailable(
-                    crate::durability::DurabilityError::RootUnavailable
-                ))
-            ) && let Some(probe) = &probe
-            {
-                probe.blocked();
-            }
-            result
-        })
-        .await
-    }
-
-    pub(super) async fn read_house_use_inventory(
-        &self,
-        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
-    ) -> Result<crate::durability::item_use::ItemUseInventory, crate::durability::DurabilityError>
-    {
-        let budget = super::AdmissionRetryBudget::for_command(self.root);
-        budget
-            .retry_command_guard(async || {
-                self.root
-                    .read_hireling_use_inventory(
-                        self.character,
-                        self.holder,
-                        fence,
-                        *self.channel_id.as_bytes(),
-                    )
-                    .await
-            })
-            .await
-    }
-}
 
 /// The non-empty Item definition index of the active generation, if it pins one.
 fn item_index(generation: Option<&ActiveGeneration>) -> Option<&ItemDefinitionIndex> {
@@ -358,170 +169,137 @@ pub(super) fn visible_corpses(
         .collect()
 }
 
-/// MAP-ITEM-REF-1 Part B: refresh an already-open domain 11 view after a move.
+const GROUND_PROJECTION_UNAVAILABLE: &str = "ground_projection_unavailable";
+
+/// A published map handle can outlive a Ground cache invalidation. Rebuild through the same
+/// owner that publishes the map before deciding whether the corpse is still on Ground.
+pub(super) async fn observe_corpse_use(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    target: ItemKey,
+) -> Result<Option<ItemTargetObservation>, &'static str> {
+    let observed = observe_item_target(admission, actor, target).await;
+    let (Err(GROUND_PROJECTION_UNAVAILABLE), Some(map)) = (&observed, admission.bundle_map())
+    else {
+        return observed;
+    };
+    {
+        let _permit = admission
+            .try_spell_lane_permit()
+            .await
+            .map_err(|_| "ground_owner_unavailable")?;
+        let index = {
+            let runtime = admission.runtime.lock().await;
+            pinned_index(&runtime, admission.active_generation).ok_or("ground_index_unavailable")?
+        };
+        super::loop_move::loop_ground(admission, map.overlay.base(), Some(index))
+            .await
+            .ok_or(GROUND_PROJECTION_UNAVAILABLE)?;
+    }
+    observe_item_target(admission, actor, target).await
+}
+
+/// A bound spatial corpse or a committed World Map corpse and its durable contents.
+/// Only an observation that proves the target absent reports it as gone.
 pub(super) async fn observe_item_target(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     target: ItemKey,
-) -> Option<ItemTargetObservation> {
-    observe_corpse(admission, actor, target, None).await.ok()
-}
-
-pub(super) async fn observe_corpse_for_use(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-    command: UseCommand,
-    target: ItemKey,
-) -> Result<ItemTargetObservation, CorpseOpenRefusal> {
-    observe_corpse(admission, actor, target, Some(command)).await
-}
-
-async fn observe_corpse(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-    target: ItemKey,
-    command: Option<UseCommand>,
-) -> Result<ItemTargetObservation, CorpseOpenRefusal> {
-    use crate::durability::DurabilityError;
-    use CorpseOpenRefusal::{CorpseAbsent, DurableRead, HandleStale, NotOwner};
-
-    let ItemKey::Entity(identity) = target else {
-        return Err(CorpseAbsent);
-    };
-    let prove_viewer = |runtime: &ChannelRuntimeV1, command: UseCommand| {
-        let fence = command.item_fence.ok_or(HandleStale)?;
-        let lease = runtime
-            .bound_attacker_lease(actor, command.game_session_id)
-            .map_err(|_| HandleStale)?;
-        if fence.game_session_id != command.game_session_id
-            || lease.character_id().as_bytes() != fence.character_id.as_bytes()
-            || !lease.accepts_generation(fence.character_lease_generation)
-            || !runtime
-                .player_control_facts(actor, command.game_session_id)
-                .is_ok_and(|facts| facts.control_loss.is_none())
-        {
-            return Err(HandleStale);
-        }
-        Ok(fence.character_id)
-    };
-    let (actor_at, corpse, index, viewer) = {
+) -> Result<Option<ItemTargetObservation>, &'static str> {
+    let (actor_position, corpse, index) = {
         let mut runtime = admission.runtime.lock().await;
-        let viewer = command
-            .map(|command| prove_viewer(&runtime, command))
-            .transpose()?;
-        let index = pinned_index(&runtime, admission.active_generation).ok_or(HandleStale)?;
-        let position = runtime
-            .borrow_movement_position()
-            .read(actor)
-            .map_err(|_| HandleStale)?
-            .position();
+        let Some(index) = pinned_index(&runtime, admission.active_generation) else {
+            return Ok(None);
+        };
+        let Ok(snapshot) = runtime.borrow_movement_position().read(actor) else {
+            return Ok(None);
+        };
+        let position = snapshot.position();
+        let corpse = match target {
+            ItemKey::Entity(identity) => runtime.bound_corpse(identity).map(|corpse| {
+                (
+                    corpse.item.item_instance_id,
+                    ActorPosition {
+                        x: corpse.position.x,
+                        y: corpse.position.y,
+                        floor: corpse.position.floor,
+                    },
+                )
+            }),
+            ItemKey::Instance(item) => {
+                if snapshot.context() != runtime.pinned_movement_context() {
+                    return Ok(None);
+                }
+                let Some(map) = admission.bundle_map() else {
+                    return Ok(None);
+                };
+                let ground = admission
+                    .states
+                    .loop_ground
+                    .current_for(&runtime, map.overlay.base())
+                    .ok_or(GROUND_PROJECTION_UNAVAILABLE)?;
+                ground.corpse_tile(&item).map(|tile| {
+                    (
+                        item,
+                        ActorPosition {
+                            x: i32::from(tile.x),
+                            y: i32::from(tile.y),
+                            floor: admission.runtime_floor(i16::from(tile.floor)),
+                        },
+                    )
+                })
+            }
+            _ => return Ok(None),
+        };
         (
-            position,
-            runtime.bound_corpse(identity).ok_or(CorpseAbsent)?,
+            ActorPosition {
+                x: position.x,
+                y: position.y,
+                floor: position.floor,
+            },
+            corpse,
             index,
-            viewer,
         )
     };
-    let actor_position = ActorPosition {
-        x: actor_at.x,
-        y: actor_at.y,
-        floor: actor_at.floor,
+    let Some((corpse, position)) = corpse else {
+        return Ok(Some(ItemTargetObservation {
+            actor: actor_position,
+            target: UseItemTarget::Gone,
+        }));
     };
-    let position = ActorPosition {
-        x: corpse.position.x,
-        y: corpse.position.y,
-        floor: corpse.position.floor,
-    };
-    let entries = if let Some(viewer) = viewer {
-        if !super::item_view::corpse_open::within_reach(actor_position, position) {
-            return Ok(ItemTargetObservation {
-                actor: actor_position,
-                target: UseItemTarget::Corpse {
-                    position,
-                    contents: Vec::new(),
-                },
-            });
-        }
-        let wait = super::AdmissionRetryBudget::holder_wait_window();
-        let budget = super::AdmissionRetryBudget::for_holder_window(admission.root, wait);
-        // The checkout cutoff leaves the reserved SQL time inside the same
-        // command window, including when the holder returns near the cutoff.
-        let read_deadline = budget.deadline + crate::durability::DB_PASS_DEADLINE;
-        let holder_busy = |error: &ItemTransferError| {
-            matches!(
-                error,
-                ItemTransferError::Unavailable(DurabilityError::RootUnavailable)
-            )
-        };
-        let mut log_wait = command
-            .map(|command| command.command_id)
-            .filter(|&id| id != 0);
-        let entries = budget
-            .retry_logged_holder(
-                "corpse_open",
-                async || {
-                    if tokio::time::Instant::now() >= budget.deadline {
-                        return Err(DurabilityError::RootUnavailable.into());
-                    }
-                    admission
-                        .root
-                        .read_corpse_contents_for_open(
-                            admission.character,
-                            corpse.item.item_instance_id,
-                            viewer,
-                            read_deadline,
-                        )
-                        .await
-                        .inspect_err(|error| {
-                            if holder_busy(error) && let Some(command_id) = log_wait.take() {
-                                super::operator_event(&format!(
-                                    "event=corpse_open_wait command_id={command_id} cause=holder_busy budget_ms={}",
-                                    wait.as_millis(),
-                                ));
-                            }
-                        })
-                },
-                holder_busy,
-            )
-            .await;
-        match entries {
-            Ok(CorpseContents::Open(entries)) => entries,
-            Ok(CorpseContents::Absent) => return Err(CorpseAbsent),
-            Ok(CorpseContents::NotOwner) => return Err(NotOwner),
-            Err(ItemTransferError::Unavailable(DurabilityError::RootUnavailable)) => {
-                return Err(CorpseOpenRefusal::HolderBusy);
+    let entries = AdmissionRetryBudget::for_command(admission.root)
+        .retry_holder(
+            async || {
+                admission
+                    .root
+                    .read_corpse_contents(admission.character, corpse)
+                    .await
+            },
+            |error| {
+                matches!(
+                    error,
+                    ItemTransferError::Unavailable(
+                        DurabilityError::RootUnavailable
+                            | DurabilityError::RootPassDeadlineExceeded
+                    )
+                )
+            },
+        )
+        .await
+        .map_err(|error| match error {
+            ItemTransferError::Unavailable(DurabilityError::RootUnavailable) => {
+                "contents_holder_busy"
             }
-            Err(error) => return Err(DurableRead(error)),
-        }
-    } else {
-        admission
-            .root
-            .read_corpse_contents(admission.character, corpse.item.item_instance_id)
-            .await
-            .map_err(DurableRead)?
-            .ok_or(CorpseAbsent)?
-    };
-    let actor_position = if let Some(command) = command {
-        let mut runtime = admission.runtime.lock().await;
-        prove_viewer(&runtime, command)?;
-        let live = runtime.bound_corpse(identity).ok_or(CorpseAbsent)?;
-        if live.item.item_instance_id != corpse.item.item_instance_id
-            || live.position != corpse.position
-        {
-            return Err(HandleStale);
-        }
-        let current = runtime
-            .borrow_movement_position()
-            .read(actor)
-            .map_err(|_| HandleStale)?
-            .position();
-        ActorPosition {
-            x: current.x,
-            y: current.y,
-            floor: current.floor,
-        }
-    } else {
-        actor_position
+            ItemTransferError::Unavailable(DurabilityError::RootPassDeadlineExceeded) => {
+                "contents_read_deadline"
+            }
+            _ => "contents_read_failed",
+        })?;
+    let Some(entries) = entries else {
+        return Ok(Some(ItemTargetObservation {
+            actor: actor_position,
+            target: UseItemTarget::Gone,
+        }));
     };
     let contents = entries
         .iter()
@@ -535,11 +313,11 @@ async fn observe_corpse(
             })
         })
         .collect::<Option<Vec<_>>>()
-        .ok_or(DurableRead(DurabilityError::InvalidStoredState.into()))?;
-    Ok(ItemTargetObservation {
+        .ok_or("contents_projection_failed")?;
+    Ok(Some(ItemTargetObservation {
         actor: actor_position,
         target: UseItemTarget::Corpse { position, contents },
-    })
+    }))
 }
 
 /// D1211: resolve every locked carried definition from this exact admitted native generation.
@@ -716,16 +494,16 @@ pub(super) async fn observe_character_inventory(
     game_session_id: GameSessionId,
 ) -> Option<InventoryItems> {
     use super::connection::AdmissionRefusal::{Rejected, Unavailable};
-    use crate::durability::{DurabilityError, item_use::ItemUseError};
+    use crate::durability::item_use::ItemUseError;
     // These reads share the root's single holder with the node cadence. A busy
     // holder must not turn a valid join/resume into a missing inventory snapshot.
-    let backpack = super::AdmissionRetryBudget::for_join_read(admission.root, "inventory")
-        .retry_admission_checkout(async || {
+    let backpack = super::AdmissionRetryBudget::for_command(admission.root)
+        .retry_unavailable(async || {
             let current = FreshAdmissionStore::from_root(admission.root.clone())
                 .current_session_at(game_session_id)
                 .await
                 .map_err(|error| match error {
-                    DurabilityError::RootUnavailable => Unavailable,
+                    error if super::transient_preparation(&error) => Unavailable,
                     _ => Rejected,
                 })?
                 .0;
@@ -756,7 +534,7 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        DurabilityError::RootUnavailable => Unavailable,
+                        error if super::transient_preparation(&error) => Unavailable,
                         _ => Rejected,
                     })
             } else {
@@ -768,7 +546,11 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        ItemUseError::Unavailable(DurabilityError::RootUnavailable) => Unavailable,
+                        ItemUseError::Unavailable(error)
+                            if super::transient_preparation(&error) =>
+                        {
+                            Unavailable
+                        }
                         _ => Rejected,
                     })
             }

@@ -11,6 +11,7 @@ use super::{
     AdmissionRefusal, AdmissionRetryBudget, ComposedFreshAdmission, FenceHold, ReleaseAttempt,
     TerminalRelease, UnendedSettle, operator_event,
 };
+use crate::durability::HolderCheckoutRefusal;
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::foundation::{ExactActorRef, GameSessionId, GameSessionState};
 tokio::task_local! {
@@ -25,6 +26,30 @@ pub(super) fn with_logout_command<F: std::future::Future>(
     LOGOUT_COMMAND.scope((session_gen, command_id), future)
 }
 
+use std::fmt::Write as _;
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static LOGOUT_CHECKOUT_BARRIER: (
+        std::cell::Cell<Option<&'static str>>,
+        std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>,
+    );
+}
+
+#[cfg(test)]
+pub(super) async fn pause_logout_checkout(stage: &'static str) {
+    let barrier = LOGOUT_CHECKOUT_BARRIER.try_with(|(target, barrier)| {
+        if target.get() != Some(stage) {
+            return None;
+        }
+        target.set(None);
+        Some(barrier.clone())
+    });
+    if let Ok(Some(barrier)) = barrier {
+        barrier.0.notify_one();
+        barrier.1.notified().await;
+    }
+}
 /// What the connection does after one logout command.
 #[derive(Debug, Clone, Copy, PartialEq, Eq)]
 pub enum LogoutReply {
@@ -39,33 +64,40 @@ pub enum LogoutReply {
     Unknown,
 }
 
-#[cfg(test)]
-#[derive(Debug, PartialEq, Eq)]
-pub(super) enum ReleaseRetryStage {
-    Conditions,
-    ConditionsHolder,
-}
-
-#[cfg(test)]
-#[derive(Default)]
-pub(super) struct LogoutReleaseProbe {
-    pub(super) before_conditions: tokio::sync::Notify,
-    pub(super) resume_conditions: tokio::sync::Notify,
-    pub(super) retry_observed: tokio::sync::Notify,
-    pub(super) retry_exhausted: tokio::sync::Notify,
-    pub(super) logout_finished: tokio::sync::Notify,
-    pub(super) first_retry: std::sync::OnceLock<ReleaseRetryStage>,
-    pub(super) retry_count: std::sync::atomic::AtomicUsize,
-}
-
-#[cfg(test)]
-tokio::task_local! {
-    pub(super) static LOGOUT_RELEASE_PROBE: std::sync::Arc<LogoutReleaseProbe>;
-}
-
 pub(super) struct LogoutZones {
     pub(super) no_logout: bool,
     pub(super) protection_zone: Option<bool>,
+}
+
+fn log_release_busy(stage: &str, refusal: Option<HolderCheckoutRefusal>) {
+    let mut line = format!("event=logout_busy stage={stage}");
+    if let Some(refusal) = refusal {
+        let _ = write!(line, " waiter={}", refusal.waiter);
+        if let Some(owner) = refusal.owner {
+            let _ = write!(
+                line,
+                " caller={} held_ms={}",
+                owner.caller,
+                owner.held.as_millis(),
+            );
+            if let Some(trace) = owner.trace {
+                let _ = write!(
+                    line,
+                    " holder_trace={}",
+                    super::format_connection_trace(trace)
+                );
+            }
+            if let Some(generation) = owner.connection_generation {
+                let _ = write!(line, " holder_connection_generation={generation}");
+            }
+            if let Some(generation) = owner.lease_generation {
+                let _ = write!(line, " holder_lease_generation={generation}");
+            }
+        } else {
+            line.push_str(" caller=none");
+        }
+    }
+    operator_event(&line);
 }
 
 /// `retry_after_ms` of an in-fight refusal: the time left until `until`, rounded up to whole
@@ -192,18 +224,36 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if zones.no_logout {
             return Err(LogoutReply::NoLogout);
         }
-        if self.states.newhaven_travel.held(session) {
-            operator_event("event=logout_busy stage=newhaven_travel");
-            return Err(LogoutReply::Result(LogoutResult::Busy));
-        }
-        if !self
-            .reconcile_spells_before_control_loss(actor, session)
-            .await
+        if crate::durability::DurabilityRoot::command_holder_deadline().is_some()
+            && let Some(fence) = admitted.item_fence
         {
+            let current = self
+                .root
+                .read_command_gameplay_fence(self.character, session)
+                .await;
+            if crate::durability::DurabilityRoot::command_holder_refused() {
+                return Err(LogoutReply::Result(LogoutResult::Busy));
+            }
+            if !current
+                .is_ok_and(|current| current.is_some_and(|current| current.item_fence() == fence))
+            {
+                return Err(LogoutReply::Unknown);
+            }
+        }
+        // The retained owner reconciles its original operation, including a
+        // Newhaven travel. Let it settle before the zone and combat recheck.
+        let budget = AdmissionRetryBudget::for_root(&session, self.root);
+        while !Box::pin(self.reconcile_spells_before_control_loss(actor, session)).await {
+            if budget
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+            {
+                continue;
+            }
             operator_event("event=logout_busy stage=spell_reconcile");
             return Err(LogoutReply::Result(LogoutResult::Busy));
         }
-        if !self.refresh_pvp_locks(actor, session).await {
+        if !self.refresh_logout_pvp_locks(actor, session).await {
             // An unreadable fence or PvP row proves no fight deadline. Close through the
             // ordinary unknown/control-loss path without authorizing a terminal release.
             operator_event("event=logout_unknown stage=pvp_refresh kind=unknown");
@@ -335,9 +385,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             in_protection_zone,
         )
     }
-    /// Keep this logout's transition token through pre-commit retries and any wait for a
-    /// checked-out pass. Settle the durable row and fence before replying Busy if a
-    /// prerequisite still cannot complete.
+    /// A retryable release must prove the session still holds its lease and lift its old
+    /// fence before another attempt can mint a new token. An unknown outcome keeps its hold.
     async fn release_logout(
         &self,
         admitted: AdmittedSession,
@@ -353,174 +402,140 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             store
         };
         let release = TerminalRelease::Logout(controller.transport);
-        // Nothing is fenced yet when no transition id can be minted.
-        let token = {
-            let mut runtime = self.runtime.lock().await;
-            if channel_switch
-                && let Some(lock) = self.switch_encounter_lock(&runtime, actor, session)
-            {
-                return Err(lock);
-            }
-            let Ok(token) = release.fence(&mut runtime) else {
-                operator_event("event=logout_busy stage=release_fence");
-                return Ok(LogoutReply::Result(LogoutResult::Busy));
-            };
-            token
-        };
-        let mut hold = FenceHold::new(session, token);
-        let budget = AdmissionRetryBudget::for_command(self.root);
-        // Reserve one normal durability pass within the production idle probe cadence.
-        let holder_wait_deadline = tokio::time::Instant::now()
-            + super::connection::IDLE_LIVENESS
-                .interval
-                .saturating_sub(crate::durability::DB_PASS_DEADLINE);
-        let familiar_checkout = AdmissionRetryBudget {
-            deadline: holder_wait_deadline,
-            ..AdmissionRetryBudget::for_command(self.root)
-        };
-        let mut progress = super::composed_admission::ReleaseProgress {
-            familiar_checkout: Some(&familiar_checkout),
-            ..Default::default()
-        };
-        let mut blocking_pass = None;
-        let mut waited_for_pass = false;
         let started = tokio::time::Instant::now();
-        let step = loop {
-            let step = Box::pin(self.release_attempt(
+        let mut budget = AdmissionRetryBudget::for_command(self.root);
+        let mut wait = LogoutFenceWait::for_budget("logout_release", &budget);
+        let mut attempts = 0;
+        let mut settled_death = None;
+        loop {
+            if !self.settle_paid_quest_callbacks(session).await {
+                return Ok(LogoutReply::Result(LogoutResult::Busy));
+            }
+            // Nothing is fenced yet when no transition id can be minted.
+            let token = {
+                let mut runtime = self.runtime.lock().await;
+                if attempts > 0 && budget.check_deadline().is_err() {
+                    break;
+                }
+                if self.has_pending_paid_quest_callback(session) {
+                    return Ok(LogoutReply::Result(LogoutResult::Busy));
+                }
+                if channel_switch
+                    && let Some(lock) = self.switch_encounter_lock(&runtime, actor, session)
+                {
+                    return Err(lock);
+                }
+                let Ok(token) = release.fence(&mut runtime) else {
+                    operator_event("event=logout_busy stage=release_fence");
+                    return Ok(LogoutReply::Result(LogoutResult::Busy));
+                };
+                token
+            };
+            let mut hold = FenceHold::new(session, token);
+            let mut kills = None;
+            attempts += 1;
+            // The release future contains the full sequence of actor-end saves.
+            // Keep it out of the nested checkout-observation future's stack frame.
+            let attempt = Box::pin(self.release_attempt(
                 &admitted,
                 &store,
                 release,
                 &mut hold,
-                &mut progress,
-            ))
-            .await;
-            let ReleaseAttempt::Retry(stage) = step else {
-                break step;
-            };
-            #[cfg(test)]
-            if matches!(stage, "conditions" | "conditions_holder") {
-                let _ = LOGOUT_RELEASE_PROBE.try_with(|probe| {
-                    probe
-                        .retry_count
-                        .fetch_add(1, std::sync::atomic::Ordering::Relaxed);
-                    if probe
-                        .first_retry
-                        .set(ReleaseRetryStage::ConditionsHolder)
-                        .is_ok()
-                    {
-                        probe.retry_observed.notify_one();
-                    }
-                });
-            }
-            let holder = self
-                .root
-                .checked_out_pass_site()
-                .map_or_else(|| "none".to_owned(), |site| site.to_string());
-            operator_event(&format!(
-                "event=logout_release_retry stage={stage} ms={} holder={holder}",
-                started.elapsed().as_millis()
+                &mut settled_death,
+                &mut kills,
             ));
-            if stage == "familiar" {
-                // That owner already waited on checkout misses through the shared bound.
-                // An inconclusive write stays retained for the next reconciliation.
-                break step;
-            }
-            if !waited_for_pass {
-                blocking_pass = self
-                    .root
-                    .checked_out_pass_deadline()
-                    .map(|deadline| deadline.min(holder_wait_deadline))
-                    .filter(|deadline| *deadline > budget.deadline)
-                    .or(blocking_pass);
-            }
-            let now = tokio::time::Instant::now();
-            if now + budget.backoff >= budget.deadline
-                && let Some(deadline) = blocking_pass.take()
-            {
-                // The normal window can end before a pass already in flight has returned
-                // the shared holder. Keep our turn and retry once when it returns or expires.
-                waited_for_pass = true;
-                if !self.root.is_ready()
-                    && now < deadline
-                    && !self.root.wait_holder_turn(now, deadline).await
-                {
-                    let _ = tokio::time::timeout_at(deadline, self.root.await_ready()).await;
+            let step = LogoutFenceWait::attempt(&mut wait, attempt).await;
+            return Ok(match step {
+                ReleaseAttempt::Done(GraceExpiryResult::Released) => {
+                    LogoutFenceWait::recovered(wait);
+                    LogoutReply::Result(LogoutResult::Accepted)
                 }
-                continue;
-            }
-            if !budget
-                .retries_unavailable(AdmissionRefusal::Unavailable)
-                .await
-            {
-                break step;
-            }
-        };
-        // The retry budget's foreground demand and waiter belong to this phase.
-        // Settlement uses its own holder ticket after the retry phase releases them.
-        drop(budget);
-        Ok(match step {
-            ReleaseAttempt::Done(GraceExpiryResult::Released) => {
-                LogoutReply::Result(LogoutResult::Accepted)
-            }
-            // The session is not this logout's to end, and its fence is lifted.
-            ReleaseAttempt::Done(GraceExpiryResult::NotApplicable) => {
-                operator_event("event=logout_busy stage=release_not_applicable");
-                LogoutReply::Result(LogoutResult::Busy)
-            }
-            // A refused fence, or a committed release whose actor could not be removed: the
-            // lifecycle reconciles from the row.
-            ReleaseAttempt::Done(GraceExpiryResult::Unknown) => {
-                operator_event("event=logout_unknown stage=release_attempt kind=unknown");
-                LogoutReply::Unknown
-            }
-            ReleaseAttempt::Retry("conditions_holder") if !channel_switch => {
-                operator_event(
-                    "event=logout_busy stage=release_retry_exhausted phase=condition_save",
-                );
-                let lifted = self.states.fence_holders.lift(
-                    &mut *self.runtime.lock().await,
-                    actor,
-                    &mut hold,
-                );
-                if lifted.is_ok() {
+                ReleaseAttempt::Done(GraceExpiryResult::NotApplicable) => {
+                    operator_event("event=logout_busy stage=release_not_applicable");
                     LogoutReply::Result(LogoutResult::Busy)
-                } else {
-                    self.states.fence_holders.keep(hold);
+                }
+                ReleaseAttempt::Done(GraceExpiryResult::Unknown) => {
+                    operator_event("event=logout_unknown stage=release_attempt kind=unknown");
                     LogoutReply::Unknown
                 }
-            }
-            ReleaseAttempt::Retry(_) => match self.settle_unended(&store, actor, &mut hold).await {
-                UnendedSettle::Lifted => {
-                    operator_event(&format!(
-                        "event=logout_busy stage=release_retry_lifted ms={}",
-                        started.elapsed().as_millis()
-                    ));
-                    LogoutReply::Result(LogoutResult::Busy)
+                ReleaseAttempt::Unknown => {
+                    self.states.fence_holders.keep(hold);
+                    operator_event("event=logout_unknown stage=release_attempt kind=unknown");
+                    LogoutReply::Unknown
                 }
-                UnendedSettle::Terminal => {
-                    match self
-                        .retire_reconciled(controller.account_id, session, actor)
-                        .await
-                    {
-                        GraceExpiryResult::Released => LogoutReply::Result(LogoutResult::Accepted),
-                        _ => {
-                            operator_event("event=logout_unknown stage=retire kind=unknown");
+                ReleaseAttempt::Retry(stage) => {
+                    match self.settle_unended(&store, actor, &mut hold).await {
+                        UnendedSettle::Lifted => {
+                            if channel_switch
+                                || matches!(
+                                    stage,
+                                    "release_familiar_save" | "release_offline_training"
+                                )
+                            {
+                                log_release_busy(stage, None);
+                                return Ok(LogoutReply::Result(LogoutResult::Busy));
+                            }
+                            let remaining = budget
+                                .deadline
+                                .saturating_duration_since(tokio::time::Instant::now());
+                            if remaining <= budget.backoff {
+                                budget.backoff = super::HOLDER_RETRY_FLOOR;
+                            }
+                            if LogoutFenceWait::retry(
+                                &mut wait,
+                                &budget,
+                                AdmissionRefusal::Unavailable,
+                                true,
+                            )
+                            .await
+                            {
+                                if let Err(reply) = self.logout_preflight(admitted).await {
+                                    return Ok(reply);
+                                }
+                                continue;
+                            }
+                            log_release_busy(stage, None);
+                            // The fence is lifted. Wait out any remainder shorter than the
+                            // minimum retry interval before reporting exhaustion.
+                            tokio::time::sleep_until(budget.deadline).await;
+                            break;
+                        }
+                        UnendedSettle::Terminal => {
+                            match self
+                                .retire_reconciled(controller.account_id, session, actor)
+                                .await
+                            {
+                                GraceExpiryResult::Released => {
+                                    LogoutFenceWait::recovered(wait);
+                                    LogoutReply::Result(LogoutResult::Accepted)
+                                }
+                                _ => {
+                                    operator_event(
+                                        "event=logout_unknown stage=retire kind=unknown",
+                                    );
+                                    LogoutReply::Unknown
+                                }
+                            }
+                        }
+                        UnendedSettle::Unknown => {
+                            self.states.fence_holders.keep(hold);
+                            operator_event("event=logout_unknown stage=logout_settle kind=unknown");
                             LogoutReply::Unknown
                         }
                     }
                 }
-                UnendedSettle::Unknown => {
-                    self.states.fence_holders.keep(hold);
-                    operator_event("event=logout_unknown stage=logout_settle kind=unknown");
-                    LogoutReply::Unknown
-                }
-            },
-            ReleaseAttempt::Unknown => {
-                self.states.fence_holders.keep(hold);
-                operator_event("event=logout_unknown stage=release_attempt kind=unknown");
-                LogoutReply::Unknown
-            }
-        })
+            });
+        }
+        operator_event(&format!(
+            "event=logout_busy stage=release_retry_exhausted attempts={attempts} waited_ms={}",
+            started.elapsed().as_millis()
+        ));
+        operator_event(&format!(
+            "event=logout_busy stage=release_retry_lifted attempts={attempts} elapsed_ms={} bound_ms={}",
+            started.elapsed().as_millis(),
+            super::COMMAND_HOLDER_WINDOW.as_millis(),
+        ));
+        Ok(LogoutReply::Result(LogoutResult::Busy))
     }
     /// §1.6: a session whose current row is TERMINAL when its transport loss is committed ended
     /// in a release whose acknowledgement was lost. Its actor is retired: Premium release, the
@@ -809,6 +824,20 @@ impl LogoutFenceWait {
 }
 
 impl AdmissionRetryBudget<'_> {
+    pub(super) async fn retry_holder<T, E, Fut>(
+        &self,
+        mut step: impl FnMut() -> Fut,
+        is_holder_busy: impl Fn(&E) -> bool,
+    ) -> Result<T, E>
+    where
+        Fut: std::future::Future<Output = Result<T, E>>,
+    {
+        self.retry_borrowing_holder(async || step().await, is_holder_busy)
+            .await
+    }
+}
+
+impl AdmissionRetryBudget<'_> {
     /// Retry only a holder acquisition failure. Storage and ambiguous commit failures
     /// retain their original outcome; neither is evidence that replay is safe.
     /// Each attempt returns its own future, without borrowing mutable callback
@@ -823,62 +852,48 @@ impl AdmissionRetryBudget<'_> {
         Fut: std::future::Future<Output = Result<T, crate::durability::DurabilityError>>,
     {
         use crate::durability::DurabilityError;
-        let busy = |error: &DurabilityError| matches!(error, DurabilityError::RootUnavailable);
-        let mut wait = None;
-        let result = loop {
-            match step().await {
-                Err(error) if busy(&error) => {
-                    wait.get_or_insert_with(|| {
-                        (
-                            tokio::time::Instant::now(),
-                            self.root.and_then(
-                                crate::durability::DurabilityRoot::checked_out_semantic_pass,
-                            ),
+        let mut wait = LogoutFenceWait::for_budget(stage, self);
+        loop {
+            match LogoutFenceWait::attempt(&mut wait, step()).await {
+                Ok(value) => {
+                    LogoutFenceWait::recovered(wait);
+                    return Ok(value);
+                }
+                Err(error) => {
+                    if matches!(error, DurabilityError::RootUnavailable)
+                        && LogoutFenceWait::retry(
+                            &mut wait,
+                            self,
+                            AdmissionRefusal::Unavailable,
+                            true,
                         )
-                    });
-                    if !self
-                        .retries_unavailable_with_cause(AdmissionRefusal::Unavailable, true)
                         .await
                     {
-                        break Err(error);
+                        continue;
                     }
+                    let kind = match &error {
+                        DurabilityError::RootUnavailable => "holder_busy",
+                        DurabilityError::Database(_)
+                        | DurabilityError::Migration(_)
+                        | DurabilityError::SchemaIncompatible(_) => "storage",
+                        DurabilityError::RootPassDeadlineExceeded
+                        | DurabilityError::CommitTransactionTimeout => "deadline",
+                        DurabilityError::CommitOutcomeUnknown => "commit_unknown",
+                        DurabilityError::SessionUseAuthorization(_)
+                        | DurabilityError::CommitRejected => "authority",
+                        DurabilityError::InvalidStoredState
+                        | DurabilityError::InvalidConfiguration
+                        | DurabilityError::AdmissionGameSessionLedgerExhausted => "invalid_state",
+                        DurabilityError::Unavailable | DurabilityError::RootTaskFailed => {
+                            "unavailable"
+                        }
+                    };
+                    operator_event(&format!(
+                        "event=session_durability_failed stage={stage} kind={kind}"
+                    ));
+                    return Err(error);
                 }
-                result => break result,
             }
-        };
-        if let Some((started, holder)) = wait {
-            let owner = holder.map_or_else(|| "none".to_owned(), |(site, _)| site.to_string());
-            let waited_ms = started.elapsed().as_millis();
-            let outcome = if result.as_ref().is_err_and(busy) {
-                "holder_busy"
-            } else {
-                "retry_finished"
-            };
-            operator_event(&format!(
-                "event=session_durability_wait purpose={stage} owner={owner} waited_ms={waited_ms} outcome={outcome}"
-            ));
         }
-        if let Err(error) = &result {
-            let kind = match error {
-                DurabilityError::RootUnavailable => "holder_busy",
-                DurabilityError::Database(_)
-                | DurabilityError::Migration(_)
-                | DurabilityError::SchemaIncompatible(_) => "storage",
-                DurabilityError::RootPassDeadlineExceeded
-                | DurabilityError::CommitTransactionTimeout => "deadline",
-                DurabilityError::CommitOutcomeUnknown => "commit_unknown",
-                DurabilityError::SessionUseAuthorization(_) | DurabilityError::CommitRejected => {
-                    "authority"
-                }
-                DurabilityError::InvalidStoredState
-                | DurabilityError::InvalidConfiguration
-                | DurabilityError::AdmissionGameSessionLedgerExhausted => "invalid_state",
-                DurabilityError::Unavailable | DurabilityError::RootTaskFailed => "unavailable",
-            };
-            operator_event(&format!(
-                "event=session_durability_failed stage={stage} kind={kind}"
-            ));
-        }
-        result
     }
 }

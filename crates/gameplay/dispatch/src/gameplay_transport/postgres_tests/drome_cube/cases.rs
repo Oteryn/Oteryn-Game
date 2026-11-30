@@ -75,7 +75,7 @@ pub(super) fn reward_notice(
     )))
 }
 
-pub(super) fn intent(index: &ItemDefinitionIndex) -> TestResult<UseIntent> {
+fn intent(index: &ItemDefinitionIndex) -> TestResult<UseIntent> {
     let definition = index
         .definition_ref(
             "Item",
@@ -133,7 +133,6 @@ pub(super) async fn handle_replay(
                 use_with_map_item: None,
                 use_with_position: None,
             },
-            None,
             None,
         )
         .await
@@ -243,7 +242,6 @@ pub(super) async fn concurrent(
             },
             intent.clone(),
             Some(ItemKey::Instance(id(110))),
-            None,
         )
     };
     let mut first = std::pin::pin!(attempt(1));

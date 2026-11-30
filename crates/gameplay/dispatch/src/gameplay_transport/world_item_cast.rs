@@ -775,7 +775,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         // rather than inventing a charge donor, corpse or Chameleon target.
         if !matches!(key, "random_item_grant" | "conjure") {
             return NativeCastDispatch::Outcome(SpellCastOutcome {
-                refresh_inventory: false,
                 disposition: SpellCastDisposition::NotAvailable,
                 vitals: None,
             });
@@ -855,9 +854,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             intent,
         ) {
             Ok(Some(_)) => {
-                // A recovered command can still owe the connection its item view.
                 return NativeCastDispatch::Outcome(SpellCastOutcome {
-                    refresh_inventory: true,
                     disposition: SpellCastDisposition::Cast,
                     vitals: super::observe_vitals(&runtime, &states, actor, session),
                 });
@@ -910,7 +907,6 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                 session,
             ),
         );
-        let objects = self.door.lock().await;
         let Ok(pass) = self.root.try_issue_semantic_pass() else {
             let (leftover, parked) = writer.finish();
             super::PendingSpellMarker::settle(
@@ -928,6 +924,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
         // await. Deadline cancellation cannot discard the original occurrence:
         // before the commit window it stays in the context, after it the window
         // parks it in the lane.
+        let objects = self.door.lock().await;
         let mut context = (self, access, writer, Some((runtime, states, objects)));
         let result=pass.run_with_context(&mut context,move|holder,deadline,ctx|Box::pin(async move{
             let (owner,access,writer,guards)=ctx;
@@ -949,8 +946,11 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     None=>return Err(DurabilityError::Unavailable),
                 };
                 let state=states.get(runtime,actor,session).ok_or(DurabilityError::Unavailable)?;
+                // Read access and prepare the cast on the same owner clock. SQL latency
+                // must not move a request that was still cooling across its deadline.
+                let now=owner.owner_now();
                 let owned=load_owned_cast_facts_in_transaction(&mut tx,owner.root,owner.character,owner.holder,&item_fence,
-                    command,runtime,actor,state,active,*access,owner.owner_now().get()).await.map_err(|_|DurabilityError::Unavailable)?;
+                    command,runtime,actor,state,active,*access,now.get()).await.map_err(|_|DurabilityError::Unavailable)?;
                 if pending.is_none(){
                     let decision=oteryn_simulation_determinism::DecisionOccurrenceId::from_bytes(nonce(
                         b"oteryn:world-item-draw:v1",actor,session,command_id,&[]));
@@ -966,8 +966,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                         }
                     };
                     let prepared=match prepare_item_grant(&mut tx,&authority,runtime,states,room,objects,content,owned.clone(),
-                        spell,intent,fence,command,owner.owner_now(),&mut draw).await{
-                        Ok(p)=>p,Err(disposition)=>return Ok(NativeCastDispatch::Outcome(SpellCastOutcome{refresh_inventory:false,disposition,vitals:None})),
+                        spell,intent,fence,command,now,&mut draw).await{
+                        Ok(p)=>p,Err(disposition)=>return Ok(NativeCastDispatch::Outcome(SpellCastOutcome{disposition,vitals:None})),
                     };
                     if invalid_draw{return Err(DurabilityError::Unavailable);}
                     *pending=Some(prepared);
@@ -1003,8 +1003,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     // The writer holds the exact-command lock and found no historical receipt.
                     // Only a successful rollback proves this attempt cannot later COMMIT.
                     tx.rollback().await.map_err(|_|DurabilityError::Unavailable)?;
-                    let mut runtime=owner.runtime.try_lock().map_err(|_| DurabilityError::Unavailable)?;
-                    let mut states=owner.states.spell_states.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+                    let mut runtime=owner.runtime.lock().await;
+                    let mut states=owner.states.spell_states.lock().await;
                     if attempt.physical.will_apply(){
                         runtime.release_definitely_uncommitted_spell_batch(&attempt.physical)
                             .map_err(|_|DurabilityError::Unavailable)?;
@@ -1012,7 +1012,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
                     states.presentations.as_mut().ok_or(DurabilityError::Unavailable)?
                         .release_definitely_uncommitted(&attempt.presentation);
                     *pending=None;
-                    return Ok(NativeCastDispatch::Outcome(SpellCastOutcome{refresh_inventory:false,disposition:SpellCastDisposition::Rejected,
+                    return Ok(NativeCastDispatch::Outcome(SpellCastOutcome{disposition:SpellCastDisposition::Rejected,
                         vitals:super::observe_vitals(&runtime,&states,actor,session)}));
                 }
                 Err(_)=>return Err(DurabilityError::Unavailable),
@@ -1063,8 +1063,8 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             // From here every early return parks the attempt through the window's Drop.
             let training=training.map(|p|p.after_commit(&proof)).transpose().map_err(|_|DurabilityError::InvalidStoredState)?;
             let receipt=training.as_ref().map(|r|match r{BuildCommitOutcome::Committed(r)|BuildCommitOutcome::AlreadyCommitted(r)=>r});
-            let mut runtime=owner.runtime.try_lock().map_err(|_| DurabilityError::Unavailable)?;
-            let mut states=owner.states.spell_states.try_lock().map_err(|_| DurabilityError::Unavailable)?;
+            let mut runtime=owner.runtime.lock().await;
+            let mut states=owner.states.spell_states.lock().await;
             // Phase 1: every fallible check borrows the attempt; nothing moves.
             let checked={
                 let attempt=window.attempt();
@@ -1087,7 +1087,7 @@ impl super::super::ComposedFreshAdmission<'_, '_, '_> {
             if receipt.applied && let Some(presentations)=states.presentations.as_mut(){
                 presentations.install_preflighted(attempt.presentation,&receipt);
             }
-            Ok(NativeCastDispatch::Outcome(SpellCastOutcome{refresh_inventory:true,disposition:SpellCastDisposition::Cast,
+            Ok(NativeCastDispatch::Outcome(SpellCastOutcome{disposition:SpellCastDisposition::Cast,
                 vitals:super::observe_vitals(&runtime,&states,actor,session)}))
         })).await;
         let (_, _, writer, guards) = context;

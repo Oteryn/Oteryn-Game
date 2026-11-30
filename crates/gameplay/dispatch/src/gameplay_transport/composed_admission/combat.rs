@@ -16,6 +16,45 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         } else {
             None
         };
+        let rejected = oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
+        let player = {
+            let runtime = self.runtime.lock().await;
+            target.and_then(|named| {
+                runtime
+                    .visible_entities()
+                    .players
+                    .iter()
+                    .find(|player| {
+                        player.actor.placement_identity() == named.identity
+                            && player.generation == named.generation
+                            && player.actor != actor
+                    })
+                    .map(|player| player.actor)
+            })
+        };
+        let pvp = if let Some(player) = player {
+            let Ok(id) = crate::foundation::CommandId::new(command_id) else {
+                return rejected;
+            };
+            let Ok(Some(fence)) = self
+                .root
+                .read_command_gameplay_fence(self.character, game_session_id)
+                .await
+            else {
+                return rejected;
+            };
+            let Ok(pass) = self.root.issue_command_semantic_pass().await else {
+                return rejected;
+            };
+            Some((
+                player,
+                crate::foundation::CommandRef::new(game_session_id, id),
+                fence,
+                pass,
+            ))
+        } else {
+            None
+        };
         let now = self.owner_now();
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
@@ -52,23 +91,46 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return oteryn_protocol_oteryn::attack::AttackIntentDisposition::TargetNotVisible;
         }
-        if let Some(permit) = permit.as_ref()
-            && !self
-                .pvp_selection_allowed(
-                    permit,
-                    &runtime,
-                    &states,
-                    room,
-                    actor,
-                    game_session_id,
-                    command_id,
-                    target,
+        if let Some((player, command, fence, pass)) = pvp {
+            if !states.current_cooldown_transport(
+                actor,
+                game_session_id,
+                fence.connection_generation.get(),
+            ) {
+                return rejected;
+            }
+            let (Some(permit), Some(room)) = (permit.as_ref(), room) else {
+                return rejected;
+            };
+            let modes = self
+                .states
+                .attack
+                .lock()
+                .await
+                .expert_modes(actor, game_session_id);
+            let objects = self.door.lock().await;
+            if !self
+                .pvp_target_legal_with_pass(
+                    permit, &runtime, &states, room, &objects, actor, player, command, modes,
+                    fence, pass,
                 )
                 .await
-        {
-            return oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected;
+                .is_ok_and(|result| result.is_some())
+            {
+                return rejected;
+            }
+        } else if target.is_some_and(|named| {
+            runtime.visible_entities().players.iter().any(|player| {
+                player.actor.placement_identity() == named.identity
+                    && player.generation == named.generation
+                    && player.actor != actor
+            })
+        }) {
+            // The target became a player after classification. Require a fresh
+            // selection with the fenced PvP check.
+            return rejected;
         }
-        let disposition = self.states.attack.lock().await.set_target(
+        self.states.attack.lock().await.set_target(
             &runtime,
             room,
             actor,
@@ -76,16 +138,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             now,
             target,
             command_id,
-        );
-        drop(states);
-        drop(runtime);
-        drop(permit);
-        if target.is_some()
-            && disposition == oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
-        {
-            self.refresh_attack_weapon(actor, game_session_id).await;
-        }
-        disposition
+        )
     }
 
     pub(in crate::gameplay_transport) async fn set_fight_modes(
@@ -115,11 +168,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         game_session_id: GameSessionId,
     ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
-        let now = self.owner_now();
         // ATTACK-1b lock order: runtime, spell states, attack.
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
         let mut attack = self.states.attack.lock().await;
+        // Sample the deadlines after waiting for their owners.
+        let now = self.owner_now();
         attack.settle_pacified_target(&runtime, &states, actor, game_session_id);
         attack.settle_invisible_target(&runtime, &states, actor, game_session_id, now);
         let mut state = attack.combat_state(actor, game_session_id, now);
@@ -132,7 +186,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         game_session_id: GameSessionId,
     ) -> Option<oteryn_protocol_oteryn::attack::ActorCombatState> {
-        self.refresh_swing_weapon(actor, game_session_id).await;
+        if !self.ensure_source_map_initialized().await {
+            // A deferred map pass still has a current combat deadline to publish.
+            return self.observe_combat_state(actor, game_session_id).await;
+        }
+        self.refresh_attack_weapon(actor, game_session_id).await;
         self.drain_auto_attacks().await;
         let _ = self.drain_kill_rewards(game_session_id).await;
         self.observe_combat_state(actor, game_session_id).await

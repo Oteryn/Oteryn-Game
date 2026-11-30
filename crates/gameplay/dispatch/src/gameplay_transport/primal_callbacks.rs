@@ -243,6 +243,10 @@ impl PrimalCallbacks {
             .map(|expiry| expiry.source_transaction_id)
             .collect()
     }
+    pub(super) fn needs_step_resolution(&self) -> bool {
+        !self.steps.is_empty()
+    }
+
     pub(super) fn has_pending_step(
         &self,
         actor: ExactActorRef,
@@ -1179,10 +1183,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                         .await
                         .ok_or(crate::durability::DurabilityError::Unavailable)?;
                     {
-                        let mut runtime = admission
-                            .runtime
-                            .try_lock()
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                        let mut runtime = admission.runtime.lock().await;
                         let mut states = admission
                             .states
                             .spell_states
@@ -1367,10 +1368,7 @@ impl super::ComposedFreshAdmission<'_, '_, '_> {
                         .await
                         .ok_or(crate::durability::DurabilityError::Unavailable)?;
                     {
-                        let mut runtime = owner
-                            .runtime
-                            .try_lock()
-                            .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+                        let mut runtime = owner.runtime.lock().await;
                         let mut states = owner
                             .states
                             .spell_states

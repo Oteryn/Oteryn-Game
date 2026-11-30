@@ -1,4 +1,5 @@
 //! Tutorial step interception around the existing owner movement path.
+use super::actor_spell::ChannelSpellStates;
 use super::*;
 
 mod autowalk;
@@ -7,6 +8,37 @@ pub use autowalk::{AutoWalkRoute, AutoWalkTarget};
 pub(super) mod monster_trap;
 pub(super) mod special_movement;
 pub(super) mod underwater_drown;
+
+pub(super) struct PlayerBundleDoors<'a> {
+    facts: &'a crate::map::facts::BundleFacts,
+    level: Option<u32>,
+}
+
+impl crate::map::floor::CellBlocker for PlayerBundleDoors<'_> {
+    fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
+        self.facts.doors_block_player(cell, self.level.unwrap_or(0))
+    }
+
+    fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {
+        matches!(requirement, crate::map::door::DoorEntryRequirement::Level(required)
+            if self.level.is_some_and(|level| level >= required))
+    }
+}
+
+pub(super) fn player_bundle_doors<'a>(
+    facts: &'a crate::map::facts::BundleFacts,
+    states: &ChannelSpellStates,
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    session: GameSessionId,
+) -> PlayerBundleDoors<'a> {
+    PlayerBundleDoors {
+        facts,
+        level: states
+            .get(runtime, actor, session)
+            .map(|state| state.character_facts().level),
+    }
+}
 
 fn snowbunny_progress_operation(
     snow_origin: bool,
@@ -28,28 +60,6 @@ fn snowbunny_progress_operation(
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
-    /// Acquire the Channel guards before attempting checkout. A miss drops
-    /// both guards before the holder queue waits and revalidates the turn.
-    pub(super) async fn lock_field_step_turn(
-        &self,
-    ) -> Result<
-        (
-            tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
-            tokio::sync::MutexGuard<'_, actor_spell::ChannelSpellStates>,
-            crate::durability::IssuedSemanticPass,
-        ),
-        AdmissionRefusal,
-    > {
-        AdmissionRetryBudget::for_command(self.root)
-            .retry_admission_checkout(async || {
-                let runtime = self.runtime.lock().await;
-                let states = self.states.spell_states.lock().await;
-                let pass = self.try_field_step_pass()?;
-                Ok((runtime, states, pass))
-            })
-            .await
-    }
-
     pub(super) async fn ordinary_paced_step(
         &self,
         actor: ExactActorRef,
@@ -101,10 +111,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         self.refresh_cyclopedia_speed(actor, session).await;
         let equipment = self.read_movement_equipment(actor, session).await;
         let optional_pvp = self.special_movement_policy(&permit, actor, session).await;
-        // Source-qualified blood callbacks need the durable tile read even
-        // without field capability 30. Lock contention and checkout contention
-        // must never wait while owning each other's resource.
-        let can_read_field = self
+        // Checkout may wait for background durability work. Never wait under
+        // the Channel runtime or spell-state guards; SQL work itself runs once.
+        // Source-qualified blood callbacks also need this read without optional
+        // field capability 30. This is only checkout routing; the locked owner
+        // still proves the current runtime pin and exact scoped Ground custody.
+        let field_pass = if self
             .active_generation
             .and_then(|active| active.native_gameplay())
             .is_some_and(|native| {
@@ -115,28 +127,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .binary_search(&30)
                         .is_ok()
                     || native.qualifies_soul_war_callbacks(native.source_digest())
-            });
-        let (mut runtime, mut states, field_pass) = if can_read_field {
-            let acquired = self.lock_field_step_turn().await;
-            match acquired {
-                Ok((runtime, states, pass)) => (runtime, states, Ok(pass)),
-                Err(refusal) => {
-                    // Some landings bypass field reads. Let their ordinary movement
-                    // path decide from current state even if the holder stayed busy.
-                    (
-                        self.runtime.lock().await,
-                        self.states.spell_states.lock().await,
-                        Err(refusal),
-                    )
-                }
-            }
+            }) {
+            self.acquire_field_step_pass().await
         } else {
-            (
-                self.runtime.lock().await,
-                self.states.spell_states.lock().await,
-                Err(AdmissionRefusal::Rejected),
-            )
+            Err(crate::gameplay_transport::connection::AdmissionRefusal::Rejected)
         };
+        // Lock order (§1.2): the lane before any Channel guard.
+        let mut runtime = self.runtime.lock().await;
+        let mut states = self.states.spell_states.lock().await;
         // A periodic condition turn may finish while this step waits for the
         // lane or Channel locks. Sample time only after acquiring its owners;
         // field entry must not predate the condition predecessor it observes.
@@ -243,8 +241,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             StepDirection::SouthWest => CardinalStep::SouthWest,
             StepDirection::NorthWest => CardinalStep::NorthWest,
         };
-        // The closed bundle doors are read live per candidate cell, not collected per step: a
-        // teleport landing never relocates a player onto one (WORLD-INTERACTION-0 §6.6).
+        // Check live doors and the entrant's level per candidate cell, including
+        // floor changes and teleport landings.
         let (none, bundle_doors, legacy);
         let blocking: &dyn crate::map::floor::CellBlocker = if self
             .rooms()
@@ -254,15 +252,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             none = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
             &none
         } else if let Some(map) = self.bundle_map() {
-            bundle_doors = crate::map::floor::BundleDoors(&map.facts);
+            bundle_doors = player_bundle_doors(&map.facts, &states, &runtime, actor, session);
             &bundle_doors
         } else {
-            let Ok(doors) = self.door.try_lock() else {
-                drop((states, runtime));
-                let _ = Self::return_unused_field_step_pass(field_pass).await;
-                return (StepOutcome::rejected(), None);
-            };
-            legacy = doors.blocking_cells().clone();
+            legacy = self.door.lock().await.blocking_cells().clone();
             &legacy
         };
         let pvp_blocking = super::pvp_live::PvpBlocker {
@@ -275,7 +268,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             map: self.bundle_map(),
             callbacks: self.callback_content(),
         };
-        let blocking: &dyn crate::map::floor::CellBlocker = &callback_portals;
+        let door_access = PlayerDoorAccess {
+            inner: &callback_portals,
+            level: states
+                .get(&runtime, actor, session)
+                .map(|state| state.character_facts().level),
+            states: &self.states,
+            session,
+        };
+        let blocking: &dyn crate::map::floor::CellBlocker = &door_access;
         let equipped_speed_delta = equipment
             .as_ref()
             .and_then(|read| read.current_delta(&runtime, &states, actor, session));
@@ -368,6 +369,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match outcome {
             Ok((snapshot, duration)) => {
+                self.states.quest_callbacks.retire_koshei_visit(
+                    &runtime,
+                    actor,
+                    session,
+                    Some(snapshot.position()),
+                );
                 // Crystal hazard_primal.lua:23-55: actual accepted STEP consumes
                 // the exact physical pod, with HP owned by this same player turn.
                 super::primal_pods::step(
@@ -583,4 +590,55 @@ fn nbroute_step_rejections_have_closed_schema_operator_evidence() -> Result<(), 
     assert_eq!(body.matches("StepOutcome::rejected()").count(), 11);
     assert_eq!(body.matches("operator_event(").count(), 11);
     Ok(())
+}
+
+pub(super) struct PlayerDoorAccess<'a> {
+    pub(super) inner: &'a dyn crate::map::floor::CellBlocker,
+    pub(super) level: Option<u32>,
+    pub(super) states: &'a channel_states::ChannelSessionStates,
+    pub(super) session: GameSessionId,
+}
+
+impl crate::map::floor::CellBlocker for PlayerDoorAccess<'_> {
+    fn blocks(&self, cell: crate::content::LogicalCell) -> bool {
+        self.inner.blocks(cell)
+    }
+
+    fn admits_door_entry(&self, requirement: crate::map::door::DoorEntryRequirement) -> bool {
+        self.states
+            .admits_door_requirement(self.session, self.level, requirement)
+    }
+
+    fn owns_native_transition(&self, cell: crate::content::LogicalCell) -> bool {
+        self.inner.owns_native_transition(cell)
+    }
+
+    fn suppresses_native_teleport(&self, cell: crate::content::LogicalCell) -> bool {
+        self.inner.suppresses_native_teleport(cell)
+    }
+}
+
+impl channel_states::ChannelSessionStates {
+    pub(super) fn door_storage_met(&self, session: GameSessionId, action: u16) -> bool {
+        self.quest_sessions.lock().ok().is_some_and(|sessions| {
+            sessions
+                .get(&session)
+                .and_then(|quest| quest.copy.as_ref())
+                .is_some_and(|copy| copy.meets_door_storage(action))
+        })
+    }
+
+    pub(super) fn admits_door_requirement(
+        &self,
+        session: GameSessionId,
+        level: Option<u32>,
+        requirement: crate::map::door::DoorEntryRequirement,
+    ) -> bool {
+        use crate::map::door::DoorEntryRequirement;
+        match requirement {
+            DoorEntryRequirement::MissingAction => false,
+            DoorEntryRequirement::Level(required) => level.is_some_and(|level| level >= required),
+            DoorEntryRequirement::Storage(action) => self.door_storage_met(session, action),
+        }
+    }
 }

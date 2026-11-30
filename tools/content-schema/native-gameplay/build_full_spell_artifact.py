@@ -25,8 +25,8 @@ FORMAL = '47dfd51f45280a59a1d3e50ba7edd573d7234446'
 VOCATIONS = ('druid', 'knight', 'monk', 'paladin', 'sorcerer')
 LIMITS = {'catalog': 32 * 1024**2, 'source_selection': 256 * 1024,
           'creature_profiles': 8 * 1024**2, 'presentation_profiles': 8 * 1024**2,
-          # Match MAX_ITEM_PROFILES in native_gameplay.rs.
-          'item_profiles': 24 * 1024**2, 'spell_appearances': 8 * 1024**2,
+          # Match existing production MAX_ITEM_PROFILES (native_gameplay.rs:73).
+          'item_profiles': 16 * 1024**2, 'spell_appearances': 8 * 1024**2,
           'build_training': 8 * 1024**2, 'familiar_config': 4096,
           'familiar_defenses': 32 * 1024, 'wheel_profile': 64 * 1024,
           'source_world': 8 * 1024**2, 'progression': 256 * 1024,
@@ -262,8 +262,8 @@ def checked_boss_corpse_capture():
             or capture['source_revision'] != corpses.PIN
             or capture['sources'] != sources
             or capture['roots'] != sorted(corpses.ROOT_IDS)
-            or len(capture['decay_chains']) != 55
-            or len(capture['records']) != 199):
+            or len(capture['decay_chains']) != 56
+            or len(capture['records']) != 203):
         raise ValueError('Elder terminal source capture authority mismatch')
     chains = capture['decay_chains']
     if any(not isinstance(chain, list) or not 1 <= len(chain) <= 8
@@ -273,7 +273,7 @@ def checked_boss_corpse_capture():
     wanted = {item for chain in chains for item in chain}
     identifiers = [row['production_binding']['external_id'] for row in capture['records']]
     if ([chain[0] for chain in chains] != capture['roots']
-            or len(wanted) != 199 or len(set(identifiers)) != 199
+            or len(wanted) != 203 or len(set(identifiers)) != 203
             or set(identifiers) != {str(item) for item in wanted}):
         raise ValueError('Elder terminal source capture authority mismatch')
     return capture
@@ -612,13 +612,6 @@ def native_corpse_capacity(ref: dict, profile: dict, *, reward_boss: bool = Fals
     # Reward-boss loot stays in personal entitlements; the physical corpse retains
     # its source capacity. Ordinary corpse contents keep GAMEITEM01's 48-entry cap
     # (CORPSE48, owner 2026-11-17), matching CreatureRewardTable's per-creature admission rule.
-    # Canary items.xml:16256-16261 pins 56 slots for the exact dead dragon.
-    # The separate mint and view owners still bound ordinary corpse entries.
-    if (ref['key'] == 'oteryn:item.tibia.i5984' and capacity == 56
-        and profile['admission']['legal_destinations'] == ['Ground']
-        and known_native(physical['pickupable']) is False
-        and profile['admission']['stack_class'] == 'NonStackable'):
-        return capacity
     maximum = 0xffffffff if reward_boss else 48
     return capacity if type(capacity) is int and 1 <= capacity <= maximum else None
 
@@ -725,6 +718,20 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
         import loot_slice_one
         slice_creatures = loot_slice_one.creatures(ROOT)
         loot_slice_one.project_tables(definitions, tables, facts)
+        # Crystal 201189f8 data-global/monster/humans/*_of_the_cult.lua
+        # binds the four Hunter verses to the cultist ranks in order.
+        for rank, source_id, ppm in (
+            ('novice', 6087, 9700),
+            ('acolyte', 6088, 4800),
+            ('adept', 6089, 7000),
+            ('enlightened', 6090, 4900),
+        ):
+            key = f'oteryn:loot.creature.{rank}_of_the_cult'
+            entries = [entry for entry in tables[key]['entries']
+                       if entry['item']['key'] == f'oteryn:item.tibia.i{source_id}']
+            if len(entries) != 1 or (entries[0]['min_count'], entries[0]['max_count']) != (1, 1):
+                raise ValueError(f'Hunter music sheet source binding differs: {key}')
+            entries[0]['probability_ppm'] = ppm
         import nrwicked_profiles
         nrwicked_profiles.bind_hard_loot(ROOT, creatures, definitions, tables)
         import cloot3_item_profiles
@@ -818,6 +825,11 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
     # original static facts, so this producer cannot widen general yield admission.
     qualified_corpses = set()
     for key, ref in corpse_refs.items():
+        # The movable Rat stage is materializable by decay and Animate Dead.
+        # Those Item facts do not qualify Munster's separate reward-boss corpse.
+        if key == 'oteryn:item.tibia.i3994':
+            facts[key].update(materializable=False, container_capacity=None)
+            continue
         profiles = native_by_key.get(key, [])
         if key in yield_keys or len(profiles) != 1:
             continue
@@ -830,7 +842,8 @@ def loot_tables(creatures: dict, creature_definitions: Path = CREATURE_DEFINITIO
     # These exact quest yields already have admitted native pickup and carried
     # profiles. Keep source tables and rates as authored.
     quest_yields = quest_yields | {f'oteryn:item.tibia.i{i}' for i in (
-        3235, 3236, 3237, 3238, 3239, 3240, 3241, 3348, 3403, 5893, 5899, 5925,
+        3235, 3236, 3237, 3238, 3239, 3240, 3241, 3244, 3348, 3403, 5893, 5899, 5925,
+        6087, 6088, 6089, 6090,
     )}
     for key in sorted(quest_yields & yield_keys):
         if not facts[key]['materializable']:

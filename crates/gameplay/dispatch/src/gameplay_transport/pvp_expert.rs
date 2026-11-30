@@ -1,7 +1,7 @@
 //! Session-owned expert fight modes. World and skull facts always come from fenced SQL reads.
-use super::ComposedFreshAdmission;
+use super::{AdmissionRetryBudget, ComposedFreshAdmission};
 use crate::durability::{DurabilityError, pvp_live, spell_item_transaction as item_tx};
-use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId};
+use crate::foundation::{CommandId, CommandRef, ExactActorRef, GameSessionId};
 use oteryn_gameplay_combat_rules::pvp::{ExpertMode as RuleMode, WorldPvpType};
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
@@ -16,51 +16,113 @@ pub(super) fn effective_mode(mode: ExpertMode, black: bool) -> RuleMode {
     }
 }
 
+fn reject_expert_modes(reason: &'static str) -> AttackIntentDisposition {
+    super::transport_diagnostic(&format!("expert_fight_modes refused reason={reason}"));
+    AttackIntentDisposition::Rejected
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
+    async fn expert_content_digest(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+    ) -> Result<Option<[u8; 32]>, DurabilityError> {
+        let runtime = self.runtime.lock().await;
+        let states = self
+            .states
+            .spell_states
+            .try_lock()
+            .map_err(|_| DurabilityError::Unavailable)?;
+        Ok(states
+            .get(&runtime, actor, session)
+            .map(|_| runtime.content_pin().server_artifact_digest()))
+    }
+
     async fn expert_context(
         &self,
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
+        budget: Option<&AdmissionRetryBudget<'_>>,
         session: GameSessionId,
         command_id: u64,
         permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-    ) -> Result<(WorldPvpType, bool), DurabilityError> {
-        runtime
-            .player_control_facts(actor, session)
-            .map_err(|_| DurabilityError::CommitRejected)?;
-        let fence = self
-            .current_quest_fence_durable(session)
-            .await?
-            .ok_or(DurabilityError::CommitRejected)?;
+        content_digest: [u8; 32],
+    ) -> Result<Option<(WorldPvpType, bool, u64)>, DurabilityError> {
+        let fence = if let Some(budget) = budget {
+            budget
+                .retry_borrowing_holder(
+                    async || {
+                        tokio::time::timeout_at(
+                            budget.deadline,
+                            self.current_quest_fence_durable(session),
+                        )
+                        .await
+                        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)?
+                    },
+                    super::root_holder_busy,
+                )
+                .await?
+        } else {
+            self.root.read_command_gameplay_fence(self.character, session).await
+                .map_err(|error| match error {
+                    crate::durability::character_authority::CharacterAuthorityError::Unavailable(error) => error,
+                    _ => DurabilityError::Unavailable,
+                })?
+        };
+        let Some(fence) = fence else {
+            return Ok(None);
+        };
         let command = CommandRef::new(
             session,
-            CommandId::new(command_id).map_err(|_| DurabilityError::CommitRejected)?,
+            CommandId::new(command_id).map_err(|_| DurabilityError::Unavailable)?,
         );
-        let pass = self.root.try_issue_semantic_pass()?;
-        let mut context = (self, runtime);
+        // Each checkout gets the same FIFO budget. The second pass reasserts the
+        // item fence in SQL, so a busy checkout can retry without redoing the first pass.
+        let pass = if let Some(budget) = budget {
+            budget
+                .retry_borrowing_holder(
+                    async || self.root.try_issue_semantic_pass_by(budget.deadline),
+                    super::root_holder_busy,
+                )
+                .await?
+        } else {
+            self.root.issue_command_semantic_pass().await?
+        };
+        let mut context = (self, permit);
         pass.run_with_context(&mut context, move |holder, deadline, ctx| {
             Box::pin(async move {
-                let (owner, runtime) = ctx;
+                let (owner, permit) = ctx;
                 let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                let authority = item_tx::assert_spell_item_authority_in_transaction(
-                    &mut tx,
-                    permit,
-                    owner.root,
-                    owner.character,
-                    owner.holder,
-                    &fence.item_fence(),
-                    command,
-                    runtime.content_pin().server_artifact_digest(),
-                )
-                .await
-                .map_err(|_| DurabilityError::Unavailable)?;
-                let facts = pvp_live::read_expert_pvp_context_in_transaction(
-                    &mut tx, owner.root, &authority,
-                )
-                .await
-                .map_err(|_| DurabilityError::Unavailable)?;
+                let result = async {
+                    let authority = match item_tx::assert_spell_item_authority_in_transaction(
+                        &mut tx,
+                        permit,
+                        owner.root,
+                        owner.character,
+                        owner.holder,
+                        &fence.item_fence(),
+                        command,
+                        content_digest,
+                    )
+                    .await
+                    {
+                        Ok(authority) => authority,
+                        Err(item_tx::SpellItemError::Rejected(_)) => {
+                            return Ok(None);
+                        }
+                        Err(error) => return Err(error),
+                    };
+                    pvp_live::read_expert_pvp_context_in_transaction(
+                        &mut tx, owner.root, &authority,
+                    )
+                    .await
+                    .map(|(world, black)| Some((world, black, fence.connection_generation.get())))
+                }
+                .await;
                 tx.rollback().await?;
-                Ok(facts)
+                result.map_err(|error| match error {
+                    item_tx::SpellItemError::Durability(error) => error,
+                    item_tx::SpellItemError::Database(error) => error.into(),
+                    _ => DurabilityError::Unavailable,
+                })
             })
         })
         .await
@@ -71,41 +133,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         actor: ExactActorRef,
         session: GameSessionId,
         command_id: u64,
-        modes: ExpertFightModes,
-    ) -> Result<AttackIntentDisposition, DurabilityError> {
-        super::AdmissionRetryBudget::for_holder_window(
-            self.root,
-            super::AdmissionRetryBudget::holder_wait_window(),
-        )
-        .retry_logged_holder(
-            "expert_fight_modes",
-            async || {
-                self.try_set_expert_fight_modes(actor, session, command_id, modes)
-                    .await
-            },
-            |error| matches!(error, DurabilityError::RootUnavailable),
-        )
-        .await
-    }
-
-    async fn try_set_expert_fight_modes(
-        &self,
-        actor: ExactActorRef,
-        session: GameSessionId,
-        command_id: u64,
         mut modes: ExpertFightModes,
     ) -> Result<AttackIntentDisposition, DurabilityError> {
-        let Some(permit) = self.spell_lane_permit().await else {
-            return Ok(AttackIntentDisposition::Rejected);
+        let permit = self.try_spell_lane_permit().await?;
+        let Some(content_digest) = self.expert_content_digest(actor, session).await? else {
+            return Ok(reject_expert_modes("session_stale"));
         };
+        let Some((world, black, generation)) = self
+            .expert_context(None, session, command_id, &permit, content_digest)
+            .await?
+        else {
+            return Ok(reject_expert_modes("session_fence"));
+        };
+
+        // Recheck the exact runtime actor/session after the fenced SQL read.
         let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
-        if states.get(&runtime, actor, session).is_none() {
-            return Ok(AttackIntentDisposition::Rejected);
+        let states = self
+            .states
+            .spell_states
+            .try_lock()
+            .map_err(|_| DurabilityError::Unavailable)?;
+        if states.get(&runtime, actor, session).is_none()
+            || !states.current_cooldown_transport(actor, session, generation)
+            || !runtime
+                .player_control_facts(actor, session)
+                .is_ok_and(|facts| facts.control_loss.is_none())
+        {
+            return Ok(reject_expert_modes("session_stale"));
         }
-        let (world, black) = self
-            .expert_context(&runtime, actor, session, command_id, &permit)
-            .await?;
+        if runtime.content_pin().server_artifact_digest() != content_digest {
+            return Err(DurabilityError::Unavailable);
+        }
         // Global fixes Hardcore to Red Fist; ignore the requested expert choice there.
         if world == WorldPvpType::Hardcore {
             modes.expert = ExpertMode::RedFist;
@@ -114,41 +172,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Expert controls are disabled outside Open PvP; ignore the requested choice.
             modes.expert = ExpertMode::Dove;
         } else if black && modes.expert == ExpertMode::RedFist {
-            return Ok(AttackIntentDisposition::Rejected);
+            return Ok(reject_expert_modes("black_skull"));
         }
         // No combat/skull lock on switching to peaceful modes is supported by the references.
-        if self
-            .states
-            .attack
-            .lock()
-            .await
-            .set_expert_modes(&runtime, actor, session, modes)
-        {
-            Ok(AttackIntentDisposition::Ok)
-        } else {
-            Ok(AttackIntentDisposition::Rejected)
-        }
+        Ok(
+            if self
+                .states
+                .attack
+                .try_lock()
+                .map_err(|_| DurabilityError::Unavailable)?
+                .set_expert_modes(&runtime, actor, session, modes)
+            {
+                AttackIntentDisposition::Ok
+            } else {
+                reject_expert_modes("runtime_state")
+            },
+        )
     }
 
     pub(super) async fn observe_expert_fight_modes(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
-    ) -> Result<ExpertFightModes, DurabilityError> {
-        let permit = self
-            .spell_lane_permit()
+    ) -> Option<ExpertFightModes> {
+        let budget = AdmissionRetryBudget::for_command(self.root);
+        let permit = self.spell_lane_permit().await?;
+        let content_digest = self.expert_content_digest(actor, session).await.ok()??;
+        let (world, black, generation) = self
+            .expert_context(Some(&budget), session, 1, &permit, content_digest)
             .await
-            .ok_or(DurabilityError::Unavailable)?;
+            .ok()??;
+        drop(budget);
         let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
-        states
-            .get(&runtime, actor, session)
-            .ok_or(DurabilityError::CommitRejected)?;
-        let mut modes = self.states.attack.lock().await.expert_modes(actor, session);
-        // Read the current World contract and skull together under the existing deadline.
-        let (world, black) = self
-            .expert_context(&runtime, actor, session, 1, &permit)
-            .await?;
+        let states = self.states.spell_states.try_lock().ok()?;
+        states.get(&runtime, actor, session)?;
+        runtime.player_control_facts(actor, session).ok()?;
+        if !states.current_cooldown_transport(actor, session, generation) {
+            return None;
+        }
+        if runtime.content_pin().server_artifact_digest() != content_digest {
+            return None;
+        }
+        let mut attack = self.states.attack.try_lock().ok()?;
+        let mut modes = attack.expert_modes(actor, session);
         match world {
             WorldPvpType::Hardcore => {
                 modes.expert = ExpertMode::RedFist;
@@ -160,13 +226,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             WorldPvpType::Open => {}
         }
-        self.states
-            .attack
-            .lock()
-            .await
+        attack
             .set_expert_modes(&runtime, actor, session, modes)
             .then_some(modes)
-            .ok_or(DurabilityError::CommitRejected)
     }
 }
 

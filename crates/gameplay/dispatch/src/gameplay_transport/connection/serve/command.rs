@@ -1,37 +1,42 @@
 //! Decode, reserve and execute one command before producing its ordered output.
 
 use super::*;
-use crate::gameplay_transport::hotkey_equip::RejectionStage;
-use oteryn_protocol_oteryn::chat::{COMMAND_TYPE_CHAT_INTENT, ChatDisposition};
+use crate::gameplay_transport::{charm_progression::observe_guard, hotkey_equip::RejectionStage};
+use oteryn_protocol_oteryn::chat::{
+    COMMAND_TYPE_CHAT_INTENT, ChatDisposition, encode_chat_intent_result,
+};
+use oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP;
+use std::cell::Cell;
+use tokio::time::Instant;
 
-pub(super) fn disconnect(
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-    stage: &'static str,
-    kind: impl std::fmt::Debug,
-) -> ServeEnd {
-    operator_event(&format!(
-        "event=command_disconnected command_type={} command_id={} stage={stage} kind={kind:?}",
-        command.command_type, command.command_id,
-    ));
-    ServeEnd::Disconnected
-}
-
-pub(super) fn disconnect_at(
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-    stage: &'static str,
-    kind: &'static str,
-    end: ServeEnd,
-) -> ServeEnd {
-    if matches!(end, ServeEnd::Disconnected) {
-        disconnect(command, stage, kind)
-    } else {
-        end
-    }
-}
-
-#[cfg(test)]
 tokio::task_local! {
-    pub(super) static PREFLIGHT_TEST_HOLDER: std::cell::Cell<Option<crate::durability::IssuedSemanticPass>>;
+    static DISCONNECT_COMMAND: Cell<Option<(u64, Instant)>>;
+}
+
+pub(super) fn disconnected(stage: &'static str, error: impl std::fmt::Display) -> ServeEnd {
+    let end = ServeEnd::failure(stage, format_args!("{error}"));
+    log_disconnect(end, stage, error)
+}
+
+pub(super) fn log_disconnect(
+    end: ServeEnd,
+    stage: &'static str,
+    error: impl std::fmt::Display,
+) -> ServeEnd {
+    let Ok(Some((id, started))) = DISCONNECT_COMMAND.try_with(Cell::get) else {
+        return end;
+    };
+    let error = error.to_string();
+    let kind = error
+        .split(['(', '{', ' '])
+        .next()
+        .filter(|kind| !kind.is_empty())
+        .unwrap_or("error");
+    operator_event(&format!(
+        "event=serve_disconnect source={stage} command_id={id} elapsed_ms={} error={kind}",
+        started.elapsed().as_millis(),
+    ));
+    end.for_command(id)
 }
 
 pub(super) struct CommandOutcome {
@@ -41,7 +46,23 @@ pub(super) struct CommandOutcome {
     pub(super) training_logged_out: bool,
 }
 
-pub(super) async fn execute<S, A>(
+pub(super) fn execute<'a, S, A>(
+    stream: &'a mut S,
+    authority: &'a A,
+    session: &'a mut ServeState,
+    input: inbound::Input,
+) -> impl std::future::Future<Output = Result<(), ServeEnd>> + 'a
+where
+    S: AsyncRead + AsyncWrite + Unpin + 'a,
+    A: FreshAdmissionAuthority + 'a,
+{
+    DISCONNECT_COMMAND.scope(
+        Cell::new(None),
+        execute_inner(stream, authority, session, input),
+    )
+}
+
+async fn execute_inner<S, A>(
     stream: &mut S,
     authority: &A,
     session: &mut ServeState,
@@ -51,6 +72,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    let started = Instant::now();
     let inbound::Input {
         frame,
         arrived_while_buffered,
@@ -75,10 +97,11 @@ where
             .await);
         }
         Ok(envelope) if envelope.message_type() == MessageType::LivenessAck => {
-            match envelope
-                .liveness_ack(session.generation)
-                .and_then(|ack| session.liveness.ack(ack.probe_id))
-            {
+            match envelope.liveness_ack(session.generation).and_then(|ack| {
+                session
+                    .liveness
+                    .ack_applied(authority, &session.admitted, ack)
+            }) {
                 Ok(()) => return Ok(()),
                 Err(error) => return Err(close(stream, session.admitted, error).await),
             }
@@ -96,6 +119,20 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         },
     };
+    DISCONNECT_COMMAND.with(|context| context.set(Some((command.command_id, started))));
+    #[cfg(feature = "qualification-clock")]
+    if command.command_type == COMMAND_TYPE_CHAT_INTENT {
+        static ORIGIN: std::sync::OnceLock<tokio::time::Instant> = std::sync::OnceLock::new();
+        let origin = ORIGIN.get_or_init(|| received_at);
+        operator_event(&format!(
+            "event=qualification_chat_ingress session={} command_id={} ingress_micros={}",
+            crate::gameplay_transport::format_connection_trace(
+                *session.admitted.game_session_id.as_bytes()
+            ),
+            command.command_id,
+            received_at.saturating_duration_since(*origin).as_micros(),
+        ));
+    }
     // Charge network commands, including replays, but never the server's delayed step.
     // A full window backpressures reads for at most one second. The bounded held-frame
     // queue and frame reader remain the only buffering; no work reaches the owner yet.
@@ -125,17 +162,23 @@ where
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Replay(frame)) => {
             session.sequence += 1; // begin checked the successor before encoding the replay.
             session.admitted.continuity.server_sequence = session.sequence;
-            if let Err(error) = write_frame(stream, &frame).await {
-                return Err(disconnect(command, "ingress_replay_write", error.kind()));
-            }
+            write_frame(stream, &frame).await.map_err(|error| {
+                ServeEnd::failure("command_replay_write", error.kind())
+                    .for_command(command.command_id)
+            })?;
             return Ok(());
         }
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Pending) => return Ok(()),
         Ok(crate::gameplay_transport::session_ingress::CommandAction::Execute) => {}
     }
+    if command.command_type == COMMAND_TYPE_CHAT_INTENT {
+        session
+            .commands
+            .mark_chat(command.command_id)
+            .ok_or(ServeEnd::Disconnected)?;
+    }
     session.admitted.continuity.next_command_id = session.commands.next_command_id();
-    let selected_hotkey = command.command_type
-        == oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP
+    let selected_hotkey = command.command_type == COMMAND_TYPE_HOTKEY_EQUIP
         && session
             .selected_capabilities
             .command_selected(command.command_type);
@@ -149,16 +192,17 @@ where
         session.sequence = session
             .sequence
             .checked_add(1)
-            .ok_or_else(|| disconnect(command, "throttle_sequence", "sequence_overflow"))?;
+            .ok_or_else(|| CommandFailure::new("throttled_result", "ServerSequenceExhausted"))?;
         session.admitted.continuity.server_sequence = session.sequence;
-        let result = result::encode(session, command, &mut dispatch)?;
+        let result = result::encode(session, command, &mut dispatch)
+            .map_err(|end| end.in_phase("command_result"))?;
         return outbound::finish(
             stream,
             authority,
             session,
             command,
             dispatch,
-            result,
+            (Vec::new(), result),
             CommandOutcome {
                 second_logout: false,
                 lost_while_logging_out: false,
@@ -166,7 +210,8 @@ where
                 training_logged_out: false,
             },
         )
-        .await;
+        .await
+        .map_err(|end| end.in_phase("command_output"));
     }
     // Read/coalesce only before the input permit and before any equipment writer starts.
     let replaced = super::hotkey_equip::replaced(
@@ -177,24 +222,10 @@ where
         tokio::time::Instant::now().saturating_duration_since(received_at),
     )
     .await
-    .map_err(|end| disconnect_at(command, "hotkey_preflight", "input_or_refresh", end))?;
-    let mut input_permit = authority
-        .enter_input(session.admitted.game_session_id)
-        .await;
-    #[cfg(test)]
-    if let Ok(Some(holder)) = PREFLIGHT_TEST_HOLDER.try_with(std::cell::Cell::take) {
-        holder
-            .run(|_, _| Box::pin(async { Ok(()) }))
-            .await
-            .map_err(|error| disconnect(command, "test_preflight_holder", error))?;
-    }
+    .map_err(|end| end.in_phase("hotkey_coalesce"))?;
+    let mut input_permit = enter_command_input(authority, session.admitted, command).await?;
     let guard_deferred =
         input_permit.is_some() && !guards(authority, &mut session.admitted, command).await?;
-    #[cfg(test)]
-    if let Ok(barrier) = AFTER_COMMAND_INPUT_GUARDS.try_with(std::sync::Arc::clone) {
-        barrier.0.notify_one();
-        barrier.1.notified().await;
-    }
     if guard_deferred && !session.reconcile_original_bank {
         drop(input_permit.take());
     }
@@ -234,17 +265,12 @@ where
     {
         return super::house_transfer::execute(stream, authority, session, command, input_permit)
             .await
-            .map_err(|end| disconnect_at(command, "house_transfer", "transfer_unavailable", end));
+            .map_err(|end| end.in_phase("house_transfer"));
     }
     if input_permit.is_none() && session.reconcile_original_bank {
         // No current input grant: do not run money work, and do not falsely terminate an
         // accepted original command whose retained Bank status has not been classified.
-        log_preflight_use_failure(command, "retained_npc_input_unavailable");
-        return Err(disconnect(
-            command,
-            "retained_npc_input_unavailable",
-            "input_permit_unavailable",
-        ));
+        return Err(CommandFailure::new("retained_bank", "InputPermitUnavailable").into());
     }
     let retained_bank = if input_permit.is_some() && session.reconcile_original_bank {
         let outcome = authority
@@ -258,12 +284,11 @@ where
             )
             .await;
         if outcome.as_ref().is_some_and(|outcome| outcome.unknown) {
-            log_preflight_use_failure(command, "retained_npc_unresolved");
-            return Err(disconnect(
-                command,
-                "retained_npc_unresolved",
-                "unknown_receipt",
+            operator_event(&format!(
+                "event=command_unavailable stage=retained_npc_receipt_unknown command_type={} command_id={}",
+                command.command_type, command.command_id,
             ));
+            return Err(CommandFailure::new("retained_bank", "CommitOutcomeUnknown").into());
         }
         session.reconcile_original_bank = false;
         outcome
@@ -292,11 +317,9 @@ where
             .training_activity(session.admitted, command.command_type)
             .await
     {
-        log_preflight_use_failure(command, "training_activity_unresolved");
-        return Err(disconnect(
-            command,
-            "training_activity_unresolved",
-            "training_checkpoint_unavailable",
+        return Err(disconnected(
+            "command.execute.training_activity",
+            "unavailable",
         ));
     }
     let mut outcome = CommandOutcome {
@@ -335,6 +358,13 @@ where
     {
         session.target_walk = None;
     }
+    #[cfg(test)]
+    if let Ok(gate) = COMMAND_CHECKOUT_GATE.try_with(std::sync::Arc::clone) {
+        gate.ready.notify_one();
+        gate.proceed.notified().await;
+    }
+    let holder_deadline =
+        tokio::time::Instant::now() + crate::gameplay_transport::COMMAND_HOLDER_WINDOW;
     let mut dispatch = if let Some(outcome) = retained_bank {
         Dispatch::Npc(
             outcome.disposition,
@@ -344,45 +374,6 @@ where
             },
             outcome.inventory_changed,
         )
-    } else if guard_deferred
-        && command.command_type == oteryn_protocol_oteryn::npc_service::COMMAND_TYPE_NPC_TALK_INTENT
-        && session
-            .selected_capabilities
-            .command_selected(command.command_type)
-    {
-        Dispatch::Npc(
-            NpcIntentDisposition::RateLimited,
-            NpcUpdate::default(),
-            false,
-        )
-    } else if input_permit.is_none()
-        && command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
-        && session
-            .selected_capabilities
-            .command_selected(command.command_type)
-    {
-        routing::refuse_use(
-            command,
-            if guard_deferred {
-                "input_guard_deferred"
-            } else {
-                "input_unavailable"
-            },
-        )
-    } else if input_permit.is_none()
-        && command.command_type
-            == oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
-        && session
-            .selected_capabilities
-            .command_selected(command.command_type)
-    {
-        use oteryn_protocol_oteryn::daily_boost::DailyBoostRefusal;
-        let reason = if guard_deferred {
-            DailyBoostRefusal::InputGuardDeferred
-        } else {
-            DailyBoostRefusal::InputUnavailable
-        };
-        routing::daily_boost::refuse(&session.admitted, command, reason)
     } else if input_permit.is_none()
         || !session
             .admitted
@@ -404,10 +395,9 @@ where
     } else if command.command_type == COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT {
         match route::step(authority, session, command, arrived_while_buffered).await {
             route::StepAction::Wait(due) => {
-                session
-                    .commands
-                    .buffer_step(command)
-                    .ok_or_else(|| disconnect(command, "step_buffer", "reservation_missing"))?;
+                session.commands.buffer_step(command).ok_or_else(|| {
+                    CommandFailure::new("step_buffer", "CommandLedgerUnavailable")
+                })?;
                 // Pacing throttled this input; the buffered original is charged only once.
                 session
                     .integrity
@@ -426,7 +416,16 @@ where
             route::StepAction::Dispatch(dispatch) => dispatch,
         }
     } else {
-        route::execute(stream, authority, session, command, &mut outcome).await?
+        route::execute_with_holder(
+            stream,
+            authority,
+            session,
+            command,
+            &mut outcome,
+            holder_deadline,
+        )
+        .await
+        .map_err(|end| end.in_phase("command_route"))?
     };
     if let Dispatch::Training(result) = &dispatch
         && matches!(result.disposition, 1 | 2)
@@ -454,7 +453,7 @@ where
         drop(input_permit.take());
         let walked = Box::pin(autowalk::walk(stream, authority, session, command, target))
             .await
-            .map_err(|end| disconnect_at(command, "approach_walk", "walk_interrupted", end))?;
+            .map_err(|end| end.in_phase("autowalk"))?;
         input_permit = authority
             .enter_input(session.admitted.game_session_id)
             .await;
@@ -467,14 +466,16 @@ where
                 }
                 // Exactly one retry of the original CommandId and bytes. Source identity,
                 // custody, reach, capacity and fences are read by the existing route.
-                dispatch = Box::pin(route::execute(
+                dispatch = Box::pin(route::execute_with_holder(
                     stream,
                     authority,
                     session,
                     command,
                     &mut outcome,
+                    holder_deadline,
                 ))
-                .await?;
+                .await
+                .map_err(|end| end.in_phase("autowalk_redispatch"))?;
             }
             autowalk::WalkOutcome::Arrived | autowalk::WalkOutcome::Cancelled => {}
             autowalk::WalkOutcome::NoPath => no_path = true,
@@ -498,23 +499,41 @@ where
             .quest_callback_unresolved(session.admitted.game_session_id)
             .await
     {
-        routing::log_unresolved_use(command, "quest_use_callback");
-        return Err(disconnect(command, "quest_use_callback", "unknown_receipt"));
+        return Err(CommandFailure::new("quest_callback", "CommitOutcomeUnknown").into());
     }
-    dispatch = bank_inventory(authority, session, command, dispatch).await?;
+    dispatch = bank_inventory(authority, session, dispatch)
+        .await
+        .map_err(|end| end.in_phase("bank_inventory"))?;
     drop(input_permit);
-    if matches!(dispatch, Dispatch::Appearance(None) | Dispatch::House(None)) {
-        return Err(disconnect(
-            command,
-            "appearance_or_house_result",
-            "owner_unavailable",
-        ));
+    let unresolved = match dispatch {
+        Dispatch::Appearance(None) => Some("appearance_change"),
+        Dispatch::House(None) => Some("house"),
+        Dispatch::Vip(None) => Some("vip"),
+        _ => None,
+    };
+    if let Some(stage) = unresolved {
+        return Err(CommandFailure::new(stage, "OwnerOutcomeUnavailable").into());
     }
-    if matches!(dispatch, Dispatch::Vip(None)) {
-        return Err(disconnect(command, "vip_result", "owner_unavailable"));
-    }
+    let cast_revision = match &dispatch {
+        Dispatch::Spell(cast) | Dispatch::ParameterSpell(cast, _) => {
+            cast.vitals.map(|(revision, _)| revision)
+        }
+        _ => None,
+    };
+    let cooldown_frames = cooldowns::frames(
+        authority,
+        session.cooldowns.as_ref(),
+        &mut session.admitted.continuity,
+        cast_revision,
+    )
+    .map_err(|end| end.for_command(command.command_id))?;
+    session.sequence = session.admitted.continuity.server_sequence;
     let Some(result_sequence) = session.sequence.checked_add(1) else {
-        return Err(disconnect(command, "result_sequence", "sequence_overflow"));
+        return Err(log_disconnect(
+            CommandFailure::new("command_result", "ServerSequenceExhausted").into(),
+            "command.execute.result_sequence",
+            "none",
+        ));
     };
     session.sequence = result_sequence;
     session.admitted.continuity.server_sequence = session.sequence;
@@ -529,36 +548,60 @@ where
     {
         let mut refusal = match command.command_type {
             COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT => Dispatch::Step(StepOutcome::rejected(), 0),
-            COMMAND_TYPE_CHAT_INTENT => Dispatch::Chat(
-                ChatIntentResult {
-                    disposition: ChatDisposition::Rejected,
-                    wait_seconds: 0,
-                },
+            oteryn_protocol_oteryn::item_view::COMMAND_TYPE_ITEM_MOVE_INTENT => Dispatch::ItemMove(
+                oteryn_protocol_oteryn::item_view::ItemMoveOutcome::Rejected,
+                Vec::new(),
                 None,
             ),
-            oteryn_protocol_oteryn::forge_preview::COMMAND_TYPE_FORGE_PREVIEW => {
-                match oteryn_protocol_oteryn::forge_preview::Request::decode(command.payload) {
-                    Some(request) => {
-                        let payload =
-                            crate::gameplay_transport::forge_preview::refused_reply(request.nonce)
-                                .ok_or_else(|| {
-                                    disconnect(command, "forge_preview", "serve_state_unavailable")
-                                })?;
-                        Dispatch::Reply(crate::foundation::CommandStatus::Rejected, payload)
-                    }
-                    None => Dispatch::Unregistered,
-                }
+            oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT => {
+                Dispatch::Use(UseOutcome {
+                    disposition: oteryn_protocol_oteryn::world_object::UseDisposition::TemporarilyUnavailable,
+                    ..UseOutcome::rejected()
+                })
             }
-            _ => Dispatch::Unregistered,
+            COMMAND_TYPE_CHAT_INTENT => Dispatch::Reply(
+                crate::foundation::CommandStatus::Rejected,
+                encode_chat_intent_result(&ChatIntentResult {
+                    disposition: ChatDisposition::ChatUnavailable,
+                    wait_seconds: 0,
+                })
+                .map_err(|_| ServeEnd::Disconnected)?,
+            ),
+            COMMAND_TYPE_HOTKEY_EQUIP => {
+                Dispatch::ItemMove(ItemMoveOutcome::Rejected, Vec::new(), None)
+            }
+            oteryn_protocol_oteryn::appearance::COMMAND_TYPE_APPEARANCE_CHANGE
+            | oteryn_protocol_oteryn::house_transfer::COMMAND_TYPE_HOUSE_TRANSFER => {
+                Dispatch::Unregistered
+            }
+            oteryn_protocol_oteryn::pvp_expert::COMMAND_TYPE_EXPERT_FIGHT_MODES_INTENT
+            | oteryn_protocol_oteryn::daily_boost::COMMAND_TYPE_DAILY_BOOST_QUERY
+            | oteryn_protocol_oteryn::party_skull::COMMAND_TYPE_PARTY_SKULL_QUERY => {
+                Dispatch::Reply(
+                    crate::foundation::CommandStatus::Rejected,
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                )
+            }
+            _ => busy_guard_reply(command).map_or(Dispatch::Unregistered, |(status, payload)| {
+                Dispatch::Reply(status, payload)
+            }),
         };
-        result::encode(session, command, &mut refusal)?
+        result::encode(session, command, &mut refusal)
     } else {
-        result::encode(session, command, &mut dispatch)?
-    };
+        result::encode(session, command, &mut dispatch)
+    }
+    .map_err(|end| end.in_phase("command_result"))?;
     outbound::finish(
-        stream, authority, session, command, dispatch, result, outcome,
+        stream,
+        authority,
+        session,
+        command,
+        dispatch,
+        (cooldown_frames, result),
+        outcome,
     )
-    .await?;
+    .await
+    .map_err(|end| end.in_phase("command_output"))?;
     if no_path {
         use oteryn_protocol_oteryn::tutorial_notices::TutorialNotice;
         tutorial_notices_transport::emit_notice(
@@ -568,24 +611,14 @@ where
             &TutorialNotice::StatusText("There is no way.".into()),
         )
         .await
-        .ok_or_else(|| disconnect(command, "approach_notice", "projection_or_write_failed"))?;
+        .ok_or_else(|| disconnected("command.execute.no_path_notice", "none"))?;
     }
     Ok(())
-}
-
-fn log_preflight_use_failure(
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
-    path: &'static str,
-) {
-    if command.command_type == oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT {
-        routing::log_unresolved_use(command, path);
-    }
 }
 
 async fn bank_inventory<A>(
     authority: &A,
     session: &mut ServeState,
-    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
     dispatch: Dispatch,
 ) -> Result<Dispatch, ServeEnd>
 where
@@ -606,15 +639,17 @@ where
                     )
                     .await
                     else {
-                        return Err(disconnect(
-                            command,
-                            "npc_inventory_read",
-                            "inventory_unavailable",
+                        return Err(disconnected(
+                            "command.bank_inventory.observe_inventory",
+                            "none",
                         ));
                     };
-                    let delta = view
-                        .inventory_committed(inventory)
-                        .map_err(|error| disconnect(command, "npc_inventory_delta", error))?;
+                    let delta = view.inventory_committed(inventory).map_err(|error| {
+                        disconnected(
+                            "command.bank_inventory.inventory_committed",
+                            format_args!("{error:?}"),
+                        )
+                    })?;
                     session.admitted.continuity.item_view = view.continuity();
                     deltas.extend(delta);
                 }
@@ -623,6 +658,70 @@ where
             other => other,
         },
     )
+}
+
+fn selected_logout(
+    admitted: AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> bool {
+    command.command_type == COMMAND_TYPE_LOGOUT_INTENT
+        && admitted
+            .continuity
+            .selected_capabilities
+            .command_selected(command.command_type)
+        && decode_logout_intent(command.payload).is_ok()
+}
+
+pub(super) async fn enter_command_input<'a, A: FreshAdmissionAuthority>(
+    authority: &'a A,
+    admitted: AdmittedSession,
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Result<Option<crate::gameplay_transport::input_gate::InputPermit<'a>>, ServeEnd> {
+    if selected_logout(admitted, command) {
+        return authority
+            .enter_logout_input(admitted.game_session_id)
+            .await
+            .map(Some)
+            .ok_or(ServeEnd::Disconnected);
+    }
+    Ok(authority.enter_input(admitted.game_session_id).await)
+}
+
+/// Query and command bodies with no dedicated Busy outcome use Foundation's
+/// retryable refusal, without returning a fabricated game-state projection.
+pub(super) fn busy_guard_reply(
+    command: oteryn_protocol_oteryn::ClientCommandView<'_>,
+) -> Option<(CommandStatus, Vec<u8>)> {
+    if let Some(payload) = routing::arena_match::guard_busy(command) {
+        return Some((CommandStatus::Accepted, payload));
+    }
+    if command.command_type == oteryn_protocol_oteryn::boss_encounter::COMMAND_TYPE_BOSS_LEVER {
+        use crate::durability::activity_handoff::ActivityRefusal;
+        return crate::gameplay_transport::boss_activity::refusal(
+            command.command_id,
+            ActivityRefusal::Retryable,
+        )
+        .ok();
+    }
+    let core = matches!(
+        command.command_type,
+        oteryn_protocol_oteryn::world_object::COMMAND_TYPE_USE_INTENT
+            | oteryn_protocol_oteryn::actor_spell::COMMAND_TYPE_WORLD_ACTOR_SPELL_CAST_INTENT
+            | oteryn_protocol_oteryn::account_achievements::COMMAND_TYPE_ACCOUNT_ACHIEVEMENTS_QUERY
+            | oteryn_protocol_oteryn::logout::COMMAND_TYPE_LOGOUT_INTENT
+            | oteryn_protocol_oteryn::attack::COMMAND_TYPE_ATTACK_TARGET_INTENT
+            | oteryn_protocol_oteryn::attack::COMMAND_TYPE_FIGHT_MODES_INTENT
+    );
+    (core
+        || oteryn_protocol_oteryn::capability_tables::GATED
+            .iter()
+            .any(|(_, commands, _)| commands.contains(&command.command_type)))
+    .then(|| {
+        (
+            CommandStatus::Rejected,
+            oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+        )
+    })
 }
 
 /// Keep holder contention distinct from lost authority in both command loops.
@@ -656,10 +755,20 @@ async fn input_guards<A: FreshAdmissionAuthority>(
     admitted: &mut AdmittedSession,
     command: oteryn_protocol_oteryn::ClientCommandView<'_>,
 ) -> Result<bool, ServeEnd> {
+    let admitted_for_guard = *admitted;
+    let logout_deadline = selected_logout(*admitted, command)
+        .then(|| tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW);
     let house_input = match admitted.continuity.house_input_pending {
         Some(false) => Ok(()),
         pending => {
-            let result = authority.house_transfer_input(*admitted).await;
+            let result = observe_guard(
+                command.command_type,
+                "house_transfer_input",
+                retry_command_guard(logout_deadline, || {
+                    authority.house_transfer_input(admitted_for_guard)
+                }),
+            )
+            .await;
             if pending == Some(true) && result.is_ok() {
                 admitted.continuity.house_input_pending = Some(false);
             }
@@ -668,11 +777,26 @@ async fn input_guards<A: FreshAdmissionAuthority>(
     };
     let failure = match house_input {
         Err(error) => Some(("house_transfer_input", error)),
-        Ok(()) => authority
-            .activity_transfer_input(*admitted)
+        Ok(()) => {
+            let activity_deadline = logout_deadline.or_else(|| {
+                (command.command_type == COMMAND_TYPE_HOTKEY_EQUIP
+                    && admitted
+                        .continuity
+                        .selected_capabilities
+                        .command_selected(command.command_type))
+                .then(|| tokio::time::Instant::now() + crate::durability::ROOT_RECOVERY_WINDOW)
+            });
+            observe_guard(
+                command.command_type,
+                "activity_transfer_input",
+                retry_command_guard(activity_deadline, || {
+                    authority.activity_transfer_input(*admitted)
+                }),
+            )
             .await
             .err()
-            .map(|error| ("activity_transfer_input", error)),
+            .map(|error| ("activity_transfer_input", error))
+        }
     };
     let Some((guard, error)) = failure else {
         return Ok(true);
@@ -680,17 +804,47 @@ async fn input_guards<A: FreshAdmissionAuthority>(
     let kind = match error {
         crate::durability::DurabilityError::RootUnavailable => "holder_busy",
         crate::durability::DurabilityError::RootPassDeadlineExceeded => "deadline",
+        ref other if crate::gameplay_transport::transient_preparation(other) => "database_busy",
         _ => {
             operator_event(&format!(
-                "event=command_guard_failed guard={guard} command_type={} command_id={}",
+                "event=command_guard_failed phase=input_guard guard={guard} error={error:?} command_type={} command_id={}",
                 command.command_type, command.command_id,
             ));
-            return Err(disconnect(command, guard, error));
+            return Err(ServeEnd::failure(guard, error).for_command(command.command_id));
         }
     };
     operator_event(&format!(
-        "event=command_guard_deferred guard={guard} kind={kind} command_type={} command_id={}",
+        "event=command_guard_deferred phase=input_guard guard={guard} kind={kind} error={error:?} command_type={} command_id={}",
         command.command_type, command.command_id,
     ));
+    // A logout still needs these authority checks. On an exhausted recovery
+    // window the existing control-loss path owns the session.
+    if logout_deadline.is_some() {
+        return Err(ServeEnd::Disconnected);
+    }
     Ok(false)
+}
+
+async fn retry_command_guard<
+    F: std::future::Future<Output = Result<(), crate::durability::DurabilityError>>,
+>(
+    deadline: Option<tokio::time::Instant>,
+    mut check: impl FnMut() -> F,
+) -> Result<(), crate::durability::DurabilityError> {
+    use crate::durability::DurabilityError;
+
+    loop {
+        let result = check().await;
+        if !matches!(
+            result,
+            Err(DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded)
+        ) {
+            return result;
+        }
+        let retry_at = tokio::time::Instant::now() + crate::gameplay_transport::HOLDER_RETRY_FLOOR;
+        if deadline.is_none_or(|deadline| retry_at >= deadline) {
+            return result;
+        }
+        tokio::time::sleep_until(retry_at).await;
+    }
 }

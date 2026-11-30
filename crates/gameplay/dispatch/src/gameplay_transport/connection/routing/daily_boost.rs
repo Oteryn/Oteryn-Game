@@ -1,37 +1,36 @@
 use super::super::{AdmittedSession, FreshAdmissionAuthority};
 use super::Dispatch;
-use crate::foundation::CommandStatus;
-use oteryn_protocol_oteryn::{ClientCommandView, daily_boost::DailyBoostRefusal};
-
-pub(in super::super) fn refuse(
-    admitted: &AdmittedSession,
-    command: ClientCommandView<'_>,
-    reason: DailyBoostRefusal,
-) -> Dispatch {
-    crate::gameplay_transport::operator_event(&format!(
-        "event=daily_boost_refused command_id={} seq={} reason={reason:?} phase={}",
-        command.command_id,
-        admitted.continuity.server_sequence.saturating_add(1),
-        reason.runtime_phase().unwrap_or("none"),
-    ));
-    Dispatch::Reply(CommandStatus::Rejected, reason.encode().to_vec())
-}
+use crate::gameplay_transport::daily_boost::DailyBoostReply;
+use oteryn_protocol_oteryn::ClientCommandView;
 
 pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     authority: &A,
     admitted: &AdmittedSession,
     command: ClientCommandView<'_>,
-) -> Dispatch {
-    match authority
-        .daily_boost_command(
-            *admitted,
-            command.command_id,
-            command.command_type,
-            command.payload,
-        )
-        .await
-    {
-        Ok(bytes) => Dispatch::Reply(CommandStatus::Accepted, bytes),
-        Err(reason) => refuse(admitted, command, reason),
-    }
+) -> Option<Dispatch> {
+    Some(
+        match authority
+            .daily_boost_command(
+                *admitted,
+                command.command_id,
+                command.command_type,
+                command.payload,
+            )
+            .await
+        {
+            DailyBoostReply::Payload(bytes) => {
+                Dispatch::Reply(crate::foundation::CommandStatus::Accepted, bytes)
+            }
+            DailyBoostReply::Busy => Dispatch::Reply(
+                crate::foundation::CommandStatus::Rejected,
+                oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+            ),
+            DailyBoostReply::MalformedQuery => Dispatch::Reply(
+                crate::foundation::CommandStatus::Rejected,
+                oteryn_protocol_oteryn::daily_boost::DailyBoostRefusal::MalformedQuery.encode().to_vec(),
+            ),
+            DailyBoostReply::Rejected => Dispatch::Unregistered,
+            DailyBoostReply::Unavailable => return None,
+        },
+    )
 }

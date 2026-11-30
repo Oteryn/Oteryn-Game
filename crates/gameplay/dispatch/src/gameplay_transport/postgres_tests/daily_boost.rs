@@ -4,18 +4,103 @@ use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult, prepare_current_session, reset};
 use crate::foundation::{ChannelContentPin, ChannelRuntimeV1};
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
-use crate::gameplay_transport::connection::FirstEntryOutcome;
+use crate::gameplay_transport::connection::{FirstEntryOutcome, FreshAdmissionAuthority};
 use oteryn_protocol_oteryn::CommandStatus;
 use oteryn_protocol_oteryn::daily_boost::*;
 
+async fn assert_parked_trade_query(
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    expected: &[u8],
+) -> TestResult {
+    use crate::foundation::{MessageType, decode_wire_envelope};
+    use crate::gameplay_transport::connection::{IDLE_LIVENESS, serve_admitted};
+    use crate::gameplay_transport::tcp_tls::{read_frame, write_frame};
+    use oteryn_protocol_oteryn::{
+        ClientCommandValue, decode_command_result, encode_client_command,
+    };
+    use tokio::io::{AsyncWriteExt, DuplexStream};
+
+    async fn query(
+        stream: &mut DuplexStream,
+        generation: u64,
+        id: u64,
+    ) -> TestResult<(CommandStatus, Vec<u8>)> {
+        let frame = encode_client_command(
+            generation,
+            &ClientCommandValue {
+                command_id: id,
+                command_type: COMMAND_TYPE_DAILY_BOOST_QUERY,
+                payload: &[],
+            },
+        )
+        .map_err(debug)?;
+        write_frame(stream, &frame).await?;
+        loop {
+            let frame = read_frame(stream).await?;
+            let envelope = decode_wire_envelope(&frame).map_err(debug)?;
+            if envelope.message_type() == MessageType::CommandResult {
+                let reply = decode_command_result(envelope.payload()).map_err(debug)?;
+                assert_eq!(reply.command_id, id);
+                return Ok((reply.status, reply.payload.to_vec()));
+            }
+        }
+    }
+
+    let (mut server, mut client) = tokio::io::duplex(4096);
+    let before = *admitted;
+    let serving = async move { serve_admitted(&mut server, before, owner, IDLE_LIVENESS).await };
+    let driving = async move {
+        loop {
+            let frame = read_frame(&mut client).await?;
+            if decode_wire_envelope(&frame).map_err(debug)?.message_type()
+                == MessageType::SnapshotCommit
+            {
+                break;
+            }
+        }
+        owner
+            .states
+            .test_daily_boost_parked_trade
+            .store(true, std::sync::atomic::Ordering::Relaxed);
+        let generation = before.continuity.connection_generation;
+        let rejected = query(&mut client, generation, 5).await;
+        assert_eq!(
+            rejected?,
+            (
+                CommandStatus::Rejected,
+                oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec()
+            )
+        );
+        super::maintain_authority_ready(owner).await;
+        assert_eq!(
+            query(&mut client, generation, 6).await?,
+            (CommandStatus::Accepted, expected.to_vec())
+        );
+        client.shutdown().await?;
+        TestResult::Ok(())
+    };
+    let (end, result) = tokio::time::timeout(
+        std::time::Duration::from_secs(30),
+        super::fixture::join_two(serving, driving),
+    )
+    .await?;
+    if let crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenDisconnected(current)
+    | crate::gameplay_transport::connection::ConnectionEnd::AdmittedThenClosed(current, _) = end
+    {
+        *admitted = current;
+    }
+    result
+}
+
 #[test]
 fn daily_boost_postgres_real_dispatch_restart_and_epoch_fence() -> TestResult {
-    let Ok(_admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
-    };
+    }
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(Case::Restart).map_err(|e| e.to_string()))?
+        .spawn(|| scenario(false).map_err(|e| e.to_string()))?
         .join()
         .map_err(|_| "daily boost PostgreSQL scenario panicked")??;
     Ok(())
@@ -28,7 +113,7 @@ fn selected_world_login_probe_returns_boost_and_online_before_admission() -> Tes
     };
     std::thread::Builder::new()
         .stack_size(256 << 20)
-        .spawn(|| scenario(Case::PreAdmission).map_err(|error| error.to_string()))?
+        .spawn(|| scenario(true).map_err(|error| error.to_string()))?
         .join()
         .map_err(|_| "world login probe PostgreSQL scenario panicked")?
         .map_err(Into::into)
@@ -120,29 +205,13 @@ async fn pre_admission_case(
     Ok(())
 }
 
-#[test]
-fn daily_boost_query_after_logout_and_relogin_under_holder_contention_postgres() -> TestResult {
-    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
-        return Ok(());
-    };
-    drop(admin);
-    super::kill_reward_e2e_fixtures::scenario_thread::run("daily-boost-relog", || {
-        scenario(Case::Relog)
-    })
-}
-
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
-enum Case {
-    Restart,
-    PreAdmission,
-    Relog,
-}
-
-fn scenario(case: Case) -> TestResult {
+fn scenario(preadmission: bool) -> TestResult {
     run(async |admin| {
         reset();
         let h = Harness::create_with_admission_seed(admin, "daily_boost_wire", true, false).await?;
-        eprintln!("POSTGRES_STARTED BOOSTED-1 daily_boost case={case:?}");
+        eprintln!(
+            "POSTGRES_STARTED BOOSTED-1 daily_boost_postgres_real_dispatch_restart_and_epoch_fence"
+        );
         prepare_current_session(&h).await?;
         // Verify the allocated migration can be reapplied without dropping choices.
         sqlx::raw_sql(sqlx::AssertSqlSafe(
@@ -209,7 +278,7 @@ fn scenario(case: Case) -> TestResult {
         owner.movement_cells = (&cells).into();
         owner.active_generation = Some(generation);
         deps.initialize(&owner).await;
-        if case == Case::PreAdmission {
+        if preadmission {
             let result = pre_admission_case(&owner, deps.admitted.world_id, &h.pool).await;
             drop(owner);
             drop(authority);
@@ -238,26 +307,14 @@ fn scenario(case: Case) -> TestResult {
             .0,
             CommandStatus::Rejected
         );
-        let supported = if case == Case::Relog {
-            &[
-                oteryn_protocol_oteryn::logout::CAPABILITY_LOGOUT_V1,
-                CAPABILITY_DAILY_BOOST_V1,
-            ][..]
-        } else {
-            &[CAPABILITY_DAILY_BOOST_V1][..]
-        };
-        admitted.continuity.selected_capabilities =
-            crate::gameplay_transport::connection::fresh_capability_selection(&owner, supported)
-                .await
-                .ok_or("capability")?;
-        for &capability in supported {
-            assert!(
-                admitted
-                    .continuity
-                    .selected_capabilities
-                    .contains(capability)
-            );
-        }
+        admitted.continuity.selected_capabilities = SelectedCapabilities::select(
+            &crate::gameplay_transport::daily_boost::offered(
+                owner.offered_capabilities(),
+                owner.daily_boost_available(),
+            ),
+            &[CAPABILITY_DAILY_BOOST_V1],
+        )
+        .ok_or("capability")?;
         let (status, first) = support::exchange(
             &owner,
             &mut admitted,
@@ -283,14 +340,6 @@ fn scenario(case: Case) -> TestResult {
             })
             .map_err(debug)?
         );
-        if case == Case::Relog {
-            let result = logout_relogin_query(&h, &owner, admitted, first).await;
-            drop(owner);
-            drop(authority);
-            drop(seal);
-            h.cleanup().await?;
-            return result;
-        }
         let native = generation.native_gameplay().ok_or("native content")?;
         let profile = |key: &str| {
             native
@@ -416,6 +465,7 @@ fn scenario(case: Case) -> TestResult {
             .0,
             CommandStatus::Rejected
         );
+        assert_parked_trade_query(&owner, &mut admitted, &first).await?;
         let mut reset_tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica")
             .execute(&mut *reset_tx)
@@ -428,7 +478,7 @@ fn scenario(case: Case) -> TestResult {
             owner
                 .daily_boost_wire(admitted, 5, COMMAND_TYPE_DAILY_BOOST_QUERY, &[])
                 .await,
-            Err(DailyBoostRefusal::SelectionUnavailable)
+            crate::gameplay_transport::daily_boost::DailyBoostReply::Unavailable
         ));
         let permit = owner.spell_lane_permit().await.ok_or("new epoch permit")?;
         let mut next = binding();
@@ -527,112 +577,4 @@ fn scenario(case: Case) -> TestResult {
         drop(seal);
         h.cleanup().await
     })
-}
-
-async fn logout_relogin_query(
-    h: &Harness,
-    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
-    mut admitted: crate::gameplay_transport::connection::AdmittedSession,
-    expected: Vec<u8>,
-) -> TestResult {
-    use crate::durability::fresh_admission::FreshAdmissionStore;
-    use crate::foundation::GameSessionState;
-    use crate::gameplay_transport::composed_admission::{
-        CONDITION_RELEASE_PROBE, HolderCheckoutProbe,
-    };
-    use crate::gameplay_transport::composed_admission::FIRST_ENTRY_CHECKOUT_PROBE;
-    use crate::gameplay_transport::daily_boost::{
-        DAILY_BOOST_CHECKOUT_PROBE, DAILY_BOOST_RUNTIME_PROBE,
-    };
-    use oteryn_protocol_oteryn::logout::{
-        COMMAND_TYPE_LOGOUT_INTENT, LogoutResult, decode_logout_result,
-    };
-    use std::{cell::Cell, sync::Arc, time::Duration};
-
-    let store = FreshAdmissionStore::from_root(h.root.clone());
-    let previous = admitted.game_session_id;
-    let logout_checkout = Arc::new(HolderCheckoutProbe::default());
-    let next = admitted.continuity.next_command_id;
-    let release_started = tokio::time::Instant::now();
-    let (result, released_holder) = tokio::time::timeout(
-        Duration::from_secs(30),
-        super::fixture::join_two(
-            CONDITION_RELEASE_PROBE.scope(
-                Cell::new(Some(Arc::clone(&logout_checkout))),
-                support::exchange(owner, &mut admitted, next, COMMAND_TYPE_LOGOUT_INTENT, &[]),
-            ),
-            logout_checkout.contend(&h.root),
-        ),
-    )
-    .await?;
-    released_holder?;
-    let (status, payload) = result?;
-    assert_eq!(status, CommandStatus::Accepted);
-    assert_eq!(
-        decode_logout_result(&payload).map_err(debug)?,
-        LogoutResult::Accepted
-    );
-    assert!(release_started.elapsed() < crate::durability::ROOT_RECOVERY_WINDOW);
-    let admission_checkout = Arc::new(HolderCheckoutProbe::default());
-    let (fresh, released_holder) = tokio::time::timeout(
-        Duration::from_secs(30),
-        super::fixture::join_two(
-            FIRST_ENTRY_CHECKOUT_PROBE.scope(
-                Cell::new(Some(Arc::clone(&admission_checkout))),
-                super::full_world_support::readmit_after_logout(h, owner, admitted),
-            ),
-            admission_checkout.contend(&h.root),
-        ),
-    )
-    .await?;
-    released_holder?;
-    let mut fresh = fresh?;
-    assert_ne!(fresh.game_session_id, previous);
-    assert_eq!(
-        fresh.item_fence.ok_or("fresh fence")?.character_id,
-        admitted.item_fence.ok_or("previous fence")?.character_id
-    );
-    assert_eq!(fresh.continuity.next_command_id, 1);
-    let query_checkout = Arc::new(HolderCheckoutProbe::default());
-    let query_started = Arc::new(tokio::sync::Notify::new());
-    let runtime_held = Arc::new(tokio::sync::Notify::new());
-    let contend = async {
-        query_started.notified().await;
-        let runtime = owner.runtime.lock().await;
-        tokio::time::pause();
-        runtime_held.notify_one();
-        tokio::task::yield_now().await;
-        tokio::time::advance(crate::gameplay_transport::COMMAND_HOLDER_WINDOW).await;
-        tokio::time::resume();
-        drop(runtime);
-        query_checkout.contend(&h.root).await
-    };
-    let (result, released_holder) = tokio::time::timeout(
-        Duration::from_secs(30),
-        super::fixture::join_two(
-            DAILY_BOOST_CHECKOUT_PROBE.scope(
-                Cell::new(Some(Arc::clone(&query_checkout))),
-                DAILY_BOOST_RUNTIME_PROBE.scope(
-                    (Arc::clone(&query_started), Arc::clone(&runtime_held)),
-                    support::exchange(owner, &mut fresh, 1, COMMAND_TYPE_DAILY_BOOST_QUERY, &[]),
-                ),
-            ),
-            contend,
-        ),
-    )
-    .await?;
-    released_holder?;
-    let (status, view) = result?;
-    assert_eq!(
-        status,
-        CommandStatus::Accepted,
-        "fresh command 1: {:?}",
-        DailyBoostRefusal::decode(&view)
-    );
-    assert_eq!(view, expected);
-    assert_eq!(
-        store.current_session(previous).await?.session_state(),
-        GameSessionState::Terminal
-    );
-    Ok(())
 }

@@ -88,6 +88,18 @@ impl SpellLane {
     /// possibly committed attempt still waits for its install.
     pub async fn acquire(&self) -> Result<SpellLanePermit, UnresolvedLane> {
         let guard = Arc::clone(&self.state).lock_owned().await;
+        self.permit_from(guard)
+    }
+
+    /// Try without keeping another resource waiting behind a held or parked lane.
+    pub fn try_acquire(&self) -> Option<Result<SpellLanePermit, UnresolvedLane>> {
+        Some(self.permit_from(Arc::clone(&self.state).try_lock_owned().ok()?))
+    }
+
+    fn permit_from(
+        &self,
+        guard: tokio::sync::OwnedMutexGuard<SpellLaneState>,
+    ) -> Result<SpellLanePermit, UnresolvedLane> {
         let permit = SpellLanePermit {
             scope: self.scope,
             guard,
@@ -97,14 +109,6 @@ impl SpellLane {
         } else {
             Ok(permit)
         }
-    }
-
-    /// Local combat effects yield a turn to a durable spell writer or its
-    /// parked install. They never wait for a holder or resolve that writer.
-    pub fn try_acquire_for_local_effect(&self) -> Option<SpellLanePermit> {
-        let guard = Arc::clone(&self.state).try_lock_owned().ok()?;
-        let permit = SpellLanePermit { scope: self.scope, guard };
-        (!permit.has_unresolved()).then_some(permit)
     }
 
     /// A Channel reload from durable truth (§1.6): the in-memory attempt is dropped with the

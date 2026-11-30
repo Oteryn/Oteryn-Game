@@ -11,9 +11,7 @@ use super::{BOUNTY_POINTS, POINTS, TALISMAN_PATHS};
 
 #[path = "task_board_catalogue.rs"]
 mod catalogue;
-pub use catalogue::{
-    DELIVERY_ITEMS, SHOP_OFFERS, TaskBoardShopKind, TaskBoardShopOffer, WeeklyDeliveryItem,
-};
+pub use catalogue::{DELIVERY_ITEMS, SHOP_OFFERS, TaskBoardShopKind, TaskBoardShopOffer};
 
 #[path = "task_board_elite.rs"]
 pub mod elite;
@@ -309,15 +307,14 @@ pub struct TaskBoardEffects {
     pub promotion_points: u16,
 }
 
-/// Shared Weekly and Bounty difficulty gate. The Global Weekly Tasks source
-/// gives Master at level 400 (https://www.tibiawiki.com.br/wiki/Weekly_Tasks).
+/// Crystal ioweeklytasks.cpp:1031-1044. Invalid difficulties never silently become Beginner.
 #[must_use]
 pub const fn minimum_level(difficulty: u8) -> Option<u32> {
     match difficulty {
         0 => Some(8),
         1 => Some(30),
         2 => Some(150),
-        3 => Some(400),
+        3 => Some(300),
         _ => None,
     }
 }
@@ -766,7 +763,7 @@ fn fill_weekly(
         let item = available.swap_remove(index);
         board.deliveries.push(WeeklyDeliveryTask {
             item_id: item.item_id,
-            required: random(draw, *item.quantity.start(), *item.quantity.end())?,
+            required: item.amount,
             delivered: false,
         });
     }
@@ -804,7 +801,12 @@ fn generate_bounty(
         let index = usize::try_from(random(draw, 0, max)?)
             .map_err(|_| TaskBoardRefusal::InvalidRandomDraw)?;
         let creature = candidates.swap_remove(index);
-        let required = required_kills(board.difficulty, draw)?;
+        let required = if board.difficulty == 2 {
+            // Archived TibiaWiki Task Board: Expert bounties require 200–400 kills.
+            random(draw, 200, 400)?
+        } else {
+            required_kills(board.difficulty, draw)?
+        };
         let (min, max, points) = match board.difficulty {
             0 => (30, 50, 3_u32),
             1 => (70, 100, 7),
