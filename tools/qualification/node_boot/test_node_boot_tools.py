@@ -279,7 +279,7 @@ class ClassARowWiringTests(unittest.TestCase):
         self.assertIn('.bind(clients.characters[index].as_slice())', placement)
         for row in ('client_row_w10.rs', 'full_row_w10.rs'):
             self.assertIn(', W10_CHARACTER)', (self.phases / row).read_text())
-        self.assertIn('"$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G35_ACCOUNT" "$E03_CLIENT_ACCOUNT" "$I17C_ACCOUNT" "$I08_ACCOUNT")', RUN_TEXT)
+        self.assertIn('"$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G35_ACCOUNT" "$E03_CLIENT_ACCOUNT" "$I17C_ACCOUNT" "$I08_ACCOUNT" "$G08_ACCOUNT")', RUN_TEXT)
         self.assertIn('NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID', RUN_TEXT)
 
 class KnobTests(unittest.TestCase):
