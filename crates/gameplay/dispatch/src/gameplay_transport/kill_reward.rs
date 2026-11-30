@@ -111,6 +111,8 @@ struct PreparedKillExperience {
 /// One captured kill awaiting its settle.
 #[derive(Debug, Clone)]
 pub struct PendingKillSettlement {
+    pub(super) world_encounter:
+        Option<crate::durability::world_event::changes::encounters::EncounterDeath>,
     pub(super) seasonal_boss: Option<crate::durability::world_event::changes::seasonal::BossDeath>,
     pub(super) world_change: Option<(
         u64,
@@ -323,6 +325,7 @@ impl PendingKillSettlement {
             seasonal_boss: None,
             death_outfit: None,
             world_change: None,
+            world_encounter: None,
             prey_checkpoint: None,
             forge: None,
             fiendish_sliver: None,
@@ -2273,6 +2276,17 @@ pub fn record_creature_kill(
             receipts.kill = true;
         }
     }
+    let world_encounter = if wild && top.present().is_some() {
+        crate::durability::world_event::changes::encounters::EncounterDeath::capture(
+            runtime,
+            target,
+            &creature,
+            principal.actor,
+            principal.session,
+        )
+    } else {
+        None
+    };
     let seasonal_boss = runtime
         .world_spawn_cohort(target)
         .and_then(|(cohort, year, _)| {
@@ -2438,6 +2452,7 @@ pub fn record_creature_kill(
                     || prey_checkpoint.is_some()
                     || world_change.is_some()
                     || seasonal_boss.is_some()
+                    || world_encounter.is_some()
                 {
                     accept_encounter_kill(
                         runtime,
@@ -2463,6 +2478,7 @@ pub fn record_creature_kill(
                             seasonal_boss,
                             death_outfit: None,
                             world_change,
+                            world_encounter,
                             prey_checkpoint,
                             forge: None,
                             fiendish_sliver: None,
@@ -2862,6 +2878,7 @@ pub fn record_creature_kill(
     let entry = PendingKillSettlement {
         seasonal_boss,
         world_change,
+        world_encounter,
         boss_reward,
         activity_death,
         forge,
@@ -4047,6 +4064,23 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         inflight_before: usize,
     ) -> SettleReport {
         let admission = self.admission;
+        if let Some(source) = entry.world_encounter
+            && admission
+                .root
+                .credit_world_encounter_death(
+                    admission.character,
+                    admission.holder,
+                    self.fence.item_fence(),
+                    source,
+                )
+                .await
+                .is_err()
+        {
+            return SettleReport {
+                verdict: SettleVerdict::Retry,
+                no_progression: false,
+            };
+        }
         if let Some(death) = &entry.seasonal_boss {
             let (scope, generation) = {
                 let runtime = admission.runtime.lock().await;

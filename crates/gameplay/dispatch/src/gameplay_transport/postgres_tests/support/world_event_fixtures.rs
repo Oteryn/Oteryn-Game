@@ -212,7 +212,11 @@ pub(super) fn scenario_run(epochs: u64, seasonal: Option<&str>, consumers: bool,
         }
 
         if let Some((creature, active)) = native_deaths {
-            super::qworld_native_deaths_fixtures::exercise(&h, &mut owner, &mut admitted, creature, active).await?;
+            if creature == "spider_nest" {
+                super::spider_nest_fixtures::exercise(&h, &owner, &mut admitted, active).await?;
+            } else {
+                super::qworld_native_deaths_fixtures::exercise(&h, &mut owner, &mut admitted, creature, active).await?;
+            }
         }
         owner
             .runtime

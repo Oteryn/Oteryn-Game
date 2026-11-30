@@ -15,6 +15,7 @@ mod bindings;
 pub mod callbacks;
 pub mod civic;
 pub mod counters;
+pub mod encounters;
 pub mod seasonal;
 
 /// The day after the reset `reset_epoch` of `world`, on the UTC calendar at `unix_ms`.
@@ -123,6 +124,9 @@ fn authored_candidates() -> Result<DailyCandidates, DurabilityError> {
             {
                 continue;
             }
+            Some(key) if entry["binding"]["kind"] == "daily_encounter"
+                && oteryn_gameplay_world_change::owner::encounters::definitions()
+                    .iter().any(|encounter| encounter.key == key) => continue,
             Some(key) if contribution_rule(key).is_some() => continue,
             Some("thawing") => 0,
             Some("their_masters_voice") => 1,

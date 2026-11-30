@@ -462,6 +462,7 @@ pub(super) async fn prepare_channel(
 pub(super) fn bootstrap_world_changes() -> oteryn_gameplay_world_change::daily::DailyWorldChanges {
     oteryn_gameplay_world_change::daily::DailyWorldChanges {
         reset_epoch: 0,
+        encounters: 0,
         nomads: None,
         fury_gates: None,
         fury_exit: "fury_gates/abdendriel",

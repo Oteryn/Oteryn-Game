@@ -171,6 +171,9 @@ pub type DailyLayer = &'static str;
 #[serde(deny_unknown_fields)]
 pub struct DailyWorldChanges {
     pub reset_epoch: u64,
+    /// Two bits per admitted encounter. Zero preserves snapshots predating this binding.
+    #[serde(default, skip_serializing_if = "crate::owner::encounters::empty")]
+    pub encounters: u64,
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub nomads: Option<NomadCamp>,
     #[serde(default, deserialize_with = "deserialize_fury_gate")]
@@ -283,6 +286,7 @@ impl DailyWorldChanges {
         let down_the_drain = (u128::from(draw("down-the-drain")) * 1000) >> 64
             < u128::from(candidates.down_the_drain_permille);
         Self {
+            encounters: crate::owner::encounters::select(reset_epoch, draw),
             river_flowing: (reset_epoch != 0).then_some(river_flowing),
             nomads,
             down_the_drain: Some(down_the_drain),
@@ -312,6 +316,11 @@ impl DailyWorldChanges {
         self.fury_gates
             .into_iter()
             .chain([self.nightmare_isles])
+            .chain(
+                crate::owner::encounters::definitions()
+                    .iter()
+                    .filter_map(|encounter| encounter.layer(self.encounters)),
+            )
             .chain(self.river_flowing.map(crate::fishing::river_layer))
             .chain(self.down_the_drain.map(|active| {
                 if active {
@@ -452,6 +461,7 @@ mod tests {
             all,
             DailyWorldChanges {
                 reset_epoch: 9,
+                encounters: crate::owner::encounters::select(9, |_| u64::MAX),
                 nomads: None,
                 fury_gates: Some("fury_gates/abdendriel"),
                 fury_exit: "fury_gates/abdendriel",

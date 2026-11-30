@@ -5,6 +5,8 @@ use crate::daily::DailyWorldChanges;
 pub mod seasonal;
 pub mod creature_cycle;
 
+pub mod encounters;
+
 /// Authored evidence/hold inventory. Held source recipes are never selection inputs.
 pub const CATALOGUE_JSON: &str =
     include_str!("../../../../content/encounters/world-changes/owner-catalogue.json");
@@ -186,6 +188,12 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
             _ => (1..=3).contains(&day.counter_stages[kind.index()]),
         };
     }
+    if let Some(encounter) = encounters::definitions()
+        .iter()
+        .find(|entry| entry.key == key)
+    {
+        return encounter.is_open(day.encounters);
+    }
     match key {
         "nomads" => day.nomads.is_some(),
         "thawing" => day.thawing,
@@ -288,6 +296,21 @@ mod imported_layer_tests {
         day.reset_epoch = 0;
         assert!(!is_active(&day, "fury_gates/thais"));
     }
+}
+
+#[cfg(test)]
+#[test]
+fn spider_nest_reset_opens_and_closes_with_its_own_draw() {
+    let open = DailyWorldChanges::roll(1, 1, 1, |_| 0);
+    let sealed = DailyWorldChanges::roll(2, 1, 1, |purpose| {
+        if purpose == "spider_nest" {
+            u64::MAX
+        } else {
+            0
+        }
+    });
+    assert!(is_active(&open, "spider_nest"));
+    assert!(!is_active(&sealed, "spider_nest"));
 }
 
 #[cfg(test)]

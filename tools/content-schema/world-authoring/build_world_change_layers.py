@@ -11,6 +11,7 @@ import hashlib
 import json
 from pathlib import Path
 
+from build_spider_nest import ROOT, append_layers, donor_bytes, recipe
 from otbm_reader import read_tiles
 from project_reset_variants import project, render_layers
 
@@ -112,17 +113,18 @@ def main():
                         help="Refresh the river from world.otbm and retain other generated layers")
     parser.add_argument("--out", type=Path, required=True)
     args = parser.parse_args()
+    spider = recipe(ROOT)
     if args.donor:
         result = extract(args.donor)
         world_map = args.donor / "data-global/world/world.otbm"
     else:
-        result = json.loads(args.out.read_text())
+        result = json.loads(donor_bytes(args.out.read_bytes(), spider))
         world_map = args.refresh_river
     result["layers"] = [
         layer for layer in result["layers"] if not layer["key"].startswith("river_runs_deep/")
     ] + river_layers(world_map)
     args.out.parent.mkdir(parents=True, exist_ok=True)
-    args.out.write_text(render_layers(project(result)))
+    args.out.write_bytes(append_layers(render_layers(project(result)).encode(), spider))
 
 
 if __name__ == "__main__":

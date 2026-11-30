@@ -81,5 +81,11 @@ def catalogue():
 
 
 if __name__ == "__main__":
-    LAYERS.write_text(render_layers(project(json.loads(LAYERS.read_text()))))
+    from build_spider_nest import append_layers, donor_bytes, recipe
+
+    raw = LAYERS.read_bytes()
+    spider = recipe(ROOT)
+    donor = donor_bytes(raw, spider)
+    generated = render_layers(project(json.loads(donor))).encode()
+    LAYERS.write_bytes(append_layers(generated, spider) if donor != raw else generated)
     catalogue()
