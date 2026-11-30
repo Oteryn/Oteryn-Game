@@ -116,6 +116,8 @@ pub struct Bindings {
 pub(super) struct RuntimeBindings {
     pub(super) source: Bindings,
     pub(super) world: Vec<Callback>,
+    pub(super) gated_world_operations: Vec<QuestTransition>,
+    pub(super) rewards: Vec<RewardCallback>,
 }
 
 impl Bindings {
@@ -534,11 +536,15 @@ impl Bindings {
         {
             return Err("authored/base world binding collision or bound".into());
         }
+        let gated_world_operations =
+            super::admission_binding::gated_world_operations(self.world_callbacks())?;
+        let rewards = super::reward_callbacks::compose_callbacks(self)?;
         catalogue.authored_bindings = Some(std::sync::Arc::new(RuntimeBindings {
             source: self.clone(),
             world,
+            gated_world_operations,
+            rewards,
         }));
-        super::reward_callbacks::load_for(&catalogue)?;
         Ok(catalogue)
     }
 
@@ -597,6 +603,24 @@ fn stampede_pre_refresh_binding(quest: &BoundQuest) -> Option<BoundQuest> {
 }
 
 impl Stage {
+    /// Match the source operation before lowering it into a hashed transition.
+    pub(super) fn owns_transition(&self, key: &str) -> bool {
+        match &self.trigger {
+            Trigger::NpcDialogue {
+                callback,
+                alternatives,
+            } => callback.key == key || alternatives.iter().any(|other| other.key == key),
+            Trigger::CarriedUse { callback } => callback.key == key,
+            Trigger::MapUse { callback } | Trigger::StepIn { callback } => callback.key == key,
+            Trigger::Kill { counter } => counter.key == key,
+            Trigger::Hit { objective } => objective.key == key,
+            Trigger::Collect { collection } => collection.key == key,
+            Trigger::TerrainUse { usage } => usage.key == key,
+            Trigger::TaskBoardUse { usage } => usage.key == key,
+            Trigger::DoorUse { usage } => usage.key == key,
+        }
+    }
+
     /// Native entry mutates the physical owner atomically and grants no quest value.
     pub(in crate::quest) fn is_native_encounter(&self) -> bool {
         matches!(&self.trigger, Trigger::MapUse { callback }

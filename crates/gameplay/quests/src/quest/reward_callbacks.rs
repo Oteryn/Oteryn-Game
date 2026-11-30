@@ -866,10 +866,28 @@ pub(super) fn retain_cyclops_predecessor(active: &mut QuestStateCatalogue) -> Re
 
 /// The current immutable catalogue's explicit authored callbacks plus the retained source owners.
 pub fn load_for(catalogue: &QuestStateCatalogue) -> Result<Vec<RewardCallback>, String> {
-    let mut callbacks = load()?;
-    if let Some(bindings) = catalogue.authored_bindings() {
-        callbacks.extend(bindings.reward_callbacks().cloned());
+    Ok(resolved_callbacks(catalogue)?.to_vec())
+}
+
+/// Borrow the validated reward records for this immutable catalogue.
+pub fn resolved_callbacks(catalogue: &QuestStateCatalogue) -> Result<&[RewardCallback], String> {
+    match &catalogue.authored_bindings {
+        Some(bindings) => Ok(&bindings.rewards),
+        None => {
+            let callbacks = embedded_callbacks()?;
+            if callbacks.len() > super::authored_bindings::MAX_BOUND_STAGES {
+                return Err("authored/base reward binding collision or bound".into());
+            }
+            Ok(callbacks)
+        }
     }
+}
+
+pub(super) fn compose_callbacks(
+    bindings: &super::authored_bindings::Bindings,
+) -> Result<Vec<RewardCallback>, String> {
+    let mut callbacks = load()?;
+    callbacks.extend(bindings.reward_callbacks().cloned());
     if callbacks.len() > super::authored_bindings::MAX_BOUND_STAGES
         || callbacks
             .iter()
@@ -1101,10 +1119,16 @@ pub fn accepts_parcel(site: &str, tracks: &BTreeMap<String, i64>) -> bool {
 }
 
 pub fn load() -> Result<Vec<RewardCallback>, String> {
+    Ok(embedded_callbacks()?.to_vec())
+}
+
+fn embedded_callbacks() -> Result<&'static [RewardCallback], String> {
     // The embedded sources do not change between quest receipts.
     CALLBACKS
         .get_or_init(|| embedded_document().map(|document| document.callbacks))
-        .clone()
+        .as_ref()
+        .map(Vec::as_slice)
+        .map_err(Clone::clone)
 }
 
 fn embedded_document() -> Result<Document, String> {
