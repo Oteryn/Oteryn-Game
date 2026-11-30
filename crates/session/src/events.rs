@@ -1,10 +1,33 @@
 //! Validated pushed domain updates exposed by the client session.
 use super::*;
 
-/// A server-sequenced delta that no command outcome claimed, already validated and applied to the
-/// session's domain store (FND-02 §14, §15), in the order it was applied.
+/// An own-actor cooldown frame and the local monotonic instant it was decoded.
+#[derive(Debug, Clone, PartialEq, Eq)]
+pub struct ActorCooldownUpdate {
+    pub value: oteryn_protocol_oteryn::presentation::ActorCooldowns,
+    pub received_at: std::time::Instant,
+    pub snapshot: bool,
+}
+
+impl std::ops::Deref for ActorCooldownUpdate {
+    type Target = oteryn_protocol_oteryn::presentation::ActorCooldowns;
+
+    fn deref(&self) -> &Self::Target {
+        &self.value
+    }
+}
+
+/// Validated session updates, including server-sequenced domain changes (FND-02 §14, §15)
+/// in the order they were applied.
 #[derive(Debug, Clone, PartialEq, Eq)]
 pub enum SessionEvent {
+    /// The admission selected structured spell casts.
+    SpellParametersSelected,
+    /// Private completion of the active parameter cast, with the authoritative caster position.
+    ParameterSpellCast {
+        result: actor_spell_v2::ParameterSpellCastResult,
+        position: ActorPosition,
+    },
     CastCasterLine(AppliedDelta<cast_chat::CasterLine>),
     CastRoster(AppliedDelta<cast_chat::Roster>),
     /// A fully validated handoff and destination snapshot replaced this logical session.
@@ -22,7 +45,12 @@ pub enum SessionEvent {
     WorldClock(AppliedDelta<world_clock::WorldClock>),
     Presentation(AppliedDelta<Vec<PresentationEvent>>),
     ItemEffects(AppliedDelta<Vec<PresentationEvent>>),
-    ActorCooldowns(AppliedDelta<oteryn_protocol_oteryn::presentation::ActorCooldowns>),
+    ActorCooldowns(AppliedDelta<ActorCooldownUpdate>),
+    /// One rescue publication. Its vitals can also satisfy a cast's required follow-up.
+    GiftOfLife {
+        cooldowns: AppliedDelta<ActorCooldownUpdate>,
+        vitals: AppliedDelta<ActorVitals>,
+    },
     PlayerTrade(AppliedDelta<player_trade::State>),
     NpcConversation(AppliedDelta<npc_service::NpcConversation>),
     NpcTradeWindow(AppliedDelta<npc_service::NpcTradeWindow>),
@@ -36,6 +64,8 @@ pub enum SessionEvent {
     AchievementEarned(AppliedDelta<AchievementEarned>),
     /// Domain 57: one server status, warning or advance message, retained in wire order.
     ServerMessage(AppliedDelta<ServerMessage>),
+    /// Domain 57 delta type 2 under capability 576: a member joined or left the own Party.
+    PartyMembershipNotice(AppliedDelta<party::PartyMembershipNotice>),
     /// Domain 1 `WORLD_SPATIAL_VISIBILITY`.
     WorldSpatial(AppliedDelta<WorldSpatialObservation>),
     /// Domain 1 with capability 6 selected: the entities that entered, updated and left, and the
@@ -83,9 +113,20 @@ pub enum SessionEvent {
 }
 
 impl SessionEvent {
+    /// Applied own-actor vitals, including updates paired with rescue cooldowns.
+    #[must_use]
+    pub const fn actor_vitals(&self) -> Option<&AppliedDelta<ActorVitals>> {
+        match self {
+            Self::ActorVitals(vitals) | Self::GiftOfLife { vitals, .. } => Some(vitals),
+            _ => None,
+        }
+    }
+
     #[must_use]
     pub const fn domain_id(&self) -> u32 {
         match self {
+            // Negotiation and command completions do not advance any domain revision.
+            Self::SpellParametersSelected | Self::ParameterSpellCast { .. } => 0,
             Self::CastCasterLine(_) | Self::CastRoster(_) => 103,
             Self::ActivityScope(_) => 99,
             Self::AnalyserFacts(_) | Self::AnalyserAttributedFacts(_) => 15,
@@ -103,12 +144,12 @@ impl SessionEvent {
             Self::WorldWeather(_) => 22,
             Self::Presentation(_) => 19,
             Self::ItemEffects(_) => oteryn_protocol_oteryn::presentation::STATE_DOMAIN_ITEM_EFFECTS,
-            Self::ActorCooldowns(_) => 20,
+            Self::ActorCooldowns(_) | Self::GiftOfLife { .. } => 20,
             Self::ServerSaveCountdown(_) => 40,
             Self::AchievementEarned(_) => {
                 oteryn_protocol_oteryn::achievement_notices::STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES
             }
-            Self::ServerMessage(_) => {
+            Self::ServerMessage(_) | Self::PartyMembershipNotice(_) => {
                 oteryn_protocol_oteryn::zones_nologout::STATE_DOMAIN_SERVER_MESSAGES
             }
             Self::WorldSpatial(_)

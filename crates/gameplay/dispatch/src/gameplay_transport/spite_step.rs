@@ -47,6 +47,10 @@ struct PendingStep {
 }
 
 impl SpiteStepState {
+    pub(super) fn needs_resolution(&self) -> bool {
+        !self.pending.is_empty()
+    }
+
     pub(super) fn next_due_us(&self) -> Option<u64> {
         self.recovery.iter().map(|(_, _, due)| *due).min()
     }

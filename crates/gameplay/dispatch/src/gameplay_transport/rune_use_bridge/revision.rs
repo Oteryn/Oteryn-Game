@@ -1,5 +1,5 @@
 //! Current Item revision resolution under the same spell lane as native preparation.
-use super::super::actor_spell::{NativeCastDispatch, current_rune_revision};
+use super::super::actor_spell::{NativeCastDispatch, current_rune_revision, rune_source_context};
 use super::{ComposedFreshAdmission, LegacyRuneUse};
 use crate::durability::fresh_admission::FreshAdmissionStore;
 use crate::durability::spell_owner_commit::SpellLanePermit;
@@ -53,18 +53,23 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 super::super::actor_spell::SpellCastOutcome::rejected(),
             ));
         };
-        let runtime = self.runtime.lock().await;
+        let (source, placement) = {
+            let runtime = self.runtime.lock().await;
+            rune_source_context(session, &runtime, room, content, spell).map_err(|_| {
+                NativeCastDispatch::Outcome(super::super::actor_spell::SpellCastOutcome::rejected())
+            })?
+        };
         let Ok(pass) = self.root.try_issue_semantic_pass() else {
             return Err(NativeCastDispatch::Pending);
         };
-        let mut context = (self, permit, &runtime, content, room, spell);
+        let mut context = (self, permit, source, placement, content);
         let revision = pass.run_with_context(&mut context, move |holder, deadline, context| Box::pin(async move {
-                let (owner, permit, runtime, content, room, spell) = context;
+                let (owner, permit, source, placement, content) = context;
                 let mut tx = crate::durability::spell_item_transaction::begin_spell_owner_transaction(holder, deadline).await?;
                 let authority = crate::durability::spell_item_transaction::assert_spell_item_authority_in_transaction(
                     &mut tx, permit, owner.root, owner.character, owner.holder, &fence, command, content.source_digest(),
                 ).await.map_err(|_| crate::durability::DurabilityError::Unavailable)?;
-                current_rune_revision(&mut tx, &authority, runtime, room, content, spell, rune.rune_item_instance)
+                current_rune_revision(&mut tx, &authority, source, placement, content, rune.rune_item_instance)
                     .await.map_err(|_| crate::durability::DurabilityError::Unavailable)
             })).await;
         match revision {

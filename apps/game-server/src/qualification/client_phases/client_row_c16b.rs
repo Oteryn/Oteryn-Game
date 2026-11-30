@@ -35,47 +35,28 @@ async fn step_once(
     world: &BundleWorld,
     direction: StepDirection,
 ) -> TestResult<u32> {
-    let before = tile(client.world_spatial().actor_position)?;
-    let expected = destination(world, before, direction).ok_or("C16b invalid planned landing")?;
-    let outcome = client.step(direction).await?;
-    if outcome.status != CommandStatus::Accepted
-        || outcome.disposition != StepDisposition::Moved
-        || outcome.world_spatial_delta.is_none()
-        || tile(client.world_spatial().actor_position)? != expected
-    {
-        let occupants: Vec<_> = client
-            .world_entities()
-            .into_iter()
-            .flat_map(|entities| entities.iter())
-            .filter(|entity| tile(entity.position).ok() == Some(expected))
-            .map(|entity| entity.entity)
-            .collect();
-        return Err(format!(
-            "C16b STEP failed from={before:?} expected={expected:?} actual={:?} occupants={occupants:?} outcome={outcome:?}",
-            client.world_spatial().actor_position
-        ).into());
-    }
+    let wait = harness_support::route_step(client, world, direction).await?;
     verdict::Harness::global().progress("walk");
-    Ok(outcome.step_wait_ms)
+    Ok(wait)
 }
 
-pub(super) async fn logout_once(client: &mut oteryn_dev_client::DevClientSession) -> TestResult {
-    use oteryn_protocol_oteryn::logout::LogoutResult;
-    let outcome = client.session_mut().logout().await?;
-    if outcome.status != CommandStatus::Accepted || outcome.result != Some(LogoutResult::Accepted) {
-        return Err(format!("C16b first logout failed: {outcome:?}").into());
-    }
+pub(super) async fn logout_once(
+    client: &mut oteryn_dev_client::DevClientSession,
+    url: &str,
+) -> TestResult {
+    harness_support::asserted_logout(client, url).await?;
     Ok(())
 }
 
 pub(super) async fn return_and_logout(
     client: &mut oteryn_dev_client::DevClientSession,
     world: &BundleWorld,
+    url: &str,
 ) -> TestResult {
     let from = tile(client.world_spatial().actor_position)?;
     let path = route(world, from, |at| at == TOWN).ok_or("C16b town return route absent")?;
     walk_once_per_tile(client, world, &path).await?;
-    logout_once(client).await
+    logout_once(client, url).await
 }
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>, world: &BundleWorld) {
@@ -123,10 +104,10 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         "NODE_BOOT_PVP_CONTROL_SOCKET",
         uuid_text(original.as_bytes()),
         "--profile",
-        "c16b-druid".into(),
+        "c16b-druid".to_owned(),
     )
     .await?;
-    logout_once(&mut caster).await?;
+    logout_once(&mut caster, clients.url).await?;
     caster = connect_character(&scoped, 0x16, 0).await?;
     if caster.join_snapshot().game_session_id == original
         || full_e2ef5::level(&mut caster).await? != 100
@@ -153,11 +134,11 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
             "NODE_BOOT_PVP_CONTROL_SOCKET",
             uuid_text(previous.as_bytes()),
             "--profile",
-            "s08-knight".into(),
+            "s08-knight".to_owned(),
         )
         .await?;
         evidence("FIXTURE row=C16b.client target_profile=s08-knight");
-        logout_once(&mut target).await?;
+        logout_once(&mut target, clients.url).await?;
         let target = connect_character(clients, 0x17, 0).await?;
         if target.join_snapshot().game_session_id == previous {
             return Err("C16b target preparation reused its original session".into());
@@ -165,7 +146,15 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         Ok(target)
     })
     .await?;
-    capture(&mut caster, target, world, reference, capture_dir).await?;
+    capture(
+        &mut caster,
+        target,
+        world,
+        reference,
+        capture_dir,
+        clients.url,
+    )
+    .await?;
     let cast_session = caster.join_snapshot().game_session_id;
     let from = tile(caster.world_spatial().actor_position)?;
     let path = route(world, from, |at| at == TOWN).ok_or("C16b caster town route absent")?;
@@ -174,7 +163,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
         .actor_vitals()
         .ok_or("C16b caster logout vitals absent")?
         .mana;
-    logout_once(&mut caster).await?;
+    logout_once(&mut caster, clients.url).await?;
     let mut fresh = connect_character(&scoped, 0x16, 0).await?;
     if fresh.join_snapshot().game_session_id == cast_session
         || tile(fresh.world_spatial().actor_position)? != TOWN
@@ -185,7 +174,7 @@ async fn journey(clients: &SeamClients<'_>, world: &BundleWorld) -> TestResult {
     {
         return Err("C16b rune custody, mana or position differs on fresh admission".into());
     }
-    logout_once(&mut fresh).await
+    logout_once(&mut fresh, clients.url).await
 }
 
 async fn capture(
@@ -194,6 +183,7 @@ async fn capture(
     world: &BundleWorld,
     reference: std::num::NonZeroU32,
     capture_dir: &Path,
+    url: &str,
 ) -> TestResult {
     let book = native_spell_book()?;
     let spell = book
@@ -357,7 +347,7 @@ async fn capture(
     })
     .await;
     result.map_err(|_| "C16b journey exceeded 120s")??;
-    full_e2ef5::with_observer_liveness(caster, return_and_logout(&mut target, world)).await
+    full_e2ef5::with_observer_liveness(caster, return_and_logout(&mut target, world, url)).await
 }
 
 async fn query(
