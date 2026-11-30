@@ -261,6 +261,89 @@ impl ChannelActorCarrier {
 }
 
 impl ChannelRuntimeV1 {
+    /// Bind or release a phase threshold on the current live incarnation. A
+    /// value at maximum health protects the actor without changing its HP.
+    pub fn set_encounter_damage_floor(
+        &mut self,
+        actor: ExactActorRef,
+        floor: Option<i64>,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        let index = self.encounter_actor_index(actor)?;
+        let Slot::CreatureOccupied {
+            health,
+            spell_combat,
+            ..
+        } = &mut self.carrier.slots[index]
+        else {
+            return Err(CarrierError::CreatureTargetMismatch);
+        };
+        if *health == 0
+            || floor.is_some_and(|floor| !(1..=spell_combat.maximum_health).contains(&floor))
+        {
+            return Err(CarrierError::InvalidCreatureHealth);
+        }
+        spell_combat.encounter_damage_floor = floor;
+        Ok(())
+    }
+
+    /// Bounded temporary reflection from a native encounter form.
+    pub fn set_encounter_reflection(
+        &mut self,
+        actor: ExactActorRef,
+        percent: u32,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        let index = self.encounter_actor_index(actor)?;
+        let Slot::CreatureOccupied {
+            health,
+            spell_combat,
+            ..
+        } = &mut self.carrier.slots[index]
+        else {
+            return Err(CarrierError::CreatureTargetMismatch);
+        };
+        if *health == 0 || percent > 100 {
+            return Err(CarrierError::PlanConflict);
+        }
+        spell_combat.encounter_reflection_percent = percent;
+        Ok(())
+    }
+
+    pub fn encounter_reflection(&self, actor: ExactActorRef) -> u32 {
+        self.encounter_actor_index(actor)
+            .ok()
+            .and_then(|index| match self.encounter_slot(index) {
+                Slot::CreatureOccupied { spell_combat, .. } => {
+                    Some(spell_combat.encounter_reflection_percent)
+                }
+                _ => None,
+            })
+            .unwrap_or(0)
+    }
+
+    /// Restore the current live form without recycling damage contribution or identity.
+    pub fn restore_encounter_creature_health(
+        &mut self,
+        actor: ExactActorRef,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        let index = self.encounter_actor_index(actor)?;
+        let Slot::CreatureOccupied {
+            health,
+            spell_combat,
+            ..
+        } = &mut self.carrier.slots[index]
+        else {
+            return Err(CarrierError::CreatureTargetMismatch);
+        };
+        if *health <= 0 {
+            return Err(CarrierError::CreatureNotActionable);
+        }
+        *health = spell_combat.maximum_health;
+        Ok(())
+    }
+
     /// One source lever publishes all relocations, native monsters and its map
     /// projection together. Failed admission or projection restores the carrier.
     pub fn commit_quest_encounter_entry<P: SourceStepCommitProof>(

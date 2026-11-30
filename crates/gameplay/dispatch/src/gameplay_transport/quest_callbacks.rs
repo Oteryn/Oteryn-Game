@@ -1367,6 +1367,60 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Some(UseOutcome::rejected());
         }
+        if selected_tool.is_none()
+            && (resolved.pos.x, resolved.pos.y, resolved.pos.floor) == (32743, 32689, -10)
+            && map
+                .overlay
+                .base()
+                .tile(resolved.pos.x, resolved.pos.y, resolved.pos.floor)
+                .and_then(|base| {
+                    base.ids()
+                        .iter()
+                        .zip(base.depths())
+                        .filter(|(_, depth)| **depth == 0)
+                        .nth(usize::from(resolved.ordinal))
+                })
+                .and_then(|(id, _)| {
+                    map.facts
+                        .quest_callback_base_appearance(resolved.pos, resolved.ordinal, *id)
+                })
+                == Some(27881)
+        {
+            let mut outcome = UseOutcome::rejected();
+            let permit = self.spell_lane_permit().await?;
+            let runtime = self.runtime.lock().await;
+            let Ok(states) = self.states.spell_states.try_lock() else {
+                return Some(outcome);
+            };
+            let session = command.game_session_id;
+            let desk = local(Position {
+                x: resolved.pos.x,
+                y: resolved.pos.y,
+                floor: resolved.pos.floor,
+            });
+            use crate::map::view::MapFacts;
+            if permit
+                .check_scope(runtime.binding().runtime_scope())
+                .is_ok()
+                && map.facts.object_revision(resolved.placement_key) == target.expected_revision
+                && !states.is_dead(actor)
+                && states.spell_idle(&runtime, actor, session)
+                && self.states.player_trades.physical(session, None)
+                && runtime.read_actor_position(actor).is_ok_and(|at| {
+                    let at = at.position();
+                    at.floor == desk.floor
+                        && at.x.abs_diff(desk.x) <= 1
+                        && at.y.abs_diff(desk.y) <= 1
+                })
+                && states
+                    .encounter_phases
+                    .unleash_library_desk(&runtime, actor, session, desk)
+            {
+                outcome.disposition = UseDisposition::Committed;
+            }
+            return Some(outcome);
+        }
+
         let callbacks = self.callback_content();
         let mut selected = callbacks
             .iter()

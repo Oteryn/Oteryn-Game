@@ -150,6 +150,9 @@ pub struct ActorCombatState {
     pub maximum_health: i64,
     pub echo: Option<oteryn_gameplay_domain::domain::echo_warden::EchoVariant>,
     pub soulpit: Option<super::soulpit::SoulpitCreatureTag>,
+    /// Minimum HP this exact creature can reach through native damage.
+    pub(super) encounter_damage_floor: Option<i64>,
+    pub(super) encounter_reflection_percent: u32,
     pub(super) encounter_rebirth: Option<super::encounter_access::RebirthGuard>,
     /// None for ordinary creatures, an empty range while an encounter shield is raised.
     pub(super) encounter_vulnerability_ms: Option<std::ops::Range<u64>>,

@@ -1009,6 +1009,21 @@ pub(super) fn freeze_encounter_credit(
     recipients
 }
 
+pub(super) fn retain_library_room_credit(
+    entry: &mut PendingKillSettlement,
+    admitted: &[(ExactActorRef, GameSessionId)],
+) {
+    if let Some(frozen) = &mut entry.grizzly {
+        Arc::make_mut(frozen).native.retain(|recipient| {
+            !recipient
+                .death
+                .transition
+                .starts_with("oteryn:quest-transition/secret-library/")
+                || admitted.contains(&(recipient.actor, recipient.session))
+        });
+    }
+}
+
 /// The source credits the most-damage player's observed party within this attempt.
 pub(super) fn freeze_opposed_forces_credit(
     runtime: &ChannelRuntimeV1,

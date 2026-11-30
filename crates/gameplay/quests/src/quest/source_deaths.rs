@@ -148,7 +148,10 @@ struct Track {
     min: i64,
     max: i64,
 }
+const LIBRARY_DEATHS: &[u8] =
+    include_bytes!("../../../../../content/quests/native-death-bindings/q115-secret-library.json");
 const DOCUMENTS: &[&[u8]] = &[
+    LIBRARY_DEATHS,
     include_bytes!(
         "../../../../../content/quests/native-death-bindings/qmech-m24-a_piece_of_cake.json"
     ),
@@ -481,6 +484,55 @@ pub fn active(tracks: &BTreeMap<String, i64>) -> Vec<&'static str> {
         },
     )
 }
+/// Preserve the selected-route definition while adding the Library encounter and report tracks.
+pub(super) fn retain_secret_library_predecessor(
+    catalogue: &mut QuestStateCatalogue,
+) -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.the_secret_library_quest";
+    let library: Document =
+        serde_json::from_slice(LIBRARY_DEATHS).map_err(|error| error.to_string())?;
+    let tracks: BTreeMap<_, _> = catalogue
+        .tracks
+        .iter()
+        .filter(|(key, track)| {
+            track.quest == QUEST && !library.tracks.iter().any(|new| &new.key == *key)
+        })
+        .map(|(key, track)| (key.clone(), track.clone()))
+        .collect();
+    let rewards = super::reward_callbacks::load()?;
+    let new_reward_keys: Vec<_> = rewards
+        .iter()
+        .filter(|row| row.key.starts_with("oteryn:quest-reward/secret-library/"))
+        .map(super::reward_callbacks::reward_rule_key)
+        .collect::<Result<_, _>>()?;
+    let transitions = catalogue
+        .transitions
+        .iter()
+        .filter(|(key, value)| {
+            value.quest == QUEST
+                && value
+                    .effects
+                    .iter()
+                    .all(|effect| tracks.contains_key(&effect.track))
+                && !key.starts_with("oteryn:quest-reward/secret-library/")
+                && !key.starts_with("oteryn:quest-transition/secret-library/")
+                && !new_reward_keys.contains(key)
+        })
+        .map(|(key, transition)| (key.clone(), transition.clone()))
+        .collect();
+    let hash = super::definition_hash(QUEST, &tracks, &transitions);
+    let defaults = tracks
+        .values()
+        .map(|track| (track.key.clone(), track.initial))
+        .collect();
+    catalogue
+        .predecessors
+        .entry(QUEST.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor { hash, defaults });
+    Ok(())
+}
+
 pub(super) fn extend(catalogue: QuestStateCatalogue) -> Result<QuestStateCatalogue, String> {
     let mut tracks = catalogue.tracks;
     let mut transitions = catalogue.transitions;

@@ -3039,6 +3039,25 @@ fn accept_encounter_kill(
         super::grizzly_kills::capture(runtime, queue, &mut entry, lethal_unix_micros);
         super::quest_kill_objectives::capture(runtime, queue, &mut entry);
     }
+    if matches!(
+        entry.creature.as_str(),
+        "oteryn:creature.ghulosh"
+            | "oteryn:creature.gorzindel"
+            | "oteryn:creature.lokathmor"
+            | "oteryn:creature.mazzinor"
+            | "oteryn:creature.the_scourge_of_oblivion"
+            | "oteryn:creature.grand_master_oberon"
+    ) {
+        let roster = states.and_then(|states| {
+            states
+                .encounter_phases
+                .library_terminal_roster(runtime, entry.target)
+        });
+        super::grizzly_kills::retain_library_room_credit(
+            &mut entry,
+            roster.as_deref().unwrap_or_default(),
+        );
+    }
     if let Some(outfit) = death_outfit_key(&entry.creature) {
         let recipients = capture_present_damagers(runtime, entry.target);
         if !recipients.is_empty() {
