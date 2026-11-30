@@ -57,7 +57,13 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
         (DECEMBER_START - 1, MUGLEX, true, false, 1),
         (DECEMBER_START, CORRUPTOR, true, false, 1),
         (DECEMBER_START, "oteryn:creature.despair", true, false, 1),
-        (DECEMBER_START, "oteryn:creature.makeshift_home", true, false, 1),
+        (
+            DECEMBER_START,
+            "oteryn:creature.makeshift_home",
+            true,
+            false,
+            1,
+        ),
         (DECEMBER_START, MUGLEX, false, false, 5),
         (DECEMBER_START, MUGLEX, true, false, 7),
         (LEGACY_START, RAT, true, false, 7),
@@ -134,7 +140,10 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
                 },
             );
             let due = delay / factor;
-            assert_eq!(runtime.drive_spawn_respawns(due, reference_view)?.blocked, 1);
+            assert_eq!(
+                runtime.drive_spawn_respawns(due, reference_view)?.blocked,
+                1
+            );
             assert_eq!(
                 runtime.pending_respawn(point).map(|p| p.due_micros),
                 Some(due + delay / factor)
@@ -145,51 +154,130 @@ fn rapid_respawn_schedules_eligible_home_spawns_at_additive_rates()
     Ok(())
 }
 
+const EVENT_TEST_RAT: &str = "canary:creature/rat";
+
+fn event_test_runtime(blockable: bool) -> Result<ChannelRuntimeV1, Box<dyn std::error::Error>> {
+    use oteryn_gameplay_content::content::native_gameplay::callback_native_policy_fixture_at;
+
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../content/spells.manifest.json");
+    let native = callback_native_policy_fixture_at(&manifest).map_err(|err| format!("{err:?}"))?;
+    let definition = SpawnDefinition::new(
+        vec![(DEN.x, DEN.y, DEN.floor), (DEN.x, DEN.y - 1, DEN.floor)],
+        2,
+        SPAWN_DELAY,
+        SPAWN_RETRY,
+        EVENT_TEST_RAT.into(),
+        20,
+    )?;
+    let mut runtime = spawned_runtime(definition.with_blockable(blockable));
+    let mut policies = native.policies().clone();
+    policies.bind_qualified_outer_artifact(runtime.content_pin().server_artifact_digest())?;
+    runtime.install_companion_policies(policies)?;
+    Ok(runtime)
+}
+
 /// W05d: a scheduled event spawn rate scales the respawn delay the real drive schedules
-/// (`delay * 100 / rate`, Crystal `spawn_monster.cpp:443-458`) only inside its window.
+/// (5× during Rapid Respawn) only inside its window.
 #[test]
-fn w05d_an_event_spawn_rate_scales_the_scheduled_respawn_only_inside_its_window() {
+fn w05d_an_event_spawn_rate_scales_the_scheduled_respawn_only_inside_its_window()
+-> Result<(), Box<dyn std::error::Error>> {
     use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
     // 2030-01-01T00:00:00Z and 2030-01-02T23:59:59Z.
     const START: i64 = 1_893_456_000;
     const END: i64 = 1_893_628_799;
-    let due_at = |now: Option<i64>| {
-        let schedule = Schedule::parse(
-            r#"{"events":[{"name":"w05d","startdate":"01/01/2030","enddate":"01/02/2030",
-                "ingame":{"spawnrate":200}}]}"#,
-        )
-        .expect("schedule");
-        let _clock = now.map(|now| test_clock::set(schedule, now));
-        let mut runtime = spawned_runtime(den_definition());
+    let schedule = Schedule::parse(
+        r#"{"events":[{"name":"w05d","startdate":"01/01/2030","enddate":"01/02/2030",
+            "ingame":{"spawnrate":500}}]}"#,
+    )
+    .expect("schedule");
+    let due_at = |schedule: &Schedule, now| -> Result<_, Box<dyn std::error::Error>> {
+        let _clock = test_clock::set(schedule.clone(), now);
+        let mut runtime = event_test_runtime(false)?;
         let dead = den_creature(&runtime).expect("live rat");
         kill_creature(&mut runtime, dead);
         runtime
             .drive_spawn_respawns(1_000, reference_view)
             .expect("drive");
         let point = runtime.spawn_point_creatures()[0].0;
-        runtime.pending_respawn(point).map(|p| p.due_micros)
+        Ok(runtime.pending_respawn(point).map(|p| p.due_micros))
     };
-    assert_eq!(due_at(None), Some(1_000 + SPAWN_DELAY));
+    assert_eq!(
+        due_at(
+            oteryn_gameplay_foundation::scheduled_events::content_schedule(),
+            START - 1
+        )?,
+        Some(1_000 + SPAWN_DELAY)
+    );
     for now in [START - 1, END + 1] {
-        assert_eq!(due_at(Some(now)), Some(1_000 + SPAWN_DELAY), "outside");
+        assert_eq!(
+            due_at(&schedule, now)?,
+            Some(1_000 + SPAWN_DELAY),
+            "outside"
+        );
     }
     for now in [START, END] {
-        assert_eq!(due_at(Some(now)), Some(1_000 + SPAWN_DELAY / 2), "edge");
+        assert_eq!(
+            due_at(&schedule, now)?,
+            Some(1_000 + SPAWN_DELAY / 5),
+            "edge"
+        );
     }
+    Ok(())
 }
 
 #[test]
-fn initial_blocked_and_skipped_respawns_compose_all_rates() {
+fn rapid_respawn_stacks_with_either_home_spawn_boost() -> Result<(), Box<dyn std::error::Error>> {
     use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
-    let schedule = Schedule::parse(r#"{"events":[{"name":"boost","startdate":"01/01/2030","enddate":"01/02/2030","ingame":{"spawnrate":200}}]}"#).expect("schedule");
+    let schedule = Schedule::parse(
+        r#"{"events":[{"name":"Rapid Respawn","startdate":"01/01/2030","enddate":"01/02/2030",
+        "ingame":{"spawnrate":500}}]}"#,
+    )
+    .expect("schedule");
+    let _clock = test_clock::set(schedule, 1_893_456_000);
+    for (improved, boosted) in [(true, false), (false, true)] {
+        let mut runtime = event_test_runtime(false)?;
+        runtime
+            .apply_cyclopedia_respawn(|_| improved, |_| true)
+            .expect("area");
+        if boosted {
+            runtime
+                .install_daily_boost(
+                    oteryn_gameplay_content::content::daily_boost::DailyBoostSelection {
+                        reset_epoch: 0,
+                        creature: EVENT_TEST_RAT.into(),
+                        boss: "test:boss".into(),
+                    },
+                )
+                .expect("boost");
+        }
+        let dead = den_creature(&runtime).expect("rat");
+        kill_creature(&mut runtime, dead);
+        runtime
+            .drive_spawn_respawns(0, reference_view)
+            .expect("observe");
+        let point = runtime.spawn_point_creatures()[0].0;
+        assert_eq!(
+            runtime.pending_respawn(point).map(|p| p.due_micros),
+            Some(SPAWN_DELAY / 7)
+        );
+    }
+    Ok(())
+}
+
+#[test]
+fn initial_blocked_and_skipped_respawns_compose_all_rates() -> Result<(), Box<dyn std::error::Error>>
+{
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+    let schedule = Schedule::parse(r#"{"events":[{"name":"boost","startdate":"01/01/2030","enddate":"01/02/2030","ingame":{"spawnrate":500}}]}"#).expect("schedule");
     let _clock = test_clock::set(schedule, 1_893_456_000);
     for blockable in [true, false] {
-        let mut runtime = spawned_runtime(den_definition().with_blockable(blockable));
+        let mut runtime = event_test_runtime(blockable)?;
         runtime
             .install_daily_boost(
                 oteryn_gameplay_content::content::daily_boost::DailyBoostSelection {
                     reset_epoch: 0,
-                    creature: "oteryn:creature/rat".into(),
+                    creature: EVENT_TEST_RAT.into(),
                     boss: "test:boss".into(),
                 },
             )
@@ -216,7 +304,7 @@ fn initial_blocked_and_skipped_respawns_compose_all_rates() {
             .drive_spawn_respawns(0, reference_view)
             .expect("observe");
         let point = runtime.spawn_point_creatures()[0].0;
-        let delay = SPAWN_DELAY / 8;
+        let delay = SPAWN_DELAY / 9;
         assert_eq!(
             runtime.pending_respawn(point).map(|p| p.due_micros),
             Some(delay)
@@ -257,4 +345,57 @@ fn initial_blocked_and_skipped_respawns_compose_all_rates() {
             Some(now + delay)
         );
     }
+    Ok(())
+}
+
+#[test]
+fn rapid_respawn_excludes_a_world_change_boss_on_a_home_point() {
+    use oteryn_gameplay_content::content::native_gameplay::callback_native_policy_fixture_at;
+    use oteryn_gameplay_foundation::scheduled_events::{Schedule, test_clock};
+
+    let schedule = Schedule::parse(
+        r#"{"events":[{"name":"Rapid Respawn","startdate":"01/01/2030","enddate":"01/02/2030",
+        "ingame":{"spawnrate":500}}]}"#,
+    )
+    .expect("schedule");
+    let _clock = test_clock::set(schedule, 1_893_456_000);
+    let mut runtime = spawned_runtime(den_definition());
+    let manifest = std::path::Path::new(env!("CARGO_MANIFEST_DIR"))
+        .join("../../../content/spells.manifest.json");
+    let native = callback_native_policy_fixture_at(&manifest).expect("source Creature profiles");
+    let mut policies = native.policies().clone();
+    policies
+        .bind_qualified_outer_artifact(runtime.content_pin().server_artifact_digest())
+        .expect("policy pin");
+    runtime
+        .install_companion_policies(policies)
+        .expect("policies");
+
+    let boss_key = "oteryn:creature.mad_mage";
+    let policy = runtime.companion_policy(boss_key).expect("Mad Mage");
+    assert_eq!(policy.reward_boss, Some(true));
+    assert_eq!(
+        runtime.project_world_spawn_points(|_, cell| {
+            (cell.y == DEN.y).then(|| WorldSpawnProjection {
+                change_key: "their_masters_voice.mage".into(),
+                generation: 1,
+                creature: Some((boss_key.into(), policy.maximum_health, true)),
+            })
+        }),
+        Ok(1)
+    );
+    let report = runtime
+        .drive_spawn_respawns(0, reference_view)
+        .expect("project boss");
+    assert_eq!(report.admitted.len(), 1);
+    kill_creature(&mut runtime, report.admitted[0]);
+    let now = spawn::OWNER_WINDOW_MICROS;
+    runtime
+        .drive_spawn_respawns(now, reference_view)
+        .expect("observe boss death");
+    let point = runtime.spawn_point_creatures()[0].0;
+    assert_eq!(
+        runtime.pending_respawn(point).map(|p| p.due_micros),
+        Some(now + SPAWN_DELAY)
+    );
 }

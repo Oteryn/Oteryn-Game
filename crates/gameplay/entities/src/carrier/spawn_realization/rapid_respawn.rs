@@ -1,6 +1,6 @@
 use super::*;
 use oteryn_gameplay_foundation::scheduled_events::{
-    RAPID_RESPAWN_RATE, current_rates, scale_respawn_delay_micros,
+    NEUTRAL_RATE, RAPID_RESPAWN_RATE, current_rates, scale_respawn_delay_micros,
 };
 
 const IMPROVED_AREA_RATE: u32 = 200;
@@ -36,8 +36,16 @@ impl ChannelRuntimeV1 {
             timing.respawn_delay_micros =
                 scale_respawn_delay_micros(timing.respawn_delay_micros, BOOSTED_CREATURE_RATE);
         }
-        timing.respawn_delay_micros =
-            scale_respawn_delay_micros(timing.respawn_delay_micros, rates.spawn);
+        // A World change can project a reward boss onto an ordinary home point.
+        if rates.spawn <= NEUTRAL_RATE
+            || point.world_change.is_none()
+            || !self
+                .companion_policy(&point.creature_target_identity)
+                .is_ok_and(|policy| policy.reward_boss == Some(true))
+        {
+            timing.respawn_delay_micros =
+                scale_respawn_delay_micros(timing.respawn_delay_micros, rates.spawn);
+        }
         Ok(timing)
     }
 }

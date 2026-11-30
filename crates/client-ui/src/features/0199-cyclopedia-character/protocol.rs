@@ -1,6 +1,6 @@
 #[path = "protocol/blessings.rs"]
 mod blessings;
-pub use blessings::{BlessingsPanel, request_blessings};
+pub use blessings::{BlessingsPanel, apply_blessing_holdings, request_blessings};
 #[path = "protocol/decode.rs"]
 mod decode;
 use decode::{decode_badges, decode_general, decode_history, decode_store, decode_tab};
@@ -18,6 +18,7 @@ pub enum Intent {
     Items,
     ItemsNext,
     ItemsPrevious,
+    KillCredits(crate::combat_occurrences::Page),
     Appearances,
     GalleryNext,
     GalleryPrevious,
@@ -68,6 +69,14 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
     p.augments.open = false;
     p.augments.requested = None;
     p.profile_pending = false;
+    if let Intent::KillCredits(page) = intent {
+        let command =
+            crate::combat_occurrences::request_kill_credits(&mut p.kill_credits, page, p.limit)?;
+        p.pending = true;
+        p.command_kind = command.kind;
+        p.feedback = None;
+        return Some(command);
+    }
     if matches!(intent, Intent::Protection) {
         return super::protection::request(p);
     }
@@ -135,6 +144,7 @@ pub fn request(p: &mut CyclopediaCharacterPanel, intent: Intent) -> Option<Featu
         | Intent::Items
         | Intent::ItemsNext
         | Intent::ItemsPrevious
+        | Intent::KillCredits(_)
         | Intent::Appearances
         | Intent::GalleryNext
         | Intent::GalleryPrevious
@@ -211,12 +221,18 @@ fn tab_payload(
         .then_some(bytes)
 }
 pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) -> bool {
+    if p.kill_credits.pending() {
+        p.pending = false;
+        p.feedback = crate::combat_occurrences::apply_kill_credits(&mut p.kill_credits, r).err();
+        return p.feedback.is_none();
+    }
     if std::mem::take(&mut p.own_vocation_pending) {
         p.pending = false;
         if matches!(
             r.status,
             CommandStatus::Accepted | CommandStatus::DuplicateReplay
-        ) && let Some((_, Some(id))) = decode_general(&r.payload, p.extensions)
+        ) && let Some((_, Some(id), _)) =
+            decode_general(&r.payload, p.extensions, p.movement_speed_selected)
         {
             p.own_vocation_id = Some(id);
             return true;
@@ -283,7 +299,9 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
         return false;
     }
     if auxiliary {
-        let Some((stats, vocation)) = decode_general(&r.payload, p.extensions) else {
+        let Some((stats, vocation, _)) =
+            decode_general(&r.payload, p.extensions, p.movement_speed_selected)
+        else {
             p.feedback = Some(tr!("The server returned invalid resource statistics"));
             return false;
         };
@@ -316,12 +334,22 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
             decoded
         }
     } else {
-        tab.and_then(|tab| decode_tab(&r.payload, tab, p.limit, p.extensions))
+        tab.and_then(|tab| {
+            decode_tab(
+                &r.payload,
+                tab,
+                p.limit,
+                p.extensions,
+                p.movement_speed_selected,
+            )
+        })
     };
     match text {
         Some(v) => {
             let general = if tab == Some(cyclopedia_character::CharacterTab::GeneralStats) {
-                let Some((stats, vocation)) = decode_general(&r.payload, p.extensions) else {
+                let Some((stats, vocation, speed)) =
+                    decode_general(&r.payload, p.extensions, p.movement_speed_selected)
+                else {
                     p.feedback = Some(tr!("The server returned invalid general statistics"));
                     return false;
                 };
@@ -329,8 +357,10 @@ pub fn apply_result(p: &mut CyclopediaCharacterPanel, r: &GatedCommandResult) ->
                 if p.target.is_none() {
                     p.own_vocation_id = p.vocation_id;
                 }
+                p.movement_speed = speed.filter(|_| p.target.is_none());
                 Some(stats)
             } else {
+                p.movement_speed = None;
                 None
             };
             p.combat = if matches!(

@@ -270,6 +270,27 @@ impl Schedule {
                 rapid_respawn: active.rapid_respawn || event.rates.rapid_respawn,
             })
     }
+
+    /// Integrate the skill percentage over a half-open training interval in Unix microseconds.
+    fn skill_percent_micros(&self, mut start: i64, end: i64) -> u128 {
+        const MICROS_PER_SECOND: i64 = 1_000_000;
+        let mut weighted = 0;
+        while start < end {
+            let next = self
+                .events
+                .iter()
+                .filter(|event| event.rates.skill != NEUTRAL_RATE)
+                .flat_map(|event| [event.start_unix, event.end_unix + 1])
+                .map(|second| second * MICROS_PER_SECOND)
+                .filter(|edge| *edge > start)
+                .min()
+                .map_or(end, |edge| edge.min(end));
+            let rate = self.rates_at(start.div_euclid(MICROS_PER_SECOND)).skill;
+            weighted += u128::from(next.abs_diff(start)) * u128::from(rate);
+            start = next;
+        }
+        weighted
+    }
 }
 
 /// The committed schedule under `content/encounters/event-schedule/`. Its parse is pinned by a
@@ -286,6 +307,15 @@ pub fn rates_at(unix_seconds: i64) -> EventRates {
         return rates;
     }
     content_schedule().rates_at(unix_seconds)
+}
+
+/// The scheduled skill percentage integrated over the eligible training interval.
+pub fn skill_percent_micros(start: i64, end: i64) -> u128 {
+    #[cfg(any(test, feature = "test-support"))]
+    if let Some(weighted) = test_clock::skill_percent_micros(start, end) {
+        return weighted;
+    }
+    content_schedule().skill_percent_micros(start, end)
 }
 
 /// The rates in force now: the content schedule at the current UTC second.
@@ -390,6 +420,15 @@ pub mod test_clock {
     /// Until the guard drops, `current_rates` on this thread reads `schedule` at `unix_seconds`.
     pub fn set(schedule: Schedule, unix_seconds: i64) -> Guard {
         Guard(CLOCK.with(|clock| clock.borrow_mut().replace((schedule, unix_seconds))))
+    }
+
+    pub(super) fn skill_percent_micros(start: i64, end: i64) -> Option<u128> {
+        CLOCK.with(|clock| {
+            clock
+                .borrow()
+                .as_ref()
+                .map(|(schedule, _)| schedule.skill_percent_micros(start, end))
+        })
     }
 
     pub(super) fn rates(unix_seconds: Option<i64>) -> Option<EventRates> {
@@ -530,7 +569,7 @@ mod tests {
     fn w05d_content_schedule_parses_and_uses_published_server_save_boundaries() {
         let schedule = Schedule::parse(SCHEDULE).expect("content schedule");
         assert_eq!(&schedule, content_schedule());
-        // The donor's two example events (2024, every rate 100) leave every rate neutral.
+        // Before the published events, every rate is neutral.
         assert_eq!(schedule.events.len(), 4);
         assert_eq!(schedule.rates_at(1_704_067_200), EventRates::default());
         // Tibia news 9068, at Oteryn's December server saves (06:00 Berlin).
@@ -544,6 +583,8 @@ mod tests {
         assert_eq!(schedule.rates_at(START), active);
         assert_eq!(schedule.rates_at(END - 1), active);
         assert_eq!(schedule.rates_at(END), EventRates::default());
+        let _clock = test_clock::set(schedule.clone(), 1_704_067_200);
+        assert_eq!(current_rates(), EventRates::default());
     }
 
     #[test]
