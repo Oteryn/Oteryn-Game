@@ -313,24 +313,22 @@ def qualify_inherited_portable_stages(root, records):
         ]["value"]["pickupable"] != items.source.K(pickupable):
             raise ValueError(f"Published Ground corpse custody changed: {item}")
     for item in inherited_portable_stage_ids(root):
-        record = active[item_ref(item)["key"]]
-        admission = record["admission"]
-        if "CharacterInventory" in admission["legal_destinations"]:
-            continue
-        physical = record["semantics"]["physical"]["value"]
-        if (
-            admission
-            != {
-                "materializable": True,
-                "stack_class": "NonStackable",
-                "legal_destinations": ["Ground"],
-            }
-            or physical["movable"] != items.source.K(True)
-            or physical["pickupable"] != items.source.K(False)
-        ):
-            raise ValueError(f"Unexpected inherited corpse admission: {item}")
-        physical["pickupable"] = items.source.K(True)
-        admission["legal_destinations"] = ["CharacterInventory", "Ground"]
+        promote_inherited_portable_stage(item, active[item_ref(item)["key"]])
+
+
+def promote_inherited_portable_stage(item, record):
+    admission = record["admission"]
+    if "CharacterInventory" in admission["legal_destinations"]:
+        return
+    physical = record["semantics"]["physical"]["value"]
+    if (
+        admission != GROUND_CORPSE_ADMISSION
+        or physical["movable"] != items.source.K(True)
+        or physical["pickupable"] != items.source.K(False)
+    ):
+        raise ValueError(f"Unexpected inherited corpse admission: {item}")
+    physical["pickupable"] = items.source.K(True)
+    admission["legal_destinations"] = ["CharacterInventory", "Ground"]
 
 
 def native_decay_edges(root, active):

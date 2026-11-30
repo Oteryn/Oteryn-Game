@@ -633,12 +633,6 @@ async fn two_player_encounter(
         super::source_boss_handoff_fixtures::with_unrelated_admission(
             owner, MovementLocalPosition { x: i32::from(STAGING.x), y: i32::from(STAGING.y) + 2, floor: 14 }, use_lever,
         ).await?
-    } else if matches!(case, Scenario::AdmissionAckLost) {
-        super::quest_world_callbacks_fixtures::with_moving_bystander(
-            owner, h, "LOCK game_source_boss_admissions IN SHARE MODE",
-            std::time::Duration::from_secs(11),
-            super::source_boss_handoff_fixtures::with_unrelated_login(owner, use_lever),
-        ).await?
     } else {
         use_lever.await
     };

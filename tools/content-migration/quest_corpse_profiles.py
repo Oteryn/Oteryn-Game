@@ -347,8 +347,8 @@ def qualify(
     if (not fresh or plain) and "containersize" not in grizzly.source.attrs(node):
         source["semantics"]["container"] = copy.deepcopy(grizzly.source.NA)
     expected = source["semantics"]
-    # The Renegade Orc decays into shared SRX1 remains. Their accepted
-    # custody permits movement on the ground only, including after decay.
+    # The native-goal owner supplies the canonical Ground definition before
+    # ordinary corpse registration applies the qualified portable stage.
     if number == 4147 and not fresh and attributes.get("decayto") == "0":
         expected["physical"]["value"]["pickupable"] = grizzly.source.K(False)
         source["admission"]["legal_destinations"] = ["Ground"]
@@ -577,6 +577,42 @@ def validate_shared_stages(records, qualified, shared_keys):
         raise ValueError(f"Missing shared quest corpse profiles: {sorted(remaining)}")
 
 
+def published_corpse_profile(root, prior, record, ordinary_shared):
+    """Replay later source-owned projections when checking the final native profile."""
+    key = record["production_definition"]["production_key"]
+    item = int(record["production_binding"]["external_id"])
+    # Crystal 201189f8 items.xml:12592-12604,12738-12742 and appearances.dat
+    # (take=true, unmove=false) qualify the Renegade Orc's shared terminal
+    # remains for ordinary portable custody.
+    if item == 4147 and "CharacterInventory" in prior["admission"]["legal_destinations"]:
+        from ordinary_corpse_profiles import (
+            inherited_portable_stage_ids,
+            promote_inherited_portable_stage,
+        )
+
+        if item in inherited_portable_stage_ids(root):
+            record = copy.deepcopy(record)
+            promote_inherited_portable_stage(item, record)
+    if key in ordinary_shared and "temporal" not in prior["semantics"]:
+        from ordinary_corpse_profiles import read
+
+        # The movable-stage owner publishes the terminal retirement schedule
+        # through MINT. Omit the native timer only for its exact captured stage.
+        stage = dict(read(root, "movable-stages")).get(item)
+        known = grizzly.source.K
+        if stage and stage["target"] is None and record["semantics"]["temporal"] == known(
+            {
+                "consumption_mode": known("DURABLE_ABSOLUTE_DEADLINE"),
+                "duration": known(stage["duration_millis"]),
+                "stop_duration": known(False),
+                "decay_target": grizzly.source.NA,
+            }
+        ):
+            record = copy.deepcopy(record)
+            del record["semantics"]["temporal"]
+    return record
+
+
 def admit(root, generated, profile_path, manifest_path, order, canonical, *, shared_keys=frozenset()):
     creatures = json.loads(
         generated[CREATURES] if CREATURES in generated else (root / CREATURES).read_bytes()
@@ -586,17 +622,20 @@ def admit(root, generated, profile_path, manifest_path, order, canonical, *, sha
     existing = {row["production_definition"]["production_key"]: row for row in document["records"]}
     if len(existing) != len(document["records"]):
         raise ValueError("QUEST_CORPSE_DUPLICATE_NATIVE_PROFILE")
+    ordinary_shared = shared_ordinary_stages(root)
     for key, record in qualified.records.items():
         if key in shared_keys:
             continue
         if key in existing:
             prior = existing[key]
+            record = published_corpse_profile(root, prior, record, ordinary_shared)
             if (
                 prior["production_definition"] != record["production_definition"]
                 or prior["production_binding"] != record["production_binding"]
                 or prior["admission"] != record["admission"]
                 or any(
-                    prior["semantics"][group] != record["semantics"][group]
+                    prior["semantics"].get(group, grizzly.source.U)
+                    != record["semantics"].get(group, grizzly.source.U)
                     for group in GROUPS
                     if group != "classification"
                 )

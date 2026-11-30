@@ -97,29 +97,11 @@ const LEGACY_ITEM_PROFILE_ENCODING_LIMIT: usize = 16 * 1024 * 1024;
 // serving Creature provider. Keep this bound separate from all other profiles.
 const MAX_CREATURE_PROFILES: usize = 32 * 1024 * 1024;
 const MAX_RECORDS: usize = 4096;
-/// The combined Item providers include the registered movable Crystal corpse stages.
-const MAX_ITEM_RECORDS: usize = 10_752;
-// The checked-in 7c profile set contributes these reviewed identities beyond
-// the 7a inventory. They still pass the ordinary Item binding and byte checks.
-const TRAIN_7C_ITEM_PROFILE_COHORT: &[&str] = &[
-    "oteryn:item.tibia.i10183",
-    "oteryn:item.tibia.i14176",
-    "oteryn:item.tibia.i16244",
-    "oteryn:item.tibia.i17396",
-    "oteryn:item.tibia.i17397",
-    "oteryn:item.tibia.i17398",
-    "oteryn:item.tibia.i17399",
-    "oteryn:item.tibia.i17401",
-    "oteryn:item.tibia.i17402",
-    "oteryn:item.tibia.i17403",
-    "oteryn:item.tibia.i17404",
-    "oteryn:item.tibia.i1900",
-    "oteryn:item.tibia.i1951",
-    "oteryn:item.tibia.i22107",
-    "oteryn:item.tibia.i3089",
-    "oteryn:item.tibia.i7140",
-    "oteryn:item.tibia.i7141",
-];
+/// The base provider contains 10,756 records, including 17 additional train 7c
+/// quest reward, corpse and carried-tool identities beyond the Crystal corpse
+/// train. Three SRX-1 additions and ten starter-loadout Items bring the total
+/// to 10,769. All providers remain subject to the byte bound.
+const MAX_ITEM_RECORDS: usize = 10_770;
 const LIMITS: [usize; 5] = [
     super::production::FIRST_PRODUCTION_MAX_SERVER_ARTIFACT_BYTES,
     MAX_CATALOG,
@@ -454,26 +436,6 @@ pub struct ItemProfileRecord {
 pub struct ItemProfilesDocument {
     pub schema: String,
     pub records: Vec<ItemProfileRecord>,
-}
-
-impl ItemProfilesDocument {
-    fn within_record_bound(&self) -> bool {
-        let count = self.records.len();
-        if count <= MAX_ITEM_RECORDS {
-            return true;
-        }
-        if count > MAX_ITEM_RECORDS + TRAIN_7C_ITEM_PROFILE_COHORT.len() {
-            return false;
-        }
-        let mut cohort = BTreeSet::new();
-        for record in &self.records {
-            let key = record.production_definition.production_key.as_str();
-            if TRAIN_7C_ITEM_PROFILE_COHORT.binary_search(&key).is_ok() && !cohort.insert(key) {
-                return false;
-            }
-        }
-        cohort.len() == TRAIN_7C_ITEM_PROFILE_COHORT.len()
-    }
 }
 
 #[derive(Debug, Clone, Copy)]
@@ -1425,7 +1387,9 @@ pub fn decode(bytes: &[u8]) -> Result<DecodedNativeGameplay<'_>, ContentError> {
     let items = if is_v2 {
         let items: ItemProfilesDocument = serde_json::from_slice(sections[5])
             .map_err(|_| invalid("native gameplay item profiles"))?;
-        if items.schema != "OTERYN_NATIVE_ITEM_PROFILES/v1" || !items.within_record_bound() {
+        if items.schema != "OTERYN_NATIVE_ITEM_PROFILES/v1"
+            || items.records.len() > MAX_ITEM_RECORDS
+        {
             return Err(invalid(
                 "native gameplay item profile discriminator or bounds",
             ));
