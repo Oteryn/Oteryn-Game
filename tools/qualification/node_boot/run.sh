@@ -522,6 +522,7 @@ def seed(entity, args):
         raise SystemExit(f"node_boot_mp_seed_failed entity={entity}") from None
 
 seed("world", {"worldId": world, "name": "Open PvP", "region": "local"})
+row_accounts = {}
 for account in accounts:
     credentials = {"email": f"nb-{account}@example.invalid", "password": secrets.token_urlsafe(48)}
     if account == accounts[-1]:
@@ -529,6 +530,7 @@ for account in accounts:
     elif account == "01934f10-7c00-7000-8000-00000000002c":
         credentials["email"] = "q_i08@example.invalid"
     seed("account", {"accountId": account, **credentials})
+    # Keep row credentials for the later per-account grant stage.
     if account.endswith(("000000000016", "00000000001c", "00000000001d")):
         row_accounts[account] = credentials
 (work / "row-accounts.json").write_text(json.dumps(row_accounts))
