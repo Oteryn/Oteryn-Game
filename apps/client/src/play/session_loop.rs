@@ -350,6 +350,11 @@ pub(in crate::play) async fn run_session_with_modal<T: Stepper>(
             },
             Ok(PlayCommand::QuestLog(payload)) => match session.quest_log(&payload).await {
                 Ok(result) => {
+                    if outbox.scope_publish(&mut session) {
+                        held.clear();
+                        continue;
+                    }
+                    outbox.push(session.drain());
                     outbox.quest_result(&result);
                     let query=oteryn_session::server_info::Query::Quests;
                     if let Some(info_command)=outbox.server_info_command(query.clone()) {

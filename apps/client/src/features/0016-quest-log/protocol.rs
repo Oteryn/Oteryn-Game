@@ -28,11 +28,14 @@ pub(in crate::play) async fn send<S: SessionStream>(
 impl Outbox {
     pub(in crate::play) fn quest_initialize(&self, state: QuestState) {
         let mut mailbox = crate::play::mailbox::lock(&self.0);
-        if mailbox.quest.pending_mission_tracking {
-            mailbox.quest_pending = false;
-            mailbox.quest_tracking_accepted_at = None;
-        }
+        mailbox.quest_pending = false;
+        mailbox.quest_delta_expected_after = None;
+        mailbox.quest_automated_query = false;
+        mailbox.quest_staged_blocked = false;
+        mailbox.quest_staged_retry_at = None;
         let panel = &mut mailbox.quest;
+        panel.pending_query = None;
+        panel.tracker.reconcile();
         panel.pinned.clear();
         panel.hidden.clear();
         panel.show_hidden = false;
@@ -61,7 +64,7 @@ impl Outbox {
             return;
         }
         if result.status == CommandStatus::Accepted && result.payload.is_empty() {
-            mailbox.quest_tracking_accepted_at = Some(result.server_sequence);
+            mailbox.quest_delta_expected_after = Some(result.server_sequence);
             mailbox.quest.mission_removals.clear();
             mailbox.quest.mission_removal_cap = None;
             return;
@@ -69,7 +72,15 @@ impl Outbox {
         mailbox.quest.pending_mission_tracking = false;
         mailbox.quest_pending = false;
         let panel = &mut mailbox.quest;
+        let staged = !panel.mission_removals.is_empty();
         panel.tracker.command_failed();
+        if staged && result.status == CommandStatus::Rejected && result.payload.is_empty() {
+            // The shared quest rate limit produces an empty refusal. Retry after the
+            // window has drained, using the confirmed selection at that time.
+            mailbox.quest_staged_retry_at =
+                Some(std::time::Instant::now() + std::time::Duration::from_secs(1));
+            return;
+        }
         if result.status == CommandStatus::Rejected
             && let Ok(QuestMissionTrackRefusal::TrackingCapReached { cap }) =
                 QuestMissionTrackRefusal::decode(&result.payload)
@@ -83,21 +94,46 @@ impl Outbox {
         } else if let Err(refusal) = panel.state.record_result(result.status, &result.payload) {
             panel.state.refusal = Some(refusal);
         }
+        mailbox.quest_staged_blocked = staged
+            && !matches!(panel.state.refusal, Some(QuestRefusal::TrackingCapReached { .. }));
+        mailbox.quest_staged_retry_at = None;
     }
 
     pub(in crate::play) fn quest_result(&self, result: &oteryn_session::GatedCommandResult) {
         let mut mailbox = crate::play::mailbox::lock(&self.0);
-        mailbox.quest_pending = false;
-        if result.status != oteryn_client_runtime::CommandStatus::Accepted {
-            mailbox.quest.tracker.command_failed();
-        }
-        let query = mailbox.quest.pending_query.take();
-        let preserve_cap = query.as_ref().is_some_and(QuestLogQuery::is_read_only)
-            && matches!(mailbox.quest.state.refusal, Some(QuestRefusal::TrackingCapReached { .. }));
-        if result.status != oteryn_client_runtime::CommandStatus::Accepted && preserve_cap {
+        use oteryn_session::CommandStatus;
+        let Some(query) = mailbox.quest.pending_query.take() else {
+            return;
+        };
+        let automated = std::mem::take(&mut mailbox.quest_automated_query);
+        if automated
+            && matches!(query, QuestLogQuery::Quest { .. })
+            && result.status == CommandStatus::Accepted
+            && result.payload.is_empty()
+        {
+            // The legacy query returns the line in the following domain delta.
+            mailbox.quest.pending_query = Some(query);
+            mailbox.quest_delta_expected_after = Some(result.server_sequence);
             return;
         }
-        if let Some(QuestLogQuery::FirstUnfinishedMission { quest_index }) = query
+        mailbox.quest_pending = false;
+        if result.status != CommandStatus::Accepted {
+            mailbox.quest.tracker.command_failed();
+        }
+        if automated
+            && let QuestLogQuery::FirstUnfinishedMission { quest_index } = query
+            && result.status == CommandStatus::Rejected
+            && result.payload.is_empty()
+        {
+            mailbox.quest.tracker.lookup_rejected(quest_index);
+            return;
+        }
+        let preserve_cap = query.is_read_only()
+            && matches!(mailbox.quest.state.refusal, Some(QuestRefusal::TrackingCapReached { .. }));
+        if result.status != CommandStatus::Accepted && automated && preserve_cap {
+            return;
+        }
+        if let QuestLogQuery::FirstUnfinishedMission { quest_index } = query
             && result.status == oteryn_client_runtime::CommandStatus::Accepted
         {
             let panel = &mut mailbox.quest;
@@ -113,7 +149,7 @@ impl Outbox {
             }
             return;
         }
-        if query == Some(QuestLogQuery::ListOnly) {
+        if query == QuestLogQuery::ListOnly {
             if result.status == oteryn_client_runtime::CommandStatus::Accepted {
                 match oteryn_client_runtime::quest_log::decode_quest_log(&result.payload) {
                     Ok(QuestLog {
@@ -136,7 +172,7 @@ impl Outbox {
                             mailbox.achievement_banners.extend(changes);
                         }
                     }
-                    _ if !preserve_cap => {
+                    _ if !automated || !preserve_cap => {
                         mailbox.quest.state.refusal = Some(QuestRefusal::Malformed);
                     }
                     _ => {}
@@ -207,15 +243,16 @@ pub(in crate::play) fn reduce(
     let panel = &mut mailbox.quest;
     for delta in deltas {
         if mailbox
-            .quest_tracking_accepted_at
+            .quest_delta_expected_after
             .is_some_and(|sequence| match &delta {
                 QuestUpdate::Delta(delta) => delta.server_sequence > sequence,
                 QuestUpdate::Snapshot(_) => true,
             })
         {
-            mailbox.quest_tracking_accepted_at = None;
+            mailbox.quest_delta_expected_after = None;
             mailbox.quest_pending = false;
             panel.pending_mission_tracking = false;
+            panel.pending_query = None;
         }
         #[cfg(bevy_shell)]
         let prior = matches!(&delta, QuestUpdate::Delta(_))
@@ -225,6 +262,7 @@ pub(in crate::play) fn reduce(
             panel.state.refusal = Some(refusal);
             continue;
         }
+        mailbox.quest_staged_blocked = false;
         #[cfg(bevy_shell)]
         if let Some(prior) = prior {
             mailbox
@@ -234,11 +272,16 @@ pub(in crate::play) fn reduce(
         if matches!(&delta, QuestUpdate::Snapshot(_)) {
             panel.tracker.reconcile();
             }
-        if matches!(
-            &panel.state.log.view,
-            Some(oteryn_client_runtime::quest_log::QuestLogView::List(_))
-        ) {
-            panel.tracker.observe(&panel.state.list);
+        match &panel.state.log.view {
+            Some(oteryn_client_runtime::quest_log::QuestLogView::List(_)) => {
+                panel.tracker.observe(&panel.state.list);
+            }
+            Some(oteryn_client_runtime::quest_log::QuestLogView::Line(line))
+                if panel.state.mission_tracking =>
+            {
+                panel.tracker.observe_line(line);
+            }
+            _ => {}
         }
         panel.tracker.confirm_state(&panel.state);
         panel.mission_removals.retain(|pair| {
@@ -247,6 +290,7 @@ pub(in crate::play) fn reduce(
         });
         if panel.mission_removals.is_empty() {
             panel.mission_removal_cap = None;
+            mailbox.quest_staged_retry_at = None;
         }
         if panel.tracker_selection.is_some() && panel.tracker_line().is_none() {
             panel.tracker_selection = None;

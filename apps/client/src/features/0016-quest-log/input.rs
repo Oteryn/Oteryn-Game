@@ -118,6 +118,8 @@ impl PlayLink {
         // Stage removals locally until the whole replacement fits the server cap.
         remaining.retain(|pair| !panel.mission_removals.contains(pair));
         if let Some(cap) = cap.filter(|cap| remaining.len() > *cap) {
+            mailbox.quest_staged_blocked = false;
+            mailbox.quest_staged_retry_at = None;
             panel.mission_removal_cap = Some(cap);
             panel.state.refusal = None;
             panel.mission_removals = panel.confirmed_missions()
@@ -134,20 +136,17 @@ impl PlayLink {
         let mut mailbox = lock(&self.mailbox);
         let panel = &mailbox.quest;
         if mailbox.quest_pending
+            || !panel.state.selected
             || (panel.mission_removals.is_empty() && !(panel.tracker.auto_add || panel.tracker.auto_remove))
         {
             return;
         }
         let confirmed_cap = super::view::mission_allowance(&mailbox);
         if !panel.mission_removals.is_empty() {
-            let can_retry = match panel.state.refusal {
-                None => true,
-                Some(QuestRefusal::TrackingCapReached { cap }) => {
-                    confirmed_cap.is_some_and(|confirmed| confirmed > cap as usize)
-                }
-                _ => false,
-            };
-            if can_retry
+            if panel.open
+                && panel.state.mission_tracking
+                && !mailbox.quest_staged_blocked
+                && mailbox.quest_staged_retry_at.is_none_or(|at| now >= at)
                 && confirmed_cap.or(panel.mission_removal_cap).is_some_and(|cap| {
                     panel.state.log.tracked.len() - panel.mission_removals.len() <= cap
                 })
@@ -155,13 +154,19 @@ impl PlayLink {
                 let remaining: Vec<_> = panel.confirmed_missions()
                     .filter(|pair| !panel.mission_removals.contains(pair))
                     .collect();
-                self.enqueue_mission_tracking(&mut mailbox, &remaining);
+                if self.enqueue_mission_tracking(&mut mailbox, &remaining) {
+                    mailbox.quest_staged_retry_at = None;
+                }
             }
             return;
         }
         if let Some(request) = tracker_request(&mut mailbox.quest, now, confirmed_cap) {
             let queued = match request {
-                TrackerRequest::Query(query) => self.enqueue_quest_request(&mut mailbox, &query),
+                TrackerRequest::Query(query) => {
+                    let queued = self.enqueue_quest_request(&mut mailbox, &query);
+                    mailbox.quest_automated_query = queued;
+                    queued
+                }
                 TrackerRequest::Missions(pairs) => {
                     self.enqueue_mission_tracking(&mut mailbox, &pairs)
                 }

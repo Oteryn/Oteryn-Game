@@ -29,7 +29,11 @@ impl Mailbox {
         self.spellbook_details.info.clear();
         self.chat.pending = false;
         self.quest_pending = false;
-        self.quest_tracking_accepted_at = None;
+        self.quest_delta_expected_after = None;
+        self.quest_automated_query = false;
+        self.quest_staged_blocked = false;
+        self.quest_staged_retry_at = None;
+        self.quest.pending_query = None;
         self.quest.pending_mission_tracking = false;
         self.animus.pending = Default::default();
         self.arena.pending = Default::default();
