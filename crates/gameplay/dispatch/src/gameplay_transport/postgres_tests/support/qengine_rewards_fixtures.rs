@@ -44,6 +44,9 @@ pub(super) fn scenario(name: &'static str) -> TestResult {
                 super::tower_defence_journey_fixtures::START
             } else if name.starts_with("qengine-rewards-qworld-phase-") {
                 super::qworld_phase_steps_fixtures::SOURCE
+            } else if name.starts_with("questpc2-gnomus-ordnance#") {
+                let rules = oteryn_gameplay_quests::quest::world_callbacks::escort::rules()?;
+                *rules.first().and_then(|rule| rule.positions.first()).ok_or("escort endpoint")?
             } else if name == cq29_quest_contacts::THIEVES {
                 cq29_quest_contacts::VASE
             } else if name == super::newhaven_gustavo_fixtures::NAME {
