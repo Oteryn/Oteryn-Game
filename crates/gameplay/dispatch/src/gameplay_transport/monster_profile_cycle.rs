@@ -749,6 +749,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     source_heals::execute(runtime, &mut states.native_self_heals, &mut states.native_self_heal_content, native, &proposals);
                     pending.finish_heals();
                 }
+                let tile_heal_due = source_heals::execute_tile_ticks(
+                    runtime, &mut states.native_self_heals, native, room, &mut map, now,
+                ).await;
                 if !pending.fields_known() {
                 owner
                     .tick_creature_fields(&mut map, runtime, states, native, now, native_health_names)
@@ -796,6 +799,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
 
                 drop(map);
                 let next_due = next_due.into_iter()
+                    .chain(tile_heal_due)
                     .chain(pending.source_due())
                     .chain(states.rotten_blood_callbacks.next_due_time())
                     .chain(states.native_callbacks.next_due_time())
