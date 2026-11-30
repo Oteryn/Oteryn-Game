@@ -576,3 +576,28 @@ impl DurabilityRoot {
                         }
                     }
                     project(context, &day, &qualified)?;
+                    commit_semantic_transaction(tx, deadline).await?;
+                    Ok(true)
+                })
+            })
+            .await
+    }
+}
+
+/// Observe the 25-use qualification only for the current shared encounter period.
+/// The caller retains its existing Character/Channel authority; this read grants none.
+pub async fn voice_eligible(
+    tx: &mut Transaction<'_, Postgres>,
+    world: WorldId,
+    epoch: u64,
+    character: CharacterId,
+) -> Result<bool, DurabilityError> {
+    if !super::load(tx, world, epoch).await?.is_some_and(|day| {
+        oteryn_gameplay_world_change::owner::is_active(&day, "their_masters_voice")
+    }) {
+        return Ok(false);
+    }
+    sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_world_change_personal_counters p JOIN game_world_change_counters c USING(world_id,change_key) WHERE p.world_id=encode($1,'hex')::uuid AND p.change_key='their_masters_voice' AND p.character_id=encode($2,'hex')::uuid AND c.reset_epoch=$3::text::numeric AND p.counter>=25 AND p.period_deadline_ms=(c.state->>'deadline_ms')::bigint AND p.period_deadline_ms>floor(extract(epoch FROM clock_timestamp())*1000)::bigint LIMIT 1)")
+        .bind(world.as_bytes().as_slice()).bind(character.as_bytes().as_slice()).bind(epoch.to_string())
+        .fetch_one(&mut **tx).await.map_err(Into::into)
+}
