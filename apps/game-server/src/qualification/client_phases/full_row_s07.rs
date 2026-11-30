@@ -2,7 +2,7 @@
 //! walks in, uses the pillow through world interaction, and chooses magic
 //! training in the modal. The authorized guest walks to the same pillow and
 //! receives the occupied-bed refusal. A fresh owner admission verifies the
-//! saved position and releases the pair for another sleep.
+//! saved position and proves that the durable reservation has cleared.
 use super::*;
 use oteryn_dev_client::DevClientSession;
 use oteryn_protocol_oteryn::world_map::MapDefinition;
@@ -182,6 +182,11 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         return Err("step-2:sleep-receipt-does-not-match-character-world-bed-and-skill".into());
     }
 
+    let reservation = open_bed_reservation(&mut database, &clients.world).await?;
+    if reservation.as_ref() != Some(&(expected_character, receipt.1)) {
+        return Err(format!("step-2:unexpected-open-bed-reservation-{reservation:?}").into());
+    }
+
     let mut peer = connect_character(clients, 0xb8, 1).await?;
     character_prep::grant_premium(&peer).await?;
     travel(clients, &mut peer, "step-3").await?;
@@ -214,6 +219,9 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step-3:occupied-refusal-changed-sleep-receipts".into());
     }
+    if open_bed_reservation(&mut database, &clients.world).await? != reservation {
+        return Err("step-3:refused-peer-changed-the-owner-reservation".into());
+    }
     logout(&mut peer, "step-3").await?;
 
     let mut woke = connect_character(clients, 0xb9, 0).await?;
@@ -231,11 +239,30 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step-4:sleep-receipt-changed-across-fresh-admission".into());
     }
-    let (again, _) = sleep(&mut woke, "step-4").await?;
-    if again != UseDisposition::OfflineTraining {
-        return Err(format!("step-4:wake-release-observed-{again:?}-need-OfflineTraining").into());
+    if let Some(reservation) = open_bed_reservation(&mut database, &clients.world).await? {
+        return Err(
+            format!("step-4:bed-reservation-still-open-after-relog-{reservation:?}").into(),
+        );
     }
-    Ok(())
+    logout(&mut woke, "step-4").await
+}
+
+async fn open_bed_reservation(
+    database: &mut sqlx::PgConnection,
+    world: &[u8; 16],
+) -> TestResult<Option<(String, i64)>> {
+    Ok(sqlx::query_as(
+        "SELECT character_id::text, slept_at FROM game_house_bed_sleepers
+         WHERE world_id=encode($1,'hex')::uuid AND house_key=$2
+           AND bed_x=$3 AND bed_y=$4 AND bed_z=$5 AND freed_at IS NULL",
+    )
+    .bind(world.as_slice())
+    .bind(full_row_g01::HOUSE)
+    .bind(i32::from(BED.x))
+    .bind(i32::from(BED.y))
+    .bind(i32::from(BED.floor))
+    .fetch_optional(database)
+    .await?)
 }
 
 async fn sleep_receipt(
