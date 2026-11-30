@@ -3,7 +3,9 @@
 
 use super::*;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
-use oteryn_gameplay_combat_rules::resolution::equipped_offence::{EquippedOffence, leech_amount};
+use oteryn_gameplay_combat_rules::resolution::equipped_offence::{
+    EquippedOffence, FATAL_ROLL_MAX, leech_amount,
+};
 
 /// The attacker's installed offence; zero for an actor without spell state.
 pub(super) fn attacker_offence(
@@ -49,7 +51,7 @@ pub(super) fn critical_swing(
             b"fatal-hit",
             "attack.fatal-hit",
             0,
-            10_000,
+            FATAL_ROLL_MAX,
         )?;
         offence.fatal(damage, u64::try_from(roll).ok()?)
     } else {
@@ -160,6 +162,38 @@ mod global_leech_tests {
     use super::*;
     use crate::gameplay_transport::actor_spell::tests::{FACTS, runtime_with_player};
     use crate::spell::cast::PlayerSpellState;
+
+    #[test]
+    fn equipped_offence_boundary_roll_through_dispatch() -> Result<(), String> {
+        let (_, actor, session) = runtime_with_player(64);
+        let root = GameplayDecisionRoot::from_bytes([7; 32]);
+        let offence = EquippedOffence {
+            weapon_tier: 1,
+            ..EquippedOffence::default()
+        };
+        for (command, roll, damage) in [(24_632, 49, 160), (4_120, 50, 100)] {
+            let lineage =
+                CommandRef::new(session, CommandId::new(command).map_err(|e| e.to_string())?);
+            assert_eq!(
+                swing_draw(
+                    &root,
+                    actor,
+                    lineage,
+                    0,
+                    b"fatal-hit",
+                    "attack.fatal-hit",
+                    0,
+                    9_999
+                ),
+                Some(roll)
+            );
+            assert_eq!(
+                critical_swing(&offence, &root, actor, lineage, 0, 100, 10_000),
+                Some(damage)
+            );
+        }
+        Ok(())
+    }
 
     #[test]
     fn global_auto_leech_uses_calculated_damage_and_rejects_unapplied_receipt() -> Result<(), String>
