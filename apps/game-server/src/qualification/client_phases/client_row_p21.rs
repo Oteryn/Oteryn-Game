@@ -110,7 +110,11 @@ fn verify_no_item_publication(client: &mut DevClientSession, stage: &str) -> Tes
     Ok(())
 }
 
-pub(super) async fn durable_items(url: &str, character: &[u8; 16], account: &str) -> TestResult<String> {
+pub(super) async fn durable_items(
+    url: &str,
+    character: &[u8; 16],
+    account: &str,
+) -> TestResult<String> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(url).await?;
     // Start at the character's slots and include descendants even when they were never opened.
@@ -171,7 +175,7 @@ async fn query(
 pub(super) async fn require_shrine_picker(
     client: &mut DevClientSession,
     clients: &SeamClients<'_>,
-) -> TestResult {
+) -> TestResult<(u64, Vec<u8>)> {
     let world = full_e2ef7::qualification_world(clients)?;
     let bytes = std::fs::read(required("NODE_BOOT_WORLD_BUNDLE")?)?;
     let bundle = oteryn_world_bundle::bundle::visit(&bytes, |_, _| Ok(()))?;
@@ -227,27 +231,49 @@ pub(super) async fn require_shrine_picker(
         .ok_or("P21 did not reach the authored imbuing shrine")?;
     let mut placement = world.base().digest().to_vec();
     placement.extend_from_slice(&key.to_be_bytes());
-    let result = client.session_mut().use_object(&placement, 0).await?;
+    use oteryn_protocol_oteryn::world_object::{
+        WorldObjectTarget, decode_use_result_with_gate, encode_use_intent,
+    };
+    let request = encode_use_intent(&WorldObjectTarget {
+        placement,
+        expected_revision: 0,
+    })
+    .map_err(|error| format!("P21 shrine Use encoding: {error:?}"))?;
+    let result = client.session_mut().world_context_use(&request).await?;
     let item = &bundle.manifest.palette[palette as usize].key;
-    let canonical_body = oteryn_protocol_oteryn::world_object::encode_use_result_with_gate(
-        result.disposition,
-        result.gate_message_id,
-    )
-    .map_err(|error| format!("P21 shrine disposition encoding: {error:?}"))?;
     evidence(&format!(
-        "P21_SHRINE_USE x={x} y={y} floor={floor} placement={key} item={item} bundle={} command_id={} status={:?} result_sequence={} disposition={:?} canonical_body={}",
+        "P21_SHRINE_USE x={x} y={y} floor={floor} placement={key} item={item} bundle={} command_id={} status={:?} result_sequence={} payload={}",
         hex(&world.base().digest()),
         result.command_id,
         result.status,
-        result.result_server_sequence,
-        result.disposition,
-        hex(&canonical_body)
+        result.server_sequence,
+        hex(&result.payload)
     ));
-    // USE_INTENT has no imbuing-picker result or event yet. A generic Use acknowledgement
-    // gives no evidence that the shrine opened the picker, so block before sending Query.
+    let picker = decode_imbuement_reply_with_success(&result.payload);
+    let expected = ImbuementWindow {
+        slot_count: 0,
+        clear_gold: 15_000,
+        applied: Vec::new(),
+        offers: Vec::new(),
+    };
+    if result.status == CommandStatus::Accepted
+        && result.server_sequence != 0
+        && picker.is_ok_and(|(reply, success)| {
+            reply.result == ImbuementResult::Ok
+                && reply.window == Some(expected)
+                && success.is_empty()
+        })
+    {
+        return Ok((result.server_sequence, result.payload));
+    }
     Err(format!(
-        "BLOCKER-SERVER P21 shrine Use has no item-picker event session={:?} command_id={} sequence={} disposition={:?} at {}:{}",
-        client.join_snapshot().game_session_id, result.command_id, result.result_server_sequence, result.disposition, file!(), line!()
+        "BLOCKER-SERVER P21 expected typed shrine picker session={:?} command_id={} sequence={} use_reply={:?} at {}:{}",
+        client.join_snapshot().game_session_id,
+        result.command_id,
+        result.server_sequence,
+        decode_use_result_with_gate(&result.payload),
+        file!(),
+        line!()
     )
     .into())
 }
@@ -291,7 +317,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     let character = scope.characters.first().ok_or("P21 character missing")?;
     let account = scope.accounts.first().ok_or("P21 account missing")?;
     let durable_before = durable_items(&database_url, character, account).await?;
-    require_shrine_picker(&mut client, &scope).await?;
+    let (picker_sequence, picker) = require_shrine_picker(&mut client, &scope).await?;
     let decode = |payload: &[u8]| {
         decode_imbuement_reply_with_success(payload)
             .map_err(|error| format!("P21 imbuement reply decode: {error:?}"))
@@ -337,7 +363,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     verify_inventory(&inventory, client.inventory(), "after-refusal")?;
     verify_no_item_publication(&mut client, "refusal")?;
     capture("p21-refused.bin", &refused)?;
-    if window_sequence == 0 || refused_sequence <= window_sequence {
+    if window_sequence <= picker_sequence || refused_sequence <= window_sequence {
         return Err("P21 result sequences are not increasing".into());
     }
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
@@ -346,11 +372,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
         &encode_character_inventory_with_appearances(&inventory, true, true)
             .map_err(|error| format!("P21 inventory capture: {error:?}"))?,
     );
+    capture("p21-picker.bin", &picker)?;
+    let picker_sha256 = hex(&Sha256::digest(&picker));
     let window_sha256 = hex(&Sha256::digest(&payload));
     let refused_sha256 = hex(&Sha256::digest(&refused));
     let refused_result = refusal.result;
     let mut expected = format!(
-        "session={session}\nwindow_sequence={window_sequence}\nrefused_sequence={refused_sequence}\nwindow_sha256={window_sha256}\nrefused_sha256={refused_sha256}\nquery_hex={query_hex}\nitem_handle={handle}\nitem_definition={definition}\ninventory_hex={inventory_hex}\nsuccess_selected=true\nslot_count={}\nclear_gold={}\napplied={}\noffers={}\n",
+        "session={session}\nwindow_sequence={window_sequence}\nrefused_sequence={refused_sequence}\nwindow_sha256={window_sha256}\npicker_sequence={picker_sequence}\npicker_sha256={picker_sha256}\nrefused_sha256={refused_sha256}\nquery_hex={query_hex}\nitem_handle={handle}\nitem_definition={definition}\ninventory_hex={inventory_hex}\nsuccess_selected=true\nslot_count={}\nclear_gold={}\napplied={}\noffers={}\n",
         found.slot_count,
         found.clear_gold,
         found.applied.len(),

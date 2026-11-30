@@ -109,8 +109,8 @@ replay_loyalty_capture() {
 }
 
 p21_capture_matches() {
-  local log=$1 root=$2 expected window_hash refused_hash
-  [[ -s "$root/p21-expected.txt" && -s "$root/p21-window.bin" && -s "$root/p21-refused.bin" ]] || return 1
+  local log=$1 root=$2 expected window_hash refused_hash picker_hash
+  [[ -s "$root/p21-expected.txt" && -s "$root/p21-window.bin" && -s "$root/p21-refused.bin" && -s "$root/p21-picker.bin" ]] || return 1
   local binding="^session=[0-9a-f-]{36};window_sequence=[1-9][0-9]*;refused_sequence=[1-9][0-9]*;"
   expected=$(tr '\n' ';' <"$root/p21-expected.txt") || return 1
   [[ "$expected" =~ $binding ]] || return 1
@@ -118,7 +118,9 @@ p21_capture_matches() {
   grep -Fqx "SEAM_EVIDENCE e2e_capture scenario=P21.client status=CAPTURED evidence=$expected" "$log" || return 1
   window_hash=$(sha256sum <"$root/p21-window.bin") || return 1
   refused_hash=$(sha256sum <"$root/p21-refused.bin") || return 1
-  [[ "$expected" == *";window_sha256=${window_hash%% *};"* &&
+  picker_hash=$(sha256sum <"$root/p21-picker.bin") || return 1
+  [[ "$expected" == *";picker_sha256=${picker_hash%% *};"* &&
+     "$expected" == *";window_sha256=${window_hash%% *};"* &&
      "$expected" == *";refused_sha256=${refused_hash%% *};"* ]]
 }
 

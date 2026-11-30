@@ -738,7 +738,7 @@ class CloudRunSummaryTests(unittest.TestCase):
         digest = hashlib.sha256(b"capture").hexdigest()
         expected = (
             "session=01934f10-7c00-7000-8000-000000000020\nwindow_sequence=3\nrefused_sequence=4\n"
-            f"window_sha256={digest}\nrefused_sha256={digest}\n"
+            f"window_sha256={digest}\npicker_sequence=2\npicker_sha256={digest}\nrefused_sha256={digest}\n"
         )
         captured = (
             "SEAM_EVIDENCE e2e_capture scenario=P21.client status=CAPTURED evidence="
@@ -770,6 +770,7 @@ class CloudRunSummaryTests(unittest.TestCase):
             (captured, "1", True, "pass", False),
             (captured, "0", False, "pass", False),
             (captured, "0", "tampered", "pass", False),
+            (captured, "0", "tampered-picker", "pass", False),
             (captured, "0", True, "unmatched", False),
             (captured, "0", True, "no-input", False),
             (captured, "0", True, "extra", False),
@@ -779,6 +780,9 @@ class CloudRunSummaryTests(unittest.TestCase):
                 log = Path(temp, "node.log")
                 log.write_text(node_log)
                 Path(temp, "p21-window.bin").write_text("capture")
+                Path(temp, "p21-picker.bin").write_text(
+                    "stale" if complete == "tampered-picker" else "capture"
+                )
                 Path(temp, "p21-expected.txt").write_text(expected)
                 if complete:
                     refusal = "stale" if complete == "tampered" else "capture"
