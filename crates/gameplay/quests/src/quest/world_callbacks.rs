@@ -94,10 +94,10 @@ mod treasure_source;
 #[cfg(test)]
 mod treasure_source_tests;
 pub use effects::{
-    CallbackEffectSet, CallbackEffects, Encounter, EncounterMonster, EncounterPhase,
-    EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement, ItemPresence,
-    MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair, QuestCompletion,
-    RewardDoor, StartupTransform, TargetTransform,
+    CallbackEffectSet, CallbackEffects, CarriedTargetTransform, Encounter, EncounterMonster,
+    EncounterPhase, EncounterPlayer, EncounterTiming, Facing, ItemCycle, ItemDisguiseRequirement,
+    ItemPresence, MagicEffect, MountReward, PartyStation, PartyTransfer, Portal, PortalPair,
+    QuestCompletion, RewardDoor, StartupTransform, TargetDecay, TargetTransform,
 };
 pub use ground_stack::{
     GroundStackEntry, GroundStackFact, ground_stack_matches, ground_stack_matches_at,
@@ -1086,6 +1086,7 @@ fn validate_registry(callbacks: &[Callback]) -> Result<(), String> {
                 let coffin_pair = peer.vampire_coffin_fallback() == Some(callback.key.as_str())
                     || callback.vampire_coffin_fallback() == Some(peer.key.as_str());
                 !coffin_pair
+                    && !effects::disjoint_operands(peer, callback)
                     && !phase::exclusive(peer, callback)
                     && !civic_alternatives(peer, callback)
                     && !phase::disjoint(peer, callback)
@@ -1186,6 +1187,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && selector.action.is_none()
                 && selector.native.is_none()
                 && callback.effects.place_item.is_none()
+                && callback.effects.carried_target_transform.is_none()
                 && !callback.effects.loot_merchant)
             || selector.position.is_some_and(|p| !valid_pos(p))
             || selector

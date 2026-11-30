@@ -526,7 +526,13 @@ pub(super) async fn consume(
         .item_on_target
         .as_ref()
         .is_some_and(|item| item.selected_instance);
-    if exact != context.selected_tool.is_some() {
+    if exact != context.selected_tool.is_some()
+        || callback.effects.carried_target_transform.is_some()
+            != context
+                .selected_tool
+                .as_ref()
+                .is_some_and(|tool| tool.recipe_target.is_some())
+    {
         return Ok(false);
     }
     if !context_is_current(tx, permit, fence, context).await? {
@@ -800,6 +806,46 @@ pub(super) async fn context_facts_are_current(
     Ok(pinned)
 }
 
+/// The in-place writer supports plain one-unit inventory items without growing carried weight.
+pub(super) fn carried_replacement_is_admitted(
+    native: &oteryn_gameplay_content::content::native_gameplay::NativeGameplayState,
+    from: &str,
+    to: &str,
+) -> bool {
+    use oteryn_gameplay_content::content::{
+        ReferenceItemField::Known,
+        native_gameplay::{NativeItemDestination, NativeItemStackClass},
+    };
+    let qualified_weight = |key, output| {
+        let policy = native.item_policy(key, "definition-r1")?;
+        let item = policy.record();
+        if !item.admission.materializable
+            || item.admission.stack_class != NativeItemStackClass::NonStackable
+            || !item
+                .admission
+                .legal_destinations
+                .contains(&NativeItemDestination::CharacterInventory)
+            || (output
+                && !matches!(
+                    item.semantics.container,
+                    oteryn_gameplay_content::content::ReferenceItemField::NotApplicable
+                ))
+        {
+            return None;
+        }
+        let Known(physical) = &item.semantics.physical else {
+            return None;
+        };
+        let Known(weight) = physical.weight else {
+            return None;
+        };
+        Some(weight)
+    };
+    qualified_weight(from, false)
+        .zip(qualified_weight(to, true))
+        .is_some_and(|(before, after)| after <= before)
+}
+
 #[allow(clippy::too_many_arguments)]
 async fn consume_inputs(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
@@ -969,6 +1015,43 @@ async fn consume_inputs(
 
             inputs.push(input);
         }
+    }
+    if let Some(target) = &callback.effects.carried_target_transform {
+        let Some(id) = context
+            .selected_tool
+            .as_ref()
+            .and_then(|tool| tool.recipe_target)
+        else {
+            return Ok(false);
+        };
+        let row = sqlx::query(
+            "SELECT i.item_instance_id::text AS item,to_jsonb(i) AS before_item,c.location,c.kind
+             FROM game_quest_callback_carried(encode($1,'hex')::uuid,encode($2,'hex')::uuid) c
+             JOIN game_item_instances i ON i.item_instance_id=c.item
+             WHERE i.world_id=encode($2,'hex')::uuid AND i.lifecycle=1
+               AND i.definition_family='Item' AND i.definition_production_key=$3
+               AND i.definition_revision_ref='definition-r1' AND i.quantity=1
+               AND i.item_instance_id=encode($4,'hex')::uuid
+               AND c.kind IN ('container','nested') FOR UPDATE OF i",
+        )
+        .bind(fence.character_id.as_bytes().as_slice())
+        .bind(world_id.as_bytes().as_slice())
+        .bind(&target.from)
+        .bind(id.as_slice())
+        .fetch_optional(&mut **tx)
+        .await?;
+        let Some(row) = row else { return Ok(false) };
+        let target = Input {
+            item: row.try_get("item")?,
+            before: row.try_get("before_item")?,
+            location: row.try_get("location")?,
+            kind: row.try_get("kind")?,
+            quantity: 1,
+            count: 1,
+            replacement: Some(target.to.clone()),
+        };
+        lock_location(tx, &target).await?;
+        inputs.push(target);
     }
     // Distinct definitions prevent one instance satisfying multiple requirements.
     // Resolve every carried input before the shared BURN loop changes any item.
@@ -1485,17 +1568,23 @@ pub(super) async fn completion_claims_are_current(
     fence: CurrentCharacterGameplayFence,
     callback: &Callback,
 ) -> Result<bool, DurabilityError> {
-    let Some(claimed_rewards) = callback
+    let mut claimed_rewards = callback.effects.required_claimed_rewards.clone();
+    if let Some(completion) = callback
         .effects
         .quest_completion
         .as_ref()
         .and_then(|completion| completion.claimed_rewards())
-    else {
+    {
+        claimed_rewards.extend_from_slice(completion);
+        claimed_rewards.sort_unstable();
+        claimed_rewards.dedup();
+    }
+    if claimed_rewards.is_empty() {
         return Ok(true);
-    };
+    }
     let count: i64 = sqlx::query_scalar("SELECT count(*) FROM game_reward_claims WHERE character_id=encode($1,'hex')::uuid AND claim_family='RewardClaim' AND claim_production_key=ANY($2::text[])")
         .bind(fence.character_id.as_bytes().as_slice())
-        .bind(claimed_rewards)
+        .bind(&claimed_rewards)
         .fetch_one(&mut **tx).await?;
     Ok(usize::try_from(count).ok() == Some(claimed_rewards.len()))
 }

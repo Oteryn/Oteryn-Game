@@ -366,6 +366,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 );
             }
         }
+        if let Some(decay) = &callback.effects.target_decay {
+            projection =
+                match super::source_transforms::prepare_decay(map, key, pos, after, decay.to) {
+                    Ok(projection) => Some(projection),
+                    Err(disposition) => return disposition,
+                };
+        }
         if super::amphoras::is_strike(callback) {
             projection = match super::amphoras::prepare(
                 self.callback_content(),
@@ -1718,7 +1725,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             // Readset projections carry the same timer for the Children lever owner.
             if paid_scene.is_none()
                 && !close
-                && let Some(delay) = callback.effects.reset_after_ms
+                && let Some(delay) = callback.effects.reset_after_ms.or_else(|| {
+                    callback
+                        .effects
+                        .target_decay
+                        .as_ref()
+                        .map(|decay| decay.after_ms)
+                })
             {
                 let Some(published_due) =
                     self.owner_now().get().checked_add(u64::from(delay) * 1_000)

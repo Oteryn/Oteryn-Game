@@ -1310,7 +1310,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         map: &BundleMap,
         target: &WorldObjectTarget,
     ) -> Option<UseOutcome> {
-        self.use_quest_callback_with_tool(actor, command, map, target, None)
+        self.use_quest_callback_with_tool(actor, command, map, target, None, None)
             .await
     }
 
@@ -1321,6 +1321,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         map: &BundleMap,
         target: &WorldObjectTarget,
         selected_tool: Option<([u8; 16], Vec<u8>)>,
+        tool_definition: Option<&str>,
     ) -> Option<UseOutcome> {
         if let Some(outcome) = self.use_rafzane_elevator(actor, command, map, target).await {
             return Some(outcome);
@@ -1376,6 +1377,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && (c.effects.pour_fluid.is_none() || selected_tool.is_some())
                     && !superseded_chest(c, callbacks)
                     && !oteryn_gameplay_quests::quest::ice_seal_paint::historical_only(&c.key)
+                    && (tool_definition.is_some()
+                        || !c.key.starts_with("oteryn:quest-callback/hidden-threats/")
+                        || c.item_on_target.is_none())
+                    && tool_definition.is_none_or(|key| {
+                        c.item_on_target.as_ref().is_some_and(|tool| {
+                            tool.item == key
+                                || tool
+                                    .alternatives
+                                    .iter()
+                                    .any(|alternative| alternative == key)
+                        })
+                    })
                     && matches(map, c, resolved.placement_key)
                     && c.activation.as_ref().is_none_or(|activation| {
                         self.states
@@ -1399,6 +1412,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     && conditional_cells::matches(map, c)
             })
             .collect::<Vec<_>>();
+        if let Some(definition) = tool_definition {
+            selected.retain(|callback| {
+                callback.item_on_target.as_ref().is_some_and(|tool| {
+                    tool.item == definition || tool.alternatives.iter().any(|key| key == definition)
+                })
+            });
+        }
         let source_trial = selected
             .iter()
             .any(|c| c.effects.target_transform.is_some());
