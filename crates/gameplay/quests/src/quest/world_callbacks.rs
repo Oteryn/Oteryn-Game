@@ -38,6 +38,7 @@ pub enum Trigger {
     Use,
     StepIn,
     StepOut,
+    RemoveItem,
     AddItem,
 }
 
@@ -80,6 +81,8 @@ mod per_use_reward;
 pub mod personal_trial;
 pub mod phase;
 mod questpc7_compat;
+mod remove_item;
+pub use remove_item::remove_item_transform;
 #[cfg(test)]
 mod scripted_teleport_tests;
 #[cfg(test)]
@@ -1171,6 +1174,7 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
             return Err("invalid startup transform".into());
         }
         if !effects::valid_ground_item_triggers(callback)
+            || (callback.trigger == Trigger::RemoveItem && (authored || !remove_item::admitted(callback)))
             || !completed_quests::valid(callback)
             || (callback.key == super::dreamer_fire_bug::IGNITE
                 && !super::dreamer_fire_bug::callbacks().contains(callback))
@@ -1218,7 +1222,8 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                 && callback.effects.place_item.is_none()
                 && callback.effects.carried_target_transform.is_none()
                 && !callback.effects.loot_merchant
-                && callback.effects.survey.is_none())
+                && callback.effects.survey.is_none()
+                && callback.trigger != Trigger::RemoveItem)
             || selector.position.is_some_and(|p| !valid_pos(p))
             || selector
                 .native

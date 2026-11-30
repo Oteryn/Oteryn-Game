@@ -7787,6 +7787,10 @@
         "item_source_id": 50273,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -7841,6 +7845,10 @@
         "item_source_id": null,
         "learn_spell": "candidate:spell/focus_harmony",
         "final_shrine": true
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -7889,6 +7897,10 @@
         "item_source_id": 50267,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -7943,6 +7955,10 @@
         "item_source_id": 50274,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -7997,6 +8013,10 @@
         "item_source_id": null,
         "learn_spell": "candidate:spell/forceful_uppercut",
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -8051,6 +8071,10 @@
         "item_source_id": 50269,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -8105,6 +8129,10 @@
         "item_source_id": 50272,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -8159,6 +8187,10 @@
         "item_source_id": null,
         "learn_spell": "candidate:spell/mystic_repulse",
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -8213,6 +8245,10 @@
         "item_source_id": 50268,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -8267,6 +8303,10 @@
         "item_source_id": 50271,
         "learn_spell": null,
         "final_shrine": false
+      },
+      "effects": {
+        "transform": 50244,
+        "reset_after_ms": 30000
       }
     },
     {
@@ -10622,6 +10662,31 @@
         "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_lost_brother/movement-find-remains.lua:18"
       ],
       "success_message": "You stumble over some old bones. Something is carved into the stone wall here: 'Tarun, my brother, you were right. She's evil.'"
+    },
+    {
+      "key": "oteryn:quest-callback/the-way-of-the-monk-shrine-reset",
+      "quest": "oteryn:quest.the_way_of_the_monk_quest",
+      "trigger": "remove_item",
+      "selector": {
+        "position": null,
+        "unique": null,
+        "action": null,
+        "appearance": 50244
+      },
+      "lever": null,
+      "reversible": false,
+      "passages": [],
+      "teleport": null,
+      "effects": {
+        "transform": 50242
+      },
+      "storage": [],
+      "offerings": [],
+      "return_on_failure": false,
+      "failure_message": null,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_way_of_the_monk/monk_shrine_reset.lua:3-15"
+      ]
     },
     {
       "key": "oteryn:quest-callback/threatened-dreams-kroazur-exit",

@@ -323,6 +323,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return UseDisposition::Rejected;
             };
             after = replacement;
+            if callback.monk_reward.is_some() {
+                after.bound = before.bound;
+                after.count = before.count;
+                after.sub_type = before.sub_type;
+            }
         }
         let mut projection = match self.prepare_quest_projection(map, callback, close, &mut after) {
             Ok(projection) => projection,
@@ -341,11 +346,27 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let Some(due) = lifecycle_now.checked_add(u64::from(delay) * 1_000) else {
                 return UseDisposition::Exhausted;
             };
+            let restore =
+                if callback.monk_reward.is_some() && before == after {
+                    // A second pilgrim can honour the same lit shrine. Refresh the
+                    // timer without turning the lit form into its own decay target.
+                    let Some(mut unlit) = callback.selector.appearance.and_then(|appearance| {
+                        map.facts.quest_callback_replacement(key, appearance)
+                    }) else {
+                        return UseDisposition::Rejected;
+                    };
+                    unlit.bound = before.bound;
+                    unlit.count = before.count;
+                    unlit.sub_type = before.sub_type;
+                    unlit
+                } else {
+                    before
+                };
             if let Some(crate::map::facts::QuestCallbackProjection::Scene {
                 source_reset, ..
             }) = projection.as_mut()
             {
-                *source_reset = Some((due, before));
+                *source_reset = Some((due, restore));
             } else {
                 projection = Some(
                     if callback
@@ -353,15 +374,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         .as_ref()
                         .is_some_and(|tool| tool.target_remove)
                     {
-                        crate::map::facts::QuestCallbackProjection::TimedRemoval {
-                            due,
-                            restore: before,
-                        }
+                        crate::map::facts::QuestCallbackProjection::TimedRemoval { due, restore }
                     } else {
-                        crate::map::facts::QuestCallbackProjection::TimedTransform {
-                            due,
-                            restore: before,
-                        }
+                        crate::map::facts::QuestCallbackProjection::TimedTransform { due, restore }
                     },
                 );
             }
