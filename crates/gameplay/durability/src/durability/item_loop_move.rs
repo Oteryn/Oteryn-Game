@@ -398,6 +398,16 @@ fn intent_bytes(character: CharacterId, request: &LoopMoveRequest) -> LoopResult
         .map_err(|_| LoopError::Durability(DurabilityError::InvalidStoredState))
 }
 
+fn teleport_route_digest(hops: &[Vec<u8>]) -> [u8; 32] {
+    let mut hash = sha2::Sha256::new();
+    for hop in hops {
+        // Frame each hop so different sequences cannot share the same byte stream.
+        hash.update((hop.len() as u64).to_be_bytes());
+        hash.update(hop);
+    }
+    hash.finalize().into()
+}
+
 fn move_intent(
     character: CharacterId,
     request: &LoopMoveRequest,
@@ -405,13 +415,76 @@ fn move_intent(
     hops: &[Vec<u8>],
 ) -> LoopResult<Vec<u8>> {
     let intent = if !hops.is_empty() {
-        json!({"character": character.as_bytes(), "request": request, "slot": slot, "teleport_hops": hops})
+        json!({
+            "character": character.as_bytes(),
+            "request": request,
+            "slot": slot,
+            "teleport_route_sha256": teleport_route_digest(hops),
+        })
     } else if let Some(slot) = slot {
         json!({"character": character.as_bytes(), "request": request, "slot": slot})
     } else {
         return intent_bytes(character, request);
     };
     serde_json::to_vec(&intent).map_err(|_| DurabilityError::InvalidStoredState.into())
+}
+
+// Normalize the legacy receipt's hop list to the current digest in memory.
+fn legacy_teleport_intent(stored: &[u8]) -> Option<Vec<u8>> {
+    let mut intent: serde_json::Value = serde_json::from_slice(stored).ok()?;
+    let fields = intent.as_object_mut()?;
+    let hops: Vec<Vec<u8>> = serde_json::from_value(fields.remove("teleport_hops")?).ok()?;
+    if hops.is_empty() || fields.contains_key("teleport_route_sha256") {
+        return None;
+    }
+    fields.insert("teleport_route_sha256".into(), json!(teleport_route_digest(&hops)));
+    serde_json::to_vec(&intent).ok()
+}
+
+#[cfg(test)]
+#[test]
+fn teleport_move_intent_fits_the_receipt_limit() -> std::result::Result<(), String> {
+    let item = [1; 16];
+    let mut character_bytes = item;
+    character_bytes[6] = 0x70;
+    character_bytes[8] = 0x80;
+    let character = CharacterId::from_bytes(character_bytes).map_err(|error| format!("{error:?}"))?;
+    let cell = |x: i32| [x.to_be_bytes().as_slice(), &[0; 4], &(-7_i16).to_be_bytes()].concat();
+    let request = LoopMoveRequest {
+        item,
+        count: None,
+        pickup_cell: None,
+        destination: LoopDestination::Ground(LoopGround {
+            spatial_position: cell(8),
+            map_revision: "fixture-map".into(),
+            content_revision: "fixture-content".into(),
+            placement_context: vec![1; 32],
+        }),
+    };
+    let hops: Vec<_> = (9..=208).map(cell).collect();
+    let intent = move_intent(character, &request, None, &hops)
+        .map_err(|error| format!("{error:?}"))?;
+    assert!(intent.len() <= 4096, "0128 receipt intent is {} bytes", intent.len());
+
+    let short_route = &hops[..2];
+    let legacy = serde_json::to_vec(&json!({
+        "character": character.as_bytes(),
+        "request": request,
+        "slot": null,
+        "teleport_hops": short_route,
+    }))
+    .map_err(|error| error.to_string())?;
+    let current = move_intent(character, &request, None, short_route)
+        .map_err(|error| format!("{error:?}"))?;
+    assert_eq!(legacy_teleport_intent(&legacy).as_deref(), Some(current.as_slice()));
+    let reverse = [short_route[1].clone(), short_route[0].clone()];
+    let reordered = move_intent(character, &request, None, &reverse)
+        .map_err(|error| format!("{error:?}"))?;
+    assert_ne!(current, reordered);
+    let different_slot = move_intent(character, &request, Some(1), short_route)
+        .map_err(|error| format!("{error:?}"))?;
+    assert_ne!(current, different_slot);
+    Ok(())
 }
 
 /// The loop receipt of `command` under its lock: `None` when absent, the replayed receipt when
@@ -435,7 +508,9 @@ async fn committed_loop_move(
     if let Some(row) = row {
         let owner = uuid_text(row.try_get("character_id")?)?;
         let stored: Vec<u8> = row.try_get("intent")?;
-        if owner != *character.as_bytes() || stored != intent {
+        if owner != *character.as_bytes()
+            || (stored != intent && legacy_teleport_intent(&stored).as_deref() != Some(intent))
+        {
             return Ok(Some(Err(LoopMoveRefusal::Rejected)));
         }
         return Ok(Some(Ok(LoopMoveReceipt {

@@ -29,6 +29,8 @@ const SELECTION: ItemMoveSelection = ItemMoveSelection {
     manual_sort: false,
 };
 
+const LONG_CHAIN_END: u16 = 208;
+
 #[test]
 fn map_pickup_dispatch_mints_moves_rehides_resends_and_replays_after_a_crash() -> TestResult {
     scenario(true, false, 0, None)
@@ -248,7 +250,10 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                     .map(|x| (x, Some(if x == 24 { 8 } else { x + 1 })))
                     .collect(),
                 Some(Teleport::LongChain) => {
-                    (8..=25).map(|x| (x, (x < 25).then_some(x + 1))).collect()
+                    bundle.manifest.world.max_x = LONG_CHAIN_END + 1;
+                    (8..=LONG_CHAIN_END)
+                        .map(|x| (x, (x < LONG_CHAIN_END).then_some(x + 1)))
+                        .collect()
                 }
                 Some(
                     Teleport::UnavailableGround
@@ -273,6 +278,19 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                 tiles.push(tile);
             }
             tiles.sort_by_key(|tile| (tile.y, tile.x));
+            if teleport == Some(Teleport::LongChain) {
+                use oteryn_world_bundle::{bundle::Sector, sector::SECTOR_SIZE};
+                let sector_x = |x| x / SECTOR_SIZE;
+                bundle.sectors = tiles
+                    .chunk_by(|a, b| sector_x(a.x) == sector_x(b.x))
+                    .map(|tiles| Sector {
+                        floor: -7,
+                        sx: sector_x(tiles[0].x),
+                        sy: 0,
+                        tiles: tiles.to_vec(),
+                    })
+                    .collect();
+            }
             bytes = oteryn_world_bundle::writer::write(
                 &bundle.manifest,
                 &bundle.sectors,
@@ -747,7 +765,7 @@ fn scenario(crash: bool, full: bool, epoch: u64, teleport: Option<Teleport>) -> 
                             ) {
                                 8
                             } else if teleport == Teleport::LongChain {
-                                25
+                                LONG_CHAIN_END
                             } else {
                                 10
                             },

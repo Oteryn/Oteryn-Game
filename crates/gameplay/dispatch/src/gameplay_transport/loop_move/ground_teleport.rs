@@ -131,7 +131,9 @@ impl GroundDropProof<'_> {
                     false,
                 )
                 .is_none()
-                || admission.states.player_trades.open(session)
+                // Door relocation belongs to the committed step, independent of the trade.
+                || (!matches!(self.script, Some(SourceItemOrigin::Door { .. }))
+                    && admission.states.player_trades.open(session))
             {
                 return false;
             }
