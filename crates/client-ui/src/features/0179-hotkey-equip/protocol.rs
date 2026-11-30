@@ -36,30 +36,52 @@ pub fn request(
     p.feedback = None;
     Some(c)
 }
-pub fn apply_result(p: &mut HotkeyEquipPanel, r: &ServerMechanicResponse) {
+/// Applies the panel result and returns the localized notice for an unsuccessful equip.
+pub fn apply_result(p: &mut HotkeyEquipPanel, r: &ServerMechanicResponse) -> Option<&'static str> {
     p.pending = false;
     if !matches!(
         r.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
         p.feedback = Some(lfmt!("Server refused hotkey equip: {:?}", r.status));
-        return;
+        return Some(tr!("Sorry, not possible."));
     }
     // Capability 66 appends field 15 to a refusal; the outcome codec still refuses it.
     let decoded = refusal_detail::split_refusal_detail(&r.payload)
         .ok()
         .and_then(|(payload, detail)| {
             let outcome = hotkey_equip::decode_reply(payload).ok()?;
-            (outcome != ItemMoveOutcome::Moved || detail.is_none()).then_some(outcome)
-        })
-        .ok_or(());
+            (outcome != ItemMoveOutcome::Moved || detail.is_none()).then_some((outcome, detail))
+        });
     match decoded {
-        Ok(v) => {
-            p.outcome = Some(v);
-            p.feedback = None
+        Some((outcome, detail)) => {
+            p.outcome = Some(outcome);
+            let detail = detail.map(|detail| crate::localization::tr(detail.reference_message()));
+            p.feedback = detail.map(str::to_owned);
+            detail.or_else(|| outcome_notice(outcome))
         }
-        Err(_) => p.feedback = Some(tr!("The server returned an invalid equip result").into()),
+        None => {
+            let notice = tr!("The server returned an invalid equip result");
+            p.feedback = Some(notice.into());
+            Some(notice)
+        }
     }
+}
+
+fn outcome_notice(outcome: ItemMoveOutcome) -> Option<&'static str> {
+    use ItemMoveOutcome::*;
+    Some(match outcome {
+        Moved => return None,
+        Stale => tr!("The item revision is stale; inspect the item again"),
+        TooFar => tr!("Too far away"),
+        NoBackpack => tr!("Equip a main backpack first"),
+        NoRoom => tr!("There is not enough room"),
+        NotOwner => tr!("You do not own this item"),
+        NotPickupable => tr!("You cannot take this object"),
+        NotSupported | Rejected | Blocked => tr!("Sorry, not possible."),
+        SlotMismatch => tr!("This item does not fit this slot"),
+        RequirementNotMet => tr!("You do not meet this item’s requirements"),
+    })
 }
 #[cfg(test)]
 // Direct fixture construction keeps the wire assertions readable.
@@ -125,5 +147,6 @@ mod tests {
             p.outcome,
             Some(oteryn_client_runtime::cui3::item_view::ItemMoveOutcome::SlotMismatch)
         );
+        assert_eq!(p.feedback.as_deref(), Some(tr!("Sorry, not possible.")));
     }
 }

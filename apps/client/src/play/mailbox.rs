@@ -383,6 +383,7 @@ impl Mailbox {
     }
 
     pub(super) fn reset_server_message_namespace(&mut self) {
+        self.analyser.pending_drop_alerts.clear();
         #[cfg(bevy_shell)]
         self.window_notices.clear();
         self.before.server_messages = ServerMessageInbox::default();
