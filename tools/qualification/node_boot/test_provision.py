@@ -4,6 +4,8 @@ from concurrent.futures import ThreadPoolExecutor
 import importlib.util
 from pathlib import Path
 import socket
+import subprocess
+import sys
 import tempfile
 import unittest
 from unittest.mock import patch
@@ -18,7 +20,7 @@ SESSION = "01890f4c-3b2a-7c01-8d11-9a321b7c0004"
 
 
 class ProvisionTests(unittest.TestCase):
-    def exchange(self, answer, profile="knight"):
+    def exchange(self, answer, profile="knight", *, cli=False):
         with tempfile.TemporaryDirectory() as directory:
             path = str(Path(directory) / "control.sock")
             with socket.socket(socket.AF_UNIX, socket.SOCK_STREAM) as listener:
@@ -39,7 +41,15 @@ class ProvisionTests(unittest.TestCase):
                 with ThreadPoolExecutor(max_workers=1) as executor:
                     served = executor.submit(serve)
                     try:
-                        PROVISION.provision(path, SESSION, profile)
+                        if cli:
+                            result = subprocess.run(
+                                [sys.executable, PROVISION.__file__, "--socket", path,
+                                 "--session", SESSION, "--profile", profile],
+                                capture_output=True, text=True, timeout=3,
+                            )
+                            self.assertEqual(result.returncode, 0, result.stderr)
+                        else:
+                            PROVISION.provision(path, SESSION, profile)
                     finally:
                         served.result(timeout=3)
 
@@ -49,6 +59,9 @@ class ProvisionTests(unittest.TestCase):
     def test_w11_uses_the_named_boss_fixture_profile(self):
         self.exchange(b"qualified\n", "w11-boss-chains")
 
+
+    def test_named_gold_profile_is_accepted_by_cli(self):
+        self.exchange(b"qualified\n", "item-3031-100", cli=True)
 
     def test_exact_gold_fixture_reaches_the_control_socket(self):
         with patch.object(PROVISION, "_request", return_value=b"qualified\n") as request:
