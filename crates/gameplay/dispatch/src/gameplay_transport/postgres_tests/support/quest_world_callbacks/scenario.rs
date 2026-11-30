@@ -87,6 +87,7 @@ fn scenario_case(
     } else {
         name
     };
+    let foolish_basket = name == super::super::what_a_foolish_quest::BASKET;
     let classic_access = super::super::classic_quest_parity_fixtures::access(name);
     let classic_ice = classic_access.is_some_and(|access|
         super::super::classic_quest_parity_fixtures::ICE_DELIVERY.contains(&access.name)
@@ -1077,6 +1078,9 @@ fn scenario_case(
             )],
             &[],
         )?
+    } else if foolish_basket {
+        let source = callback.selector.native.as_ref().ok_or("basket placement")?;
+        world_ordinal(&callback, trigger, source.appearance, source.ordinal)?
     } else if name == super::super::qengine_rewards_fixtures::cq29_quest_contacts::THIEVES {
         world_ordinal(&callback, trigger, 7892, 1)?
     } else if name == "questpc7-outfits-formal" {
@@ -1102,7 +1106,7 @@ fn scenario_case(
         world(&callback, trigger)?
     };
     run(async |admin| {
-        let h = if shared_rewards
+        let h = if (foolish_basket && variant == "bozo") || shared_rewards
             || qengine_reward
             || outfit_world
             || matches!(
@@ -1899,7 +1903,7 @@ fn scenario_case(
             .initialize_pinned_test_position(deps.actor, origin)
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let premium = if koshei || name.starts_with("authored-")
+        let premium = if foolish_basket || koshei || name.starts_with("authored-")
             || paradox_source_probe
             || name == "nx6-wayfarer"
             || name == "m07-carrot-premium"
@@ -3103,6 +3107,10 @@ fn scenario_case(
         } else if name.starts_with("questpc7-outfits-") {
             super::super::questpc7_outfit_items_fixtures::exercise(&mut owner, &mut admitted, &h, name)
                 .await?;
+        } else if foolish_basket && variant == "bozo" {
+            super::super::what_a_foolish_quest::exercise_bozo(&mut owner, &mut admitted, &h).await?;
+        } else if foolish_basket {
+            super::super::what_a_foolish_quest::exercise(&mut owner, &mut admitted, &h, &callback).await?;
         } else if name == "l1-warmaster-wardrobe" {
             super::super::questpc7_world_outfit_fixtures::exercise(
                 &mut owner,

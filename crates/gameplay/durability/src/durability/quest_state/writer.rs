@@ -1219,7 +1219,8 @@ impl DurabilityRoot {
                     let mut binding = binding;
                     let character = fence.character_id;
                     let mut reward_tuple=None;
-                    let mut tx = if reward_admission.is_some() {
+                    let mut tx = if reward_admission.is_some()
+                        || callback.as_ref().is_some_and(|world| world.effects.floor_reward.is_some()) {
                         let typed=begin_type2_transaction(holder,deadline).await?;
                         reward_tuple=Some(typed.tuple());
                         typed.into_inner()
@@ -2242,6 +2243,19 @@ impl DurabilityRoot {
                     .await?;
                     if receipt.rows_affected() != 1 {
                         return Err(DurabilityError::InvalidStoredState);
+                    }
+                    if let Some(world) = callback.as_ref().filter(|world| world.effects.floor_reward.is_some()) {
+                        let Some((permit, context, Some(native))) = context.as_ref() else {
+                            return Err(DurabilityError::InvalidStoredState);
+                        };
+                        let tuple = reward_tuple.ok_or(DurabilityError::InvalidStoredState)?;
+                        if !super::super::quest_world_callback::floor_reward::write(
+                            &mut tx, permit, &recovery, &node, fence, &request, world,
+                            context, native, tuple,
+                        ).await? {
+                            tx.rollback().await?;
+                            return Ok(Ok(QuestTransitionOutcome::Refused(QuestRefusal::StageMismatch)));
+                        }
                     }
                     // The same native receipt that owns shared Hive/Deeplings credit
                     // also owns personal progress in this World occurrence. Historical
