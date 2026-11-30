@@ -14,7 +14,6 @@ use sqlx::Connection;
 // Fledgeling Hero requires age > 1 year, Global Player Grade 1 requires a
 // sum > 500, and earned account badges are permanent.
 pub(super) const ROW_INDEX: usize = 278;
-pub(super) const CLIENT_ROW_INDEX: usize = 306;
 const EXPECTED_BADGES: [u8; 1] = [9];
 const DEATH_OBSERVATION_LIMIT: Duration = Duration::from_secs(45);
 const COMBAT_CLEAR_LIMIT: Duration = Duration::from_secs(60);
@@ -40,7 +39,7 @@ fn death_cell(at: TilePos) -> Vec<u8> {
 async fn reply_badges(
     clients: &SeamClients<'_>,
     client: &mut DevClientSession,
-    capture: Option<&str>,
+    capture: Option<(&str, &oteryn_dev_client::WireCapture)>,
 ) -> TestResult<Vec<u8>> {
     let before = durable_inventory(clients).await?;
     if capture.is_some() {
@@ -99,14 +98,14 @@ async fn reply_badges(
         "badge-command-item-custody",
         (&before, &after),
     )?;
-    if let Some(name) = capture {
+    if let Some((name, recording)) = capture {
         use sha2::{Digest, Sha256};
         use std::io::Write;
         let directory =
             std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("P12b capture directory is mandatory")?;
-        let transcript = client.finish_wire_capture().await?;
+        let (server, client_wire) = recording.snapshot().await?;
         expect(
-            !transcript.client.is_empty(),
+            !client_wire.is_empty(),
             "capture-missing-command",
             name,
         )?;
@@ -114,9 +113,9 @@ async fn reply_badges(
         wire.extend_from_slice(client.join_snapshot().game_session_id.as_bytes());
         wire.extend_from_slice(&reply.command_id.to_be_bytes());
         wire.extend_from_slice(&reply.server_sequence.to_be_bytes());
-        wire.extend_from_slice(&u32::try_from(transcript.server.len())?.to_be_bytes());
-        wire.extend_from_slice(&transcript.server);
-        wire.extend_from_slice(&transcript.client);
+        wire.extend_from_slice(&u32::try_from(server.len())?.to_be_bytes());
+        wire.extend_from_slice(&server);
+        wire.extend_from_slice(&client_wire);
         std::fs::OpenOptions::new()
             .write(true)
             .create_new(true)
@@ -273,9 +272,9 @@ async fn committed_time_ms(clients: &SeamClients<'_>) -> TestResult<i64> {
 async fn connect_badge_character(
     clients: &SeamClients<'_>,
     tag: u8,
-    capture: bool,
+    capture: Option<oteryn_dev_client::WireCapture>,
 ) -> TestResult<DevClientSession> {
-    let mut client = connect_row_character(clients, tag, 0, capture).await?;
+    let mut client = connect_character_recording(clients, tag, 0, capture).await?;
     let (capacity, carried) = committed_capacity(clients).await?;
     let initial = harness_support::capacity_baseline(&mut client, capacity, carried).await?;
     inspect_publications(clients, &initial[1..]).await?;
@@ -425,7 +424,7 @@ async fn seed_level(
     request_fixture_control(
         uuid_text(client.join_snapshot().game_session_id.as_bytes()),
         "--profile",
-        profile.into(),
+        Some(profile.to_owned()),
     )
     .await?;
     let progression: (i64, i64) = sqlx::query_as(
@@ -479,7 +478,7 @@ async fn lose_eligibility(clients: &SeamClients<'_>, client: &mut DevClientSessi
     for direction in path {
         let before = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, before, direction).ok_or("planned step leaves map")?;
-        harness_support::route_step(client, direction, expected).await?;
+        harness_support::route_step_expected(client, direction, expected).await?;
         inspect_events(clients, client).await?;
     }
     let encounter = tile(client.world_spatial().actor_position)?;
@@ -615,7 +614,8 @@ async fn age_award(scope: &SeamClients<'_>) -> TestResult {
     expect(before.is_empty(), "age-badge-pre-admission", &before)?;
 
     let before_ms = committed_time_ms(clients).await?;
-    let mut client = connect_badge_character(clients, 0xc4, true).await?;
+    let client_capture = oteryn_dev_client::WireCapture::default();
+    let mut client = connect_badge_character(clients, 0xc4, Some(client_capture.clone())).await?;
     let session = client.join_snapshot().game_session_id;
     // Read once before any Cyclopedia command can grant a missing badge.
     let awarded = stored_badges(clients).await?;
@@ -625,7 +625,7 @@ async fn age_award(scope: &SeamClients<'_>) -> TestResult {
         "fledgeling-hero-login-award-before-query",
         &awarded,
     )?;
-    let reply = reply_badges(clients, &mut client, Some("p12b-age.bin")).await?;
+    let reply = reply_badges(clients, &mut client, Some(("p12b-age.bin", &client_capture))).await?;
     expect(reply == [1], "fledgeling-hero-wire", &reply)?;
     let after_request = stored_badges(clients).await?;
     expect(
@@ -637,7 +637,7 @@ async fn age_award(scope: &SeamClients<'_>) -> TestResult {
     let offline = stored_badges(clients).await?;
     expect(offline == awarded, "age-badge-after-logout", &offline)?;
 
-    let mut fresh = connect_badge_character(clients, 0xc5, false).await?;
+    let mut fresh = connect_badge_character(clients, 0xc5, None).await?;
     expect(
         fresh.join_snapshot().game_session_id != session,
         "age-badge-fresh-session",
@@ -692,9 +692,9 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
 
     let before = stored_badges(clients).await?;
     expect(before.is_empty(), "badge-pre-admission", &before)?;
-    let mut peer_at_birth = connect_badge_character(peer_clients, 0xc0, false).await?;
+    let mut peer_at_birth = connect_badge_character(peer_clients, 0xc0, None).await?;
     logout(peer_clients, &mut peer_at_birth).await?;
-    let mut client = connect_badge_character(clients, 0xc1, false).await?;
+    let mut client = connect_badge_character(clients, 0xc1, None).await?;
     let unqualified = reply_badges(clients, &mut client, None).await?;
     expect(
         unqualified.is_empty(),
@@ -725,7 +725,8 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     )?;
     logout(clients, &mut client).await?;
 
-    let mut client = connect_badge_character(peer_clients, 0xc3, true).await?;
+    let client_capture = oteryn_dev_client::WireCapture::default();
+    let mut client = connect_badge_character(peer_clients, 0xc3, Some(client_capture.clone())).await?;
     let session = client.join_snapshot().game_session_id;
     seed_level(peer_clients, &client, "p12b-peer", (2, 100)).await?;
     expect_account_levels(peer_clients, &[2, 499]).await?;
@@ -735,7 +736,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     expect(before_award.is_empty(), "badge-pre-request", &before_award)?;
 
     let before_ms = committed_time_ms(clients).await?;
-    let reply = reply_badges(clients, &mut client, Some("p12b-earned.bin")).await?;
+    let reply = reply_badges(clients, &mut client, Some(("p12b-earned.bin", &client_capture))).await?;
     expect(
         reply == EXPECTED_BADGES,
         "qualifying-badges-granted",
@@ -756,7 +757,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
         (&awarded, &offline),
     )?;
 
-    let mut fresh = connect_badge_character(clients, 0xc2, false).await?;
+    let mut fresh = connect_badge_character(clients, 0xc2, None).await?;
     expect(
         fresh.join_snapshot().game_session_id != session,
         "fresh-session",
@@ -797,7 +798,8 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
         (&awarded, &released),
     )?;
     let before_peer_relog = durable_inventory(clients).await?;
-    let mut fresh_peer = connect_badge_character(clients, 0xc7, true).await?;
+    let fresh_peer_capture = oteryn_dev_client::WireCapture::default();
+    let mut fresh_peer = connect_badge_character(clients, 0xc7, Some(fresh_peer_capture.clone())).await?;
     expect(
         fresh_peer.join_snapshot().game_session_id != fresh.join_snapshot().game_session_id,
         "post-loss-fresh-peer",
@@ -817,7 +819,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
         (&awarded, &admitted_badges),
     )?;
     let after_loss_relog =
-        reply_badges(clients, &mut fresh_peer, Some("p12b-after-loss.bin")).await?;
+        reply_badges(clients, &mut fresh_peer, Some(("p12b-after-loss.bin", &fresh_peer_capture))).await?;
     expect(
         after_loss_relog == EXPECTED_BADGES,
         "post-loss-relog-badges",
@@ -842,7 +844,8 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
         "cross-character-account-binding",
         &knight_clients.characters[0],
     )?;
-    let mut knight = connect_badge_character(knight_clients, 0xc6, true).await?;
+    let knight_capture = oteryn_dev_client::WireCapture::default();
+    let mut knight = connect_badge_character(knight_clients, 0xc6, Some(knight_capture.clone())).await?;
     let before_knight_request = stored_badges(knight_clients).await?;
     expect(
         before_knight_request == awarded,
@@ -852,7 +855,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     let knight_reply = reply_badges(
         knight_clients,
         &mut knight,
-        Some("p12b-cross-character.bin"),
+        Some(("p12b-cross-character.bin", &knight_capture)),
     )
     .await?;
     expect(

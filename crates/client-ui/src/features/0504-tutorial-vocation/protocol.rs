@@ -14,6 +14,7 @@ pub fn request(panel: &mut VocationPanel, choice: Option<u8>) -> Option<FeatureC
         return None;
     }
     panel.pending = true;
+    panel.submitting = choice.is_some();
     panel.feedback = None;
     Some(FeatureCommand {
         capability: wire::CAPABILITY_TUTORIAL_VOCATION_V1,
@@ -26,6 +27,7 @@ pub fn apply_result(panel: &mut VocationPanel, result: &GatedCommandResult) {
         return;
     }
     panel.pending = false;
+    let submitting = std::mem::take(&mut panel.submitting);
     if matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
@@ -33,9 +35,11 @@ pub fn apply_result(panel: &mut VocationPanel, result: &GatedCommandResult) {
     {
         panel.observation = Some(observation);
         panel.feedback = None;
+        panel.background_poll_refused = false;
     } else {
-        // An old offer cannot authorize another click after a refused submission.
         panel.observation = None;
-        panel.feedback = Some("The vocation choice could not be completed. Refreshing the offer.");
+        panel.background_poll_refused = !submitting;
+        panel.feedback = submitting
+            .then_some("The vocation choice could not be completed. Refreshing the offer.");
     }
 }

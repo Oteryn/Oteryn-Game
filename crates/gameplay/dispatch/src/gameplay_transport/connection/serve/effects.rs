@@ -75,6 +75,7 @@ where
     let observed = authority
         .observe_vitals(session.actor, session.admitted.game_session_id)
         .await;
+    cooldowns::refresh(stream, authority, session).await?;
     if session.admitted.continuity.vitals_revision != 0
         && let Some((to, value)) = observed
             .filter(|(observed_revision, _)| {
@@ -95,13 +96,20 @@ where
         };
         session.sequence = delta_sequence;
         session.admitted.continuity.server_sequence = session.sequence;
-        if let Err(error) = write_frame(stream, &delta).await {
-            return Err(command::disconnected(
-                "effects.spell.write_vitals",
-                format_args!("{:?}", error.kind()),
-            ));
-        }
+        write_frame(stream, &delta)
+            .await
+            .map_err(|error| ServeEnd::failure("spell_vitals_write", error.kind()))?;
         session.admitted.continuity.vitals_revision = to;
+    }
+    if outcome.disposition == SpellCastDisposition::Rejected {
+        tutorial_notices_transport::emit(
+            stream,
+            authority,
+            &mut session.admitted,
+            &mut session.sequence,
+        )
+        .await
+        .ok_or(ServeEnd::Disconnected)?;
     }
     Ok(())
 }
@@ -146,6 +154,7 @@ where
             session.sequence,
             view,
             items,
+            false,
         )
         .await;
         session.admitted.continuity.item_view = items.continuity();
@@ -176,6 +185,7 @@ pub(super) async fn npc_trade<S, A: FreshAdmissionAuthority>(
     authority: &A,
     stream: &mut S,
     session: &mut ServeState,
+    command: u64,
     update: NpcUpdate,
     deltas: Vec<ItemViewDelta>,
 ) -> Result<(), ServeEnd>
@@ -200,44 +210,20 @@ where
             ));
         }
     }
-    let Some(update_frames) = npc_update_frames(
-        authority,
-        (
-            session.admitted.game_session_id,
-            session.selected_capabilities,
-        ),
-        session.generation,
-        &mut session.sequence,
-        &mut session.admitted.continuity.npc,
-        &update,
-        &mut session.npc_shown,
-    ) else {
-        return Err(command::disconnected(
-            "effects.npc_trade.npc_update",
-            "none",
-        ));
-    };
-    session.admitted.continuity.server_sequence = session.sequence;
-    for frame in update_frames {
-        if let Err(error) = write_frame(stream, &frame).await {
-            return Err(command::disconnected(
-                "effects.npc_trade.write_npc_update",
-                format_args!("{:?}", error.kind()),
-            ));
-        }
-    }
-    Ok(())
+    npc(authority, stream, session, command, update).await
 }
 
 pub(super) async fn npc<S, A: FreshAdmissionAuthority>(
     authority: &A,
     stream: &mut S,
     session: &mut ServeState,
+    command: u64,
     update: NpcUpdate,
 ) -> Result<(), ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    let previous_sequence = session.sequence;
     let Some(update_frames) = npc_update_frames(
         authority,
         (
@@ -253,12 +239,21 @@ where
         return Err(command::disconnected("effects.npc.npc_update", "none"));
     };
     session.admitted.continuity.server_sequence = session.sequence;
-    for frame in update_frames {
+    for (index, frame) in update_frames.into_iter().enumerate() {
         if let Err(error) = write_frame(stream, &frame).await {
-            return Err(command::disconnected(
-                "effects.npc.write_npc_update",
-                format_args!("{:?}", error.kind()),
-            ));
+            return Err(ServeEnd::failure("npc_update_write", error.kind()));
+        }
+        if index == 0
+            && update
+                .conversation
+                .as_ref()
+                .is_some_and(|reply| !reply.lines.is_empty())
+        {
+            authority.npc_reply_sent(
+                session.admitted.game_session_id,
+                command,
+                previous_sequence + 1,
+            );
         }
     }
     Ok(())
