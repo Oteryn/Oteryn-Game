@@ -702,8 +702,9 @@ pub trait FreshAdmissionAuthority {
         _actor: ExactActorRef,
         _command: UseCommand,
         _item: ItemKey,
-    ) -> impl Future<Output = Option<UseOutcome>> {
-        async { None }
+        _intent: oteryn_protocol_oteryn::world_object::UseIntent,
+    ) -> impl Future<Output = Result<Option<UseOutcome>, ()>> {
+        async { Ok(None) }
     }
 
     /// ITEM-USE-1c: one `USE` of the main backpack direct entry `item` (food or a potion) under

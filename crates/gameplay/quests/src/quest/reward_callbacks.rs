@@ -396,6 +396,11 @@ impl RewardCallback {
         None
     }
 
+    /// A plain Use of the original runtime corpse, without a carried tool.
+    pub fn direct_corpse_use(&self) -> bool {
+        self.fresh_corpse && self.carried_item.is_none()
+    }
+
     fn valid_weighted_rewards(&self) -> bool {
         self.weighted_rewards.is_empty()
             || (self.give.is_some()
@@ -593,6 +598,7 @@ const DOCUMENTS: &[&str] = &[
     include_str!("../../../../../content/quests/npc-callbacks/l13-outfits.json"),
     include_str!("../../../../../content/quests/npc-callbacks/hunter-glove-sales.json"),
     include_str!("../../../../../content/quests/npc-callbacks/hunter-hymn.json"),
+    include_str!("../../../../../content/quests/npc-callbacks/isle-of-evil.json"),
     include_str!("../../../../../content/quests/npc-callbacks/battle-mage-completions.json"),
     include_str!("../../../../../content/quests/npc-callbacks/forbidden-fruit.json"),
     include_str!("../../../../../content/quests/npc-callbacks/l2-ready-stories.json"),
@@ -1236,9 +1242,24 @@ fn validate_document_with_capacity(
                 .as_ref()
                 .is_some_and(|target| !target.valid(c))
             || (c.fresh_corpse && c.creature_target.is_none())
+            || (c.direct_corpse_use()
+                && (c.world_claim.is_some()
+                    || c.corpse_target.is_some()
+                    || c.counter.is_some()
+                    || c.per_occurrence_mint
+                    || c.repeatable
+                    || c.fee.is_some()
+                    || !c.take.is_empty()
+                    || c.give.is_none()
+                    || !c.keywords.is_empty()
+                    || c.topic != 0
+                    || c.next_topic != 0
+                    || c.storage
+                        .iter()
+                        .all(|s| s.preserve || (s.minimum..=s.maximum).contains(&s.set))))
             || (c.capture_creature && (c.fresh_corpse || c.creature_target.is_none()))
             || c.creature_target.as_ref().is_some_and(|key| {
-                c.carried_item.is_none()
+                (c.carried_item.is_none() && !c.direct_corpse_use())
                     || c.peer_requires.is_some()
                     || c.give.as_ref().is_some_and(|give| {
                         give.count != 1 || !give.contents.is_empty() || !give.additional.is_empty()
@@ -1279,6 +1300,7 @@ fn validate_document_with_capacity(
             || !slug(&c.quest, "oteryn:", b"._/:-", 128)
             || !keys.insert(&c.key)
             || match &c.world_claim {
+                None if c.direct_corpse_use() => !c.npc.is_empty(),
                 None => !slug(&c.npc, "oteryn:npc.", b"_", 128),
                 Some(binding) => {
                     !c.npc.is_empty()
@@ -1472,7 +1494,10 @@ fn validate_document_with_capacity(
                 != c.cosmetic_targets().count()
             || c.cosmetic_targets()
                 .any(|r| !slug(&r.outfit, "oteryn:outfit.", b"_", 160) || r.addons > 3)
-            || (c.keywords.is_empty() && c.world_claim.is_none() && c.carried_item.is_none())
+            || (c.keywords.is_empty()
+                && c.world_claim.is_none()
+                && c.carried_item.is_none()
+                && !c.direct_corpse_use())
             || c.keywords.len() > 8
             || c.keywords.iter().collect::<BTreeSet<_>>().len() != c.keywords.len()
             || c.keywords.iter().any(|s| {

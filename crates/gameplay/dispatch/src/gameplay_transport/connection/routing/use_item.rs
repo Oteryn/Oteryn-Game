@@ -154,7 +154,7 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
     // A map handle reaches only its explicit world owner. It never widens the
     // carried-item or container admissions below; stale handles keep their refusal.
     // A ladder timeout can arrive after a movement-triggered quest write was sent.
-    if let Ok(UseIntent {
+    if let Ok(intent @ UseIntent {
         target: UseTarget::Item(handle),
         use_with: None,
         use_with_map_item: None,
@@ -164,8 +164,15 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
             .continuity
             .selected_capabilities
             .contains(CAPABILITY_ITEM_USE_V1)
-        && let Some(key @ (ItemKey::MapBase { .. } | ItemKey::MapAdded(_))) =
-            item_view.as_ref().and_then(|view| view.resolve(*handle))
+        && let Some(key) = item_view.as_ref().and_then(|view| {
+            let key = view.resolve(*handle)?;
+            match key {
+                ItemKey::Entity(_) | ItemKey::MapBase { .. } | ItemKey::MapAdded(_) => Some(key),
+                ItemKey::Instance(_) if !view.is_backpack_entry(&key)
+                    && !view.is_main_backpack(&key) && view.equipped_slot(&key).is_none() => Some(key),
+                _ => None,
+            }
+        })
         && let Some(outcome) = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             authority.use_map_item(
@@ -176,9 +183,11 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
                     item_fence: admitted.item_fence,
                 },
                 key,
+                intent.clone(),
             ),
         )
         .await
+        .ok()?
         .ok()?
     {
         return Some(Dispatch::Use(outcome));

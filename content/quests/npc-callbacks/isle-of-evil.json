@@ -1,0 +1,1098 @@
+{
+  "schema": 1,
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/corpse-claims",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 6,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/doctor-perhaps-reward",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/dirtbeard-reward",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/evil-mastermind-reward",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/monstor-reward",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mephiles-reward",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/boogey-reward",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mission04-mustpay",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_heated_worm_punisher.lua:52-58"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/rapanaio-travel",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 1,
+      "writable": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/rapanaio_isle_of_evil.lua:83-89"
+      ]
+    }
+  ],
+  "callbacks": [
+    {
+      "key": "oteryn:quest-reward/isle-of-evil/boogey",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/boogey-reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9379",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You reap some magnificent loot from this servant of evil!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ],
+      "weighted_rewards": [
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9385",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9384",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9378",
+            "count": 1,
+            "contents": []
+          }
+        }
+      ],
+      "fresh_corpse": true,
+      "creature_target": "oteryn:creature.boogey",
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/corpse-claims",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/isle-of-evil/boogey-last",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/boogey-reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9379",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You reap some magnificent loot from this servant of evil!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ],
+      "weighted_rewards": [
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9385",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9384",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9378",
+            "count": 1,
+            "contents": []
+          }
+        }
+      ],
+      "fresh_corpse": true,
+      "creature_target": "oteryn:creature.boogey",
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/corpse-claims",
+          "from": {
+            "kind": "between",
+            "minimum": 5,
+            "maximum": 5
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/isle-of-evil/dirtbeard",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/dirtbeard-reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9374",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You reap some magnificent loot from this servant of evil!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ],
+      "weighted_rewards": [
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9401",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9375",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9382",
+            "count": 1,
+            "contents": []
+          }
+        }
+      ],
+      "fresh_corpse": true,
+      "creature_target": "oteryn:creature.dirtbeard",
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/corpse-claims",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/isle-of-evil/dirtbeard-last",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/dirtbeard-reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9374",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You reap some magnificent loot from this servant of evil!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ],
+      "weighted_rewards": [
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9401",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9375",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9382",
+            "count": 1,
+            "contents": []
+          }
+        }
+      ],
+      "fresh_corpse": true,
+      "creature_target": "oteryn:creature.dirtbeard",
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/corpse-claims",
+          "from": {
+            "kind": "between",
+            "minimum": 5,
+            "maximum": 5
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/isle-of-evil/doctor-perhaps",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/doctor-perhaps-reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9399",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You reap some magnificent loot from this servant of evil!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ],
+      "weighted_rewards": [
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9383",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9372",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9373",
+            "count": 1,
+            "contents": []
+          }
+        }
+      ],
+      "fresh_corpse": true,
+      "creature_target": "oteryn:creature.doctor_perhaps",
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/corpse-claims",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/isle-of-evil/doctor-perhaps-last",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/doctor-perhaps-reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9399",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You reap some magnificent loot from this servant of evil!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ],
+      "weighted_rewards": [
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9383",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9372",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9373",
+            "count": 1,
+            "contents": []
+          }
+        }
+      ],
+      "fresh_corpse": true,
+      "creature_target": "oteryn:creature.doctor_perhaps",
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/corpse-claims",
+          "from": {
+            "kind": "between",
+            "minimum": 5,
+            "maximum": 5
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/isle-of-evil/evil-mastermind",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/evil-mastermind-reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9391",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You reap some magnificent loot from this servant of evil!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ],
+      "weighted_rewards": [],
+      "fresh_corpse": true,
+      "creature_target": "oteryn:creature.evil_mastermind",
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/corpse-claims",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/isle-of-evil/evil-mastermind-last",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/evil-mastermind-reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9391",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You reap some magnificent loot from this servant of evil!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ],
+      "weighted_rewards": [],
+      "fresh_corpse": true,
+      "creature_target": "oteryn:creature.evil_mastermind",
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/corpse-claims",
+          "from": {
+            "kind": "between",
+            "minimum": 5,
+            "maximum": 5
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/isle-of-evil/mephiles",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mephiles-reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9376",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You reap some magnificent loot from this servant of evil!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ],
+      "weighted_rewards": [
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9387",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9400",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9377",
+            "count": 1,
+            "contents": []
+          }
+        }
+      ],
+      "fresh_corpse": true,
+      "creature_target": "oteryn:creature.mephiles",
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/corpse-claims",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/isle-of-evil/mephiles-last",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/mephiles-reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9376",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You reap some magnificent loot from this servant of evil!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ],
+      "weighted_rewards": [
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9387",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9400",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9377",
+            "count": 1,
+            "contents": []
+          }
+        }
+      ],
+      "fresh_corpse": true,
+      "creature_target": "oteryn:creature.mephiles",
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/corpse-claims",
+          "from": {
+            "kind": "between",
+            "minimum": 5,
+            "maximum": 5
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/isle-of-evil/monstor",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/monstor-reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9381",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You reap some magnificent loot from this servant of evil!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ],
+      "weighted_rewards": [
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9386",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9380",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9396",
+            "count": 1,
+            "contents": []
+          }
+        }
+      ],
+      "fresh_corpse": true,
+      "creature_target": "oteryn:creature.monstor",
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/corpse-claims",
+          "from": {
+            "kind": "between",
+            "minimum": 0,
+            "maximum": 4
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/isle-of-evil/monstor-last",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "",
+      "keywords": [],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/monstor-reward",
+          "minimum": 0,
+          "maximum": 0,
+          "set": 1
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 2
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9381",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You reap some magnificent loot from this servant of evil!"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/the_isle_of_evil_quest/actions_corpse_bosses.lua:4-71"
+      ],
+      "weighted_rewards": [
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9386",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9380",
+            "count": 1,
+            "contents": []
+          }
+        },
+        {
+          "chance": 25,
+          "reward": {
+            "item": "oteryn:item.tibia.i9396",
+            "count": 1,
+            "contents": []
+          }
+        }
+      ],
+      "fresh_corpse": true,
+      "creature_target": "oteryn:creature.monstor",
+      "magic_effects": [
+        {
+          "effect": "CONST_ME_MAGIC_BLUE"
+        }
+      ],
+      "state_ops": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/kv/the-isle-of-evil/corpse-claims",
+          "from": {
+            "kind": "between",
+            "minimum": 5,
+            "maximum": 5
+          },
+          "effect": {
+            "kind": "add",
+            "value": 1
+          }
+        }
+      ]
+    },
+    {
+      "key": "oteryn:quest-reward/isle-of-evil/royal-hand-in",
+      "quest": "oteryn:quest.the_isle_of_evil_quest",
+      "npc": "oteryn:npc.king_tibianus",
+      "keywords": [
+        "fan club membership card"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/questline",
+          "minimum": 15,
+          "maximum": 15,
+          "set": 16
+        },
+        {
+          "track": "oteryn:quest-progress/crystalserver/quest/u8_5/the_isle_of_evil/mission07",
+          "minimum": 3,
+          "maximum": 3,
+          "set": 4
+        }
+      ],
+      "take": [],
+      "give": {
+        "item": "oteryn:item.tibia.i9389",
+        "count": 1,
+        "contents": []
+      },
+      "outfit": null,
+      "achievement": "oteryn:achievement/king_tibianus_fan",
+      "reply": [
+        "Ah, A fan club premium membership card! You must be that intelligent fellow who wrote me all those flattering letters! Nice to finally meet my greatest admirer in person. Here, take this little token of appreciation. ...",
+        "And now if you will excuse me, I have to attend urgent matters of state."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/king_tibianus.lua:219-231"
+      ],
+      "completes": true
+    }
+  ]
+}

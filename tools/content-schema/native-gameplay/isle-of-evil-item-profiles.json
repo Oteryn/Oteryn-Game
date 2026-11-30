@@ -1,0 +1,16 @@
+{
+  "source": "8a4a526c6e45b5a282679334eb1e1e25a5b72af13aa92c8a0d409755ebdbc509",
+  "witnesses": {
+    "9201": "<item id=\"9201\" article=\"a\" name=\"heated worm punisher\">\n\t\t<attribute key=\"primarytype\" value=\"quest items\" />\n\t\t<attribute key=\"description\" value=\"This hammer is a worm's worst nightmare\" />\n\t\t<attribute key=\"duration\" value=\"10\" />\n\t\t<attribute key=\"decayTo\" value=\"9234\" />\n\t\t<attribute key=\"weight\" value=\"6450\" />\n\t</item>",
+    "9234": "<item id=\"9234\" article=\"a\" name=\"worm punisher\">\n\t\t<attribute key=\"primarytype\" value=\"quest items\" />\n\t\t<attribute key=\"description\" value=\"The hammer would be more effective when heated\" />\n\t\t<attribute key=\"weight\" value=\"6450\" />\n\t</item>",
+    "9308": "<item id=\"9308\" article=\"a\" name=\"nautical map\">\n\t\t<attribute key=\"primarytype\" value=\"documents and papers\" />\n\t\t<attribute key=\"weight\" value=\"819\" />\n\t</item>",
+    "9389": "<item id=\"9389\" article=\"a\" name=\"fan doll of King Tibianus\">\n\t\t<attribute key=\"description\" value=\"The small label reads: For my greatest admirer\" />\n\t\t<attribute key=\"weight\" value=\"650\" />\n\t</item>",
+    "9390": "<item id=\"9390\" article=\"a\" name=\"machine crate\">\n\t\t<attribute key=\"primarytype\" value=\"quest items\" />\n\t\t<attribute key=\"description\" value=\"It contains a mysterious machine\" />\n\t\t<attribute key=\"weight\" value=\"8000\" />\n\t</item>",
+    "9402": "<item id=\"9402\" article=\"the\" name=\"dead Doctor Perhaps\">\n\t\t<attribute key=\"duration\" value=\"500\" />\n\t\t<attribute key=\"decayTo\" value=\"0\" />\n\t</item>",
+    "9403": "<item id=\"9403\" article=\"the\" name=\"dead Dirtbeard\">\n\t\t<attribute key=\"duration\" value=\"500\" />\n\t\t<attribute key=\"decayTo\" value=\"0\" />\n\t</item>",
+    "9404": "<item id=\"9404\" article=\"the\" name=\"dead Evil Mastermind\">\n\t\t<attribute key=\"duration\" value=\"500\" />\n\t\t<attribute key=\"decayTo\" value=\"0\" />\n\t</item>",
+    "9405": "<item id=\"9405\" article=\"the\" name=\"dead Monstor\">\n\t\t<attribute key=\"duration\" value=\"500\" />\n\t\t<attribute key=\"decayTo\" value=\"0\" />\n\t</item>",
+    "9406": "<item id=\"9406\" article=\"the\" name=\"dead Mephiles\">\n\t\t<attribute key=\"duration\" value=\"500\" />\n\t\t<attribute key=\"decayTo\" value=\"0\" />\n\t</item>",
+    "9407": "<item id=\"9407\" article=\"the\" name=\"slain Boogey\">\n\t\t<attribute key=\"duration\" value=\"500\" />\n\t\t<attribute key=\"decayTo\" value=\"0\" />\n\t</item>"
+  }
+}

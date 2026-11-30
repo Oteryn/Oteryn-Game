@@ -894,6 +894,10 @@ fn scenario_case(
             floor: -10,
         });
         super::world_with_cells(&callback, trigger, &cells)?
+    } else if name == super::super::isle_of_evil_corpse_claims::NAME {
+        super::world_with_cells(
+            &callback, trigger, &super::super::isle_of_evil_corpse_claims::cells(trigger),
+        )?
     } else if matches!(
         name,
         "qengine-rewards-goblin-stalkers" | "qengine-rewards-goblin-slug"
@@ -3027,6 +3031,10 @@ fn scenario_case(
             super::super::questpc7_smith_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name == "qengine-rewards-hot-corpses" {
             super::super::questpc7_hot_corpses_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
+        } else if name == super::super::isle_of_evil_corpse_claims::NAME {
+            Box::pin(super::super::isle_of_evil_corpse_claims::exercise(
+                &mut owner, &mut admitted, &h, trigger,
+            )).await?;
         } else if name == "qengine-rewards-goblin-slug" {
             super::super::questpc7_goblin_slug_fixtures::exercise(&mut owner, &mut admitted, &h).await?;
         } else if name == "qengine-rewards-goblin-perfume-finish" {
