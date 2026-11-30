@@ -125,6 +125,20 @@ class S03ReplayTests(unittest.TestCase):
 
 
 class KnobTests(unittest.TestCase):
+    def test_malformed_or_empty_row_batch_blocks_before_provisioning(self):
+        for batch, reason in (
+            ('181', 'invalid_e2e_row_batch'),
+            ('181:1 ', 'invalid_e2e_row_batch'),
+            ('181:1:1', 'invalid_e2e_row_batch'),
+            ('0181:', 'invalid_e2e_row_batch'),
+            ('', 'invalid_e2e_row_batch'),
+            ('181:+000', 'empty_e2e_row_batch'),
+        ):
+            with self.subTest(batch=batch):
+                result = bash(KNOBS, {'OTERYN_E2E_ROW_BATCH': batch})
+                self.assertEqual(result.returncode, 2, result.stderr)
+                self.assertIn(f'NODE_BOOT_RESULT=BLOCKED reason={reason}', result.stdout)
+
     def preflight_bin(self, temporary):
         bin_dir = Path(temporary, 'bin')
         bin_dir.mkdir()

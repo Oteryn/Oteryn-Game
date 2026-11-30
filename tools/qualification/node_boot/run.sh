@@ -74,6 +74,13 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   as_operator=()
 fi
 blocked() { printf 'NODE_BOOT_RESULT=BLOCKED reason=%s%s\n' "$1" "$result_mode"; exit 2; }
+# Keep the batch grammar in sync with the row evidence selectors below.
+# An invalid or empty batch must fail before a stage can report success.
+if [[ ${OTERYN_E2E_ROW_BATCH+x} && "$OTERYN_E2E_ROW_BATCH" != all ]]; then
+  [[ "$OTERYN_E2E_ROW_BATCH" =~ ^[+]?([0-9]{1,7}):[+]?([0-9]{1,7})$ ]] \
+    || blocked invalid_e2e_row_batch
+  (( 10#${BASH_REMATCH[2]} > 0 )) || blocked empty_e2e_row_batch
+fi
 if [[ "$NODE_BOOT_UNPRIVILEGED" != 1 ]]; then
   SERVICE_USER="${NODE_BOOT_SERVICE_USER:-oteryn-node-boot}"
   BASE="${NODE_BOOT_BASE:-/srv/oteryn-node-boot}"
