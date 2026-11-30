@@ -389,6 +389,98 @@ fn coalesced_alive_vitals_refreshes_death_receipt_without_query_feedback() -> Re
 }
 
 #[test]
+fn paired_rescue_vitals_schedule_a_death_protection_refresh() {
+    let (_, mut commands, outbox) = play_channel();
+    outbox.death_protection_initialize(true);
+    assert!(outbox.death_command(&mut commands).is_ok());
+    outbox.death_protection_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Accepted,
+        payload: vec![0],
+    });
+    assert!(outbox.death_command(&mut commands).is_err());
+
+    outbox.push(vec![SessionEvent::GiftOfLife {
+        cooldowns: AppliedDelta {
+            server_sequence: 2,
+            base_revision: 0,
+            new_revision: 1,
+            value: oteryn_session::ActorCooldownUpdate {
+                value: oteryn_protocol_oteryn::presentation::ActorCooldowns {
+                    server_now_ms: 1,
+                    rtt_ms: None,
+                    entries: Vec::new(),
+                },
+                received_at: std::time::Instant::now(),
+                snapshot: false,
+            },
+        },
+        vitals: AppliedDelta {
+            server_sequence: 3,
+            base_revision: 0,
+            new_revision: 1,
+            value: ActorVitals {
+                health: 30,
+                max_health: 1_000,
+                ..Default::default()
+            },
+        },
+    }]);
+    assert!(matches!(
+        outbox.death_command(&mut commands),
+        Ok(crate::combat_input::PlayCommand::Feature(_))
+    ));
+    assert!(outbox.death_command(&mut commands).is_err());
+}
+
+#[test]
+fn paired_gift_of_life_vitals_refresh_death_protection() {
+    use oteryn_session::{ActorCooldownUpdate, ActorCooldowns};
+    let (_link, mut commands, outbox) = play_channel();
+    outbox.death_protection_initialize(true);
+    assert!(outbox.death_command(&mut commands).is_ok());
+    outbox.death_protection_result(&oteryn_session::GatedCommandResult {
+        command_id: 1,
+        server_sequence: 1,
+        status: oteryn_session::CommandStatus::Accepted,
+        payload: vec![0],
+    });
+    assert!(outbox.death_command(&mut commands).is_err());
+    outbox.push(vec![SessionEvent::GiftOfLife {
+        cooldowns: AppliedDelta {
+            server_sequence: 2,
+            base_revision: 0,
+            new_revision: 1,
+            value: ActorCooldownUpdate {
+                value: ActorCooldowns {
+                    server_now_ms: 0,
+                    rtt_ms: None,
+                    entries: vec![],
+                },
+                received_at: std::time::Instant::now(),
+                snapshot: false,
+            },
+        },
+        vitals: AppliedDelta {
+            server_sequence: 3,
+            base_revision: 0,
+            new_revision: 1,
+            value: ActorVitals {
+                health: 20,
+                max_health: 100,
+                ..Default::default()
+            },
+        },
+    }]);
+    assert!(matches!(
+        outbox.death_command(&mut commands),
+        Ok(crate::combat_input::PlayCommand::Feature(command)) if command.capability == 382 && command.kind == 664
+    ));
+    assert!(outbox.death_command(&mut commands).is_err());
+}
+
+#[test]
 fn coalesced_death_keeps_acknowledgement_notice_after_server_respawn() -> Result<(), String> {
     let (link, mut commands, outbox) = play_channel();
     let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[]).map_err(|e| e.to_string())?;
@@ -564,4 +656,71 @@ fn death_preserves_queued_public_chat_pending_state() {
     outbox.vitals(Some(ActorVitals { health: 0, max_health: 150, ..Default::default() }));
     assert!(matches!(outbox.death_command(&mut commands), Ok(crate::combat_input::PlayCommand::ChatPublic(_))));
     assert!(crate::play::mailbox::lock(&link.mailbox).chat_public.pending);
+}
+
+#[test]
+#[ignore = "requires the current run's live C20c frame"]
+fn replays_real_death_protection_receipt() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_protocol_oteryn::{
+        Direction, MessageType, decode_command_result, decode_wire_envelope,
+    };
+
+    let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR").ok_or("C20c capture directory missing")?;
+    let directory = std::path::Path::new(&directory);
+    let frame = std::fs::read(directory.join("c20c-death-protection.bin"))?;
+    let expected = std::fs::read_to_string(directory.join("c20c-expected.txt"))?;
+    use sha2::{Digest, Sha256};
+    let binding = std::fs::read_to_string(directory.join("c20c-binding.txt"))?;
+    assert_eq!(binding, std::env::var("C20C_LIVE_BINDING")?);
+    let fields: Vec<_> = binding.split_whitespace().collect();
+    let [session, command, sequence, frame_hash, expected_hash] = fields.as_slice() else {
+        return Err("C20c capture binding has the wrong field count".into());
+    };
+    assert_eq!(session.strip_prefix("session=").map(str::len), Some(36));
+    let envelope = decode_wire_envelope(&frame)?;
+    envelope.validate(Direction::ServerToClient, true)?;
+    assert_eq!(envelope.message_type(), MessageType::CommandResult);
+    assert_eq!(
+        *sequence,
+        format!("sequence={}", envelope.server_sequence())
+    );
+    let reply = decode_command_result(envelope.payload())?;
+    assert_eq!(*command, format!("command={}", reply.command_id));
+    let digest = |bytes: &[u8]| -> String {
+        Sha256::digest(bytes)
+            .iter()
+            .map(|byte| format!("{byte:02x}"))
+            .collect()
+    };
+    assert_eq!(*frame_hash, format!("frame_sha256={}", digest(&frame)));
+    assert_eq!(*expected_hash, format!("expected_sha256={}", digest(expected.as_bytes())));
+    assert_eq!(reply.status, oteryn_session::CommandStatus::Accepted);
+
+    let (link, commands, outbox) = play_channel();
+    outbox.death_protection_initialize(true);
+    let commands = std::sync::Arc::new(std::sync::Mutex::new(commands));
+    outbox.scope_receiver(&commands);
+    let command = outbox.scope_command(&commands)?;
+    assert!(matches!(
+        command,
+        crate::combat_input::PlayCommand::Feature(ref value)
+            if value.capability == 382 && value.kind == 664 && value.payload.is_empty()
+    ));
+    let mut view = PlayView::new(TileCoord::new(1, 1), 0, &[])?;
+    let label = "Death — consumed: Twist Of Fate";
+    view.tick(&link).map_err(|error| format!("{error:?}"))?;
+    assert!(!view.hud_status().contains(label));
+    outbox.death_protection_result(&oteryn_session::GatedCommandResult {
+        command_id: reply.command_id,
+        server_sequence: envelope.server_sequence(),
+        status: reply.status,
+        payload: reply.payload.to_vec(),
+    });
+    view.tick(&link).map_err(|error| format!("{error:?}"))?;
+    assert_eq!(view.hud_status().matches(label).count(), 1);
+    let mailbox = crate::play::mailbox::lock(&outbox.0);
+    let receipt = mailbox.death.protection.as_ref().ok_or("C20c HUD receipt missing")?;
+    assert_eq!(receipt.consumed.join("\n"), expected);
+    assert_eq!(receipt.consumed, ["oteryn:blessing.twist_of_fate"]);
+    Ok(())
 }

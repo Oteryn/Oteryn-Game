@@ -6,6 +6,10 @@ use serde::{Deserialize, Serialize};
 use std::collections::BTreeMap;
 
 pub const POOL_SECONDS: u32 = 43_200;
+/// Delay before a selected offline skill starts earning progress.
+pub const OFFLINE_TRAINING_DELAY_SECONDS: u64 = 600;
+/// One second of training at 100%, expressed in percentage-microseconds.
+pub const BASE_TRAINING_SECOND: u128 = 100_000_000;
 pub const MAX_OFFLINE_SECONDS: u64 = 21 * 24 * 60 * 60;
 
 #[derive(Debug, Clone, Deserialize, Serialize)]
@@ -119,6 +123,21 @@ impl TrainingRates {
         family: usize,
         seconds: u32,
     ) -> Result<u64, TrainingUnavailable> {
+        self.offline_gain_at_rate(
+            vocation,
+            family,
+            seconds,
+            u128::from(seconds) * BASE_TRAINING_SECOND,
+        )
+    }
+
+    pub fn offline_gain_at_rate(
+        &self,
+        vocation: &str,
+        family: usize,
+        seconds: u32,
+        skill_percent_micros: u128,
+    ) -> Result<u64, TrainingUnavailable> {
         // Families 1..=6 match the exercise weapons (6 is the fist wraps); statues select 0..=5.
         if !self.enabled || family > 6 || seconds > POOL_SECONDS {
             return Err(TrainingUnavailable);
@@ -145,7 +164,11 @@ impl TrainingRates {
                 u64::from(rate.top_attack_ms) * u64::from(self.offline_divisors[family]),
             )
         };
-        Ok(u64::from(seconds) * 1000 * numerator / denominator)
+        let gain = skill_percent_micros
+            .checked_mul(1000 * u128::from(numerator))
+            .ok_or(TrainingUnavailable)?
+            / (BASE_TRAINING_SECOND * u128::from(denominator));
+        u64::try_from(gain).map_err(|_| TrainingUnavailable)
     }
 }
 
@@ -167,7 +190,7 @@ pub fn plan_offline(
     let elapsed = elapsed.min(MAX_OFFLINE_SECONDS);
     // Get Help entry 178 excludes the first ten minutes from training and refill.
     let elapsed = if selected.is_some() {
-        elapsed.saturating_sub(600)
+        elapsed.saturating_sub(OFFLINE_TRAINING_DELAY_SECONDS)
     } else {
         elapsed
     };

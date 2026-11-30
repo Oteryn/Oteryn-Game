@@ -44,9 +44,18 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
         Ok(Err(error)) => ("FAIL", compact(&error.to_string())),
         Err(_) => ("FAIL", "step=journey-observed=timeout".to_owned()),
     };
-    evidence(&format!(
-        "e2e_all scenario=W19c.client status={status} evidence={detail}"
-    ));
+    if status == "PASS" {
+        evidence(&format!(
+            "e2e_all scenario=W19c.client status=PASS seconds={:.3} evidence=replay:w19c_live_native_replay",
+            started.elapsed().as_secs_f64()
+        ));
+    } else {
+        evidence(&format!(
+            "e2e_all scenario=W19c.client status=FAIL seconds={:.3} evidence=replay:w19c_live_native_replay cause={} detail={detail}",
+            started.elapsed().as_secs_f64(),
+            if detail.starts_with("mandatory-native-replay-failed") { "replay-failed" } else { "replay-not-run" }
+        ));
+    }
     evidence(&format!(
         "e2e_all scenario=W19c.full status={status} seconds={:.3} evidence={detail}",
         started.elapsed().as_secs_f64()
@@ -55,7 +64,7 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
 
 #[derive(Default)]
 struct ReplayCapture {
-    wire: oteryn_dev_client::QualificationWire,
+    wire: oteryn_dev_client::WireCapture,
     character: [u8; 16],
     session: [u8; 16],
     items: [u32; 2],
@@ -71,7 +80,7 @@ impl ReplayCapture {
     async fn replay(self) -> TestResult {
         use sha2::{Digest, Sha256};
         use std::io::Write;
-        let (incoming, outgoing) = self.wire.finish()?;
+        let (incoming, outgoing) = self.wire.finish().await?;
         let executable = std::env::var_os("OTERYN_W19C_REPLAY_EXECUTABLE")
             .ok_or("mandatory W19c native replay executable was not built")?;
         let parent = std::env::temp_dir();
@@ -314,26 +323,7 @@ async fn acquire(
     if here != START || destination(world, here, StepDirection::West) != Some(approach) {
         return Err("Stan's exact westbound approach is absent from the loaded map".into());
     }
-    let step = client.session_mut().step(StepDirection::West).await?;
-    if step.disposition == StepDisposition::Blocked {
-        let occupants = client
-            .world_entities()
-            .into_iter()
-            .flat_map(|entities| entities.iter())
-            .filter(|entity| tile(entity.position).ok() == Some(approach))
-            .map(|entity| entity.entity);
-        let occupant = harness_support::route_occupant(
-            tile(client.world_spatial().actor_position)? == here,
-            occupants,
-        );
-        return Err(format!("Stan approach blocked: {step:?}, occupant={occupant:?}").into());
-    }
-    if step.disposition != StepDisposition::Moved
-        || step.world_spatial_delta.is_none()
-        || tile(client.world_spatial().actor_position)? != approach
-    {
-        return Err(format!("step=stan-approach expected={approach:?} observed={step:?}").into());
-    }
+    harness_support::route_step(client, world, StepDirection::West).await?;
     let stan = oteryn_protocol_oteryn::entity_names::EntityDisplayName::new("Stan")
         .map_err(|error| format!("invalid Stan display name: {error:?}"))?;
     let actor = {
@@ -510,7 +500,7 @@ const START: TilePos = TilePos {
 
 async fn prepare_buyer(
     clients: &SeamClients<'_>,
-    wire: oteryn_dev_client::QualificationWire,
+    wire: oteryn_dev_client::WireCapture,
 ) -> TestResult<DevClientSession> {
     let mut client = connect_character(clients, 0xe6, 0).await?;
     character_prep::grant_item(&client, 3035, 1).await?;
@@ -544,7 +534,7 @@ async fn prepare_buyer(
         return Err("W19c fixture has no persisted position from preparation logout".into());
     }
     evidence("FIXTURE_PLACEMENT row=W19c.full character=Trumpet_Player tile=(32948,32110,-6)");
-    let client = connect_character_with_wire(clients, 0xe6, 0, Some(wire)).await?;
+    let client = connect_character_recording(clients, 0xe6, 0, Some(wire)).await?;
     if tile(client.world_spatial().actor_position)? != START {
         return Err("W19c fixture did not admit at the verified Venore staging tile".into());
     }
@@ -731,7 +721,8 @@ async fn journey(clients: &SeamClients<'_>, capture: &mut ReplayCapture) -> Test
     harness_support::asserted_logout(&mut client, clients.url).await?;
     check_no_item_publications(&client.take_events())?;
     capture.mark();
-    let mut client = connect_character(clients, 0xe6, 0).await?;
+    drop(client);
+    let mut client = connect_released_character_recording(clients, 0xe6, 0, None).await?;
     if client.join_snapshot().game_session_id == session
         || !inventory(&client)?
             .entries

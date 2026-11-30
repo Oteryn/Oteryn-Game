@@ -67,6 +67,10 @@ pub enum BossActivityRefusal {
     Position = 11,
     Level = 12,
     Cooldown = 13,
+    QuestAccess = 14,
+    BossChain = 15,
+    /// Authoritative state could not be read. A new command may try again.
+    Retryable = 16,
 }
 
 #[derive(Debug, Clone, PartialEq, Eq)]
@@ -143,6 +147,9 @@ pub fn decode_boss_activity_reply(body: &[u8]) -> Result<BossActivityReply, Erro
             11 => BossActivityRefusal::Position,
             12 => BossActivityRefusal::Level,
             13 => BossActivityRefusal::Cooldown,
+            14 => BossActivityRefusal::QuestAccess,
+            15 => BossActivityRefusal::BossChain,
+            16 => BossActivityRefusal::Retryable,
             _ => return Err(Error::Malformed),
         }),
         _ => return Err(Error::Malformed),
@@ -159,6 +166,9 @@ mod activity_tests {
         for reason in [
             BossActivityRefusal::ContentUnavailable,
             BossActivityRefusal::NoCapacity,
+            BossActivityRefusal::QuestAccess,
+            BossActivityRefusal::BossChain,
+            BossActivityRefusal::Retryable,
         ] {
             let value = BossActivityReply::Refused(reason);
             assert_eq!(

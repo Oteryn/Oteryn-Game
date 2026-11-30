@@ -1,3 +1,6 @@
+use oteryn_client_ui::training::{self, Intent};
+use oteryn_session::property_services::loop_training::OfflineTrainingSkill;
+
 use crate::play::{PlayLink, mailbox::lock};
 impl PlayLink {
     pub fn training_panel(&self) -> oteryn_client_ui::training::Panel {
@@ -5,7 +8,7 @@ impl PlayLink {
     }
 }
 
-pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
+pub(in crate::play) fn form(link: &PlayLink) -> crate::play::feature_0115_mail::view::form::Form {
     use crate::play::feature_0115_mail::view::form::Form;
     Form {
         title: "Training",
@@ -14,7 +17,15 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
             "Exercise weapon handle",
             "Exercise dummy handle",
         ],
-        buttons: &["Offline", "Start", "Status", "Stop"],
+        buttons: {
+            let mailbox = lock(&link.mailbox);
+            let panel = &mailbox.properties.training;
+            if panel.choice_selected {
+                training::choice_buttons(panel.skills.is_some())
+            } else {
+                &["Offline", "Start", "Status", "Stop"]
+            }
+        },
         snapshot: |mailbox| {
             let panel = &mailbox.properties.training;
             (
@@ -34,10 +45,12 @@ pub(in crate::play) fn form(_link: &PlayLink) -> crate::play::feature_0115_mail:
                 super::input::edit(panel, index, value);
             }
             let intent = match action {
-                0 => oteryn_client_ui::training::Intent::Offline,
-                1 => oteryn_client_ui::training::Intent::Start,
-                2 => oteryn_client_ui::training::Intent::Status,
-                3 => oteryn_client_ui::training::Intent::Stop,
+                0 => Intent::Offline,
+                1 => Intent::Start,
+                2 => Intent::Status,
+                3 => Intent::Stop,
+                4 => Intent::CompareSkills,
+                5..=10 => Intent::ChooseSkill(OfflineTrainingSkill::ALL[action - 5]),
                 _ => return,
             };
             super::input::submit(mailbox, commands, intent);
