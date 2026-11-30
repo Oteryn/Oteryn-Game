@@ -185,6 +185,7 @@ pub fn callbacks() -> Result<Vec<Callback>, String> {
         on_step: false,
         target_remove: false,
         selected_instance: false,
+        use_at_actor: false,
         ingredients: Vec::new(),
         item: "oteryn:item.tibia.i12251".into(),
         count: 1,
