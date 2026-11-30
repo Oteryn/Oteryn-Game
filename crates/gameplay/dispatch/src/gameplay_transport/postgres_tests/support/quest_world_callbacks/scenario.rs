@@ -54,6 +54,7 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    let spirithunters = name == super::super::spirithunters_fixtures::NAME;
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
     let (name, variant) = name.split_once('#').unwrap_or((name, ""));
     let (name, grave_report_case) = match name.strip_prefix("questpc7-grave/") {
@@ -177,6 +178,7 @@ fn scenario_case(
         || cursed_crystal_stairs
         || tibia_tales_hallowed
         || explorer
+        || spirithunters
         || koshei
         || frontier
         || m03_use
@@ -1245,6 +1247,10 @@ fn scenario_case(
             super::super::alawars_vault_journey_fixtures::world(generation.native_gameplay().ok_or("Alawar native content")?)?
         } else if koshei {
             super::super::koshei_the_deathless_journey_fixtures::world(generation.native_gameplay().ok_or("Koshei native content")?)?
+        } else if spirithunters {
+            super::super::spirithunters_fixtures::world(
+                generation.native_gameplay().ok_or("Spirithunters native policies")?, &callback,
+            )?
         } else if explorer {
             super::super::explorer_society_journey_fixtures::world(
                 generation.native_gameplay().ok_or("Explorer native policies")?,
@@ -1867,7 +1873,9 @@ fn scenario_case(
             1,
             1,
             "runtime-scope-assignment:1",
-            if explorer {
+            if spirithunters {
+                16
+            } else if explorer {
                 8 // Player, society contacts, captain and butterfly.
             } else if m07_realm || name == "qengine-rewards-questpc4-native-tower-third" {
                 4_104 // Quest callbacks must tolerate >4096 unrelated live creatures.
@@ -2306,6 +2314,8 @@ fn scenario_case(
         owner.admit_quest_session(&admitted).await;
         if koshei {
             Box::pin(super::super::koshei_the_deathless_journey_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;
+        } else if spirithunters {
+            Box::pin(super::super::spirithunters_fixtures::exercise(&mut owner, &mut admitted, &h, &callback)).await?;
         } else if explorer {
             Box::pin(super::super::explorer_society_journey_fixtures::exercise(&mut owner, &mut admitted, &h)).await?;
         } else if m03_use {

@@ -606,6 +606,61 @@ mod tests {
     }
 
     #[test]
+    fn spirithunters_journey_is_in_the_runtime_catalogue() -> Result<(), String> {
+        let loaded = load_embedded_quest_state("spirithunters-check")
+            .map_err(|error| format!("{error:?}"))?;
+        let catalogue = loaded.catalogue();
+        let quest = "oteryn:quest.spirithunters_quest";
+        let callbacks = super::super::world_callbacks::load_for(catalogue)?;
+        let measures: Vec<_> = callbacks.iter().filter(|row| row.quest == quest).collect();
+        assert!(
+            !measures.is_empty(),
+            "the graveyard needs admitted meter targets"
+        );
+        for measure in measures {
+            let spawn = measure
+                .effects
+                .actor_relative_spawn
+                .as_ref()
+                .ok_or("spawn")?;
+            let at = measure.selector.position.ok_or("grave")?;
+            let actor = super::super::world_callbacks::Position { x: at.x - 1, ..at };
+            assert_eq!(spawn.resolve(actor), Some(at));
+            let boundary = super::super::world_callbacks::Position {
+                x: u16::MAX,
+                ..actor
+            };
+            assert_eq!(spawn.resolve(boundary), None);
+            assert!(catalogue.transition(&measure.key).is_some());
+        }
+        let callbacks = super::super::reward_callbacks::load_for(catalogue)?;
+        for name in [
+            "issue-meter",
+            "report-measurements",
+            "issue-cage",
+            "first-ghost",
+            "report-ghost",
+            "accept-fieldwork",
+            "sample-ghost-5993",
+            "sample-nightstalker-9001",
+            "sample-nightstalker-9002",
+            "sample-souleater-11675",
+            "sample-souleater-11676",
+            "report-fieldwork",
+        ] {
+            let key = format!("oteryn:quest-reward/spirithunters/{name}");
+            assert!(
+                callbacks
+                    .iter()
+                    .any(|row| row.quest == quest && row.key == key),
+                "{name}"
+            );
+            assert!(catalogue.transition(&key).is_some(), "{name}");
+        }
+        Ok(())
+    }
+
+    #[test]
     fn quest_gap_loader_ahmet_oasis_box() -> Result<(), String> {
         let loaded = embedded();
         let callbacks = super::super::world_callbacks::load_for(loaded.catalogue())?;
