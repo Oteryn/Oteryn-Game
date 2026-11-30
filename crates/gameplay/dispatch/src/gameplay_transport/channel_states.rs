@@ -101,6 +101,9 @@ pub struct ChannelSessionStates {
     /// The quest copy of each admitted session (QUEST-STATE-0 §7), loaded at fresh admission
     /// and resume. Never held across an await.
     pub quest_sessions: std::sync::Mutex<std::collections::HashMap<GameSessionId, QuestSession>>,
+    pub(super) quest_participant_cleanup: std::sync::Mutex<
+        Vec<crate::durability::reward_claim_mint::quest_creature::QuestParticipantReservation>,
+    >,
     pub(super) quest_callbacks: super::quest_callbacks::PendingCallbacks,
     pub(super) resting_areas: super::resting_area::RestingAreaSessions,
     /// P1-a: only reconnect requires the successful revocation-stream read floor.
@@ -224,6 +227,7 @@ impl ChannelSessionStates {
         self.appearance_commands.forget(session);
         self.chat.forget(session);
         self.command_ingress.forget(session);
+        self.quest_callbacks.forget_ground_use(session);
         self.gameplay_idle_presence.forget(session);
         self.player_trades.forget(session);
         self.inspection_permissions.forget(session);

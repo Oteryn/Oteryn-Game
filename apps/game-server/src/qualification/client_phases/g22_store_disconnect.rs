@@ -161,7 +161,7 @@ async fn journey(
     if panel.purchase.as_ref() != Some(&pending) {
         return Err("fresh native Store did not restore its paid Pending confirmation".into());
     }
-    let readback = async {
+    async {
         catalogue(&mut fresh, expected, 0).await?;
         if !read_inbox(&mut fresh).await?.is_empty() {
             return Err("first fresh login already has a Store Inbox item".into());
@@ -307,8 +307,7 @@ async fn journey(
         }
         harness_support::asserted_logout(&mut completed, clients.url).await?;
         Ok::<(), Box<dyn std::error::Error>>(())
-    }.await;
-    readback
+    }.await
 }
 
 type SwordReference = std::num::NonZeroU32;

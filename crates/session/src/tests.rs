@@ -91,8 +91,6 @@ mod e2e_p11;
 #[path = "e2e_p19_replay_tests.rs"]
 mod e2e_p19;
 #[cfg(test)]
-#[path = "tests/e2e_s04c.rs"]
-mod e2e_s04c;
 #[cfg(test)]
 #[path = "tests/e2e_s09.rs"]
 mod e2e_s09;

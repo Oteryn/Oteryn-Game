@@ -2,7 +2,6 @@
 use super::*;
 use crate::content::native_gameplay::NativeGameplayState;
 use crate::durability::DurabilityError;
-use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::store::StoreDurabilityError;
 use std::collections::{BTreeMap, BTreeSet};
 use wire::browse::{Artwork, Category, Page, Product, Query};
@@ -13,6 +12,13 @@ pub(super) enum BrowseError {
 }
 
 impl BrowseError {
+    fn fence_error(phase: &'static str, error: PurchaseError) -> Self {
+        match error {
+            PurchaseError::Busy(error) => Self::read_error(phase, error),
+            _ => Self::Rejected,
+        }
+    }
+
     fn read_error(phase: &'static str, error: DurabilityError) -> Self {
         match error {
             DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded => {
@@ -53,12 +59,9 @@ pub(super) async fn execute(
     recent: bool,
 ) -> Result<Page, BrowseError> {
     use BrowseError::Rejected;
-    let holder = AdmissionRetryBudget::for_foreground_command(owner.root)
-        .map_err(|error| BrowseError::read_error("before-projection", error))?;
-    holder
-        .retry_command_guard(async || observe_active_session(owner, admitted).await)
+    super::purchase_fence(owner, admitted)
         .await
-        .map_err(|error| BrowseError::read_error("before-projection", error))?;
+        .map_err(|error| BrowseError::fence_error("before-projection", error))?;
     {
         let runtime = owner.runtime.lock().await;
         runtime
@@ -108,16 +111,11 @@ pub(super) async fn execute(
         BTreeMap::new()
     } else {
         let keys: Vec<_> = products.iter().map(|p| p.offer.offer_key.clone()).collect();
-        holder
-            .retry_command_guard(async || match owner.root.store_popularity(keys.clone()).await {
-                Err(StoreDurabilityError::Unavailable(error)) => Err(error),
-                result => Ok(result),
-            })
-            .await
-            .map_err(|error| BrowseError::read_error("popularity", error))?
-            .map_err(|_| Rejected)?
+        owner.root.store_popularity(keys).await.map_err(|error| match error {
+            StoreDurabilityError::Unavailable(error) => BrowseError::read_error("popularity", error),
+            _ => Rejected,
+        })?
     };
-    drop(holder);
     let cursor_domain = if recent {
         b"store-recent-v1\0".as_slice()
     } else {
@@ -138,15 +136,9 @@ pub(super) async fn execute(
     page.transferable = 0;
     page.transferable_known = false;
     drop(client);
-    // Platform I/O can let a scheduled pass take the holder. Wait for that
-    // holder through the foreground read budget and re-prove the same fence.
-    let holder =
-        crate::gameplay_transport::AdmissionRetryBudget::for_foreground_command(owner.root)
-            .map_err(|error| BrowseError::read_error("after-balance", error))?;
-    holder
-        .retry_command_guard(async || observe_active_session(owner, admitted).await)
+    super::purchase_fence(owner, admitted)
         .await
-        .map_err(|error| BrowseError::read_error("after-balance", error))?;
+        .map_err(|error| BrowseError::fence_error("after-balance", error))?;
     {
         let runtime = owner.runtime.lock().await;
         runtime
@@ -154,27 +146,6 @@ pub(super) async fn execute(
             .map_err(|_| Rejected)?;
     }
     Ok(page)
-}
-
-async fn observe_active_session(
-    owner: &ComposedFreshAdmission<'_, '_, '_>,
-    admitted: AdmittedSession,
-) -> Result<(), DurabilityError> {
-    let expected = admitted
-        .item_fence
-        .ok_or(DurabilityError::InvalidStoredState)?;
-    let current = owner
-        .root
-        .observe_current_gameplay_fence(owner.character, admitted.game_session_id, false)
-        .await
-        .map_err(|error| match error {
-            CharacterAuthorityError::Unavailable(error) => error,
-            _ => DurabilityError::InvalidStoredState,
-        })?
-        .ok_or(DurabilityError::InvalidStoredState)?;
-    (current.item_fence() == expected)
-        .then_some(())
-        .ok_or(DurabilityError::InvalidStoredState)
 }
 
 fn artwork(

@@ -129,6 +129,14 @@ impl RecoverySource {
         Self::start_at(h, None).await
     }
     pub(super) async fn start_at(h: &Harness, fixed_now: Option<u64>) -> TestResult<Self> {
+        Self::start_with_exchange_gate(h, fixed_now, None).await
+    }
+
+    pub(super) async fn start_with_exchange_gate(
+        h: &Harness,
+        fixed_now: Option<u64>,
+        gate: Option<(tokio::sync::oneshot::Sender<()>, tokio::sync::oneshot::Receiver<()>)>,
+    ) -> TestResult<Self> {
         use crate::durability::native_admission_source::{
             DescriptorRegistration, FreshStoreProvenance,
         };
@@ -173,6 +181,7 @@ impl RecoverySource {
         let peer_clock = clock.clone();
         let task = tokio::spawn(async move {
             let mut revision = 1_u64;
+            let mut gate = gate;
             loop {
                 let Ok((socket, _)) = listener.accept().await else {
                     return;
@@ -206,6 +215,10 @@ impl RecoverySource {
                 let Ok(input) = serde_json::from_slice::<serde_json::Value>(&body) else {
                     return;
                 };
+                if let Some((entered, proceed)) = gate.take() {
+                    let _ = entered.send(());
+                    let _ = proceed.await;
+                }
                 let fixed = peer_clock.load(std::sync::atomic::Ordering::SeqCst);
                 let now = if fixed != 0 { fixed } else {
                     std::time::SystemTime::now()

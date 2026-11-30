@@ -57,12 +57,15 @@ struct PendingDelivery {
     selected: SelectedCapabilities,
     proven_native: Option<ProvenNativeReply>,
     buffered_step: bool,
+    chat: bool,
 }
 
 #[derive(Clone, Copy, PartialEq, Eq)]
 enum ProvenNativeReply {
     ItemUse(oteryn_protocol_oteryn::world_object::UseDisposition),
     HirelingSummon(bool),
+    NpcDialogue(oteryn_protocol_oteryn::npc_service::NpcIntentDisposition),
+    LocalGreeting(bool),
 }
 
 impl ProvenNativeReply {
@@ -79,6 +82,28 @@ impl ProvenNativeReply {
                 Some((
                     disposition == oteryn_protocol_oteryn::world_object::UseDisposition::Rejected,
                     payload,
+                ))
+            }
+            Self::NpcDialogue(disposition) => Some((
+                disposition == oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
+                oteryn_protocol_oteryn::npc_service::encode_npc_intent_result(disposition),
+            )),
+            Self::LocalGreeting(committed) => {
+                use oteryn_protocol_oteryn::chat::{
+                    ChatDisposition, ChatIntentResult, encode_chat_intent_result,
+                };
+                let disposition = if committed {
+                    ChatDisposition::Ok
+                } else {
+                    ChatDisposition::ChatUnavailable
+                };
+                Some((
+                    false,
+                    encode_chat_intent_result(&ChatIntentResult {
+                        disposition,
+                        wait_seconds: 0,
+                    })
+                    .ok()?,
                 ))
             }
             Self::HirelingSummon(active) => Some((false, vec![u8::from(active)])),
@@ -252,8 +277,30 @@ impl SessionCommands {
         if !self.reconcilable(command) {
             return None;
         }
-        self.complete_reconciled(
-            command,
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        if state.active {
+            return None;
+        }
+        if state.pending_delivery?.chat {
+            use oteryn_protocol_oteryn::chat::{
+                ChatDisposition, ChatIntentResult, encode_chat_intent_result,
+            };
+            let disposition =
+                if disposition == oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Ok {
+                    ChatDisposition::Ok
+                } else {
+                    ChatDisposition::ChatUnavailable
+                };
+            let payload = encode_chat_intent_result(&ChatIntentResult {
+                disposition,
+                wait_seconds: 0,
+            })
+            .ok()?;
+            return state.complete_reconciled(command.command_id(), false, &payload);
+        }
+        state.complete_reconciled(
+            command.command_id(),
             disposition == oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Rejected,
             &oteryn_protocol_oteryn::npc_service::encode_npc_intent_result(disposition),
         )
@@ -304,15 +351,14 @@ impl SessionCommands {
         command: crate::foundation::CommandRef,
         disposition: oteryn_protocol_oteryn::world_object::UseDisposition,
     ) -> Option<()> {
-        {
-            let commands = self.0.lock().ok()?;
-            let state = commands.get(&command.game_session_id())?.lock().ok()?;
-            if state.active {
-                return None;
-            }
+        let commands = self.0.lock().ok()?;
+        let mut state = commands.get(&command.game_session_id())?.lock().ok()?;
+        if state.active {
+            return None;
         }
-        let payload = oteryn_protocol_oteryn::world_object::encode_use_result(disposition).ok()?;
-        self.complete_reconciled(command, false, &payload)
+        let (rejected, payload) =
+            ProvenNativeReply::ItemUse(disposition).payload(state.pending_delivery?.selected)?;
+        state.complete_reconciled(command.command_id(), rejected, &payload)
     }
 
     /// A native USE without a gate message has a proven durable outcome. The
@@ -334,6 +380,22 @@ impl SessionCommands {
         active: bool,
     ) -> Option<()> {
         self.retain_native_result(command, ProvenNativeReply::HirelingSummon(active))
+    }
+
+    pub(super) fn retain_quest_dialogue(
+        &self,
+        command: crate::foundation::CommandRef,
+        local_chat: bool,
+        disposition: oteryn_protocol_oteryn::npc_service::NpcIntentDisposition,
+    ) -> Option<()> {
+        let result = if local_chat {
+            ProvenNativeReply::LocalGreeting(
+                disposition == oteryn_protocol_oteryn::npc_service::NpcIntentDisposition::Ok,
+            )
+        } else {
+            ProvenNativeReply::NpcDialogue(disposition)
+        };
+        self.retain_native_result(command, result)
     }
 
     fn retain_native_result(
@@ -495,6 +557,19 @@ impl SessionCommandStream {
         self.next
     }
 
+    /// Quest dialogue started by local speech must replay the original chat result format.
+    pub(super) fn mark_chat(&self, command: u64) -> Option<()> {
+        if let Some(entry) = &self.state {
+            let mut state = entry.lock().ok()?;
+            let pending = state
+                .pending_delivery
+                .as_mut()
+                .filter(|p| p.command == command)?;
+            pending.chat = true;
+        }
+        Some(())
+    }
+
     pub(super) fn begin(
         &mut self,
         command: u64,
@@ -561,6 +636,7 @@ impl SessionCommandStream {
                     selected: self.selected,
                     proven_native: None,
                     buffered_step: false,
+                    chat: false,
                 });
                 state.reconciled_sequence = None;
                 Ok(CommandAction::Execute)

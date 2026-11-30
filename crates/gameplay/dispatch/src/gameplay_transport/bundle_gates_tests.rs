@@ -1085,6 +1085,7 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
     ),
     ("gameplay_transport/postgres_tests/cyclopedia.rs", 3),
     ("gameplay_transport/postgres_tests/dawnport_trial.rs", 1),
+    ("gameplay_transport/postgres_tests/depot_dice.rs", 1),
     // Q6's condition-potion fixture supplies only combat; its qualified room stays None.
     ("gameplay_transport/postgres_tests/condition_potions.rs", 1),
     // W05d's native Cake tile fixtures supply combat only, never qualification.
@@ -1206,6 +1207,17 @@ const CONSTRUCTIONS: &[(&str, usize)] = &[
         2,
     ),
     ("gameplay_transport/postgres_tests/utility_runes.rs", 3),
+    // Published Soul War levers use the combat room and keep qualification closed.
+    (
+        "gameplay_transport/postgres_tests/w11_published_soul_war_lever.rs",
+        1,
+    ),
+    ("gameplay_transport/postgres_tests/w11_world_journeys.rs", 1),
+    // Published Soul War levers use the combat room and keep qualification closed.
+    (
+        "gameplay_transport/postgres_tests/w11_published_soul_war_lever.rs",
+        1,
+    ),
     // Wheel socket/unsocket fixtures add two explicit empty-room overrides;
     // the production qualified-room construction remains unchanged.
     ("gameplay_transport/postgres_tests/wheel_allocation.rs", 5),

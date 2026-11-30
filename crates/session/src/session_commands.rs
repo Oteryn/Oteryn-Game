@@ -34,7 +34,13 @@ impl<S: SessionStream> Session<S> {
             "LivenessAck write",
             write_frame(&mut self.stream, &ack),
         )
-        .await
+        .await?;
+        crate::framing::trace_client_frame(
+            &ack,
+            self.connection_generation,
+            &self.selected_capabilities,
+        );
+        Ok(())
     }
 
     /// Sends the FND-02 `ClientCommand` type 1 `WORLD_ACTOR_STEP_INTENT` for `direction` and
@@ -324,6 +330,54 @@ impl<S: SessionStream> Session<S> {
             )));
         }
         Ok(())
+    }
+
+    /// Hands off the terminal LOGOUT exchange to a qualification wire observer.
+    #[cfg(feature = "test-support")]
+    pub async fn logout_for_wire_drain(&mut self) -> Result<(&mut S, u64), SessionError> {
+        self.ensure_usable()?;
+        if !self.is_selected(logout::CAPABILITY_LOGOUT_V1) {
+            return Err(SessionError::CapabilityNotSelected {
+                capability: logout::CAPABILITY_LOGOUT_V1,
+            });
+        }
+        self.unusable = true;
+        let command_id = self
+            .write_next_command(
+                logout::COMMAND_TYPE_LOGOUT_INTENT,
+                &logout::encode_logout_intent(),
+                || {},
+            )
+            .await?;
+        Ok((&mut self.stream, command_id))
+    }
+
+    /// Waits for the transport to close after an accepted logout, rejecting any trailing bytes.
+    pub async fn confirm_logout_closed(&mut self) -> Result<(), SessionError> {
+        use tokio::io::AsyncReadExt as _;
+
+        if !self.unusable {
+            return Err(SessionError::SessionUnusable);
+        }
+        let mut byte = [0];
+        match bounded(
+            self.deadline,
+            "close after logout",
+            self.stream.read(&mut byte),
+        )
+        .await
+        {
+            Ok(0) => Ok(()),
+            Ok(_) => Err(std::io::Error::new(
+                std::io::ErrorKind::InvalidData,
+                "unexpected frame after accepted logout",
+            )
+            .into()),
+            Err(SessionError::Io(error)) if error.kind() == std::io::ErrorKind::UnexpectedEof => {
+                Ok(())
+            }
+            Err(error) => Err(error),
+        }
     }
 
     pub(super) async fn exchange_logout(&mut self) -> Result<LogoutOutcome, SessionError> {

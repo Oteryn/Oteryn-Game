@@ -8,6 +8,7 @@
 # waits for the operator's assignment, bootstraps Characters from real
 # Platform intents through its control socket, and reproduces every #823
 # SEAM stage against its own bound port.
+set +x
 set -Eeuo pipefail
 umask 077
 
@@ -17,19 +18,45 @@ readonly ACCOUNT_ID=01934f10-7c00-7000-8000-000000000001
 readonly SECOND_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000002
 readonly PACKET_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000003
 readonly SECOND_PACKET_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000004
-readonly C16C_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000f
-readonly W10_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000e
+readonly C16C_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000027
+readonly W10_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000026
 readonly G01_ACCOUNT=01934f10-7c00-7000-8000-000000000021
 readonly G17_ACCOUNT=01934f10-7c00-7000-8000-000000000020
+readonly W11_ACCOUNT_ID=01934f10-7c00-7000-8000-000000000028
+readonly EXIVA_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000e
+readonly G35_ACCOUNT=01934f10-7c00-7000-8000-000000000029
+readonly E03_CLIENT_ACCOUNT=01934f10-7c00-7000-8000-00000000002a
+readonly I08_ACCOUNT=01934f10-7c00-7000-8000-00000000002c
+readonly I17C_ACCOUNT=01934f10-7c00-7000-8000-00000000002b
 readonly LIGHT_ACCOUNT_ID=01934f10-7c00-7000-8000-00000000000d
 readonly EXTRA_WORLD_ACCOUNTS=(01934f10-7c00-7000-8000-000000000007 01934f10-7c00-7000-8000-000000000008 01934f10-7c00-7000-8000-000000000009 01934f10-7c00-7000-8000-00000000000a 01934f10-7c00-7000-8000-00000000000b 01934f10-7c00-7000-8000-00000000000c)
+readonly F5_C17A_ACCOUNT=01934f10-7c00-7000-8000-00000000000f
+readonly F5_C17C_ACCOUNT=01934f10-7c00-7000-8000-000000000010
+readonly F5_C13_ACCOUNT=01934f10-7c00-7000-8000-000000000011
+readonly F5_C18A_ACCOUNT=01934f10-7c00-7000-8000-000000000012
+readonly F5_C17D_ACCOUNT=01934f10-7c00-7000-8000-000000000013
+readonly C11_UNASSIGNED_ACCOUNT=01934f10-7c00-7000-8000-000000000014
+readonly C11_KNIGHT_ACCOUNT=01934f10-7c00-7000-8000-000000000015
+readonly C12_MONK_ACCOUNT=01934f10-7c00-7000-8000-000000000016
+readonly S13_ACCOUNT=01934f10-7c00-7000-8000-000000000017
+readonly W19A_ACCOUNT=01934f10-7c00-7000-8000-000000000019
+readonly C05_TARGET_ACCOUNT=01934f10-7c00-7000-8000-00000000001a
+readonly S13_PEER_ACCOUNT=01934f10-7c00-7000-8000-00000000001b
+readonly C06_CASTER_ACCOUNT=01934f10-7c00-7000-8000-00000000001c
+readonly C06_PEER_ACCOUNT=01934f10-7c00-7000-8000-00000000001d
+readonly W18_ACCOUNT=01934f10-7c00-7000-8000-00000000001e
+readonly C01_ACCOUNT=01934f10-7c00-7000-8000-00000000001f
+readonly C10_FULL_ACCOUNT=01934f10-7c00-7000-8000-000000000024
+readonly C10_CLIENT_ACCOUNT=01934f10-7c00-7000-8000-000000000025
+readonly C19B_ACCOUNT=01934f10-7c00-7000-8000-000000000023
+readonly C20D_ACCOUNT=01934f10-7c00-7000-8000-000000000022
 readonly FRESH_KEY_ID=node-boot-fresh-key-1
 readonly RECOVERY_KEY_ID=node-boot-recovery-key-1
 readonly WORLD_ID=01934f10-7c02-7001-805b-3b1122334401
 readonly CHANNEL_ID=01934f10-7c03-7001-805b-3b1122334401
-readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421)
+readonly INTENT_OPERATIONS=(01934f10-7c04-7001-805b-3b1122334401 01934f10-7c04-7002-805b-3b1122334402 01934f10-7c04-7003-805b-3b1122334403 01934f10-7c04-7004-805b-3b1122334404 01934f10-7c04-7007-805b-3b1122334407 01934f10-7c04-7008-805b-3b1122334408 01934f10-7c04-7009-805b-3b1122334409 01934f10-7c04-700a-805b-3b112233440a 01934f10-7c04-700b-805b-3b112233440b 01934f10-7c04-700c-805b-3b112233440c 01934f10-7c04-700d-805b-3b112233440d 01934f10-7c04-700e-805b-3b112233440e 01934f10-7c04-700f-805b-3b112233440f 01934f10-7c04-7010-805b-3b1122334410 01934f10-7c04-7011-805b-3b1122334411 01934f10-7c04-7012-805b-3b1122334412 01934f10-7c04-7013-805b-3b1122334413 01934f10-7c04-7014-805b-3b1122334414 01934f10-7c04-7015-805b-3b1122334415 01934f10-7c04-7016-805b-3b1122334416 01934f10-7c04-7017-805b-3b1122334417 01934f10-7c04-7019-805b-3b1122334419 01934f10-7c04-701a-805b-3b112233441a 01934f10-7c04-701b-805b-3b112233441b 01934f10-7c04-701c-805b-3b112233441c 01934f10-7c04-701d-805b-3b112233441d 01934f10-7c04-701e-805b-3b112233441e 01934f10-7c04-701f-805b-3b112233441f 01934f10-7c04-7020-805b-3b1122334420 01934f10-7c04-7021-805b-3b1122334421 01934f10-7c04-7022-805b-3b1122334422 01934f10-7c04-7023-805b-3b1122334423 01934f10-7c04-7024-805b-3b1122334424 01934f10-7c04-7025-805b-3b1122334425 01934f10-7c04-7026-805b-3b1122334426 01934f10-7c04-7027-805b-3b1122334427 01934f10-7c04-7029-805b-3b1122334429 01934f10-7c04-702a-805b-3b112233442a 01934f10-7c04-702b-805b-3b112233442b 01934f10-7c04-702c-805b-3b112233442c 01934f10-7c04-7028-805b-3b1122334428)
 # The v4 bootstrap intent explicitly binds name, sex and vocation.
-readonly INTENT_NAMES=("Qualification One" "Qualification Two" "Packet One" "Packet Two" "Party One" "Party Two" "Party Three" "Party Four" "Sweep One" "Sweep Two" "Light Caster" "Primal Knight" "Rat Caster" "Returner Reward Player" "House Control Player")
+readonly INTENT_NAMES=("Qualification One" "Qualification Two" "Packet One" "Packet Two" "Party One" "Party Two" "Party Three" "Party Four" "Sweep One" "Sweep Two" "Light Caster" "Locate Caster" "Haste Caster" "Illusion Caster" "Summon Caster" "Aim Caster" "Challenge Knight" "Oressa Candidate" "Wheel Knight" "Augment Monk" "Party Caster" "Seasonal Bundle Buyer" "Locate Target" "Party Spell Peer" "Rune Caster" "Rune Refusal Target" "House Transfer Player" "Armored Rat Hunter" "Returner Reward Player" "House Control Player" "Temple Replay" "Starter Kit Replay" "Soul Full Caster" "Soul Client Caster" "Primal Knight" "Rat Caster" "Endgame Trial Knight" "Movement Explorer" "Reading Explorer" "Primal Bag Explorer" "Boss Chain Knight")
 # Runtime build writers bind to the shipped training formula's content revision,
 # just as the S3-B seam does; progression is initialized from this interpretation.
 # The served readiness.content_revision is this same revision: the quest and Task Board
@@ -41,6 +68,10 @@ readonly PVP_CHANNEL_ID=01934f10-7c03-7002-805b-3b1122334402
 readonly PVP_ACCOUNT_IDS=(01934f10-7c00-7000-8000-000000000005 01934f10-7c00-7000-8000-000000000006)
 readonly PVP_INTENT_OPERATIONS=(01934f10-7c04-7005-805b-3b1122334405 01934f10-7c04-7006-805b-3b1122334406)
 readonly PVP_INTENT_NAMES=("Arena One" "Arena Two")
+readonly C20C_PVP_ACCOUNT=01934f10-7c00-7000-8000-00000000c20c
+readonly C20C_FULL_ATTACKER=01934f10-7c00-7000-8000-00000000c21c
+readonly C20C_FULL_OPERATION=01934f10-7c04-7c21-805b-3b112233c21c
+readonly C20C_PVP_OPERATION=01934f10-7c04-7c20-805b-3b112233c20c
 readonly PVP_DATABASE=oteryn_node_boot_pvp
 readonly COMPOSE_FILE=tools/qualification/wp5_s3a/compose.yml
 readonly COMPOSE_S3B=tools/qualification/wp5_s3b/compose.override.yml
@@ -156,31 +187,8 @@ case "$NODE_BOOT_D150_LEGACY" in
     ;;
   *) blocked invalid_d150_mode ;;
 esac
-NODE_BOOT_WORLD_PROFILE="${NODE_BOOT_WORLD_PROFILE:-town}"
-case "$NODE_BOOT_WORLD_PROFILE" in
-  # Real Thais/town outskirts and the default-start and seller regions.
-  town) WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/town-regions.txt")" ;;
-  quests) WORLD_REGIONS='125,121;126,124;126,125;126,126;126,127;127,123;127,125;127,126;127,127;128,122;128,125;128,126;128,128;129,123;129,124;129,126;129,127;130,126;132,125;133,123;133,124' ;;
-  *) blocked invalid_world_profile ;;
-esac
-readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS
-# A kept or reused stack is one topology, so it never runs the separate basic pass.
-# The game_platform lifecycle owns one Platform stack, so it never runs the basic pass either.
-if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && "${NODE_BOOT_SKIP_BASIC:-0}" != 1 \
-  && "${NODE_BOOT_LIFECYCLE:-}" == native_reference \
-  && "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
-  NODE_BOOT_WORLD=0 bash "$GAME_SOURCE/tools/qualification/node_boot/run.sh"
-fi
-if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then NODE_BOOT_WORLD=0; fi
-BOOTSTRAP_ACCOUNTS=("$ACCOUNT_ID" "$SECOND_ACCOUNT_ID")
-if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
-  # Packet journeys may move, loot or kill their Characters before the required core runs.
-  BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT")
-fi
-readonly BOOTSTRAP_ACCOUNTS
-source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"
 # Give the journey runner the same parsed range used by the fixture and verifier.
-node_boot_row_selection() { # batch|w19a|g22
+node_boot_row_selection() { # batch|g35|g22|town_extension|w11|w19a
   python3 - "$1" "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
 import os
 import re
@@ -223,14 +231,63 @@ else:
     groups = env_text(raw_groups, "").strip()
     if not groups or "rows" in (group.strip() for group in groups.split(",")):
         # Indices passed to e2e_row_selected in the Rust journeys.
-        rows = {"w19a": ((12, "W19a.full"), (216, "W19a.client")),
-                "g22": ((254, "G22.full"), (306, "G22.client"))}
-        for index, row in rows[mode]:
+        rows = {
+            "g22": ((254, "G22.full"), (308, "G22.client")),
+            "g35": ((267, "G35.full"),),
+            "town_extension": ((103, "C16c.client"), (110, "C20b.client"), (230, "C20b.full")),
+            "w11": ((22, "W11.full"),),
+            "w19a": ((12, "W19a.full"), (216, "W19a.client")),
+        }[mode]
+        for index, row in rows:
             if index >= start and index - start < length:
                 print(row)
 PY_ROW_SELECTION
 }
 
+
+NODE_BOOT_WORLD_PROFILE="${NODE_BOOT_WORLD_PROFILE:-town}"
+case "$NODE_BOOT_WORLD_PROFILE" in
+  # Real Thais/town outskirts and the default-start and seller regions.
+  town)
+    WORLD_REGIONS="$(<"$GAME_SOURCE/tools/qualification/node_boot/town-regions.txt")"
+    if [[ -n "$(node_boot_row_selection town_extension)" ]]; then
+      WORLD_REGIONS+=";125,124;131,122;130,124"
+    fi
+    ;;
+  quests) WORLD_REGIONS='125,121;126,124;126,125;126,126;126,127;127,123;127,125;127,126;127,127;128,122;128,125;128,126;128,128;129,123;129,124;129,126;129,127;130,126;132,125;133,123;133,124' ;;
+  *) blocked invalid_world_profile ;;
+esac
+# Extend only the indexed W11 run with its published contacts and boss cells.
+g35_rows=""
+w11_rows=""
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 ]]; then
+  w11_rows="$(node_boot_row_selection w11)"
+  g35_rows="$(node_boot_row_selection g35)"
+fi
+if [[ -n "$w11_rows" ]]; then
+  WORLD_REGIONS+=";$(<"$GAME_SOURCE/tools/qualification/node_boot/w11-regions.txt")"
+fi
+# Preserve the Primal lobby and the return anchor (33520, 32871, 15) in the G35 crop.
+if [[ -n "$g35_rows" ]]; then
+  WORLD_REGIONS+=";131,127;131,128;130,128"
+fi
+readonly NODE_BOOT_WORLD_PROFILE WORLD_REGIONS g35_rows w11_rows
+# A kept or reused stack is one topology, so it never runs the separate basic pass.
+# The game_platform lifecycle owns one Platform stack, so it never runs the basic pass either.
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && "${NODE_BOOT_SKIP_BASIC:-0}" != 1 \
+  && "${NODE_BOOT_LIFECYCLE:-}" == native_reference \
+  && "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
+  NODE_BOOT_WORLD=0 bash "$GAME_SOURCE/tools/qualification/node_boot/run.sh"
+fi
+if [[ "$NODE_BOOT_SPELLS" == 1 ]]; then NODE_BOOT_WORLD=0; fi
+BOOTSTRAP_ACCOUNTS=("$ACCOUNT_ID" "$SECOND_ACCOUNT_ID")
+if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+  # Packet journeys may move, loot or kill their Characters before the required core runs.
+  BOOTSTRAP_ACCOUNTS+=("$PACKET_ACCOUNT_ID" "$SECOND_PACKET_ACCOUNT_ID" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$G17_ACCOUNT" "$G01_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G35_ACCOUNT" "$E03_CLIENT_ACCOUNT" "$I17C_ACCOUNT" "$I08_ACCOUNT")
+  if [[ -n "${w11_rows:-}" ]]; then BOOTSTRAP_ACCOUNTS+=("$W11_ACCOUNT_ID"); fi
+fi
+readonly BOOTSTRAP_ACCOUNTS
+source "$GAME_SOURCE/tools/qualification/node_boot/activation_wait.sh"
 # G22 owns a disposable Store wallet and the matching purpose identity.
 export NODE_BOOT_G22=0
 if [[ "$NODE_BOOT_LIFECYCLE" == native_reference && "$NODE_BOOT_WORLD" == 1 &&
@@ -276,11 +333,31 @@ if [[ "$NODE_BOOT_UNPRIVILEGED" == 1 ]]; then
   ancestor="$work_parent"
   while :; do
     owner="$(stat -c %u -- "$ancestor")" || blocked unprivileged_work_ancestor_not_owned
+    if [[ "$ancestor" == / && "$owner" == 65534 && ! -w / ]] &&
+      awk -v uid="$EUID" '$1 == uid && $2 == 0 && $3 == 1 { mapped = 1 } END { exit !mapped }' /proc/self/uid_map; then
+      break
+    fi
     [[ "$owner" == 0 || "$owner" == "$EUID" ]] || blocked unprivileged_work_ancestor_not_owned
     [[ "$ancestor" != / ]] || break
     ancestor="${ancestor%/*}"
     ancestor="${ancestor:-/}"
   done
+fi
+
+if [[ "$NODE_BOOT_REUSE_STACK" == 0 ]]; then
+  node_boot_ports="$(python3 "$GAME_SOURCE/tools/qualification/game_platform/prepare.py" --select-ports)" \
+    || blocked listener_port_allocation_failed
+  while IFS= read -r node_boot_port; do
+    export "$node_boot_port"
+  done <<< "$node_boot_ports"
+  printf 'NODE_BOOT_PORTS %s NODE_BOOT_PVP_GAME_PORT=%s\n' "${node_boot_ports//$'\n'/ }" "$PVP_GAME_PORT"
+fi
+
+# The game_platform lifecycle owns one Platform stack, so it never runs the basic pass either.
+if [[ "$NODE_BOOT_WORLD" == 1 && "$NODE_BOOT_SPELLS" == 0 && "${NODE_BOOT_SKIP_BASIC:-0}" != 1 \
+  && "${NODE_BOOT_LIFECYCLE:-}" == native_reference \
+  && "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then
+  NODE_BOOT_WORLD=0 bash "$GAME_SOURCE/tools/qualification/node_boot/run.sh"
 fi
 NODE_BOOT_LIBTEST=""
 WORLD_COMPILER=(cargo +1.100.0 run --locked --release -p oteryn-world-bundle-compiler --)
@@ -397,6 +474,10 @@ PY_REUSED_GROUPS
     then
       echo 'NODE_BOOT_RESULT=BLOCKED reason=mp_requires_fresh_stack'; exit 2
     fi
+    if [[ "$NODE_BOOT_WORLD" == 1 && ( "${kept_world_profile:-}" != "$NODE_BOOT_WORLD_PROFILE"
+      || "${kept_world_regions:-}" != "$WORLD_REGIONS" ) ]]; then
+      blocked kept_stack_world_regions_mismatch
+    fi
     if [[ "$(docker inspect -f '{{.State.Running}}' "$PG_CONTAINER" 2>/dev/null)" != true ]] \
       || ! sudo kill -0 "$NODE_PID" 2>/dev/null || ! sudo test -S "$BASE/run/control.sock"; then
       echo 'NODE_BOOT_RESULT=BLOCKED reason=kept_stack_not_running'; exit 2
@@ -421,7 +502,7 @@ fi
 # Seed only this run's extra synthetic accounts through the same portal binary
 # and disposable environment as the upstream harness and composition.py.
 seed_mp_accounts() {
-  python3 - "$WORK" "$PVP_WORLD_ID" "${PVP_ACCOUNT_IDS[@]}" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G17_ACCOUNT" "$G01_ACCOUNT" <<'PY_MP_SEED'
+  python3 - "$WORK" "$PVP_WORLD_ID" "${PVP_ACCOUNT_IDS[@]}" "${EXTRA_WORLD_ACCOUNTS[@]}" "$LIGHT_ACCOUNT_ID" "$EXIVA_ACCOUNT_ID" "$F5_C17A_ACCOUNT" "$F5_C17C_ACCOUNT" "$F5_C13_ACCOUNT" "$F5_C18A_ACCOUNT" "$F5_C17D_ACCOUNT" "$C11_UNASSIGNED_ACCOUNT" "$C11_KNIGHT_ACCOUNT" "$C12_MONK_ACCOUNT" "$S13_ACCOUNT" "$W19A_ACCOUNT" "$C05_TARGET_ACCOUNT" "$S13_PEER_ACCOUNT" "$C06_CASTER_ACCOUNT" "$C06_PEER_ACCOUNT" "$W18_ACCOUNT" "$C01_ACCOUNT" "$G17_ACCOUNT" "$G01_ACCOUNT" "$C20D_ACCOUNT" "$C19B_ACCOUNT" "$C10_FULL_ACCOUNT" "$C10_CLIENT_ACCOUNT" "$W10_ACCOUNT_ID" "$C16C_ACCOUNT_ID" "$G35_ACCOUNT" "$E03_CLIENT_ACCOUNT" "$I17C_ACCOUNT" "$I08_ACCOUNT" "$C20C_FULL_ATTACKER" ${w11_rows:+"$W11_ACCOUNT_ID"} "$C20C_PVP_ACCOUNT" <<'PY_MP_SEED'
 import json
 from pathlib import Path
 import secrets
@@ -442,8 +523,15 @@ def seed(entity, args):
 
 seed("world", {"worldId": world, "name": "Open PvP", "region": "local"})
 for account in accounts:
-    seed("account", {"accountId": account, "email": f"nb-{account}@example.invalid",
-                     "password": secrets.token_urlsafe(48)})
+    credentials = {"email": f"nb-{account}@example.invalid", "password": secrets.token_urlsafe(48)}
+    if account == accounts[-1]:
+        credentials["email"] = "q_c20c@example.invalid"
+    elif account == "01934f10-7c00-7000-8000-00000000002c":
+        credentials["email"] = "q_i08@example.invalid"
+    seed("account", {"accountId": account, **credentials})
+    if account.endswith(("000000000016", "00000000001c", "00000000001d")):
+        row_accounts[account] = credentials
+(work / "row-accounts.json").write_text(json.dumps(row_accounts))
 PY_MP_SEED
 }
 
@@ -522,6 +610,8 @@ save_reuse_state() { # the seam stage's inputs, for NODE_BOOT_REUSE_STACK=1
       printf 'kept_pvp_port=%q\n' "$PVP_GAME_PORT"
       printf 'kept_mode=%q\n' "$NODE_BOOT_WORLD/$NODE_BOOT_SPELLS/${NODE_BOOT_GAME_PORT:-17181}"
       printf 'kept_seasonal_fixture=%q\n' "${node_seasonal_fixture:-}"
+      printf 'kept_world_profile=%q\n' "$NODE_BOOT_WORLD_PROFILE"
+      printf 'kept_world_regions=%q\n' "$WORLD_REGIONS"
     } > "$REUSE_STATE" )
   STACK_KEPT=1
 }
@@ -762,12 +852,6 @@ PY_REGION_PIN
   install_owned root:root -d -m 0755 "$BASE/world"
   install_owned root:root -m 0644 "$WORK/world.otwb" "$BASE/world/world.otbundle"
   install_owned root:root -m 0644 "$PIN" "$BASE/world/world.json"
-  python3 "$GAME_SOURCE/deploy/synology-game/stage_npc_data.py" \
-    "$GAME_SOURCE/deploy/synology-game/npc-data.pin.json" "$GAME_SOURCE" "$WORK/npc-data"
-  "${as_operator[@]}" cp -R "$WORK/npc-data" "$BASE/npc-data"
-  "${as_operator[@]}" chmod -R a+rX "$BASE/npc-data"
-  NODE_NPC_ARGS=(--npc-data-project "$BASE/npc-data/content/world"
-    --npc-data-sha256 "$(<"$WORK/npc-data/PROJECT_SHA256")")
   MAP_REVISION="$WORLD_DIGEST"
 fi
 install_owned "$SERVICE_UID" -d -m 0700 "$BASE/fence-parent/fence" "$BASE/run"
@@ -778,12 +862,31 @@ psql_admin oteryn_node_boot <<SQL
 CREATE ROLE nb_control LOGIN PASSWORD '$CONTROL_PASSWORD' IN ROLE oteryn_game_control;
 CREATE ROLE nb_runtime LOGIN PASSWORD '$RUNTIME_PASSWORD' IN ROLE oteryn_game_runtime;
 GRANT CONNECT ON DATABASE oteryn_node_boot TO nb_control, nb_runtime;
+-- Provision the relay login as specified by migration 0122. Table grants are inherited.
+GRANT SET ON PARAMETER log_parameter_max_length, log_parameter_max_length_on_error,
+    log_statement, log_min_duration_statement TO nb_runtime;
 SQL
 secret_to() { # owner source destination
   install_owned "$1" -m 0600 "$2" "$3"
 }
+stage_chat_relay_key_ring() { # node secrets directory
+  # One immediately active, disposable key per World. Keep its bytes off the command line.
+  { printf '1 0 '; openssl rand -base64 32; } |
+    secret_to "$SERVICE_UID" /dev/stdin "$1/chat-relay.keys"
+}
 printf '%s\n' "$CONTROL_PASSWORD" > "$WORK/control-password"
 printf '%s\n' "$RUNTIME_PASSWORD" > "$WORK/runtime-password"
+# World rows share one disposable key ring across the baseline and PvP launches.
+# The basic fixture asserts an empty public chat room list.
+if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+  {
+    printf '1 0 '
+    openssl rand -base64 32
+  } > "$WORK/chat-relay-keys"
+  secret_to "$SERVICE_UID" "$WORK/chat-relay-keys" "$BASE/node/secrets/chat-relay-keys"
+  rm "$WORK/chat-relay-keys"
+  NODE_GAMEPLAY_ENV+=("OTERYN_CHAT_RELAY_KEYS_FILE=$BASE/node/secrets/chat-relay-keys")
+fi
 secret_to root "$WORK/control-password" "$BASE/ops/pg-password"
 secret_to root "$WP5_PKI/db-ca.crt" "$BASE/ops/db-ca.pem"
 secret_to "$SERVICE_UID" "$WORK/runtime-password" "$BASE/node/secrets/pg-password"
@@ -793,6 +896,9 @@ secret_to "$SERVICE_UID" "$WP5_PKI/client.crt" "$BASE/node/secrets/platform-clie
 secret_to "$SERVICE_UID" "$WP5_PKI/client.key" "$BASE/node/secrets/platform-client.key"
 secret_to "$SERVICE_UID" "$WP5_PKI/gameplay.crt" "$BASE/node/secrets/gameplay.crt"
 secret_to "$SERVICE_UID" "$WP5_PKI/gameplay.key" "$BASE/node/secrets/gameplay.key"
+if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+  stage_chat_relay_key_ring "$BASE/node/secrets"
+fi
 
 cat > "$WORK/ops.toml" <<TOML
 [operator]
@@ -818,6 +924,7 @@ DESCRIPTOR_INSTALLED_AT="$(date +%s)"
 write_node_config() { # launch-file
   cat > "$WORK/node.toml" <<TOML
 qualification_fixture = true
+qualification_taming_account = "$SECOND_PACKET_ACCOUNT_ID"
 [listener]
 address = "127.0.0.1:${NODE_BOOT_GAME_PORT:-17181}"
 entry_deadline_ms = 20000
@@ -871,6 +978,9 @@ source_authority = "oteryn:game:primary"
 client_certificate_file = "$BASE/node/secrets/public-projections.crt"
 client_key_file = "$BASE/node/secrets/public-projections.key"
 epoch_fence_file = "$BASE/public-projections/epoch-fence"
+# The qualification Platform PKI does not issue a T94 producer identity.
+[platform.world_event_outcomes]
+enabled = false
 [launch]
 authorization_file = "$BASE/state/$1"
 s2_authorization_file = "$BASE/state/s2-fresh-store.json"
@@ -893,18 +1003,6 @@ PY_WORLD
   fi
   if [[ "${NODE_BOOT_LIFECYCLE:-}" == game_platform || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
     game_platform_config "$WORK/node.toml"
-  fi
-  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
-    local groups="${NODE_BOOT_E2E_ONLY:-}"
-    case ",${groups//[[:space:]]/}," in
-      ,,|*,rows,*)
-        cat >> "$WORK/node.toml" <<'TOML'
-[premium_activation]
-activation_id = "node-boot-fixture-premium"
-switch_over_us = 1
-TOML
-        ;;
-    esac
   fi
   install_owned root -m 0644 "$WORK/node.toml" "$BASE/node/node.toml"
 }
@@ -935,7 +1033,11 @@ launch_node() { # PID variable, config, log
       read -ra fields <<< "${proc_stat##*) }"
       printf '%s\n' "${fields[19]}" > "$WORK/node-pids/$pid"
     fi
-    exec "${as_service[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "$BASE/bin/oteryn-game-server" \
+    local -a chat_relay_env=()
+    if [[ "${NODE_BOOT_WORLD:-0}" == 1 ]]; then
+      chat_relay_env+=("OTERYN_CHAT_RELAY_KEYS_FILE=${2%/*}/secrets/chat-relay.keys")
+    fi
+    exec "${as_service[@]}" env "${NODE_GAMEPLAY_ENV[@]}" "${chat_relay_env[@]}" "$BASE/bin/oteryn-game-server" \
       serve --config "$2" "${NODE_NPC_ARGS[@]}"
   ) < /dev/null > /dev/null 2> "$3" &
   printf -v "$1" '%s' "$!"
@@ -1184,9 +1286,82 @@ PY_RUNTIME_DIAGNOSTICS
   fi
 }
 # Scenario ids of the e2e rows with the given status in a stage log, one per line.
-stage_rows() { sed -nE "s/.*e2e_all scenario=([^ ]+\.full) status=$2( |$).*/\1/p; s/.*e2e_all scenario=([^ ]+\.client) status=$2 seconds=[^ ]+ evidence=replay:[^ ]+.*/\1/p; /status=FAIL/ s/.*e2e_all scenario=([^ ]+\.client) status=$2( |$).*/\1/p" "$1" | sort -u; }
+stage_rows() { sed -nE "s/.*e2e_all scenario=([^ ]+\.full) status=$2( |$).*/\1/p; s/.*e2e_all scenario=([^ ]+\.client) status=$2 seconds=[^ ]+ evidence=replay:[^ ]+.*/\1/p; /status=CAPTURED/ s/.*e2e_(all|capture) scenario=([^ ]+\.client) status=$2( |$).*/\2/p; /status=FAIL/ s/.*e2e_all scenario=([^ ]+\.client) status=$2( |$).*/\1/p" "$1" | sort -u; }
 # Row ids listed in the known-failure file (first field, comments skipped); a missing file lists none.
 known_rows() { [[ -f $1 ]] && grep -vE '^[[:space:]]*(#|$)' "$1" | awk '{print $1}' || true; }
+
+
+# Match the Rust row range when requiring the S04c verdicts.
+node_boot_required_rows() {
+  python3 - "${OTERYN_E2E_ROW_BATCH-0:15}" "${NODE_BOOT_E2E_ONLY:-}" <<'PY_ROW_SELECTION'
+import os
+import re
+import struct
+import sys
+
+def env_text(value, default):
+    try:
+        return os.fsencode(value).decode("utf-8")
+    except UnicodeDecodeError:
+        # Rust env::var treats non-Unicode values as unset at this caller.
+        return default
+
+raw_batch, raw_groups = sys.argv[1:]
+batch = env_text(raw_batch, "0:15")
+usize_max = (1 << (8 * struct.calcsize("P"))) - 1
+if batch == "all":
+    start, length = 0, usize_max
+else:
+    # Match Rust's unsigned decimal parser, including one optional leading +.
+    match = re.fullmatch(r"\+?([0-9]+):\+?([0-9]+)", batch)
+    if not match:
+        sys.exit(0)
+    digits = tuple(part.lstrip("0") or "0" for part in match.groups())
+    if any(len(part) > len(str(usize_max)) for part in digits):
+        sys.exit(0)
+    start, length = map(int, digits)
+    if max(start, length) > usize_max:
+        sys.exit(0)
+
+groups = env_text(raw_groups, "").strip()
+if not groups or "rows" in (group.strip() for group in groups.split(",")):
+    for index, row in ((42, "S04c.full"), (203, "S04c.client")):
+        if start <= index and index - start < length:
+            print(row)
+PY_ROW_SELECTION
+}
+
+s04c_replays() {
+  local captures=$1 stage_log=$2 row root replay_log status=0
+  local test_name=qualification::client_world::client_row_s04c::e2e_s04c_public_channels_and_mute_replay
+  local -a replay=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}" "$test_name" --)
+  if [[ -n "${NODE_BOOT_LIBTEST:-}" ]]; then
+    replay=("$NODE_BOOT_LIBTEST" "$test_name")
+  fi
+  while IFS= read -r row; do
+    [[ -n "$row" ]] || continue
+    root="$captures/$row"
+    replay_log="$captures/replay-$row.log"
+    if [[ "$(grep -Fxc "SEAM_EVIDENCE e2e_capture scenario=$row status=CAPTURED" "$stage_log" || true)" != 1 ]]; then
+      printf 'SEAM_EVIDENCE e2e_all scenario=%s status=FAIL evidence=expected-one-capture\n' "$row"
+      status=1
+      continue
+    fi
+    if [[ ! -d "$root" || -L "$root" ]] ||
+      ! (cd "$root" && sha256sum --check --strict SHA256SUMS) ||
+      ! S04C_REPLAY_DIR="$root" "${replay[@]}" --ignored --exact >"$replay_log" 2>&1 ||
+      ! grep -Fxq "test $test_name ... ok" "$replay_log" ||
+      ! grep -Eq '^test result: ok[.] 1 passed; 0 failed; 0 ignored;' "$replay_log"; then
+      printf 'SEAM_EVIDENCE e2e_all scenario=%s status=FAIL evidence=replay-failed log=%s\n' "$row" "$replay_log"
+      [[ ! -f "$replay_log" ]] || tail -n 40 "$replay_log"
+      status=1
+      continue
+    fi
+    grep -E "^test $test_name [.][.][.] ok$|^test result: ok[.] 1 passed;" "$replay_log"
+    printf 'SEAM_EVIDENCE e2e_all scenario=%s status=PASS seconds=0.000 evidence=replay:%s capture=%s log=%s\n' "$row" "$test_name" "$root" "$replay_log"
+  done < <(node_boot_required_rows)
+  return "$status"
+}
 
 w19a_rows() {
   [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 0
@@ -1210,6 +1385,19 @@ row_capture_directory() {
     return 1
   fi
   printf '%s\n' "$requested"
+}
+
+require_s04c_rows() {
+  local name=$1 log=$2 row
+  [[ "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] || return 0
+  while IFS= read -r row; do
+    if ! stage_rows "$log" PASS | grep -Fx "$row" >/dev/null; then
+      if [[ ${STATUS[$name]} == PASS ]]; then
+        STATUS[$name]="FAIL(rows)"
+      fi
+      echo "NODE_BOOT_STAGE_FAILED $name row=$row required_status=PASS"
+    fi
+  done < <(node_boot_required_rows)
 }
 
 stage() { # name prerequisite... -- function
@@ -1241,10 +1429,18 @@ stage() { # name prerequisite... -- function
     row_capture_dir="$(row_capture_directory "${E2E_ALL_CAPTURE_DIR:-}")" || return 1
     capture_started=$(mktemp "$WORK/capture-start.XXXXXX")
   fi
+  local s04c_captures=""
+  if [[ "$name" == seam_stages && "$NODE_BOOT_WORLD" == 1 && "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
+    [[ -n "$(node_boot_required_rows)" ]]; then
+    local capture_parent="${NODE_BOOT_S04C_EVIDENCE_DIR:-$WORK}"
+    mkdir -p -- "$capture_parent" || return 1
+    s04c_captures="$(mktemp -d "$capture_parent/s04c-captures.XXXXXX")" || return 1
+  fi
   set +e
   (
     set -Eeuo pipefail
     source "$VARS"
+    export S04C_CAPTURE_DIR="$s04c_captures"
     if [[ -n "$row_capture_dir" ]]; then
       export E2E_ALL_CAPTURE_DIR="$row_capture_dir"
       if [[ "${NODE_BOOT_G22:-0}" == 1 ]]; then
@@ -1253,12 +1449,17 @@ stage() { # name prerequisite... -- function
     fi
     "$@"
   ) 2>&1 | tee "$WORK/stage-$name.log" |
-    sed -uE -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client) status=(PASS|CAPTURED)( |$)/\1e2e_capture \2 status=CAPTURED\4/' \
+    sed -uE -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=C20b\.full status=)/\1e2e_server \2/' \
+      -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client) status=(PASS|CAPTURED)( |$)/\1e2e_capture \2 status=CAPTURED\4/' \
       -e 's/^(SEAM_EVIDENCE )e2e_all (scenario=[^ ]+\.client status=)/\1e2e_server \2/'
   local -a stage_pipeline=("${PIPESTATUS[@]}")
   local rc=${stage_pipeline[0]}
   (( rc != 0 )) || rc=${stage_pipeline[1]}
   (( rc != 0 )) || rc=${stage_pipeline[2]}
+  if [[ $rc == 0 && -n "$s04c_captures" ]]; then
+    s04c_replays "$s04c_captures" "$WORK/stage-$name.log" 2>&1 | tee -a "$WORK/stage-$name.log"
+    rc=${PIPESTATUS[0]}
+  fi
   stop_runtime_diagnostics
   pg_observability_dump "$name" "$rc"
   set -e
@@ -1282,6 +1483,22 @@ stage() { # name prerequisite... -- function
     if [[ -n $new_rows && ${STATUS[$name]} == PASS ]]; then
       STATUS[$name]="FAIL(rows)"
       echo "NODE_BOOT_STAGE_FAILED $name rows=$new_rows"
+    fi
+    if [[ "$name" == seam_stages ]]; then
+      local row expected w19a
+      w19a="$(w19a_rows)"
+      for row in $w19a; do
+        case "$row" in W19a.full) expected=PASS ;; W19a.client) expected=CAPTURED ;; esac
+        if ! stage_rows "$WORK/stage-$name.log" "$expected" | grep -Fx "$row" >/dev/null; then
+          if [[ ${STATUS[$name]} == PASS ]]; then
+            STATUS[$name]="FAIL(rows)"
+          fi
+          echo "NODE_BOOT_STAGE_FAILED $name row=$row required_status=$expected"
+        fi
+      done
+    fi
+    if [[ "$name" == seam_stages ]]; then
+      require_s04c_rows "$name" "$WORK/stage-$name.log"
     fi
     if grep -q 'e2e_all scenario=.* status=FAIL' "$WORK/stage-$name.log"; then
       echo "--- session close events behind failed e2e rows"
@@ -1467,7 +1684,9 @@ node_complete_assignment() {
   assignment_report_args
   ops assignment assign --request assign-a.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
-  await_log "event=readiness .*ready=true" 60
+  local readiness_wait_seconds=60
+  await_log "event=readiness .*ready=true" "$readiness_wait_seconds"
+  python3 "$GAME_SOURCE/tools/qualification/node_boot/boot_stages.py" "$node_log" "$readiness_wait_seconds" || return 1
   if [[ -n "$w19a" ]]; then
     await_log 'event=seasonal_calendar .*detail="reset_epoch=1 active=\[\\"christmas\\"\]"$' 60
     remember node_seasonal_fixture christmas_epoch_1
@@ -1537,12 +1756,21 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
   local index=0 account operation name requested_vocation failed=0 vocation="${NODE_BOOT_PROFILE^}"
   [[ "$NODE_BOOT_PROFILE" != explorer ]] || vocation=Knight
   for account in "${BOOTSTRAP_ACCOUNTS[@]}"; do
-    operation="${INTENT_OPERATIONS[$index]}"
-    name="${INTENT_NAMES[$index]}"
+    if [[ "$account" == "$W11_ACCOUNT_ID" ]]; then
+      operation=01934f10-7c04-7028-805b-3b1122334428
+      name="Boss Chain Knight"
+    else
+      operation="${INTENT_OPERATIONS[$index]}"
+      name="${INTENT_NAMES[$index]}"
+    fi
     index=$((index + 1))
     requested_vocation="$vocation"
-    [[ "$account" != "$LIGHT_ACCOUNT_ID" && "$account" != "$C16C_ACCOUNT_ID" ]] || requested_vocation=Sorcerer
-    [[ "$account" != "$W10_ACCOUNT_ID" ]] || requested_vocation=Knight
+    case "$account" in
+      "$C16C_ACCOUNT_ID"|"$S13_ACCOUNT"|"$LIGHT_ACCOUNT_ID"|"$EXIVA_ACCOUNT_ID"|"$F5_C17A_ACCOUNT"|"$F5_C17C_ACCOUNT"|"$F5_C13_ACCOUNT"|"$F5_C18A_ACCOUNT") requested_vocation=Sorcerer ;;
+      "$G35_ACCOUNT"|"$W10_ACCOUNT_ID"|"$W11_ACCOUNT_ID"|"$F5_C17D_ACCOUNT"|"$C11_UNASSIGNED_ACCOUNT"|"$C11_KNIGHT_ACCOUNT") requested_vocation=Knight ;;
+      "$C12_MONK_ACCOUNT") requested_vocation=Monk ;;
+      "$C06_CASTER_ACCOUNT"|"$C10_FULL_ACCOUNT"|"$C10_CLIENT_ACCOUNT") requested_vocation=Sorcerer ;;
+    esac
     if ! python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
       "$WORK" "$account" "$WORLD_ID" "$operation" "${INTERPRETATION[@]}" "$name" "$requested_vocation"; then
       echo "platform intent issue failed for operation $operation"
@@ -1550,6 +1778,9 @@ character_bootstrap() { # §4.5 Characters from real Platform intents
       continue
     fi
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || { failed=1; continue; }
+    if [[ "$account" == "$G35_ACCOUNT" ]]; then
+      evidence "FIXTURE row=G35.full account=$account operation=$operation vocation=Knight source=platform_intent"
+    fi
     # An exact retry of the same operation id is idempotent.
     ops character bootstrap --socket "$BASE/run/control.sock" --operation-id "$operation" || failed=1
   done
@@ -1591,6 +1822,55 @@ SQL
   evidence "d150_starter_history=registered historical=nb-starter-1 current=${INTERPRETATION[3]}"
 }
 
+source "$GAME_SOURCE/tools/qualification/node_boot/c20c.sh"
+
+await_relay_ready() { # database, World ID, node log
+  local database=$1 world=$2 log=$3
+  local first_lease="" ready deadline=$((SECONDS + 75))
+  while (( SECONDS < deadline )); do
+    if grep -q 'chat_relay_disabled reason=' "$log"; then
+      grep -m1 'chat_relay_disabled reason=' "$log" >&2
+      fail "chat relay disabled for $database"
+      return 1
+    fi
+    if [[ -z "$first_lease" ]]; then
+      first_lease="$(psql_admin "$database" -c "SELECT leased_until_micros
+        FROM game_chat_relay_leases WHERE world_id = '$world'")" || return 1
+    else
+      # The first lease covers the 30-second replay freshness window of a
+      # fresh World. Require a completed listener tick past that bound and
+      # a current lease. The initial lease alone precedes relay readiness.
+      ready="$(psql_admin "$database" -c "SELECT pg_notification_queue_usage() <= 0.5
+        AND EXISTS (
+          SELECT FROM pg_stat_activity
+          WHERE datname = current_database() AND usename = 'nb_runtime'
+            AND state = 'idle'
+            AND query LIKE 'SELECT floor(extract(epoch FROM clock_timestamp())%pg_notification_queue_usage()%'
+            AND extract(epoch FROM query_start) * 1000000 > $first_lease
+            AND query_start > clock_timestamp() - interval '3 seconds'
+        ) AND EXISTS (
+          SELECT FROM game_chat_relay_leases
+          WHERE world_id = '$world'
+            AND leased_until_micros >= extract(epoch FROM clock_timestamp()) * 1000000
+        )")" || return 1
+      if [[ "$ready" == t ]]; then
+        evidence "chat_relay=ready database=$database world=$world"
+        return 0
+      fi
+    fi
+    sleep 1
+  done
+  fail "chat relay readiness deadline for $database"
+  return 1
+}
+
+seam_with_relay() {
+  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+    await_relay_ready oteryn_node_boot "$WORLD_ID" "$node_log" || return 1
+  fi
+  seam_stages
+}
+
 seam_stages() { # §4.6 every #823 stage against the node's own port
   if [[ "${NODE_BOOT_D150_LEGACY:-0}" == 0 ]] &&
     [[ -z "${NODE_BOOT_LIBTEST:-}" || "${NODE_BOOT_LIFECYCLE:-}" == native_reference ]]; then
@@ -1629,13 +1909,34 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
     fi
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
-    test_env+=("NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
+    test_env+=("NODE_BOOT_CAST_EVIDENCE_LOG=$node_log" "NODE_BOOT_WORLD_BUNDLE=$BASE/world/world.otbundle" "NODE_BOOT_WORLD_PIN=$BASE/world/world.json" "NODE_BOOT_MAP_REVISION=$MAP_REVISION" "RUST_MIN_STACK=${RUST_MIN_STACK:-67108864}")
+    test_env+=("NODE_BOOT_NPC_DATA=$BASE/npc-data")
     local extra_accounts row_batch
     row_batch="$(node_boot_row_selection batch)"
     test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch")
     extra_accounts="$(IFS=,; echo "${EXTRA_WORLD_ACCOUNTS[*]}")"
-    test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT")
-    test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID" "NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID" "NODE_BOOT_C16C_ACCOUNT_ID=$C16C_ACCOUNT_ID")
+    test_env+=("NODE_BOOT_EXTRA_WORLD_ACCOUNTS=$extra_accounts" "NODE_BOOT_EXIVA_ACCOUNT_ID=$EXIVA_ACCOUNT_ID")
+    test_env+=("NODE_BOOT_F5_C17A_ACCOUNT=$F5_C17A_ACCOUNT" "NODE_BOOT_F5_C17C_ACCOUNT=$F5_C17C_ACCOUNT" "NODE_BOOT_F5_C13_ACCOUNT=$F5_C13_ACCOUNT" "NODE_BOOT_F5_C18A_ACCOUNT=$F5_C18A_ACCOUNT" "NODE_BOOT_F5_C17D_ACCOUNT=$F5_C17D_ACCOUNT")
+    test_env+=("NODE_BOOT_C11_UNASSIGNED_ACCOUNT=$C11_UNASSIGNED_ACCOUNT" "NODE_BOOT_C11_KNIGHT_ACCOUNT=$C11_KNIGHT_ACCOUNT" "NODE_BOOT_C12_MONK_ACCOUNT=$C12_MONK_ACCOUNT" "NODE_BOOT_S13_ACCOUNT=$S13_ACCOUNT")
+    test_env+=("NODE_BOOT_W19A_ACCOUNT=$W19A_ACCOUNT")
+    test_env+=("NODE_BOOT_C05_TARGET_ACCOUNT=$C05_TARGET_ACCOUNT")
+    test_env+=("NODE_BOOT_S13_PEER_ACCOUNT=$S13_PEER_ACCOUNT")
+    test_env+=("NODE_BOOT_C06_CASTER_ACCOUNT=$C06_CASTER_ACCOUNT")
+    test_env+=("NODE_BOOT_C06_PEER_ACCOUNT=$C06_PEER_ACCOUNT" "NODE_BOOT_PLATFORM_GRANT_DIR=$WORK"
+      "NODE_BOOT_PLATFORM_GRANT_ACCOUNTS=$C12_MONK_ACCOUNT,$C06_CASTER_ACCOUNT,$C06_PEER_ACCOUNT")
+    test_env+=("NODE_BOOT_E03_CLIENT_ACCOUNT=${E03_CLIENT_ACCOUNT:-}")
+    test_env+=("NODE_BOOT_I08_ACCOUNT=${I08_ACCOUNT:-}" "NODE_BOOT_I08_CAPTURE_DIR=$WORK")
+    test_env+=("NODE_BOOT_I17C_ACCOUNT=${I17C_ACCOUNT:-}")
+    test_env+=("NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT")
+    test_env+=("NODE_BOOT_W18_ACCOUNT=$W18_ACCOUNT")
+    test_env+=("NODE_BOOT_C01_ACCOUNT=$C01_ACCOUNT" "NODE_BOOT_C20D_ACCOUNT=$C20D_ACCOUNT" "NODE_BOOT_C19B_ACCOUNT=$C19B_ACCOUNT")
+    test_env+=("NODE_BOOT_C10_FULL_ACCOUNT=$C10_FULL_ACCOUNT" "NODE_BOOT_C10_CLIENT_ACCOUNT=$C10_CLIENT_ACCOUNT")
+    if [[ -n "$w11_rows" ]]; then test_env+=("NODE_BOOT_W11_ACCOUNT=$W11_ACCOUNT_ID"); fi
+    local row_batch
+    row_batch="$(node_boot_row_selection batch)"
+    test_env+=("OTERYN_E2E_ROW_BATCH=$row_batch" "NODE_BOOT_G17_ACCOUNT=$G17_ACCOUNT" "NODE_BOOT_G01_ACCOUNT=$G01_ACCOUNT" "NODE_BOOT_G35_ACCOUNT=$G35_ACCOUNT")
+    test_env+=("NODE_BOOT_PACKET_ACCOUNT_ID=$PACKET_ACCOUNT_ID" "NODE_BOOT_PACKET_SECOND_ACCOUNT_ID=$SECOND_PACKET_ACCOUNT_ID" "NODE_BOOT_LIGHT_ACCOUNT_ID=$LIGHT_ACCOUNT_ID")
+    test_env+=("NODE_BOOT_W10_ACCOUNT_ID=$W10_ACCOUNT_ID" "NODE_BOOT_C16C_ACCOUNT_ID=$C16C_ACCOUNT_ID")
   fi
   if [[ "$NODE_BOOT_WORLD" == 1 && ${STATUS[pvp_character_bootstrap]:-} == PASS ]]; then
     # MP01's PvP rows run against the Open PvP World's own node and database.
@@ -1644,13 +1945,24 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       "NODE_BOOT_PVP_CHANNEL_ID=$PVP_CHANNEL_ID" "NODE_BOOT_PVP_ACCOUNT_ID=${PVP_ACCOUNT_IDS[0]}"
       "NODE_BOOT_PVP_SECOND_ACCOUNT_ID=${PVP_ACCOUNT_IDS[1]}")
   fi
+  local c20c_capture= c20c_seam_log=/dev/null
+  if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
+    c20c_capture="$(mktemp -d "$WORK/c20c.XXXXXX")"
+    c20c_seam_log="$c20c_capture/seam.log"
+    test_env+=("NODE_BOOT_C20C_FULL_ATTACKER=$C20C_FULL_ATTACKER" "NODE_BOOT_C20C_PVP_ACCOUNT=$C20C_PVP_ACCOUNT" "NODE_BOOT_C20C_CAPTURE=$c20c_capture")
+  fi
   # Row selection, fail-fast and the no-progress watchdog belong to the seam harness.
   local knob
   for knob in NODE_BOOT_E2E_ONLY NODE_BOOT_NO_FAILFAST NODE_BOOT_NO_PROGRESS_S; do
     [[ -z "${!knob+x}" ]] || test_env+=("$knob=${!knob}")
   done
-  local staged_manifest="${NODE_GAMEPLAY_ENV[0]:-}"
-  staged_manifest="${staged_manifest#OTERYN_NATIVE_GAMEPLAY_MANIFEST=}"
+  local staged_manifest="" gameplay_setting
+  for gameplay_setting in "${NODE_GAMEPLAY_ENV[@]}"; do
+    if [[ "$gameplay_setting" == OTERYN_NATIVE_GAMEPLAY_MANIFEST=* ]]; then
+      staged_manifest="${gameplay_setting#*=}"
+      break
+    fi
+  done
   local test_dir="$PWD"
   local test_command=(cargo +1.100.0 test --locked -p oteryn-game-server --lib "${NODE_CLOCK_FEATURES[@]}" "${NODE_SPAWN_FEATURES[@]}"
     "$qualification" -- "${test_filter[@]}")
@@ -1677,7 +1989,10 @@ seam_stages() { # §4.6 every #823 stage against the node's own port
       WP5_S3B_FRESH_KEY_ID="$FRESH_KEY_ID" WP5_S3B_FRESH_KEY_SEED="$FRESH_SEED_HEX" \
       WP5_S3B_RECOVERY_KEY_ID="$RECOVERY_KEY_ID" WP5_S3B_RECOVERY_KEY_SEED="$RECOVERY_SEED_HEX" \
       "${test_command[@]}"
-  )
+  ) | tee "$c20c_seam_log"
+  if [[ -n "$c20c_capture" ]]; then
+    c20c_replay "$c20c_capture"
+  fi
 }
 
 graceful_shutdown() { # ready=false first, socket removed
@@ -1709,6 +2024,21 @@ restart_without_supersession() { # fails at S2 custody, never ready
   evidence "restart_without_supersession=refused_at_custody exit=13"
 }
 
+replace_and_report_assignment() {
+  local output status=0
+  output="$(ops assignment replace "$@" 2>&1)" || status=$?
+  printf '%s\n' "$output"
+  if (( status == 0 )); then
+    return 0
+  fi
+  if (( status != 7 )) ||
+    ! grep -q '^assignment=committed ' <<< "$output" ||
+    ! grep -q '^report=ReportScopeAssignmentV1 .* result=unavailable ' <<< "$output"; then
+    return "$status"
+  fi
+  ops assignment report --world "$WORLD_ID" --channel "$CHANNEL_ID" "${report_args[@]}"
+}
+
 superseding_replacement() { # claims custody, ready by CAS after replace
   ops authorization issue --file launch-c.json --binding node-boot-c --supersedes "$node_a"
   write_node_config launch-c.json
@@ -1720,7 +2050,7 @@ superseding_replacement() { # claims custody, ready by CAS after replace
   remember node_c "$node"
   local -a report_args=()
   assignment_report_args
-  ops assignment replace --request replace-c.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
+  replace_and_report_assignment --request replace-c.json --world "$WORLD_ID" --channel "$CHANNEL_ID" --node-id "$node" --revision "$revision" "${report_args[@]}"
   # A new incarnation starts with no active Content and reactivates only the current issuance.
   await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
   await_log "event=readiness .*ready=true" 60
@@ -1769,6 +2099,8 @@ pvp_world_ready() {
   install_owned root:root -d -m 0755 "$PVP_BASE" "$PVP_BASE/state" "$PVP_BASE/fence-parent" "$PVP_BASE/node"
   install_owned root:root -d -m 0700 "$PVP_BASE/ops"
   install_owned "$SERVICE_UID" -d -m 0700 "$PVP_BASE/fence-parent/fence" "$PVP_BASE/run"
+  install_owned "$SERVICE_UID" -d -m 0700 "$PVP_BASE/node/secrets"
+  stage_chat_relay_key_ring "$PVP_BASE/node/secrets"
   sed -e "s|^state_directory = .*|state_directory = \"$PVP_BASE/state\"|" \
     -e "s|^database = .*|database = \"$PVP_DATABASE\"|" \
     -e "s|^fence_directory = .*|fence_directory = \"$PVP_BASE/fence-parent/fence\"|" \
@@ -1819,6 +2151,7 @@ SQL
   pvp_ops assignment assign --request assign-pvp.json --world "$PVP_WORLD_ID" --channel "$PVP_CHANNEL_ID" --node-id "$node" --revision "$revision"
   pvp_await_log "event=content_activated .*activation_sequence=1 " "$NODE_ACTIVATION_WAIT_SECONDS"
   pvp_await_log "event=readiness .*ready=true" 60
+  await_relay_ready "$PVP_DATABASE" "$PVP_WORLD_ID" "$WORK/pvp-node.log" || return 1
   local bound_address
   bound_address="$(sed -nE 's/.* event=listener_bound (trace=[^ ]+ )?detail="address=([^"]+)"$/\2/p' "$WORK/pvp-node.log" | tail -n 1)"
   if [[ ! "$bound_address" =~ ^127\.0\.0\.1:([1-9][0-9]{3,4})$ ]] || (( BASH_REMATCH[1] > 65535 )); then
@@ -1882,6 +2215,15 @@ WHERE r.world_id = '$PVP_WORLD_ID' AND r.account_id = '${PVP_ACCOUNT_IDS[1]}';
 SQL
 )"
   [[ "$victim_town" == 8 ]] || pvp_fail "PvP victim Thais hometown readback"
+  python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
+    "$WORK" "$C20C_PVP_ACCOUNT" "$PVP_WORLD_ID" "$C20C_PVP_OPERATION" "${INTERPRETATION[@]}" "Blessing Witness" Sorcerer
+  pvp_ops character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$C20C_PVP_OPERATION"
+  python3 "$GAME_SOURCE/tools/qualification/game_platform/composition.py" bootstrap \
+    "$WORK" "$C20C_FULL_ATTACKER" "$PVP_WORLD_ID" "$C20C_FULL_OPERATION" "${INTERPRETATION[@]}" "Blessing Challenger" Knight
+  pvp_ops character bootstrap --socket "$PVP_BASE/run/control.sock" --operation-id "$C20C_FULL_OPERATION"
+  [[ "$(echo "SELECT count(*) FROM game_character_roots WHERE world_id='$PVP_WORLD_ID'" | psql_admin "$PVP_DATABASE")" == 4 ]] || pvp_fail "PvP World Characters including C20c"
+  evidence "FIXTURE row=C20c.full account=$C20C_FULL_ATTACKER vocation=knight world=$PVP_WORLD_ID"
+  evidence "FIXTURE row=C20c.client account=$C20C_PVP_ACCOUNT vocation=sorcerer world=$PVP_WORLD_ID"
   evidence "pvp_characters=2 world=$PVP_WORLD_ID source=platform_intents path=pvp_control_socket retry=idempotent contract=4 starter=${INTERPRETATION[3]} births=knight,sorcerer projection_revision=1"
 }
 
@@ -1906,7 +2248,7 @@ if [[ "$NODE_BOOT_REUSE_STACK" == 1 ]]; then
     result='BLOCKED reason=kept_stack_requires_christmas_epoch_1'
     exit 2
   fi
-  stage "$seam_stage_name" -- seam_stages
+  stage "$seam_stage_name" -- seam_with_relay
 else
 stage operator_setup -- operator_setup
 stage configuration_negatives operator_setup -- configuration_negatives
@@ -1919,7 +2261,7 @@ stage node_assigned_ready "$assignment_needs" -- node_assigned_ready
 stage control_socket_peer node_assigned_ready -- control_socket_peer
 if [[ "$NODE_BOOT_D150_LEGACY" == 1 ]]; then
   stage legacy_d150_register_starter node_assigned_ready -- legacy_d150_register_starter
-  stage "$seam_stage_name" legacy_d150_register_starter -- seam_stages
+  stage "$seam_stage_name" legacy_d150_register_starter -- seam_with_relay
 else
   stage character_bootstrap node_assigned_ready -- character_bootstrap
   if [[ "$NODE_BOOT_WORLD" == 1 ]]; then
@@ -1927,7 +2269,7 @@ else
     stage pvp_world_ready node_assigned_ready -- pvp_world_ready
     stage pvp_character_bootstrap pvp_world_ready -- pvp_character_bootstrap
   fi
-  stage "$seam_stage_name" character_bootstrap -- seam_stages
+  stage "$seam_stage_name" character_bootstrap -- seam_with_relay
 fi
 fi
 if [[ "$NODE_BOOT_KEEP_STACK$NODE_BOOT_REUSE_STACK" == 00 ]]; then

@@ -94,13 +94,34 @@ fn w18_house_music_advances_existing_achievement_without_mutating_instrument() -
 }
 
 #[test]
+fn w18_house_both_harp_forms_emit_global_green_notes() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    for form in [2963, 2964] {
+        run_case(Case::Decoration(form, form))?;
+    }
+    Ok(())
+}
+
+#[test]
 fn w18_house_fish_tank_retains_exact_plunging_fish_effect() -> TestResult {
     run_case(Case::Decoration(23691, 23691))
 }
 
 #[test]
 fn w18_house_birdcage_audits_source_outcome_without_minting() -> TestResult {
-    run_case(Case::Decoration(2976, 0))
+    run_case(Case::Decoration(2976, 2975))
+}
+
+#[test]
+fn w18_house_birdcage_sings_on_old_false_positive_draw() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    drop(admin);
+    run_case(Case::Decoration(2976, 2976))
 }
 
 #[test]
@@ -141,4 +162,33 @@ fn w18_house_bed_kit_replaces_both_tiles_and_replays() -> TestResult {
 #[test]
 fn w18_house_container_capacity_v2_retains_legacy_bound_and_preserves_graph() -> TestResult {
     run_case(Case::ContainerCapacity)
+}
+
+#[test]
+fn house_lantern_uses_all_three_sources() -> TestResult {
+    let modes = [(false, false), (false, true), (true, false)];
+    for source in [23734, 23738] {
+        for (placed, definition) in modes {
+            run_case(Case::Lantern {
+                equipped: false,
+                placed,
+                definition,
+                source,
+            })?;
+        }
+    }
+    Ok(())
+}
+
+#[test]
+fn house_equipped_lantern_preserves_extra_slot() -> TestResult {
+    for (source, definition) in [(23734, true), (23738, false)] {
+        run_case(Case::Lantern {
+            equipped: true,
+            placed: false,
+            definition,
+            source,
+        })?;
+    }
+    Ok(())
 }

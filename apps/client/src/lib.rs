@@ -50,6 +50,8 @@ pub mod world;
 mod build_info;
 mod native_entry;
 #[cfg(test)]
+mod registration_tests;
+#[cfg(test)]
 mod tests;
 
 use oteryn_client_runtime::{ClientRuntime, RuntimeError};

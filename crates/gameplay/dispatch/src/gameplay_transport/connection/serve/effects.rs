@@ -31,7 +31,7 @@ where
         .await
         .is_none()
     {
-        return Err(ServeEnd::Disconnected);
+        return Err(command::disconnected("effects.step.spatial", "none"));
     }
     refresh_newhaven_inventory(
         stream,
@@ -43,7 +43,7 @@ where
         &mut session.sequence,
     )
     .await
-    .ok_or(ServeEnd::Disconnected)?;
+    .ok_or_else(|| command::disconnected("effects.step.tutorial_notice", "none"))?;
     if tutorial_notices_transport::emit(
         stream,
         authority,
@@ -53,7 +53,7 @@ where
     .await
     .is_none()
     {
-        return Err(ServeEnd::Disconnected);
+        return Err(command::disconnected("effects.step.refresh_vitals", "none"));
     }
     Ok(())
 }
@@ -92,14 +92,24 @@ where
             to,
             &value,
         ) else {
-            return Err(ServeEnd::Disconnected);
+            return Err(command::disconnected("effects.spell.vitals_delta", "none"));
         };
         session.sequence = delta_sequence;
         session.admitted.continuity.server_sequence = session.sequence;
-        if write_frame(stream, &delta).await.is_err() {
-            return Err(ServeEnd::Disconnected);
-        }
+        write_frame(stream, &delta)
+            .await
+            .map_err(|error| ServeEnd::failure("spell_vitals_write", error.kind()))?;
         session.admitted.continuity.vitals_revision = to;
+    }
+    if outcome.disposition == SpellCastDisposition::Rejected {
+        tutorial_notices_transport::emit(
+            stream,
+            authority,
+            &mut session.admitted,
+            &mut session.sequence,
+        )
+        .await
+        .ok_or(ServeEnd::Disconnected)?;
     }
     Ok(())
 }
@@ -119,12 +129,18 @@ where
         let Some((delta_sequence, frame)) =
             item_view_delta(session.generation, session.sequence, &delta)
         else {
-            return Err(ServeEnd::Disconnected);
+            return Err(command::disconnected(
+                "effects.item_move.item_delta",
+                "none",
+            ));
         };
         session.sequence = delta_sequence;
         session.admitted.continuity.server_sequence = session.sequence;
-        if write_frame(stream, &frame).await.is_err() {
-            return Err(ServeEnd::Disconnected);
+        if let Err(error) = write_frame(stream, &frame).await {
+            return Err(command::disconnected(
+                "effects.item_move.write_item_delta",
+                format_args!("{:?}", error.kind()),
+            ));
         }
     }
     // ITEM-LOOP-1: a drop or pickup changed a tile in view; domain 17 shows it now.
@@ -138,19 +154,26 @@ where
             session.sequence,
             view,
             items,
+            false,
         )
         .await;
         session.admitted.continuity.item_view = items.continuity();
         let Some(update) = update else {
-            return Err(ServeEnd::Disconnected);
+            return Err(command::disconnected(
+                "effects.item_move.map_update",
+                "none",
+            ));
         };
         if let Some((next_sequence, frames)) = update {
             session.sequence = next_sequence;
             session.admitted.continuity.server_sequence = session.sequence;
             session.admitted.continuity.world_map_revision = view.revision();
             for frame in frames {
-                if write_frame(stream, &frame).await.is_err() {
-                    return Err(ServeEnd::Disconnected);
+                if let Err(error) = write_frame(stream, &frame).await {
+                    return Err(command::disconnected(
+                        "effects.item_move.write_map",
+                        format_args!("{:?}", error.kind()),
+                    ));
                 }
             }
         }
@@ -162,6 +185,7 @@ pub(super) async fn npc_trade<S, A: FreshAdmissionAuthority>(
     authority: &A,
     stream: &mut S,
     session: &mut ServeState,
+    command: u64,
     update: NpcUpdate,
     deltas: Vec<ItemViewDelta>,
 ) -> Result<(), ServeEnd>
@@ -172,46 +196,34 @@ where
         let Some((delta_sequence, frame)) =
             item_view_delta(session.generation, session.sequence, &delta)
         else {
-            return Err(ServeEnd::Disconnected);
+            return Err(command::disconnected(
+                "effects.npc_trade.item_delta",
+                "none",
+            ));
         };
         session.sequence = delta_sequence;
         session.admitted.continuity.server_sequence = session.sequence;
-        if write_frame(stream, &frame).await.is_err() {
-            return Err(ServeEnd::Disconnected);
+        if let Err(error) = write_frame(stream, &frame).await {
+            return Err(command::disconnected(
+                "effects.npc_trade.write_item_delta",
+                format_args!("{:?}", error.kind()),
+            ));
         }
     }
-    let Some(update_frames) = npc_update_frames(
-        authority,
-        (
-            session.admitted.game_session_id,
-            session.selected_capabilities,
-        ),
-        session.generation,
-        &mut session.sequence,
-        &mut session.admitted.continuity.npc,
-        &update,
-        &mut session.npc_shown,
-    ) else {
-        return Err(ServeEnd::Disconnected);
-    };
-    session.admitted.continuity.server_sequence = session.sequence;
-    for frame in update_frames {
-        if write_frame(stream, &frame).await.is_err() {
-            return Err(ServeEnd::Disconnected);
-        }
-    }
-    Ok(())
+    npc(authority, stream, session, command, update).await
 }
 
 pub(super) async fn npc<S, A: FreshAdmissionAuthority>(
     authority: &A,
     stream: &mut S,
     session: &mut ServeState,
+    command: u64,
     update: NpcUpdate,
 ) -> Result<(), ServeEnd>
 where
     S: AsyncRead + AsyncWrite + Unpin,
 {
+    let previous_sequence = session.sequence;
     let Some(update_frames) = npc_update_frames(
         authority,
         (
@@ -224,12 +236,24 @@ where
         &update,
         &mut session.npc_shown,
     ) else {
-        return Err(ServeEnd::Disconnected);
+        return Err(command::disconnected("effects.npc.npc_update", "none"));
     };
     session.admitted.continuity.server_sequence = session.sequence;
-    for frame in update_frames {
-        if write_frame(stream, &frame).await.is_err() {
-            return Err(ServeEnd::Disconnected);
+    for (index, frame) in update_frames.into_iter().enumerate() {
+        if let Err(error) = write_frame(stream, &frame).await {
+            return Err(ServeEnd::failure("npc_update_write", error.kind()));
+        }
+        if index == 0
+            && update
+                .conversation
+                .as_ref()
+                .is_some_and(|reply| !reply.lines.is_empty())
+        {
+            authority.npc_reply_sent(
+                session.admitted.game_session_id,
+                command,
+                previous_sequence + 1,
+            );
         }
     }
     Ok(())

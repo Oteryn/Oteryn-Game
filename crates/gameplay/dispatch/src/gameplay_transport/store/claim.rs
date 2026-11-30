@@ -1,9 +1,8 @@
 //! Claim an exact native Inbox item using the Platform-issued CLAIM identity.
 use super::{
-    ComposedFreshAdmission, purchase_fence, receipt_outbox, retry_store_step, uuid_text, wire,
+    ComposedFreshAdmission, purchase_fence, receipt_outbox, uuid_text, wire,
 };
 use crate::foundation::{CommandId, CommandRef};
-use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::gameplay_transport::connection::AdmittedSession;
 use crate::gameplay_transport::item_ref_admission::NativeItemWeights;
 use crate::native_admission_source::store::{OperationCursor, OperationKind};
@@ -52,11 +51,7 @@ pub(super) async fn execute(
         .controller
         .ok_or_else(|| Refusal::at("claim-controller-missing"))?
         .account_id;
-    // Keep background work from taking the holder between Platform discovery,
-    // recording the claim binding, and committing the custody move.
-    let budget = AdmissionRetryBudget::for_foreground_command(owner.root)
-        .map_err(|error| Refusal::caused_by("claim-foreground-budget", error))?;
-    let fence = retry_store_step(&budget, async || purchase_fence(owner, admitted).await)
+    let fence = purchase_fence(owner, admitted)
         .await
         .map_err(|error| Refusal::caused_by("claim-gameplay-fence", error))?;
     let world = *admitted.world_id.as_bytes();
@@ -170,7 +165,6 @@ pub(super) async fn execute(
             .map_err(|error| Refusal::caused_by("claim-retrieval-refused", error))?
             .ok_or_else(|| Refusal::at("claim-retrieval-moved-no-item"))?
     };
-    drop(budget);
 
     // The worker republishes from the durable move when this attempt runs out
     // of time or the original generation needs reconciliation.

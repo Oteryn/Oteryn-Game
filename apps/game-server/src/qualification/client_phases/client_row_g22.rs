@@ -2,7 +2,7 @@
 use super::*;
 use std::path::PathBuf;
 
-pub(super) const CLIENT_ROW: usize = 306;
+pub(super) const CLIENT_ROW: usize = 308;
 
 pub(super) fn capture_dir() -> Option<PathBuf> {
     std::env::var_os("E2E_ALL_CAPTURE_DIR").map(PathBuf::from)

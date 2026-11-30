@@ -258,6 +258,9 @@ pub fn request(
     Some(command)
 }
 pub fn apply_result(panel: &mut StorePanel, result: &ServerMechanicResponse) {
+    if super::extensions::apply(panel, result) {
+        return;
+    }
     if panel.pending_action == store::browse::COMMAND_TYPE {
         super::browser::apply_browse(panel, result);
         return;

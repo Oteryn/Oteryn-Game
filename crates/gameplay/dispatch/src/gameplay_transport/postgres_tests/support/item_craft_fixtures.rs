@@ -52,6 +52,7 @@ pub(super) async fn exchange_with_map_item(
         current_source,
         source_offset,
         map_item.map(|(x, y, floor, appearance)| SelectedTarget::OnMap(x, y, floor, appearance)),
+        false,
     )
     .await
 }
@@ -72,6 +73,7 @@ pub(super) async fn exchange_carried(
         current_source,
         0,
         current_target.map(SelectedTarget::Carried),
+        false,
     )
     .await
 }
@@ -82,6 +84,19 @@ enum SelectedTarget {
     OnMap(i32, i32, i16, u16),
 }
 
+pub(super) async fn exchange_key_under_holder_contention(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    admitted: AdmittedSession,
+    payload: &[u8],
+    source: std::num::NonZeroU32,
+) -> TestResult<UseDisposition> {
+    let (_, disposition, _) = exchange_selected_operands(
+        owner, admitted, admitted.continuity.next_command_id, payload, Some(source), 0, None, true,
+    ).await?;
+    Ok(disposition)
+}
+
+#[allow(clippy::too_many_arguments, reason = "reuse the production snapshot and negotiated handles")]
 async fn exchange_selected_operands(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
@@ -90,6 +105,7 @@ async fn exchange_selected_operands(
     current_source: Option<std::num::NonZeroU32>,
     source_offset: usize,
     selected_target: Option<SelectedTarget>,
+    holder_contention: bool,
 ) -> TestResult<(AdmittedSession, UseDisposition, Vec<u8>)> {
     use oteryn_protocol_oteryn::world_map::{MapOrigin, STATE_DOMAIN_WORLD_MAP_VIEW, decode_world_map_snapshot};
     use oteryn_protocol_oteryn::world_object::MapUseTarget;
@@ -97,6 +113,8 @@ async fn exchange_selected_operands(
         owner.root.maintain_ready_once().await.map_err(debug)?;
     }
     let (mut server, mut client) = tokio::io::duplex(1 << 20);
+    let gate = std::sync::Arc::new(super::command_holder_wire::CheckoutGate::default());
+    let serving_gate = gate.clone();
     let client_task = async move {
         let mut source = None;
         let mut target = None;
@@ -153,10 +171,15 @@ async fn exchange_selected_operands(
             }
             encode_item_use_intent(&intent).map_err(debug)?
         } else { payload.to_vec() };
+        if holder_contention {
+            let result = super::command_holder_wire::round_trip(owner.root, &mut client, command_id, 2, &actual, false, &gate).await?;
+            client.shutdown().await?;
+            let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(&result).map_err(debug)?;
+            return Ok((disposition, actual));
+        }
         let frame = oteryn_protocol_oteryn::encode_client_command(1, &oteryn_protocol_oteryn::ClientCommandValue { command_id, command_type: 2, payload: &actual })?;
         client.write_u32(u32::try_from(frame.len())?).await?;
         client.write_all(&frame).await?;
-        client.shutdown().await?;
         loop {
             let raw = super::item_look_fixtures::read_frame(&mut client).await?;
             let envelope = crate::foundation::decode_wire_envelope(&raw)?;
@@ -164,6 +187,7 @@ async fn exchange_selected_operands(
                 let result = oteryn_protocol_oteryn::decode_command_result(envelope.payload())?;
                 if result.command_id == command_id {
                     let disposition = oteryn_protocol_oteryn::world_object::decode_use_result(result.payload).map_err(debug)?;
+                    client.shutdown().await?;
                     return Ok::<_, Box<dyn std::error::Error>>((disposition, actual));
                 }
             }
@@ -172,7 +196,12 @@ async fn exchange_selected_operands(
     use std::future::Future;
     use std::task::Poll;
     let serving = async {
-        let end = serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS).await;
+        let serving = Box::pin(serve_admitted(&mut server, admitted, owner, IDLE_LIVENESS));
+        let end = if holder_contention {
+            crate::gameplay_transport::connection::COMMAND_CHECKOUT_GATE.scope(serving_gate, serving).await
+        } else {
+            serving.await
+        };
         drop(server);
         end
     };
@@ -182,7 +211,7 @@ async fn exchange_selected_operands(
     let mut result = None;
     let mut maintenance = std::pin::pin!(maintain_ready(owner));
     tokio::time::timeout(std::time::Duration::from_secs(30), std::future::poll_fn(|context| {
-        if let Poll::Ready(result) = maintenance.as_mut().poll(context) {
+        if !holder_contention && let Poll::Ready(result) = maintenance.as_mut().poll(context) {
             return Poll::Ready(result);
         }
         if end.is_none() && let Poll::Ready(value) = serving.as_mut().poll(context) {

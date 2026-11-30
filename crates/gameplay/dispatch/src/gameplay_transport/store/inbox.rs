@@ -22,7 +22,7 @@ pub(super) async fn project(
     let world = *admitted.world_id.as_bytes();
     let limit = i64::try_from(wire::MAX_INBOX_ENTRIES + 1)
         .map_err(|_| Refusal::at("inbox-page-limit-invalid"))?;
-    let rows: Vec<(sqlx::types::Uuid, String, String)> = owner.root.try_issue_semantic_pass().map_err(|error| Refusal::caused_by("inbox-read-permit", error))?
+    let rows: Vec<(sqlx::types::Uuid, String, String)> = owner.root.issue_command_semantic_pass().await.map_err(|error| Refusal::caused_by("inbox-read-permit", error))?
         .run(move |holder, _deadline| Box::pin(async move {
             Ok(sqlx::query_as(
                 "SELECT r.operation_id, r.fulfilment_unit_id, i.definition_production_key

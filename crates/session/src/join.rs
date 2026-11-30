@@ -18,6 +18,7 @@ impl<S: SessionStream> Session<S> {
         deadline: Duration,
         appearance_items: Option<AppearanceItemDictionary<'_>>,
         mut accepted_fields: JoinAcceptance,
+        mut frames: Option<&mut Vec<Vec<u8>>>,
     ) -> Result<Self, SessionError> {
         let session_generation = accepted_fields.connection_generation;
         let selected_capabilities = accepted_fields.selected_capabilities.clone();
@@ -56,8 +57,17 @@ impl<S: SessionStream> Session<S> {
             return Err(FoundationProtocolError::MalformedEnvelope.into());
         }
 
-        let assembled_body =
-            snapshot_transfer::read_body(&mut stream, deadline, session_generation, &begin).await?;
+        if let Some(frames) = frames.as_deref_mut() {
+            frames.push(begin_frame.clone());
+        }
+        let assembled_body = snapshot_transfer::read_body_recording(
+            &mut stream,
+            deadline,
+            session_generation,
+            &begin,
+            frames,
+        )
+        .await?;
 
         let projected_scope = activity_scope::current_projection(
             &assembled_body,
@@ -177,6 +187,14 @@ impl<S: SessionStream> Session<S> {
                 payload: activity_scope::encode_activity_scope(scope)
                     .map_err(|_| FoundationProtocolError::MalformedFrame)?,
             });
+        }
+        if selected_capabilities.contains(&actor_spell_v2::CAPABILITY_ACTOR_SPELL_PARAMETERS_V2) {
+            if events.len() >= MAX_QUEUED_EVENTS {
+                return Err(SessionError::EventQueueOverflow {
+                    limit: MAX_QUEUED_EVENTS,
+                });
+            }
+            events.push(SessionEvent::SpellParametersSelected);
         }
         Ok(Self {
             bulletin: None,

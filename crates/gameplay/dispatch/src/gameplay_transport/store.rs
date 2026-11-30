@@ -10,7 +10,7 @@ mod claim;
 mod coin_history;
 use super::connection::AdmittedSession;
 use super::item_ref_admission::{generation_item_facts,generation_inbox_item_facts};
-use super::{AdmissionRetryBudget, ComposedFreshAdmission, FreshAdmissionStore};
+use super::{AdmissionRetryBudget, ComposedFreshAdmission};
 use crate::durability::DurabilityError;
 use crate::durability::character_authority::CharacterAuthorityError;
 use crate::durability::store::StoreDurabilityError;
@@ -279,7 +279,7 @@ pub(super) async fn execute(
     let encoded = match command_type {
         wire::cosmetic_tokens::BALANCE => {
             if !payload.is_empty() || !admitted.continuity.selected_capabilities.contains(wire::cosmetic_tokens::CAPABILITY) { return REJECTED; }
-            let Some(fence) = gameplay_fence(owner, admitted).await else { return REJECTED; };
+            let Some(fence) = command_fence(owner, admitted).await else { return REJECTED; };
             let Ok(balance) = owner.root.read_cosmetic_token_balance(owner.character, owner.holder, fence).await else { return REJECTED; };
             Ok(balance.to_le_bytes().to_vec())
         }
@@ -1365,8 +1365,8 @@ async fn publish(owner:&ComposedFreshAdmission<'_, '_, '_>,platform:&StorePlatfo
     }
 }
 
-/// The current gameplay fence of an Active session whose item fence is still current.
-async fn gameplay_fence(
+/// Re-prove the admitted Active session and its exact item fence.
+async fn command_fence(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> Option<CurrentCharacterGameplayFence> {
@@ -1377,35 +1377,17 @@ async fn purchase_fence(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> Result<CurrentCharacterGameplayFence, PurchaseError> {
-    let expected = admitted.item_fence.ok_or(PurchaseError::Rejected)?;
-    let (current, _) = FreshAdmissionStore::from_root(owner.root.clone())
-        .current_session_at(admitted.game_session_id)
+    let fence = owner.root
+        .read_command_gameplay_fence(owner.character, admitted.game_session_id)
         .await
         .inspect_err(|error| {
-            super::operator_event(&format!("event=store_fence_refused phase=session error={error:?}"));
-        })?;
-    if current.session_state() != super::GameSessionState::Active
-        || super::item_fence_of(current) != Some(expected)
-    {
+            super::operator_event(&format!("event=store_fence_refused phase=gameplay error={error:?}"));
+        })?
+        .ok_or(PurchaseError::Rejected)?;
+    if Some(fence.item_fence()) != admitted.item_fence {
         return Err(PurchaseError::Rejected);
     }
-    let revision = owner
-        .root
-        .read_current_character(owner.character, expected.character_id)
-        .await
-        .inspect_err(|error| {
-            super::operator_event(&format!("event=store_fence_refused phase=character error={error:?}"));
-        })?
-        .revision;
-    Ok(CurrentCharacterGameplayFence {
-        expected_character_revision: revision,
-        character_id: expected.character_id,
-        game_session_id: expected.game_session_id,
-        connection_generation: expected.connection_generation,
-        character_lease_generation: expected.character_lease_generation,
-        runtime_scope: expected.runtime_scope,
-        scope_ownership_generation: expected.scope_ownership_generation,
-    })
+    Ok(fence)
 }
 
 /// The delivered item's UUIDv7 identity, fixed by its operation so every retry mints the same item.
