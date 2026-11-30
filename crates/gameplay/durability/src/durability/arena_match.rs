@@ -19,6 +19,7 @@ use serde::{Deserialize, Serialize};
 use sha2::{Digest, Sha256};
 use sqlx::Row;
 pub mod donor;
+pub(super) mod journal;
 mod native_death;
 mod native_departure;
 mod native_origin;

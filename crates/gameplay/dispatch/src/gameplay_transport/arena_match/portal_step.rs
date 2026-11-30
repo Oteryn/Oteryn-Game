@@ -102,6 +102,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if read.dead || !read.pit_owned {
             return None;
         }
+        self.publish_arena_journal(session, &read.state);
         if read.replay.is_some() {
             self.restore_arena_projection(actor, session, &read.state, read.now_ms, permit, fence)
                 .await?;
@@ -173,6 +174,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .ok()?;
         let result = wire::decode_match_result(&bytes).ok()?;
+        if result.disposition == D::Applied {
+            self.publish_arena_journal(session, &after);
+        }
         #[cfg(test)]
         if result.disposition == D::Applied
             && ARENA_PORTAL_COMMIT_BARRIER.try_with(|ready| ready.notify_one()).is_ok()

@@ -10,6 +10,8 @@ use crate::gameplay_transport::capabilities::SelectedCapabilities;
 use crate::gameplay_transport::connection::{
     AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority,
 };
+use crate::gameplay_transport::quest_log::{QuestLogLines, QuestLogObservation, QuestLogSource};
+use oteryn_gameplay_quests::quest::{barbarian_arena::journal, log::QuestLogContent};
 use oteryn_protocol_oteryn::arena::{self as wire, ArenaAction as A, ArenaDisposition as D};
 
 #[test]
@@ -41,6 +43,44 @@ fn arena_match_credited_portal_timeout_restores_pillar() -> TestResult {
         .join()
         .map_err(|_| "arena timeout scenario panicked")??;
     eprintln!("M51 POSTGRES_CASE_COMPLETED credited_portal_timeout duration={:?}", started.elapsed());
+    Ok(())
+}
+
+async fn arena_journal_source(
+    owner: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: crate::foundation::ExactActorRef,
+    session: crate::foundation::GameSessionId,
+) -> TestResult<QuestLogSource> {
+    match owner.observe_quest_log(actor, session, None).await {
+        QuestLogObservation::Changed(source) => Ok(source),
+        _ => Err("arena journal copy unavailable".into()),
+    }
+}
+
+fn assert_arena_journal(
+    log: &QuestLogContent,
+    index: u32,
+    facts: &dyn oteryn_gameplay_quests::quest::log::QuestLogFacts,
+    entered: u8,
+    completed: u8,
+) -> TestResult {
+    let line = log.line(facts, index);
+    if entered == 0 {
+        assert!(line.is_none(), "an unpaid entry cannot open the journal");
+        return Ok(());
+    }
+    let line = line.ok_or("arena journal should be visible")?;
+    assert_eq!(line.missions.len(), usize::from(entered));
+    assert_eq!(line.completed, usize::from(completed) == donor::OPPONENTS.len());
+    for (index, mission) in line.missions.iter().enumerate() {
+        assert_eq!(mission.done, index < usize::from(completed), "{}", mission.name);
+        let expected = if mission.done {
+            "You have defeated all enemies in this mode."
+        } else {
+            "You have to defeat all enemies in this mode."
+        };
+        assert_eq!(mission.text, expected);
+    }
     Ok(())
 }
 
@@ -306,8 +346,13 @@ fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expir
         let mut owner = deps.owner(&harness, &authority);
         owner.active_generation = Some(active);
         owner.movement_cells = (&cells).into();
-        let catalogue = std::sync::Arc::new(oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
-            .map_err(debug)?.catalogue().clone());
+        let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
+            .map_err(debug)?;
+        let catalogue = std::sync::Arc::new(lowered.catalogue().clone());
+        let log = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?.content;
+        let journal_index = u32::try_from(log.active().quests().iter().position(|quest| quest.key == journal::QUEST)
+            .ok_or("Ultimate Challenges journal")?)?;
+        owner.quest_log_content = Some(QuestLogLines::new(log.clone()).ok_or("line bounds")?);
         owner.quest_catalogue = Some(std::sync::Arc::clone(&catalogue));
         {
             let runtime = deps.runtime.lock().await;
@@ -458,9 +503,16 @@ fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expir
         } else {
             None
         };
+        owner.admit_quest_session(&admitted).await;
+        let session = admitted.game_session_id;
+        let initial = arena_journal_source(&owner, deps.actor, session).await?;
+        assert_arena_journal(&log, journal_index, initial.copy.as_ref(), 0, 0)?;
         let entry_id = admitted.continuity.next_command_id;
         let entered = command(&owner, &mut admitted, A::Enter).await?;
+        let entry_journal = arena_journal_source(&owner, deps.actor, session).await?;
+        assert_arena_journal(&log, journal_index, entry_journal.copy.as_ref(), u8::from(funded), 0)?;
         if !funded {
+            assert_eq!(entry_journal.version, initial.version);
             assert_eq!(entered.disposition, D::InsufficientGold);
             assert_eq!(entered.state.active_rank, 0);
             let runtime = deps.runtime.lock().await;
@@ -495,6 +547,11 @@ fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expir
             .await
             .ok_or("entry replay")?;
         assert_eq!(wire::decode_match_result(&replay).map_err(debug)?, entered);
+        assert!(entry_journal.version > initial.version);
+        assert!(matches!(
+            owner.observe_quest_log(deps.actor, session, Some(entry_journal.version)).await,
+            QuestLogObservation::Unchanged
+        ));
         if let Some((inside, outside, npc)) = reset_observations {
             let runtime = deps.runtime.lock().await;
             assert!(
@@ -627,6 +684,9 @@ fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expir
                 victories, 0,
                 "leaving cannot create a kill or completed rank"
             );
+            let character = admitted.item_fence.ok_or("fence")?.character_id;
+            let reloaded = harness.root.read_character_quest_state(&authority, character).await?;
+            assert_arena_journal(&log, journal_index, &reloaded, 1, 0)?;
             return Ok(());
         }
         let ranks = 1..=u8::try_from(donor::OPPONENTS.len())?;
@@ -639,6 +699,8 @@ fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expir
                 assert_eq!(next.disposition, D::Applied);
                 assert_eq!(next.state.active_rank, rank);
             }
+            let entry_journal = arena_journal_source(&owner, deps.actor, session).await?;
+            assert_arena_journal(&log, journal_index, entry_journal.copy.as_ref(), rank, rank - 1)?;
         for pit in pits.clone() {
             assert_eq!(
                 command(&owner, &mut admitted, A::Advance)
@@ -690,6 +752,10 @@ fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expir
                 (i32::from(rank), i32::from(pit), 2),
                 "the native death owner persists the exact pit before its portal is visible"
             );
+            if pit == *pits.end() {
+                let credited = arena_journal_source(&owner, deps.actor, session).await?;
+                assert_arena_journal(&log, journal_index, credited.copy.as_ref(), rank, rank - 1)?;
+            }
             let (x, y) = crate::durability::arena_match::donor::CENTERS[usize::from(pit - 1)];
             let map = owner.bundle_map().ok_or("arena map")?;
             let pos = crate::map::overlay::TilePos { x: (x - 6) as u16, y: y as u16, floor: -7 };
@@ -727,7 +793,7 @@ fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expir
                 assert!(!projected.iter().any(|entry| entry.facts.appearance_id == 5022));
                 return Ok(());
             }
-            let advanced = if native_portals {
+            if native_portals {
                 owner.drain_monster_melee().await;
                 let stored: (i32, i32) = sqlx::query_as(
                     "SELECT (body->>'pit')::int,(body->>'phase')::int FROM game_character_arena_matches WHERE character_id=encode($1,'hex')::uuid",
@@ -905,7 +971,6 @@ fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expir
                 );
                 let at = deps.runtime.lock().await.read_actor_position(deps.actor).map_err(debug)?.position();
                 assert_eq!((at.x, at.y, at.floor), expected, "portal must use its native progression owner");
-                command(&owner, &mut admitted, A::Status).await?
             } else {
                 let start = {
                     let mut runtime = deps.runtime.lock().await;
@@ -916,8 +981,13 @@ fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expir
                 };
                 let _ = owner.ordinary_paced_step(deps.actor, admitted.game_session_id,
                     oteryn_protocol_oteryn::world_spatial::StepDirection::West, Some(start), None).await;
-                command(&owner, &mut admitted, A::Status).await?
-            };
+            }
+            if pit == *pits.end() {
+                let cleared = arena_journal_source(&owner, deps.actor, session).await?;
+                assert!(cleared.version > entry_journal.version);
+                assert_arena_journal(&log, journal_index, cleared.copy.as_ref(), rank, rank)?;
+            }
+            let advanced = command(&owner, &mut admitted, A::Status).await?;
             assert_eq!(advanced.disposition, D::Applied, "pit {pit}: {advanced:?}");
             assert_eq!(advanced.state.pit, if pit == 10 { 0 } else { pit + 1 });
             projected.clear();
@@ -927,6 +997,10 @@ fn scenario_route_with_expiry(funded: bool, route: Option<NativeScenario>, expir
 
         }
         }
+        let character = admitted.item_fence.ok_or("fence")?.character_id;
+        let reloaded = harness.root.read_character_quest_state(&authority, character).await?;
+        let last_rank = u8::try_from(donor::OPPONENTS.len())?;
+        assert_arena_journal(&log, journal_index, &reloaded, last_rank, last_rank)?;
         let victories: i64 = sqlx::query_scalar("SELECT count(*) FROM game_arena_victories")
             .fetch_one(&harness.pool)
             .await?;

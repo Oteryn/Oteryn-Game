@@ -327,6 +327,10 @@ pub trait QuestLogFacts {
     fn track_value(&self, track: &str) -> Option<i64>;
     /// The Character's state for `quest`; `None` when it has none.
     fn quest_state(&self, quest: &str) -> Option<QuestLogState<'_>>;
+    /// Completion for a journal projected from a native mechanic's records.
+    fn native_completion(&self, _quest: &str) -> Option<bool> {
+        None
+    }
 }
 
 /// One listed quest.
@@ -362,17 +366,28 @@ impl QuestLogContent {
         index: u32,
     ) -> Option<(&QuestLogCatalogue, &QuestLogQuest, bool)> {
         let active = self.active.quests.get(usize::try_from(index).ok()?)?;
-        let (catalogue, completed) = match facts.quest_state(&active.key) {
-            None => (&self.active, false),
-            Some(state) if state.completed => (&self.active, true),
-            Some(state) => (self.revision(state.pinned_content_revision)?, false),
-        };
+        let (catalogue, completed) = self.journal_state(facts, &active.key)?;
         let quest = &catalogue.quests[catalogue.index_of(&active.key)?];
         if !quest.listable() || (completed && quest.hide_when_completed) {
             return None;
         }
         let (track, at_least) = quest.start.as_ref()?;
         (catalogue.value(facts, track)? >= *at_least).then_some((catalogue, quest, completed))
+    }
+
+    fn journal_state(
+        &self,
+        facts: &(impl QuestLogFacts + ?Sized),
+        quest: &str,
+    ) -> Option<(&QuestLogCatalogue, bool)> {
+        if let Some(completed) = facts.native_completion(quest) {
+            return Some((&self.active, completed));
+        }
+        match facts.quest_state(quest) {
+            None => Some((&self.active, false)),
+            Some(state) if state.completed => Some((&self.active, true)),
+            Some(state) => Some((self.revision(state.pinned_content_revision)?, false)),
+        }
     }
 
     /// Detect a committed update to a journal start, completion, mission track or rendered value.
@@ -382,12 +397,7 @@ impl QuestLogContent {
         after: &(impl QuestLogFacts + ?Sized),
     ) -> bool {
         self.active.quests.iter().any(|active| {
-            let after_state = after.quest_state(&active.key);
-            let catalogue = match after_state {
-                Some(state) if !state.completed => self.revision(state.pinned_content_revision),
-                _ => Some(&self.active),
-            };
-            let Some(catalogue) = catalogue else {
+            let Some((catalogue, completed)) = self.journal_state(after, &active.key) else {
                 return false;
             };
             let Some(index) = catalogue.index_of(&active.key) else {
@@ -400,14 +410,12 @@ impl QuestLogContent {
             let old = catalogue.value(before, track);
             let new = catalogue.value(after, track);
             let started = new.is_some_and(|value| value >= *start);
-            let completed = after_state.is_some_and(|state| state.completed);
+            let was_completed = self
+                .journal_state(before, &active.key)
+                .is_some_and(|(_, done)| done);
             let in_progress = started && !completed;
             (old != new && new == Some(*start))
-                || (before
-                    .quest_state(&active.key)
-                    .is_some_and(|state| state.completed)
-                    != completed
-                    && started)
+                || (was_completed != completed && started)
                 || quest.missions.iter().any(|mission| {
                     let Some(value) = catalogue.value(after, &mission.track).filter(|&value| {
                         (mission.start_value..=mission.end_value).contains(&value)
