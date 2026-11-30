@@ -754,6 +754,31 @@ pub(super) fn embedded_callbacks() -> Result<&'static [Callback], String> {
         .map_err(Clone::clone)
 }
 
+const UNNATURAL_SELECTION_JOURNEY: &str =
+    include_str!("../../../../../content/quests/world-callbacks/unnatural-selection-journey.json");
+
+pub(super) fn remove_unnatural_selection_transitions(
+    previous: &mut BTreeMap<String, QuestTransition>,
+) -> Result<(), String> {
+    let published = published_markers::keys()?;
+    for callback in parse(UNNATURAL_SELECTION_JOURNEY)? {
+        previous.remove(&callback.key);
+        if published_markers::needs_marker(&callback, &published) {
+            previous.remove(&world_plan_key(&callback)?);
+        }
+    }
+    Ok(())
+}
+
+fn world_plan_key(callback: &Callback) -> Result<String, String> {
+    let digest = Sha256::digest(serde_json::to_vec(callback).map_err(|error| error.to_string())?);
+    let hex = digest
+        .iter()
+        .map(|byte| format!("{byte:02x}"))
+        .collect::<String>();
+    Ok(format!("oteryn:quest-world-plan/{hex}"))
+}
+
 fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     let mut callbacks = parse(EMBEDDED)?;
     callbacks.extend(parse(
@@ -900,6 +925,7 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/too-hot-repairs.json"
     ))?);
+    callbacks.extend(parse(UNNATURAL_SELECTION_JOURNEY)?);
     callbacks.extend(super::carried_step::callbacks());
     callbacks.extend(super::children_puzzle::callbacks());
     callbacks.extend(super::shared_switches::callbacks());
@@ -1689,14 +1715,9 @@ fn extend_callbacks(
             continue;
         }
         if published_markers::needs_marker(callback, &published) {
-            let digest: String =
-                Sha256::digest(serde_json::to_vec(&callback).map_err(|e| e.to_string())?)
-                    .iter()
-                    .map(|byte| format!("{byte:02x}"))
-                    .collect();
             transitions.push(QuestTransition {
                 world_change: None,
-                key: format!("oteryn:quest-world-plan/{digest}"),
+                key: world_plan_key(callback)?,
                 quest: callback.quest.clone(),
                 effects: vec![QuestEffect {
                     track: callback
