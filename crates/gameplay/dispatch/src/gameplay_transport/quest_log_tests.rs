@@ -1380,3 +1380,77 @@ fn server_info_quest_handler_wire_client_state_and_journal_titles()
     assert_eq!(line.missions[0].text, "Hunt the rats.");
     Ok(())
 }
+
+#[test]
+fn q7_rashid_journal_dispatches_earned_missions() -> Result<(), Box<dyn std::error::Error>> {
+    use oteryn_gameplay_quests::quest::{
+        loader::load_embedded_quest_state, log::loader::load_embedded_quest_log,
+    };
+
+    const QUEST: &str = "oteryn:quest.the_travelling_trader_quest";
+    const STAGE: &str = "oteryn:quest-progress/chosen/travelling-trader/stage";
+    const TROPHY: &str = "oteryn:quest-progress/quest/u8_1/the_travelling_trader/mission01";
+    let revision = "q7-journal";
+    let lowered =
+        load_embedded_quest_state(revision).map_err(|error| format!("quest state: {error:?}"))?;
+    let log = load_embedded_quest_log(&lowered)?.content;
+    let index = u32::try_from(
+        log.active()
+            .quests()
+            .iter()
+            .position(|quest| quest.key == QUEST)
+            .ok_or("Rashid quest in admitted catalogue")?,
+    )?;
+    let content = QuestLogLines::new(log).ok_or("production journals fit the wire bound")?;
+    let query =
+        |tracks: &[(&str, i64)], completed| -> Result<QuestLine, Box<dyn std::error::Error>> {
+            let mut facts = Facts::with(tracks);
+            facts
+                .states
+                .insert(QUEST.into(), (revision.into(), completed));
+            let source = QuestLogObservation::Changed(QuestLogSource {
+                map_marks: vec![],
+                content: content.clone(),
+                copy: Arc::new(facts),
+                version: 1,
+            });
+            let mut state = QuestLogState::default();
+            let mut continuity = QuestLogContinuity::FRESH;
+            let domain = state
+                .query(
+                    &mut continuity,
+                    &QuestLogQuery::Quest { quest_index: index },
+                    source,
+                )
+                .ok_or("Rashid's earned journal must be visible")?
+                .map_err(|_| "quest journal should encode")?;
+            match decode_quest_log(&domain.payload)
+                .map_err(|error| format!("quest log wire: {error:?}"))?
+                .view
+            {
+                Some(QuestLogView::Line(line)) => Ok(line),
+                _ => Err("quest line expected".into()),
+            }
+        };
+
+    let delivery = query(&[(STAGE, 2)], false)?;
+    assert_eq!(delivery.missions.len(), 2);
+    assert!(delivery.missions[0].done);
+    assert!(!delivery.missions[1].done);
+    assert!(delivery.missions[1].text.contains("Snake Eye"));
+    let cheese = query(&[(STAGE, 6)], false)?;
+    assert_eq!(cheese.missions.len(), 3);
+    assert!(
+        cheese.missions[2].text.contains("Scarab Cheese")
+            || cheese.missions[2].text.contains("Scarab cheese")
+    );
+    let prior = query(&[(TROPHY, 1)], false)?;
+    assert_eq!(prior.missions.len(), 1);
+    assert!(!prior.missions[0].done);
+    assert!(prior.missions[0].text.contains("Deer Trophy"));
+    let completed = query(&[(STAGE, 13)], true)?;
+    assert!(completed.completed);
+    assert_eq!(completed.missions.len(), 7);
+    assert!(completed.missions.iter().all(|mission| mission.done));
+    Ok(())
+}

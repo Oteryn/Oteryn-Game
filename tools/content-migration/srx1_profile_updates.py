@@ -139,6 +139,7 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
         for row in enriched["records"]
         if original.get(row["production_definition"]["production_key"]) != row
     ]
+    add_sacred_antler_profile(root, updates, order)
     if not updates or len(updates) > 128:
         raise ValueError("SRX1_ITEM_UPDATE_BOUNDS")
     # Ground-only decoration records can omit unknown field conditions.
@@ -213,3 +214,49 @@ def generate(root, generated, profile_path, manifest_path, order, canonical):
     }
     generated[PATH] = data
     generated[manifest_path] = canonical(manifest)
+
+def add_sacred_antler_profile(root, records, order):
+    from qengine_reward_item_profiles import capture
+
+    # Crystal 201189f8 data/items/items.xml:43832–43836 and the pinned client facts.
+    (profile,) = capture(root, {22009})["records"]
+    if profile["admission"]["stack_class"] != "NonStackable":
+        raise ValueError("Sacred Antler Talisman must be nonstackable")
+    omit_unknown_attributes(profile)
+    key = profile["production_definition"]["production_key"]
+    existing = [row for row in records if row["production_definition"]["production_key"] == key]
+    if existing:
+        if existing != [profile]:
+            raise ValueError("conflicting Sacred Antler Talisman update")
+    else:
+        records.append(profile)
+        records.sort(key=order)
+
+
+if __name__ == "__main__":
+    import argparse
+    from pathlib import Path
+    import sys
+    sys.path.insert(0, str(Path(__file__).resolve().parent))
+    from import_spell_families import canonical_bytes
+    from register_spell_families import NATIVE_MANIFEST, provider_order
+
+    parser = argparse.ArgumentParser(description="Publish the Sacred Antler Talisman Item update.")
+    parser.add_argument("--check", action="store_true")
+    args = parser.parse_args()
+    root = Path(__file__).resolve().parents[2]
+    update_path = root / PATH
+    manifest_path = root / NATIVE_MANIFEST
+    updates = json.loads(update_path.read_bytes())
+    manifest = json.loads(manifest_path.read_bytes())
+    if updates["base_sha256"] != manifest["item_profiles"]["sha256"]:
+        raise ValueError("Item updates do not bind the current provider")
+    add_sacred_antler_profile(root, updates["records"], provider_order)
+    data = canonical_bytes(updates)
+    manifest["item_profile_updates"]["sha256"] = hashlib.sha256(data).hexdigest()
+    for path, expected in ((update_path, data), (manifest_path, canonical_bytes(manifest))):
+        if args.check:
+            if path.read_bytes() != expected:
+                raise SystemExit(f"stale Sacred Antler Talisman update: {path}")
+        else:
+            path.write_bytes(expected)
