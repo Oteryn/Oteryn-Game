@@ -1,7 +1,8 @@
 //! Production delegation to the existing mechanic owners.
 
 use crate::gameplay_transport::connection::{
-    AchievementNoticeObservation, LookReply, SelectedCapabilities, UseCommand,
+    AchievementNoticeObservation, ActivityScopeProjection, LookReply, SelectedCapabilities,
+    UseCommand,
 };
 use crate::gameplay_transport::item_view::ItemKey;
 use crate::gameplay_transport::*;
