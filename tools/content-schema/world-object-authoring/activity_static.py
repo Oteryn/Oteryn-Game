@@ -364,7 +364,9 @@ def compose_terrain_notes(notes):
         "",
         notes,
     )
-    notes = notes.replace(soulpit_static.NOTE, "").replace(TRAVERSAL_NOTES["Terrain"], "")
+    notes = notes.replace(soulpit_static.NOTE, "").replace(
+        TRAVERSAL_NOTES["Terrain"], ""
+    )
     if classic_quest_ground.NOTE in notes:
         notes = notes.replace(classic_quest_ground.NOTE, "") + classic_quest_ground.NOTE
     return notes + NOTE + soulpit_static.NOTE + TRAVERSAL_NOTES["Terrain"]
