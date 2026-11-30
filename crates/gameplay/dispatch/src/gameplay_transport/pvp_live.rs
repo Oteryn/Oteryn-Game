@@ -856,7 +856,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(swing_read_error)?;
                     #[cfg(test)]
                     super::attack::io_test::pause(super::attack::io_test::Phase::Pvp).await;
-                    storage::lock_swing_guild_membership(&mut tx).await?;
+                    prepared.actors.lock_guild_membership(&mut tx).await?;
                     let Some(mut legality) = prepared
                         .read_legality(&mut tx, owner, &authority, room)
                         .await?

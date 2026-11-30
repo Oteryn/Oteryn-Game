@@ -317,7 +317,7 @@ async fn wait_for_white_skull_expiry(h: &Harness) -> TestResult {
     Ok(())
 }
 
-async fn seed_swing_guild(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> TestResult {
+async fn seed_swing_guild(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>, leader: u8) -> TestResult {
     let guild = id(81);
     sqlx::query("INSERT INTO game_guilds(guild_id,world_id,name,state,formation_deadline,revision,created_at)
         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,'Fixture Guard',2,0,1,1)")
@@ -327,11 +327,16 @@ async fn seed_swing_guild(tx: &mut sqlx::Transaction<'_, sqlx::Postgres>) -> Tes
         .bind(guild.as_slice()).execute(&mut **tx).await?;
     sqlx::query("INSERT INTO game_guild_members(character_id,guild_id,rank_level,joined_at)
         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,1)")
-        .bind(id(41).as_slice()).bind(guild.as_slice()).execute(&mut **tx).await?;
+        .bind(id(leader).as_slice()).bind(guild.as_slice()).execute(&mut **tx).await?;
+    let leadership = sqlx::query("INSERT INTO game_account_guild_leadership(account_id,guild_id,character_id)
+        SELECT account_id,encode($2,'hex')::uuid,character_id FROM game_character_roots
+        WHERE character_id=encode($1,'hex')::uuid")
+        .bind(id(leader).as_slice()).bind(guild.as_slice()).execute(&mut **tx).await?;
+    assert_eq!(leadership.rows_affected(), 1);
     sqlx::query("INSERT INTO game_guild_invitations(guild_id,character_id,inviter,expires_at)
         VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,
                (EXTRACT(EPOCH FROM clock_timestamp()) * 1000)::bigint + 60000)")
-        .bind(guild.as_slice()).bind(id(101).as_slice()).bind(id(41).as_slice())
+        .bind(guild.as_slice()).bind(id(101).as_slice()).bind(id(leader).as_slice())
         .execute(&mut **tx).await?;
     Ok(())
 }
@@ -416,8 +421,9 @@ async fn paid_splash(
         let generation = owner.runtime.lock().await.binding().scope_generation().get();
         seed_group_retaliation(&mut tx, generation, victim, second_shooter).await?;
     }
-    if matches!(mode, 57..=59) {
-        seed_swing_guild(&mut tx).await?;
+    if matches!(mode, 57..=60) {
+        let leader = if mode == 60 { SPLASH_SECOND_SHOOTER } else { 41 };
+        seed_swing_guild(&mut tx, leader).await?;
     }
     if mode == 56 {
         mark_pvp_target(&mut tx, 101).await?;
@@ -490,6 +496,19 @@ async fn paid_splash(
             .execute(&h.pool).await?;
         assert_eq!(owner.select_attack_target(actor, session, 2, Some(victim_ref)).await,
             attack::AttackIntentDisposition::Ok, "both possible white-skull states permit Red Fist");
+        return Ok(());
+    }
+    if mode == 60 {
+        let mut writer = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *writer).await?;
+        // Hold the membership write open through the real selection and publication.
+        let written = sqlx::query("DELETE FROM game_guild_members WHERE character_id=encode($1,'hex')::uuid")
+            .bind(id(SPLASH_SECOND_SHOOTER).as_slice()).execute(&mut *writer).await?;
+        assert_eq!(written.rows_affected(), 1);
+        let disposition = owner.select_attack_target(actor, session, 2, Some(victim_ref)).await;
+        writer.rollback().await?;
+        assert_eq!(disposition, attack::AttackIntentDisposition::Ok);
+        assert_eq!(owner.observe_actor_combat_state(actor, session).await.ok_or("shooter")?.target, Some(victim_ref));
         return Ok(());
     }
     if mode == 57 {
@@ -600,13 +619,14 @@ async fn paid_splash(
             sqlx::query_scalar::<_, i64>("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
                 .bind(id(71).as_slice()).fetch_one(&h.pool).await
         };
-        let _deadline = h.root.boot_pass_deadline(Duration::from_secs(5));
+        let budget = crate::durability::DB_PASS_DEADLINE;
         if mode == 55 {
             sqlx::query("INSERT INTO game_character_pvp_state(character_id,world_id,skull,skull_until)
-                VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,2,clock_timestamp()+interval '2 seconds')
+                VALUES(encode($1,'hex')::uuid,encode($2,'hex')::uuid,2,clock_timestamp()+make_interval(secs => $3))
                 ON CONFLICT (character_id) DO UPDATE SET skull=EXCLUDED.skull, skull_until=EXCLUDED.skull_until,
                     revision=game_character_pvp_state.revision+1")
-                .bind(id(101).as_slice()).bind(id(42).as_slice()).execute(&h.pool).await?;
+                .bind(id(101).as_slice()).bind(id(42).as_slice()).bind((budget / 2).as_secs_f64())
+                .execute(&h.pool).await?;
         }
         let phase = if mode == 55 { Phase::PvpFinal } else { Phase::Payment };
         let (entered, resume) = io_test::arm(phase);
@@ -620,7 +640,7 @@ async fn paid_splash(
                             .bind(id(101).as_slice()).fetch_one(&h.pool).await
                     };
                     assert!(!expired().await?, "the first impact staged during the black skull");
-                    tokio::time::timeout(Duration::from_secs(4), async {
+                    tokio::time::timeout(budget, async {
                         while !expired().await? {
                             tokio::time::sleep(Duration::from_millis(20)).await;
                         }
@@ -636,6 +656,8 @@ async fn paid_splash(
         });
         changed?;
         if mode == 55 {
+            assert_eq!(ammo().await?, 9, "the first attempt already paid for the shot");
+            assert_eq!(health(owner, victim).await?, before, "the expired skull invalidated the staged damage");
             owner.drain_auto_attacks_at(now).await;
             let after = health(owner, victim).await?;
             assert!(after < before, "the paid impact must land after black skull expires");
@@ -649,6 +671,7 @@ async fn paid_splash(
             assert_eq!(health(owner, victim).await?, before);
             if mode == 58 {
                 assert_eq!(ammo().await?, 10, "joining the shooter's guild before payment preserves ammunition");
+                assert_eq!(owner.observe_actor_combat_state(actor, session).await.ok_or("shooter")?.target, None, "the refreshed relation rejected the held target");
             } else {
                 assert_eq!(ammo().await?, 9);
                 let runtime = owner.runtime.lock().await;
@@ -1323,7 +1346,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             28 => Some(SplashCase::BusyHolder),
             30 => Some(SplashCase::FullLedger),
             31 => Some(SplashCase::FullAggression),
-            17..=26 | 32..=34 | 37..=38 | 40..=46 | 48..=59 => Some(SplashCase::LatePayment),
+            17..=26 | 32..=34 | 37..=38 | 40..=46 | 48..=60 => Some(SplashCase::LatePayment),
             _ => None,
         };
         if splash.is_some() {

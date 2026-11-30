@@ -349,12 +349,38 @@ async fn read_social_facts(
     Ok(SocialFacts { same_party, group, group_aggressors, war })
 }
 
-/// Protect both present and absent membership from concurrent join, leave or cleanup.
-/// NOWAIT keeps a guild writer from holding up the combat transaction.
-pub async fn lock_swing_guild_membership(tx: &mut Transaction<'_, Postgres>) -> std::result::Result<(), DurabilityError> {
-    sqlx::query("LOCK TABLE game_guild_members IN SHARE MODE NOWAIT")
-        .execute(&mut **tx).await?;
-    Ok(())
+impl PreparedPvpActors {
+    /// Fence the guild membership that can affect this swing, including an absent membership.
+    pub async fn lock_guild_membership(
+        &self,
+        tx: &mut Transaction<'_, Postgres>,
+    ) -> std::result::Result<(), DurabilityError> {
+        let attacker = self.source.2.character_id();
+        let target = self.target.2.character_id();
+        // Accept and Found lock the joining character's root even when no membership exists.
+        sqlx::query(
+            "SELECT 1 FROM game_character_roots
+             WHERE character_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)
+             ORDER BY character_id FOR KEY SHARE NOWAIT",
+        )
+        .bind(attacker.as_bytes().as_slice())
+        .bind(target.as_bytes().as_slice())
+        .execute(&mut **tx)
+        .await?;
+        // Guild writers lock the parent before changing membership. The attacker's guild
+        // also protects the allies used for group retaliation. Read facts after both locks.
+        sqlx::query(
+            "SELECT 1 FROM game_guilds WHERE guild_id IN (
+                 SELECT guild_id FROM game_guild_members
+                 WHERE character_id IN (encode($1,'hex')::uuid,encode($2,'hex')::uuid)
+             ) ORDER BY guild_id FOR SHARE NOWAIT",
+        )
+        .bind(attacker.as_bytes().as_slice())
+        .bind(target.as_bytes().as_slice())
+        .execute(&mut **tx)
+        .await?;
+        Ok(())
+    }
 }
 
 impl LivePvpFacts {
@@ -369,7 +395,7 @@ impl LivePvpFacts {
         if !acquired {
             return Err(DurabilityError::RootUnavailable.into());
         }
-        lock_swing_guild_membership(tx).await?;
+        prepared.lock_guild_membership(tx).await?;
         let social = read_social_facts(tx, prepared, &self.attacker, &self.target).await?;
         self.same_party = social.same_party;
         self.relation.same_party_or_guild = Some(social.group);

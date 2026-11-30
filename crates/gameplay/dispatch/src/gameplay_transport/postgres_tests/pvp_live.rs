@@ -255,3 +255,8 @@ fn pvp_live_ammo_reproves_guild_membership() -> TestResult {
 fn pvp_live_blast_leech_reproves_guild_membership() -> TestResult {
     super::item_look_fixtures::large_stack(|| scenario(59))
 }
+
+#[test]
+fn pvp_live_selection_allows_unrelated_guild_write() -> TestResult {
+    super::item_look_fixtures::large_stack(|| scenario(60))
+}
