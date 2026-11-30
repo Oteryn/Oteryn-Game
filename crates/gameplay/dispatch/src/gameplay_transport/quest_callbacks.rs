@@ -134,6 +134,8 @@ pub(super) struct PendingCallbacks {
     #[cfg(test)]
     pub(super) interrupt_after_commit: std::sync::atomic::AtomicBool,
     #[cfg(test)]
+    pub(super) rookie_revision_wait: tokio::sync::Notify,
+    #[cfg(test)]
     pub(super) shared_switch_occurred_test: std::sync::Mutex<Option<i64>>,
 }
 
@@ -905,6 +907,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                             false
                         }
                     };
+                    drop(slot);
                     if current_session {
                         self.refresh_grizzly_kill_snapshot(pending.session).await;
                         self.refresh_native_objective_snapshot(pending.session)
@@ -1594,24 +1597,39 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             } else {
                 None
             };
-            let permit = match selection_permit {
-                Some(permit) => permit,
-                None => match self.spell_lane_permit().await {
+            let (permit, fence, mut slot) = loop {
+                let permit = match selection_permit.take() {
                     Some(permit) => permit,
-                    None => return UseDisposition::Rejected,
-                },
-            };
-            let fence = if !rookie && character_fence_required(callback) {
-                self.current_quest_fence(command.game_session_id).await.ok().flatten()
-            } else {
-                rookie_fence
-            };
-            if fence.is_some_and(|f| command.item_fence != Some(f.item_fence())) {
-                return UseDisposition::Rejected;
-            }
-            let mut slot = match fence {
-                Some(f) => Some(self.revision_sequencer.acquire(f.character_id).await),
-                None => None,
+                    None => match self.spell_lane_permit().await {
+                        Some(permit) => permit,
+                        None => return UseDisposition::Rejected,
+                    },
+                };
+                let fence = if !rookie && character_fence_required(callback) {
+                    self.current_quest_fence(command.game_session_id).await.ok().flatten()
+                } else {
+                    rookie_fence
+                };
+                if fence.is_some_and(|f| command.item_fence != Some(f.item_fence())) {
+                    return UseDisposition::Rejected;
+                }
+                let slot = match fence {
+                    Some(f) if rookie => {
+                        let Some(slot) = self.revision_sequencer.try_acquire(f.character_id) else {
+                            // Keep lane-before-slot ordering without holding the lane
+                            // while a Character checkpoint or other writer owns the slot.
+                            drop(permit);
+                            #[cfg(test)]
+                            self.states.quest_callbacks.rookie_revision_wait.notify_one();
+                            drop(self.revision_sequencer.acquire(f.character_id).await);
+                            continue;
+                        };
+                        Some(slot)
+                    }
+                    Some(f) => Some(self.revision_sequencer.acquire(f.character_id).await),
+                    None => None,
+                };
+                break (permit, fence, slot);
             };
             let observation=match self.observe_stateless_world_callback(
                 &permit,fence,actor,command.game_session_id,map,callback,resolved.placement_key,target.expected_revision,None,
@@ -1736,7 +1754,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await;
             drop(states);
             drop(runtime);
-            if let (Some(staged), Some(fence), Some(slot)) = (rookie_publication, fence, slot.as_mut()) {
+            if let Some(staged) = rookie_publication {
+                let (Some(fence), Some(slot)) = (fence, slot) else {
+                    return UseDisposition::Rejected;
+                };
                 publication.store(true, std::sync::atomic::Ordering::Relaxed);
                 drop(permit);
                 return Box::pin(self.commit_rookie_use(map, callback, fence, slot, staged)).await;

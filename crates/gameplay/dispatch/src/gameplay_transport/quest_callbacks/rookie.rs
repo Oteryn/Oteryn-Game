@@ -23,7 +23,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         map: &BundleMap,
         callback: &Callback,
         fence: CurrentCharacterGameplayFence,
-        slot: &mut RevisionSlot,
+        mut slot: RevisionSlot,
         staged: Staged,
     ) -> UseDisposition {
         let Some(catalogue) = &self.quest_catalogue else {
@@ -71,8 +71,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
 
         let session = fence.game_session_id;
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
+        let (runtime, states) = loop {
+            let runtime = self.runtime.lock().await;
+            if let Ok(states) = self.states.spell_states.try_lock() {
+                break (runtime, states);
+            }
+            drop(runtime);
+            drop(self.states.spell_states.lock().await);
+        };
         let current_session = session_is_current(&runtime, staged.actor, fence);
         let current_placement = current_session
             && !states.is_dead(staged.actor)
@@ -132,6 +138,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
                 drop(states);
                 drop(runtime);
+                drop(slot);
                 if current_session && owns_record {
                     self.refresh_grizzly_kill_snapshot(session).await;
                     self.refresh_native_objective_snapshot(session).await;

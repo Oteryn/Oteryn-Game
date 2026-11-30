@@ -54,6 +54,16 @@ class M09Rewards(unittest.TestCase):
                 self.assertGreaterEqual(track['max'], max(guard['maximum'], guard['set']))
         self.assertEqual(tracks[m.TRACK+'mission11']['initial'], -1)
 
+    def test_rookie_authoring_validates_level_range(self):
+        document = m.outputs()['content/quests/npc-callbacks/m09-rookie.json']
+        start = next(c for c in document['callbacks'] if c['key'].endswith('mission02-start'))
+        cap = start['maximum_level']
+        start['minimum_level'] = cap
+        qengine_rewards.validate_callbacks(document)
+        start['minimum_level'] = cap + 1
+        with self.assertRaisesRegex(ValueError, 'invalid level range'):
+            qengine_rewards.validate_callbacks(document)
+
     def test_every_reward_has_an_admitted_native_item_profile(self):
         profiles = json.loads((m.ROOT/
             'content/items/definitions/spell-native-profiles.json').read_bytes())

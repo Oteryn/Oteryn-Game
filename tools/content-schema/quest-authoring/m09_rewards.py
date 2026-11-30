@@ -109,7 +109,8 @@ def outputs():
     return {
         'content/quests/npc-callbacks/m09-rookie.json':
             {'schema': 1, 'callbacks': [*rookie_callbacks, callback]},
-        'content/quests/npc-offers/m09-rookie.json': {'schema': 1, 'offers': [*rookie_offers, offer]},
+        # Vascalir's first eligible 'yes' offer must preserve Mission 11's topic.
+        'content/quests/npc-offers/m09-rookie.json': {'schema': 1, 'offers': [offer, *rookie_offers]},
         'content/quests/world-callbacks/m09-treasure.json':
             {'schema': 1, 'callbacks': chests},
         'content/dialogues/quests/m09-rookie-greetings.json': {'schema': 1, 'npcs': [{

@@ -1873,7 +1873,7 @@ fn scenario_case(
                 18
             } else if tower_defence {
                 4
-            } else if too_hot_research || (rookie && variant == "contention") {
+            } else if too_hot_research || (rookie && matches!(variant, "contention" | "slot-contention")) {
                 // Rookie contention uses two player slots and Vascalir's slot.
                 3
             } else if name == "classic-quests-npc" {
@@ -2267,7 +2267,7 @@ fn scenario_case(
         }
         owner.admit_quest_session(&admitted).await;
         if rookie {
-            Box::pin(super::super::m09_rookie::exercise(
+            Box::pin(super::super::m09_rookie_fixtures::exercise(
                 &mut owner, &admitted, &h, &callback, variant,
             )).await?;
         } else if koshei {
