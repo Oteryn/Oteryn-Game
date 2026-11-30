@@ -88,10 +88,36 @@ pub(super) async fn scenario(
     if source_id == 2603 {
         super::super::achievement_granters::seed_progress(h, vanity, 299).await?;
     }
+    if matches!(case, Case::Decoration(31500, 31505)) {
+        // Model an earlier commission on the current character. All USE guards
+        // remain active on the separate, real owner transaction below.
+        let mut tx = h.pool.begin().await?;
+        sqlx::query("SET LOCAL session_replication_role=replica")
+            .execute(&mut *tx).await?;
+        sqlx::query(
+            "INSERT INTO game_character_quest_tracks
+             (character_id,track_key,quest_key,value,committed_character_revision)
+             SELECT character_id,$1,$2,4,character_revision FROM game_character_roots
+             WHERE character_id=encode($3,'hex')::uuid",
+        )
+        .bind("oteryn:quest-progress/crystalserver/outfit_quest/golden_outfit")
+        .bind("oteryn:quest.golden_outfits_quest")
+        .bind(id(41).as_slice())
+        .execute(&mut *tx).await?;
+        tx.commit().await?;
+    }
     let result = owner
         .root
         .consume_transform_in_house(owner.holder, context.clone(), request.clone(), native)
         .await?;
+    if matches!(case, Case::Decoration(31500, 0)) {
+        assert_eq!(result.disposition, UseDisposition::NotPossible);
+        assert!(!result.fresh);
+        assert_eq!(item(h).await?, *before);
+        assert_eq!(custody(h).await?, old_custody);
+        assert_eq!(receipts(h).await?, 0);
+        return Ok(());
+    }
     if let Case::CarpetTile { other, removed } = case {
         if !removed {
             assert_eq!(result.disposition, UseDisposition::NotPossible);

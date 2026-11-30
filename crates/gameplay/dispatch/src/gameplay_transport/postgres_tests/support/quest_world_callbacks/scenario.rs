@@ -3208,8 +3208,16 @@ fn scenario_case(
             ))
             .await?;
         } else if name == "questpc7-golden" {
-            if variant == "legacy" {
-                super::super::questpc7_golden_fixtures::legacy(&mut owner, &mut admitted, &h, &authority).await?;
+            let commissioner = match variant {
+                "legacy" => Some("oteryn:npc.king_tibianus"),
+                "queen" => Some("oteryn:npc.queen_eloise"),
+                "emperor" => Some("oteryn:npc.emperor_kruzak"),
+                _ => None,
+            };
+            if let Some(npc) = commissioner {
+                super::super::questpc7_golden_fixtures::legacy(
+                    &mut owner, &mut admitted, &h, &authority, npc,
+                ).await?;
             } else {
                 super::super::questpc7_golden_fixtures::exercise(&mut owner, &mut admitted, &h, &authority)
                     .await?;

@@ -53,7 +53,45 @@ struct NativeTransform {
     donor: String,
     #[serde(default)]
     noop: bool,
+    requires_progress: Option<Vec<ProgressRequirement>>,
 }
+#[derive(Debug, Deserialize)]
+struct ProgressRequirement {
+    track: String,
+    minimum: i64,
+}
+
+pub(in crate::durability) async fn transform_allowed(
+    tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
+    character: crate::domain::CharacterId,
+    key: &str,
+) -> Result<bool, DurabilityError> {
+    let Some(id) = item_id(key) else {
+        return Ok(false);
+    };
+    let rules = catalogue()?;
+    let Some(requirements) = rules.native_transforms.iter()
+        .find(|rule| rule.item_id == id && rule.kind == "USE")
+        .and_then(|rule| rule.requires_progress.as_ref())
+    else {
+        return Ok(true);
+    };
+    let tracks: Vec<_> = requirements.iter().map(|rule| rule.track.as_str()).collect();
+    let minima: Vec<_> = requirements.iter().map(|rule| rule.minimum).collect();
+    sqlx::query_scalar(
+        "SELECT EXISTS(SELECT 1 FROM game_character_quest_tracks t
+         JOIN unnest($2::text[], $3::bigint[]) AS r(track, minimum)
+         ON t.track_key = r.track AND t.value >= r.minimum
+         WHERE t.character_id = encode($1,'hex')::uuid LIMIT 1)",
+    )
+    .bind(character.as_bytes().as_slice())
+    .bind(tracks)
+    .bind(minima)
+    .fetch_one(&mut **tx)
+    .await
+    .map_err(Into::into)
+}
+
 #[derive(Debug, Deserialize)]
 struct BedKit {
     item_id: u32,
@@ -63,6 +101,12 @@ struct BedKit {
     effect_id: u16,
     effect_binding: String,
 }
+#[derive(Debug, Deserialize)]
+struct CompletionKit {
+    quest: String,
+    target: u32,
+}
+
 #[derive(Debug, Deserialize)]
 struct Catalogue {
     schema: String,
@@ -77,6 +121,7 @@ struct Catalogue {
     magic_trees: Vec<Tree>,
     bed_kits: Vec<BedKit>,
     native_transforms: Vec<NativeTransform>,
+    completion_kits: Vec<CompletionKit>,
 }
 
 fn catalogue() -> Result<&'static Catalogue, DurabilityError> {
@@ -87,6 +132,10 @@ fn catalogue() -> Result<&'static Catalogue, DurabilityError> {
             && rules.crystal_commit == "201189f871d23597b82caf88fd611454a2ddefb8"
             && !rules.mirror.speech.is_empty()).then_some(rules)
     }).as_ref().ok_or(DurabilityError::InvalidStoredState)
+}
+
+pub(in crate::durability) fn completion_kit(quest: &str) -> Result<Option<u32>, DurabilityError> {
+    Ok(catalogue()?.completion_kits.iter().find(|rule| rule.quest == quest).map(|rule| rule.target))
 }
 
 fn item_id(key: &str) -> Option<u32> {
@@ -399,6 +448,11 @@ pub(super) async fn plan(
                     "USE"
                 }
     }) {
+        if context.rotation.is_none()
+            && !transform_allowed(tx, context.fence.character_id, &definition.production_key).await?
+        {
+            return Ok(Some(Err(UseDisposition::NotPossible)));
+        }
         // Crystal Game::transformItem game.cpp:3054-3057 returns the original
         // item for an unavailable target. Do not invent a canonical identity,
         // receipt mutation, revision bump or item audit for that source NOOP.
@@ -481,4 +535,29 @@ pub(super) async fn plan(
         effects,
         extra_inputs: Vec::new(),
     })))
+}
+
+#[cfg(test)]
+mod tests {
+    use super::catalogue;
+
+    #[test]
+    fn golden_display_has_independent_gated_use_cycles() -> Result<(), Box<dyn std::error::Error>> {
+        let rules = &catalogue()?.native_transforms;
+        let golden = |id, kind| rules.iter().find(|row| row.item_id == id && row.kind == kind);
+        for start in 31509..=31512 {
+            let mut current = start;
+            for step in 1..=4 {
+                let rule = golden(current, "USE").ok_or("missing display USE")?;
+                assert_eq!(rule.requires_progress.as_ref().map(Vec::len), Some(2));
+                assert_ne!(
+                    rule.target,
+                    golden(current, "ROTATE").ok_or("missing orientation")?.target
+                );
+                current = rule.target;
+                assert_eq!(current == start, step == 4);
+            }
+        }
+        Ok(())
+    }
 }
