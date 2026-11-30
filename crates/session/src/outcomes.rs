@@ -85,6 +85,8 @@ pub struct AttackOutcome {
     pub command_id: u64,
     pub status: CommandStatus,
     pub disposition: AttackIntentDisposition,
+    /// The server deferred the command before changing combat state.
+    pub retryable: bool,
     pub result_server_sequence: u64,
 }
 

@@ -336,13 +336,19 @@ fn invisibility_case<const WITH_OBSERVER: bool>() -> TestResult {
                     legacy.bindings.is_empty(),
                     "visibility is independent of empty-outfit capability"
                 );
+                // A known invisible target must resolve without waiting for equipment.
+                let mut equipment = h.pool.begin().await?;
+                sqlx::query("LOCK TABLE game_item_instances IN ACCESS EXCLUSIVE MODE")
+                    .execute(&mut *equipment)
+                    .await?;
                 assert_eq!(
                     owner
                         .attack_target(observer, observer_session, 2, Some(entity))
-                        .await,
+                        .await?,
                     oteryn_protocol_oteryn::attack::AttackIntentDisposition::TargetNotVisible,
                     "a known entity reference cannot bypass invisibility"
                 );
+                equipment.rollback().await?;
             }
             owner.clock_origin -= std::time::Duration::from_secs(2);
             owner.drain_monster_melee().await;

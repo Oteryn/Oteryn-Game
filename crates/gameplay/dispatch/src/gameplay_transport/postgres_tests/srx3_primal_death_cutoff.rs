@@ -574,7 +574,7 @@ fn run_actual_primal_core_cutoff(pod_expiry_case: bool, lock_normal_read: bool) 
                 let view = owner.runtime_view(&registered);
                 assert_eq!(
                     view.select_attack_target(actor, admitted.game_session_id, 934, Some(target))
-                        .await,
+                        .await?,
                     oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
                 );
                 // The normal physical owner creates the lethal core queue entry;

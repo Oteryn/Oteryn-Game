@@ -665,7 +665,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             }
         };
         assert_eq!(
-            owner.select_attack_target(actor, session, 9, Some(entity)).await,
+            owner.select_attack_target(actor, session, 9, Some(entity)).await?,
             oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
         );
     }
@@ -707,7 +707,7 @@ async fn scenario_inner(admin: String, plan: Plan) -> TestResult {
             assert_eq!(
                 owner
                     .select_attack_target(actor, session, 9, Some(entity))
-                    .await,
+                    .await?,
                 oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok,
             );
         }

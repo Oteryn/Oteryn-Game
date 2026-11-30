@@ -122,8 +122,8 @@ impl FreshAdmissionAuthority for GuardAuthority {
         _: GameSessionId,
         _: u64,
         _: Option<WireEntityRef>,
-    ) -> AttackIntentDisposition {
-        AttackIntentDisposition::Ok
+    ) -> Result<AttackIntentDisposition, crate::durability::DurabilityError> {
+        Ok(AttackIntentDisposition::Ok)
     }
 
     async fn cyclopedia_character_command(

@@ -115,7 +115,7 @@ pub(super) async fn exercise(
     let mut now = view.owner_now().get();
     assert_eq!(
         view.select_attack_target(player, admitted.game_session_id, 944, Some(target))
-            .await,
+            .await?,
         AttackIntentDisposition::Ok
     );
     let modes = FightModes {

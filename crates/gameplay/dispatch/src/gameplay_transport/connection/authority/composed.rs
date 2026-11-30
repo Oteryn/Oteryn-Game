@@ -1,5 +1,6 @@
 //! Production delegation to the existing mechanic owners.
 
+use crate::durability::DurabilityError;
 use crate::gameplay_transport::connection::{
     AchievementNoticeObservation, SelectedCapabilities, UseCommand,
 };
@@ -1899,7 +1900,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         game_session_id: GameSessionId,
         command_id: u64,
         target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
-    ) -> oteryn_protocol_oteryn::attack::AttackIntentDisposition {
+    ) -> Result<oteryn_protocol_oteryn::attack::AttackIntentDisposition, DurabilityError> {
         self.select_attack_target(actor, game_session_id, command_id, target)
             .await
     }

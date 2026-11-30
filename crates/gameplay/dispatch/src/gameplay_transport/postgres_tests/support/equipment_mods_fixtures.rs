@@ -538,7 +538,7 @@ impl FreshAdmissionAuthority for WireOwner<'_, '_, '_, '_> {
         session: GameSessionId,
         command: u64,
         target: Option<EntityRef>,
-    ) -> AttackIntentDisposition {
+    ) -> Result<AttackIntentDisposition, crate::durability::DurabilityError> {
         self.0.attack_target(actor, session, command, target).await
     }
 }

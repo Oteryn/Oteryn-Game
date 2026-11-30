@@ -152,6 +152,15 @@ impl From<character_equipment::EquipmentError> for PvpRefusal {
     }
 }
 
+pub(super) fn retryable_pvp(error: &DurabilityError) -> bool {
+    matches!(
+        error,
+        DurabilityError::RootUnavailable
+            | DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)
+    )
+}
+
 fn pvp_tile_refusal(error: crate::spell::world_execution::WorldRelocationError) -> PvpRefusal {
     match error {
         crate::spell::world_execution::WorldRelocationError::Items(error) => error.into(),
@@ -307,6 +316,7 @@ impl PvpSwingTarget<'_> {
 pub(super) struct PvpSwingProtection<'a> {
     pub(super) target: PvpSwingTarget<'a>,
     pub(super) spends: BTreeSet<[u8; 16]>,
+    pub(super) block: Option<super::attack::PvpBlock>,
 }
 
 /// Exact staged swing retained across a cancelled or unknown SQL COMMIT.
@@ -317,6 +327,7 @@ pub struct PendingPvpHit {
     player: PlayerBatchPreflight,
     target_character: [u8; 16],
     expired_equipment_of: Option<GameSessionId>,
+    block: Option<super::attack::PvpBlock>,
     ordinal: u16,
     binding: [u8; 32],
 }
@@ -328,7 +339,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     #[allow(clippy::too_many_arguments)]
     pub(super) async fn pvp_selection_allowed(
         &self,
-        permit: &SpellLanePermit,
+        permit: Option<&SpellLanePermit>,
         runtime: &ChannelRuntimeV1,
         states: &ChannelSpellStates,
         room: Option<&QualifiedNativeEntryRoom>,
@@ -336,24 +347,26 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: crate::foundation::GameSessionId,
         command_id: u64,
         target: Option<oteryn_protocol_oteryn::world_spatial_entities::EntityRef>,
-        equipment: Option<&StagedPvpEquipment>,
-    ) -> bool {
-        let Some(named) = target else { return true };
+        equipment: Result<Option<StagedPvpEquipment>, DurabilityError>,
+    ) -> Result<bool, DurabilityError> {
+        let Some(named) = target else { return Ok(true) };
         let visible = runtime.visible_entities();
         let Some(player) = visible.players.iter().find(|p| {
             p.actor.placement_identity() == named.identity && p.generation == named.generation
         }) else {
-            return equipment.is_none();
+            return Ok(true);
         };
         if player.actor == actor {
-            return true;
+            return Ok(true);
         }
         let Some(room) = room else {
-            return false;
+            return Ok(false);
         };
+        let permit = permit.ok_or(DurabilityError::RootUnavailable)?;
+        let equipment = equipment?;
         let modes = self.states.attack.lock().await.expert_modes(actor, session);
         let Ok(id) = crate::foundation::CommandId::new(command_id) else {
-            return false;
+            return Ok(false);
         };
         let objects = self.door.lock().await;
         self.pvp_target_legal(
@@ -366,12 +379,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             player.actor,
             CommandRef::new(session, id),
             modes,
-            equipment,
+            equipment.as_ref(),
             #[cfg(test)]
             faults::EquipmentCheckpoint::Selection,
         )
         .await
-        .is_ok_and(|result| result.is_some())
+        .map(|result| result.is_some())
     }
 
     /// A source-fenced transaction is also used for target selection: no receipt or damage there.
@@ -391,9 +404,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)] checkpoint: faults::EquipmentCheckpoint,
     ) -> Result<Option<PvpSwingTarget<'a>>, DurabilityError> {
         #[cfg(test)]
-        faults::equipment_read(checkpoint).await;
+        if checkpoint != faults::EquipmentCheckpoint::Selection {
+            faults::equipment_read(checkpoint).await;
+        }
+        if states.player_hidden_from(runtime, actor, target, self.owner_now()) {
+            return Ok(None);
+        }
         let Some(fence) = self
-            .current_quest_fence_durable(command.game_session_id())
+            .root
+            .with_periodic_lock_budget(self.current_quest_fence_durable(command.game_session_id()))
             .await?
         else {
             return Ok(None);
@@ -407,7 +426,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         pass.run_with_context(&mut context, move |holder, deadline, ctx| {
             Box::pin(async move {
                 let (owner, permit, runtime, states, room, objects, equipment) = ctx;
-                let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
+                let mut tx = owner
+                    .root
+                    .with_periodic_lock_budget(item_tx::begin_spell_owner_transaction(
+                        holder, deadline,
+                    ))
+                    .await?;
                 let result = async {
                     let authority = item_tx::assert_spell_item_authority_in_transaction(
                         &mut tx,
@@ -468,50 +492,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         digest: [u8; 32],
     ) -> Result<Option<StagedPvpEquipment>, DurabilityError> {
-        let pass = self.root.try_issue_semantic_pass()?;
-        let mut owner = self;
-        pass.run_with_context(&mut owner, move |holder, deadline, owner| {
-            Box::pin(async move {
-                let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                let result = async {
-                    let current =
-                        crate::durability::fresh_admission::FreshAdmissionStore::from_root(
-                            owner.root.clone(),
-                        )
-                        .current_session_in_transaction(&mut tx, session)
-                        .await
-                        .map_err(PvpRefusal::Unavailable)?;
-                    let fence = super::item_fence_of(current).ok_or(PvpRefusal::Illegal)?;
-                    let equipment = character_equipment::read_combat_equipment_in_transaction(
-                        &mut tx,
-                        owner.root,
-                        owner.character,
-                        owner.holder,
-                        &fence,
-                        digest,
-                    )
-                    .await?;
-                    let charges = owner
-                        .active_generation
-                        .and_then(|active| active.native_gameplay())
-                        .and_then(|native| CombatCharges::qualify(&equipment, native));
-                    Ok(StagedPvpEquipment {
-                        actor,
-                        fence,
-                        equipment,
-                        charges,
-                    })
-                }
-                .await;
-                tx.rollback().await?;
-                match result {
-                    Ok(equipment) => Ok(Some(equipment)),
-                    Err(PvpRefusal::Illegal) => Ok(None),
-                    Err(PvpRefusal::Unavailable(error)) => Err(error),
-                }
-            })
-        })
-        .await
+        let read = self
+            .root
+            .observe_movement_equipment(self.character, self.holder, session, digest)
+            .await;
+        let read = match read.map_err(PvpRefusal::from) {
+            Ok(read) => read,
+            Err(PvpRefusal::Illegal) => return Ok(None),
+            Err(PvpRefusal::Unavailable(error)) => return Err(error),
+        };
+        let charges = self
+            .active_generation
+            .and_then(|active| active.native_gameplay())
+            .and_then(|native| CombatCharges::qualify(read.equipment(), native));
+        Ok(Some(StagedPvpEquipment {
+            actor,
+            fence: *read.fence(),
+            equipment: read.equipment().clone(),
+            charges,
+        }))
     }
 
     #[allow(clippy::too_many_arguments)]
@@ -552,7 +551,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(DurabilityError::RootUnavailable);
         }
         let Some(fence) = self
-            .current_quest_fence_durable(batch.command.game_session_id())
+            .root
+            .with_periodic_lock_budget(
+                self.current_quest_fence_durable(batch.command.game_session_id()),
+            )
             .await?
         else {
             return Ok(false);
@@ -600,6 +602,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             player,
             target_character,
             expired_equipment_of: None,
+            block: protection.block,
             ordinal,
             binding,
         };
@@ -617,7 +620,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .run_with_context(&mut context, move |holder, deadline, ctx| {
                 Box::pin(async move {
                     let (owner, runtime, states, objects, window, protection) = ctx;
-                    let mut tx = item_tx::begin_field_owner_transaction(holder, deadline).await?;
+                    let mut tx = owner
+                        .root
+                        .with_periodic_lock_budget(item_tx::begin_field_owner_transaction(
+                            holder, deadline,
+                        ))
+                        .await?;
                     let hit = window.attempt();
                     let authority = match item_tx::assert_spell_item_authority_in_transaction(
                         &mut tx,
@@ -841,6 +849,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         else {
             return;
         };
+        let block = hit.block;
         let (target, ordinal, magnitude) = (effect.target, hit.ordinal, *magnitude);
         match result {
             Ok(true) => {
@@ -851,7 +860,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 };
                 let hit = window.install();
                 if self.install_pvp_hit(&mut runtime, &mut states, hit, checked) {
-                    attack.reconcile_pvp_impact(command, ordinal, target, Some(magnitude));
+                    attack.reconcile_pvp_impact(command, ordinal, target, Some((magnitude, block)));
                     states.owner_wake.notify_one();
                 }
             }
@@ -1031,6 +1040,7 @@ pub(super) mod faults {
     #[derive(Clone, Copy, Debug, PartialEq, Eq)]
     pub(in crate::gameplay_transport) enum EquipmentCheckpoint {
         Selection,
+        DrainStaged,
         PreSwing,
         Impact,
         Commit,

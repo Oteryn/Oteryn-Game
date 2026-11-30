@@ -13,7 +13,9 @@ use crate::foundation::owner_timer::SemanticTimeMicros as OwnerTime;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
 use crate::spell::mana_training::CompiledTrainingFormula;
 use oteryn_gameplay_combat_rules::attack::formulas::DefenceSource;
-use oteryn_gameplay_combat_rules::resolution::player_defence::player_defence_bounds;
+use oteryn_gameplay_combat_rules::resolution::player_defence::{
+    HandDefence, player_defence_bounds,
+};
 use oteryn_gameplay_progression::hit_training::SkillFamily;
 
 pub(in crate::gameplay_transport) struct IncomingCharm<'a> {
@@ -63,6 +65,112 @@ impl ChannelAttackStates {
                 .swung_within_interval(now, constants.attack_interval_micros()),
         ))
     }
+}
+
+/// Defence is calculated before the harm transaction. Its debit belongs to the committed hit.
+#[derive(Debug, Clone, Copy)]
+pub(in crate::gameplay_transport) struct PvpBlock {
+    pub(super) bounds: Option<(u32, u32)>,
+    session: GameSessionId,
+    before: Option<BlockBudget>,
+    budget: BlockBudget,
+    now: SemanticTimeMicros,
+    shield: Option<bool>,
+}
+
+impl ChannelAttackStates {
+    pub(super) fn preview_pvp_block(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        states: &ChannelSpellStates,
+        target: ExactActorRef,
+        session: GameSessionId,
+        now: SemanticTimeMicros,
+    ) -> Option<PvpBlock> {
+        let constants = AttackConstants::checked_in()?;
+        let (hand, skill) = defence_inputs(states, runtime, target, session, now, constants)?;
+        let entry = self.entry(runtime, target, session)?;
+        let before = entry.defence_blocks;
+        let mut budget = before.unwrap_or_else(|| BlockBudget::settled(&constants.block, now));
+        let shield = budget
+            .try_block(&constants.block, now)
+            .then_some(hand.source == DefenceSource::Shield);
+        let bounds = shield.and_then(|_| {
+            player_defence_bounds(
+                constants,
+                hand,
+                skill,
+                FightMode::Offensive,
+                entry
+                    .state
+                    .swung_within_interval(now, constants.attack_interval_micros()),
+            )
+        });
+        Some(PvpBlock {
+            bounds,
+            session,
+            before,
+            budget,
+            now,
+            shield,
+        })
+    }
+
+    #[cfg(test)]
+    pub(in crate::gameplay_transport) fn player_blocks(
+        &self,
+        target: ExactActorRef,
+        session: GameSessionId,
+    ) -> Option<u8> {
+        self.entries
+            .get(self.index(target, session)?)?
+            .defence_blocks
+            .map(|budget| budget.blocks())
+    }
+
+    pub(super) fn commit_pvp_block(
+        &mut self,
+        runtime: &ChannelRuntimeV1,
+        target: ExactActorRef,
+        block: PvpBlock,
+    ) -> Option<(GameSessionId, bool)> {
+        let constants = AttackConstants::checked_in()?;
+        let entry = self.entry(runtime, target, block.session)?;
+        if entry.defence_blocks == block.before {
+            entry.defence_blocks = Some(block.budget);
+        } else if block.shield.is_some()
+            && let Some(budget) = &mut entry.defence_blocks
+        {
+            // A reconciled commit can follow another defence. Preserve that hit's budget.
+            budget.try_block(&constants.block, block.now);
+        }
+        block.shield.map(|shield| (block.session, shield))
+    }
+}
+
+fn defence_inputs(
+    states: &ChannelSpellStates,
+    runtime: &ChannelRuntimeV1,
+    target: ExactActorRef,
+    session: GameSessionId,
+    now: SemanticTimeMicros,
+    constants: &AttackConstants,
+) -> Option<(HandDefence, u32)> {
+    let state = states.get(runtime, target, session)?;
+    let hand = state.equipped_defence()?;
+    let skill = match hand.skill_index {
+        Some(index) => state
+            .swing_skills(index, now.get())?
+            .map_or(constants.starting_skill, |skills| skills.attack),
+        None => 0,
+    };
+    let bonus = state.wheel_battle_instinct(runtime, target, now.get())?;
+    let skill = skill.checked_add(match hand.skill_index {
+        Some(1..=3) => bonus.melee,
+        Some(5) => bonus.shielding,
+        _ => 0,
+    })?;
+    Some((hand, skill))
 }
 
 /// The vitals a monster bite reaches with the player's defence: the spell states' vitals and
@@ -424,20 +532,14 @@ impl CreatureBiteVitals for PlayerBiteVitals<'_> {
         now: OwnerTime,
     ) -> Option<(u32, u32)> {
         let constants = AttackConstants::checked_in()?;
-        let state = self.states.get(runtime, target, target_session)?;
-        let hand = state.equipped_defence()?;
-        let skill = match hand.skill_index {
-            Some(index) => state
-                .swing_skills(index, now.get())?
-                .map_or(constants.starting_skill, |skills| skills.attack),
-            None => 0,
-        };
-        let bonus = state.wheel_battle_instinct(runtime, target, now.get())?;
-        let skill = skill.checked_add(match hand.skill_index {
-            Some(1..=3) => bonus.melee,
-            Some(5) => bonus.shielding,
-            _ => 0,
-        })?;
+        let (hand, skill) = defence_inputs(
+            self.states,
+            runtime,
+            target,
+            target_session,
+            SemanticTimeMicros::from_micros(now.get()),
+            constants,
+        )?;
         let (mode, swung) = self.attack.take_player_block(
             runtime,
             target,

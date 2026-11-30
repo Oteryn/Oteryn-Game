@@ -143,7 +143,7 @@ fn run_ground_case(corrupted: bool, followup: bool) -> TestResult {
                             947 + death_index,
                             Some(target)
                         )
-                        .await,
+                        .await?,
                     oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
                 );
                 owner

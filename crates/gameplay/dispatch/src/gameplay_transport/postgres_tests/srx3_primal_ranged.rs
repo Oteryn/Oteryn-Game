@@ -180,7 +180,7 @@ fn srx3_primal_real_instance_ranged_ammunition_consumes_once_postgres() -> TestR
             );
             assert_eq!(
                 view.select_attack_target(actor, admitted.game_session_id, 947, Some(target))
-                    .await,
+                    .await?,
                 oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
             );
             view.refresh_attack_weapon(actor, admitted.game_session_id)

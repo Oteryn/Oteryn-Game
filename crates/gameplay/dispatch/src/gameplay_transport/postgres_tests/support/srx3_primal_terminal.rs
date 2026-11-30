@@ -105,7 +105,7 @@ pub(super) async fn final_hit(
     }
     assert_eq!(
         view.select_attack_target(actor, admitted.game_session_id, 932, Some(target))
-            .await,
+            .await?,
         oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
     );
     for _ in 0..32 {

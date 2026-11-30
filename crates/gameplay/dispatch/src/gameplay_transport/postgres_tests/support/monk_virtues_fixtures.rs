@@ -537,7 +537,7 @@ pub(super) async fn scenario(
     assert_eq!(
         owner
             .select_attack_target(player.0, player.1, 109, Some(entity))
-            .await,
+            .await?,
         oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
     );
     // The oracle reads the committed allocation, not a possibly older actor cache.

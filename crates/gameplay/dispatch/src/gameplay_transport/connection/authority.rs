@@ -1845,8 +1845,9 @@ pub trait FreshAdmissionAuthority {
         _game_session_id: GameSessionId,
         _command_id: u64,
         _target: Option<WireEntityRef>,
-    ) -> impl Future<Output = AttackIntentDisposition> {
-        async { AttackIntentDisposition::Rejected }
+    ) -> impl Future<Output = Result<AttackIntentDisposition, crate::durability::DurabilityError>>
+    {
+        async { Ok(AttackIntentDisposition::Rejected) }
     }
 
     /// ATTACK-1b: one `FIGHT_MODES_INTENT` (command 12) of the admitted actor.

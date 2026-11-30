@@ -145,7 +145,7 @@ fn cloak_case(replay_after_commit: bool) -> TestResult {
             assert_eq!(
                 owner
                     .select_attack_target(player, admitted.game_session_id, 947, Some(target))
-                    .await,
+                    .await?,
                 oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
             );
             // Reject the first physical callback at its real SQL boundary. The

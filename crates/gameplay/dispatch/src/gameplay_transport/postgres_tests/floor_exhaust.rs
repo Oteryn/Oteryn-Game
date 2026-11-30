@@ -362,7 +362,7 @@ fn pz_exit_scenario(case: PzExit) -> TestResult {
         };
         if matches!(case, PzExit::TargetSelection) {
             assert_eq!(
-                owner.attack_target(actor, session, 1, Some(target)).await,
+                owner.attack_target(actor, session, 1, Some(target)).await?,
                 AttackIntentDisposition::Ok,
                 "a legal target can be selected during PZ exit exhaust",
             );

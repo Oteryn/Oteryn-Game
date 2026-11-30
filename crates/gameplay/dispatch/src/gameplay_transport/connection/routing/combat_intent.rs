@@ -58,11 +58,19 @@ pub(in super::super) async fn route<A: FreshAdmissionAuthority>(
         .target_intents
         .admit(tokio::time::Instant::now());
     match decode_attack_target_intent(command.payload) {
-        Ok(target) if admitted_rate => Dispatch::Attack(
-            authority
-                .attack_target(actor, admitted.game_session_id, command.command_id, target)
-                .await,
-        ),
+        Ok(target) if admitted_rate => match authority
+            .attack_target(actor, admitted.game_session_id, command.command_id, target)
+            .await
+        {
+            Ok(disposition) => Dispatch::Attack(disposition),
+            Err(error) if crate::gameplay_transport::pvp_live::retryable_pvp(&error) => {
+                Dispatch::Reply(
+                    crate::foundation::CommandStatus::Rejected,
+                    oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL.to_vec(),
+                )
+            }
+            Err(_) => Dispatch::Attack(oteryn_protocol_oteryn::attack::AttackIntentDisposition::Rejected),
+        },
         _ => Dispatch::Unregistered,
     }
 }

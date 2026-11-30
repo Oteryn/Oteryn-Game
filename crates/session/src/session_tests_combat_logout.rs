@@ -15,7 +15,11 @@ fn target_ref() -> EntityRef {
 
 /// Capability 17 is selected: attack-target and fight-mode intents reach the wire with their
 /// codec payloads, each result is decoded, and domain 10 (snapshot and delta) is kept.
-async fn attack_server(mut stream: DuplexStream, with_combat_state: bool) -> Result<(), BoxError> {
+async fn attack_server(
+    mut stream: DuplexStream,
+    with_combat_state: bool,
+    busy: bool,
+) -> Result<(), BoxError> {
     read_frame(&mut stream).await?;
     write_frame(
         &mut stream,
@@ -74,12 +78,25 @@ async fn attack_server(mut stream: DuplexStream, with_combat_state: bool) -> Res
         attack::decode_attack_target_intent(command.payload),
         Ok(Some(target_ref()))
     );
+    let extra = u64::from(busy);
+    if busy {
+        write_frame(
+            &mut stream,
+            &encode_command_result(
+                1, 41, 7, CommandStatus::Rejected, oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL,
+            )?,
+        ).await?;
+        let retry = read_frame(&mut stream).await?;
+        let retry = decode_wire_envelope(&retry)?.client_command(1)?;
+        assert_eq!((retry.command_id, retry.command_type), (8, attack::COMMAND_TYPE_ATTACK_TARGET_INTENT));
+        assert_eq!(attack::decode_attack_target_intent(retry.payload), Ok(Some(target_ref())));
+    }
     write_frame(
         &mut stream,
         &encode_command_result(
             1,
-            41,
-            7,
+            41 + extra,
+            7 + extra,
             CommandStatus::Accepted,
             &attack::encode_attack_intent_result(AttackIntentDisposition::Ok),
         )?,
@@ -89,7 +106,7 @@ async fn attack_server(mut stream: DuplexStream, with_combat_state: bool) -> Res
         &mut stream,
         &encode_state_delta(
             1,
-            42,
+            42 + extra,
             attack::STATE_DOMAIN_ACTOR_COMBAT_STATE,
             1,
             2,
@@ -103,7 +120,7 @@ async fn attack_server(mut stream: DuplexStream, with_combat_state: bool) -> Res
     let command = decode_wire_envelope(&command)?.client_command(1)?;
     assert_eq!(
         (command.command_id, command.command_type),
-        (8, attack::COMMAND_TYPE_FIGHT_MODES_INTENT)
+        (8 + extra, attack::COMMAND_TYPE_FIGHT_MODES_INTENT)
     );
     assert_eq!(
         attack::decode_fight_modes_intent(command.payload),
@@ -117,8 +134,8 @@ async fn attack_server(mut stream: DuplexStream, with_combat_state: bool) -> Res
         &mut stream,
         &encode_command_result(
             1,
-            43,
-            8,
+            43 + extra,
+            8 + extra,
             CommandStatus::Rejected,
             &attack::encode_attack_intent_result(AttackIntentDisposition::Rejected),
         )?,
@@ -129,9 +146,18 @@ async fn attack_server(mut stream: DuplexStream, with_combat_state: bool) -> Res
 
 #[test]
 fn attack_and_fight_mode_intents_are_sent_and_the_combat_state_is_kept() -> Result<(), BoxError> {
-    block_on(async {
+    exercise_attack_intents(false)
+}
+
+#[test]
+fn busy_attack_can_retry_on_the_same_session() -> Result<(), BoxError> {
+    exercise_attack_intents(true)
+}
+
+fn exercise_attack_intents(busy: bool) -> Result<(), BoxError> {
+    block_on(async move {
         let (client, server) = tokio::io::duplex(64 * 1024);
-        let server = tokio::spawn(attack_server(server, true));
+        let server = tokio::spawn(attack_server(server, true, busy));
         let mut admission = admission()?;
         admission.supported_capabilities = &[
             CAPABILITY_WORLD_SPATIAL_ENTITIES,
@@ -139,7 +165,13 @@ fn attack_and_fight_mode_intents_are_sent_and_the_combat_state_is_kept() -> Resu
         ];
         let mut session = Session::admit(client, admission).await?;
         assert_eq!(session.combat_state(), Some(&combat_state(None, false)));
+        if busy {
+            let deferred = session.attack_target(Some(&target_ref())).await?;
+            assert!(deferred.retryable);
+            assert_eq!(session.combat_state(), Some(&combat_state(None, false)));
+        }
         let attack = session.attack_target(Some(&target_ref())).await?;
+        assert!(!attack.retryable);
         assert_eq!(attack.status, CommandStatus::Accepted);
         assert_eq!(attack.disposition, AttackIntentDisposition::Ok);
         // The delta follows the result; it applies on the next read, here the next command.
@@ -169,7 +201,7 @@ fn a_join_snapshot_without_domain_10_is_refused_when_capability_17_is_selected()
 -> Result<(), BoxError> {
     block_on(async {
         let (client, server) = tokio::io::duplex(64 * 1024);
-        let server = tokio::spawn(attack_server(server, false));
+        let server = tokio::spawn(attack_server(server, false, false));
         let mut admission = admission()?;
         admission.supported_capabilities = &[
             CAPABILITY_WORLD_SPATIAL_ENTITIES,

@@ -39,7 +39,7 @@ pub(super) async fn exercise(
     );
     let select = || owner.select_attack_target(actor, session, 2, Some(entity));
     let before = health(owner, target).await?;
-    if mode == 27 {
+    if matches!(mode, 27 | 28) {
         let peer =
             observer::initialize_peer(deps, owner, SPLASH_SECOND_SHOOTER, SPLASH_SECOND_SESSION)
                 .await?;
@@ -78,38 +78,95 @@ pub(super) async fn exercise(
                     .ok_or("push destination")?,
             }
         };
-        let mut lock = h.pool.begin().await?;
-        sqlx::query("SELECT item_instance_id FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid FOR UPDATE")
-            .bind(id(180).as_slice()).fetch_one(&mut *lock).await?;
-        let blocker: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
-            .fetch_one(&mut *lock)
-            .await?;
-        let move_while_blocked = async {
-            tokio::time::timeout(DEADLINE, async {
-                loop {
-                    let waiting: bool = sqlx::query_scalar(
-                        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid)) AND query LIKE '%game_character_equipment_slots%FOR UPDATE OF i%')",
-                    ).bind(blocker).fetch_one(&h.pool).await?;
-                    if waiting { break; }
-                    tokio::task::yield_now().await;
-                }
-                Ok::<_, Box<dyn std::error::Error>>(())
-            }).await??;
-            eprintln!("worn item lookup is blocked in PostgreSQL");
-            let moved = tokio::time::timeout(
-                Duration::from_millis(250),
-                owner.push_creature_now(peer, peer_session, push),
-            )
-            .await;
+        if mode == 27 {
+            let mut lock = h.pool.begin().await?;
+            sqlx::query("SELECT item_instance_id FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid FOR UPDATE")
+                .bind(id(180).as_slice()).fetch_one(&mut *lock).await?;
+            let selection = tokio::time::timeout(Duration::from_millis(250), select()).await;
+            assert!(matches!(selection?, Err(crate::durability::DurabilityError::RootUnavailable)));
+            // PostgreSQL still holds the worn row. An unrelated admission can take its ledger.
+            let mut admission = h.pool.begin().await?;
+            sqlx::query("LOCK TABLE game_durability_reconnect_sessions IN EXCLUSIVE MODE NOWAIT")
+                .execute(&mut *admission).await?;
+            admission.rollback().await?;
+            assert_eq!(owner.push_creature_now(peer, peer_session, push).await, CreaturePushDisposition::Moved);
             lock.rollback().await?;
-            let outcome =
-                moved.map_err(|_| "unrelated Channel push waited on the worn-item row")?;
-            assert_eq!(outcome, CreaturePushDisposition::Moved);
+        } else {
+            let (arrived, resume) = pause_equipment(EquipmentCheckpoint::Selection);
+            let move_while_locked = async {
+                tokio::time::timeout(DEADLINE, arrived).await??;
+                let mut lock = h.pool.begin().await?;
+                sqlx::query("LOCK TABLE game_item_instances IN ACCESS EXCLUSIVE MODE")
+                    .execute(&mut *lock).await?;
+                resume.send(()).map_err(|_| "attack dropped the checkpoint")?;
+                let moved = tokio::time::timeout(
+                    Duration::from_millis(250),
+                    owner.push_creature_now(peer, peer_session, push),
+                )
+                .await?;
+                assert_eq!(moved, CreaturePushDisposition::Moved);
+                Ok::<_, Box<dyn std::error::Error>>(lock)
+            };
+            let (selection, lock) = tokio::time::timeout(DEADLINE, async {
+                tokio::try_join!(async { Ok(select().await) }, move_while_locked)
+            }).await??;
+            assert!(matches!(selection, Err(crate::durability::DurabilityError::RootUnavailable)));
+            lock.rollback().await?;
+        }
+        assert_eq!(select().await?, AttackIntentDisposition::Ok);
+        return Ok(());
+    }
+    if mode == 29 {
+        let (arrived, resume) = pause_equipment(EquipmentCheckpoint::Selection);
+        let retire = async {
+            tokio::time::timeout(DEADLINE, arrived).await??;
+            let mut runtime = owner.runtime.lock().await;
+            let (target_session, _) = runtime.present_player_lease(target).map_err(debug)?;
+            runtime.remove_terminal_session(target_session, target).map_err(debug)?;
+            resume.send(()).map_err(|_| "attack dropped the checkpoint")?;
             Ok::<_, Box<dyn std::error::Error>>(())
         };
-        let (selection, movement) = tokio::join!(select(), move_while_blocked);
-        movement?;
-        assert_eq!(selection, AttackIntentDisposition::Ok);
+        let (selection, ()) = tokio::time::timeout(DEADLINE, async {
+            tokio::try_join!(async { Ok(select().await) }, retire)
+        }).await??;
+        assert_eq!(selection?, AttackIntentDisposition::TargetNotVisible);
+        return Ok(());
+    }
+    if matches!(mode, 30 | 31) {
+        assert_eq!(select().await?, AttackIntentDisposition::Ok);
+        let now = owner.owner_now();
+        owner.refresh_attack_weapon_at(actor, session, now).await;
+        if mode == 31 {
+            let mut fault = arm(Point::FreshImpactBusy);
+            owner.drain_auto_attacks_at(now).await;
+            assert_eq!(fault.try_recv(), Ok(()));
+            assert_eq!(owner.states.attack.lock().await.pending_pvp_count(), 1);
+        }
+        let (arrived, resume) = pause_equipment(EquipmentCheckpoint::DrainStaged);
+        let change_mode = async {
+            tokio::time::timeout(DEADLINE, arrived).await??;
+            assert_eq!(
+                owner.set_fight_modes(
+                    actor,
+                    session,
+                    attack::FightModes { secure: true, ..attack::FightModes::DEFAULT },
+                ).await,
+                AttackIntentDisposition::Ok,
+            );
+            resume.send(()).map_err(|_| "attack dropped the checkpoint")?;
+            Ok::<_, Box<dyn std::error::Error>>(())
+        };
+        let drain = async {
+            owner.drain_auto_attacks_at(now).await;
+            Ok(())
+        };
+        tokio::time::timeout(DEADLINE, async { tokio::try_join!(drain, change_mode) }).await??;
+        let attack = owner.states.attack.lock().await;
+        assert_eq!(attack.pending_pvp_count(), 0);
+        assert_eq!(attack.combat_state(actor, session, now).target, None);
+        drop(attack);
+        assert_eq!(health(owner, target).await?, before);
+        assert_eq!(protective_charges(h).await?, vec![(1, 2, true); 2]);
         return Ok(());
     }
     let checkpoint = match mode {
@@ -120,7 +177,7 @@ pub(super) async fn exercise(
         _ => return Err("unexpected PvP amulet case".into()),
     };
     if mode != 22 {
-        assert_eq!(select().await, AttackIntentDisposition::Ok);
+        assert_eq!(select().await?, AttackIntentDisposition::Ok);
     }
     let now = owner.owner_now();
     if mode != 22 {
@@ -131,6 +188,31 @@ pub(super) async fn exercise(
         owner.drain_auto_attacks_at(now).await;
         assert_eq!(fault.try_recv(), Ok(()));
         assert_eq!(owner.states.attack.lock().await.pending_pvp_count(), 1);
+    }
+    let target_session = owner.runtime.lock().await.present_player_lease(target).map_err(debug)?.0;
+    if mode == 26 {
+        // The fixture seeds custody directly, so install the admission owner's
+        // derived defence before exercising a melee hit against that budget.
+        let equipment = crate::gameplay_transport::equipment_move::read_current_equipment(owner, target_session)
+            .await
+            .ok_or("defender equipment")?;
+        let native = owner.active_generation.and_then(|active| active.native_gameplay()).ok_or("native")?;
+        let defence = crate::gameplay_transport::equipment_move::equipment_effects_owner::equipped_defence(&equipment, native)
+            .flatten()
+            .ok_or("unarmed defender defence")?;
+        let runtime = owner.runtime.lock().await;
+        owner.states.spell_states.lock().await.get_mut(&runtime, target, target_session)
+            .ok_or("defender state")?
+            .install_equipped_defence(Some(defence));
+        let mut attack = owner.states.attack.lock().await;
+        let max_blocks = crate::combat_attack::AttackConstants::checked_in()
+            .ok_or("attack constants")?
+            .block
+            .max_blocks;
+        for _ in 1..max_blocks {
+            assert!(attack.take_player_block(&runtime, target, target_session, now).is_some());
+        }
+        assert_eq!(attack.player_blocks(target, target_session), Some(1));
     }
     let expected_queued = usize::from(matches!(mode, 24..=26));
     let (arrived, resume) = pause_equipment(checkpoint);
@@ -177,11 +259,14 @@ pub(super) async fn exercise(
         .await?;
     assert_eq!(harm, 0, "{checkpoint:?} committed harm");
     if let Some(selection) = selection {
-        assert_eq!(selection, AttackIntentDisposition::Rejected);
-        assert_eq!(select().await, AttackIntentDisposition::Ok);
+        assert!(matches!(selection, Err(crate::durability::DurabilityError::RootUnavailable)));
+        assert_eq!(select().await?, AttackIntentDisposition::Ok);
     } else {
         {
             let attack = owner.states.attack.lock().await;
+            if mode == 26 {
+                assert_eq!(attack.player_blocks(target, target_session), Some(1));
+            }
             assert_eq!(
                 attack.combat_state(actor, session, now).target,
                 Some(entity)
@@ -198,6 +283,9 @@ pub(super) async fn exercise(
             .await?;
         assert_eq!(harm, 1, "{checkpoint:?} could not retry at the same time");
         assert_eq!(protective_charges(h).await?, vec![(1, 1, true); 2]);
+        if mode == 26 {
+            assert_eq!(owner.states.attack.lock().await.player_blocks(target, target_session), Some(0));
+        }
     }
     Ok(())
 }

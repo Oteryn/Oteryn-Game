@@ -254,8 +254,12 @@ impl<S: SessionStream> Session<S> {
         payload: &[u8],
     ) -> Result<AttackOutcome, SessionError> {
         let result = self.send_and_read_result(command_type, payload).await?;
-        // The server's rate limit answers `Rejected` with an empty payload: a normal refusal.
-        let disposition = if result.status == CommandStatus::Rejected && result.payload.is_empty() {
+        let retryable = result.status == CommandStatus::Rejected
+            && result.payload == oteryn_protocol_oteryn::COMMAND_BUSY_REFUSAL;
+        // Busy and the empty rate-limit response carry no attack-specific disposition.
+        let disposition = if retryable
+            || (result.status == CommandStatus::Rejected && result.payload.is_empty())
+        {
             AttackIntentDisposition::Rejected
         } else {
             attack::decode_attack_intent_result(&result.payload).map_err(SessionError::Attack)?
@@ -269,6 +273,7 @@ impl<S: SessionStream> Session<S> {
             command_id: result.command_id,
             status: result.status,
             disposition,
+            retryable,
             result_server_sequence: result.server_sequence,
         })
     }

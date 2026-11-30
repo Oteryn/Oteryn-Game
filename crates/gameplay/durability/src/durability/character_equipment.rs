@@ -398,20 +398,6 @@ pub(super) async fn activity_clock_origin_in_transaction(
     ).await?.channel)
 }
 
-/// Read and lock the actual victim equipment before entering the Channel combat lane.
-pub async fn read_combat_equipment_in_transaction(
-    tx: &mut Transaction<'_, Postgres>,
-    root: &DurabilityRoot,
-    recovery: &ReconciledCharacterAuthority<'_, '_>,
-    node: &NodeIncarnationProof,
-    fence: &CurrentCharacterItemFence,
-    content_digest: [u8; 32],
-) -> Result<EquipmentSnapshot> {
-    let authority =
-        assert_combat_equipment_authority(tx, root, recovery, node, fence, content_digest).await?;
-    read_equipment_in_transaction(tx, &authority).await
-}
-
 /// Rebind the victim's writer authority to the harm transaction without loading equipment.
 pub async fn assert_combat_equipment_authority(
     tx: &mut Transaction<'_, Postgres>,
@@ -441,6 +427,13 @@ pub async fn check_combat_equipment_revisions(
         }
         other => other,
     };
+    // A row's NOWAIT does not apply to its relation lock.
+    sqlx::query(
+        "LOCK TABLE game_character_equipment_state, game_item_instances IN ROW SHARE MODE NOWAIT",
+    )
+    .execute(&mut **tx)
+    .await
+    .map_err(retry_contention)?;
     let current: Option<bool> = sqlx::query_scalar(
         "SELECT true FROM game_character_equipment_state
          WHERE character_id=encode($1,'hex')::uuid AND revision=$2::text::numeric FOR UPDATE NOWAIT",

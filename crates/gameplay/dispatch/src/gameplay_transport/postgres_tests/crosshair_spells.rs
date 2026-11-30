@@ -470,7 +470,7 @@ async fn scenario_inner(
                         admitted.continuity.next_command_id,
                         Some(player.map_or(target_ref, |player| player.2))
                     )
-                    .await,
+                    .await?,
                 attack::AttackIntentDisposition::Ok,
                 "{key} select held target"
             );

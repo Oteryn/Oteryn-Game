@@ -118,7 +118,7 @@ fn srx3_mirror_actual_auto_attack_publishes_current_character_vocation_postgres(
             assert_eq!(
                 owner
                     .select_attack_target(player, admitted.game_session_id, 947, Some(target))
-                    .await,
+                    .await?,
                 oteryn_protocol_oteryn::attack::AttackIntentDisposition::Ok
             );
             owner

@@ -301,7 +301,7 @@ async fn paid_splash(
         EntityRef { identity: rat.actor.placement_identity(), generation: rat.generation }
     };
     for (source, source_session) in [(actor, session), (second_shooter, second_session)] {
-        assert_eq!(owner.select_attack_target(source, source_session, 2, Some(rat)).await,
+        assert_eq!(owner.select_attack_target(source, source_session, 2, Some(rat)).await?,
             attack::AttackIntentDisposition::Ok);
         owner.refresh_attack_weapon(source, source_session).await;
     }
@@ -388,7 +388,7 @@ async fn late_commit_keeps_target(
         modes: attack::FightModes { secure: false, ..attack::FightModes::DEFAULT },
         expert: ExpertMode::RedFist,
     }).await.map_err(debug)?, attack::AttackIntentDisposition::Ok);
-    assert_eq!(owner.select_attack_target(actor, session, 2, Some(entity)).await,
+    assert_eq!(owner.select_attack_target(actor, session, 2, Some(entity)).await?,
         attack::AttackIntentDisposition::Ok);
 
     let before = health(owner, target).await?;
@@ -535,7 +535,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             21 => Some(SplashCase::FullAggression),
             _ => None,
         };
-        if splash.is_some() || mode == 27 {
+        if splash.is_some() || matches!(mode, 27 | 28) {
             admit_splash_shooter(&h).await?;
         }
         let seal = h.recovery.seal_current().map_err(debug)?;
@@ -591,7 +591,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             room.map_revision_digest(),
             (2, if mode == 4 { 0 } else { 11 }, floor),
         );
-        let mut deps = if splash.is_some() || mode == 27 {
+        let mut deps = if splash.is_some() || matches!(mode, 27 | 28) {
             // Two shooters, an unarmoured victim, a rat and spawn admission headroom.
             Dependencies::with_content_and_capacity(
                 cp.clone(),
@@ -778,7 +778,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
                 generation: p.generation,
             }
         };
-        if matches!(mode, 15 | 19 | 22..=27) || splash.is_some() {
+        if matches!(mode, 15 | 19 | 22..=31) || splash.is_some() {
             wait_for_login_protection_to_expire(&h.pool, session).await?;
         }
         if let Some(case) = splash {
@@ -805,7 +805,7 @@ pub(super) fn scenario(mode: i16) -> TestResult {
             h.cleanup().await?;
             return Ok(());
         }
-        if (22..=27).contains(&mode) {
+        if (22..=31).contains(&mode) {
             seed_protective_charges(&h, native).await?;
             let result =
                 amulet_io::exercise(mode, &h, &deps, &owner, (actor, session), target, entity)
