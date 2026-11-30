@@ -189,6 +189,7 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         "oriental_trader" => day.oriental_trader.is_some(),
         "grimvale" => day.grimvale_full_moon,
         "stampede" => day.stampede,
+        crate::escort::NOODLES_CHANGE => day.noodles_anchor.is_some(),
         "swamp_fever" => day.swamp_fever == Some(ContributionPhase::BelowThreshold),
         "down_the_drain" => day.down_the_drain == Some(true),
         // Preserve main's independently admitted, epoch-bound static layers.

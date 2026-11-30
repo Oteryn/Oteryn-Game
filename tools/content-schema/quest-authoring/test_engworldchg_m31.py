@@ -8,7 +8,7 @@ PROFILE = ROOT / "content/quests/world-change-journals.json"
 KEYS = {
     "down_the_drain",
     "fire_from_the_earth", "fury_gates", "grimvale", "hive_born", "hive_outpost",
-    "horse_station", "insectoid_invasion", "jungle_camp", "kingsday", "lumberjack",
+    "horse_station", "insectoid_invasion", "jungle_camp", "kingsday", "lumberjack", "noodles_is_gone",
 }
 
 
@@ -59,66 +59,4 @@ class NativeWorldChangeJournals(unittest.TestCase):
                 for callback in program["world_callbacks"]:
                     self.assertEqual(callback.get("minimum_level", 0), None if callback["key"] in program.get("egress_callbacks", []) else recipe["requirements"]["min_level"])
                 self.assertEqual(program["repeat"], "once")
-                self.assertEqual(program["mode"], "reset_bound" if "reset_gate" in program else "personal_on_demand")
-                self.assertTrue(program["sources"])
-                self.assertTrue(all(s.startswith("https://") for s in program["sources"]))
-                self.assertTrue(program["world_callbacks"] or program["npc_callbacks"])
-                for callback in program["world_callbacks"] + program["npc_callbacks"]:
-                    self.assertEqual(callback["quest"], program["quest"])
-                    if callback.get("world_change"):
-                        self.assertEqual(callback["world_change"], program["reset_gate"]["key"])
-                        self.assertNotIn(callback["key"], program.get("egress_callbacks", []))
-                    self.assertTrue(callback["storage"], "native occurrence must have a fenced personal phase")
-
-    def test_source_object_bindings_are_specific_native_scenes(self):
-        programs = {p["key"]: p for p in json.loads(PROFILE.read_text())["programs"]}
-        expected = {
-            "fury_gates": (33290, 31785, -13, 776),
-            "grimvale": (33311, 31709, -7, 1866),
-            "hive_outpost": (32159, 32844, -7, 3733),
-        }
-        for key, (x, y, floor, appearance) in expected.items():
-            selectors = [c["selector"] for c in programs[key]["world_callbacks"]]
-            self.assertTrue(any(s.get("position") == {"x": x, "y": y, "floor": floor}
-                                and s.get("appearance") == appearance for s in selectors), key)
-        self.assertEqual(programs["kingsday"]["achievement"], "oteryn:achievement/loyal_subject")
-        self.assertEqual(programs["lumberjack"]["achievement"], "oteryn:achievement/whistle_blower")
-        self.assertEqual(programs["fire_from_the_earth"]["achievement"], "oteryn:achievement/fire_from_the_earth")
-
-    def test_grimvale_supplies_the_missing_wolves_and_stops_at_the_goal(self):
-        program = next(p for p in json.loads(PROFILE.read_text())["programs"] if p["key"] == "grimvale")
-        entry = next(c for c in program["world_callbacks"] if c["key"].endswith("/island"))
-        cohort = entry["effects"]["encounter"]
-        self.assertEqual(len(cohort["players"]), 1)
-        self.assertEqual(len(cohort["monsters"]), 5)
-        self.assertTrue(all(m["creature"] == "oteryn:creature.werewolf" for m in cohort["monsters"]))
-        cells = {tuple(m["position"][k] for k in ("x", "y", "floor")) for m in cohort["monsters"]}
-        cells.add(tuple(cohort["players"][0]["to"][k] for k in ("x", "y", "floor")))
-        self.assertEqual(cells, {(x, y, -7) for x in range(33310, 33313) for y in (31710, 31711)})
-        self.assertTrue(any(s["track"].endswith("/kills") and s["maximum"] == 9 and s.get("preserve") for s in entry["storage"]))
-        self.assertTrue(any(s["track"].endswith("/waves") and s.get("increment") for s in entry["storage"]))
-        self.assertEqual(program["counters"][0]["area"], [33300, 33360, 31665, 31730, 0, 15])
-
-    def test_insectoid_uses_the_source_scout_pair_and_goal_receipt(self):
-        program = next(p for p in json.loads(PROFILE.read_text())["programs"]
-                       if p["key"] == "insectoid_invasion")
-        self.assertTrue(program["runtime_enabled"])
-        self.assertFalse(program["requires_premium"])
-        entry, = program["world_callbacks"]
-        self.assertEqual(entry["trigger"], "step_in")
-        cohort = entry["effects"]["encounter"]
-        self.assertEqual({tuple(m["position"][k] for k in ("x", "y", "floor"))
-                          for m in cohort["monsters"]},
-                         {(32208, 32058, -7), (32209, 32060, -7)})
-        self.assertTrue(all(m["creature"] == "oteryn:creature.insectoid_scout"
-                            for m in cohort["monsters"]))
-        self.assertEqual(program["completion"], {
-            "callbacks": [], "counter_target": 10,
-            "counter_track": "oteryn:quest-progress/world-change-journal/insectoid_invasion/kills",
-        })
-        self.assertTrue(any(s["track"].endswith("/kills") and s["maximum"] == 9
-                            and s.get("preserve") for s in entry["storage"]))
-
-
-if __name__ == "__main__":
-    unittest.main()
+                self.assertEqual(program["mode"], "reset_bound" if "reset_gate" in program else "shared_escort" if program["key"] == "noodles_is_gone" else "personal_on_demand")

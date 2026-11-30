@@ -55,11 +55,13 @@ pub(super) async fn supervise(serving: Serving<'_, '_, '_>) -> Result<(), BootEr
         }
         _ => None,
     };
+    let npc_talk = owners.npc_talk.clone();
     let raids = super::super::raid_scheduler::RaidScheduler {
         root,
         character: authority,
         node: proof,
         runtime,
+        npc_talk: npc_talk.as_deref(),
         map,
         movement_cells: owners.movement_cells,
         world: material.world,

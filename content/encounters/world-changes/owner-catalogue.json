@@ -1066,7 +1066,7 @@
       "key": "noodles_is_gone",
       "title": "Noodles is Gone Mini World Change",
       "quest": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
-      "status": "HELD",
+      "status": "READY",
       "evidence": [
         {
           "path": "content/quests/definitions/quests-00300-00351.json",
@@ -1103,10 +1103,7 @@
           "url": "https://tibia.fandom.com/index.php?curid=76254&oldid=1122443"
         }
       ],
-      "reason": "W 15 fixes 92 permille. Retained Noodles mutations are PostmanMission 06; Dog Collar escort, disappearance/return and next-save Dog Lady transition are absent.",
-      "missing_facts": [
-        "W 15 fixes 92 permille. Retained Noodles mutations are PostmanMission 06; Dog Collar escort, disappearance/return and next-save Dog Lady transition are absent."
-      ],
+      "reason": "W15 fixes 92 permille. A saved disappearance relocates Noodles, carried Dog Collar use starts the escort, and the return schedules Dog Lady for the next save.",
       "trigger": {
         "kind": "at_reset",
         "chance_permille": 92,

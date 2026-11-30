@@ -1474,7 +1474,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             _ => None,
         };
         if let Some(outcome) = self
-            .use_carried_quest_item(actor, command, &intent, source, corpse)
+            .use_carried_quest_item(actor, command, &intent, source, corpse, false)
             .await?
         {
             return Ok(Some(outcome));
@@ -1539,7 +1539,7 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
             return Ok(Some(outcome));
         }
         if let Some(outcome) = self
-            .use_carried_quest_item(actor, command, &intent, source, None)
+            .use_carried_quest_item(actor, command, &intent, source, None, visible_target)
             .await?
         {
             return Ok(Some(outcome));

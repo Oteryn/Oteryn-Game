@@ -1,8 +1,7 @@
-"""Compile the ten selected personal world-change recipes from explicit native bindings.
+"""Compile selected world-change journals from explicit native bindings.
 
-Global calendars, restoration thresholds and optional rare bosses are deliberately
-not substituted for the chosen on-demand recipes. Native map cells are witnesses,
-not new world terminals. The Rust journal owner consumes this finite programme file.
+On-demand recipes keep their personal stages. The shared escort uses the saved
+World occurrence and the same journal and reward callback owners.
 """
 from __future__ import annotations
 
@@ -25,6 +24,7 @@ QUESTS = {
     "jungle_camp": "oteryn:quest.authored.jungle_camp_mini_world_change",
     "kingsday": "oteryn:quest.authored.kingsday_mini_world_change",
     "lumberjack": "oteryn:quest.authored.lumberjack_mini_world_change",
+    "noodles_is_gone": "oteryn:quest.authored.noodles_is_gone_mini_world_change",
 }
 
 
@@ -295,6 +295,31 @@ def expected(root=ROOT):
     }
     p["taming"] = taming
     bind(p, ["s2", "s3", "s4"], taming["transition"])
+
+    p = programs["noodles_is_gone"]
+    p.update(mode="shared_escort", runtime_enabled=True)
+    p["sources"].append(
+        "https://github.com/zimbadev/crystalserver/blob/201189f871d23597b82caf88fd611454a2ddefb8/data-global/npc/king_tibianus.lua#L317"
+    )
+    collar = "oteryn:item.tibia.i14156"
+    issue = npc(p, "collar", "king_tibianus", "leashes", (0, 0), 1, ["s1"])
+    issue.update(keywords=["leashes", "dog collar", "collar"],
+                 give={"item": collar, "count": 1, "contents": []},
+                 reply=["Take this collar. Use it on Noodles and bring him back to me."])
+    escort = npc(p, "escort", "noodles", "", (1, 2), 2, ["s2", "s3"])
+    escort["counter"] = {"track": add_track(p, "escorts", 10_000), "maximum": 10_000}
+    escort.update(keywords=[], carried_item=collar, creature_target="oteryn:npc.noodles",
+                  present=[{"item": collar, "count": 1}], reply=["Noodles is following you."])
+    recipe = definitions[p["quest"]]["recipe"]
+    rewards = {row["kind"]: row for row in recipe["reward_intents"]}
+    p["achievement"] = "oteryn:achievement/" + rewards["achievement"]["name"].lower().replace(" ", "_")
+    claim = npc(p, "return", "king_tibianus", "noodles", (2, 2), 3, ["s4"],
+                achievement=p["achievement"], completes=True)
+    claim.update(experience=rewards["experience"]["count"],
+                 present=[{"item": collar, "count": 1}],
+                 give={"item": rewards["item"]["item"]["key"],
+                       "count": rewards["item"]["count"], "contents": []},
+                 reply=["Thank you for bringing Noodles home. Please accept this reward."])
 
     return {"schema": 1, "programs": list(programs.values())}
 
