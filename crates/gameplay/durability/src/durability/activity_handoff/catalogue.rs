@@ -45,7 +45,7 @@ impl ActivityHandoffOwner {
         let mut rows = Vec::with_capacity(templates.len());
         for t in templates {
             let policy = serde_json::json!({
-                "boss_key": t.boss_key(), "boss_creature_key": t.creature_key(),
+                "boss_key": t.boss_key(), "boss_creature_key": t.defeat_creature_key(),
                 "content_revision": t.content_revision(), "room_template_key": t.template_key(),
                 "template_revision": t.template_revision(), "minimum_players": t.minimum_players(),
                 "maximum_players": t.maximum_players(), "minimum_level": t.minimum_level(),

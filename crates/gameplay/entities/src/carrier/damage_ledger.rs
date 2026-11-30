@@ -1003,6 +1003,14 @@ impl ChannelActorCarrier {
                 },
             }
         }
+        let mut activity_boss_forms = match &self.slots[index] {
+            Slot::CreatureOccupied { spell_combat, .. } => spell_combat.activity_boss_forms.clone(),
+            _ => return Err(CarrierError::NotCreature),
+        };
+        if let Some(forms) = &mut activity_boss_forms {
+            actual_damage =
+                forms.limit_damage(damage_phase_health, actual_damage, now_ms.unwrap_or(0));
+        }
         let next = damage_phase_health
             .checked_sub(actual_damage)
             .ok_or(CarrierError::DamageOverflow)?
@@ -1110,6 +1118,7 @@ impl ChannelActorCarrier {
                 .try_reserve(1)
                 .map_err(|_| CarrierError::CommitAllocationFailed)?;
         }
+        spell_combat.activity_boss_forms = activity_boss_forms;
         spell_combat.arbaziloth_shields = arbaziloth_shields;
         if let Some(successor) = prepared_w01_conditions {
             committed.conditions = successor;

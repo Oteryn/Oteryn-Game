@@ -1,0 +1,460 @@
+{
+  "schema": 1,
+  "program_key": "oteryn:quest-npc-program.kilmaresh-investigation",
+  "quest": "oteryn:quest.kilmaresh_quest",
+  "source_files": [
+    {
+      "path": "data-global/npc/eshaya.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "0b84914661498605630d5e98bfb74579760e035d280e5395862c14b975e749db"
+    },
+    {
+      "path": "data-global/npc/ambassador_of_rathleton.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "d19955a95e8a55c634f50326cde734050435a51582ce88f6a7f20e644b8ba705"
+    },
+    {
+      "path": "data-global/npc/moe.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "966720ba80434ac1626cea5c9592f06c8c709132bd58802727e0c83bea515953"
+    },
+    {
+      "path": "data-global/npc/the_librarian.lua",
+      "revision": "201189f871d23597b82caf88fd611454a2ddefb8",
+      "sha256": "79a2903e42ebd5f55b92ba0c9a4eb2e21778c4c6e4639d9221e936d04029a8dd"
+    }
+  ],
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/second/investigating",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 6,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eshaya.lua:62-110"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/third/recovering",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 3,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eshaya.lua:100-128"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/fourth/moe",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 5,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ambassador_of_rathleton.lua:65-69"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/fourth/moe_timer",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 9223372036854775807,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/moe.lua:74-78"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 6,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eshaya.lua:131-140"
+      ]
+    },
+    {
+      "key": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories_shards",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "initial": 0,
+      "min": 0,
+      "max": 7,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_librarian.lua:68-72"
+      ]
+    }
+  ],
+  "rules": [
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/offer",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.eshaya",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/second/investigating",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set_topic",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Will you investigate the Rathleton ambassador for me?"
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eshaya.lua:62-68"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/accept",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.eshaya",
+      "trigger": "say",
+      "keywords": [
+        "yes"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/second/investigating",
+          "op": "eq",
+          "value": 0
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/second/investigating",
+          "value": 1
+        },
+        {
+          "kind": "set_topic",
+          "value": 0
+        }
+      ],
+      "reply": [
+        "Search the ambassador's residence in eastern Issavi for evidence of his dealings with the cult."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eshaya.lua:73-88"
+      ],
+      "topics": [
+        1
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/recover-ring",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.eshaya",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/second/investigating",
+          "op": "eq",
+          "value": 5
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/second/investigating",
+          "value": 6
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/third/recovering",
+          "value": 1
+        }
+      ],
+      "reply": [
+        "Recover the Ring of Secret Thoughts from Urmahlullu in the tomb south of Issavi."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eshaya.lua:92-104"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/show-ring",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.eshaya",
+      "trigger": "say",
+      "keywords": [
+        "ring"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/third/recovering",
+          "op": "eq",
+          "value": 1
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31263",
+          "count": 1,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/third/recovering",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Offer the ring to the ambassador so it can record his memories."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eshaya.lua:115-122"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/give-ring",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.ambassador_of_rathleton",
+      "trigger": "say",
+      "keywords": [
+        "present"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/third/recovering",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31263",
+          "count": 1,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31263",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fourth/moe",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/third/recovering",
+          "value": 3
+        }
+      ],
+      "reply": [
+        "Thank you. I'll put your gift to good use."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/ambassador_of_rathleton.lua:61-71"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/moe-agreement",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.moe",
+      "trigger": "say",
+      "keywords": [
+        "help"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fourth/moe",
+          "op": "eq",
+          "value": 1
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fourth/moe",
+          "value": 2
+        }
+      ],
+      "reply": [
+        "Bring me ten sphinx feathers and I'll retrieve the ring."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/moe.lua:61-68"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/moe-feathers",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.moe",
+      "trigger": "say",
+      "keywords": [
+        "feathers"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fourth/moe",
+          "op": "eq",
+          "value": 2
+        },
+        {
+          "kind": "item",
+          "item": "oteryn:item.tibia.i31437",
+          "count": 10,
+          "op": "ge"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "take_item",
+          "item": "oteryn:item.tibia.i31437",
+          "count": 10
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fourth/moe",
+          "value": 3
+        },
+        {
+          "kind": "set_now_plus",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fourth/moe_timer",
+          "value": 3600
+        }
+      ],
+      "reply": [
+        "Come back in an hour. I need to wait for a chance to get the ring."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/moe.lua:70-79"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/moe-charged-ring",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.moe",
+      "trigger": "say",
+      "keywords": [
+        "ring"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fourth/moe",
+          "op": "eq",
+          "value": 3
+        },
+        {
+          "kind": "storage_time",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fourth/moe_timer",
+          "op": "le"
+        }
+      ],
+      "effects": [
+        {
+          "kind": "give_item",
+          "item": "oteryn:item.tibia.i31306",
+          "count": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fourth/moe",
+          "value": 4
+        }
+      ],
+      "reply": [
+        "I've retrieved the ring. It's yours."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/moe.lua:88-96"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/librarian",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.the_librarian",
+      "trigger": "say",
+      "keywords": [
+        "ring"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fourth/moe",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "value": 1
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories_shards",
+          "value": 0
+        },
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fourth/moe",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Ask Faloriel for a hallucinogen. Wear the ring in the Temple of Bastesh to read its memories."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/the_librarian.lua:61-73"
+      ]
+    },
+    {
+      "key": "oteryn:quest-npc/kilmaresh-investigation/report",
+      "quest": "oteryn:quest.kilmaresh_quest",
+      "npc": "oteryn:npc.eshaya",
+      "trigger": "say",
+      "keywords": [
+        "mission"
+      ],
+      "guards": [
+        {
+          "kind": "storage",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "op": "eq",
+          "value": 4
+        }
+      ],
+      "effects": [
+        {
+          "kind": "set",
+          "track": "oteryn:quest-progress/crystalserver/kilmaresh/fifth/memories",
+          "value": 5
+        }
+      ],
+      "reply": [
+        "Take your evidence to the Empress. She will receive you."
+      ],
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/npc/eshaya.lua:131-141"
+      ]
+    }
+  ]
+}

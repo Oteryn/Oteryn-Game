@@ -531,6 +531,7 @@ impl NpcRuleCatalog {
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/draconia.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/m41-kilmaresh.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/postman.json"),
+                    include_str!("../../../../../content/dialogues/quest-rules-supplemental/q115-kilmaresh-investigation.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-albinius.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-gerimor.json"),
                     include_str!("../../../../../content/dialogues/quest-rules-supplemental/questpc2-gnomus.json"),
@@ -552,6 +553,8 @@ impl NpcRuleCatalog {
                             == Some("oteryn:quest-npc-program.draconia")
                         || p.document.program_key.as_deref()
                             == Some("oteryn:quest-npc-program.citizen-source-sagas")
+                        || p.document.program_key.as_deref()
+                            == Some("oteryn:quest-npc-program.kilmaresh-investigation")
                         || p.document.program_key.as_deref()
                             == Some("oteryn:quest-npc-program.m41_kilmaresh_finale")
                         || p.document.program_key.as_deref()
@@ -907,6 +910,44 @@ pub(super) fn extend(
     active.predecessors = predecessors;
     completion_predecessors::register(&mut active, source)?;
     Ok(active)
+}
+
+/// Preserve the active Alyxo-era definition, including the already installed
+/// world callbacks. The investigation adds only its binding and three tracks.
+pub(super) fn retain_kilmaresh_predecessor(
+    catalogue: &mut super::QuestStateCatalogue,
+) -> Result<(), String> {
+    const QUEST: &str = "oteryn:quest.kilmaresh_quest";
+    let program = NpcRuleCatalog::runtime()
+        .map_err(|error| error.to_string())?
+        .programs()
+        .iter()
+        .find(|program| {
+            program.document.program_key.as_deref()
+                == Some("oteryn:quest-npc-program.kilmaresh-investigation")
+        })
+        .ok_or("missing Kilmaresh investigation program")?;
+    let mut transitions = catalogue.transitions.clone();
+    transitions
+        .remove(&admission::binding_key(program))
+        .ok_or("missing Kilmaresh investigation binding")?;
+    let mut tracks = catalogue.tracks.clone();
+    for suffix in ["third/recovering", "fourth/moe", "fourth/moe_timer"] {
+        let key = format!("oteryn:quest-progress/crystalserver/kilmaresh/{suffix}");
+        tracks
+            .remove(&key)
+            .ok_or("missing Kilmaresh investigation track")?;
+    }
+    let hash = super::definition_hash(QUEST, &tracks, &transitions);
+    catalogue
+        .predecessors
+        .entry(QUEST.into())
+        .or_default()
+        .push(super::NpcDefinitionPredecessor {
+            hash,
+            defaults: BTreeMap::new(),
+        });
+    Ok(())
 }
 
 /// Return the primary predecessor hash registered by NPC lowering.

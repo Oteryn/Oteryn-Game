@@ -43,10 +43,11 @@ impl Drop for NativeAiLastPhase<'_> {
 
 impl ChannelSpellStates {
     pub(super) fn next_monster_ai_due_us(&self, runtime: &ChannelRuntimeV1) -> u64 {
-        let periodic = self.next_monster_ai_pass_us;
         self.encounter_phases
             .next_fire_due_us(runtime)
-            .map_or(periodic, |fire| fire.min(periodic))
+            .into_iter()
+            .chain(runtime.activity_boss_form_due_us())
+            .fold(self.next_monster_ai_pass_us, u64::min)
     }
 }
 
@@ -357,6 +358,12 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 != Some(crate::content::bosses::activity_template::PinnedActivitySourceRoom::Primal)
         {
             super::primal_menace::tick(self, &mut runtime, room, content, now.get() / 1_000);
+        }
+        if !retained_work && let Ok(Some(actor)) = runtime.tick_activity_boss_form(now.get()) {
+            let ai = &mut states.monster_melee.creature_ai;
+            if ai.state(actor).is_some() {
+                let _ = ai.refresh_current_native_creature(&runtime, content, actor);
+            }
         }
         #[cfg(test)]
         trace.set("ai_periodic_due");

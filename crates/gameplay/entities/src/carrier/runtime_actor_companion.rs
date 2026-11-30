@@ -136,13 +136,32 @@ impl ChannelRuntimeV1 {
         expected: &CompanionSnapshot,
         new_definition_key: &str,
     ) -> Result<PreparedCreatureProfileTransformation, CarrierError> {
-        self.prepare_creature_profile_transformation_inner(expected, new_definition_key, false)
+        self.prepare_creature_profile_transformation_inner(
+            expected,
+            new_definition_key,
+            false,
+            None,
+        )
+    }
+    pub(super) fn prepare_full_health_profile_transformation(
+        &self,
+        expected: &CompanionSnapshot,
+        new_definition_key: &str,
+        maximum_health: i64,
+    ) -> Result<PreparedCreatureProfileTransformation, CarrierError> {
+        self.prepare_creature_profile_transformation_inner(
+            expected,
+            new_definition_key,
+            false,
+            Some(maximum_health),
+        )
     }
     fn prepare_creature_profile_transformation_inner(
         &self,
         expected: &CompanionSnapshot,
         new_definition_key: &str,
         registered_source: bool,
+        restored_maximum_health: Option<i64>,
     ) -> Result<PreparedCreatureProfileTransformation, CarrierError> {
         self.assert_actor_spell_unreserved(expected.actor)?;
         self.validate_companion_snapshot(expected)?;
@@ -159,14 +178,16 @@ impl ChannelRuntimeV1 {
             || policy.is_familiar
             || expected.health < 0
             || (!registered_source && expected.health == 0)
-            || expected.health > policy.maximum_health
+            || restored_maximum_health.is_some_and(|health| health <= 0)
+            || (restored_maximum_health.is_none() && expected.health > policy.maximum_health)
         {
             return Err(oteryn_gameplay_domain::domain::carrier_values::CarrierError::PlanConflict);
         }
         let health_metadata = self.prepare_native_health_metadata(&policy)?;
         let target_identity = Arc::from(copy_bounded_binding(policy.definition_key.as_bytes())?);
         let mut resulting = expected.clone();
-        resulting.maximum_health = policy.maximum_health;
+        resulting.maximum_health = restored_maximum_health.unwrap_or(policy.maximum_health);
+        resulting.health = restored_maximum_health.unwrap_or(expected.health);
         resulting.state.outfit_look_type = policy.outfit_look_type;
         resulting.state.object_look_type = policy.object_look_type;
         resulting.state.lifecycle_epoch = expected.state.lifecycle_epoch.checked_add(1).ok_or(
@@ -222,8 +243,12 @@ impl ChannelRuntimeV1 {
             self.carrier
                 .committed_lethal_receipt_inner(&self.continuity, expected.actor.0)?;
         }
-        let mut prepared =
-            self.prepare_creature_profile_transformation_inner(expected, new_definition_key, true)?;
+        let mut prepared = self.prepare_creature_profile_transformation_inner(
+            expected,
+            new_definition_key,
+            true,
+            None,
+        )?;
         // Monster:setType(..., false) preserves both current and maximum HP.
         prepared.resulting.maximum_health = expected.maximum_health;
         Ok(prepared)
@@ -267,6 +292,7 @@ impl ChannelRuntimeV1 {
             expected,
             "oteryn:creature.greater_splinter_of_madness",
             true,
+            None,
         )?;
         if prepared.resulting.maximum_health != 4000 {
             return Err(CarrierError::CreatureTargetMismatch);
@@ -1946,6 +1972,83 @@ mod tests {
         );
         runtime.commit_spell_batch(staged).unwrap();
         assert_creature_cured(&runtime, creature);
+    }
+
+    #[test]
+    fn activity_boss_forms_owner_damage_replay_and_terminal_death() -> Result<(), CarrierError> {
+        use oteryn_gameplay_content::content::bosses::activity_template::{
+            BossForm, BossFormSequence,
+        };
+
+        let (mut runtime, _, _) = owner_with_policies(vec![policy("first"), policy("last")]);
+        let actor = runtime.admit_source_pinned_lab_creature(
+            MovementLocalPosition {
+                x: 1,
+                y: 0,
+                floor: 0,
+            },
+            "creature:first",
+            policy("first").maximum_health,
+        )?;
+        runtime.install_creature_policy(actor, "creature:first")?;
+        runtime.bind_activity_boss_forms(
+            actor,
+            Arc::new(BossFormSequence {
+                forms: vec![
+                    BossForm {
+                        creature: "creature:first".into(),
+                        maximum_health: 100,
+                        advance_at_health: Some(50),
+                    },
+                    BossForm {
+                        creature: "creature:last".into(),
+                        maximum_health: 50,
+                        advance_at_health: None,
+                    },
+                ],
+                advance_delay_ms: 50,
+                revert_delay_ms: 60_000,
+            }),
+        )?;
+        let hit = |runtime: &mut ChannelRuntimeV1, target: &[u8], at, occurrence, binding| {
+            runtime.borrow_exact_actor_commit_at_us(at).commit_damage(
+                actor,
+                OwnerDamageCommand {
+                    target,
+                    occurrence,
+                    binding,
+                    damage: 100,
+                },
+            )
+        };
+        assert_eq!(
+            hit(&mut runtime, b"creature:first", 100_000, b"a", b"a\0form")?.health_after,
+            1
+        );
+        assert!(!hit(&mut runtime, b"creature:first", 130_000, b"a", b"a\0form")?.applied);
+        assert_eq!(runtime.activity_boss_form_due_us(), Some(150_000));
+        assert_eq!(runtime.tick_activity_boss_form(149_999)?, None);
+        assert_eq!(runtime.tick_activity_boss_form(150_000)?, Some(actor));
+        let second = runtime.companion_snapshot(actor)?;
+        assert_eq!(second.state.policy.definition_key, "creature:last");
+        assert_eq!((second.health, second.maximum_health), (50, 50));
+        assert_eq!(runtime.tick_activity_boss_form(60_150_000)?, Some(actor));
+        assert_eq!(runtime.companion_snapshot(actor)?.health, 100);
+        hit(
+            &mut runtime,
+            b"creature:first",
+            60_200_000,
+            b"b",
+            b"b\0form",
+        )?;
+        assert_eq!(runtime.tick_activity_boss_form(60_250_000)?, Some(actor));
+        assert_eq!(
+            hit(&mut runtime, b"creature:last", 60_300_000, b"c", b"c\0form")?.health_after,
+            0
+        );
+        assert_eq!(runtime.activity_boss_form_due_us(), None);
+        assert_eq!(runtime.tick_activity_boss_form(120_250_000)?, None);
+        Ok(())
     }
 
     #[test]

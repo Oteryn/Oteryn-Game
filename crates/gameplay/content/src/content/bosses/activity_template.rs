@@ -14,6 +14,7 @@ mod first_dragon;
 #[path = "activity_template/galthen.rs"]
 mod galthen;
 pub use galthen::{BossCallbackSourceClosure, QualifiedBossExitTeleporter};
+mod kilmaresh;
 mod outburst;
 #[path = "activity_template/rotten_blood.rs"]
 mod rotten_blood;
@@ -129,6 +130,42 @@ fn unavailable_source_hooks(candidate: &BossLeverCandidate) -> impl Iterator<Ite
         .filter(|hook| *hook != "BossLeverOnDeath")
 }
 
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BossForm {
+    pub creature: String,
+    pub maximum_health: i64,
+    pub advance_at_health: Option<i64>,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct BossFormSequence {
+    pub forms: Vec<BossForm>,
+    pub advance_delay_ms: u64,
+    pub revert_delay_ms: u64,
+}
+
+impl BossFormSequence {
+    fn is_valid(&self, opening: &str) -> bool {
+        let Some((last, earlier)) = self.forms.split_last() else {
+            return false;
+        };
+        self.advance_delay_ms > 0
+            && self.revert_delay_ms > self.advance_delay_ms
+            && earlier.first().is_some_and(|form| form.creature == opening)
+            && last.maximum_health > 0
+            && last.advance_at_health.is_none()
+            && earlier.iter().enumerate().all(|(index, form)| {
+                form.advance_at_health
+                    .is_some_and(|health| (0..form.maximum_health).contains(&health))
+                    && self.forms[index + 1..]
+                        .iter()
+                        .all(|next| next.creature != form.creature)
+            })
+    }
+}
+
 /// Produced only by the active Content owner, never by a client or SQL catalogue
 /// row. Its bounded room keeps the original frame/map/artifact identity and only
 /// exposes the admitted encounter region. Entry order stays authored; the raw exit
@@ -159,6 +196,7 @@ pub struct QualifiedActivityRoomTemplate {
     client_digest: [u8; 32],
     activation_frame_binding_digest: [u8; 32],
     spite_source_setup: Option<super::spite_closure::QualifiedSpiteClosure>,
+    boss_forms: Option<std::sync::Arc<BossFormSequence>>,
 }
 
 impl QualifiedActivityRoomTemplate {
@@ -183,6 +221,14 @@ impl QualifiedActivityRoomTemplate {
     }
     pub fn creature_key(&self) -> &str {
         &self.creature_key
+    }
+    pub fn boss_forms(&self) -> Option<&std::sync::Arc<BossFormSequence>> {
+        self.boss_forms.as_ref()
+    }
+    pub fn defeat_creature_key(&self) -> &str {
+        self.boss_forms()
+            .and_then(|sequence| sequence.forms.last())
+            .map_or(self.creature_key(), |form| form.creature.as_str())
     }
     pub fn source_path(&self) -> &str {
         &self.source_path
@@ -279,6 +325,15 @@ pub fn captured_boss_levers() -> Result<Vec<BossLeverCandidate>, ActivityTemplat
     }
     let mut records = document.records;
     records.push(first_dragon::candidate()?);
+    let staged = kilmaresh::source()?;
+    let original = records
+        .iter_mut()
+        .find(|row| row.path == staged.candidate.path)
+        .ok_or(ActivityTemplateRefusal::InvalidSourceCapture)?;
+    if staged.sources_lever_digest() != Some(original.sha256.as_str()) {
+        return Err(ActivityTemplateRefusal::InvalidSourceCapture);
+    }
+    *original = staged.candidate.clone();
     records.sort_by(|left, right| left.path.cmp(&right.path));
     Ok(records)
 }
@@ -430,6 +485,7 @@ impl ActiveGeneration {
         }
         Ok(QualifiedActivityRoomTemplate {
             spite_source_setup: None,
+            boss_forms: None,
             boss_key: "oteryn:boss.the_primal_menace".into(),
             template_key: "oteryn:room.primal-source".into(),
             template_revision: "crystal-201189f".into(),
@@ -705,6 +761,8 @@ impl ContentActivationController {
             .then(|| super::primal_closure::qualify(native))
             .flatten();
         let selected = first_dragon::qualify(native, candidate);
+        let kilmaresh = kilmaresh::source()?;
+        let boss_forms = (&kilmaresh.candidate == candidate).then_some(&kilmaresh.sequence);
         // Only this exact captured source world proves the entry cleanup empty.
         // A bundle map cannot borrow that proof from a different map capture.
         let spite = source.and_then(|_| super::spite_closure::qualify(native, candidate));
@@ -719,9 +777,10 @@ impl ContentActivationController {
             })
             || !candidate.callbacks_known
             || unavailable_source_hooks(candidate).any(|hook| {
-                primal
-                    .as_ref()
-                    .is_none_or(|closure| !closure.implements(hook))
+                !(boss_forms.is_some() && hook == "UrmahlulluChanges")
+                    && primal
+                        .as_ref()
+                        .is_none_or(|closure| !closure.implements(hook))
                     && selected
                         .as_ref()
                         .is_none_or(|closure| !closure.implements(hook))
@@ -750,11 +809,32 @@ impl ContentActivationController {
         }
         // The native death dispatcher captures its descendants from this exact
         // admitted reward row. A template cannot promote an unadmitted corpse.
+        let terminal = boss_forms
+            .and_then(|sequence| sequence.forms.last())
+            .map_or(creature, |form| form.creature.as_str());
+        let terminal_record = if let Some(sequence) = boss_forms {
+            let mut terminal_record = None;
+            for form in &sequence.forms {
+                let profile = native
+                    .creature_profiles()
+                    .records
+                    .iter()
+                    .find(|record| record.profile.target.key == form.creature)
+                    .ok_or(R::CreatureClosureUnavailable)?;
+                if !super::primal_closure::abilities_closed(profile) {
+                    return Err(R::CreatureClosureUnavailable);
+                }
+                terminal_record = Some(profile);
+            }
+            terminal_record.ok_or(R::CreatureClosureUnavailable)?
+        } else {
+            record
+        };
         let rewards = native
             .reward_table()
-            .row(creature)
+            .row(terminal)
             .map_err(|_| R::CreatureClosureUnavailable)?;
-        qualify_instance_death_descendant(&record.profile.data, &rewards)?;
+        qualify_instance_death_descendant(&terminal_record.profile.data, &rewards)?;
         if !super::primal_closure::abilities_closed(record) {
             return Err(R::CreatureClosureUnavailable);
         }
@@ -809,6 +889,7 @@ impl ContentActivationController {
             client_digest: active.identity().client_artifact_digest(),
             activation_frame_binding_digest: parent.frame_binding().digest(),
             spite_source_setup: spite,
+            boss_forms: boss_forms.cloned().map(std::sync::Arc::new),
         })
     }
 }
