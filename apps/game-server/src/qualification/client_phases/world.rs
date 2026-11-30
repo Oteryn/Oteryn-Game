@@ -5,6 +5,8 @@ use crate::map::overlay::TilePos;
 use std::collections::{BTreeMap, VecDeque};
 use std::path::Path;
 
+pub(super) mod harness_support;
+
 #[path = "full_e2ef3.rs"]
 mod full_e2ef3;
 
@@ -3622,28 +3624,17 @@ pub(super) async fn connect_character(
     tag: u8,
     index: usize,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
-    connect_character_with_capabilities(
-        clients,
-        tag,
-        index,
-        oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
-    )
-    .await
+    connect_character_recording(clients, tag, index, None).await
 }
 
-async fn connect_character_with_capabilities(
+async fn connect_character_recording(
     clients: &SeamClients<'_>,
     tag: u8,
     index: usize,
-    supported_capabilities: &[u32],
+    capture: Option<oteryn_dev_client::WireCapture>,
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
-    connect_character_with_capabilities(
-        clients,
-        tag,
-        index,
-        oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES,
-    )
-    .await
+    wait_character_released(clients, index).await?;
+    connect_released_character_recording(clients, tag, index, capture).await
 }
 
 pub(super) async fn connect_character_with_capabilities(
@@ -3653,6 +3644,28 @@ pub(super) async fn connect_character_with_capabilities(
     supported_capabilities: &[u32],
 ) -> TestResult<oteryn_dev_client::DevClientSession> {
     wait_character_released(clients, index).await?;
+    connect_released_character_with_options(clients, tag, index, supported_capabilities, None).await
+}
+
+/// Use after asserted logout has verified the committed release and TLS close.
+async fn connect_released_character_recording(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    capture: Option<oteryn_dev_client::WireCapture>,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
+    connect_released_character_with_options(
+        clients, tag, index, oteryn_dev_client::CLIENT_SUPPORTED_CAPABILITIES, capture,
+    ).await
+}
+
+async fn connect_released_character_with_options(
+    clients: &SeamClients<'_>,
+    tag: u8,
+    index: usize,
+    supported_capabilities: &[u32],
+    capture: Option<oteryn_dev_client::WireCapture>,
+) -> TestResult<oteryn_dev_client::DevClientSession> {
     let generation = platform_generation(clients.descriptor, &clients.accounts[index]).await?;
     let (nonce, attempt) = fresh_grant_material(tag)?;
     let grant = Grant {
@@ -3668,7 +3681,7 @@ pub(super) async fn connect_character_with_capabilities(
         attempt,
     };
     let token = sign_grant(&grant, now_seconds()?);
-    let client = oteryn_dev_client::connect_session_with_capabilities(
+    let client = oteryn_dev_client::connect_session_recording_with_capabilities(
         oteryn_dev_client::JoinRequest {
             address: clients.address,
             server_name: "localhost",
@@ -3680,6 +3693,7 @@ pub(super) async fn connect_character_with_capabilities(
             deadline: Duration::from_secs(20),
         },
         supported_capabilities,
+        capture,
     )
     .await?;
     verdict::Harness::global().progress("admission");

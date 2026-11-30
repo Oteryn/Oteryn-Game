@@ -381,7 +381,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 entry.clear_target();
                 continue;
             }
-            if unavailable_source_players.contains(&entry.actor.placement_identity()) {
+            // An unavailable bounty read affects this attacker only. Defer
+            // before consuming its swing clock or doing ranged payment.
+            if !talismans.contains_key(&entry.session)
+                || unavailable_source_players.contains(&entry.actor.placement_identity())
+            {
                 continue;
             }
             let Ok(required_health) =

@@ -1,6 +1,6 @@
 {
     // Observe pristine starter custody before packet journeys can earn loot or move items.
-    if groups.runs("c19a") {
+    if groups.runs("f6") {
         full_e2ef6::run_starter(clients).await;
     }
     full_e2ef7::run_packet(clients, &groups).await;

@@ -42,6 +42,39 @@ def function(name):
     return found.group(0) if found else ""
 
 
+class ChatRelayLaunchTests(unittest.TestCase):
+    def test_only_world_nodes_receive_the_stack_relay_key(self):
+        script = "\n".join((
+            "set -Eeuo pipefail",
+            "BASE=$1; NODE_BOOT_WORLD=$2; NODE_BOOT_UNPRIVILEGED=0",
+            "as_service=(); NODE_GAMEPLAY_ENV=(); NODE_NPC_ARGS=()",
+            function("launch_node"),
+            'launch_node node_pid "$3" "$BASE/node.log"',
+            'wait "$node_pid"',
+            'cat "$BASE/node.log"',
+        ))
+        with tempfile.TemporaryDirectory() as work:
+            root = Path(work)
+            (root / "bin").mkdir()
+            node = root / "bin/oteryn-game-server"
+            node.write_text('#!/bin/sh\nprintf "%s\\n" "${OTERYN_CHAT_RELAY_KEYS_FILE-unset}" >&2\n')
+            node.chmod(0o700)
+            environment = dict(os.environ)
+            environment.pop("OTERYN_CHAT_RELAY_KEYS_FILE", None)
+            for world, node_dir in (("0", "node"), ("1", "node"), ("1", "pvp/node")):
+                with self.subTest(world=world, node_dir=node_dir):
+                    config = root / node_dir / "node.toml"
+                    result = subprocess.run(
+                        ["bash", "-c", script, "relay-launch", work, world, config],
+                        check=True,
+                        capture_output=True,
+                        text=True,
+                        env=environment,
+                    )
+                    expected = config.parent / "secrets/chat-relay.keys" if world == "1" else "unset"
+                    self.assertEqual(result.stdout.strip(), str(expected))
+
+
 class RuntimeEvidenceTests(unittest.TestCase):
     def test_served_content_revision_is_the_characters_interpretation(self):
         # NBSEAM: the quest and Task Board owners refuse a Character whose stored progression
@@ -712,6 +745,64 @@ class KnownFailRowsTests(unittest.TestCase):
         )
         self.assertEqual(self.rows(raw, "PASS", ""), ("", ""))
         self.assertEqual(self.rows(replay, "PASS", ""), ("W19a.client", ""))
+
+    def test_selected_live_rows_require_the_expected_verdict(self):
+        helpers = "\n".join(
+            re.search(rf"(?m)^{name}\(\).*$", TEXT).group(0)
+            for name in ("stage_rows", "known_rows")
+        )
+        script = "\n".join(
+            (
+                "set -Eeuo pipefail",
+                "WORK=$1; VARS=/dev/null; GAME_SOURCE=$2",
+                "OTERYN_E2E_ROW_BATCH=$3; NODE_BOOT_E2E_ONLY=rows",
+                "NODE_BOOT_WORLD=1; NODE_BOOT_SPELLS=0",
+                "declare -A STATUS=(); ORDER=()",
+                "evidence() { :; }; start_runtime_diagnostics() { :; }",
+                "stop_runtime_diagnostics() { :; }; pg_observability_dump() { :; }",
+                helpers,
+                function("node_boot_required_rows"),
+                "w19a_rows() { :; }",
+                "s04c_replays() { :; }",
+                'node_log="$WORK/node.log"; failed_node_log="$WORK/failed.log"',
+                function("stage"),
+                "stage seam_stages -- printf '%s\\n' \"$4\"",
+                'echo "verdict=${STATUS[seam_stages]}"',
+            )
+        )
+        world_chat = "e2e_all scenario=S04c.full status=PASS"
+        cases = (
+            ("42:1", "", "FAIL(rows)"),
+            ("42:1", "e2e_all scenario=S04c.full status=FAIL", "FAIL(rows)"),
+            ("42:1", world_chat, "PASS"),
+            ("+42:+1", world_chat, "PASS"),
+            ("all", "", "FAIL(rows)"),
+            ("all", world_chat, "FAIL(rows)"),
+            ("203:1", "", "FAIL(rows)"),
+            ("203:1", "e2e_all scenario=S04c.client status=PASS", "PASS"),
+            ("41:1", "", "PASS"),
+        )
+        with tempfile.TemporaryDirectory() as work:
+            for batch, log, verdict in cases:
+                with self.subTest(batch=batch, log=log):
+                    result = subprocess.run(
+                        [
+                            "bash",
+                            "-c",
+                            script,
+                            "required-row-verdicts",
+                            work,
+                            Path(__file__).resolve().parents[3],
+                            batch,
+                            log,
+                        ],
+                        capture_output=True,
+                        text=True,
+                        check=True,
+                    )
+                    self.assertEqual(
+                        result.stdout.splitlines()[-1], f"verdict={verdict}"
+                    )
 
     def test_seed_list_has_one_reason_per_row(self):
         listed = SOURCE.with_name("known_fail_rows.txt").read_text().splitlines()
