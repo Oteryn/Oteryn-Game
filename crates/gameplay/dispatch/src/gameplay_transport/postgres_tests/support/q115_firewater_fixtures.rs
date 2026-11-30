@@ -104,6 +104,7 @@ pub(super) async fn exercise(
     let mint_pots = async |number, subtype, count| {
         let fence = current().await?.item_fence();
         let request = RewardClaimMintRequest {
+            cooldown_hours: None,
             backpack_outputs: false,
             root_charges_remaining: None,
             root_fluid_subtype: None,
