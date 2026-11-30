@@ -59,6 +59,11 @@ pub enum JournalPiece {
     Text(String),
     /// A counter: the track's value in decimal.
     Track(String),
+    /// Completed units as a whole percentage, bounded by the authored total.
+    Percentage {
+        track: String,
+        total: i64,
+    },
 }
 
 /// One journal entry.
@@ -210,12 +215,20 @@ impl QuestLogCatalogue {
                     }
                     if let JournalText::Template(pieces) = text {
                         for piece in pieces {
-                            if let JournalPiece::Track(track) = piece {
-                                let declared = state
-                                    .track(track)
-                                    .ok_or_else(|| E::UnknownTrack(track.clone()))?;
-                                initial.insert(track.clone(), declared.initial);
-                            }
+                            let track = match piece {
+                                JournalPiece::Text(_) => continue,
+                                JournalPiece::Track(track) => track,
+                                JournalPiece::Percentage { track, total } => {
+                                    if *total <= 0 {
+                                        return Err(E::InvalidMission(mission.name.clone()));
+                                    }
+                                    track
+                                }
+                            };
+                            let declared = state
+                                .track(track)
+                                .ok_or_else(|| E::UnknownTrack(track.clone()))?;
+                            initial.insert(track.clone(), declared.initial);
                         }
                     }
                 }
@@ -272,6 +285,7 @@ pub fn worst_case_text_bytes(text: &JournalText) -> usize {
             .map(|piece| match piece {
                 JournalPiece::Text(text) => text.len(),
                 JournalPiece::Track(_) => COUNTER_BYTES,
+                JournalPiece::Percentage { .. } => 4,
             })
             .sum(),
     }
@@ -463,7 +477,8 @@ impl QuestLogContent {
                             && match mission.journal.entry(value) {
                                 Some(JournalText::Template(pieces)) => {
                                     pieces.iter().any(|piece| match piece {
-                                        JournalPiece::Track(track) => {
+                                        JournalPiece::Track(track)
+                                        | JournalPiece::Percentage { track, .. } => {
                                             catalogue.value(before, track)
                                                 != catalogue.value(after, track)
                                         }
@@ -519,6 +534,12 @@ impl QuestLogContent {
                             JournalPiece::Text(part) => text.push_str(part),
                             JournalPiece::Track(track) => {
                                 text.push_str(&catalogue.value(facts, track)?.to_string());
+                            }
+                            JournalPiece::Percentage { track, total } => {
+                                let value =
+                                    i128::from(catalogue.value(facts, track)?.clamp(0, *total));
+                                let percent = value * 100 / i128::from(*total);
+                                text.push_str(&format!("{percent}%"));
                             }
                         }
                     }

@@ -220,8 +220,11 @@ fn scenario_case(
         || native_story
         || native_upper
         || paradox_journey;
+    let cartography = name == super::super::cartography_101_fixtures::NAME;
     let erayo = name == super::super::assassin_erayo_fixtures::NAME;
-    let start = if erayo {
+    let start = if cartography {
+        trigger
+    } else if erayo {
         Position { x: trigger.x + 1, ..trigger }
     } else if vampire_coffin {
         super::super::inquisition_coffin_recovery_fixtures::staging(name)?
@@ -828,7 +831,9 @@ fn scenario_case(
     if name == "authored-wrath-crystals" {
         super::super::questpc8_wrath_crystals_fixtures::require_bindings()?;
     }
-    let world = if ghost_cliff {
+    let world = if cartography {
+        super::super::cartography_101_fixtures::world()?
+    } else if ghost_cliff {
         let landing = stateless_destination.ok_or("Waterfall Cliff landing")?;
         world_with_objects(&callback, trigger, &[(landing, 629)], &[])?
     } else if hunter_hymn {
@@ -1941,7 +1946,7 @@ fn scenario_case(
             .initialize_pinned_test_position(deps.actor, origin)
             .map_err(debug)?;
         deps.runtime = tokio::sync::Mutex::new(runtime);
-        let premium = if koshei || name.starts_with("authored-")
+        let premium = if cartography || koshei || name.starts_with("authored-")
             || name.starts_with("qengine-rewards-q115-")
             || paradox_source_probe
             || name == "nx6-wayfarer"
@@ -3245,6 +3250,10 @@ fn scenario_case(
                 &mut owner, &mut admitted, &h, access,
             ))
             .await?;
+        } else if cartography {
+            Box::pin(super::super::cartography_101_fixtures::exercise(
+                &mut owner, &mut admitted, &h,
+            )).await?;
         } else if qengine_reward || shared_rewards {
             Box::pin(super::super::qengine_rewards_fixtures::exercise(
                 &mut owner,

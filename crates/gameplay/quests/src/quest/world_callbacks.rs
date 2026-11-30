@@ -318,6 +318,9 @@ pub struct ItemOnTarget {
     /// Require the exact carried source selected by the fenced USE gesture.
     #[serde(default, skip_serializing_if = "is_false")]
     pub selected_instance: bool,
+    /// Resolve a retained native landmark near the actor on ordinary carried USE.
+    #[serde(default, skip_serializing_if = "is_false")]
+    pub use_at_actor: bool,
     #[serde(default, skip_serializing_if = "Vec::is_empty")]
     pub ingredients: Vec<CraftIngredient>,
 }
@@ -934,6 +937,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/too-hot-repairs.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/cartography-101.json"
     ))?);
     callbacks.extend(super::carried_step::callbacks());
     callbacks.extend(super::children_puzzle::callbacks());
@@ -1614,6 +1620,12 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                             && !super::dreamer_carrot::shared_input(callback)
                     }
                     || (item.selected_instance && !callback.requires_world_admission)
+                    || (item.use_at_actor && (!item.selected_instance
+                        || !item.reusable
+                        || callback.selector.native.is_none()
+                        || item.target_remove
+                        || item.target_replacement.is_some()
+                        || !callback.has_personal_state()))
                     || item.count == 0
                     || item.count > 100
                     || item.ingredients.len() > 15

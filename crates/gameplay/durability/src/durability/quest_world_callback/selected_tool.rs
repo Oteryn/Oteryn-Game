@@ -19,6 +19,8 @@ pub struct QuestWorldToolContext {
 pub(super) struct SelectedQuestTool {
     pub source: [u8; 16],
     pub intent: Vec<u8>,
+    #[serde(skip)]
+    pub targetless: bool,
 }
 
 impl From<QuestWorldContext> for QuestWorldToolContext {
@@ -71,17 +73,23 @@ impl QuestWorldContext {
             &intent,
         )
         .ok()?;
+        let targetless = decoded.use_with_map_item.is_none();
         if matches!(decoded.target, UseTarget::WorldObject(_))
+            || (targetless && !matches!(decoded.target, UseTarget::Item(_)))
             || decoded.use_with.is_some()
             || decoded.use_with_position.is_some()
-            || !matches!(decoded.use_with_map_item, Some(MapUseTarget::Object(_)))
+            || matches!(decoded.use_with_map_item, Some(MapUseTarget::Item(_)))
         {
             return None;
         }
         Some(QuestWorldToolContext {
             world: self,
             paid_arrivals: Vec::new(),
-            selected_tool: Some(SelectedQuestTool { source, intent }),
+            selected_tool: Some(SelectedQuestTool {
+                source,
+                intent,
+                targetless,
+            }),
         })
     }
 }
