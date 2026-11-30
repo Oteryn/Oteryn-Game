@@ -149,7 +149,7 @@ fn scripted_arrow_postgres_diamond_hits_second_ring() -> TestResult {
 }
 
 #[test]
-fn scripted_arrow_postgres_diamond_coalesces_two_medusae_kill_notices() -> TestResult {
+fn scripted_arrow_postgres_diamond_two_medusae_only_advance_the_tracker() -> TestResult {
     super::kill_reward_e2e_fixtures::scenario_thread::run("diamond-medusae", || {
         ranged_scenario(3350, 3, true, 100, false, false, None, (35901, false, true))
     })
@@ -757,7 +757,7 @@ fn ranged_scenario(
             use crate::gameplay_transport::connection::{AdmittedSession, SessionContinuity};
             use crate::gameplay_transport::capabilities::SelectedCapabilities;
             use oteryn_protocol_oteryn::quest_log::CAPABILITY_QUEST_LOG_V1;
-            use oteryn_protocol_oteryn::zones_nologout::{CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage};
+            use oteryn_protocol_oteryn::zones_nologout::CAPABILITY_ZONES_NOLOGOUT_V1;
             let lowered = oteryn_gameplay_quests::quest::loader::load_embedded_quest_state("content-1")
                 .map_err(debug)?;
             let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
@@ -815,8 +815,8 @@ fn ranged_scenario(
             assert_eq!(count, 2);
             let notices: Vec<_> = std::iter::from_fn(|| owner.take_server_notice(admitted))
                 .map(|notice| notice.message).collect();
-            assert_eq!(notices, [ServerMessage::Advance("Your questlog has been updated.".into())]);
-            eprintln!("POSTGRES_CASE_COMPLETED diamond_medusae kills=2 notices=1");
+            assert!(notices.is_empty(), "{notices:?}");
+            eprintln!("POSTGRES_CASE_COMPLETED diamond_medusae kills=2 notices=0");
             drop(owner);
             drop(authority);
             drop(seal);

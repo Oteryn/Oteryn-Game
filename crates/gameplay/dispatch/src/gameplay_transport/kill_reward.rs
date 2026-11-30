@@ -2048,8 +2048,7 @@ fn refuse(reason: &str, creature: &str) {
 /// Project `target`'s committed death and append its settle (§1.1–§1.3). `lethal` is the
 /// attacker whose committed hit was lethal; it is the principal only when no contributor was
 /// tracked. Runs under the runtime lock and never awaits.
-#[cfg(test)]
-pub fn record_creature_kill(
+pub(super) fn record_creature_kill(
     runtime: &mut ChannelRuntimeV1,
     sink: KillSink<'_>,
     target: ExactActorRef,
@@ -2068,7 +2067,7 @@ pub fn record_creature_kill(
     );
 }
 
-pub(super) fn record_creature_kill_in_frame(
+fn record_creature_kill_in_frame(
     runtime: &mut ChannelRuntimeV1,
     sink: KillSink<'_>,
     target: ExactActorRef,
@@ -3071,7 +3070,7 @@ fn release_settled_corpse(
     }
 }
 
-pub(super) type QuestNoticeRecipients = Arc<Mutex<std::collections::HashSet<GameSessionId>>>;
+type QuestNoticeRecipients = Arc<Mutex<std::collections::HashSet<GameSessionId>>>;
 
 /// Reflection deaths can be drained after their originating combat pass.
 pub(super) fn record_reflection_kills(

@@ -409,8 +409,8 @@ fn check_grizzly_apes_notice(claim_campaign: bool, notices: usize) -> TestResult
 }
 
 #[test]
-fn quest_log_counter_notice_grizzly_apes() -> TestResult {
-    check_grizzly_apes_notice(false, 1)
+fn quest_log_counter_notice_ignores_grizzly_apes_tracker_update() -> TestResult {
+    check_grizzly_apes_notice(false, 0)
 }
 
 #[test]

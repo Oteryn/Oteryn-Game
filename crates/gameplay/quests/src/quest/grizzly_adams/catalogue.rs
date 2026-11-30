@@ -165,7 +165,7 @@ pub fn journal(
     {
         let mut pieces = vec![
             P::Text(format!("Hunted {}: ", task.name)),
-            P::Track(storage_track(KILL_COUNTER_BASE + u32::from(task.id))),
+            P::TrackerCounter(storage_track(KILL_COUNTER_BASE + u32::from(task.id))),
             P::Text(format!(
                 "/{}. Return to Grizzly Adams when the hunt is complete.",
                 task.required
@@ -175,7 +175,7 @@ pub fn journal(
             if let Some(storage) = creature.alt_storage {
                 pieces.extend([
                     P::Text(format!(" {}: ", creature.name)),
-                    P::Track(storage_track(storage)),
+                    P::TrackerCounter(storage_track(storage)),
                 ]);
             }
         }

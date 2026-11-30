@@ -83,7 +83,9 @@ pub(super) enum Case {
     ForgeDuplexRetry,
     DoubleExperience,
     EventModifiers,
-    SharedQuestNotice,
+    FireQuestNotices,
+    ReflectedFireQuestNotices,
+    GrizzlyQuestNotices,
     ReflectedQuestNotices,
 }
 
@@ -195,7 +197,12 @@ async fn scenario(
     let forge_boosted_exhausted = matches!(
         case, Case::ForgeBoostedExhausted | Case::ForgeBoostedExhaustedDoubleLoot
     );
-    let quest_notices = matches!(case, Case::SharedQuestNotice | Case::ReflectedQuestNotices);
+    let fire_notices = matches!(
+        case,
+        Case::FireQuestNotices | Case::ReflectedFireQuestNotices
+    );
+    let quest_notices = fire_notices
+        || matches!(case, Case::GrizzlyQuestNotices | Case::ReflectedQuestNotices);
     let event_modifiers = matches!(case, Case::EventModifiers);
     let double_experience = matches!(case, Case::DoubleExperience);
     let event_rate = match case {
@@ -270,10 +277,31 @@ async fn scenario(
     let active = controller.active().expect("active");
     let native = active.native_gameplay().expect("native");
     let room = pin.qualified_room().clone();
-    let position = MovementLocalPosition {
-        x: 2,
-        y: 11,
-        floor: -7,
+    let (room, position) = if fire_notices {
+        let callbacks = oteryn_gameplay_quests::quest::world_callbacks::load()?;
+        let entry = callbacks
+            .iter()
+            .find(|callback| {
+                callback.key == "oteryn:quest-callback/worldchg-m31/fire_from_the_earth/volcano"
+            })
+            .ok_or("Fire from the Earth entry")?;
+        let map = super::engworldchg_journals_fixtures::scene(entry, entry)?;
+        let cells = map.movement_cells(room.movement_cells()).map_err(debug)?;
+        let room = super::rust_lottery_fixtures::bundle_action_room(&room, &map, world, &cells)?;
+        let start = room.entry_start();
+        let position = MovementLocalPosition {
+            x: start.x,
+            y: start.y,
+            floor: start.floor,
+        };
+        (room, position)
+    } else {
+        let position = MovementLocalPosition {
+            x: 2,
+            y: 11,
+            floor: -7,
+        };
+        (room, position)
     };
     let pin = ChannelContentPin::from_activation(
         world,
@@ -326,6 +354,8 @@ async fn scenario(
         }
         let key = if matches!(case, Case::EngencHits) {
             "oteryn:creature.party_skeleton"
+        } else if fire_notices {
+            "oteryn:creature.dragon"
         } else if quest_notices {
             "oteryn:creature.crocodile"
         } else if cake_case {
@@ -346,8 +376,13 @@ async fn scenario(
             continue;
         }
         let policy = runtime.companion_policy(key).map_err(debug)?;
+        let spawn = if fire_notices {
+            (position.x + 1, position.y + (y - 11), position.floor)
+        } else {
+            (x, y, -7)
+        };
         sources.push((
-            vec![(x, y, -7)],
+            vec![spawn],
             60_000,
             5_000,
             key.to_owned(),
@@ -589,7 +624,7 @@ async fn scenario(
             h,
             &players,
             leader,
-            matches!(case, Case::ReflectedQuestNotices),
+            case,
         ))
         .await;
     }
@@ -1823,7 +1858,7 @@ async fn qualify_quest_notices(
         crate::foundation::GameSessionId,
     )],
     leader: crate::foundation::CharacterId,
-    reflected: bool,
+    case: Case,
 ) -> TestResult {
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
     use oteryn_gameplay_quests::quest::{
@@ -1836,8 +1871,14 @@ async fn qualify_quest_notices(
         zones_nologout::{CAPABILITY_ZONES_NOLOGOUT_V1, ServerMessage},
     };
 
-    let task = 1;
-    let counter = grizzly::KILL_COUNTER_BASE + task;
+    let fire_notices = matches!(
+        case,
+        Case::FireQuestNotices | Case::ReflectedFireQuestNotices
+    );
+    let reflected = matches!(
+        case,
+        Case::ReflectedQuestNotices | Case::ReflectedFireQuestNotices
+    );
     let lowered = load_embedded_quest_state("content-1").map_err(debug)?;
     let journal = oteryn_gameplay_quests::quest::log::loader::load_embedded_quest_log(&lowered)?;
     owner.quest_catalogue = Some(std::sync::Arc::new(lowered.catalogue().clone()));
@@ -1851,16 +1892,47 @@ async fn qualify_quest_notices(
     sqlx::query("SET LOCAL session_replication_role=replica")
         .execute(&mut *tx)
         .await?;
-    for (storage, value) in [
-        (grizzly::JOIN_STORAGE, 1),
-        (grizzly::QUEST_LOG_STORAGE, 0),
-        (grizzly::QUEST_STORAGE_BASE + task, 1),
-        (grizzly::KILLS_STORAGE_BASE + task, 0),
-        (counter, 0),
-    ] {
+    let (quest, counter, tracks) = if fire_notices {
+        let counter = oteryn_gameplay_quests::quest::native_kills::counter_for(
+            lowered.catalogue(),
+            "oteryn:quest-transition/native-kills/m31/fire_from_the_earth/dragon",
+        )
+        .ok_or("Fire from the Earth dragon credit")?;
+        (
+            counter.quest,
+            counter.track.to_owned(),
+            vec![
+                (
+                    "oteryn:quest-progress/world-change-journal/fire_from_the_earth/phase".into(),
+                    1,
+                ),
+                (counter.gate.into(), counter.gate_value),
+                (counter.track.into(), 0),
+            ],
+        )
+    } else {
+        let task = grizzly::task_by_name("Crocodiles").ok_or("Crocodiles task")?;
+        let task = u32::from(task.id);
+        let counter = grizzly::KILL_COUNTER_BASE + task;
+        (
+            grizzly::QUEST,
+            grizzly::storage_track(counter),
+            [
+                (grizzly::JOIN_STORAGE, 1),
+                (grizzly::QUEST_LOG_STORAGE, 0),
+                (grizzly::QUEST_STORAGE_BASE + task, 1),
+                (grizzly::KILLS_STORAGE_BASE + task, 0),
+                (counter, 0),
+            ]
+            .into_iter()
+            .map(|(storage, value)| (grizzly::storage_track(storage), value))
+            .collect(),
+        )
+    };
+    for (track, value) in tracks {
         sqlx::query("INSERT INTO game_character_quest_tracks(character_id,track_key,quest_key,value,committed_character_revision) SELECT character_id,$2,$3,$4,character_revision FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid")
-            .bind(leader.as_bytes().as_slice()).bind(grizzly::storage_track(storage))
-            .bind(grizzly::QUEST).bind(i64::from(value)).execute(&mut *tx).await?;
+            .bind(leader.as_bytes().as_slice()).bind(track)
+            .bind(quest).bind(value).execute(&mut *tx).await?;
     }
     tx.commit().await?;
     let [(actor, session), _] = players else {
@@ -1973,7 +2045,7 @@ async fn qualify_quest_notices(
     }
     super::grizzly_npc_fixtures::questpc8_campaign::drain_lethal(owner, &admitted).await?;
     let count: i64 = sqlx::query_scalar("SELECT value FROM game_character_quest_tracks WHERE character_id=encode($1,'hex')::uuid AND track_key=$2")
-        .bind(leader.as_bytes().as_slice()).bind(grizzly::storage_track(counter)).fetch_one(&h.pool).await?;
+        .bind(leader.as_bytes().as_slice()).bind(&counter).fetch_one(&h.pool).await?;
     assert_eq!(count, 2);
     let notices: Vec<_> = std::iter::from_fn(|| {
         crate::gameplay_transport::connection::FreshAdmissionAuthority::take_server_notice(
@@ -1986,9 +2058,9 @@ async fn qualify_quest_notices(
         notices,
         vec![
             ServerMessage::Advance("Your questlog has been updated.".into());
-            if reflected { 2 } else { 1 }
+            if fire_notices { 2 } else { 0 }
         ]
     );
-    eprintln!("POSTGRES_CASE_COMPLETED shared_quest_notices reflected={reflected}");
+    eprintln!("POSTGRES_CASE_COMPLETED shared_quest_notices fire={fire_notices} reflected={reflected}");
     Ok(())
 }

@@ -5,12 +5,22 @@ use super::party_xp_fixtures::{Case, run};
 use crate::bestiary_postgres_harness::TestResult;
 
 #[test]
-fn grizzly_party_two_attackers_in_one_drain_publish_one_quest_notice() -> TestResult {
-    run(Case::SharedQuestNotice)
+fn fire_from_the_earth_party_deaths_in_one_drain_each_publish_a_quest_notice() -> TestResult {
+    run(Case::FireQuestNotices)
 }
 
 #[test]
-fn grizzly_reflected_deaths_at_one_timestamp_publish_two_quest_notices() -> TestResult {
+fn fire_from_the_earth_reflected_deaths_each_publish_a_quest_notice() -> TestResult {
+    run(Case::ReflectedFireQuestNotices)
+}
+
+#[test]
+fn grizzly_party_crocodile_deaths_only_advance_the_tracker() -> TestResult {
+    run(Case::GrizzlyQuestNotices)
+}
+
+#[test]
+fn grizzly_reflected_crocodile_deaths_only_advance_the_tracker() -> TestResult {
     run(Case::ReflectedQuestNotices)
 }
 

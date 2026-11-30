@@ -35,7 +35,7 @@ fn grizzly_npc_wire_task_xp_crosses_level_50_and_unlocks_live_promotion() -> Tes
 }
 
 #[test]
-fn grizzly_two_lethal_spell_targets_publish_one_quest_notice() -> TestResult {
+fn grizzly_two_lethal_spell_targets_only_advance_the_tracker() -> TestResult {
     postgres_case(8)
 }
 

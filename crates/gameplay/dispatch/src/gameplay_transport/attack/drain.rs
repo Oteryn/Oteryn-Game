@@ -379,7 +379,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             },
             reflections,
         );
-        let quest_notices = std::sync::OnceLock::new();
         for entry in entries.iter_mut() {
             if pending_pvp.iter().any(|hit| hit.actor == entry.actor) {
                 continue;
@@ -1635,7 +1634,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                                         neighbour,
                                         lethal,
                                         now,
-                                        &quest_notices,
                                         false,
                                     );
                                 }
@@ -1653,7 +1651,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         target,
                         lethal,
                         now,
-                        &quest_notices,
                         !extension,
                     );
                 }
@@ -2599,10 +2596,9 @@ fn settle_kill(
     target: ExactActorRef,
     lethal: crate::combat::CapturedRewardPrincipal,
     now: SemanticTimeMicros,
-    quest_notices: &std::sync::OnceLock<super::super::kill_reward::QuestNoticeRecipients>,
     clear: bool,
 ) {
-    crate::gameplay_transport::kill_reward::record_creature_kill_in_frame(
+    crate::gameplay_transport::kill_reward::record_creature_kill(
         runtime,
         crate::gameplay_transport::kill_reward::KillSink {
             prey: Some(states),
@@ -2615,7 +2611,6 @@ fn settle_kill(
         lethal,
         now.get() / 1_000,
         Some(now),
-        std::sync::Arc::clone(quest_notices.get_or_init(Default::default)),
     );
     if clear {
         entry.clear_target();

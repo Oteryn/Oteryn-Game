@@ -707,7 +707,6 @@ pub(super) async fn spell_batch_notice(
 ) -> TestResult {
     use crate::foundation::runtime_actor_spell_types::{OwnerCombatBatch, OwnerCombatChange, OwnerCombatEffect, SpellOccurrenceBinding};
     use crate::gameplay_transport::kill_reward::record_batch_kills;
-    use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 
     assert!(owner.server_messages_joined(*admitted));
     let actor = admitted.runtime_actor.ok_or("hunter")?;
@@ -774,6 +773,6 @@ pub(super) async fn spell_batch_notice(
     let messages: Vec<_> = std::iter::from_fn(|| owner.take_server_notice(*admitted))
         .map(|notice| notice.message)
         .collect();
-    assert_eq!(messages, [ServerMessage::Advance("Your questlog has been updated.".into())]);
+    assert!(messages.is_empty(), "{messages:?}");
     Ok(())
 }

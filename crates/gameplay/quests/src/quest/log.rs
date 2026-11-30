@@ -58,6 +58,8 @@ pub enum JournalPiece {
     Text(String),
     /// A counter: the track's value in decimal.
     Track(String),
+    /// A counter shown in the tracker whose changes do not trigger an advance notice.
+    TrackerCounter(String),
 }
 
 /// One journal entry.
@@ -209,7 +211,9 @@ impl QuestLogCatalogue {
                     }
                     if let JournalText::Template(pieces) = text {
                         for piece in pieces {
-                            if let JournalPiece::Track(track) = piece {
+                            if let JournalPiece::Track(track)
+                            | JournalPiece::TrackerCounter(track) = piece
+                            {
                                 let declared = state
                                     .track(track)
                                     .ok_or_else(|| E::UnknownTrack(track.clone()))?;
@@ -315,7 +319,7 @@ pub fn worst_case_text_bytes(text: &JournalText) -> usize {
             .iter()
             .map(|piece| match piece {
                 JournalPiece::Text(text) => text.len(),
-                JournalPiece::Track(_) => COUNTER_BYTES,
+                JournalPiece::Track(_) | JournalPiece::TrackerCounter(_) => COUNTER_BYTES,
             })
             .sum(),
     }
@@ -461,7 +465,7 @@ impl QuestLogContent {
                     for piece in pieces {
                         match piece {
                             JournalPiece::Text(part) => text.push_str(part),
-                            JournalPiece::Track(track) => {
+                            JournalPiece::Track(track) | JournalPiece::TrackerCounter(track) => {
                                 text.push_str(&catalogue.value(facts, track)?.to_string());
                             }
                         }
