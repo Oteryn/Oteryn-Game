@@ -1851,20 +1851,15 @@ impl DurabilityRoot {
                         && let super::soul_war_source::SoulWarSourceAction::Step(step)=input.as_ref() {
                         step.observe_spite_clock(stored.get(oteryn_gameplay_quests::quest::soul_war::source_items::SPITE_FIRE).copied().unwrap_or(0),now);
                     }
-                    // M47: historical receipts returned above. Draw only in this fenced
-                    // transaction; the resulting complete snapshot is persisted in its
-                    // existing Quest receipt, atomically with all four source tracks.
-                    let roll = if transition.effects.iter().any(|effect| matches!(
-                        effect.effect,
-                        oteryn_gameplay_quests::quest::QuestEffectKind::Native(
-                            oteryn_gameplay_quests::quest::native_rules::NativeRule::BarbarianMead
-                        )
-                    )) && oteryn_gameplay_quests::quest::barbarian_mead::needs_draw(
-                        stored.get(oteryn_gameplay_quests::quest::barbarian_mead::TRACKS[0]).copied().unwrap_or(-1),
-                        stored.get(oteryn_gameplay_quests::quest::barbarian_mead::TRACKS[3]).copied().unwrap_or(0),
-                    ) {
-                        let draw: i16 = sqlx::query_scalar("SELECT (1 + floor(random() * 5))::smallint")
-                            .fetch_one(&mut *tx).await?;
+                    // Historical receipts returned above. Every native rule draws at most once
+                    // from the locked state, and commits its outcome with the same receipt.
+                    let sides = transition.effects.iter().find_map(|effect| match effect.effect {
+                        oteryn_gameplay_quests::quest::QuestEffectKind::Native(rule) => Some(rule),
+                        _ => None,
+                    }).and_then(|rule| rule.roll_sides(&stored));
+                    let roll = if let Some(sides) = sides {
+                        let draw: i16 = sqlx::query_scalar("SELECT (1 + floor(random() * $1::smallint))::smallint")
+                            .bind(i16::from(sides)).fetch_one(&mut *tx).await?;
                         Some(u8::try_from(draw).map_err(|_| DurabilityError::InvalidStoredState)?)
                     } else { None };
                     let mut changes = match refusal

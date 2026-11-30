@@ -1229,6 +1229,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         callback,
                         pending.expected,
                         origin,
+                        None,
                     );
                 }
             }
@@ -1883,6 +1884,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 Some(f) => Some(self.revision_sequencer.acquire(f.character_id).await),
                 None => None,
             };
+            use crate::durability::quest_world_callback::WorldCallbackGate;
+            let mut gate_failure_message = None;
             let read_only_gate = if callback.is_read_only() {
                 if let (Some(fence), Some(catalogue)) = (fence, self.quest_catalogue.as_ref()) {
                     let context = {
@@ -1906,26 +1909,33 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         })
                     };
                     if let Some(context) = context {
-                        matches!(
-                            self.root
-                                .check_character_world_callback(
-                                    self.character,
-                                    self.holder,
-                                    fence,
-                                    &callback.key,
-                                    std::sync::Arc::clone(catalogue),
-                                    permit,
-                                    context,
-                                )
-                                .await,
-                            Ok(true)
-                        )
-                        .then(|| ReadOnlyGate {
-                            actor,
-                            session,
-                            expected: entered,
-                            callback: callback.key.clone(),
-                        })
+                        match self
+                            .root
+                            .check_character_world_callback_gate(
+                                self.character,
+                                self.holder,
+                                fence,
+                                &callback.key,
+                                std::sync::Arc::clone(catalogue),
+                                permit,
+                                context,
+                            )
+                            .await
+                        {
+                            Ok(WorldCallbackGate::Allowed) => Some(ReadOnlyGate {
+                                actor,
+                                session,
+                                expected: entered,
+                                callback: callback.key.clone(),
+                            }),
+                            Ok(WorldCallbackGate::HeadEquipmentRefused) => {
+                                gate_failure_message = callback
+                                    .head_equipment()
+                                    .map(|head| head.failure_message.as_str());
+                                None
+                            }
+                            _ => None,
+                        }
                     } else {
                         None
                     }
@@ -2004,6 +2014,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     callback,
                     entered,
                     origin,
+                    gate_failure_message,
                 );
             }
             runtime.read_actor_position(actor).unwrap_or(entered)
@@ -2027,6 +2038,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         callback,
                         entered,
                         origin,
+                        None,
                     );
                 }
                 runtime.read_actor_position(actor).unwrap_or(entered)
@@ -2073,6 +2085,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         callback: &Callback,
         entered: MovementPositionSnapshot,
         origin: MovementPositionSnapshot,
+        failure_message: Option<&str>,
     ) {
         if !callback.return_on_failure {
             return;
@@ -2118,7 +2131,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 let _ = map.facts.emit_movement_effect(at, effect);
             }
         }
-        if let Some(message) = &callback.failure_message {
+        if let Some(message) = failure_message.or(callback.failure_message.as_deref()) {
             self.states.chat.push_quest_feedback(session, message);
         }
     }

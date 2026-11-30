@@ -856,6 +856,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         "oteryn:quest.the_dream_courts_quest",
         "oteryn:quest.the_first_dragon_quest",
         "oteryn:quest.the_hidden_city_of_beregar_quest",
+        crate::quest::sea_serpent::QUEST,
         "oteryn:quest.the_inquisition_quest",
         "oteryn:quest.the_order_of_the_stag_quest",
         "oteryn:quest.the_paradox_tower_quest",
@@ -945,7 +946,9 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
         .filter(|quest| {
             !matches!(
                 *quest,
-                "oteryn:quest.draconia_quest" | "oteryn:quest.the_order_of_the_stag_quest"
+                "oteryn:quest.draconia_quest"
+                    | "oteryn:quest.the_order_of_the_stag_quest"
+                    | crate::quest::sea_serpent::QUEST
             )
         })
         .collect::<std::collections::BTreeSet<_>>();
@@ -978,7 +981,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     // M04 adds seven -1 defaults: three per Djinn faction and one monastery diary.
     // Paradox adds three source-backed Riddler tracks, also starting absent at -1.
     // Dream Courts, Tamoril, Gnomus, Julius and Citizen scopes remain registered.
-    assert_eq!(defaults, BTreeMap::from([(-1, 214), (0, 55)]));
+    assert_eq!(defaults, BTreeMap::from([(-1, 216), (0, 58)]));
     let postman = runtime
         .program("oteryn:quest.the_postman_missions_quest")
         .ok_or("Postman programme")?;
@@ -1296,6 +1299,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
             Some("oteryn:quest-npc-program.draconia"),
         ),
         ("oteryn:quest.the_order_of_the_stag_quest", None),
+        (crate::quest::sea_serpent::QUEST, None),
         (
             questpc2_gnomus_source::QUEST,
             Some(questpc2_gnomus_source::PROGRAM),
@@ -1364,7 +1368,7 @@ fn npc_activation_keeps_exact_legacy_hashes_defaults_and_rejects_incompatible_ro
     {
         *defaults.entry(track.initial).or_insert(0usize) += 1;
     }
-    assert_eq!(defaults, BTreeMap::from([(-1, 214), (0, 55)]));
+    assert_eq!(defaults, BTreeMap::from([(-1, 216), (0, 58)]));
     for program in NpcRuleCatalog::embedded()
         .map_err(|e| e.to_string())?
         .programs()
