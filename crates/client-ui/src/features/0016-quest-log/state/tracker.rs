@@ -19,6 +19,7 @@ pub struct QuestTracker {
     seen: Option<BTreeSet<u32>>,
     added: BTreeSet<u32>,
     candidate: Option<TrackedMission>,
+    legacy_lookup: Option<u32>,
     auto_tracked: BTreeSet<TrackedMission>,
     next_poll: Option<Instant>,
     next_change: Option<Instant>,
@@ -38,6 +39,7 @@ impl QuestTracker {
         self.next_poll = None;
         self.needs_fresh_list = true;
         self.candidate = None;
+        self.legacy_lookup = None;
     }
 
     /// Consume every authoritative observation, even when several arrive between UI frames.
@@ -72,6 +74,27 @@ impl QuestTracker {
         self.awaiting = None;
     }
 
+    pub fn lookup_rejected(&mut self, quest_index: u32) {
+        if self.added.first() == Some(&quest_index)
+            && self
+                .candidate
+                .is_none_or(|pair| pair.quest_index != quest_index)
+        {
+            self.legacy_lookup = Some(quest_index);
+        }
+    }
+
+    pub fn legacy_lookup_failed(&mut self, quest_index: u32) {
+        if self.legacy_lookup == Some(quest_index)
+            && self
+                .candidate
+                .is_none_or(|pair| pair.quest_index != quest_index)
+        {
+            self.legacy_lookup = None;
+            self.added.remove(&quest_index);
+        }
+    }
+
     /// A full journal line supersedes any earlier lookup for this discovery.
     pub fn observe_line(&mut self, line: &QuestLine) {
         if self.added.first() == Some(&line.quest_index) {
@@ -94,10 +117,20 @@ impl QuestTracker {
     }
 
     fn set_candidate(&mut self, quest_index: u32, candidate: Option<TrackedMission>) {
+        if self.legacy_lookup == Some(quest_index) {
+            self.legacy_lookup = None;
+        }
         self.candidate = candidate;
         if candidate.is_none() {
             self.added.remove(&quest_index);
         }
+    }
+
+    pub fn observe_restored_list(&mut self, list: &[QuestListEntry]) {
+        let candidate = self.candidate;
+        self.observe(list);
+        // Restoring the foreground list does not supersede a mission detail.
+        self.candidate = candidate.filter(|pair| self.added.first() == Some(&pair.quest_index));
     }
 
     /// First observation is a baseline; enabling automation never adds every old quest.
@@ -206,9 +239,12 @@ pub fn tracker_request(
                 if let Some(id) = t.added.first().copied().filter(|_| desired.len() < limit) {
                     let Some(candidate) = t.candidate.filter(|pair| pair.quest_index == id) else {
                         t.next_change = Some(now + Duration::from_secs(1));
-                        return Some(TrackerRequest::Query(
-                            QuestLogQuery::FirstUnfinishedMission { quest_index: id },
-                        ));
+                        let query = if t.legacy_lookup == Some(id) {
+                            QuestLogQuery::Quest { quest_index: id }
+                        } else {
+                            QuestLogQuery::FirstUnfinishedMission { quest_index: id }
+                        };
+                        return Some(TrackerRequest::Query(query));
                     };
                     desired.push(candidate);
                 }

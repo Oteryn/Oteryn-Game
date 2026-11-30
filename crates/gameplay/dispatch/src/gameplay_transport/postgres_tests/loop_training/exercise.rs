@@ -926,10 +926,41 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             let edge = boundary.ok_or("opening boundary")?;
             let _clock = test_clock::set(schedule.clone(), edge + 1);
             owner.states.test_owner_time.fetch_add(4_000_000, std::sync::atomic::Ordering::Relaxed);
+            use crate::durability::DurabilityError;
+            use crate::gameplay_transport::loop_training::EXERCISE_COMMIT_ERROR;
+            use std::cell::Cell;
+            let deferred = EXERCISE_COMMIT_ERROR
+                .scope(
+                    Cell::new(Some(DurabilityError::RootUnavailable)),
+                    crate::gameplay_transport::loop_training::wire::dispatch(
+                        &owner,
+                        admitted,
+                        UseCommand { command_id: 2, ..command },
+                        COMMAND_TYPE_EXERCISE_TRAINING,
+                        &[8, 3],
+                        Some(&items),
+                    ),
+                )
+                .await
+                .ok_or("deferred explicit stop must keep the session")?;
+            assert_eq!((deferred.disposition, deferred.charges), (1, 499));
+
+            assert!(
+                EXERCISE_COMMIT_ERROR
+                    .scope(
+                        Cell::new(Some(DurabilityError::RootPassDeadlineExceeded)),
+                        owner.training_activity(
+                            admitted,
+                            oteryn_protocol_oteryn::world_spatial::COMMAND_TYPE_WORLD_ACTOR_STEP_INTENT,
+                        ),
+                    )
+                    .await,
+                "deferred implicit stop must let the ordinary command proceed"
+            );
             let stopped = crate::gameplay_transport::loop_training::wire::dispatch(
                 &owner,
                 admitted,
-                UseCommand { command_id: 2, ..command },
+                UseCommand { command_id: 3, ..command },
                 COMMAND_TYPE_EXERCISE_TRAINING,
                 &[8, 3],
                 Some(&items),

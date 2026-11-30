@@ -435,8 +435,13 @@ fn native_tracker_automates_missions_through_the_session() -> Result<(), Error> 
 }
 
 #[test]
-fn native_tracker_retries_refused_lookup_without_opening_discovered_quest() -> Result<(), Error> {
-    native_tracker_case(DiscoveryReply::RejectedLookup)
+fn native_tracker_falls_back_on_legacy_peer_without_changing_selection() -> Result<(), Error> {
+    native_tracker_case(DiscoveryReply::LegacyPeer { list_view: false })
+}
+
+#[test]
+fn native_tracker_restores_legacy_peer_list_before_tracking() -> Result<(), Error> {
+    native_tracker_case(DiscoveryReply::LegacyPeer { list_view: true })
 }
 
 #[test]
@@ -457,7 +462,7 @@ fn native_tracker_uses_empty_lookup_newer_than_buffered_progress() -> Result<(),
 #[derive(Clone, Copy)]
 enum DiscoveryReply {
     Lookup,
-    RejectedLookup,
+    LegacyPeer { list_view: bool },
     NewerLine,
     NewerLookup,
     EmptyLookup,
@@ -471,13 +476,26 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
         let Some(QuestLogView::Line(discovered)) = log.view.take() else {
             return Err("discovered line".into());
         };
-        log.tracked = (1..=MAX_FREE_TRACKED_MISSIONS)
+        let tracked_count = if matches!(reply, DiscoveryReply::LegacyPeer { .. }) {
+            MAX_FREE_TRACKED_MISSIONS - 1
+        } else {
+            MAX_FREE_TRACKED_MISSIONS
+        };
+        log.tracked = (1..=tracked_count)
             .map(|index| QuestLine {
                 quest_index: index as u32,
                 ..discovered.clone()
             })
             .collect();
-        log.view = Some(QuestLogView::Line(log.tracked[0].clone()));
+        let list_view = matches!(reply, DiscoveryReply::LegacyPeer { list_view: true });
+        log.view = if list_view {
+            Some(QuestLogView::List(vec![QuestListEntry {
+                quest_index: discovered.quest_index,
+                completed: false,
+            }]))
+        } else {
+            Some(QuestLogView::Line(log.tracked[0].clone()))
+        };
         let caps = [
             CAPABILITY_QUEST_LOG_V1,
             CAPABILITY_QUEST_MISSION_TRACKING_V1,
@@ -489,6 +507,9 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
         let link = &host.play.as_ref().ok_or("play")?.link;
         link.open_quest_tracker();
         link.quest_set_open(true);
+        if list_view {
+            link.quest_open_tracked_mission(1, 1);
+        }
         assert!(link.quest_select_mission(1, 1));
 
         let mut app = App::new();
@@ -557,33 +578,107 @@ fn native_tracker_case(reply: DiscoveryReply) -> Result<(), Error> {
         let mut sequence = 3;
         let mut revision = 0;
         let mut tick_at = std::time::Instant::now() + Duration::from_secs(1);
-        let mut command_id = command.command_id;
-        if matches!(reply, DiscoveryReply::RejectedLookup) {
+        let command_id = command.command_id;
+        if matches!(reply, DiscoveryReply::LegacyPeer { .. }) {
             link.quest_open_tracked_mission(1, 1);
-            let selected = panel(owner)?.tracker_selection;
-            assert_eq!(selected, Some(1));
-            // An older peer and a full rate window both send this empty refusal.
+            assert_eq!(panel(owner)?.tracker_selection, Some(1));
+            // The older peer offers 577 but rejects the lookup's command-22 field.
             write_frame(
                 &mut server,
                 &encode_command_result(1, sequence, command_id, CommandStatus::Rejected, &[])?,
             )
             .await?;
             wait_for(owner, |panel| !panel.tracking_pending()).await?;
+
+            let mut peer_log = log.clone();
+            let mut journal = quest_log::QuestPanel::default();
+            let fallback = QuestLogQuery::Quest {
+                quest_index: discovered.quest_index,
+            };
+            let restore = if list_view {
+                QuestLogQuery::List
+            } else {
+                QuestLogQuery::Quest { quest_index: 1 }
+            };
+            for query in [fallback.clone(), restore] {
+                link.quest_tracker_tick(tick_at);
+                let frame = read_frame(&mut server).await?;
+                let detail = decode_wire_envelope(&frame)?.client_command(1)?;
+                assert_eq!(detail.command_type, 22);
+                assert_eq!(decode_quest_log_query(detail.payload), Ok(query.clone()));
+                sequence += 1;
+                write_frame(
+                    &mut server,
+                    &encode_command_result(
+                        1,
+                        sequence,
+                        detail.command_id,
+                        CommandStatus::Accepted,
+                        &[],
+                    )?,
+                )
+                .await?;
+                sequence += 1;
+                peer_log.view = if query == fallback {
+                    Some(QuestLogView::Line(discovered.clone()))
+                } else {
+                    log.view.clone()
+                };
+                let delta = encode_quest_log_missions(&peer_log)
+                    .map_err(|_| "legacy quest detail encode")?;
+                write_frame(
+                    &mut server,
+                    &encode_state_delta(1, sequence, 16, revision, revision + 1, 1, &delta)?,
+                )
+                .await?;
+                revision += 1;
+                wait_for(owner, |panel| {
+                    panel.state.revision == Some(revision) && !panel.tracking_pending()
+                })
+                .await?;
+                // The tracker panel projects the selected tracked line over the journal view.
+                link.update_quest_snapshot(&mut journal);
+                assert_eq!(journal.state.log.view, log.view);
+                assert_eq!(panel(owner)?.tracker_selection, Some(1));
+                assert_eq!(panel(owner)?.mission, Some(1));
+                tick_at = tick_at.max(std::time::Instant::now()) + Duration::from_secs(1);
+            }
+
             link.quest_tracker_tick(tick_at);
             let frame = read_frame(&mut server).await?;
-            let retry = decode_wire_envelope(&frame)?.client_command(1)?;
-            assert_eq!(retry.command_type, 22);
-            assert_eq!(
-                decode_quest_log_query(retry.payload),
-                Ok(QuestLogQuery::FirstUnfinishedMission {
-                    quest_index: discovered.quest_index
-                })
-            );
-            assert_eq!(panel(owner)?.tracker_selection, selected);
-            assert_eq!(panel(owner)?.state.log.view, log.view);
-            command_id = retry.command_id;
-            sequence += 1;
-            tick_at += Duration::from_secs(1);
+            let replacement = decode_wire_envelope(&frame)?.client_command(1)?;
+            assert_eq!(replacement.command_type, 6318);
+            let requested = decode_quest_mission_track(replacement.payload)
+                .map_err(|_| "legacy automation request")?;
+            assert_eq!(requested.len(), MAX_FREE_TRACKED_MISSIONS);
+            assert_eq!(requested.last(), Some(&new_pair));
+            write_frame(
+                &mut server,
+                &encode_command_result(
+                    1,
+                    sequence + 1,
+                    replacement.command_id,
+                    CommandStatus::Accepted,
+                    &[],
+                )?,
+            )
+            .await?;
+            peer_log.tracked.push(discovered);
+            let delta =
+                encode_quest_log_missions(&peer_log).map_err(|_| "legacy tracking encode")?;
+            write_frame(
+                &mut server,
+                &encode_state_delta(1, sequence + 2, 16, revision, revision + 1, 1, &delta)?,
+            )
+            .await?;
+            wait_for(owner, |panel| panel.state.revision == Some(revision + 1)).await?;
+            link.update_quest_snapshot(&mut journal);
+            assert_eq!(journal.state.log, peer_log);
+            assert_eq!(panel(owner)?.tracker_selection, Some(1));
+            assert_eq!(panel(owner)?.mission, Some(1));
+            drop(app);
+            task.await?;
+            return Ok(());
         }
         if matches!(
             reply,

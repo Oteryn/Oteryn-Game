@@ -1,7 +1,9 @@
 //! LOOP-TRAIN-1 server composition. Rates, clocks and charges stay server-owned.
 mod exercise;
 #[cfg(test)]
-pub(in crate::gameplay_transport) use exercise::EXERCISE_READBACK_BARRIER;
+pub(in crate::gameplay_transport) use exercise::{
+    EXERCISE_COMMIT_ERROR, EXERCISE_READBACK_BARRIER,
+};
 pub(super) mod wire;
 use super::capabilities::OfferedCapability;
 use super::connection::{AdmittedSession, FirstEntryOutcome, FreshAdmissionAuthority, UseCommand};

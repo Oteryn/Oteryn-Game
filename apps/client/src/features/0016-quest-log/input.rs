@@ -44,7 +44,12 @@ impl PlayLink {
 
     /// Feature controls enter the same chronological session command channel as movement.
     pub fn quest_request(&self, query: &QuestLogQuery) {
-        self.enqueue_quest_request(&mut lock(&self.mailbox), query);
+        let mut mailbox = lock(&self.mailbox);
+        if self.enqueue_quest_request(&mut mailbox, query)
+            && matches!(query, QuestLogQuery::Quest { .. } | QuestLogQuery::List)
+        {
+            mailbox.quest.tracker_selection = None;
+        }
     }
 
     #[cfg(bevy_shell)]
@@ -141,10 +146,18 @@ impl PlayLink {
         use oteryn_client_ui::quest_log::{TrackerRequest, tracker_request};
         let mut mailbox = lock(&self.mailbox);
         let panel = &mailbox.quest;
-        if mailbox.quest_pending
-            || !panel.state.selected
-            || (panel.mission_removals.is_empty() && !(panel.tracker.auto_add || panel.tracker.auto_remove))
-        {
+        if mailbox.quest_pending || !panel.state.selected {
+            return;
+        }
+        if let Some((query, _)) = mailbox.quest_restore_view.take_if(|(_, at)| now >= *at) {
+            self.enqueue_quest_request(&mut mailbox, &query);
+            return;
+        }
+        if mailbox.quest_restore_view.is_some() {
+            return;
+        }
+        let panel = &mailbox.quest;
+        if panel.mission_removals.is_empty() && !(panel.tracker.auto_add || panel.tracker.auto_remove) {
             return;
         }
         let confirmed_cap = super::view::mission_allowance(&mailbox);
@@ -251,9 +264,6 @@ impl PlayLink {
             return false;
         }
         if let Ok(payload) = request(&mut mailbox.quest, query) {
-            if matches!(query, QuestLogQuery::Quest { .. } | QuestLogQuery::List) {
-                mailbox.quest.tracker_selection = None;
-            }
             mailbox.quest_pending = self.commands.send(PlayCommand::QuestLog(payload)).is_ok();
             if !mailbox.quest_pending {
                 mailbox.quest.pending_query = None;

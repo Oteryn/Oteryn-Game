@@ -1,6 +1,7 @@
 use crate::play::{Outbox, Pushed};
 use oteryn_client_runtime::quest_log::{
-    QuestLog, QuestLogQuery, QuestMissionTrackRefusal, QuestRefusal, QuestState, QuestUpdate,
+    QuestLog, QuestLogQuery, QuestLogView, QuestMissionTrackRefusal, QuestRefusal, QuestState,
+    QuestUpdate,
     decode_quest_mission_track,
 };
 use oteryn_session::{AppliedDelta, Session, SessionError, SessionStream};
@@ -31,6 +32,8 @@ impl Outbox {
         mailbox.quest_pending = false;
         mailbox.quest_delta_expected_after = None;
         mailbox.quest_automated_query = false;
+        mailbox.quest_background_quest = None;
+        mailbox.quest_restore_view = None;
         mailbox.quest_staged_blocked = false;
         mailbox.quest_staged_retry_at = None;
         let panel = &mut mailbox.quest;
@@ -106,18 +109,39 @@ impl Outbox {
             return;
         };
         let automated = std::mem::take(&mut mailbox.quest_automated_query);
+        if automated
+            && matches!(query, QuestLogQuery::Quest { .. })
+            && result.status == CommandStatus::Accepted
+            && result.payload.is_empty()
+        {
+            // The older peer returns the detail in the domain delta after this result.
+            mailbox.quest.pending_query = Some(query);
+            mailbox.quest_delta_expected_after = Some(result.server_sequence);
+            return;
+        }
         mailbox.quest_pending = false;
         if result.status != CommandStatus::Accepted {
             mailbox.quest.tracker.command_failed();
         }
         if automated
-            && matches!(query, QuestLogQuery::FirstUnfinishedMission { .. })
+            && let QuestLogQuery::FirstUnfinishedMission { quest_index } = query
             && result.status == CommandStatus::Rejected
             && result.payload.is_empty()
         {
-            // This may be rate limiting or an older peer. The next discovery
-            // attempt stays read-only so it cannot replace the journal view.
+            mailbox.quest.tracker.lookup_rejected(quest_index);
             return;
+        }
+        if automated && let QuestLogQuery::Quest { quest_index } = query {
+            mailbox.quest.tracker.legacy_lookup_failed(quest_index);
+            return;
+        }
+        if result.status == CommandStatus::Accepted
+            && matches!(query, QuestLogQuery::List | QuestLogQuery::Quest { .. })
+        {
+            if matches!(query, QuestLogQuery::Quest { quest_index } if mailbox.quest_background_quest == Some(quest_index)) {
+                mailbox.quest_background_quest = None;
+            }
+            mailbox.quest_restore_view = None;
         }
         let preserve_cap = query.is_read_only()
             && matches!(mailbox.quest.state.refusal, Some(QuestRefusal::TrackingCapReached { .. }));
@@ -233,6 +257,7 @@ pub(in crate::play) fn reduce(
 ) {
     let panel = &mut mailbox.quest;
     for delta in deltas {
+        let mut legacy_detail = None;
         if mailbox
             .quest_delta_expected_after
             .is_some_and(|sequence| match &delta {
@@ -243,15 +268,52 @@ pub(in crate::play) fn reduce(
             mailbox.quest_delta_expected_after = None;
             mailbox.quest_pending = false;
             panel.pending_mission_tracking = false;
-            panel.pending_query = None;
+            if let Some(QuestLogQuery::Quest { quest_index }) = panel.pending_query.take() {
+                legacy_detail = Some(quest_index);
+            }
         }
         #[cfg(bevy_shell)]
         let prior = matches!(&delta, QuestUpdate::Delta(_))
             .then(|| before_list(panel))
             .flatten();
+        let foreground = (legacy_detail.is_some() || mailbox.quest_background_quest.is_some())
+            .then(|| panel.state.log.view.take());
         if let Err(refusal) = panel.state.apply_update(&delta) {
+            if let Some(foreground) = foreground {
+                panel.state.log.view = foreground;
+            }
             panel.state.refusal = Some(refusal);
             continue;
+        }
+        let detail = match &panel.state.log.view {
+            Some(QuestLogView::Line(line)) => Some(line.quest_index),
+            _ => None,
+        };
+        if let Some(quest_index) = legacy_detail
+            && detail != Some(quest_index)
+        {
+            panel.tracker.legacy_lookup_failed(quest_index);
+        }
+        let restored_foreground = mailbox.quest_background_quest
+            .take_if(|background| Some(*background) != detail)
+            .is_some();
+        if restored_foreground {
+            mailbox.quest_restore_view = None;
+        }
+        if let Some(foreground) = &foreground
+            && let Some(quest_index) = legacy_detail.filter(|id| Some(*id) == detail)
+            && !matches!(foreground, Some(QuestLogView::Line(line)) if line.quest_index == quest_index)
+        {
+            mailbox.quest_background_quest = Some(quest_index);
+            mailbox.quest_restore_view = match foreground {
+                Some(QuestLogView::Line(line)) => Some(QuestLogQuery::Quest {
+                    quest_index: line.quest_index,
+                }),
+                Some(QuestLogView::List(_)) => Some(QuestLogQuery::List),
+                None => None,
+            }
+            // Let the shared command-22 rate window drain before restoring.
+            .map(|query| (query, std::time::Instant::now() + std::time::Duration::from_secs(1)));
         }
         mailbox.quest_staged_blocked = false;
         #[cfg(bevy_shell)]
@@ -265,7 +327,11 @@ pub(in crate::play) fn reduce(
             }
         match &panel.state.log.view {
             Some(oteryn_client_runtime::quest_log::QuestLogView::List(_)) => {
-                panel.tracker.observe(&panel.state.list);
+                if restored_foreground {
+                    panel.tracker.observe_restored_list(&panel.state.list);
+                } else {
+                    panel.tracker.observe(&panel.state.list);
+                }
             }
             Some(oteryn_client_runtime::quest_log::QuestLogView::Line(line))
                 if panel.state.mission_tracking =>
@@ -282,6 +348,12 @@ pub(in crate::play) fn reduce(
                 }
             }
             _ => {}
+        }
+        if mailbox.quest_background_quest.is_some()
+            && let Some(foreground) = foreground
+        {
+            // The tracker consumed the discovery detail. Keep the player's view.
+            panel.state.log.view = foreground;
         }
         panel.tracker.confirm_state(&panel.state);
         panel.mission_removals.retain(|pair| {

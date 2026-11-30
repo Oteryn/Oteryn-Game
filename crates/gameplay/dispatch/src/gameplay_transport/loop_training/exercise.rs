@@ -40,8 +40,16 @@ enum Checkpoint {
 
 #[cfg(test)]
 tokio::task_local! {
+    pub(in crate::gameplay_transport) static EXERCISE_COMMIT_ERROR:
+        std::cell::Cell<Option<crate::durability::DurabilityError>>;
     pub(in crate::gameplay_transport) static EXERCISE_READBACK_BARRIER:
         std::sync::Arc<(tokio::sync::Notify, tokio::sync::Notify)>;
+}
+
+enum ExerciseAdvance {
+    Ready,
+    Deferred(TrainingResult),
+    ControlLost,
 }
 
 // Crystal 201189f exercise_training_weapons.lua:1,200-203,211.
@@ -85,8 +93,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         stop: bool,
     ) -> bool {
-        self.training_before_save_bound(actor, session, stop, None)
-            .await
+        !matches!(
+            self.training_before_save_bound(actor, session, stop, None)
+                .await,
+            ExerciseAdvance::ControlLost
+        )
     }
     pub(in crate::gameplay_transport) async fn loop_training_activity(
         &self,
@@ -113,13 +124,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let (Some(actor), Some(fence)) = (admitted.runtime_actor, admitted.item_fence) else {
             return true;
         };
-        self.training_before_save_bound(
-            actor,
-            admitted.game_session_id,
-            !matches!(kind, 13 | 30),
-            Some(fence),
+        !matches!(
+            self.training_before_save_bound(
+                actor,
+                admitted.game_session_id,
+                !matches!(kind, 13 | 30),
+                Some(fence),
+            )
+            .await,
+            ExerciseAdvance::ControlLost
         )
-        .await
     }
     async fn training_before_save_bound(
         &self,
@@ -127,32 +141,44 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         stop: bool,
         bound: Option<CurrentCharacterItemFence>,
-    ) -> bool {
+    ) -> ExerciseAdvance {
         let mut sessions = self.states.training.sessions.lock().await;
         let Some(state) = sessions.get_mut(&session) else {
-            return true;
+            return ExerciseAdvance::Ready;
         };
         let Some(mut run) = state.exercise.take() else {
-            return true;
+            return ExerciseAdvance::Ready;
         };
         if run.actor != actor || bound.is_some_and(|fence| fence != run.fence) {
             state.exercise = Some(run);
-            return false;
+            return ExerciseAdvance::ControlLost;
         }
         let result = self.advance_exercise(&mut run, stop).await;
         match result {
             Some(running) => {
                 state.last_weapon = Some(run.latest_weapon().clone());
-                if running {
-                    state.exercise = Some(run);
-                } else {
+                if !running {
                     self.release_house_dummy(&run).await;
+                    return ExerciseAdvance::Ready;
                 }
-                true
+                let outcome = match &run.pending {
+                    // Report the retained run without another pass through the busy holder.
+                    Some(Checkpoint::Pending(fence, _)) => {
+                        ExerciseAdvance::Deferred(TrainingResult {
+                            disposition: 1,
+                            revision: fence.expected_character_revision.get(),
+                            pool_seconds: 0,
+                            charges: run.remaining_charges(),
+                        })
+                    }
+                    _ => ExerciseAdvance::Ready,
+                };
+                state.exercise = Some(run);
+                outcome
             }
             None => {
                 state.exercise = Some(run);
-                false
+                ExerciseAdvance::ControlLost
             }
         }
     }
@@ -174,11 +200,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let running = self
                 .advance_exercise_batch(run, stop, now, unix_now, &mut ticks_left)
                 .await?;
-            if !running || !run.rate_boundary {
+            // A deferred checkpoint leaves the run active, including on Stop.
+            if !running || !run.rate_boundary || run.pending.is_some() {
                 return Some(running);
-            }
-            if run.pending.is_some() {
-                return (!stop).then_some(true);
             }
             run.rate_boundary = false;
         }
@@ -335,16 +359,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return None;
         };
         let checkpoint_due = now.checked_add(60_000_000)?;
-        let result = self
-            .root
-            .commit_exercise_training(
-                self.character,
-                self.holder,
-                *fence,
-                context,
-                request.clone(),
-            )
-            .await;
+        let commit = self.root.commit_exercise_training(
+            self.character,
+            self.holder,
+            *fence,
+            context,
+            request.clone(),
+        );
+        #[cfg(test)]
+        let commit = async {
+            match EXERCISE_COMMIT_ERROR
+                .try_with(std::cell::Cell::take)
+                .ok()
+                .flatten()
+            {
+                Some(error) => Err(error),
+                None => commit.await,
+            }
+        };
+        let result = commit.await;
         slot.observe_loop_training();
         let committed = match result {
             Ok(committed) => committed,
@@ -609,16 +642,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 checkpoint_due: now.checked_add(60_000_000)?,
                 pending: None,
             });
-        } else if !self
-            .training_before_save_bound(
-                actor,
-                admitted.game_session_id,
-                intent == ExerciseIntent::Stop,
-                Some(item),
-            )
-            .await
-        {
-            return None;
+        } else {
+            match self
+                .training_before_save_bound(
+                    actor,
+                    admitted.game_session_id,
+                    intent == ExerciseIntent::Stop,
+                    Some(item),
+                )
+                .await
+            {
+                ExerciseAdvance::Ready => {}
+                ExerciseAdvance::Deferred(result) => return Some(result),
+                ExerciseAdvance::ControlLost => return None,
+            }
         }
         let root = self
             .root

@@ -31,6 +31,8 @@ impl Mailbox {
         self.quest_pending = false;
         self.quest_delta_expected_after = None;
         self.quest_automated_query = false;
+        self.quest_background_quest = None;
+        self.quest_restore_view = None;
         self.quest_staged_blocked = false;
         self.quest_staged_retry_at = None;
         self.quest.pending_query = None;
