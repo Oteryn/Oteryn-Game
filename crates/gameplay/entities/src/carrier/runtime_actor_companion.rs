@@ -885,6 +885,14 @@ impl ChannelRuntimeV1 {
     ) -> Result<(), CarrierError> {
         self.assert_actor_spell_unreserved(actor)?;
         let policy = self.companion_policy(definition_key)?;
+        self.install_projected_creature_policy(actor, policy)
+    }
+
+    pub(super) fn install_projected_creature_policy(
+        &mut self,
+        actor: ExactActorRef,
+        policy: Arc<CompiledCreaturePolicy>,
+    ) -> Result<(), CarrierError> {
         let PreparedNativeHealthMetadata {
             health_callback,
             mirror_births,

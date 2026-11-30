@@ -215,6 +215,7 @@ pub(super) struct CapturedActivityDeath {
     pub(super) creature: String,
     pub(super) died_at_unix_ms: i64,
     observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
+    pub(super) protected_survivors: Option<bool>,
 }
 
 /// Closed native progression consumers. Missing loot never admits arbitrary XP.
@@ -1329,6 +1330,7 @@ impl KillSettlementQueue {
             creature: creature.to_owned(),
             died_at_unix_ms,
             observed_at,
+            protected_survivors: runtime.protected_boss_outcome(target),
         };
         state.death_clocks.try_reserve(1).ok()?;
         state.death_clocks.push((target, frozen.clone()));

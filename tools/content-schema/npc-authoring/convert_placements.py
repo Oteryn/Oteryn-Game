@@ -285,7 +285,11 @@ def apply_wiki_br_cells(candidates: dict, scope: dict) -> None:
                 "Wiki position requires a scoped NPC without a donor override"
             )
         candidate = candidates[key]
-        source_pages = pages[candidate["name"].casefold()]
+        name = candidate["name"].casefold()
+        for variant in ("day", "night"):
+            if key.endswith("_" + variant):
+                name = name.removesuffix(f" ({variant})")
+        source_pages = pages[name]
         if (
             len(source_pages) != 1
             or list(cell_of(position)) not in source_pages[0]["positions"]

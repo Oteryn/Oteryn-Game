@@ -325,6 +325,7 @@ async fn exercise(h: &Harness, rule: &source_deaths::Rule, mode: &str) -> TestRe
                 lease_generation: fence.character_lease_generation,
                 position,
                 dealt_damage: true,
+protected_victory: None,
                 top_damage_character: imported_predecessor
                     .then_some(*fence.character_id.as_bytes()),
             }),

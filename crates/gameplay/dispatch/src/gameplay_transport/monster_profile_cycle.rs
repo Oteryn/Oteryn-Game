@@ -160,6 +160,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         #[cfg(test)]
         native_owner_turn(room, "profile_start", "entered");
         let execution_now = now;
+        runtime.drive_protected_boss(now).map_err(|_| ())?;
         let native_pending = states.native_profile_pass.pending();
         let primal_pending = states.primal_callbacks.normal_pending();
         let _ = states
