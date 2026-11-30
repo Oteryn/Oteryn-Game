@@ -433,7 +433,7 @@ impl Mailbox {
                         }
                         oteryn_session::ServerMessage::BossDefeated(_) => continue,
                     };
-                    self.chat.console.notices.push(class, &text, received);
+                    self.chat.console.push_notice(class, &text, received);
                 }
                 oteryn_session::SessionEvent::ChatSnapshot(_) => {
                     #[cfg(bevy_shell)]
