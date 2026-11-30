@@ -75,6 +75,7 @@ pub mod native_rules;
 pub mod npc_magic;
 pub mod npc_rules;
 pub mod planegazer_finale;
+pub mod podzilla;
 mod published_quest_pins;
 mod quests_2_focus;
 pub mod reward_callbacks;

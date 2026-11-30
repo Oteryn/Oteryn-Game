@@ -46,6 +46,18 @@ pub fn protect(
     })
 }
 
+/// Release only this encounter's exact protected incarnations.
+pub fn unprotect(
+    runtime: &mut ChannelRuntimeV1,
+    actors: &[ExactActorRef],
+) -> Result<(), CarrierError> {
+    runtime.owner_fence()?;
+    runtime.with_encounter_hooks::<DamageGates, _, CarrierError>(|_, gates| {
+        gates.actors.retain(|actor| !actors.contains(actor));
+        Ok(())
+    })
+}
+
 impl EncounterHooks for DamageGates {
     fn clone_hooks(&self) -> Box<dyn EncounterHooks> {
         Box::new(self.clone())

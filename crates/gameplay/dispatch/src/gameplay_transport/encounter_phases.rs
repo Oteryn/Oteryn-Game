@@ -7,7 +7,9 @@ use oteryn_gameplay_encounters::bosses::phase_controller::{
     arbaziloth::{self, ArbazilothEncounter},
     court_warlock::CourtWarlock,
     cults::{self, CultsEncounter},
+    interactions::{Action, InteractionEncounter, Rules},
 };
+use oteryn_gameplay_quests::quest::podzilla;
 use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 use oteryn_gameplay_world::map::boot::BundleCollisionIndexExt;
 use std::sync::Mutex;
@@ -35,6 +37,7 @@ enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
     Cults(Box<CultsEncounter>),
+    Interactions(Box<InteractionEncounter>),
 }
 
 impl Fight {
@@ -43,6 +46,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
+            Self::Interactions(fight) => fight.is_current(runtime),
         }
     }
 
@@ -51,6 +55,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
+            Self::Interactions(fight) => fight.contains(actor),
         }
     }
 
@@ -59,6 +64,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
+            Self::Interactions(_) => false,
         }
     }
 
@@ -66,11 +72,13 @@ impl Fight {
         &mut self,
         runtime: &mut ChannelRuntimeV1,
         actor: ExactActorRef,
+        now_us: u64,
     ) -> Result<bool, CarrierError> {
         match self {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
+            Self::Interactions(fight) => fight.projected_death(runtime, actor, now_us),
         }
     }
 
@@ -82,6 +90,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
+            Self::Interactions(_) => Ok(None),
         }
     }
 }
@@ -172,12 +181,13 @@ impl Registry {
         &self,
         runtime: &mut ChannelRuntimeV1,
         actor: ExactActorRef,
+        now_us: u64,
     ) {
         let Ok(mut active) = self.active.lock() else {
             return;
         };
         for phase in active.iter_mut().filter(|p| p.fight.contains(actor)) {
-            if phase.fight.projected_death(runtime, actor).is_ok()
+            if phase.fight.projected_death(runtime, actor, now_us).is_ok()
                 && let Fight::Cults(fight) = &mut phase.fight
             {
                 let _ = fight.advance(runtime, |runtime, at| placement(&phase.cells, runtime, at));
@@ -335,6 +345,62 @@ pub(super) fn bind(
                 local(encounter.room_max),
                 local(center),
             )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+        });
+    }
+    if let Some(phase) = encounter
+        .phase
+        .filter(|phase| podzilla::room(*phase).is_some())
+    {
+        let (mut prerequisites, mut protected) = (Vec::new(), Vec::new());
+        for (&actor, definition) in actors.iter().zip(&encounter.monsters) {
+            if phase == EncounterPhase::PodzillaRootkraken
+                && matches!(
+                    definition.creature.as_str(),
+                    podzilla::ROOTKRAKEN_ACTOR | podzilla::MARROW
+                )
+            {
+                protected.push(actor);
+            } else {
+                prerequisites.push(actor);
+            }
+        }
+        if actors.len() != encounter.monsters.len()
+            || (phase == EncounterPhase::PodzillaRootkraken && protected.len() != 2)
+        {
+            return Err(CarrierError::PlanConflict);
+        }
+        let rules = Rules {
+            cuts: if phase == EncounterPhase::PodzillaRoots {
+                13
+            } else {
+                0
+            },
+            barriers: match phase {
+                EncounterPhase::PodzillaCoinToss => 1,
+                EncounterPhase::PodzillaRootkraken => 2,
+                _ => 0,
+            },
+            window_us: 45_000_000,
+            cut_interval_us: 3_000_000,
+            duration_us: if phase == EncounterPhase::PodzillaRootkraken {
+                900_000_000
+            } else {
+                600_000_000
+            },
+            charge_required: phase == EncounterPhase::PodzillaRootkraken,
+        };
+        let fight =
+            InteractionEncounter::bind(runtime, players, prerequisites, protected, rules, now_us)?;
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::Interactions(Box::new(fight)),
             room: encounter.clone(),
             participants: players.to_vec(),
             credits,
@@ -693,6 +759,18 @@ fn tick_phases(
         if !periodic {
             return true;
         }
+        if let Fight::Interactions(fight) = &phase.fight {
+            return match tick_interaction_room(runtime, phase, fight, now_us) {
+                Ok(retired) => !retired,
+                Err(error) => {
+                    super::operator_event(&format!(
+                        "quest_room_retirement_deferred key={} reason={error:?}",
+                        phase.key
+                    ));
+                    true
+                }
+            };
+        }
         let ActivePhase {
             key, fight, cells, ..
         } = phase;
@@ -704,6 +782,7 @@ fn tick_phases(
                 Ok(keep) => return keep,
                 Err(error) => Err(error),
             },
+            Fight::Interactions(_) => Ok(()),
             Fight::Cults(fight) => {
                 fight.advance(runtime, |runtime, at| placement(cells, runtime, at))
             }
@@ -767,4 +846,100 @@ fn tick_court_warlock(
     runtime.commit_quest_relocation(proofs, || true)?;
     fight.retire(runtime)?;
     Ok(false)
+}
+
+pub(super) fn room_action(key: &str) -> Option<(EncounterPhase, Action)> {
+    Some(match key.strip_prefix("oteryn:quest-callback/podzilla/")? {
+        "cut-roots" => (EncounterPhase::PodzillaRoots, Action::Cut),
+        "weakened-barrier" => (EncounterPhase::PodzillaCoinToss, Action::Barrier(0)),
+        "coin-toss" => (EncounterPhase::PodzillaCoinToss, Action::Generator),
+        "vortex" => (EncounterPhase::PodzillaRootkraken, Action::Charge),
+        "barrier-west" => (EncounterPhase::PodzillaRootkraken, Action::Barrier(0)),
+        "barrier-east" => (EncounterPhase::PodzillaRootkraken, Action::Barrier(1)),
+        "final-generator" => (EncounterPhase::PodzillaRootkraken, Action::Generator),
+        _ => return None,
+    })
+}
+
+impl Registry {
+    pub(super) fn interact(
+        &self,
+        runtime: &mut ChannelRuntimeV1,
+        player: (ExactActorRef, GameSessionId),
+        interaction: (EncounterPhase, Action),
+        now: u64,
+        publish: bool,
+    ) -> bool {
+        let Ok(mut active) = self.active.lock() else {
+            return false;
+        };
+        let Ok(at) = runtime.read_actor_position(player.0) else {
+            return false;
+        };
+        active.iter_mut().any(|phase| {
+            let Fight::Interactions(fight) = &mut phase.fight else {
+                return false;
+            };
+            phase.room.phase == Some(interaction.0)
+                && super::quest_callbacks::room_contains(&phase.room, at.position())
+                && fight.allows(runtime, player, interaction.1, now)
+                && (!publish || fight.apply(runtime, player, interaction.1, now).is_ok())
+        })
+    }
+}
+
+fn tick_interaction_room(
+    runtime: &mut ChannelRuntimeV1,
+    phase: &ActivePhase,
+    fight: &InteractionEncounter,
+    now: u64,
+) -> Result<bool, CarrierError> {
+    let mut players = phase
+        .participants
+        .iter()
+        .filter_map(|&(actor, session)| {
+            runtime.player_control_facts(actor, session).ok()?;
+            let at = runtime.read_actor_position(actor).ok()?;
+            super::quest_callbacks::room_contains(&phase.room, at.position())
+                .then_some((actor, session, at))
+        })
+        .peekable();
+    if players.peek().is_some() && !fight.finished(runtime, now) {
+        return Ok(false);
+    }
+    let (_, exit) = phase
+        .room
+        .phase
+        .and_then(podzilla::room)
+        .ok_or(CarrierError::PlanConflict)?;
+    let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
+        phase.cells.index()
+    else {
+        return Err(CarrierError::PlanConflict);
+    };
+    let closed = crate::map::floor::BundleDoors(&index.map().facts);
+    let destination = MovementLocalPosition {
+        x: i32::from(exit.x),
+        y: i32::from(exit.y),
+        floor: -i16::from(exit.floor),
+    };
+    let proofs = players
+        .map(|(actor, session, at)| {
+            crate::map::floor::prepare_quest_encounter_ejection(
+                runtime,
+                &phase.cells,
+                actor,
+                session,
+                at,
+                destination,
+                &closed,
+            )
+            .map_err(|_| CarrierError::PlanConflict)
+        })
+        .collect::<Result<Vec<_>, _>>()?;
+    if !proofs.is_empty() {
+        runtime.commit_quest_relocation(proofs, || true)?;
+    }
+    fight.retire(runtime)?;
+    Ok(true)
 }

@@ -2142,9 +2142,11 @@ pub fn record_creature_kill(
             .publish_boss_defeat(runtime, target, lethal, boss);
     }
     if let Some(states) = sink.prey {
-        states
-            .encounter_phases
-            .note_projected_death(runtime, target);
+        states.encounter_phases.note_projected_death(
+            runtime,
+            target,
+            observed_at.map_or_else(|| now_ms.saturating_mul(1_000), |at| at.get()),
+        );
     }
     let Ok(creature) = creature else {
         refuse("no_loot_binding", "unknown");

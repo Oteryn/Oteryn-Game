@@ -466,6 +466,22 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             {
                 return UseDisposition::Rejected;
             }
+            if let Some((stage, _)) = encounter
+                .phase
+                .and_then(oteryn_gameplay_quests::quest::podzilla::room)
+                && !self.states.quest_sessions.lock().is_ok_and(|sessions| {
+                    sessions
+                        .get(&member_session)
+                        .and_then(|session| session.copy.as_ref())
+                        .and_then(|copy| copy.read_tracks(self.quest_catalogue.as_deref()?))
+                        .is_some_and(|tracks| {
+                            tracks.get(oteryn_gameplay_quests::quest::podzilla::TRACK)
+                                == Some(&stage)
+                        })
+                })
+            {
+                return UseDisposition::Rejected;
+            }
             let blocked =
                 super::super::pvp_live::pz_blocked(states, who, member_session, self.owner_now());
             // Court Warlock requires a clear centre before the party relocates.
