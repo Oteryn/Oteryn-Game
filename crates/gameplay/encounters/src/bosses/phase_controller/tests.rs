@@ -585,3 +585,71 @@ fn arbaziloth_replacement_retries_refused_placement() {
     runtime.remove_encounter_actor(actors[0]).unwrap();
     assert!(!next.is_current(&runtime));
 }
+
+#[test]
+fn timed_phase_window_authorizes_only_current_native_damage() -> Result<(), CarrierError> {
+    use oteryn_gameplay_entities::carrier::{ActorState, LocalPosition};
+    use oteryn_gameplay_entities::*;
+    let world = WorldId::decode(&uuid(1)).unwrap();
+    let mut runtime = ChannelRuntimeV1::from_committed_assignment(
+        world,
+        ChannelId::decode(&uuid(2)).unwrap(),
+        NodeId::decode(&uuid(3)).unwrap(),
+        1,
+        1,
+        1,
+        "runtime-scope-assignment:1",
+        32,
+        ChannelContentPin::test(world),
+    )?;
+    let key = "oteryn:creature.mimar_haffar";
+    let boss = ExactActorRef(runtime.admit_encounter_fixture_actor(
+        ActorState(0),
+        key,
+        100,
+        Some(LocalPosition {
+            x: 100,
+            y: 100,
+            floor: 7,
+        }),
+    )?);
+    timed::publish_window(&mut runtime, boss, None)?;
+    let mut phase = crate::bosses::summer_2026::mimar_cannons()?;
+    assert!(phase.charge(10, 0, 100, None)?);
+    assert!(phase.charge(20, 1, 100, None)?);
+    timed::publish_window(&mut runtime, boss, phase.window())?;
+    let mut damage = |now, occurrence: &[u8]| {
+        let binding = [occurrence, b"\0timed-window-hit"].concat();
+        runtime.borrow_exact_actor_commit_at(now).commit_damage(
+            boss,
+            OwnerDamageCommand {
+                target: key.as_bytes(),
+                occurrence,
+                binding: &binding,
+                damage: 5,
+            },
+        )
+    };
+    assert!(damage(19, b"before-open").is_err());
+    assert!(damage(20, b"on-open").is_ok());
+    assert!(damage(45_019, b"last-open").is_ok());
+    assert!(damage(45_020, b"closed").is_err());
+    assert!(!damage(45_020, b"last-open")?.applied);
+    assert!(
+        runtime
+            .borrow_exact_actor_commit_at(45_020)
+            .commit_raw_creature_damage_batch(
+                &[boss],
+                OwnerDamageCommand {
+                    target: key.as_bytes(),
+                    occurrence: b"closed-batch",
+                    binding: b"closed-batch\0timed-window-hit",
+                    damage: 5,
+                },
+                |_| Ok(()),
+            )
+            .is_err()
+    );
+    assert_eq!(runtime.read_encounter_fixture_health(boss), 90);
+    Ok(())
+}
