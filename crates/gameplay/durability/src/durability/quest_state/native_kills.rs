@@ -16,6 +16,11 @@ pub enum NativeDeathSource {
     },
     Encounter(super::encounter_deaths::EncounterDeathContext),
     Source(super::source_deaths::SourceDeathContext),
+    EncounterRoom {
+        source: super::source_deaths::SourceDeathContext,
+        callback: String,
+        death: crate::foundation::CreatureDeathOccurrenceKey,
+    },
     ArbazilothHard {
         source: super::source_deaths::SourceDeathContext,
         death: crate::foundation::CreatureDeathOccurrenceKey,
@@ -86,7 +91,13 @@ impl NativeQuestDeath {
                 NativeDeathSource::Source(_) => {
                     self.definition_hash.is_none()
                         && oteryn_gameplay_quests::quest::source_deaths::rule(&self.transition)
-                            .is_some_and(|rule| rule.matches_creature(&self.creature) && rule.creature != oteryn_gameplay_quests::quest::source_deaths::ARBAZILOTH_ENRAGED)
+                            .is_some_and(|rule| rule.matches_creature(&self.creature) && rule.encounter_source.is_none() && rule.creature != oteryn_gameplay_quests::quest::source_deaths::ARBAZILOTH_ENRAGED)
+                }
+                NativeDeathSource::EncounterRoom { callback, .. } => {
+                    self.definition_hash.is_none()
+                        && oteryn_gameplay_quests::quest::source_deaths::rule(&self.transition)
+                            .is_some_and(|rule| rule.matches_creature(&self.creature)
+                                && rule.encounter_source.as_deref() == Some(callback.as_str()))
                 }
                 NativeDeathSource::ArbazilothHard { .. } => {
                     self.definition_hash.is_none()
@@ -113,7 +124,7 @@ impl NativeQuestDeath {
         match &self.source {
             NativeDeathSource::PositionedParty { source, .. } | NativeDeathSource::Party(source)
             | NativeDeathSource::InstanceBoss { party: source, .. } => Some(source.as_ref()),
-            NativeDeathSource::Source(_) | NativeDeathSource::Encounter(_) | NativeDeathSource::ArbazilothHard { .. } => None,
+            NativeDeathSource::Source(_) | NativeDeathSource::EncounterRoom { .. } | NativeDeathSource::Encounter(_)  | NativeDeathSource::ArbazilothHard { .. } => None,
         }
     }
 
@@ -149,6 +160,15 @@ impl NativeQuestDeath {
                 binding[1..].copy_from_slice(&digest);
             }
             NativeDeathSource::Source(source) => source.bind(binding),
+            NativeDeathSource::EncounterRoom { source, callback, death } => {
+                source.bind(binding);
+                let digest = Sha256::new().chain_update(*binding)
+                    .chain_update(b"quest-encounter-room-death-v1")
+                    .chain_update(death.native_bytes())
+                    .chain_update(callback.as_bytes())
+                    .finalize();
+                binding[1..].copy_from_slice(&digest);
+            }
             NativeDeathSource::ArbazilothHard { source, death } => {
                 source.bind(binding);
                 let digest = Sha256::new().chain_update(*binding)
@@ -181,6 +201,15 @@ impl NativeQuestDeath {
         catalogue: &QuestStateCatalogue,
     ) -> StoredResult<bool> {
         if let NativeDeathSource::ArbazilothHard { source, death } = &self.source {
+            if !self.permits_scope(&fence)
+                || death.runtime_scope() != fence.runtime_scope
+                || death.scope_ownership_generation() != fence.scope_ownership_generation
+            {
+                return Ok(false);
+            }
+            return source.admit(tx, fence, self).await;
+        }
+        if let NativeDeathSource::EncounterRoom { source, death, .. } = &self.source {
             if !self.permits_scope(&fence)
                 || death.runtime_scope() != fence.runtime_scope
                 || death.scope_ownership_generation() != fence.scope_ownership_generation

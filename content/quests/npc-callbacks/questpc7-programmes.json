@@ -190,6 +190,96 @@
       ]
     },
     {
+      "key": "oteryn:quest-reward/questpc7-feaster-report",
+      "quest": "oteryn:quest.feaster_of_souls_quest",
+      "npc": "oteryn:npc.para_norbert",
+      "keywords": [
+        "pale worm"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "completes": true,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/programme",
+          "minimum": 6,
+          "maximum": 6,
+          "set": 7
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/irgix",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/unaz",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/vok",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/unwelcome",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/dread-maiden",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/fear-feaster",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        },
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/pale-worm",
+          "minimum": 1,
+          "maximum": 1,
+          "set": 1,
+          "preserve": true
+        }
+      ],
+      "take": [],
+      "give": null,
+      "outfit": null,
+      "achievement": null,
+      "reply": [
+        "You have defeated the Pale Worm and completed the investigation."
+      ],
+      "requirements": {
+        "min_level": 250,
+        "premium": true,
+        "completed_quests": []
+      },
+      "sources": [
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ]
+    },
+    {
       "key": "oteryn:quest-reward/questpc7-feaster-scalpel",
       "quest": "oteryn:quest.feaster_of_souls_quest",
       "npc": "oteryn:npc.para_norbert",

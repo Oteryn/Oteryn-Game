@@ -1,0 +1,293 @@
+{
+  "schema": 1,
+  "runtime_enabled": true,
+  "quest": "oteryn:quest.feaster_of_souls_quest",
+  "rules": [
+    {
+      "creature": "oteryn:creature.the_unwelcome",
+      "transition": "oteryn:quest-transition/native/feaster/unwelcome",
+      "encounter_source": "oteryn:quest-callback/q115-feaster-unwelcome",
+      "room": [
+        33699,
+        31529,
+        33719,
+        31546,
+        -14
+      ],
+      "define_transition": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_the_unwelcome_lever.lua:1-44",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/creaturescripts_brother_worm_death.lua:3-28"
+      ],
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/unwelcome",
+          "default": -1,
+          "from": {
+            "kind": "eq",
+            "value": -1
+          },
+          "set": 1
+        }
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_dread_maiden",
+      "transition": "oteryn:quest-transition/native/feaster/dread-maiden",
+      "encounter_source": "oteryn:quest-callback/q115-feaster-dread-maiden",
+      "room": [
+        33703,
+        31494,
+        33721,
+        31512,
+        -14
+      ],
+      "define_transition": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_dread_maiden.lua:1-44",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/dread-maiden",
+          "default": -1,
+          "from": {
+            "kind": "eq",
+            "value": -1
+          },
+          "set": 1
+        }
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_fear_feaster",
+      "transition": "oteryn:quest-transition/native/feaster/fear-feaster",
+      "encounter_source": "oteryn:quest-callback/q115-feaster-fear-feaster",
+      "room": [
+        33705,
+        31463,
+        33719,
+        31477,
+        -14
+      ],
+      "define_transition": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_fear_feaster.lua:1-44",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/fear-feaster",
+          "default": -1,
+          "from": {
+            "kind": "eq",
+            "value": -1
+          },
+          "set": 1
+        }
+      ]
+    },
+    {
+      "creature": "oteryn:creature.the_pale_worm",
+      "transition": "oteryn:quest-transition/native/feaster/pale-worm",
+      "encounter_source": "oteryn:quest-callback/q115-feaster-pale-worm",
+      "room": [
+        33794,
+        31493,
+        33816,
+        31515,
+        -14
+      ],
+      "define_transition": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/actions/bosses_levers/the_pale_worm.lua:1-44",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868",
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/creaturescripts_pale_worm_death.lua:1-26"
+      ],
+      "requires_damage": false,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/pale-worm",
+          "default": -1,
+          "from": {
+            "kind": "eq",
+            "value": -1
+          },
+          "set": 1
+        }
+      ],
+      "base_outfit": "oteryn:outfit.poltergeist/quest-grant/0",
+      "achievement": "oteryn:achievement/beyonder"
+    },
+    {
+      "creature": "oteryn:creature.brain_head",
+      "transition": "oteryn:quest-transition/native/feaster/brain-head",
+      "encounter_source": "oteryn:quest-callback/q115-feaster-brain-head",
+      "room": [
+        31945,
+        32318,
+        31970,
+        32336,
+        -10
+      ],
+      "define_transition": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_portal_brain_head.lua:1-141",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/brain-head",
+          "default": -1,
+          "from": {
+            "kind": "eq",
+            "value": -1
+          },
+          "set": 1
+        }
+      ]
+    },
+    {
+      "creature": "oteryn:creature.irgix_the_flimsy",
+      "transition": "oteryn:quest-transition/native/feaster/irgix",
+      "encounter_source": "oteryn:quest-callback/q115-feaster-irgix",
+      "room": [
+        33460,
+        31393,
+        33474,
+        31408,
+        -8
+      ],
+      "define_transition": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua:1-106",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/irgix",
+          "default": -1,
+          "from": {
+            "kind": "eq",
+            "value": -1
+          },
+          "set": 1
+        }
+      ]
+    },
+    {
+      "creature": "oteryn:creature.unaz_the_mean",
+      "transition": "oteryn:quest-transition/native/feaster/unaz",
+      "encounter_source": "oteryn:quest-callback/q115-feaster-unaz",
+      "room": [
+        33558,
+        31487,
+        33582,
+        31499,
+        -8
+      ],
+      "define_transition": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua:1-106",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/unaz",
+          "default": -1,
+          "from": {
+            "kind": "eq",
+            "value": -1
+          },
+          "set": 1
+        }
+      ]
+    },
+    {
+      "creature": "oteryn:creature.vok_the_freakish",
+      "transition": "oteryn:quest-transition/native/feaster/vok",
+      "encounter_source": "oteryn:quest-callback/q115-feaster-vok",
+      "room": [
+        33501,
+        31483,
+        33515,
+        31496,
+        -9
+      ],
+      "define_transition": true,
+      "sources": [
+        "crystal:201189f871d23597b82caf88fd611454a2ddefb8:data-global/scripts/quests/feaster_of_souls/actions_portal_minis_feaster.lua:1-106",
+        "https://www.tibiawiki.com.br/index.php?title=Feaster_of_Souls_Quest&oldid=421868"
+      ],
+      "requires_damage": true,
+      "effects": [
+        {
+          "track": "oteryn:quest-progress/questpc7/feaster/vok",
+          "default": -1,
+          "from": {
+            "kind": "eq",
+            "value": -1
+          },
+          "set": 1
+        }
+      ]
+    }
+  ],
+  "tracks": [
+    {
+      "key": "oteryn:quest-progress/questpc7/feaster/unwelcome",
+      "initial": -1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/questpc7/feaster/dread-maiden",
+      "initial": -1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/questpc7/feaster/fear-feaster",
+      "initial": -1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/questpc7/feaster/pale-worm",
+      "initial": -1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/questpc7/feaster/brain-head",
+      "initial": -1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/questpc7/feaster/irgix",
+      "initial": -1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/questpc7/feaster/unaz",
+      "initial": -1,
+      "min": -1,
+      "max": 1
+    },
+    {
+      "key": "oteryn:quest-progress/questpc7/feaster/vok",
+      "initial": -1,
+      "min": -1,
+      "max": 1
+    }
+  ]
+}

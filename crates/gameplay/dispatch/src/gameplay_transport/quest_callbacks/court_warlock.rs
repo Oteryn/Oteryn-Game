@@ -87,6 +87,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let mut identity = match lever {
             SourceBossLever::CourtWarlock => b"cwarlock:lever:v2".to_vec(),
             SourceBossLever::Arbaziloth => b"arbaziloth:lever:v2".to_vec(),
+            lever => lever.boss().as_bytes().to_vec(),
         };
         identity.extend_from_slice(&key.to_be_bytes());
         identity.extend_from_slice(&revision.to_be_bytes());
@@ -187,6 +188,10 @@ pub(super) fn source_boss_lever(callback: &Callback) -> Option<SourceBossLever> 
     match callback.key.as_str() {
         source::KEY => Some(SourceBossLever::CourtWarlock),
         "oteryn:quest-callback/nrwicked/arbaziloth" => Some(SourceBossLever::Arbaziloth),
+        "oteryn:quest-callback/q115-feaster-dread-maiden" => Some(SourceBossLever::DreadMaiden),
+        "oteryn:quest-callback/q115-feaster-fear-feaster" => Some(SourceBossLever::FearFeaster),
+        "oteryn:quest-callback/q115-feaster-pale-worm" => Some(SourceBossLever::PaleWorm),
+        "oteryn:quest-callback/q115-feaster-unwelcome" => Some(SourceBossLever::Unwelcome),
         _ => None,
     }
 }

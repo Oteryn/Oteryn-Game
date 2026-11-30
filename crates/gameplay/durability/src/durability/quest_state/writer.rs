@@ -2042,6 +2042,27 @@ impl DurabilityRoot {
                             &mut tx, fence.character_id, occurrence.as_bytes(), QuestOutfitGrant::FiendSlayer,
                         ).await?;
                     }
+                    if let Some(Death(death)) = &native
+                        && let super::native_kills::NativeDeathSource::EncounterRoom { death: occurrence, .. } = &death.source
+                        && let Some(rule) = oteryn_gameplay_quests::quest::source_deaths::rule(&death.transition)
+                    {
+                        let event = occurrence.native_bytes();
+                        if let Some(grant) = &rule.base_outfit {
+                            use super::super::character_appearance::{QuestOutfitGrant, grant_quest_outfit};
+                            grant_quest_outfit(
+                                &mut tx, fence.character_id, &event, QuestOutfitGrant::EncounterBase(grant),
+                            ).await?;
+                        }
+                        if let Some(achievement) = &rule.achievement {
+                            let event = sha2::Sha256::new()
+                                .chain_update(&event)
+                                .chain_update(fence.character_id.as_bytes())
+                                .finalize();
+                            super::super::account_achievement::grant_missing(
+                                &mut tx, fence.character_id, &[achievement], "oteryn:quest-encounter-death", &event,
+                            ).await?;
+                        }
+                    }
                     if let Some(world) = &callback
                         && let Some(reward) = &world.effects.outfit_reward
                     {

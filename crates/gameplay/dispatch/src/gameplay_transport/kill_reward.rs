@@ -2015,6 +2015,18 @@ pub fn record_creature_kill(
     now_ms: u64,
     observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
 ) {
+    record_quest_encounter_kill(runtime, sink, target, lethal, now_ms, observed_at, false);
+}
+
+fn record_quest_encounter_kill(
+    runtime: &mut ChannelRuntimeV1,
+    sink: KillSink<'_>,
+    target: ExactActorRef,
+    lethal: CapturedRewardPrincipal,
+    now_ms: u64,
+    observed_at: Option<oteryn_simulation_determinism::SemanticTimeMicros>,
+    linked: bool,
+) {
     let lethal_unix_micros = std::time::SystemTime::now()
         .duration_since(std::time::UNIX_EPOCH)
         .ok()
@@ -2141,10 +2153,14 @@ pub fn record_creature_kill(
         sink.queue
             .publish_boss_defeat(runtime, target, lethal, boss);
     }
-    if let Some(states) = sink.prey {
-        states
-            .encounter_phases
-            .note_projected_death(runtime, target);
+    if let Some(states) = sink.prey
+        && let Some(peer) = states.encounter_phases.note_projected_death(
+            runtime,
+            target,
+            observed_at.map_or(now_ms.saturating_mul(1000), |at| at.get()),
+        )
+    {
+        record_quest_encounter_kill(runtime, sink, peer, lethal, now_ms, observed_at, true);
     }
     let Ok(creature) = creature else {
         refuse("no_loot_binding", "unknown");
@@ -2215,6 +2231,20 @@ pub fn record_creature_kill(
     else {
         return;
     };
+    // Null-source linked damage does not turn the triggering player's hit into
+    // damage credit for a boss they never attacked.
+    if linked && untracked {
+        let entry = PendingKillSettlement::without_materialization(
+            facts,
+            creature,
+            None,
+            ground,
+            target,
+            observed_at,
+        );
+        accept_encounter_kill(runtime, sink.queue, sink.prey, entry, lethal_unix_micros);
+        return;
+    }
     facts.bank_robbery = robbery;
     facts.died_at_unix_ms =
         u64::try_from(overlord_death_at.unwrap_or_else(super::npc_trade_command::unix_ms_now))
@@ -2952,7 +2982,18 @@ fn accept_encounter_kill(
         }
     };
     if entry.soulpit_experience.is_none() {
-        super::grizzly_kills::capture(runtime, queue, &mut entry, lethal_unix_micros);
+        let room_source = states.and_then(|states| {
+            states
+                .encounter_phases
+                .room_source(runtime, entry.facts.death)
+        });
+        super::grizzly_kills::capture(
+            runtime,
+            queue,
+            &mut entry,
+            lethal_unix_micros,
+            room_source.as_deref(),
+        );
         super::quest_kill_objectives::capture(runtime, queue, &mut entry);
     }
     super::quest_death_loot::capture(&mut entry);

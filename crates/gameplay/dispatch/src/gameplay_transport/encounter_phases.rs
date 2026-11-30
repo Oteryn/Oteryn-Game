@@ -12,6 +12,10 @@ use oteryn_gameplay_quests::quest::world_callbacks::{Encounter, EncounterPhase};
 use oteryn_gameplay_world::map::boot::BundleCollisionIndexExt;
 use std::sync::Mutex;
 
+#[path = "encounter_phases_room_deaths.rs"]
+mod room_deaths;
+use room_deaths::RoomDeaths;
+
 const MAX_ENCOUNTERS: usize = 64;
 // Crystal 201189f8 boss_lever.lua uses the configured fallback for Arbaziloth.
 // config.lua.dist sets bossDefaultTimeToDefeat to 20 minutes.
@@ -35,6 +39,7 @@ enum Fight {
     Arbaziloth(Box<ArbazilothEncounter>),
     CourtWarlock(Box<CourtWarlock>),
     Cults(Box<CultsEncounter>),
+    RoomDeaths(Box<RoomDeaths>),
 }
 
 impl Fight {
@@ -43,6 +48,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.is_current(runtime),
             Self::CourtWarlock(fight) => fight.is_current(runtime),
             Self::Cults(fight) => fight.is_current(runtime),
+            Self::RoomDeaths(fight) => fight.is_current(runtime),
         }
     }
 
@@ -51,6 +57,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains(actor),
             Self::Cults(fight) => fight.contains(actor),
+            Self::RoomDeaths(fight) => fight.contains(actor),
         }
     }
 
@@ -59,6 +66,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.contains_terminal(actor),
             Self::CourtWarlock(fight) => fight.contains_terminal(actor),
             Self::Cults(fight) => fight.contains_terminal(actor),
+            Self::RoomDeaths(fight) => fight.is_terminal(actor),
         }
     }
 
@@ -66,11 +74,13 @@ impl Fight {
         &mut self,
         runtime: &mut ChannelRuntimeV1,
         actor: ExactActorRef,
+        now_us: u64,
     ) -> Result<bool, CarrierError> {
         match self {
             Self::Arbaziloth(fight) => fight.projected_death(runtime, actor),
             Self::CourtWarlock(fight) => fight.projected_death(runtime, actor),
             Self::Cults(fight) => fight.projected_death(runtime, actor),
+            Self::RoomDeaths(fight) => fight.projected_death(runtime, actor, now_us),
         }
     }
 
@@ -82,6 +92,7 @@ impl Fight {
             Self::Arbaziloth(fight) => fight.victors(runtime),
             Self::CourtWarlock(fight) => fight.victors(runtime),
             Self::Cults(fight) => fight.victors(runtime),
+            Self::RoomDeaths(fight) => Ok(fight.victors()),
         }
     }
 }
@@ -138,7 +149,7 @@ impl Registry {
             if !phase.fight.is_current(runtime) {
                 return !phase.clear_fire();
             }
-            if matches!(phase.fight, Fight::CourtWarlock(_)) {
+            if matches!(phase.fight, Fight::CourtWarlock(_) | Fight::RoomDeaths(_)) {
                 return true;
             }
             match phase.fight.victors(runtime) {
@@ -172,20 +183,48 @@ impl Registry {
         &self,
         runtime: &mut ChannelRuntimeV1,
         actor: ExactActorRef,
-    ) {
-        let Ok(mut active) = self.active.lock() else {
-            return;
-        };
+        now_us: u64,
+    ) -> Option<ExactActorRef> {
+        let mut active = self.active.lock().ok()?;
+        let mut linked = None;
         for phase in active.iter_mut().filter(|p| p.fight.contains(actor)) {
-            if phase.fight.projected_death(runtime, actor).is_ok()
-                && let Fight::Cults(fight) = &mut phase.fight
-            {
-                let _ = fight.advance(runtime, |runtime, at| placement(&phase.cells, runtime, at));
+            if phase.fight.projected_death(runtime, actor, now_us).is_err() {
+                continue;
+            }
+            match &mut phase.fight {
+                Fight::Cults(fight) => {
+                    let _ =
+                        fight.advance(runtime, |runtime, at| placement(&phase.cells, runtime, at));
+                }
+                Fight::RoomDeaths(fight) if !fight.is_terminal(actor) => {
+                    match fight.apply_linked_death(runtime, now_us) {
+                        Ok(target) => linked = target,
+                        Err(error) => super::operator_event(&format!(
+                            "encounter_linked_death_refused reason={error:?}"
+                        )),
+                    }
+                }
+                _ => {}
             }
         }
         // Keep terminal admission credit until the same lethal turn captures it.
         // The next reservation releases a completed lever key independently of
         // corpse lifetime, after this synchronous death publication finishes.
+        linked
+    }
+
+    pub(super) fn room_source(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        death: crate::foundation::CreatureDeathOccurrenceKey,
+    ) -> Option<String> {
+        self.active.lock().ok()?.iter().find_map(|phase| {
+            let Fight::RoomDeaths(fight) = &phase.fight else {
+                return None;
+            };
+            (fight.is_current(runtime) && fight.victory() == Some(death))
+                .then(|| fight.source.clone())
+        })
     }
 
     pub(super) fn has_terminal(&self, runtime: &ChannelRuntimeV1, actor: ExactActorRef) -> bool {
@@ -216,7 +255,7 @@ impl Registry {
         {
             // Court Warlock uses the source room-player recipient rule already
             // captured by quest_batch3_c, including non-damaging participants.
-            if matches!(phase.fight, Fight::CourtWarlock(_)) {
+            if matches!(phase.fight, Fight::CourtWarlock(_) | Fight::RoomDeaths(_)) {
                 return;
             }
             if phase.fight.victors(runtime).ok().flatten().is_none() {
@@ -247,6 +286,7 @@ impl Registry {
 pub(super) fn bind(
     runtime: &mut ChannelRuntimeV1,
     encounter: &Encounter,
+    source: &str,
     key: u64,
     actors: &[ExactActorRef],
     players: &[(ExactActorRef, GameSessionId)],
@@ -254,6 +294,21 @@ pub(super) fn bind(
     cells: crate::content::NativeEntryMovementCells,
     now_us: u64,
 ) -> Result<ActivePhase, CarrierError> {
+    if matches!(encounter.phase, Some(EncounterPhase::RoomDeaths { .. })) {
+        return Ok(ActivePhase {
+            key,
+            fight: Fight::RoomDeaths(Box::new(RoomDeaths::bind(
+                runtime, source, encounter, actors, players, now_us,
+            )?)),
+            room: encounter.clone(),
+            participants: players.to_vec(),
+            credits,
+            frozen: None,
+            cells,
+            fire: None,
+            arbaziloth_deadline: None,
+        });
+    }
     if encounter.phase == Some(EncounterPhase::Arbaziloth) {
         let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
             cells.index()
@@ -694,7 +749,11 @@ fn tick_phases(
             return true;
         }
         let ActivePhase {
-            key, fight, cells, ..
+            key,
+            fight,
+            cells,
+            room,
+            ..
         } = phase;
         let advance = match fight {
             Fight::Arbaziloth(fight) => fight
@@ -706,6 +765,31 @@ fn tick_phases(
             },
             Fight::Cults(fight) => {
                 fight.advance(runtime, |runtime, at| placement(cells, runtime, at))
+            }
+            Fight::RoomDeaths(fight) => {
+                let mut tick = || {
+                    let players: Vec<_> = runtime
+                        .positioned_melee_census()?
+                        .into_iter()
+                        .filter(|(_, at, session)| {
+                            session.is_some()
+                                && super::quest_callbacks::room_contains(room, at.position())
+                        })
+                        .collect();
+                    if !players.is_empty() && !fight.exit_due(now_us) {
+                        fight.spawn_due(runtime, now_us, |runtime, at| {
+                            placement(cells, runtime, at)
+                        })?;
+                        return Ok(true);
+                    }
+                    eject_room(runtime, cells, players, fight.exit)?;
+                    fight.retire(runtime)?;
+                    Ok(false)
+                };
+                match tick() {
+                    Ok(keep) => return keep,
+                    Err(error) => Err(error),
+                }
             }
         };
         if let Err(error) = advance {
@@ -736,18 +820,40 @@ fn tick_court_warlock(
         return Ok(true);
     }
 
+    let exit = oteryn_gameplay_quests::quest::world_callbacks::court_warlock::EXIT;
+    eject_room(
+        runtime,
+        cells,
+        players,
+        MovementLocalPosition {
+            x: i32::from(exit.x),
+            y: i32::from(exit.y),
+            floor: -i16::from(exit.floor),
+        },
+    )?;
+    fight.retire(runtime)?;
+    Ok(false)
+}
+
+fn eject_room(
+    runtime: &mut ChannelRuntimeV1,
+    cells: &crate::content::NativeEntryMovementCells,
+    players: Vec<(
+        ExactActorRef,
+        crate::foundation::MovementPositionSnapshot,
+        Option<GameSessionId>,
+    )>,
+    destination: MovementLocalPosition,
+) -> Result<(), CarrierError> {
+    if players.is_empty() {
+        return Ok(());
+    }
     let crate::content::native_cell_lookup::NativeMovementCollisionIndex::Bundle(index) =
         cells.index()
     else {
         return Err(CarrierError::PlanConflict);
     };
     let closed = crate::map::floor::BundleDoors(&index.map().facts);
-    let exit = oteryn_gameplay_quests::quest::world_callbacks::court_warlock::EXIT;
-    let destination = MovementLocalPosition {
-        x: i32::from(exit.x),
-        y: i32::from(exit.y),
-        floor: -i16::from(exit.floor),
-    };
     let mut proofs = Vec::new();
     for (actor, expected, session) in players {
         let session = session.ok_or(CarrierError::PlanConflict)?;
@@ -765,6 +871,5 @@ fn tick_court_warlock(
         );
     }
     runtime.commit_quest_relocation(proofs, || true)?;
-    fight.retire(runtime)?;
-    Ok(false)
+    Ok(())
 }
