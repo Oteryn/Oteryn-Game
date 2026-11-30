@@ -9,15 +9,22 @@ pub struct Panel {
     pub open: bool,
     pub pending: bool,
     pub pending_kind: u32,
+    pub pending_requested_at: Option<std::time::Instant>,
     pub fields: [String; 0],
     pub feedback: String,
     pub summary: String,
     pub situation_identity: bool,
+    pub situation_attacker: bool,
     pub incoming_ids: Option<Vec<u64>>,
+    /// Incoming situation ID, attacker placement, and remaining milliseconds.
+    pub incoming_attackers: Vec<(u64, [u8; 16], u64)>,
+    pub outgoing_ids: Vec<u64>,
     pub incoming_situations: Option<Vec<u64>>,
     pub unjustified: Option<UnjustifiedSnapshot>,
     pub skull_timer: Option<SkullTimer>,
     pub status_received_at: Option<std::time::Instant>,
+    /// When the request for the current attributed PvP snapshot was sent.
+    pub status_requested_at: Option<std::time::Instant>,
     pub black_limits_milli: Option<[u64; 3]>,
     /// Latest server sequence applied to the icon view in this session.
     pub icon_sequence: u64,
@@ -35,11 +42,13 @@ impl Panel {
         }
         self.pending = true;
         self.pending_kind = kind;
+        self.pending_requested_at = self.situation_attacker.then(std::time::Instant::now);
         self.feedback.clear();
         true
     }
     pub fn failed(&mut self, message: &str) {
         self.pending = false;
+        self.pending_requested_at = None;
         self.feedback = message.into();
     }
 }

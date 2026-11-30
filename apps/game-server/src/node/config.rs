@@ -129,6 +129,8 @@ pub struct PlatformConfig {
     pub runtime_status: Option<RuntimeStatusConfig>,
     /// Optional purpose-separated credentials for the existing Character intent read.
     pub bootstrap_intents: Option<BootstrapIntentsConfig>,
+    /// Optional dedicated client identity shared by Store purchase and delivery.
+    pub store: Option<StoreConfig>,
     /// `oteryn-game-list-characters-for-account-v1` §3. Absent: the
     /// projection publisher does not run. Endpoint, peer name and trust roots
     /// are those above.
@@ -197,6 +199,13 @@ pub struct RuntimeStatusConfig {
 #[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
 #[serde(deny_unknown_fields)]
 pub struct BootstrapIntentsConfig {
+    pub client_certificate_file: PathBuf,
+    pub client_key_file: PathBuf,
+}
+
+#[derive(Debug, Clone, PartialEq, Eq, Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct StoreConfig {
     pub client_certificate_file: PathBuf,
     pub client_key_file: PathBuf,
 }
@@ -384,6 +393,8 @@ pub struct NodeConfig {
     /// Explicit disposable node-boot fixture opt-in; never enabled by default.
     #[serde(default)]
     pub qualification_fixture: bool,
+    /// Dedicated node-boot account allowed to request one forced taming draw.
+    pub qualification_taming_account: Option<String>,
     /// Optional message shown once after login in this configured World (NOLOGOUT-RL-01).
     #[serde(default)]
     pub server_motd: String,
@@ -645,6 +656,15 @@ impl NodeConfig {
         {
             return reject("qualification_fixture");
         }
+        if self
+            .qualification_taming_account
+            .as_ref()
+            .is_some_and(|account| {
+                !self.qualification_fixture || super::uuid_bytes(account).is_none()
+            })
+        {
+            return reject("qualification_taming_account");
+        }
         if self.server_motd.len() > oteryn_protocol_oteryn::zones_nologout::MAX_SERVER_MOTD_BYTES {
             return reject("server_motd");
         }
@@ -742,6 +762,26 @@ impl NodeConfig {
         ] {
             if !absolute(path) {
                 return reject(key);
+            }
+        }
+        if let Some(store) = &platform.store {
+            if self
+                .world_bundle
+                .as_ref()
+                .is_some_and(|bundle| bundle.production)
+            {
+                return reject("platform.store");
+            }
+            for (key, path) in [
+                (
+                    "platform.store.client_certificate_file",
+                    &store.client_certificate_file,
+                ),
+                ("platform.store.client_key_file", &store.client_key_file),
+            ] {
+                if !absolute(path) {
+                    return reject(key);
+                }
             }
         }
         if let Some(intents) = &platform.bootstrap_intents {
@@ -1494,6 +1534,19 @@ s2_authorization_file = "/var/lib/oteryn-ops/s2-fresh-store.json"
     }
 
     #[test]
+    fn qualification_taming_account_requires_disposable_fixture_configuration() {
+        let account = "qualification_taming_account = \"01934f10-7c00-7000-8000-000000000002\"";
+        assert!(NodeConfig::parse(format!("{account}\n{NODE}").as_bytes()).is_err());
+        let disposable = format!("qualification_fixture = true\n{account}\n{NODE}")
+            .replace("database = \"oteryn\"", "database = \"oteryn_node_boot\"")
+            .replace(
+                "oteryn:runtime:world-1:channel-1",
+                "oteryn:runtime:node-boot",
+            );
+        assert!(NodeConfig::parse(disposable.as_bytes()).is_ok());
+    }
+
+    #[test]
     fn nologout_motd_config_bounds() {
         assert_eq!(
             NodeConfig::parse(NODE.as_bytes())
@@ -1913,6 +1966,24 @@ start_x = 100
 start_y = 200
 start_floor = -7
 "#;
+
+    #[test]
+    fn store_section_is_opt_in_and_refuses_production_worlds() {
+        let store = r#"
+[platform.store]
+client_certificate_file = "/etc/oteryn/node/store.crt"
+client_key_file = "/etc/oteryn/node/store.key"
+"#;
+        let preproduction = format!("{NODE}{WORLD_BUNDLE}{store}");
+        assert!(NodeConfig::parse(preproduction.as_bytes()).is_ok());
+        let production = preproduction.replace("production = false", "production = true");
+        assert_eq!(
+            NodeConfig::parse(production.as_bytes())
+                .expect_err("Store is preproduction only")
+                .key,
+            "platform.store"
+        );
+    }
 
     const SERVICES: &str = r#"
 [platform.character_services]

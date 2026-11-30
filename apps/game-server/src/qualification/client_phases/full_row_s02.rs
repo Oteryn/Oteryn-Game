@@ -464,7 +464,8 @@ pub(super) async fn walk_s02(
             let reply = client.step(direction).await?;
             let actual = tile(client.world_spatial().actor_position)?;
             attempts.push(reply.clone());
-            let movement = harness_support::route_step(&reply, actual == from, actual == expected);
+            let movement =
+                harness_support::route_step_outcome(&reply, actual == from, actual == expected);
             if !matches!(movement, Ok(true)) {
                 evidence(&format!(
                     "S02_MOVE refusal direction={direction:?} from={from:?} landing={expected:?} reply={reply:?}"
@@ -888,7 +889,7 @@ async fn prepare_fighter(
         "NODE_BOOT_PVP_CONTROL_SOCKET",
         uuid_text(session.as_bytes()),
         "--profile",
-        profile.into(),
+        Some(profile.to_owned()),
     )
     .await
     .map_err(|error| format!("S02 preparation {profile} refused: {error}"))?;
@@ -1339,7 +1340,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         installed.push(ServerDamageEvidence {
             key: DamageKey {
                 target: b_ref,
-                command_id: attack.command_id,
+                command_id: Some(
+                    std::num::NonZeroU64::new(attack.command_id)
+                        .ok_or("S02 attack command id was zero")?,
+                ),
                 server_sequence: sequence,
             },
             value: DamageValue::Hit(u64::try_from(*damage)?),
@@ -1352,7 +1356,10 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
         harness_support::server_damage_oracle(
             DamageKey {
                 target: b_ref,
-                command_id: attack.command_id,
+                command_id: Some(
+                    std::num::NonZeroU64::new(attack.command_id)
+                        .ok_or("S02 attack command id was zero")?,
+                ),
                 server_sequence: *sequence,
             },
             DamageValue::Hit(u64::from(
@@ -1611,6 +1618,7 @@ mod tests {
             remaining_ms: 1,
             situations: vec![PvpSituation {
                 situation_id: Some(8),
+                attacker_placement: None,
                 incoming: false,
                 remaining_ms: 1,
             }],

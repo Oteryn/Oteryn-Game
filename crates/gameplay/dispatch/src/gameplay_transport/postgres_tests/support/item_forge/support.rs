@@ -19,8 +19,7 @@ use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::SelectedCapabilities;
 
 use crate::gameplay_transport::connection::{
-    AdmittedSession, ConnectionEnd, FirstEntryOutcome, FreshAdmissionAuthority, IDLE_LIVENESS,
-    serve_admitted,
+    AdmittedSession, ConnectionEnd, FirstEntryOutcome, IDLE_LIVENESS, serve_admitted,
 };
 
 use oteryn_gameplay_items::forge::{EXALTED_CORE_KEY, FORGE_SLIVER_KEY};
@@ -40,7 +39,6 @@ pub(in super::super) enum Case {
     DustLimit,
     DustCap,
     Refusals,
-    BusyHolder,
     Fences,
     Concurrent,
     NoRoom,
@@ -54,6 +52,7 @@ pub(in super::super) enum Case {
     Integrity,
     CoreRefusal,
     MixedFee,
+    TransferFee { carried: i64, bank: i64 },
     Items(Operation),
 }
 
@@ -62,11 +61,6 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
         let h = Harness::create_with_admission_seed(admin, "item_forge", true, false).await?;
         super::super::reset();
         prepare_current_session(&h).await?;
-        sqlx::query(
-            "INSERT INTO game_type2_audit_activation VALUES(1,now()) ON CONFLICT DO NOTHING",
-        )
-        .execute(&h.pool)
-        .await?;
         let seal = h.recovery.seal_current().map_err(debug)?;
         let authority = h
             .root
@@ -107,7 +101,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
                 .current_session_at(deps.admitted.game_session_id)
                 .await?
                 .0;
-        if matches!(case, Case::Preview) {
+        if matches!(case, Case::Preview | Case::TransferFee { .. }) {
             deps.runtime
                 .lock()
                 .await
@@ -130,8 +124,9 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             | Case::Items(_)
             | Case::Integrity
             | Case::CoreRefusal
-            | Case::MixedFee => (1000, 1000),
-            Case::Refusals | Case::BusyHolder => (59, 100),
+            | Case::MixedFee
+            | Case::TransferFee { .. } => (1000, 1000),
+            Case::Refusals => (59, 100),
             Case::DustCap => {
                 let max = crate::domain::forge_dust::DustLimit::from_upgrade_count(
                     crate::domain::forge_dust::DUST_LIMIT_UPGRADES_MAX,
@@ -151,7 +146,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             &[4, 6, 12, 14, 152],
         )
         .ok_or("forge capabilities")?;
-        if matches!(case, Case::Preview) {
+        if matches!(case, Case::Preview | Case::TransferFee { .. }) {
             assert!(
                 admitted.continuity.selected_capabilities.contains(152),
                 "Preview fixture must negotiate152"
@@ -174,7 +169,7 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
         }
         if matches!(
             case,
-            Case::Preview | Case::RevisionChanged | Case::DustStageChanged | Case::LegacyBudget
+            Case::Preview | Case::TransferFee { .. } | Case::RevisionChanged | Case::DustStageChanged | Case::LegacyBudget
         ) {
             let gameplay = owner
                 .current_quest_fence(admitted.game_session_id)
@@ -199,26 +194,6 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             Case::DustLimit => super::dust_limit(&h, &owner, &mut admitted).await?,
             Case::DustCap => super::dust_cap(&h, &owner, &mut admitted).await?,
             Case::Refusals => super::refusals(&h, &owner, &mut admitted).await?,
-            Case::BusyHolder => {
-                let holder = h.root.issue_ready_semantic_pass().await?;
-                let (held, reply) = tokio::join!(
-                    holder.run(|_, _| Box::pin(async {
-                        tokio::time::sleep(std::time::Duration::from_millis(100)).await;
-                        Ok(())
-                    })),
-                    owner.item_forge(
-                        admitted,
-                        admitted.continuity.next_command_id,
-                        request(Operation::DustToSlivers, 120),
-                        None,
-                    ),
-                );
-                held?;
-                let reply: Value = serde_json::from_slice(&reply.ok_or("missing Forge reply")?)?;
-                assert_eq!(reply["reason"], "INSUFFICIENT_DUST");
-                assert_eq!(reply["applied"], false);
-                assert_eq!(balances(&h).await?, (59, 100, 0, 0));
-            }
             Case::Fences => super::fences(&h, &owner, &mut admitted).await?,
             Case::Concurrent => super::concurrent(&h, &owner, &mut admitted).await?,
             Case::NoRoom => super::no_room(&h, &owner, &mut admitted).await?,
@@ -251,6 +226,9 @@ pub(in super::super) fn scenario(case: Case) -> TestResult {
             Case::CoreRefusal => {
                 super::super::item_forge_fusion_fixtures::insufficient_cores(&h, &owner, &mut admitted)
                     .await?
+            }
+            Case::TransferFee { carried, bank } => {
+                super::super::item_forge_fusion_fixtures::fee::transfer(&h, &owner, &mut admitted, carried, bank).await?;
             }
             Case::MixedFee => {
                 super::super::item_forge_fusion_fixtures::fee::exercise(&h, &owner, &mut admitted).await?

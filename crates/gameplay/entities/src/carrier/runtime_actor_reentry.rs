@@ -13,6 +13,7 @@ use super::{
 /// S15a: Crystal 201189f8 `loginProtectionPeriod = 10 * 1000` (`config.lua.dist:61`,
 /// default `configmanager.cpp:347`), in owner-clock microseconds.
 pub const FRESH_LOGIN_PROTECTION_MICROS: u64 = 10_000_000;
+pub const REENTRY_PROTECTION_MICROS: u64 = 4_000_000;
 
 impl ChannelRuntimeV1 {
     /// S15a: commit a fresh admission and start its login protection at `now_us` (Crystal
@@ -113,7 +114,7 @@ impl ChannelActorCarrier {
     ) -> Result<(), CarrierError> {
         self.assert_slot_spell_unreserved(index)?;
         let until = now_us
-            .checked_add(4_000_000)
+            .checked_add(REENTRY_PROTECTION_MICROS)
             .ok_or(CarrierError::CapacityArithmeticOverflow)?;
         match &mut self.slots[index] {
             Slot::Occupied {

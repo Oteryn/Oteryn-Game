@@ -74,12 +74,11 @@ impl FrameReader {
         )
     }
 
-    pub(super) fn pending_frame(&self) -> (&[u8], &[u8]) {
-        let body = self.body.as_deref().unwrap_or_default();
-        (
-            &self.prefix[..self.prefix_filled],
-            &body[..self.body_filled],
-        )
+    pub(super) fn read_progress(&self) -> (&'static str, usize, usize) {
+        match &self.body {
+            Some(body) => ("body", self.body_filled, body.len()),
+            None => ("prefix", self.prefix_filled, self.prefix.len()),
+        }
     }
 
     pub(super) async fn next<R: AsyncRead + Unpin>(
@@ -119,10 +118,22 @@ impl FrameReader {
     }
 }
 
+#[cfg(test)]
+tokio::task_local! {
+    pub(in crate::gameplay_transport) static FAIL_FRAME_WRITE: fn(&[u8]) -> bool;
+}
+
 pub(super) async fn write_frame<W: AsyncWrite + Unpin>(
     writer: &mut W,
     body: &[u8],
 ) -> io::Result<()> {
+    #[cfg(test)]
+    if FAIL_FRAME_WRITE
+        .try_with(|fail| fail(body))
+        .unwrap_or(false)
+    {
+        return Err(io::ErrorKind::BrokenPipe.into());
+    }
     let length = u32::try_from(body.len()).map_err(|_| {
         io::Error::new(
             io::ErrorKind::InvalidInput,

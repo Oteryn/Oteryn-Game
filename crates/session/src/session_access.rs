@@ -45,7 +45,16 @@ impl<S: SessionStream> Session<S> {
     /// after every chunk and the matching `SnapshotCommit` have validated - never per chunk, since
     /// a multi-chunk transfer may split a body field at any byte offset. Every frame read is
     /// bounded by `admission.deadline`.
-    pub async fn admit(mut stream: S, admission: Admission<'_>) -> Result<Self, SessionError> {
+    pub async fn admit(stream: S, admission: Admission<'_>) -> Result<Self, SessionError> {
+        Self::admit_recording(stream, admission, None).await
+    }
+
+    /// Optionally records the validated server admission frames in wire order.
+    pub async fn admit_recording(
+        mut stream: S,
+        admission: Admission<'_>,
+        mut frames: Option<&mut Vec<Vec<u8>>>,
+    ) -> Result<Self, SessionError> {
         let bootstrap = encode_client_bootstrap(&ClientBootstrapValue {
             schema_revision: admission.schema_revision,
             character_id: admission.character_id,
@@ -118,6 +127,9 @@ impl<S: SessionStream> Session<S> {
                 .ok()
                 .flatten()
                 .map(str::to_owned);
+        if let Some(frames) = frames.as_deref_mut() {
+            frames.push(accepted);
+        }
         let mut session = Self::read_join(
             stream,
             admission.deadline,
@@ -131,6 +143,7 @@ impl<S: SessionStream> Session<S> {
                 selected_capabilities: accepted_fields.selected_capabilities,
                 recovery_sequence: None,
             },
+            frames,
         )
         .await?;
         session.bulletin = bulletin;
@@ -148,6 +161,18 @@ impl<S: SessionStream> Session<S> {
 
     pub fn is_selected(&self, capability: u32) -> bool {
         self.selected_capabilities.contains(&capability)
+    }
+
+    /// The original payload and wire metadata for a domain in the current admission snapshot.
+    ///
+    /// Admission, resume, and activity or house handoff each establish a new baseline. A domain
+    /// absent from that baseline returns `None`. In-session replacements and deltas leave the
+    /// baseline intact.
+    pub fn admission_snapshot(&self, domain_id: u32) -> Option<&GatedSnapshot> {
+        self.admission_snapshots
+            .as_deref()?
+            .iter()
+            .find(|snapshot| snapshot.domain_id == domain_id)
     }
 
     /// The latest full snapshot of a selected capability's domain, if the server sent it.
@@ -248,6 +273,11 @@ impl<S: SessionStream> Session<S> {
         self.inventory.as_ref()
     }
 
+    /// Purchase command IDs covered by the currently applied inventory view.
+    pub fn inventory_npc_purchase_command_ids(&self) -> &[u64] {
+        &self.inventory_npc_purchase_ids
+    }
+
     /// The open corpse after every delta applied so far (the default means nothing is open);
     /// `Some` exactly when capability 4 is selected.
     pub fn open_container(&self) -> Option<&OpenContainer> {
@@ -290,11 +320,15 @@ impl<S: SessionStream> Session<S> {
         std::mem::take(&mut self.duplicates)
     }
 
+    /// The cooldown snapshot and the instant it was decoded.
+    pub fn actor_cooldown_snapshot(&self) -> Option<&ActorCooldownUpdate> {
+        self.actor_cooldown_snapshot.as_ref()
+    }
+
     /// Returns (and clears) the pushed deltas applied since the last call, in order.
     pub fn take_events(&mut self) -> Vec<SessionEvent> {
         std::mem::take(&mut self.events)
     }
-
     /// Starts retaining original envelopes for applied automatic party icon updates.
     pub fn begin_party_icon_capture(&mut self) {
         self.party_icon_frames = Some(Vec::new());
@@ -331,7 +365,17 @@ impl<S: SessionStream> Session<S> {
     ) -> Result<(), SessionError> {
         self.ensure_usable()?;
         let until = tokio::time::Instant::now() + duration;
-        let outcome = self.serve_liveness_until(until, discard_events).await;
+        let outcome = self
+            .serve_liveness_until(until, discard_events, false)
+            .await;
+        self.poison_on_error(outcome)
+    }
+
+    /// Process at most one complete idle frame, retaining the resulting event.
+    pub async fn service_next_frame(&mut self, duration: Duration) -> Result<(), SessionError> {
+        self.ensure_usable()?;
+        let until = tokio::time::Instant::now() + duration;
+        let outcome = self.serve_liveness_until(until, false, true).await;
         self.poison_on_error(outcome)
     }
 
@@ -339,6 +383,7 @@ impl<S: SessionStream> Session<S> {
         &mut self,
         until: tokio::time::Instant,
         discard_events: bool,
+        once: bool,
     ) -> Result<(), SessionError> {
         loop {
             if discard_events {
@@ -378,6 +423,7 @@ impl<S: SessionStream> Session<S> {
             let envelope = decode_wire_envelope(&frame)?;
             envelope.validate(Direction::ServerToClient, true)?;
             self.check_generation(&envelope)?;
+            self.record_replay_exchange(false, &frame)?;
             if let Some(error) = self.terminal_protocol_error(&envelope)? {
                 return Err(error);
             }
@@ -386,7 +432,9 @@ impl<S: SessionStream> Session<S> {
                 MessageType::SnapshotBegin => self.replace_snapshot(envelope.payload()).await?,
                 MessageType::StateDelta => {
                     let server_sequence = self.next_sequence(&envelope)?;
-                    let event = self.apply_state_delta(server_sequence, envelope.payload())?;
+                    let event = self
+                        .apply_pushed_delta(server_sequence, envelope.payload())
+                        .await?;
                     self.record_party_icon_frame(&event, frame)?;
                     self.queue_event(event)?;
                 }
@@ -396,6 +444,9 @@ impl<S: SessionStream> Session<S> {
                         actual,
                     });
                 }
+            }
+            if once {
+                return Ok(());
             }
         }
     }

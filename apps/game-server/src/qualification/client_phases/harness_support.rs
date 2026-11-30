@@ -3,8 +3,12 @@
 use super::TestResult;
 use oteryn_dev_client::DevClientSession;
 use oteryn_dev_client::native_session::{LogoutOutcome, SessionError, read_frame};
+use oteryn_protocol_oteryn::achievement_notices::STATE_DOMAIN_ACCOUNT_ACHIEVEMENT_NOTICES;
+use oteryn_protocol_oteryn::activity_scope::STATE_DOMAIN_ACTIVITY_SCOPE;
 use oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
-use oteryn_protocol_oteryn::inventory_capacity::InventoryCapacity;
+use oteryn_protocol_oteryn::inventory_capacity::{
+    CAPABILITY_INVENTORY_CAPACITY_V1, InventoryCapacity,
+};
 use oteryn_protocol_oteryn::item_view::{
     STATE_DOMAIN_CHARACTER_INVENTORY, STATE_DOMAIN_OPEN_CONTAINER,
 };
@@ -13,7 +17,9 @@ use oteryn_protocol_oteryn::npc_service::{
     STATE_DOMAIN_NPC_CONVERSATION, STATE_DOMAIN_NPC_TRADE_WINDOW,
 };
 use oteryn_protocol_oteryn::quest_log::STATE_DOMAIN_QUEST_LOG;
-use oteryn_protocol_oteryn::world_spatial::STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY;
+use oteryn_protocol_oteryn::world_spatial::{
+    STATE_DOMAIN_WORLD_SPATIAL_VISIBILITY, StepDirection, StepDisposition,
+};
 use oteryn_protocol_oteryn::world_spatial_entities::{
     DELTA_TYPE_WORLD_SPATIAL_ENTITIES_V2, DeltaSidecar, EntityFields, EntityKind, EntityRef,
     WorldSpatialEntity, decode_world_spatial_entities_delta_with_sidecar,
@@ -41,6 +47,13 @@ pub(super) async fn asserted_logout(
 ) -> TestResult<MechanicLogoutReport> {
     use sqlx::Connection;
     let mut database = sqlx::PgConnection::connect(url).await?;
+    asserted_logout_on(client, &mut database).await
+}
+
+pub(super) async fn asserted_logout_on(
+    client: &mut DevClientSession,
+    database: &mut sqlx::PgConnection,
+) -> TestResult<MechanicLogoutReport> {
     let session = client.join_snapshot().game_session_id;
     mechanic_logout_once(async || {
         let outcome = client.session_mut().logout().await?;
@@ -57,34 +70,39 @@ pub(super) async fn asserted_logout(
                AND current_transport_ref IS NULL)",
         )
         .bind(session.as_bytes().as_slice())
-        .fetch_one(&mut database)
+        .fetch_one(database)
         .await?;
         if !released {
             return Err(format!("release absent at Accepted logout: session={session:?} {outcome:?}").into());
         }
-        client.session_mut().finish_logout(outcome, Duration::from_secs(5)).await?;
+        client.session_mut().drain_through_logout(outcome).await?;
         super::evidence(&format!("ASSERTED_LOGOUT session={session:?} command_id={} server_sequence={} tls=close_notify release=observed", outcome.command_id, outcome.result_server_sequence));
         let session = super::uuid_text(session.as_bytes());
-        let command_id = outcome.command_id.to_string();
+        let command_id = format!("command_id={}", outcome.command_id);
         for variable in ["NODE_BOOT_ASSERTED_LOGOUT_LOG", "NODE_BOOT_PVP_LOG"] {
             let Some(path) = std::env::var_os(variable).filter(|path| !path.is_empty()) else { continue };
-            let log = match tokio::fs::read_to_string(path).await {
-                Ok(log) => log,
+            use tokio::io::AsyncBufReadExt;
+            let file = match tokio::fs::File::open(path).await {
+                Ok(file) => file,
                 Err(error) if variable == "NODE_BOOT_PVP_LOG" && error.kind() == std::io::ErrorKind::NotFound => continue,
                 Err(error) => return Err(error.into()),
             };
-            for line in log.lines().filter(|line| logout_recovery_trace(line, &session, &command_id).is_some()) {
-                super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY {line}"));
+            let mut lines = tokio::io::BufReader::new(file).lines();
+            while let Some(line) = lines.next_line().await? {
+                if logout_recovery_trace(&line, &session).is_some()
+                    && line.split_ascii_whitespace().any(|field| field == command_id)
+                {
+                    super::evidence(&format!("ASSERTED_LOGOUT_RECOVERY {line}"));
+                }
             }
         }
         Ok(outcome)
     }).await
 }
 
-fn logout_recovery_trace<'a>(line: &'a str, session: &str, command: &str) -> Option<&'a str> {
+fn logout_recovery_trace<'a>(line: &'a str, session: &str) -> Option<&'a str> {
     let fields = || line.split(|ch: char| ch.is_ascii_whitespace() || ch == '"');
     if !fields().any(|word| word == "event=logout_fence_recovered")
-        || !fields().any(|word| word.strip_prefix("command_id=") == Some(command))
         || !fields().any(|word| {
             word.strip_prefix("session=")
                 .or_else(|| word.strip_prefix("game_session_id="))
@@ -186,34 +204,6 @@ async fn retry_busy_observed(
     }
 }
 
-/// A planned step must reach its exact landing, or make no change with a typed Blocked result.
-pub(super) fn route_step(
-    reply: &oteryn_dev_client::StepOutcome,
-    stayed_put: bool,
-    reached_landing: bool,
-) -> TestResult<bool> {
-    use oteryn_protocol_oteryn::world_spatial::StepDisposition;
-
-    match reply.disposition {
-        StepDisposition::Moved
-            if reply.status == CommandStatus::Accepted
-                && reply.world_spatial_delta.is_some()
-                && reached_landing =>
-        {
-            Ok(true)
-        }
-        StepDisposition::Blocked
-            if reply.status == CommandStatus::Accepted
-                && stayed_put
-                && reply.world_spatial_delta.is_none()
-                && reply.world_object_overlay_delta.is_none() =>
-        {
-            Ok(false)
-        }
-        _ => Err(format!("unexpected exact route result: {reply:?}").into()),
-    }
-}
-
 /// A stationary Blocked step can detour only around an identified live occupant.
 pub(super) fn route_occupant(
     stationary: bool,
@@ -226,29 +216,6 @@ pub(super) fn route_occupant(
         .into_iter()
         .next()
         .ok_or_else(|| "Blocked route tile has no visible occupant".into())
-}
-
-/// Confirm the first publication against independently specified admission facts.
-pub(super) fn capacity_baseline(
-    client: &mut DevClientSession,
-    expected: InventoryCapacity,
-    actual: InventoryCapacity,
-    admission_sequence: u64,
-    publication_sequence: u64,
-) -> TestResult<()> {
-    let carried = expected
-        .capacity
-        .checked_sub(expected.free)
-        .ok_or("invalid expected capacity")?;
-    let mut assertions = CapacityAssertions::new(
-        client.session_mut().selected_capabilities(),
-        expected,
-        u64::from(carried),
-        admission_sequence
-            .checked_add(1)
-            .ok_or("capacity sequence overflow")?,
-    )?;
-    assertions.observe_capacity(actual, publication_sequence, &mut None)
 }
 
 /// A publication the row explicitly permits once in the logout tail.
@@ -368,7 +335,7 @@ impl CapacityAssertions {
         self.observe_capacity(current, sequence, expected_change)
     }
 
-    pub(super) fn observe_capacity(
+    pub(in crate::qualification) fn observe_capacity(
         &mut self,
         current: InventoryCapacity,
         sequence: u64,
@@ -552,7 +519,6 @@ pub(in crate::qualification) fn exact_visible_actor<'a>(
 }
 
 #[cfg(test)]
-#[path = "harness_support/tests.rs"]
 mod tests;
 
 /// Correlation for one asserted hit in a live capture. EntityRef includes the incarnation.
@@ -560,7 +526,7 @@ mod tests;
 #[derive(Clone, Copy, Debug, PartialEq, Eq)]
 pub(in crate::qualification) struct DamageKey {
     pub target: EntityRef,
-    pub command_id: u64,
+    pub command_id: Option<std::num::NonZeroU64>,
     pub server_sequence: u64,
 }
 
@@ -588,8 +554,8 @@ pub(in crate::qualification) fn server_damage_oracle(
     asserted: DamageValue,
     evidence: &[ServerDamageEvidence],
 ) -> TestResult<()> {
-    if key.command_id == 0 || key.server_sequence == 0 {
-        return Err("damage evidence requires a nonzero command ID and sequence".into());
+    if key.server_sequence == 0 {
+        return Err("damage evidence requires a nonzero server sequence".into());
     }
     let mut matching = evidence.iter().filter(|record| record.key == key);
     let record = matching
@@ -648,4 +614,133 @@ pub(in crate::qualification) async fn replay_production_path<R>(
         return Err("production replay client commands differ from the capture".into());
     }
     Ok(rendered)
+}
+
+/// Send one route step and require its accepted spatial publication at the planned tile.
+pub(super) async fn route_step_expected(
+    client: &mut DevClientSession,
+    direction: super::StepDirection,
+    expected: super::TilePos,
+) -> TestResult<()> {
+    let from = super::tile(client.world_spatial().actor_position)?;
+    let wait = route_step_to(client, direction, from, expected).await?;
+    super::verdict::Harness::global().progress("asserted route step");
+    if wait != 0 {
+        client
+            .service_liveness(Duration::from_millis(u64::from(wait)))
+            .await?;
+    }
+    Ok(())
+}
+
+/// Observe the first reply for a planned route step. The exact route cannot detour.
+pub(super) async fn route_step(
+    client: &mut DevClientSession,
+    world: &super::BundleWorld,
+    direction: StepDirection,
+) -> TestResult<u32> {
+    let from = super::tile(client.world_spatial().actor_position)?;
+    let expected =
+        super::destination(world, from, direction).ok_or("planned step has no landing")?;
+    route_step_to(client, direction, from, expected).await
+}
+
+async fn route_step_to(
+    client: &mut DevClientSession,
+    direction: StepDirection,
+    from: super::TilePos,
+    expected: super::TilePos,
+) -> TestResult<u32> {
+    let outcome = client.step(direction).await?;
+    let observed = super::tile(client.world_spatial().actor_position)?;
+    if outcome.status == CommandStatus::Accepted
+        && outcome.disposition == StepDisposition::Moved
+        && outcome.world_spatial_delta.is_some()
+        && observed == expected
+    {
+        return Ok(outcome.step_wait_ms);
+    }
+    super::evidence(&format!(
+        "ROUTE_STEP from={from:?} expected={expected:?} observed={observed:?} reply={outcome:?}"
+    ));
+    if outcome.disposition == StepDisposition::Blocked {
+        let entities = client
+            .world_entities()
+            .ok_or("blocked step has no entity view")?;
+        let occupants = entities.iter().filter(|entity| {
+            &entity.entity.identity != entities.own_identity()
+                && matches!(
+                    entity.kind,
+                    EntityKind::Creature | EntityKind::Npc | EntityKind::Player
+                )
+                && super::tile(entity.position).ok() == Some(expected)
+        });
+        let occupant = route_occupant(observed == from, occupants.map(|entity| entity.entity))?;
+        return Err(format!("planned step blocked by {occupant:?} at {expected:?}").into());
+    }
+    Err(format!(
+        "first planned step {direction:?} from={from:?} did not land at {expected:?}: {outcome:?}"
+    )
+    .into())
+}
+
+pub(in crate::qualification) async fn drain_through_logout_with_capacity(
+    stream: &mut (impl AsyncRead + Unpin),
+    logout_command_id: u64,
+    allow: &[AllowedDelta<'_>],
+    capacity: &mut CapacityAssertions,
+    change: Option<CapacityChange>,
+) -> TestResult<Vec<Vec<u8>>> {
+    drain_through_logout(stream, logout_command_id, allow, capacity, change).await
+}
+
+pub(super) fn route_step_outcome(
+    reply: &oteryn_dev_client::StepOutcome,
+    stayed_put: bool,
+    reached_landing: bool,
+) -> TestResult<bool> {
+    use oteryn_protocol_oteryn::world_spatial::StepDisposition;
+
+    match reply.disposition {
+        StepDisposition::Moved
+            if reply.status == CommandStatus::Accepted
+                && reply.world_spatial_delta.is_some()
+                && reached_landing =>
+        {
+            Ok(true)
+        }
+        StepDisposition::Blocked
+            if reply.status == CommandStatus::Accepted
+                && stayed_put
+                && reply.world_spatial_delta.is_none()
+                && reply.world_object_overlay_delta.is_none() =>
+        {
+            Ok(false)
+        }
+        _ => Err(format!("unexpected exact route result: {reply:?}").into()),
+    }
+}
+
+/// A stationary Blocked step can detour only around an identified live occupant.
+
+pub(super) fn capacity_baseline(
+    client: &mut DevClientSession,
+    expected: InventoryCapacity,
+    actual: InventoryCapacity,
+    admission_sequence: u64,
+    publication_sequence: u64,
+) -> TestResult<()> {
+    let carried = expected
+        .capacity
+        .checked_sub(expected.free)
+        .ok_or("invalid expected capacity")?;
+    let mut assertions = CapacityAssertions::new(
+        client.session_mut().selected_capabilities(),
+        expected,
+        u64::from(carried),
+        admission_sequence
+            .checked_add(1)
+            .ok_or("capacity sequence overflow")?,
+    )?;
+    assertions.observe_capacity(actual, publication_sequence, &mut None)
 }

@@ -2,6 +2,7 @@
 mod bootstrap_character;
 mod creation_integrity;
 
+use crate::durability::db::commit_semantic_read;
 use super::db::{begin_semantic_transaction, commit_semantic_transaction};
 use super::runtime_scope_assignment::{NodeIncarnationProof, prove_current_incarnation};
 use super::{DurabilityError, DurabilityRoot};
@@ -145,7 +146,7 @@ impl DurabilityRoot {
                 Some(row) => Some(read_record_row(&row, uuid_text(row.try_get("account_id")?)?, uuid_text(row.try_get("world_id")?)?)?),
                 None => None,
             };
-            commit_semantic_transaction(tx, deadline).await?;
+            commit_semantic_read(tx, deadline).await?;
             Ok(Ok(record))
         })).await?
     }
@@ -155,19 +156,37 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         character_id: CharacterId,
     ) -> Result<CharacterAuthorityRecord> {
-        let character = *character_id.as_bytes();
         let recovery = authority.record_for(self)?;
-        let read = self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        Self::read_character_pass(self.try_issue_semantic_pass()?, recovery, character_id).await
+    }
+
+    /// Admission's first Character read waits for the holder to be returned or recovered.
+    /// Acquire the actual pass so another owner cannot take it between readiness and the read.
+    pub async fn read_current_character_when_ready(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        character_id: CharacterId,
+    ) -> Result<CharacterAuthorityRecord> {
+        let recovery = authority.record_for(self)?;
+        let pass = self.issue_ready_semantic_pass().await?;
+        Self::read_character_pass(pass, recovery, character_id).await
+    }
+
+    async fn read_character_pass(
+        pass: super::db::IssuedSemanticPass,
+        recovery: CharacterRecoveryFenceV1,
+        character_id: CharacterId,
+    ) -> Result<CharacterAuthorityRecord> {
+        let character = *character_id.as_bytes();
+        pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = begin_semantic_transaction(holder, deadline).await?;
             assert_recovery_fence(&mut tx, &recovery).await?;
             let Some(record) = read_current_character_in_transaction(&mut tx, character).await? else {
                 return Ok(Err(CharacterAuthorityError::Rejected));
             };
-            commit_semantic_transaction(tx, deadline).await?;
+            commit_semantic_read(tx, deadline).await?;
             Ok(Ok(record))
-        }));
-        // Yield the shared holder promptly if the fenced read hits a PostgreSQL lock.
-        self.with_periodic_lock_budget(read).await?
+        })).await?
     }
 
     /// Read a live session and its current Character revision in one fenced pass.
@@ -178,7 +197,7 @@ impl DurabilityRoot {
         authority: &ReconciledCharacterAuthority<'_, '_>,
         session: crate::foundation::GameSessionId,
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
-        self.read_gameplay_fence(authority, session, false, true).await
+        self.read_gameplay_fence(authority, session, false, true, false).await
     }
 
     /// Current session and Character revision for advisory projections.
@@ -188,7 +207,16 @@ impl DurabilityRoot {
         session: crate::foundation::GameSessionId,
         reconnectable: bool,
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
-        self.read_gameplay_fence(authority, session, true, reconnectable).await
+        self.read_gameplay_fence(authority, session, true, reconnectable, false).await
+    }
+
+    /// Current Active command fence with the connection's bounded holder hand-off.
+    pub async fn read_command_gameplay_fence(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        session: crate::foundation::GameSessionId,
+    ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
+        self.read_gameplay_fence(authority, session, false, false, true).await
     }
 
     async fn read_gameplay_fence(
@@ -197,10 +225,16 @@ impl DurabilityRoot {
         session: crate::foundation::GameSessionId,
         observation: bool,
         reconnectable: bool,
+        command: bool,
     ) -> Result<Option<super::character_progression::CurrentCharacterGameplayFence>> {
         let recovery = authority.record_for(self)?;
         let store = super::fresh_admission::FreshAdmissionStore::from_root(self.clone());
-        let read = self.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        let pass = if command {
+            self.issue_command_semantic_pass().await?
+        } else {
+            self.try_issue_semantic_pass()?
+        };
+        pass.run(move |holder, deadline| Box::pin(async move {
             let mut tx = if observation {
                 let mut tx = super::db::begin_observation_transaction(holder, deadline).await?;
                 observe_recovery_fence(&mut tx, &recovery).await?;
@@ -219,7 +253,7 @@ impl DurabilityRoot {
                     if exists {
                         return Err(DurabilityError::Unavailable);
                     }
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     return Ok(Ok(None));
                 }
                 Err(error) => return Err(error),
@@ -227,7 +261,7 @@ impl DurabilityRoot {
             if current.session_state() == crate::foundation::GameSessionState::Terminal
                 || (!reconnectable && current.session_state() != crate::foundation::GameSessionState::Active)
             {
-                commit_semantic_transaction(tx, deadline).await?;
+                commit_semantic_read(tx, deadline).await?;
                 return Ok(Ok(None));
             }
             let character = *current.commit().character_id().as_bytes();
@@ -236,7 +270,7 @@ impl DurabilityRoot {
             let Some(record) = read_current_character_in_transaction(&mut tx, character).await? else {
                 return Ok(Err(CharacterAuthorityError::Rejected));
             };
-            commit_semantic_transaction(tx, deadline).await?;
+            commit_semantic_read(tx, deadline).await?;
             Ok(Ok(Some(super::character_progression::CurrentCharacterGameplayFence {
                 character_id,
                 game_session_id: session,
@@ -246,8 +280,7 @@ impl DurabilityRoot {
                 scope_ownership_generation: current.current_scope_generation(),
                 expected_character_revision: record.revision,
             })))
-        }));
-        self.with_periodic_lock_budget(read).await?
+        })).await?
     }
 
     /// Immutable creation sex, read beneath the reconciled Character authority.
@@ -270,7 +303,7 @@ impl DurabilityRoot {
                 Some(2) => crate::domain::appearance::Sex::Male,
                 _ => return Err(DurabilityError::InvalidStoredState),
             };
-            commit_semantic_transaction(tx, deadline).await?;
+            commit_semantic_read(tx, deadline).await?;
             Ok(sex)
         })).await
     }
@@ -328,7 +361,7 @@ impl DurabilityRoot {
                     } else {
                         false
                     };
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(compatible.then_some(interpretation)))
                 })
             })
@@ -363,7 +396,7 @@ impl DurabilityRoot {
                         assert_recovery_fence(&mut tx, &checked).await,
                     )?;
                     verify_character_integrity(&mut tx, definitions.as_deref()).await?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok::<(), CharacterAuthorityError>(()))
                 })
             })
@@ -516,7 +549,7 @@ impl DurabilityRoot {
                     payload: row.try_get("payload")?,
                 });
             }
-            commit_semantic_transaction(tx, deadline).await?;
+            commit_semantic_read(tx, deadline).await?;
             Ok(Ok(deliveries))
         })).await?
     }
@@ -600,7 +633,11 @@ pub(super) async fn assert_recovery_fence(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     record: &CharacterRecoveryFenceV1,
 ) -> std::result::Result<(), DurabilityError> {
-    check_recovery_fence(tx, record, true).await
+    if recovery_fence_is_current(tx, record, true).await? {
+        Ok(())
+    } else {
+        Err(DurabilityError::Unavailable)
+    }
 }
 
 /// Snapshot comparison for advisory reads only; this never authorizes a mutation.
@@ -608,14 +645,20 @@ pub(super) async fn observe_recovery_fence(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     record: &CharacterRecoveryFenceV1,
 ) -> std::result::Result<(), DurabilityError> {
-    check_recovery_fence(tx, record, false).await
+    if recovery_fence_is_current(tx, record, false).await? {
+        Ok(())
+    } else {
+        Err(DurabilityError::Unavailable)
+    }
 }
 
-async fn check_recovery_fence(
+/// A verified successor is a permanent fence for the caller's captured admission.
+/// Callers may distinguish it from failed reads without relaxing the write fence.
+pub(super) async fn recovery_fence_is_current(
     tx: &mut sqlx::Transaction<'_, sqlx::Postgres>,
     record: &CharacterRecoveryFenceV1,
     lock: bool,
-) -> std::result::Result<(), DurabilityError> {
+) -> std::result::Result<bool, DurabilityError> {
     // A row lock alone cannot fence an append-only successor: a SELECT queued
     // behind reconciliation can retain a snapshot containing only its predecessor.
     // The shared transaction gate precedes the SELECT and stays held through commit.
@@ -634,6 +677,10 @@ async fn check_recovery_fence(
         .try_get::<String, _>("recovery_generation")?
         .parse::<u64>()
         .map_err(|_| DurabilityError::Unavailable)?;
+    let scope = row.try_get::<String, _>("authority_scope_id")?;
+    if scope == record.authority_scope_id && generation > record.recovery_generation {
+        return Ok(false);
+    }
     let predecessor = row
         .try_get::<String, _>("predecessor_generation")?
         .parse::<u64>()
@@ -642,7 +689,7 @@ async fn check_recovery_fence(
         .try_get::<String, _>("issued_at")?
         .parse::<u64>()
         .map_err(|_| DurabilityError::Unavailable)?;
-    if row.try_get::<String, _>("authority_scope_id")? != record.authority_scope_id
+    if scope != record.authority_scope_id
         || generation != record.recovery_generation
         || uuid_text(row.try_get("recovery_event_id")?)? != record.recovery_event_id
         || predecessor != record.predecessor_generation
@@ -652,7 +699,7 @@ async fn check_recovery_fence(
     {
         return Err(DurabilityError::Unavailable);
     }
-    Ok(())
+    Ok(true)
 }
 
 /// Predecessor evidence as stored: absent for generation one.

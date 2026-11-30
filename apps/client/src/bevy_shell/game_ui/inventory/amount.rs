@@ -58,6 +58,12 @@ pub(super) fn source_entry(owner: &HostOwner, prompt: Prompt) -> Option<ItemEntr
                 .flat_map(|views| &views.views)
                 .flat_map(|view| &view.entries),
         )
+        .chain(
+            containers
+                .corpse()
+                .iter()
+                .flat_map(|corpse| &corpse.entries),
+        )
         .find(|item| item.handle == prompt.item.handle)
         .copied()
 }

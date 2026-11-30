@@ -1,7 +1,80 @@
 //! Session session exchange.
 use super::*;
 
+/// The USE result and any negotiated presentation receipt.
+pub struct UseReceipt {
+    pub disposition: UseDisposition,
+    pub gate_message_id: Option<u8>,
+    pub utterance: Option<world_object::PotionUtterance>,
+    pub reward: Option<[u8; 16]>,
+}
+
 impl<S: SessionStream> Session<S> {
+    pub fn decode_use_receipt(&self, payload: &[u8]) -> Result<UseReceipt, SessionError> {
+        self.use_receipt_with_detail(payload)
+            .map(|(receipt, _)| receipt)
+    }
+
+    fn use_receipt_with_detail(
+        &self,
+        payload: &[u8],
+    ) -> Result<(UseReceipt, Option<item_movement::RefusalDetail>), SessionError> {
+        // A committed reward has no refusal detail. Decode its bytes field before
+        // passing legacy results through the varint-only refusal-detail decoder.
+        if self.is_selected(world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1)
+            && let Ok((disposition, gate_message_id, reward @ Some(_))) =
+                world_object::decode_use_reward_result(payload)
+        {
+            return Ok((
+                UseReceipt {
+                    disposition,
+                    gate_message_id,
+                    utterance: None,
+                    reward,
+                },
+                None,
+            ));
+        }
+        let (payload, detail) = self.item_result_payload(payload)?;
+        let (disposition, gate_message_id, utterance) =
+            if self.is_selected(world_object::CAPABILITY_POTION_UTTERANCE_V1) {
+                world_object::decode_use_result_with_utterance(payload)?
+            } else {
+                let (disposition, gate) = world_object::decode_use_result_with_gate(payload)?;
+                (disposition, gate, None)
+            };
+        if disposition == UseDisposition::Committed && detail.is_some() {
+            return Err(SessionError::SessionUnusable);
+        }
+        Ok((
+            UseReceipt {
+                disposition,
+                gate_message_id,
+                utterance,
+                reward: None,
+            },
+            detail,
+        ))
+    }
+
+    /// Read the latest actor-owned Gift of Life activation occurrence.
+    pub async fn wheel_gift_activation(
+        &mut self,
+    ) -> Result<Option<wheel::GiftActivationReply>, SessionError> {
+        self.ensure_usable()?;
+        let capability = world_object::CAPABILITY_GAMEPLAY_OCCURRENCES_V1;
+        if !self.is_selected(capability) {
+            return Err(SessionError::CapabilityNotSelected { capability });
+        }
+        let result = self
+            .send_and_read_result(wheel::COMMAND_TYPE_WHEEL_GIFT_ACTIVATION, &[])
+            .await;
+        let result = self.poison_on_error(result)?;
+        Ok((result.status == CommandStatus::Accepted)
+            .then_some(result.payload.as_slice())
+            .and_then(wheel::GiftActivationReply::decode))
+    }
+
     pub(super) fn terminal_protocol_error(
         &self,
         envelope: &oteryn_protocol_oteryn::WireEnvelopeView<'_>,
@@ -109,8 +182,12 @@ impl<S: SessionStream> Session<S> {
         let result = self
             .send_and_read_result(world_object::COMMAND_TYPE_USE_INTENT, payload)
             .await?;
-        let (payload, detail) = self.item_result_payload(&result.payload)?;
-        let (disposition, gate_message_id) = world_object::decode_use_result_with_gate(payload)?;
+        let (receipt, detail) = self.use_receipt_with_detail(&result.payload)?;
+        let UseReceipt {
+            disposition,
+            gate_message_id,
+            ..
+        } = receipt;
         // Dispositions 11 to 17 and the gate message id exist only under capability 11, and
         // dispositions 18 and 19 only under capability 22.
         check_use_result_negotiated(
@@ -124,9 +201,6 @@ impl<S: SessionStream> Session<S> {
             result.status,
             disposition == UseDisposition::Rejected,
         )?;
-        if detail.is_some() && disposition == UseDisposition::Committed {
-            return Err(SessionError::SessionUnusable);
-        }
         self.last_refusal_detail = detail;
         // A `Committed` use names no domain (it can change 2, 9, 11, several or none), so the
         // exchange returns at its result; its deltas go through the store and the event queue.
@@ -184,12 +258,11 @@ impl<S: SessionStream> Session<S> {
         })
     }
 
-    /// Sends one command under the next `CommandId` and reads its correlated `CommandResult`.
-    pub(super) async fn send_and_read_result(
+    pub(super) async fn write_next_command(
         &mut self,
         command_type: u32,
         payload: &[u8],
-    ) -> Result<ReceivedResult, SessionError> {
+    ) -> Result<u64, SessionError> {
         let command_id = self.next_command_id;
         // Consumed before the write: an attempted (possibly half-written) command's id is never
         // reused.
@@ -207,13 +280,61 @@ impl<S: SessionStream> Session<S> {
             write_frame(&mut self.stream, &frame),
         )
         .await?;
+        crate::framing::trace_client_frame(
+            &frame,
+            self.connection_generation,
+            &self.selected_capabilities,
+        );
+
+        self.record_replay_exchange(true, &frame)?;
+        Ok(command_id)
+    }
+
+    pub(super) fn record_party_icon_frame(
+        &mut self,
+        event: &SessionEvent,
+        frame: Vec<u8>,
+    ) -> Result<(), SessionError> {
+        if let (SessionEvent::PartyIcons(_), Some(frames)) = (event, &mut self.party_icon_frames) {
+            if frames.len() >= MAX_QUEUED_EVENTS {
+                return Err(SessionError::EventQueueOverflow {
+                    limit: MAX_QUEUED_EVENTS,
+                });
+            }
+            frames.push(frame);
+        }
+        Ok(())
+    }
+
+    /// Sends one command under the next `CommandId` and reads its correlated `CommandResult`.
+    pub(super) async fn send_and_read_result(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+    ) -> Result<ReceivedResult, SessionError> {
+        self.send_and_read_result_observed(command_type, payload, None)
+            .await
+    }
+
+    pub(super) async fn send_and_read_result_observed(
+        &mut self,
+        command_type: u32,
+        payload: &[u8],
+        mut result_frame: Option<&mut Vec<u8>>,
+    ) -> Result<ReceivedResult, SessionError> {
+        let command_id = self.write_next_command(command_type, payload).await?;
 
         loop {
-            let (message_type, server_sequence, result_payload, frame) =
-                self.read_sequenced_push_frame("CommandResult").await?;
+            let mut frame = Vec::new();
+            let capture_frame = result_frame.is_some() || self.party_icon_frames.is_some();
+            let (message_type, server_sequence, result_payload) = self
+                .read_sequenced_push("CommandResult", capture_frame.then_some(&mut frame))
+                .await?;
             if message_type == MessageType::StateDelta {
                 // Pushed before the result (the session never predicts the next frame's domain).
-                let event = self.apply_state_delta(server_sequence, &result_payload)?;
+                let event = self
+                    .apply_pushed_delta(server_sequence, &result_payload)
+                    .await?;
                 self.record_party_icon_frame(&event, frame)?;
                 self.queue_event(event)?;
                 continue;
@@ -255,12 +376,14 @@ impl<S: SessionStream> Session<S> {
                     actual: result.command_id,
                 });
             }
+            if let Some(capture) = result_frame.as_deref_mut() {
+                *capture = frame;
+            }
             return Ok(ReceivedResult {
                 command_id,
                 status: result.status,
                 server_sequence,
                 payload: result.payload.to_vec(),
-                frame,
             });
         }
     }
@@ -277,28 +400,19 @@ impl<S: SessionStream> Session<S> {
             let (server_sequence, payload) = self
                 .read_sequenced("StateDelta", MessageType::StateDelta)
                 .await?;
-            let event = self.apply_state_delta(server_sequence, &payload)?;
+            let event = self.apply_pushed_delta(server_sequence, &payload).await?;
             if event.domain_id() == domain_id {
                 return Ok(event);
             }
+            if domain_id == actor_spell::STATE_DOMAIN_ACTOR_VITALS
+                && let SessionEvent::GiftOfLife { vitals, .. } = &event
+            {
+                let claimed = vitals.clone();
+                self.queue_event(event)?;
+                return Ok(SessionEvent::ActorVitals(claimed));
+            }
             self.queue_event(event)?;
         }
-    }
-
-    pub(super) fn record_party_icon_frame(
-        &mut self,
-        event: &SessionEvent,
-        frame: Vec<u8>,
-    ) -> Result<(), SessionError> {
-        if let (SessionEvent::PartyIcons(_), Some(frames)) = (event, &mut self.party_icon_frames) {
-            if frames.len() >= MAX_QUEUED_EVENTS {
-                return Err(SessionError::EventQueueOverflow {
-                    limit: MAX_QUEUED_EVENTS,
-                });
-            }
-            frames.push(frame);
-        }
-        Ok(())
     }
 
     pub(super) fn queue_event(&mut self, event: SessionEvent) -> Result<(), SessionError> {
@@ -337,7 +451,7 @@ impl<S: SessionStream> Session<S> {
                         actual: delta.domain_id,
                     });
                 }
-                let event = self.apply_state_delta(server_sequence, &payload)?;
+                let event = self.apply_pushed_delta(server_sequence, &payload).await?;
                 self.queue_event(event)?;
                 continue;
             }
@@ -369,6 +483,7 @@ impl<S: SessionStream> Session<S> {
             let envelope = decode_wire_envelope(&frame)?;
             envelope.validate(Direction::ServerToClient, true)?;
             self.check_generation(&envelope)?;
+            self.record_replay_exchange(false, &frame)?;
             if let Some(error) = self.terminal_protocol_error(&envelope)? {
                 return Err(error);
             }

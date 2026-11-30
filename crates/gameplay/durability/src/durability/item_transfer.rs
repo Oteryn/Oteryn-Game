@@ -62,6 +62,7 @@
 //! CommandRef's GameSession is the fenced one and the fenced scope owns the
 //! source Ground. `CharacterRevision` is never read as a fence nor written.
 
+use crate::durability::db::commit_semantic_read;
 use super::character_authority::{
     ReconciledCharacterAuthority, SERVER_BUILD_ID, assert_recovery_fence,
 };
@@ -632,7 +633,7 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_cause(&mut tx, command).await?;
                     let Some(row) = load_receipt(&mut tx, command).await? else {
-                        commit_semantic_transaction(tx, deadline).await?;
+                        commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(None));
                     };
                     let stored: Vec<u8> = row.try_get("intent_binding")?;
@@ -640,7 +641,7 @@ impl DurabilityRoot {
                         return Ok(Err(ItemTransferError::ConflictingCause));
                     }
                     let committed = decode_receipt(&row)?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(Some(committed)))
                 })
             })
@@ -667,7 +668,7 @@ impl DurabilityRoot {
                     assert_recovery_fence(&mut tx, &recovery).await?;
                     lock_cause(&mut tx, command).await?;
                     let Some(row) = load_receipt(&mut tx, command).await? else {
-                        commit_semantic_transaction(tx, deadline).await?;
+                        commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(None));
                     };
                     let owner = CharacterId::from_bytes(uuid_text(row.try_get("character_id")?)?)
@@ -676,7 +677,7 @@ impl DurabilityRoot {
                         return Ok(Err(ItemTransferError::ConflictingCause));
                     }
                     let committed = decode_receipt(&row)?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(Some(committed)))
                 })
             })
@@ -711,7 +712,7 @@ impl DurabilityRoot {
                         }
                         None => None,
                     };
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(backpack))
                 })
             })
@@ -769,7 +770,7 @@ impl DurabilityRoot {
                             None => None,
                         }
                     };
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(location))
                 })
             })
@@ -811,7 +812,7 @@ impl DurabilityRoot {
                     .fetch_one(&mut *tx)
                     .await?;
                     if !live_corpse {
-                        commit_semantic_transaction(tx, deadline).await?;
+                        commit_semantic_read(tx, deadline).await?;
                         return Ok(Ok(None));
                     }
                     let rows = sqlx::query(
@@ -847,7 +848,7 @@ impl DurabilityRoot {
                             })
                         })
                         .collect::<std::result::Result<Vec<_>, DurabilityError>>()?;
-                    commit_semantic_transaction(tx, deadline).await?;
+                    commit_semantic_read(tx, deadline).await?;
                     Ok(Ok(Some(entries)))
                 })
             })
@@ -1449,7 +1450,7 @@ async fn source_eligibility(
     // D133: the exclusivity window, read against the database clock.
     if let Some(corpse) = source.corpse.as_ref() {
         let row = sqlx::query(
-            "SELECT corpse_top_damage_character_id::text AS top_damage, materialized_at, \
+            "SELECT corpse_top_damage_character_id::text AS top_damage, materialized_at, \n                    loot_table_family='PlayerDeath' AS player_corpse, \
                     floor(extract(epoch FROM clock_timestamp())*1000)::bigint AS db_now \
                FROM game_item_mint_receipts \
               WHERE item_instance_id = encode($1,'hex')::uuid \
@@ -1462,19 +1463,18 @@ async fn source_eligibility(
         let Some(row) = row else {
             return Err(DurabilityError::InvalidStoredState);
         };
-        let top_damage = uuid_text(
-            &row.try_get::<Option<String>, _>("top_damage")?
-                .ok_or(DurabilityError::InvalidStoredState)?,
-        )?;
         let materialized_at = row
             .try_get::<Option<i64>, _>("materialized_at")?
             .ok_or(DurabilityError::InvalidStoredState)?;
-        if !corpse_window_allows(
-            *fence.character_id.as_bytes(),
-            top_damage,
-            materialized_at,
-            row.try_get("db_now")?,
-        ) {
+        if !row.try_get::<bool, _>("player_corpse")?
+            && !corpse_window_allows(
+                *fence.character_id.as_bytes(),
+                uuid_text(&row.try_get::<Option<String>, _>("top_damage")?
+                    .ok_or(DurabilityError::InvalidStoredState)?)?,
+                materialized_at,
+                row.try_get("db_now")?,
+            )
+        {
             return Ok(Err(ItemTransferError::Refused(
                 ItemTransferRefusal::CorpseExclusiveWindow,
             )));

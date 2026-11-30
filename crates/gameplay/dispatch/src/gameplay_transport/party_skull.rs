@@ -1,7 +1,5 @@
 //! Observer-relative party icons, read under the existing Channel and World owners.
-use super::{
-    AdmissionRefusal, AdmissionRetryBudget, ComposedFreshAdmission, connection::AdmittedSession,
-};
+use super::{ComposedFreshAdmission, connection::AdmittedSession};
 use crate::durability::{DurabilityError, spell_item_transaction as item_tx, world_party};
 use crate::foundation::PartySnapshot;
 use oteryn_protocol_oteryn::{party_skull::PartyIcon, world_spatial_entities::EntityRef};
@@ -76,22 +74,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
     pub(super) async fn observe_party_skull(
         &self,
         admitted: AdmittedSession,
-    ) -> Option<Vec<PartyIcon>> {
-        self.read_party_skull(admitted, None).await.ok()
-    }
-
-    pub(super) async fn query_party_skull(
-        &self,
-        admitted: AdmittedSession,
-    ) -> Result<Vec<PartyIcon>, DurabilityError> {
-        let budget = AdmissionRetryBudget::for_foreground_command(self.root)?;
-        self.read_party_skull(admitted, Some(&budget)).await
-    }
-
-    async fn read_party_skull(
-        &self,
-        admitted: AdmittedSession,
-        budget: Option<&AdmissionRetryBudget<'_>>,
     ) -> Result<Vec<PartyIcon>, DurabilityError> {
         use oteryn_protocol_oteryn::party_skull::CAPABILITY_PARTY_SKULL_V1;
         if !admitted
@@ -116,58 +98,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Err(DurabilityError::Unavailable);
         }
-        let (pass, permit, runtime, states, attack) = loop {
-            let permit = self
-                .spell_lane_permit()
-                .await
-                .ok_or(DurabilityError::Unavailable)?;
-            let runtime = self.runtime.lock().await;
-            runtime
-                .assert_actor_spell_unreserved(actor)
-                .map_err(|_| DurabilityError::Unavailable)?;
-            let lease = runtime
-                .bound_attacker_lease(actor, admitted.game_session_id)
-                .map_err(|_| DurabilityError::Unavailable)?;
-            if lease.character_id().as_bytes() != fence.character_id.as_bytes()
-                || lease.generation() != fence.character_lease_generation
-            {
-                return Err(DurabilityError::Unavailable);
-            }
-            if runtime
-                .player_control_facts(actor, admitted.game_session_id)
-                .map_err(|_| DurabilityError::Unavailable)?
-                .control_loss
-                .is_some()
-            {
-                return Err(DurabilityError::Unavailable);
-            }
-            let states = self.states.spell_states.lock().await;
-            let attack = self.states.attack.lock().await;
-            let issued = match budget {
-                Some(budget) => self
-                    .root
-                    .try_issue_semantic_pass_by(budget.deadline.into_std()),
-                None => self.root.try_issue_semantic_pass(),
-            };
-            match issued {
-                Ok(pass) => break (pass, permit, runtime, states, attack),
-                Err(error) => {
-                    drop((attack, states, runtime, permit));
-                    if matches!(
-                        error,
-                        DurabilityError::RootUnavailable
-                            | DurabilityError::RootPassDeadlineExceeded
-                    ) && let Some(budget) = budget
-                        && budget
-                            .retries_unavailable(AdmissionRefusal::Unavailable)
-                            .await
-                    {
-                        continue;
-                    }
-                    return Err(error);
-                }
-            }
-        };
+        let permit = self.try_spell_lane_permit().await?;
+        let pass = self.root.issue_command_semantic_pass().await?;
+        let runtime = self.runtime.lock().await;
+        runtime
+            .assert_actor_spell_unreserved(actor)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        let lease = runtime
+            .bound_attacker_lease(actor, admitted.game_session_id)
+            .map_err(|_| DurabilityError::Unavailable)?;
+        if lease.character_id().as_bytes() != fence.character_id.as_bytes()
+            || lease.generation() != fence.character_lease_generation
+        {
+            return Err(DurabilityError::Unavailable);
+        }
+        if runtime
+            .player_control_facts(actor, admitted.game_session_id)
+            .map_err(|_| DurabilityError::Unavailable)?
+            .control_loss
+            .is_some()
+        {
+            return Err(DurabilityError::Unavailable);
+        }
+        let states = self.states.spell_states.lock().await;
+        let attack = self.states.attack.lock().await;
         let mut context = (self, &*runtime, &*states, &*attack, &permit);
         let result = pass.run_with_context(&mut context, move |holder, deadline, ctx| {
             Box::pin(async move {
@@ -209,7 +163,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         if member.invited_by_observer { shield=2; }
                         else if member.invites_observer { shield=1; }
                     }
-                    let skull = if !open { 0 } else if member.skull!=0 { member.skull } else if member.revenge { 6 } else if !same && member.aggression { 1 } else { 0 };
+                    let skull = if !open { 0 } else if member.skull!=0 { member.skull } else if member.revenge { 6 } else if same { 2 } else if member.aggression { 1 } else { 0 };
                     // The wire child applies the session's actual interest set before sending.
                     icons.push(PartyIcon { entity:member.entity,shield,skull });
                 }
@@ -221,15 +175,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         if let Err(error) = &result {
             eprintln!("PARTY-SKULL-1 observation unavailable: {error:?}");
         }
-        // Once issued, the read's own failures are ordinary command refusals.
-        match result {
-            Err(DurabilityError::RootUnavailable | DurabilityError::RootPassDeadlineExceeded)
-                if budget.is_some() =>
-            {
-                Err(DurabilityError::Unavailable)
-            }
-            result => result,
-        }
+        result
     }
 }
 

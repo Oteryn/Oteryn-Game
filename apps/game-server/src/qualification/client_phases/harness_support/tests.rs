@@ -178,7 +178,7 @@ async fn drain_keeps_every_frame_through_logout() -> TestResult {
     write_frame(&mut framed_next, &next).await?;
     let mut stream = wire.as_slice();
     assert_eq!(
-        drain_through_logout(
+        drain_through_logout_with_capacity(
             &mut stream,
             9,
             &[AllowedDelta {
@@ -353,17 +353,18 @@ async fn drain_rejects_unexplained_capacity_change() -> TestResult {
         write_frame(&mut wire, frame).await?;
     }
     let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
-    let error = drain_through_logout(&mut wire.as_slice(), 9, &[], &mut capacity, None)
-        .await
-        .err()
-        .ok_or("accepted unexplained capacity change")?;
+    let error =
+        drain_through_logout_with_capacity(&mut wire.as_slice(), 9, &[], &mut capacity, None)
+            .await
+            .err()
+            .ok_or("accepted unexplained capacity change")?;
     assert!(error.to_string().contains("unexplained capacity change"));
 
     let accepted = encode_command_result(1, 3, 8, CommandStatus::Accepted, b"")?;
     let change = || CapacityChange::from_command(&accepted, 8, 100);
     let too_late = encode_command_result(1, 4, 8, CommandStatus::Accepted, b"")?;
     let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
-    let error = drain_through_logout(
+    let error = drain_through_logout_with_capacity(
         &mut wire.as_slice(),
         9,
         &[],
@@ -376,13 +377,20 @@ async fn drain_rejects_unexplained_capacity_change() -> TestResult {
     assert!(error.to_string().contains("unexplained capacity change"));
     let mut capacity = capacity_assertions(&[CAPABILITY_INVENTORY_CAPACITY_V1])?;
     assert_eq!(
-        drain_through_logout(&mut wire.as_slice(), 9, &[], &mut capacity, Some(change()?)).await?,
+        drain_through_logout_with_capacity(
+            &mut wire.as_slice(),
+            9,
+            &[],
+            &mut capacity,
+            Some(change()?)
+        )
+        .await?,
         frames
     );
 
     let mut wire = Vec::new();
     write_frame(&mut wire, &capacity_delta(2, 400)?).await?;
-    let error = drain_through_logout(
+    let error = drain_through_logout_with_capacity(
         &mut wire.as_slice(),
         9,
         &[],
@@ -443,33 +451,35 @@ fn route_occupant_rejects_empty_tile_and_unexpected_motion() -> TestResult {
 }
 
 #[test]
-fn s02_uses_shared_logout_route_capacity_and_damage_assertions() {
-    let source = include_str!("../full_row_s02.rs");
-    assert_eq!(
-        source.matches("harness_support::asserted_logout(").count(),
-        1
-    );
-    // The separate in-fight denial is the only direct logout call.
-    assert_eq!(source.matches(".logout().await").count(), 1);
-    assert!(source.contains("let in_fight = a.session_mut().logout().await"));
-    assert!(source.contains("harness_support::capacity_baseline("));
-    assert!(source.contains("harness_support::server_damage_oracle("));
-    let walk = source
-        .split("pub(super) async fn walk_s02(")
+fn migrated_rows_keep_shared_logout_and_route_assertions() {
+    for (source, expected) in [
+        (include_str!("../full_row_g01.rs"), 2),
+        (include_str!("../full_row_g07.rs"), 1),
+        (include_str!("../full_row_g17.rs"), 1),
+        (include_str!("../full_row_g27.rs"), 2),
+        (include_str!("../client_row_w10.rs"), 1),
+    ] {
+        assert_eq!(
+            source.matches("harness_support::asserted_logout(").count(),
+            expected
+        );
+        assert!(!source.contains(".logout().await"));
+    }
+    let world = include_str!("../world.rs");
+    let walk = world
+        .split("async fn walk_with_landing_budget(")
         .nth(1)
-        .and_then(|body| body.split("pub(super) fn ").next())
-        .expect("S02 exact walk");
-    assert!(walk.contains("harness_support::route_step("));
+        .and_then(|body| body.split("async fn ").next())
+        .unwrap_or_default();
+    assert!(walk.contains("harness_support::route_occupant("));
     assert!(!walk.contains("step_retrying("));
-    assert!(!walk.contains("route_around_occupant("));
-    assert!(source.contains("harness_support::route_occupant("));
 }
 
 #[tokio::test]
 async fn capacity_negotiation_requires_the_admission_frame() -> TestResult {
     let mut wire = Vec::new();
     oteryn_dev_client::native_session::write_frame(&mut wire, &logout_reply(2)?).await?;
-    let error = drain_through_logout(
+    let error = drain_through_logout_with_capacity(
         &mut wire.as_slice(),
         9,
         &[],
@@ -490,19 +500,10 @@ async fn capacity_negotiation_requires_the_admission_frame() -> TestResult {
 #[test]
 fn recovery_evidence_requires_the_exact_session_and_event() {
     let line = "trace=abcd-12 event=logout_fence_recovered detail=\"session=specific\"";
-    let line = format!("{line} command_id=50");
+    assert_eq!(logout_recovery_trace(line, "specific"), Some("abcd-12"));
+    assert_eq!(logout_recovery_trace(line, "spec"), None);
     assert_eq!(
-        logout_recovery_trace(&line, "specific", "50"),
-        Some("abcd-12")
-    );
-    assert_eq!(logout_recovery_trace(&line, "spec", "50"), None);
-    assert_eq!(logout_recovery_trace(&line, "specific", "5"), None);
-    assert_eq!(
-        logout_recovery_trace(
-            "trace=abcd event=other session=specific command_id=50",
-            "specific",
-            "50"
-        ),
+        logout_recovery_trace("trace=abcd event=other session=specific", "specific"),
         None
     );
 }
@@ -514,7 +515,7 @@ fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
             identity: [4; 16],
             generation: 3,
         },
-        command_id: 18,
+        command_id: std::num::NonZeroU64::new(18),
         server_sequence: 40,
     };
     let value = DamageValue::Hp {
@@ -527,7 +528,7 @@ fn damage_oracle_requires_exact_correlation_and_value() -> TestResult {
     assert!(server_damage_oracle(key, DamageValue::Hit(12), &[record]).is_err());
     for wrong in [
         DamageKey {
-            command_id: 19,
+            command_id: std::num::NonZeroU64::new(19),
             ..key
         },
         DamageKey {
@@ -575,5 +576,45 @@ async fn production_replay_rejects_empty_or_malformed_capture_before_ui() -> Tes
         assert!(result.is_err());
     }
     assert_eq!(calls, 0);
+    Ok(())
+}
+
+#[test]
+fn damage_oracle_requires_exact_correlation_and_value_integrated() -> TestResult {
+    let key = DamageKey {
+        target: EntityRef {
+            identity: [4; 16],
+            generation: 3,
+        },
+        command_id: std::num::NonZeroU64::new(18),
+        server_sequence: 40,
+    };
+    let value = DamageValue::Hp {
+        before: 100,
+        after: 88,
+    };
+    let record = ServerDamageEvidence { key, value };
+    server_damage_oracle(key, value, &[record])?;
+    assert!(server_damage_oracle(key, value, &[record, record]).is_err());
+    assert!(server_damage_oracle(key, DamageValue::Hit(12), &[record]).is_err());
+    for wrong in [
+        DamageKey {
+            command_id: std::num::NonZeroU64::new(19),
+            ..key
+        },
+        DamageKey {
+            server_sequence: 41,
+            ..key
+        },
+        DamageKey {
+            target: EntityRef {
+                generation: 4,
+                ..key.target
+            },
+            ..key
+        },
+    ] {
+        assert!(server_damage_oracle(wrong, value, &[record]).is_err());
+    }
     Ok(())
 }

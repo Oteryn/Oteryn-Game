@@ -32,13 +32,20 @@
         {
           "track": "oteryn:quest-progress/l6/paradox/story",
           "minimum": 4,
-          "maximum": 4,
+          "maximum": 5,
           "set": 0,
           "preserve": true
         }
       ],
       "reply": [
         "Would you like to learn the rule of mathemagics?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_24/the_paradox_tower/mathemagics",
+          "minimum": -1,
+          "maximum": 0
+        }
       ]
     },
     {
@@ -52,13 +59,20 @@
         {
           "track": "oteryn:quest-progress/l6/paradox/story",
           "minimum": 4,
-          "maximum": 4,
+          "maximum": 5,
           "set": 0,
           "preserve": true
         }
       ],
       "reply": [
         "First tell me your favourite colour."
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_24/the_paradox_tower/mathemagics",
+          "minimum": -1,
+          "maximum": 0
+        }
       ]
     },
     {
@@ -72,13 +86,242 @@
         {
           "track": "oteryn:quest-progress/l6/paradox/story",
           "minimum": 4,
-          "maximum": 4,
+          "maximum": 5,
           "set": 0,
           "preserve": true
         }
       ],
       "reply": [
         "Are you ready to finish the lesson?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/quest/u7_24/the_paradox_tower/mathemagics",
+          "minimum": -1,
+          "maximum": 0
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
+      "keywords": [
+        "riddle",
+        "key"
+      ],
+      "topic": 0,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/l6/mad-mage/prisoner",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "You have already paid for the key. Are you sure you want it?"
+      ],
+      "requires": [
+        {
+          "track": "oteryn:quest-progress/l6/mad-mage/prisoner/payments",
+          "minimum": 1,
+          "maximum": 2147483647
+        }
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
+      "keywords": [
+        "riddle"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/l6/mad-mage/prisoner",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Great riddle, isn't it? If you can tell me the correct answer, I will give you something. Hehehe!"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
+      "keywords": [
+        "key"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Sure I have the key! Hehehe! Perhaps I will give it to you. IF you can solve my {riddle}."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
+      "keywords": [
+        "pd-d-ks-p-pd"
+      ],
+      "topic": 1,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/l6/mad-mage/prisoner",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Hurray! For that I will give you my key for - hmm - let's say ... some apples. Interested?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
+      "keywords": [
+        "yes"
+      ],
+      "topic": 3,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/l6/mad-mage/prisoner",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Really, really?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
+      "keywords": [
+        "yes"
+      ],
+      "topic": 4,
+      "next_topic": 5,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/l6/mad-mage/prisoner",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Really, really, really, really?"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
+      "keywords": [
+        "no"
+      ],
+      "topic": 1,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/l6/mad-mage/prisoner",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Then go away!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
+      "keywords": [
+        "no"
+      ],
+      "topic": 2,
+      "next_topic": 2,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/l6/mad-mage/prisoner",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Then go away!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
+      "keywords": [
+        "no"
+      ],
+      "topic": 3,
+      "next_topic": 3,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/l6/mad-mage/prisoner",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Then go away!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
+      "keywords": [
+        "no"
+      ],
+      "topic": 4,
+      "next_topic": 4,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/l6/mad-mage/prisoner",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Then go away!"
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
+      "keywords": [
+        "no"
+      ],
+      "topic": 5,
+      "next_topic": 5,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/l6/mad-mage/prisoner",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Then go away!"
       ]
     }
   ]
