@@ -721,6 +721,34 @@ async fn relocation_tiles_scenario(
         },
     };
     assert_eq!(appearance()?, trap);
+    {
+        let attack = owner.states.attack.lock().await;
+        let wait = crate::gameplay_transport::creature_push::observe_relocation_combat_wait();
+        let mut push = std::pin::pin!(
+            owner.push_creature_now(actor, admitted.game_session_id, intent(at(4, 2)))
+        );
+        tokio::select! {
+            result = &mut push => return Err(format!("push skipped the busy owner: {result:?}").into()),
+            result = tokio::time::timeout(std::time::Duration::from_secs(5), wait) => result??,
+        }
+        let mut runtime = owner.runtime.try_lock().map_err(debug)?;
+        let mark = oteryn_gameplay_entities::ControlLossMark {
+            epoch: 1,
+            grace_deadline: i64::MAX,
+        };
+        runtime
+            .record_control_loss(actor, admitted.game_session_id, mark)
+            .map_err(debug)?;
+        drop((runtime, attack));
+        assert_eq!(push.await, CreaturePushDisposition::Rejected);
+        owner
+            .runtime
+            .lock()
+            .await
+            .restore_control(actor, admitted.game_session_id, mark.epoch)
+            .map_err(debug)?;
+        assert_eq!(appearance()?, trap);
+    }
     assert_eq!(
         owner
             .push_creature_now(actor, admitted.game_session_id, intent(at(4, 2)))

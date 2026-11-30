@@ -551,9 +551,6 @@ fn equipped_offence_inner(
             .ok()?;
         }
 
-        if slot == EquipmentSlot::Head && in_own_slot(semantics, semantic_slot) {
-            helmet_tier = item.tier;
-        }
         if item.slot == 4 && in_own_slot(semantics, semantic_slot) {
             tiers.1 = item.tier;
         }

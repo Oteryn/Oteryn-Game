@@ -326,7 +326,8 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                         .await?;
                     crate::gameplay_transport::item_fence_of(current)
                         .filter(|fence| {
-                            *fence.character_id.as_bytes() == historical.source_character
+                            current.session_state() == crate::foundation::GameSessionState::Active
+                                && *fence.character_id.as_bytes() == historical.source_character
                                 && fence.character_lease_generation
                                     == historical.source_lease_generation
                                 && fence.runtime_scope == read.fence().runtime_scope
@@ -470,11 +471,13 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                 }
                 continue;
             }
-            let facts = crate::gameplay_transport::pvp_live::legal_player_field(
+            let Some(facts) = crate::gameplay_transport::pvp_live::legal_player_field(
                 tx, self.root, &authority, runtime, states, room, &objects, source, actor, position,
             )
-            .await;
-            let Ok(facts) = facts else { continue };
+            .await?
+            else {
+                continue;
+            };
             qualified = true;
             let TickKind::Damage { element, .. } = tick.kind else {
                 return Err(DurabilityError::Unavailable);
@@ -713,6 +716,10 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                             .map_err(|_| DurabilityError::Unavailable)? { return Err(DurabilityError::Unavailable); }
                     } }
                     if !committed {
+                        if !pending.matches_current(runtime, states) {
+                            tx.into_inner().rollback().await?;
+                            return Ok(false);
+                        }
                         // The physical STEP already happened. Retry the same
                         // retained condition occurrence after a proven rollback,
                         // re-reading every current source/PvP fence, without
@@ -733,17 +740,7 @@ impl crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_> {
                                 pending.condition_next.clone(),
                                 pending.ticks.clone(),
                             )
-                            .await;
-                        let replacement = match replacement {
-                            Ok(replacement) => replacement,
-                            Err(_) => {
-                                // Rollback is now proven. A lost current source
-                                // cannot turn this retained occurrence into a new
-                                // grant, or hold every other channel writer forever.
-                                tx.into_inner().rollback().await?;
-                                return Ok(false);
-                            }
-                        };
+                            .await?;
                         if replacement.next != pending.next
                             || replacement.receipts != pending.receipts
                             || replacement.cycle != pending.cycle

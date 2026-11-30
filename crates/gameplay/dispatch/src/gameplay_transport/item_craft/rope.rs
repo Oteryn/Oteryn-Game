@@ -68,13 +68,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         {
             return Ok(None);
         }
-        if !self
-            .states
-            .player_trades
-            .physical(command.game_session_id, Some(tool))
-        {
-            return Ok(Some(UseOutcome::rejected()));
-        }
         let ground = tokio::time::timeout(
             std::time::Duration::from_secs(10),
             crate::gameplay_transport::loop_move::loop_ground(
@@ -108,8 +101,14 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let optional_pvp = self
             .special_movement_policy(&permit, actor, command.game_session_id)
             .await;
-        let mut runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        let (mut runtime, mut states, mut attack, _) = self.lock_monster_relocation(false).await;
+        if !self
+            .states
+            .player_trades
+            .physical(command.game_session_id, Some(tool))
+        {
+            return Ok(Some(UseOutcome::rejected()));
+        }
         let now = self.owner_now();
         let turn = rope_in_channel(
             &mut runtime,
@@ -129,7 +128,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             RopeTurn::Refused(UseDisposition::NothingToUse) => return Ok(None),
             RopeTurn::Refused(disposition) => disposition,
             RopeTurn::Jam => {
-                drop((states, runtime));
+                drop((attack, states, runtime));
                 let encoded = oteryn_protocol_oteryn::world_object::encode_item_use_intent(intent)
                     .map_err(|_| RopeUseError::Preflight)?;
                 return self
@@ -139,22 +138,20 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     .map_err(|_| RopeUseError::OutcomeUnknown);
             }
             RopeTurn::Hole(spot) => {
-                let pulled = {
-                    let mut attack = self.states.attack.lock().await;
-                    pull::pull(
-                        &mut runtime,
-                        &mut states,
-                        &mut attack,
-                        self.movement_cells(),
-                        map,
-                        &ground,
-                        &self.states,
-                        self.reset_epoch,
-                        spot,
-                        now,
-                        optional_pvp,
-                    )
-                };
+                let pulled = pull::pull(
+                    &mut runtime,
+                    &mut states,
+                    &mut attack,
+                    self.movement_cells(),
+                    map,
+                    &ground,
+                    &self.states,
+                    self.reset_epoch,
+                    spot,
+                    now,
+                    optional_pvp,
+                );
+                drop(attack);
                 match pulled {
                     Err(disposition) => disposition,
                     Ok(pull::Pull::Creature) => UseDisposition::Committed,
@@ -210,6 +207,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 }
             }
             RopeTurn::Moved { origin, revision } => {
+                drop(attack);
                 self.states
                     .chat
                     .close_out_of_range(&runtime, command.game_session_id);

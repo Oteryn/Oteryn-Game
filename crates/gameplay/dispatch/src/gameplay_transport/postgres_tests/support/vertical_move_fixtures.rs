@@ -520,14 +520,32 @@ async fn run(admin: String, case: u8, use_bundle: bool, tool: Option<(&str, u32,
                 assert_eq!(disposition, UseDisposition::Committed, "{tool}");
                 continue;
             }
+            let command = UseCommand {
+                game_session_id: session,
+                command_id,
+                item_fence: crate::gameplay_transport::item_fence_of(current),
+            };
+            if action == RopeUse::PullCreature {
+                let attack = owner.states.attack.lock().await;
+                let wait = crate::gameplay_transport::creature_push::observe_relocation_combat_wait();
+                let mut pull = std::pin::pin!(crate::gameplay_transport::item_craft::dispatch(
+                    &owner, actor, command, intent.clone(), Some(&view),
+                ));
+                tokio::select! {
+                    _ = &mut pull => return Err("rope skipped the busy combat owner".into()),
+                    result = tokio::time::timeout(std::time::Duration::from_secs(5), wait) => result??,
+                }
+                let mut runtime = owner.runtime.try_lock().map_err(debug)?;
+                let mark = oteryn_gameplay_entities::ControlLossMark { epoch: 1, grace_deadline: i64::MAX };
+                runtime.record_control_loss(actor, session, mark).map_err(debug)?;
+                drop((runtime, attack));
+                assert_eq!(pull.await.ok_or("rope disposition")?.disposition, UseDisposition::Rejected);
+                owner.runtime.lock().await.restore_control(actor, session, mark.epoch).map_err(debug)?;
+            }
             let outcome = crate::gameplay_transport::item_craft::dispatch(
                 &owner,
                 actor,
-                UseCommand {
-                    game_session_id: session,
-                    command_id,
-                    item_fence: crate::gameplay_transport::item_fence_of(current),
-                },
+                command,
                 intent,
                 Some(&view),
             )

@@ -122,6 +122,16 @@ fn field_runes_postgres_player_contact_ticks_and_incidental_skull() -> TestResul
 }
 
 #[test]
+fn field_runes_postgres_parked_player_entry_retries_contended_replacement() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(admin, 3188, 1, 2118, true, false, false, Scenario::EntryRecoveryContended)
+                .await
+        })
+    })
+}
+
+#[test]
 fn field_runes_postgres_player_contact_recovers_committed_damage() -> TestResult {
     large_stack(|| {
         run(async |admin| {
@@ -332,6 +342,7 @@ fn destroy_scenario(scenario: Scenario) -> bool {
 enum Scenario {
     Ordinary,
     HolderBusy,
+    EntryRecoveryContended,
     DestroyField,
     DestroyFar,
     DestroyBlocked,
@@ -356,6 +367,7 @@ enum Scenario {
     PeriodicCommit,
     PeriodicPermissionChange,
     Creature,
+    ResistedCreature,
     ElementPlayer,
     ElementCreature,
     Equipped,
@@ -699,6 +711,16 @@ fn field_runes_postgres_creature_entry_and_residual_tick() -> TestResult {
                 Scenario::Creature,
             )
             .await
+        })
+    })
+}
+
+#[test]
+fn field_runes_postgres_resisted_creature_contact_starts_combat() -> TestResult {
+    large_stack(|| {
+        run(async |admin| {
+            field_scenario(admin, 3188, 1, 21465, true, false, false, Scenario::ResistedCreature)
+                .await
         })
     })
 }
@@ -1338,8 +1360,10 @@ async fn field_scenario_inner(
                     && tile.items.len() > 1),
                 "appearance reaches the persistent real map consumer"
             );
-            if matches!(scenario, Scenario::Creature | Scenario::ElementCreature) {
-                creature = Some(qualify_creature_entry(&owner, (actor, session), start, output).await?);
+            if matches!(scenario, Scenario::Creature | Scenario::ElementCreature | Scenario::ResistedCreature) {
+                creature = Some(qualify_creature_entry(
+                    &owner, (actor, session), start, output, scenario == Scenario::ResistedCreature,
+                ).await?);
             }
             if matches!(output, 2128 | 2130 | 10181 | 10182) {
                 qualify_barrier_consumers(&owner, start, output).await?;
@@ -1946,7 +1970,9 @@ async fn field_scenario_inner(
                 "expiry invalidates the cache and sends a leave on the converted floor"
             );
         }
-        if let Some(creature) = creature {
+        if let Some(creature) = creature
+            && scenario != Scenario::ResistedCreature
+        {
             qualify_creature_residual(&owner, (actor, session), creature, output).await?;
         }
         if player_field
@@ -2465,7 +2491,13 @@ async fn qualify_creature_entry(
     (caster, session): (crate::foundation::ExactActorRef, crate::foundation::GameSessionId),
     start: MovementLocalPosition,
     output: u32,
+    resisted: bool,
 ) -> TestResult<crate::foundation::ExactActorRef> {
+    if resisted {
+        // Isolate the field owner from serve's independent monster melee cadence.
+        owner.states.spell_states.lock().await.next_monster_ai_pass_us = u64::MAX;
+    }
+    let definition = if resisted { "oteryn:creature.fire_elemental" } else { "oteryn:creature.cyclops" };
     let creature = {
         let mut runtime = owner.runtime.lock().await;
         let native = owner
@@ -2477,7 +2509,7 @@ async fn qualify_creature_entry(
             .policies()
             .policies()
             .iter()
-            .find(|policy| policy.definition_key == "oteryn:creature.cyclops")
+            .find(|policy| policy.definition_key == definition)
             .ok_or("target creature policy")?
             .as_ref()
             .clone();
@@ -2495,7 +2527,7 @@ async fn qualify_creature_entry(
         runtime
             .realize_native_qualification_spawn(
                 pin,
-                "oteryn:creature.cyclops",
+                definition,
                 MovementLocalPosition {
                     x: start.x + 1,
                     y: start.y + 1,
@@ -2505,15 +2537,17 @@ async fn qualify_creature_entry(
             .map_err(debug)?
             .actor
     };
-    step_creature_on_field(owner, creature, crate::movement::CardinalStep::North).await?;
-    owner
-        .states
-        .spell_states
-        .lock()
-        .await
-        .next_monster_ai_pass_us = 0;
-    assert_eq!(owner.combat_lock_fact(caster, session).await.pve_in_fight_until, None);
-    owner.drain_monster_melee().await;
+    step_creature_on_field(
+        owner,
+        creature,
+        crate::movement::CardinalStep::North,
+        resisted.then_some((caster, session)),
+    ).await?;
+    if !resisted {
+        owner.states.spell_states.lock().await.next_monster_ai_pass_us = 0;
+        assert_eq!(owner.combat_lock_fact(caster, session).await.pve_in_fight_until, None);
+        owner.drain_monster_melee().await;
+    }
     let snapshot = owner
         .runtime
         .lock()
@@ -2522,7 +2556,7 @@ async fn qualify_creature_entry(
         .map_err(debug)?;
     assert_eq!(
         snapshot.health,
-        snapshot.maximum_health - field_creature_hit(output, 0),
+        snapshot.maximum_health - if resisted { 0 } else { field_creature_hit(output, 0) },
         "the real creature entry owner applies its source mitigation and elemental resistance"
     );
     assert!(
@@ -2531,7 +2565,7 @@ async fn qualify_creature_entry(
     );
     assert!(owner.combat_lock_fact(caster, session).await.pve_in_fight_until.is_some(),
         "the applied field entry hit starts combat");
-    step_creature_on_field(owner, creature, crate::movement::CardinalStep::South).await?;
+    step_creature_on_field(owner, creature, crate::movement::CardinalStep::South, None).await?;
     Ok(creature)
 }
 
@@ -2539,6 +2573,7 @@ async fn step_creature_on_field(
     owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
     creature: crate::foundation::ExactActorRef,
     direction: crate::movement::CardinalStep,
+    tick_on_entry: Option<(crate::foundation::ExactActorRef, crate::foundation::GameSessionId)>,
 ) -> TestResult {
     use crate::durability::spell_item_transaction::{
         assert_spell_item_scope_in_transaction, begin_spell_owner_transaction,
@@ -2547,7 +2582,16 @@ async fn step_creature_on_field(
         .spell_lane_permit()
         .await
         .ok_or("creature field lane")?;
+    let names = if tick_on_entry.is_some() {
+        Some(owner.read_native_health_names(&permit).await.map_err(debug)?)
+    } else {
+        None
+    };
     let mut runtime = owner.runtime.lock().await;
+    let names = names
+        .map(|names| owner.seal_native_health_names(&runtime, names))
+        .transpose()
+        .map_err(debug)?;
     let native = owner
         .active_generation
         .and_then(|active| active.native_gameplay())
@@ -2569,10 +2613,10 @@ async fn step_creature_on_field(
     })
     .await
     .map_err(debug)??;
-    let mut context = (owner, &mut *runtime, &permit);
+    let mut context = (owner, &mut *runtime, &permit, names.as_ref());
     pass.run_with_context(&mut context, |holder, deadline, context| {
         Box::pin(async move {
-            let (owner, runtime, permit) = context;
+            let (owner, runtime, permit, names) = context;
             let mut tx = begin_spell_owner_transaction(holder, deadline).await?;
             let binding = runtime.binding();
             let authority = assert_spell_item_scope_in_transaction(
@@ -2618,6 +2662,20 @@ async fn step_creature_on_field(
             map.view()
                 .step(runtime, room.movement_cells(), creature, before, direction)
                 .map_err(|_| crate::durability::DurabilityError::Unavailable)?;
+            if let (Some(names), Some((caster, session))) = (names, tick_on_entry) {
+                let states = owner.states.spell_states.lock().await;
+                let mut attack = owner.states.attack.lock().await;
+                // The live USE phase can already credit combat. Begin this
+                // field-only turn with a fresh attack owner and no fight timer.
+                *attack = Default::default();
+                let now = owner.owner_now();
+                assert_eq!(attack.in_fight_until(caster, session, now), None);
+                owner
+                    .tick_creature_fields(&mut map, runtime, &states, &mut attack, native, now.get(), names)
+                    .await?;
+                assert!(attack.in_fight_until(caster, session, now).is_some(),
+                    "the field owner credits a fully resisted hit");
+            }
             drop(map);
             tx.rollback().await?;
             Ok(())
@@ -3147,6 +3205,53 @@ async fn drive_player_field(
     } else {
         0
     };
+    if scenario == Scenario::EntryRecoveryContended {
+        let mut permit = owner.spell_lane_permit().await.ok_or("field lane")?;
+        let pass = owner.acquire_field_step_pass().await;
+        let mut rolled_back = crate::gameplay_transport::field_removal::faults::arm(
+            crate::gameplay_transport::field_removal::faults::PLAYER,
+            false,
+        );
+        let position = {
+            let mut runtime = owner.runtime.lock().await;
+            let mut states = owner.states.spell_states.lock().await;
+            runtime
+                .bind_attacker_lease(target, session, current.current_character_lease())
+                .map_err(debug)?;
+            let blocking = std::collections::BTreeSet::new();
+            owner
+                .step_with_field_ingress(
+                    &mut permit, pass, &mut runtime, &mut states, target, session,
+                    owner.owner_now().get(), crate::movement::CardinalStep::West, &blocking, None,
+                )
+                .await
+                .map_err(debug)?;
+            runtime.read_actor_position(target).map_err(debug)?
+        };
+        assert_eq!(position.position().x, start.x + 1);
+        assert_eq!(rolled_back.try_recv(), Ok(()), "the STEP parked its rolled-back field entry");
+        assert!(permit.has_unresolved());
+        let mut blocker = harness.pool.begin().await?;
+        // A SHARE lock admits the absent-receipt read and blocks the replacement INSERT.
+        sqlx::query("LOCK TABLE game_player_field_cycles IN SHARE MODE")
+            .execute(&mut *blocker)
+            .await?;
+        drop(permit);
+        let retry = owner.root.with_periodic_lock_budget(owner.spell_lane_permit()).await;
+        assert!(retry.is_none(), "a failed INSERT must leave the entry parked");
+        assert_eq!(player_health(owner, target, session).await?, original);
+        blocker.rollback().await?;
+        drop(owner.spell_lane_permit().await.ok_or("entry recovery")?);
+        assert_eq!(player_health(owner, target, session).await?, original - initial_damage);
+        {
+            let runtime = owner.runtime.lock().await;
+            let states = owner.states.spell_states.lock().await;
+            let state = states.get(&runtime, target, session).ok_or("victim state")?;
+            assert!(crate::spell::actor_conditions::has_periodic_damage(state));
+            assert_eq!(runtime.read_actor_position(target).map_err(debug)?, position);
+        }
+        return Ok(());
+    }
     let (server, client) = tokio::io::duplex(1 << 20);
     let serving = async {
         // Close this endpoint on return so a waiting client observes EOF.

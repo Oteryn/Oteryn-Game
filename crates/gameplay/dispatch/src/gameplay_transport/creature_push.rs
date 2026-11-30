@@ -12,7 +12,63 @@ enum Target {
     Player(GameSessionId, MovementPositionSnapshot),
 }
 
+#[cfg(test)]
+thread_local! {
+    static COMBAT_WAIT: std::cell::RefCell<Option<tokio::sync::oneshot::Sender<()>>> =
+        const { std::cell::RefCell::new(None) };
+}
+
+#[cfg(test)]
+pub(super) fn observe_relocation_combat_wait() -> tokio::sync::oneshot::Receiver<()> {
+    let (sender, receiver) = tokio::sync::oneshot::channel();
+    COMBAT_WAIT.with_borrow_mut(|wait| {
+        assert!(wait.replace(sender).is_none());
+    });
+    receiver
+}
+
 impl ComposedFreshAdmission<'_, '_, '_> {
+    /// Take the relocation owners in their normal order without waiting on a
+    /// secondary owner while preventing other users from accessing the runtime.
+    pub(super) async fn lock_monster_relocation(
+        &self,
+        legacy_doors: bool,
+    ) -> (
+        tokio::sync::MutexGuard<'_, ChannelRuntimeV1>,
+        tokio::sync::MutexGuard<'_, super::actor_spell::ChannelSpellStates>,
+        tokio::sync::MutexGuard<'_, super::attack::ChannelAttackStates>,
+        Option<tokio::sync::MutexGuard<'_, crate::world_runtime::LocalObjectRuntime>>,
+    ) {
+        loop {
+            let runtime = self.runtime.lock().await;
+            let Ok(states) = self.states.spell_states.try_lock() else {
+                drop(runtime);
+                drop(self.states.spell_states.lock().await);
+                continue;
+            };
+            let Ok(attack) = self.states.attack.try_lock() else {
+                drop((states, runtime));
+                #[cfg(test)]
+                if let Some(wait) = COMBAT_WAIT.with_borrow_mut(Option::take) {
+                    let _ = wait.send(());
+                }
+                drop(self.states.attack.lock().await);
+                continue;
+            };
+            let doors = if legacy_doors {
+                let Ok(doors) = self.door.try_lock() else {
+                    drop((attack, states, runtime));
+                    drop(self.door.lock().await);
+                    continue;
+                };
+                Some(doors)
+            } else {
+                None
+            };
+            return (runtime, states, attack, doors);
+        }
+    }
+
     pub(super) async fn push_creature_now(
         &self,
         actor: ExactActorRef,
@@ -22,21 +78,28 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         use CreaturePushDisposition::{
             DestinationOutOfReach, Moved, NotEnoughRoom, NotMovable, NotPossible, Rejected,
         };
-        if !self.ensure_source_map_initialized().await || self.states.newhaven_travel.held(session)
-        {
+        if !self.ensure_source_map_initialized().await {
             return Rejected;
         }
         let Some(_permit) = self.spell_lane_permit().await else {
             return Rejected;
         };
-        let mut runtime = self.runtime.lock().await;
+        let source_map = self
+            .rooms()
+            .gate_source_world()
+            .is_some_and(|room| room.source_world().is_some());
+        let bundle = self.bundle_map();
+        let (mut runtime, states, mut attack, legacy) =
+            self.lock_monster_relocation(!source_map && bundle.is_none()).await;
+        if self.states.newhaven_travel.held(session) {
+            return Rejected;
+        }
         let Some(destination) = self
             .wire_position_frame(&runtime)
             .and_then(|frame| frame.unproject(intent.destination))
         else {
             return Rejected;
         };
-        let states = self.states.spell_states.lock().await;
         let context = runtime.pinned_movement_context();
         let pusher = match runtime.borrow_movement_position().read(actor) {
             Ok(snapshot)
@@ -142,22 +205,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         }
         match at {
             Target::Creature(_) => {
-                let (none, bundle_doors, legacy);
-                let blocking: &dyn crate::map::floor::CellBlocker = if self
-                    .rooms()
-                    .gate_source_world()
-                    .is_some_and(|room| room.source_world().is_some())
-                {
+                let (none, bundle_doors);
+                let blocking: &dyn crate::map::floor::CellBlocker = if let Some(legacy) = &legacy {
+                    legacy.blocking_cells()
+                } else if source_map {
                     none = std::collections::BTreeSet::<crate::content::LogicalCell>::new();
                     &none
-                } else if let Some(map) = self.bundle_map() {
+                } else if let Some(map) = bundle {
                     bundle_doors = crate::map::floor::BundleDoors(&map.facts);
                     &bundle_doors
                 } else {
-                    legacy = self.door.lock().await.blocking_cells().clone();
-                    &legacy
+                    return NotPossible;
                 };
-                let mut attack = self.states.attack.lock().await;
                 // Canary game.cpp:1862: the cell must admit the creature (walkable, no block).
                 match crate::movement::relocate::relocate_creature(
                     &mut runtime,
@@ -213,8 +272,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     // A diagonal push of a player is outside this slice.
                     _ => return NotPossible,
                 };
-                drop(states);
-                drop(runtime);
+                drop((legacy, attack, states, runtime));
                 drop(_permit);
                 // Canary creature.cpp:520: the pushed creature's step clock restarts.
                 let holder = Arc::new(());

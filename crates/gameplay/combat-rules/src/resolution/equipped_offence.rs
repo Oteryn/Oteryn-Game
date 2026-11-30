@@ -25,8 +25,6 @@ pub struct EquippedOffence {
     pub boots_tier: u8,
     /// Installed tier of the item in the head slot.
     pub helmet_tier: u8,
-    /// Tier of the forge-qualified item worn in the head slot.
-    pub helmet_tier: u8,
     pub reflect_percent: u64,
     /// Physical reflection points; other elements receive only reflectpercentall.
     pub reflect_flat: u32,

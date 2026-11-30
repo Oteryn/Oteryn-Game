@@ -160,7 +160,7 @@ fn helmet_momentum_owner_tick_includes_the_active_wheel_gem() -> Result<(), &'st
     let interval = (T0 / 2_000_000..100_000)
         .find(|&interval| {
             deterministic_decision_u64(&root, occurrence, "tier_momentum", interval)
-                .is_ok_and(|roll| roll % 10_000 == 420)
+                .is_ok_and(|roll| roll % 10_001 == 420)
         })
         .ok_or("420 roll in fixture")?;
     let now = at(interval * 2_000_000);

@@ -709,6 +709,17 @@ async fn scenario_with_harness(
             .clock_origin
             .checked_sub(std::time::Duration::from_millis(1100))
             .ok_or("clock")?;
+        if charm == "cripple" {
+            let attack = owner.states.attack.lock().await;
+            let deferred = tokio::time::timeout(
+                std::time::Duration::from_secs(5),
+                owner.drain_native_ai_timers(),
+            )
+            .await?
+            .map_err(debug)?;
+            assert!(deferred.receipts.is_empty(), "a busy combat owner leaves the hit due");
+            drop(attack);
+        }
         let report = owner.drain_native_ai_timers().await.map_err(debug)?;
         assert!(
             report.blocked.is_none(),

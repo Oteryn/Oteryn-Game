@@ -72,18 +72,20 @@ pub(super) async fn legal_player_field(
     actor: ExactActorRef,
     target: ExactActorRef,
     destination: crate::foundation::MovementLocalPosition,
-) -> Result<storage::LivePvpFacts, SpellCastDisposition> {
+) -> Result<Option<storage::LivePvpFacts>, DurabilityError> {
     // Fields bypass secure mode, but retain current World, protection, relation,
     // skull, tile, equipment and identity qualification on every application.
-    let policy = crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
-        tx,
-        root,
-        authority.runtime_scope(),
-        authority.scope_generation(),
-    )
-    .await
-    .map_err(|_| SpellCastDisposition::TargetIllegal)?
-    .ok_or(SpellCastDisposition::TargetIllegal)?;
+    let Some(policy) =
+        crate::durability::spell_field_policy::read_world_field_policy_in_transaction(
+            tx,
+            root,
+            authority.runtime_scope(),
+            authority.scope_generation(),
+        )
+        .await?
+    else {
+        return Ok(None);
+    };
     let level = policy.bind(tx).protection_level();
     if states
         .get(runtime, actor, authority.game_session_id())
@@ -94,9 +96,9 @@ pub(super) async fn legal_player_field(
             .find(|(candidate, _, _)| *candidate == target)
             .is_none_or(|(_, _, state)| state.character_facts().level < level)
     {
-        return Err(SpellCastDisposition::TargetIllegal);
+        return Ok(None);
     }
-    legal_player_at(
+    match legal_player_at(
         tx,
         root,
         authority,
@@ -116,7 +118,11 @@ pub(super) async fn legal_player_field(
         PvpDamage::Field(destination),
     )
     .await
-    .map_err(|_| SpellCastDisposition::TargetIllegal)
+    {
+        Ok(facts) => Ok(Some(facts)),
+        Err(PvpRefusal::Illegal) => Ok(None),
+        Err(PvpRefusal::Unavailable(error)) => Err(error),
+    }
 }
 
 #[derive(Clone, Copy)]

@@ -143,7 +143,6 @@ pub struct ChannelSpellStates {
         [u8; 16], (ExactActorRef, GameSessionId, u64),
     >,
     pub(super) cooldown_subscribers: std::collections::BTreeMap<[u8; 16], super::spell_cooldowns::Subscriber>,
-    pub(super) momentum_windows: std::collections::BTreeMap<[u8; 16], (ExactActorRef, GameSessionId, u64)>,
     pub(in crate::gameplay_transport) actors: Vec<(ExactActorRef, GameSessionId, PlayerSpellState)>,
     pub(in crate::gameplay_transport) charm_states: Vec<(
         ExactActorRef,
@@ -356,7 +355,6 @@ impl Default for ChannelSpellStates {
             actors: Vec::new(),
             cooldown_generations: Default::default(),
             cooldown_subscribers: Default::default(),
-            momentum_windows: Default::default(),
             charm_states: Vec::new(),
             spell_timers: Default::default(),
             pending_familiars: Default::default(),
@@ -705,9 +703,6 @@ impl ChannelSpellStates {
             runtime.player_control_facts(*actor, *session).is_ok()
                 || runtime.house_player_control_facts(*actor, *session).is_ok()
         });
-        self.momentum_windows.retain(|_, (actor, session, _)| {
-            runtime.player_control_facts(*actor, *session).is_ok()
-        });
         self.gourmet_checkpoints.retain(|(present, session, _, _)| {
             runtime.player_control_facts(*present, *session).is_ok()
                 || runtime
@@ -871,7 +866,7 @@ impl ChannelSpellStates {
             return None;
         }
         let in_pz = qualified_protection_zone(runtime, cells, actor);
-        let _ = self.tick_helmet_momentum(runtime, actor, session, now, in_pz, false);
+        let _ = self.tick_helmet_momentum(runtime, (actor, session), now, in_pz, false, None);
         let state = self.get_mut(runtime, actor, session)?;
         let has_dot = crate::spell::actor_conditions::has_periodic_damage(state);
         let facts = in_pz.map(|in_protection_zone| TickFacts {

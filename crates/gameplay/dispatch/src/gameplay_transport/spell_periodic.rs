@@ -365,24 +365,30 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         session: GameSessionId,
         clock: impl FnOnce() -> oteryn_simulation_determinism::SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
-        // Field settlement and recovery join physical and durable successors. If
-        // another transaction holds a SQL lock, leave the condition due for the next tick.
+        // Resolve a retained attempt with its regular transaction budget. The
+        // short budget applies only to work that can remain due for another tick.
+        let mut permit = self.spell_lane_permit().await?;
         self.root
-            .with_periodic_lock_budget(self.tick_spell_periodic_turn(actor, session, clock))
+            .with_periodic_lock_budget(self.tick_spell_periodic_turn(
+                &mut permit,
+                actor,
+                session,
+                clock,
+            ))
             .await
     }
 
     async fn tick_spell_periodic_turn(
         &self,
+        permit: &mut crate::durability::spell_owner_commit::SpellLanePermit,
         actor: ExactActorRef,
         session: GameSessionId,
         clock: impl FnOnce() -> oteryn_simulation_determinism::SemanticTimeMicros,
     ) -> Option<(u64, ActorVitals)> {
         let cake_deadline = self.cake_regeneration_deadline();
-        // Lock order (§1.2): the lane before any Channel guard.
-        let mut permit = self.spell_lane_permit().await?;
         let mut runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        let mut states = self.states.spell_states.try_lock().ok()?;
+        let attack = self.states.attack.try_lock().ok()?;
         if states.has_pending_spell_commit(actor, session) {
             return None;
         }
@@ -392,17 +398,15 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .get_mut(&runtime, actor, session)?
             .expire_owner_premium(now.get())
             .ok()?;
-        {
-            let attack = self.states.attack.lock().await;
-            let _ = states.tick_momentum(
-                &mut runtime,
-                self.movement_cells(),
-                &attack,
-                self.spells,
-                (actor, session),
-                now,
-            );
-        }
+        let _ = states.tick_momentum(
+            &mut runtime,
+            self.movement_cells(),
+            &attack,
+            self.spells,
+            (actor, session),
+            now,
+        );
+        drop(attack);
         if let Some(deadline) = cake_deadline
             && runtime.owner_fence().is_ok()
             && runtime
@@ -417,22 +421,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 runtime.content_pin().server_artifact_digest(),
                 session,
             );
-        }
-        if states
-            .get(&runtime, actor, session)?
-            .equipped_offence()
-            .helmet_tier
-            != 0
-        {
-            let in_pz = qualified_protection_zone(&mut runtime, self.movement_cells(), actor);
-            let pve_in_fight = self
-                .states
-                .attack
-                .lock()
-                .await
-                .in_fight_until(actor, session, now)
-                .is_some();
-            let _ = states.tick_helmet_momentum(&runtime, actor, session, now, in_pz, pve_in_fight);
         }
         let state = states.get(&runtime, actor, session)?;
         if !crate::spell::actor_conditions::has_periodic_damage(state) {
@@ -476,22 +464,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let fence = crate::gameplay_transport::item_fence_of(current)?;
         if player_field {
             return self
-                .tick_player_fields(
-                    &mut permit,
-                    actor,
-                    session,
-                    now,
-                    fence,
-                    target,
-                    position,
-                    before,
-                )
+                .tick_player_fields(permit, actor, session, now, fence, target, position, before)
                 .await;
         }
         let read = self
             .root
             .read_standing_player_tile(
-                &permit,
+                permit,
                 self.character,
                 self.holder,
                 fence,
@@ -500,11 +479,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await;
         let mut runtime = self.runtime.lock().await;
-        let mut states = self.states.spell_states.lock().await;
+        let mut states = self.states.spell_states.try_lock().ok()?;
         if runtime.owner_fence().is_err()
             || runtime.assert_actor_spell_unreserved(actor).is_err()
+            || runtime.binding().runtime_scope() != fence.runtime_scope
+            || runtime.binding().scope_generation() != fence.scope_ownership_generation
             || runtime.content_pin().server_artifact_digest() != content_digest
             || runtime.borrow_movement_position().read(actor).ok()? != position
+            || runtime
+                .player_control_facts(actor, session)
+                .ok()?
+                .control_loss
+                .is_some()
             || states.has_pending_spell_commit(actor, session)
             || states.get(&runtime, actor, session)? != &before
         {

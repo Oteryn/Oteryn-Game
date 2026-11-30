@@ -948,7 +948,8 @@ impl ChannelAttackStates {
         }
     }
 
-    /// Credit the live source of each applied creature condition hit.
+    /// Credit the live source of each accepted creature condition hit, including
+    /// contact reduced to zero damage by resistance.
     pub(super) fn record_committed_creature_periodic_hits(
         &mut self,
         runtime: &ChannelRuntimeV1,
@@ -960,12 +961,13 @@ impl ChannelAttackStates {
             && runtime
                 .companion_snapshot_including_dead(receipt.actor)
                 .is_ok_and(|target| {
-                    target.state.master.is_none() && !target.state.policy.is_familiar
+                    target.state.master.is_none()
+                        && !target.state.policy.is_familiar
+                        && target.state.policy.flags.attackable
                 })
         {
             for impact in &receipt.impacts {
-                if impact.damage > 0
-                    && let Some(source) = impact.source
+                if let Some(source) = impact.source
                     && let Some((_, session, state)) =
                         states.actors.iter().find(|(actor, _, _)| *actor == source)
                     && state.vitals().health > 0

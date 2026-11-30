@@ -184,7 +184,7 @@ fn validate_numeric_predecessor(
         )
         .map_err(|_| Error::StaleOwner)
 }
-async fn apply_due_under_current_owners(
+fn apply_due_under_current_owners(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     runtime: &mut crate::foundation::ChannelRuntimeV1,
     states: &mut super::ChannelSpellStates,
@@ -192,7 +192,11 @@ async fn apply_due_under_current_owners(
     now: oteryn_simulation_determinism::SemanticTimeMicros,
     content: &crate::content::native_gameplay::NativeGameplayState,
 ) -> Result<FireReport, Error> {
-    let mut attack = owner.states.attack.lock().await;
+    // Another owner may be updating the combat lock. Keep the callback due for
+    // the next turn and let other users of the runtime make progress.
+    let Ok(mut attack) = owner.states.attack.try_lock() else {
+        return Ok(FireReport::default());
+    };
     // Both physical/state locks stayed held across every fenced SQL owner read.
     // Each due callback independently compares the exact active source again.
     let proofs = states
@@ -352,6 +356,12 @@ async fn apply_due_under_current_owners(
                 .install_preflighted((*resolved.presentation).clone(), &receipt.batch);
         }
     }
+    owner.record_spell_kills_locked(
+        &attack,
+        states,
+        runtime,
+        report.receipts.iter().map(|receipt| &receipt.batch),
+    );
     Ok(report)
 }
 impl ComposedFreshAdmission<'_, '_, '_> {
@@ -621,7 +631,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .ok_or(Error::StaleOwner)?
                 .2
                 .clone();
-            let report = self
+            return self
                 .resolve_strike_due(
                     permit,
                     &mut runtime,
@@ -633,14 +643,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     access.as_ref(),
                     &native_health_observations,
                 )
-                .await?;
-            self.record_spell_kills(
-                &mut runtime,
-                &states,
-                report.receipts.iter().map(|r| &r.batch),
-            )
-            .await;
-            return Ok(report);
+                .await;
         }
         // Resolve only the first ordinary phase in this turn. Later phases read
         // numerical owners after earlier real combat receipts have been applied.
@@ -1019,7 +1022,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         apply_due_under_current_owners(
                             owner, runtime, states, casters, owner.owner_now(), content,
                         )
-                        .await
                         .map_err(|_| DurabilityError::Unavailable)?,
                     );
                     tx.rollback()
@@ -1031,16 +1033,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .await
             .map_err(|_| Error::StaleOwner)?;
             if let Some(report) = accepted {
-                self.record_spell_kills(
-                    &mut runtime,
-                    &states,
-                    report.receipts.iter().map(|r| &r.batch),
-                )
-                .await;
                 return Ok(report);
             }
         }
-        let report = apply_due_under_current_owners(
+        apply_due_under_current_owners(
             self,
             &mut runtime,
             &mut states,
@@ -1050,14 +1046,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .and_then(|active| active.native_gameplay())
                 .ok_or(Error::StaleOwner)?,
         )
-        .await?;
-        self.record_spell_kills(
-            &mut runtime,
-            &states,
-            report.receipts.iter().map(|r| &r.batch),
-        )
-        .await;
-        Ok(report)
     }
 }
 
