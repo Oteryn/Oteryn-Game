@@ -91,8 +91,6 @@ tokio::task_local! {
     /// (LOGDBG-C). Diagnostics only: nothing decides on it.
     static HOLDER_CONTEXT: Cell<HolderContext>;
     static CHECKOUT_REFUSAL: Cell<Option<HolderCheckoutRefusal>>;
-    // The outer option records a refusal even if no owner was available.
-    static REFUSED_CHECKOUT_OWNER: std::cell::Cell<Option<Option<Site>>>;
 }
 
 /// Runs `future` with `trace` as the connection trace of the semantic passes it issues, and of
@@ -155,16 +153,6 @@ pub async fn observe_refused_checkout<F: Future>(future: F) -> (F::Output, Optio
 
 fn holder_context() -> Option<HolderContext> {
     HOLDER_CONTEXT.try_with(Cell::get).ok()
-}
-
-/// Capture the owner observed at a refused checkout in this attempt, for diagnostics.
-pub async fn observe_refused_checkout<F: Future>(future: F) -> (F::Output, Option<Option<Site>>) {
-    REFUSED_CHECKOUT_OWNER
-        .scope(std::cell::Cell::new(None), async {
-            let result = future.await;
-            (result, REFUSED_CHECKOUT_OWNER.with(std::cell::Cell::get))
-        })
-        .await
 }
 
 /// The same text as the transport's connection trace, so holder and transport lines join.
@@ -330,7 +318,6 @@ fn record_refused_checkout(slot: &StdMutex<HolderOwner>, waiter: Site) {
         }));
     });
     let owner = owner.map(|(site, ..)| site);
-    let _ = REFUSED_CHECKOUT_OWNER.try_with(|observed| observed.set(Some(owner)));
     record_holder_use(Some(waiter), None, Some(owner));
     if let Ok(mut waits) = HOLDER_WAITS.lock() {
         note_wait_refused(&mut waits, waiter, owner, Instant::now());
@@ -340,10 +327,7 @@ fn record_refused_checkout(slot: &StdMutex<HolderOwner>, waiter: Site) {
 /// Reports `waiter`'s wait, if long enough, now that it has the holder (LOGDBG-C).
 fn record_checkout(waiter: Site, now: Instant, trace: Option<[u8; 16]>) {
     let _ = CHECKOUT_REFUSAL.try_with(|refusal| {
-        if refusal
-            .get()
-            .is_some_and(|last| std::ptr::eq(last.waiter, waiter))
-        {
+        if refusal.get().is_some_and(|last| std::ptr::eq(last.waiter, waiter)) {
             refusal.set(None);
         }
     });
@@ -792,13 +776,11 @@ fn root_i_reservation_bytes(lengths: [usize; 5]) -> Result<usize, DurabilityErro
     }
 
     let maintenance = sqlx::pool::oteryn_wp3_root_maintenance_task_allocation_profile::<Postgres>();
-    for connections in [
-        ROOT_HOLDER_CONNECTIONS,
-        RETAINED_RECEIPT_PUBLISHER_CONNECTIONS,
-    ] {
-        let pool_allocations =
-            sqlx::pool::retained_pool_core_allocation_sizes::<Postgres>(connections)
-                .ok_or(DurabilityError::RootUnavailable)?;
+    for connections in [ROOT_HOLDER_CONNECTIONS, RETAINED_RECEIPT_PUBLISHER_CONNECTIONS] {
+        let pool_allocations = sqlx::pool::retained_pool_core_allocation_sizes::<Postgres>(
+            connections,
+        )
+        .ok_or(DurabilityError::RootUnavailable)?;
         for requested in pool_allocations.into_iter().chain([
             maintenance.future_box_request,
             maintenance.task_cell_request,
@@ -1446,10 +1428,7 @@ tokio::task_local! {
 
 impl DurabilityRoot {
     /// Cap each PostgreSQL lock wait while periodic equipment maintenance owns the spell lane.
-    pub fn with_periodic_lock_budget<F: Future>(
-        &self,
-        future: F,
-    ) -> impl Future<Output = F::Output> {
+    pub fn with_periodic_lock_budget<F: Future>(&self, future: F) -> impl Future<Output = F::Output> {
         PERIODIC_LOCK_BUDGET.scope((), Box::pin(future))
     }
 
@@ -1522,12 +1501,8 @@ impl DurabilityRoot {
     }
 
     pub(crate) fn next_house_disposition(&self, count: usize) -> Option<usize> {
-        holder_queue::is_background().then(|| {
-            self.holder_priority
-                .house_cursor
-                .fetch_add(1, Ordering::Relaxed)
-                % count.max(1)
-        })
+        holder_queue::is_background().then(||
+            self.holder_priority.house_cursor.fetch_add(1, Ordering::Relaxed) % count.max(1))
     }
 
     /// Longest semantic-pass deadline a boot step may take (NODE-BOOT-DEADLINE-1).
@@ -1619,8 +1594,7 @@ impl DurabilityRoot {
                         &runtime,
                     );
                 (maintenance
-                    == sqlx::pool::oteryn_wp3_root_maintenance_task_allocation_profile::<Postgres>(
-                    ))
+                    == sqlx::pool::oteryn_wp3_root_maintenance_task_allocation_profile::<Postgres>())
                 .then_some(pool)
             })
             .as_ref()
@@ -2291,13 +2265,9 @@ impl IssuedSemanticPass {
         }
 
         // SQLx takes a system-clock deadline, so transfer only the remaining budget.
-        let release_deadline =
-            Instant::now() + self.deadline.saturating_duration_since(TokioInstant::now());
-        match self
-            .holder
-            .return_to_pool_observed_until(release_deadline)
-            .await
-        {
+        let release_deadline = Instant::now()
+            + self.deadline.saturating_duration_since(TokioInstant::now());
+        match self.holder.return_to_pool_observed_until(release_deadline).await {
             PoolConnectionReturnDisposition::ReturnedToIdle => {
                 self.root.holder_returned.notify_waiters();
                 result
@@ -2413,8 +2383,8 @@ async fn begin_transaction<'a>(
                 holder.begin().await
             }
         })
-        .await
-        .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
+            .await
+            .map_err(|_| DurabilityError::RootPassDeadlineExceeded)??;
 
         let remaining = deadline.saturating_duration_since(TokioInstant::now());
         if remaining.is_zero() {
@@ -2514,10 +2484,7 @@ pub async fn with_stalled_commit_response<F: Future>(operation: F) -> (F::Output
 async fn commit_transaction(transaction: Transaction<'_, Postgres>) -> Result<(), sqlx::Error> {
     transaction.commit().await?;
     #[cfg(any(test, feature = "test-support"))]
-    if STALL_COMMIT_RESPONSE
-        .try_with(|reached| reached.set(true))
-        .is_ok()
-    {
+    if STALL_COMMIT_RESPONSE.try_with(|reached| reached.set(true)).is_ok() {
         std::future::pending::<()>().await;
     }
     Ok(())
@@ -2686,11 +2653,9 @@ pub(super) async fn try_lock_admission_relations(
     transaction: &mut sqlx::Transaction<'_, sqlx::Postgres>,
 ) -> Result<(), DurabilityError> {
     // Both parts are fixed SQL; no caller input enters the lock statement.
-    sqlx::query(sqlx::AssertSqlSafe(format!(
-        "{ADMISSION_RELATIONS_LOCK} NOWAIT"
-    )))
-    .execute(&mut **transaction)
-    .await?;
+    sqlx::query(sqlx::AssertSqlSafe(format!("{ADMISSION_RELATIONS_LOCK} NOWAIT")))
+        .execute(&mut **transaction)
+        .await?;
     Ok(())
 }
 

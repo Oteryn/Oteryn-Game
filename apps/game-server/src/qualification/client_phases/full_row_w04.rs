@@ -234,7 +234,7 @@ async fn journey(row: &mut Row, clients: &SeamClients<'_>) -> TestResult {
     assert_badger_slot(clients, slot).await?;
     let session = client.join_snapshot().game_session_id;
     observation.logout(client, clients).await?;
-    let mut fresh = admit_character(clients, 0xb5, 1).await?;
+    let mut fresh = connect_released_character_recording(clients, 0xb5, 1, None).await?;
     if fresh.join_snapshot().game_session_id == session {
         return Err("step=fresh-admission observed=reused-session".into());
     }

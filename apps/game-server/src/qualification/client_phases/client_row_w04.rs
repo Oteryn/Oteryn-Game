@@ -335,7 +335,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult<String> {
     assert_raid_commit(&client, &after_refusal, &after_state)?;
     let session = uuid_text(client.join_snapshot().game_session_id.as_bytes());
     observation.logout(client, clients).await?;
-    let mut fresh = admit_character(clients, 0xfc, 1).await?;
+    let mut fresh = connect_released_character_recording(clients, 0xfc, 1, None).await?;
     let fresh_session = uuid_text(fresh.join_snapshot().game_session_id.as_bytes());
     if session == fresh_session {
         return Err("Badger relog reused the observation session".into());
