@@ -152,6 +152,8 @@ enum MarketScenario {
     Catalogue(CatalogueExtension),
     PersonalExpiry { replay: bool, three_offers: bool },
     PriceLookup,
+    Contention,
+    Reproof,
     PersonalExpiries { locked: bool, count: usize, sell_items: usize },
 }
 
@@ -165,6 +167,14 @@ pub(super) fn scenario_with_catalogue_extension(extension: CatalogueExtension) -
 
 pub(super) fn scenario_with_personal_expiry(replay: bool, three_offers: bool) -> TestResult {
     run_scenario(MarketScenario::PersonalExpiry { replay, three_offers })
+}
+
+pub(super) fn scenario_with_market_contention() -> TestResult {
+    run_scenario(MarketScenario::Contention)
+}
+
+pub(super) fn scenario_with_market_reproof() -> TestResult {
+    run_scenario(MarketScenario::Reproof)
 }
 
 pub(super) fn scenario_with_price_lookup() -> TestResult {
@@ -361,7 +371,11 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
         .await?
         .0;
         let fence = crate::gameplay_transport::item_fence_of(current).ok_or("item fence")?;
+        owner.runtime.lock().await
+            .bind_attacker_lease(deps.actor, session, current.current_character_lease())
+            .map_err(debug)?;
         let mut admitted = deps.admitted;
+        admitted.runtime_actor = Some(deps.actor);
         admitted.first_entry = FirstEntryOutcome::Positioned;
         admitted.item_fence = Some(fence);
         admitted.continuity.selected_capabilities =
@@ -371,6 +385,30 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
             )
             .ok_or("selected Market capability")?;
         assert!(admitted.continuity.selected_capabilities.contains(63));
+        if matches!(scenario, MarketScenario::Contention) {
+            use std::future::{Future, poll_fn};
+            use std::task::Poll;
+
+            let holder = harness.root.try_acquire_ready()?;
+            let request = encode_request(MarketRequest {
+                action: 3, definition: 0, offer: [0; 16], amount: 0, price: 0,
+                anonymous: false, page: 0,
+            }).map_err(debug)?;
+            {
+                let mut pending = std::pin::pin!(owner.market_command(admitted, 1, &request));
+                let first = poll_fn(|cx| Poll::Ready(pending.as_mut().poll(cx))).await;
+                assert!(first.is_pending(), "initial holder checkout returned prematurely: {first:?}");
+                drop(holder);
+                let reply = pending.await.ok_or("market command after holder return")?;
+                let reply = decode_reply(&reply).map_err(debug)?;
+                assert_eq!((reply.action, reply.code), (3, 1));
+            }
+            eprintln!("market holder contention reached command assertions");
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if let MarketScenario::PersonalExpiry { replay, three_offers } = scenario {
             personal_expiry(&harness, &owner, &mut admitted, replay, three_offers).await?;
             drop(owner);
@@ -477,6 +515,13 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
             anonymous: false,
             page: 0,
         };
+        if matches!(scenario, MarketScenario::Reproof) {
+            Box::pin(market_reproof(&harness, &owner, &mut admitted, sell, empty)).await?;
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return harness.cleanup().await;
+        }
         if let MarketScenario::PersonalExpiries { locked, count, sell_items } = scenario {
             let count = i32::try_from(count)?;
             let sell_items = i32::try_from(sell_items)?;
@@ -517,7 +562,7 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
                 .execute(&mut *retained).await?;
             retained.commit().await?;
 
-            if locked {
+            let place = if locked {
                 let other_reference = native.market_references().into_iter()
                     .find(|&candidate| index.definition_at(candidate).is_some_and(|(other, _)| other != key))
                     .ok_or("second market book")?;
@@ -538,29 +583,59 @@ fn run_scenario(scenario: MarketScenario) -> TestResult {
                 let mut visible = std::collections::BTreeSet::new();
                 for reply in replies {
                     let reply = decode_reply(&reply).map_err(debug)?;
-                    assert_eq!(reply.code, 1);
+                    assert_eq!((reply.action, reply.code), (3, 15), "locked escrow stays visible as pending");
                     for row in reply.rows {
                         assert_eq!(row.state, 1);
                         assert!(visible.insert(row.offer));
                     }
                 }
                 assert_eq!(visible.len(), usize::try_from(count)?, "My Offers must show every offer still occupying a placement slot");
-                let replies = routed_market(&owner, &mut admitted, [
-                    (6, MarketRequest { action: 3, ..empty }), (7, place),
-                ]).await?;
-                assert_eq!(replies.len(), 2);
-                let listed = decode_reply(&replies[0]).map_err(debug)?;
-                assert_eq!(listed.code, 1, "My Offers after unlocking: {listed:?}");
-                assert!(listed.rows.is_empty());
-                assert_eq!(decode_reply(&replies[1]).map_err(debug)?.code, 1);
+                Some(place)
             } else {
-                let replies = routed_market(&owner, &mut admitted, [(1, MarketRequest { action: 4, ..empty })]).await?;
+                None
+            };
+            let action = if locked { 3 } else { 4 };
+            let mut saw_pending = false;
+            let all_settled = tokio::time::timeout(std::time::Duration::from_secs(90), async {
+                loop {
+                    let next = admitted.continuity.next_command_id;
+                    let started = std::time::Instant::now();
+                    let replies = routed_market(&owner, &mut admitted, [(next, MarketRequest { action, ..empty })]).await?;
+                    let elapsed = started.elapsed();
+                    assert!(elapsed < std::time::Duration::from_secs(10),
+                        "native client frame deadline exceeded: {elapsed:?}");
+                    assert_eq!(replies.len(), 1);
+                    let reply = decode_reply(&replies[0]).map_err(debug)?;
+                    assert_eq!(reply.action, action);
+                    if !saw_pending {
+                        eprintln!("market action {action}: first reply in {elapsed:?} (code {})", reply.code);
+                    }
+                    let completed: i64 = sqlx::query_scalar("SELECT count(*) FROM game_market_offers
+                        WHERE character_id=encode($1,'hex')::uuid AND state=4")
+                        .bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
+                    let expected = if locked { i64::from(count) - completed } else { completed };
+                    assert_eq!(reply.rows.len(), usize::try_from(expected.min(32))?);
+                    let amount = u32::try_from(sell_items.max(1))?;
+                    assert!(reply.rows.iter().all(|row| row.state == if locked { 1 } else { 2 } && row.amount == amount));
+                    if reply.code == 1 {
+                        assert_eq!(completed, i64::from(count));
+                        break;
+                    }
+                    assert_eq!(reply.code, 15, "partial Market page: {reply:?}");
+                    assert!(completed < i64::from(count));
+                    saw_pending = true;
+                }
+                Ok::<(), Box<dyn std::error::Error>>(())
+            }).await;
+            all_settled??;
+            if count <= 3 {
+                assert!(!saw_pending, "small batches should complete on the first read");
+            }
+            if let Some(place) = place {
+                let next = admitted.continuity.next_command_id;
+                let replies = routed_market(&owner, &mut admitted, [(next, place)]).await?;
                 assert_eq!(replies.len(), 1);
-                let history = decode_reply(&replies[0]).map_err(debug)?;
-                assert_eq!(history.code, 1, "first My History reply: {history:?}");
-                assert_eq!(history.rows.len(), usize::try_from(count.min(32))?, "the first history page must include the caller's settled expiries");
-                let amount = u32::try_from(sell_items.max(1))?;
-                assert!(history.rows.iter().all(|row| row.state == 2 && row.amount == amount));
+                assert_eq!(decode_reply(&replies[0]).map_err(debug)?.code, 1);
             }
             let settled: i64 = sqlx::query_scalar("SELECT count(*) FROM game_market_offers
                 WHERE character_id=encode($1,'hex')::uuid AND state=4 AND escrow_gold=0 AND inbox_reservation=0")
@@ -1766,6 +1841,118 @@ async fn personal_expiry(
         assert_eq!(receipts, 1);
         eprintln!("MARKET_HISTORY_RUNTIME_ASSERTIONS_COMPLETED due_offers={}", first.rows.len());
     }
+    Ok(())
+}
+
+async fn market_reproof(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: &mut crate::gameplay_transport::connection::AdmittedSession,
+    sell: MarketRequest,
+    empty: MarketRequest,
+) -> TestResult {
+    use oteryn_protocol_oteryn::market_details::{self as details, Filter, Query, Reply};
+    use std::time::Duration;
+
+    let mut admission_lock = h.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_durability_admission_account_guards IN EXCLUSIVE MODE")
+        .execute(&mut *admission_lock).await?;
+    // Hold this lock at the production command boundary, after transport
+    // admission. The transport's own admission reads use the same table.
+    let payload = encode_request(sell).map_err(debug)?;
+    let next = admitted.continuity.next_command_id;
+    let pending = owner.market_command(*admitted, next, &payload).await
+        .ok_or("market admission contention reply")?;
+    let pending = decode_reply(&pending).map_err(debug)?;
+    assert_eq!(pending.code, 15, "admission lock contention must be retryable");
+    admission_lock.rollback().await?;
+    let placed = routed_market(owner, admitted, [(next, sell)]).await?;
+    assert_eq!(placed.len(), 1);
+    let placed = decode_reply(&placed[0]).map_err(debug)?;
+    assert_eq!(placed.code, 1);
+    let mut cases = vec![
+        encode_request(empty),
+        encode_request(MarketRequest { action: 2, definition: sell.definition, ..empty }),
+        encode_request(MarketRequest { action: 3, ..empty }),
+        encode_request(MarketRequest { action: 4, ..empty }),
+    ].into_iter().collect::<Result<Vec<_>, _>>().map_err(debug)?;
+    for query in [
+        Query::Catalogue { filter: Filter::default(), page: 0 },
+        Query::Book { definition: sell.definition, page: 0 },
+        Query::Statistics { definition: sell.definition },
+    ] {
+        cases.push(details::encode_query(&query).map_err(debug)?);
+    }
+    for request in [
+        MarketRequest { action: 5, amount: 1, ..sell },
+        sell,
+        MarketRequest { action: 7, offer: placed.offer, ..empty },
+        MarketRequest { action: 8, offer: placed.offer, amount: 1, ..empty },
+    ] {
+        cases.push(encode_request(request).map_err(debug)?);
+    }
+    let initial_pin = owner.runtime.lock().await.content_pin().clone();
+    let receipts: i64 = sqlx::query_scalar("SELECT count(*) FROM game_market_operations")
+        .fetch_one(&h.pool).await?;
+    let accept_case = cases.len() - 1;
+    let actor = admitted.runtime_actor.ok_or("admitted Market actor")?;
+    let session = admitted.game_session_id;
+    let replacement_generation = admitted.continuity.connection_generation + 1;
+    for (case, payload) in cases.into_iter().enumerate() {
+        let details_request = details::is_query(&payload);
+        let mut blocker = h.pool.begin().await?;
+        let blocker_pid: i32 = sqlx::query_scalar("SELECT pg_backend_pid()")
+            .fetch_one(&mut *blocker).await?;
+        sqlx::query("SELECT 1 FROM game_character_roots WHERE character_id=encode($1,'hex')::uuid FOR NO KEY UPDATE")
+            .bind(id(41).as_slice()).execute(&mut *blocker).await?;
+        let id = admitted.continuity.next_command_id + u64::try_from(case)?;
+        let world = admitted.world_id;
+        // Invoke the production command for this admitted actor. A fresh
+        // transport would lock the character row during its join snapshot.
+        let call = owner.market_command(*admitted, id, &payload);
+        let change = async {
+            tokio::time::timeout(Duration::from_secs(2), async {
+                loop {
+                    let waiting: bool = sqlx::query_scalar(
+                        "SELECT EXISTS(SELECT 1 FROM pg_stat_activity
+                         WHERE datname=current_database() AND $1=ANY(pg_blocking_pids(pid))
+                           AND query LIKE '%FROM game_character_roots%FOR NO KEY UPDATE')"
+                    ).bind(blocker_pid).fetch_one(&h.pool).await?;
+                    if waiting {
+                        break;
+                    }
+                    tokio::time::sleep(Duration::from_millis(1)).await;
+                }
+                Ok::<(), sqlx::Error>(())
+            }).await.map_err(|_| format!("Market case {case} did not reach the item fence"))??;
+            {
+                let mut runtime = owner.runtime.lock().await;
+                if case == accept_case {
+                    owner.states.spell_states.try_lock()?
+                        .replace_cooldown_transport(actor, session, replacement_generation);
+                } else {
+                    runtime.replace_encounter_fixture_content(ChannelContentPin::test(world));
+                }
+            }
+            blocker.rollback().await?;
+            Ok::<(), Box<dyn std::error::Error>>(())
+        };
+        let (answer, changed) = tokio::join!(call, change);
+        changed?;
+        owner.runtime.lock().await.replace_encounter_fixture_content(initial_pin.clone());
+        let reply = answer.ok_or_else(|| format!("Market case {case} produced no reply"))?;
+        if details_request {
+            assert_eq!(details::decode_reply(&reply).map_err(debug)?, Reply::Refused { code: 9 }, "Market details case {case}");
+        } else {
+            let reply = decode_reply(&reply).map_err(debug)?;
+            assert_eq!(reply.code, 9, "Market case {case} must re-prove runtime admission after SQL");
+            assert!(reply.rows.is_empty());
+        }
+        let after: i64 = sqlx::query_scalar("SELECT count(*) FROM game_market_operations")
+            .fetch_one(&h.pool).await?;
+        assert_eq!(after, receipts, "an invalidated Market command wrote a receipt");
+    }
+    eprintln!("market re-proof reached all 11 production command cases");
     Ok(())
 }
 

@@ -6,13 +6,41 @@ use crate::durability::character_authority::{ReconciledCharacterAuthority, asser
 use crate::durability::character_progression::assert_market_item_fence;
 use crate::durability::db::{
     begin_semantic_transaction, bound_periodic_lock_wait, commit_semantic_transaction,
-    lock_admission_relations,
+    try_lock_admission_relations,
 };
 use crate::durability::item_transfer::CurrentCharacterItemFence;
 use crate::durability::runtime_scope_assignment::NodeIncarnationProof;
 use oteryn_protocol_oteryn::market::{self as wire, MarketReply, MarketRequest};
 use prost::Message;
 use sha2::{Digest, Sha256};
+use std::time::Duration;
+use tokio::time::Instant;
+
+/// Reserve time for the dispatcher to send the reply before the native client
+/// reaches its ten-second frame deadline.
+pub const MARKET_REQUEST_BUDGET: Duration = Duration::from_secs(8);
+
+pub struct MarketMutation {
+    pub command: CommandRef,
+    pub request: MarketRequest,
+    pub definition: Option<super::super::item_mint::TypedDefinitionRef>,
+    pub town: u16,
+}
+
+pub struct MarketPage {
+    pub offers: Vec<(Offer, Option<u32>)>,
+    pub settlement_pending: bool,
+}
+
+pub fn market_retryable(error: &DurabilityError) -> bool {
+    matches!(
+        error,
+        DurabilityError::RootUnavailable
+            | DurabilityError::RootPassDeadlineExceeded
+            | DurabilityError::CommitTransactionTimeout
+            | DurabilityError::Database(crate::durability::SqlxFailureClass::RetryableStatement)
+    )
+}
 
 impl DurabilityRoot {
     /// Recovery, full current session/lease/node fence, then the sole SQL owner.
@@ -28,6 +56,28 @@ impl DurabilityRoot {
         definition: Option<super::super::item_mint::TypedDefinitionRef>,
         town: u16,
     ) -> Result<MarketReply> {
+        self.commit_market_checked(
+            authority,
+            node,
+            fence,
+            MarketMutation { command, request, definition, town },
+            Instant::now() + MARKET_REQUEST_BUDGET,
+            &|| None,
+        ).await
+    }
+
+    /// Requalify runtime admission after SQL has obtained its locks and prepared
+    /// the write. A refusal rolls the complete write back before replying.
+    pub async fn commit_market_checked(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        mutation: MarketMutation,
+        end: Instant,
+        mut reprove: &(dyn Fn() -> Option<u8> + Sync),
+    ) -> Result<MarketReply> {
+        let MarketMutation { command, request, definition, town } = mutation;
         let encoded = wire::encode_request(request).map_err(|_| invalid())?;
         if command.game_session_id() != fence.game_session_id || !matches!(request.action, 5..=8) {
             return Err(invalid());
@@ -99,10 +149,11 @@ impl DurabilityRoot {
         let (key, revision) = definition
             .map(|d| (d.production_key, d.revision_ref))
             .unwrap_or_default();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_ready_semantic_pass_by(end).await?
+            .run_with_context(&mut reprove, move |holder,deadline,reprove|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
-            lock_admission_relations(&mut tx).await?;
+            try_lock_admission_relations(&mut tx).await?;
             assert_market_item_fence(&mut tx,&fence,&node).await?.map_err(|_|DurabilityError::InvalidStoredState)?;
             let outcome:Vec<u8>=sqlx::query_scalar("SELECT game_market_write(encode($1,'hex')::uuid,encode($2,'hex')::uuid,encode($3,'hex')::uuid,$4::text::numeric,$5::text::numeric,$6::text::numeric,encode($7,'hex')::uuid,$8,encode($9,'hex')::uuid,$10,$11,$12,$13,$14,$15,$16,$17,$18)")
                 .bind(fence.runtime_scope.world_id().as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice()).bind(fence.game_session_id.as_bytes().as_slice())
@@ -116,6 +167,10 @@ impl DurabilityRoot {
                 if values.try_get::<i64,_>("fee")?!=i64::try_from(plan.fee).map_err(|_|invalid())?
                     || values.try_get::<i64,_>("escrow_delta")?!=i64::try_from(plan.escrow).map_err(|_|invalid())?
                     || plan.total!=u64::from(request.amount)*request.price {return Err(invalid());}
+            }
+            if let Some(code) = reprove() {
+                tx.rollback().await?;
+                return Ok(MarketReply { action: 0, code, offer: [0; 16], rows: Vec::new() });
             }
             let reply=MarketReply{action:request.action,code:outcome[0],offer,rows:Vec::new()};
             commit_semantic_transaction(tx,deadline).await?;
@@ -134,6 +189,20 @@ impl DurabilityRoot {
         request: MarketRequest,
         definition_key: String,
     ) -> Result<Vec<(Offer, Option<u32>)>> {
+        Ok(self.query_market_by(
+            authority, node, fence, request, definition_key, (Instant::now() + MARKET_REQUEST_BUDGET, &|| true),
+        ).await?.offers)
+    }
+
+    pub async fn query_market_by(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        fence: CurrentCharacterItemFence,
+        request: MarketRequest,
+        definition_key: String,
+        (end, reprove): (Instant, &(dyn Fn() -> bool + Sync)),
+    ) -> Result<MarketPage> {
         wire::encode_request(request).map_err(|_| invalid())?;
         if !matches!(request.action, 1..=4 | 8) {
             return Err(invalid());
@@ -143,12 +212,17 @@ impl DurabilityRoot {
             .map_err(|_| DurabilityError::Unavailable)?;
         let world = fence.runtime_scope.world_id();
         let personal = matches!(request.action, 3 | 4);
-        let pass = if personal {
-            self.expire_personal_offers(&recovery, node, fence).await?;
-            self.issue_ready_semantic_pass().await?
-        } else {
-            self.try_issue_semantic_pass()?
-        };
+        if personal {
+            // Leave a full ordinary pass for the final fenced page, including
+            // a fresh observation of any offers that still occupy slots.
+            let settle_by = end - crate::durability::db::DB_PASS_DEADLINE;
+            match self.expire_personal_offers(&recovery, node, fence, settle_by, reprove).await {
+                Ok(()) | Err(DurabilityError::CommitOutcomeUnknown) => {}
+                Err(error) if market_retryable(&error) => {}
+                Err(error) => return Err(error),
+            }
+        }
+        let pass = self.issue_ready_semantic_pass_by(end).await?;
         let node = node.clone();
         pass.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
@@ -176,8 +250,19 @@ impl DurabilityRoot {
                 Vec::new()
             };
             let offers=rows.iter().map(|row| Ok((decode(row)?,row.try_get::<Option<i32>,_>("history_amount")?.map(|n|u32::try_from(n).map_err(|_|invalid())).transpose()?))).collect::<Result<Vec<_>>>()?;
-            commit_semantic_transaction(tx,deadline).await?;
-            Ok(offers)
+            let settlement_pending = personal && sqlx::query_scalar(
+                "SELECT EXISTS(SELECT 1 FROM game_market_offers
+                 WHERE world_id=encode($1,'hex')::uuid AND character_id=encode($2,'hex')::uuid
+                   AND state=1 AND expires_at_us<=floor(extract(epoch FROM statement_timestamp())*1000000)::bigint)"
+            )
+            .bind(world.as_bytes().as_slice()).bind(fence.character_id.as_bytes().as_slice())
+            .fetch_one(&mut *tx).await?;
+            if personal {
+                super::super::db::commit_semantic_read(tx,deadline).await?;
+            } else {
+                commit_semantic_transaction(tx,deadline).await?;
+            }
+            Ok(MarketPage { offers, settlement_pending })
         })).await
     }
 
@@ -186,13 +271,16 @@ impl DurabilityRoot {
         recovery: &CharacterRecoveryFenceV1,
         node: &NodeIncarnationProof,
         fence: CurrentCharacterItemFence,
+        end: Instant,
+        reprove: &(dyn Fn() -> bool + Sync),
     ) -> Result<()> {
         let world = fence.runtime_scope.world_id();
         let mut context = (recovery, node);
-        // One statement fixes the cutoff. Each selected offer gets its own
-        // transaction budget, including escrow delivery and deferred checks.
+        // One statement fixes the cutoff. Each offer is atomic, with every
+        // checkout and transaction bounded by the shared settlement cutoff.
         let offers: Vec<String> = self
-            .try_issue_semantic_pass()?
+            .issue_ready_semantic_pass_by(end)
+            .await?
             .run_with_context(&mut context, move |holder, deadline, (recovery, node)| {
                 Box::pin(async move {
                     let mut tx = begin_semantic_transaction(holder, deadline).await?;
@@ -213,12 +301,13 @@ impl DurabilityRoot {
             })
             .await?;
 
+        let mut context = (recovery, node, reprove);
         for offer in offers {
             let offer = uuid_text(&offer)?;
-            self.issue_ready_semantic_pass()
+            let proceed = self.issue_ready_semantic_pass_by(end)
                 .await?
-                .with_market_expiry_budget()
-                .run_with_context(&mut context, move |holder, deadline, (recovery, node)| {
+                .with_market_expiry_budget(end)
+                .run_with_context(&mut context, move |holder, deadline, (recovery, node, reprove)| {
                     Box::pin(async move {
                         let mut tx = begin_semantic_transaction(holder, deadline).await?;
                         assert_market_query_fence(&mut tx, recovery, &fence, node).await?;
@@ -226,18 +315,28 @@ impl DurabilityRoot {
                         // offer open for another pass without undoing earlier expiries.
                         bound_periodic_lock_wait(&mut tx).await?;
                         match expire_offer(&mut tx, world, offer).await {
-                            Ok(()) => commit_semantic_transaction(tx, deadline).await,
+                            Ok(()) if reprove() => {
+                                commit_semantic_transaction(tx, deadline).await?;
+                                Ok(true)
+                            }
+                            Ok(()) => {
+                                tx.rollback().await?;
+                                Ok(false)
+                            }
                             Err(sqlx::Error::Database(error))
                                 if error.code().as_deref() == Some("55P03") =>
                             {
                                 tx.rollback().await?;
-                                Ok(())
+                                Ok(true)
                             }
                             Err(error) => Err(error.into()),
                         }
                     })
                 })
                 .await?;
+            if !proceed {
+                break;
+            }
         }
         Ok(())
     }
@@ -250,7 +349,7 @@ async fn assert_market_query_fence(
     node: &NodeIncarnationProof,
 ) -> Result<()> {
     assert_recovery_fence(tx, recovery).await?;
-    lock_admission_relations(tx).await?;
+    try_lock_admission_relations(tx).await?;
     assert_market_item_fence(tx, fence, node)
         .await?
         .map_err(|_| invalid())?;
@@ -345,14 +444,24 @@ impl DurabilityRoot {
         node: &NodeIncarnationProof,
         world: crate::foundation::WorldId,
     ) -> Result<bool> {
+        self.advance_market_by(authority, node, world, Instant::now() + crate::durability::db::DB_PASS_DEADLINE).await
+    }
+
+    pub async fn advance_market_by(
+        &self,
+        authority: &ReconciledCharacterAuthority<'_, '_>,
+        node: &NodeIncarnationProof,
+        world: crate::foundation::WorldId,
+        end: Instant,
+    ) -> Result<bool> {
         let recovery = authority
             .record_for(self)
             .map_err(|_| DurabilityError::Unavailable)?;
         let node = node.clone();
-        self.try_issue_semantic_pass()?.run(move |holder,deadline|Box::pin(async move {
+        self.issue_ready_semantic_pass_by(end).await?.run(move |holder,deadline|Box::pin(async move {
             let mut tx=begin_semantic_transaction(holder,deadline).await?;
             assert_recovery_fence(&mut tx,&recovery).await?;
-            lock_admission_relations(&mut tx).await?;
+            try_lock_admission_relations(&mut tx).await?;
             if !super::super::runtime_scope_assignment::prove_current_incarnation(&mut tx,&node).await? {return Err(DurabilityError::Unavailable);}
             let fact=node.fact();
             let current=sqlx::query("SELECT 1 FROM game_runtime_scope_assignments WHERE world_id=encode($1,'hex')::uuid AND scope_kind=1 AND holder_node_id=encode($2,'hex')::uuid AND holder_registration_revision=$3::text::numeric AND state=1 ORDER BY scope_key LIMIT 1 FOR SHARE")

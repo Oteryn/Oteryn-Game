@@ -430,3 +430,23 @@ fn market_postgres_buy_funds_refusal_replays_without_value_rows() -> TestResult 
         h.cleanup().await
     })
 }
+
+#[test]
+fn market_postgres_busy_holder_waits_at_market_command() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| super::market_fixtures::scenario_with_market_contention().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "market contention scenario panicked")??;
+    Ok(())
+}
+
+#[test]
+fn market_postgres_all_routes_reprove_runtime_after_sql_wait() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| super::market_fixtures::scenario_with_market_reproof().map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "Market re-proof scenario panicked")??;
+    Ok(())
+}
