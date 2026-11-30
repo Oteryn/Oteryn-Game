@@ -37,6 +37,7 @@ pub use oteryn_gameplay_npc::npc_command::{NpcContinuity, NpcTalkOutcome, NpcUpd
 /// The instants of the talk intents of the last second of one session.
 type RecentIntents = VecDeque<u64>;
 mod bank_balance;
+mod bank_dialogue;
 mod bank_robbery;
 #[path = "benevola.rs"]
 mod benevola;
@@ -101,6 +102,7 @@ struct SessionNpc {
     // D1103: confirmation and retained receipt intent use this existing session owner.
     vocation: Option<super::vocation_choice::NpcVocationConversation>,
     bank: Option<PendingBank>,
+    bank_amount: Option<bank_dialogue::AmountPrompt>,
     robbery: Option<crate::durability::world_event::bank_robbery::RecognizedBag>,
     #[cfg(test)]
     interrupt_robbery_after_commit: Option<u64>,
@@ -235,6 +237,7 @@ impl NpcConversations {
             && let Some(state) = sessions.get_mut(&session)
         {
             state.bank = None;
+            state.bank_amount = None;
             state.exchange = None;
         }
     }
@@ -808,9 +811,10 @@ pub(super) async fn npc_bank_talk(
     intent: NpcTalkIntent,
     received_at: SemanticTimeMicros,
 ) -> NpcTalkOutcome {
-    use super::bank_npc::{self, BankNpcIntent};
+    use super::bank_npc::{self, BankNpcError, BankNpcIntent};
     use crate::durability::bank::{BankError, BankNpcSource};
     use crate::foundation::{CommandId, CommandRef};
+    use oteryn_gameplay_npc::bank_npc::BankAmountKind;
     if let Some(outcome) = marriage::replay(admission, command, Some(&intent)).await {
         return outcome;
     }
@@ -839,6 +843,7 @@ pub(super) async fn npc_bank_talk(
         bank_robbery::clear(admission, session);
         return refusal;
     }
+    let amount_prompt = conversations.take_bank_amount(session);
     let yes = intent.text.trim_matches(' ').eq_ignore_ascii_case("yes");
     let unknown = || NpcTalkOutcome {
         unknown: true,
@@ -1309,9 +1314,9 @@ pub(super) async fn npc_bank_talk(
             prompt_generation: conversation_generation,
             recipient_name,
         };
-        // The Channel owner retains its runtime lock across native enqueue acceptance: the NPC,
-        // range and Content facts above cannot change before the Bank owner accepts this work.
-        // No std::sync conversation/session mutex is held across this await.
+        // Consuming the matched confirmation reserves this command under the current NPC,
+        // catalogue and session fence. Enqueue owns those facts and rechecks durable authority.
+        drop(runtime);
         match admission
             .root
             .enqueue_npc_bank(
@@ -1325,10 +1330,22 @@ pub(super) async fn npc_bank_talk(
         {
             Ok(()) => {}
             Err(BankError::Unavailable(_)) => return unknown(),
-            Err(BankError::Suspended) => return reply(bank_robbery::clue(&npc_key).into()),
+            Err(BankError::Suspended) => {
+                let runtime = admission.runtime.lock().await;
+                if conversations.current_bank(
+                    &admission.states.chat,
+                    &runtime,
+                    actor,
+                    session,
+                    &intent,
+                ) != Some((catalogue_revision, conversation_generation, npc_key.clone()))
+                {
+                    return rejected();
+                }
+                return reply(bank_robbery::clue(&npc_key).into());
+            }
             Err(_) => return rejected(),
         }
-        drop(runtime);
         return match admission
             .root
             .resume_npc_bank(admission.character, admission.holder, fence, reference)
@@ -1354,8 +1371,36 @@ pub(super) async fn npc_bank_talk(
     }
     // Any other response cancels the one pending invocation. A new valid operation can open
     // the next prompt, but can never confirm the old one.
-    let Ok(parsed) = bank_npc::parse(&intent.text) else {
-        return ordinary;
+    let parsed = match bank_dialogue::input(
+        &intent,
+        &context,
+        catalogue_revision,
+        admission.owner_now().get() / 1000,
+        amount_prompt,
+    ) {
+        Ok(parsed) => parsed,
+        Err((BankNpcError::AmountOutOfRange, amount_prompt)) => {
+            let Some(kind) = amount_prompt
+                .as_ref()
+                .map(|prompt| prompt.kind)
+                .or_else(|| bank_dialogue::inline_coin_amount_kind(&intent.text))
+            else {
+                return ordinary;
+            };
+            // Keep a still-current amount prompt available for a corrected amount.
+            if let Some(prompt) = amount_prompt
+                && let Ok(mut sessions) = conversations.sessions.lock()
+                && let Some(state) = sessions.get_mut(&session)
+                && state.bank_amount.is_none()
+            {
+                state.bank_amount = Some(prompt);
+            }
+            return reply(match kind {
+                BankAmountKind::Deposit => "You do not have enough gold.".into(),
+                BankAmountKind::Withdraw => "There is not enough gold on your account.".into(),
+            });
+        }
+        Err(_) => return ordinary,
     };
     // Only deposit and withdraw move item custody; balance and transfer never read backpack facts.
     let coins = if parsed.uses_coin_custody() {
@@ -1444,7 +1489,7 @@ pub(super) async fn npc_bank_talk(
         return rejected();
     }
     if matches!(parsed, BankNpcIntent::Balance) {
-        return bank_balance::reply(&intent, preview.balance);
+        return bank_balance::reply(&intent, preview.balance, preview.house_reserved);
     }
     if preview.junior {
         return reply("You can use the bank once you have left the island.".into());
@@ -1459,6 +1504,17 @@ pub(super) async fn npc_bank_talk(
     }
     let operation = match parsed {
         BankNpcIntent::Balance => return rejected(),
+        BankNpcIntent::AskAmount(kind) => {
+            return conversations.ask_bank_amount(
+                &intent,
+                bank_dialogue::AmountPrompt {
+                    kind,
+                    context,
+                    catalogue_revision,
+                    opened_ms: admission.owner_now().get() / 1000,
+                },
+            );
+        }
         BankNpcIntent::Deposit(amount) => BankNpcOperation::Deposit(amount),
         BankNpcIntent::DepositAll if preview.eligible_coins > 0 => {
             BankNpcOperation::Deposit(preview.eligible_coins)
