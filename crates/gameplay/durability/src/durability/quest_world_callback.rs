@@ -139,6 +139,17 @@ impl super::DurabilityRoot {
                 if pending {
                     return Ok(Err(CharacterProgressionError::RespawnPending));
                 }
+                if let Some(appearances) = callback.character_requirements.as_ref()
+                    .and_then(|requirements| requirements.equipped_head_any_of.as_deref())
+                {
+                    if !character_requirements::equipped_head_matches(&mut tx, fence, appearances).await? {
+                        return Ok(Ok(false));
+                    }
+                    if callback.storage.is_empty() {
+                        commit_semantic_read(tx, deadline).await?;
+                        return Ok(Ok(true));
+                    }
+                }
                 let pin = sqlx::query(
                     "SELECT pinned_content_revision,definition_hash,completed_character_revision IS NOT NULL AS completed \
                      FROM game_character_quest_states WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2",
