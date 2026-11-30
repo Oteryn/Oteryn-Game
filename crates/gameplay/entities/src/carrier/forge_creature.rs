@@ -26,7 +26,6 @@ impl LiveFiend {
         (!remaining.is_zero() && remaining < FIENDISH_WARNING).then_some(remaining)
     }
 }
-
 // Canary's Game::updateForgeableMonsters maintenance cadence, in owner semantic time.
 pub(super) const POPULATION_TICK_MICROS: u64 = 10_000_000;
 
@@ -133,6 +132,15 @@ impl ChannelRuntimeV1 {
         } = &mut self.carrier.slots[index]
         else {
             return Err(CarrierError::NotCreature);
+        };
+        let maximum = if spell_combat.echo == Some(EchoVariant::Minion) {
+            u64::try_from(maximum)
+                .ok()
+                .and_then(|base| EchoVariant::Minion.health(base))
+                .and_then(|health| i64::try_from(health).ok())
+                .ok_or(CarrierError::DamageOverflow)?
+        } else {
+            maximum
         };
         *health = maximum;
         spell_combat.maximum_health = maximum;
