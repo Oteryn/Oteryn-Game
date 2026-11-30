@@ -88,7 +88,7 @@ pub async fn send<S: SessionStream>(
             && collection.moved > 0
             && collection.remaining > 0
             && let Some(death) = refresh_death
-            && let Some(page) = refresh_page(session, death).await
+            && let Some(page) = refresh_page(session, death).await?
         {
             BossRewardsReply::CollectWithPage { collection, page }
         } else {
@@ -105,28 +105,29 @@ pub async fn send<S: SessionStream>(
 async fn refresh_page<S: SessionStream>(
     session: &mut Session<S>,
     death: [u8; 16],
-) -> Option<boss_rewards::BrowseReply> {
-    // The receipt counts entitlements but cannot identify which rows are still live.
-    // Preserve the committed receipt even if this follow-up read fails.
-    let payload = boss_rewards::encode_browse_request(&boss_rewards::BrowseRequest {
+) -> Result<Option<boss_rewards::BrowseReply>, SessionError> {
+    // Preserve the receipt when browsing is refused, and propagate session failures.
+    let Ok(payload) = boss_rewards::encode_browse_request(&boss_rewards::BrowseRequest {
         death,
         after_ordinal: 0,
-    })
-    .ok()?;
+    }) else {
+        return Ok(None);
+    };
     let result = session
         .gated_command(
             boss_rewards::CAPABILITY_BOSS_REWARDS_V1,
             boss_rewards::COMMAND_TYPE_BOSS_REWARD_BROWSE,
             &payload,
         )
-        .await
-        .ok()?;
+        .await?;
     if !matches!(
         result.status,
         CommandStatus::Accepted | CommandStatus::DuplicateReplay
     ) {
-        return None;
+        return Ok(None);
     }
-    let page = boss_rewards::decode_browse_reply(&result.payload).ok()?;
-    (page.death == death && page.status == boss_rewards::BossRewardStatus::Ok).then_some(page)
+    let Ok(page) = boss_rewards::decode_browse_reply(&result.payload) else {
+        return Ok(None);
+    };
+    Ok((page.death == death && page.status == boss_rewards::BossRewardStatus::Ok).then_some(page))
 }

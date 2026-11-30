@@ -26,6 +26,8 @@ impl Area {
 }
 #[derive(Component)]
 struct ScreenArea(Area);
+#[derive(Component)]
+struct TrackedDropAlert;
 struct ScreenMessage {
     text: String,
     colour: [u8; 3],
@@ -35,6 +37,7 @@ struct ScreenMessage {
 #[derive(Resource, Default)]
 struct ScreenMessages {
     slots: [Option<ScreenMessage>; 6],
+    tracked_drop: Option<(String, Duration)>,
     generation: Option<u64>,
     dismissals: u64,
     last_sequence: Option<u64>,
@@ -72,6 +75,7 @@ impl ScreenMessages {
             self.namespace = namespace;
             self.last_sequence = None;
             self.slots = default();
+            self.tracked_drop = None;
         }
         for message in view.server_messages() {
             if self
@@ -104,10 +108,9 @@ pub(super) fn install(app: &mut App) {
         .add_systems(Update, (project, loot::project).chain());
 }
 fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions>) {
-    for area in Area::ALL {
+    let mut mount_text = |top, bottom| {
         let text = commands
             .spawn((
-                ScreenArea(area),
                 oteryn_client_ui_bevy::text(
                     "",
                     oteryn_client_ui_bevy::font(skins.font.clone(), false),
@@ -116,19 +119,8 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions>) {
                     position_type: PositionType::Absolute,
                     left: percent(10.),
                     width: percent(80.),
-                    top: match area {
-                        Area::Loot => percent(50.),
-                        Area::Top => percent(15.),
-                        Area::Private => percent(27.),
-                        Area::Look => percent(40.),
-                        Area::Center => percent(60.),
-                        Area::Bottom => Val::Auto,
-                    },
-                    bottom: if area == Area::Bottom {
-                        px(8.)
-                    } else {
-                        Val::Auto
-                    },
+                    top,
+                    bottom,
                     ..default()
                 },
                 GlobalZIndex(30),
@@ -136,13 +128,39 @@ fn setup(mut commands: Commands, skins: Res<Skins>, regions: Res<GameRegions>) {
             .insert(TextLayout::justify(Justify::Center))
             .id();
         commands.entity(regions.world).add_child(text);
+        text
+    };
+    let areas = Area::ALL.map(|area| {
+        let top = match area {
+            Area::Loot => percent(50.),
+            Area::Top => percent(15.),
+            Area::Private => percent(27.),
+            Area::Look => percent(40.),
+            Area::Center => percent(60.),
+            Area::Bottom => Val::Auto,
+        };
+        let bottom = if area == Area::Bottom {
+            px(8.)
+        } else {
+            Val::Auto
+        };
+        (area, mount_text(top, bottom))
+    });
+    let tracked_drop = mount_text(percent(33.), Val::Auto);
+    for (area, entity) in areas {
+        commands.entity(entity).insert(ScreenArea(area));
     }
+    commands
+        .entity(tracked_drop)
+        .insert((TrackedDropAlert, TextColor(Color::srgb_u8(255, 215, 0))));
 }
+
 fn project(
     owner: NonSend<HostOwner>,
     time: Res<Time<Real>>,
     mut state: ResMut<ScreenMessages>,
-    mut texts: Query<(&ScreenArea, &mut Text, &mut TextColor)>,
+    mut texts: Query<(&ScreenArea, &mut Text, &mut TextColor), Without<TrackedDropAlert>>,
+    mut drop_alerts: Query<&mut Text, With<TrackedDropAlert>>,
 ) {
     let now = time.elapsed();
     let (banners, popups) = if let Some(play) = &owner.play {
@@ -183,9 +201,14 @@ fn project(
         if let Some(message) = play.link.look_message() {
             state.observe_look(&message, now);
         }
+        if let Some(text) = play.link.take_tracked_drop_alert() {
+            let expires = now.saturating_add(visible_time(&text));
+            state.tracked_drop = Some((text, expires));
+        }
         let (banners, popups, dismissals, _) = play.view.screen_message_controls();
         if state.dismissals != dismissals {
             state.slots = default();
+            state.tracked_drop = None;
             state.dismissals = dismissals;
         }
         let feedback = play.view.take_minimap_feedback();
@@ -197,6 +220,16 @@ fn project(
         *state = ScreenMessages::default();
         (false, false)
     };
+    let alert = state
+        .tracked_drop
+        .as_ref()
+        .filter(|(_, expires)| now < *expires && owner.settings.preferences.game_window.messages)
+        .map_or("", |(text, _)| text.as_str());
+    for mut text in &mut drop_alerts {
+        if text.0 != alert {
+            text.0 = alert.into();
+        }
+    }
     for (area, mut text, mut colour) in &mut texts {
         let enabled = match area.0 {
             Area::Loot => continue,

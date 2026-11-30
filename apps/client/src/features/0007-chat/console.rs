@@ -27,6 +27,14 @@ impl PlayLink {
     pub fn chat_channel_cycle(&self, forward: bool) {
         lock(&self.mailbox).chat.console.cycle(forward);
     }
+    #[cfg(bevy_shell)]
+    pub(crate) fn chat_select_channel(&self, channel: &oteryn_client_ui::chat::ChannelTab) {
+        let mut mailbox = lock(&self.mailbox);
+        let console = &mut mailbox.chat.console;
+        if let Some(index) = console.channels.iter().position(|tab| tab == channel) {
+            console.select_index(index + console.tab_count() - console.channels.len());
+        }
+    }
     /// The rows of the channel list (Ctrl+O) the server currently offers.
     pub fn chat_channel_entries(&self) -> Vec<ChannelEntry> {
         let mailbox = lock(&self.mailbox);
@@ -406,6 +414,9 @@ impl Mailbox {
                         _ => {}
                     }
                     self.chat.pending_lines = self.chat.pending_lines.wrapping_add(1);
+                    self.chat
+                        .console
+                        .receive_line(&delta.value, &self.party.own_character_name);
                     self.chat.console.metadata.received(&delta.value, received);
                 }
                 oteryn_session::SessionEvent::ServerMessage(delta) => {
@@ -429,7 +440,7 @@ impl Mailbox {
                         oteryn_session::ServerMessage::BossDefeated(_)
                         | oteryn_session::ServerMessage::PartyLoot(_) => continue,
                     };
-                    self.chat.console.notices.push(class, &text, received);
+                    self.chat.console.push_notice(class, &text, received);
                 }
                 oteryn_session::SessionEvent::ChatSnapshot(_) => {
                     #[cfg(bevy_shell)]
