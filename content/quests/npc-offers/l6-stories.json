@@ -104,32 +104,7 @@
     },
     {
       "npc": "oteryn:npc.a_prisoner",
-      "keywords": [
-        "riddle"
-      ],
-      "topic": 0,
-      "next_topic": 1,
-      "storage": [
-        {
-          "track": "oteryn:quest-progress/l6/mad-mage/prisoner",
-          "minimum": -1,
-          "maximum": 0,
-          "set": 0
-        }
-      ],
-      "reply": [
-        "Can you solve my riddle? Give me the correct answer and I will give you something."
-      ],
-      "requires": [
-        {
-          "track": "oteryn:quest-progress/l6/mad-mage/prisoner/payments",
-          "minimum": 0,
-          "maximum": 0
-        }
-      ]
-    },
-    {
-      "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "riddle",
         "key"
@@ -157,6 +132,41 @@
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
+      "keywords": [
+        "riddle"
+      ],
+      "topic": 0,
+      "next_topic": 1,
+      "storage": [
+        {
+          "track": "oteryn:quest-progress/l6/mad-mage/prisoner",
+          "minimum": -1,
+          "maximum": 0,
+          "set": 0
+        }
+      ],
+      "reply": [
+        "Great riddle, isn't it? If you can tell me the correct answer, I will give you something. Hehehe!"
+      ],
+      "any_topic": true
+    },
+    {
+      "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
+      "keywords": [
+        "key"
+      ],
+      "topic": 0,
+      "next_topic": 0,
+      "storage": [],
+      "reply": [
+        "Sure I have the key! Hehehe! Perhaps I will give it to you. IF you can solve my {riddle}."
+      ]
+    },
+    {
+      "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "pd-d-ks-p-pd"
       ],
@@ -171,11 +181,12 @@
         }
       ],
       "reply": [
-        "Correct! Would you trade me some apples for my key?"
+        "Hurray! For that I will give you my key for - hmm - let's say ... some apples. Interested?"
       ]
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "yes"
       ],
@@ -190,11 +201,12 @@
         }
       ],
       "reply": [
-        "Are you quite certain?"
+        "Really, really?"
       ]
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "yes"
       ],
@@ -209,11 +221,12 @@
         }
       ],
       "reply": [
-        "Have you really thought this through?"
+        "Really, really, really, really?"
       ]
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "no"
       ],
@@ -228,11 +241,12 @@
         }
       ],
       "reply": [
-        "Then leave me alone."
+        "Then go away!"
       ]
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "no"
       ],
@@ -247,11 +261,12 @@
         }
       ],
       "reply": [
-        "Then leave me alone."
+        "Then go away!"
       ]
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "no"
       ],
@@ -266,11 +281,12 @@
         }
       ],
       "reply": [
-        "Then leave me alone."
+        "Then go away!"
       ]
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "no"
       ],
@@ -285,11 +301,12 @@
         }
       ],
       "reply": [
-        "Then leave me alone."
+        "Then go away!"
       ]
     },
     {
       "npc": "oteryn:npc.a_prisoner",
+      "crystal_keyword": true,
       "keywords": [
         "no"
       ],
@@ -304,7 +321,7 @@
         }
       ],
       "reply": [
-        "Then leave me alone."
+        "Then go away!"
       ]
     }
   ]

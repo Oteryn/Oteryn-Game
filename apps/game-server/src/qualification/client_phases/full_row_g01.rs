@@ -14,6 +14,28 @@ use oteryn_dev_client::client_runtime::{
 use oteryn_dev_client::client_ui::house as panel_ui;
 use sqlx::Connection;
 
+const TOWNS: [&str; 5] = ["thais", "carlin", "venore", "edron", "ab_dendriel"];
+
+/// Query every town until a catalogue page carries rows; returns the town key used.
+async fn catalogue(
+    client: &mut DevClientSession,
+    panel: &mut panel_ui::Panel,
+) -> TestResult<Option<String>> {
+    for town in TOWNS {
+        panel.town = format!("oteryn:content.area.city.{town}");
+        let reply = send(client, panel, None, false).await?;
+        if reply.status != CommandStatus::Accepted {
+            return Err(
+                format!("step=query town={town} observed=status:{:?}", reply.status).into(),
+            );
+        }
+        if !panel.page.rows.is_empty() {
+            return Ok(Some(panel.town.clone()));
+        }
+    }
+    Ok(None)
+}
+
 pub(super) const HOUSE: &str = "oteryn:content.house.upper_swamp_lane_4";
 
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
@@ -86,7 +108,7 @@ pub(super) async fn fixture_character(
 
 /// Reproduce the post-settlement rows from S7 in the disposable World.
 /// These three rows share the same acquisition receipt and content pin.
-pub(super) async fn prepare_owned_house(clients: &SeamClients<'_>) -> TestResult {
+pub(super) async fn seed_settled_house(clients: &SeamClients<'_>) -> TestResult {
     let house = authored_house()?;
     let rent = house["rent_gold"]
         .as_i64()
@@ -146,21 +168,6 @@ pub(super) async fn prepare_owned_house(clients: &SeamClients<'_>) -> TestResult
     Ok(())
 }
 
-async fn catalogue(client: &mut DevClientSession, panel: &mut panel_ui::Panel) -> TestResult {
-    let house = authored_house()?;
-    let town = house["town"]["key"].as_str().ok_or("house fixture town")?;
-    panel.town = town.into();
-    let reply = send(client, panel, None, false).await?;
-    if reply.status != CommandStatus::Accepted {
-        return Err(format!(
-            "step=query town={town} command_id={} sequence={} status={:?} payload={:02x?}",
-            reply.command_id, reply.server_sequence, reply.status, reply.payload
-        )
-        .into());
-    }
-    Ok(())
-}
-
 const AUCTION: &str = "01934f10-7c04-7021-805b-3b1122334491";
 
 async fn seed_auction(clients: &SeamClients<'_>) -> TestResult {
@@ -210,53 +217,64 @@ async fn seed_auction(clients: &SeamClients<'_>) -> TestResult {
     Ok(())
 }
 
-pub(super) async fn prepare_owned_house_live(
+pub(super) async fn prepare_owned_house(
     clients: &SeamClients<'_>,
     tag: u8,
 ) -> TestResult<DevClientSession> {
+    let mut client = connect_character(clients, tag, 0).await?;
     let world = WorldId::decode(&clients.world)?;
-    let mut client = character_prep::Seeded {
-        profile: "house-g01-build",
-        reason: "authored house requires level 20",
-    }
-    .connect(clients, tag, 0)
-    .await?;
-    evidence("FIXTURE row=G07 profile=house-g01-build level=20");
-    let level = client
-        .actor_vitals()
-        .ok_or("house fixture vitals missing")?;
-    let (health, mana, _) = oteryn_gameplay_characters::vitals::maxima(
-        "sorcerer",
-        20,
-        oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL,
-        oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
-    )
-    .ok_or("house fixture has no source vitals")?;
-    if (level.max_health, level.max_mana) != (health, mana) {
-        return Err("step=fixture-admission observed=incorrect-level-20-vitals".into());
-    }
-    seed_auction(clients).await?;
-    evidence(&format!(
-        "FIXTURE row=G07 house={HOUSE} ended_auction={AUCTION} bids=1"
-    ));
-    request_fixture_control(
-        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
-        "--profile",
-        "house-g01".into(),
-    )
-    .await?;
-    evidence("FIXTURE row=G07 profile=house-g01 settlement_requested=1");
     let mut panel = panel_ui::Panel::default();
     panel.admitted(*world.as_bytes(), client.selected_capabilities());
     catalogue(&mut client, &mut panel).await?;
-    let owners = panel
+    if !panel
         .page
         .rows
         .iter()
-        .filter(|row| row.house == HOUSE && row.owned)
-        .count();
-    if owners != 1 {
-        return Err(format!("step=settlement expected_owned_rows=1 observed={owners}").into());
+        .any(|row| row.house == HOUSE && row.owned)
+    {
+        let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
+        if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
+            return Err(format!("step=fixture-logout observed={detail}").into());
+        }
+        drop(client);
+        let mut prepared = character_prep::Seeded {
+            profile: "house-g01-build",
+            reason: "authored house requires level 20",
+        }
+        .connect(clients, tag, 0)
+        .await?;
+        let level = prepared
+            .actor_vitals()
+            .ok_or("house fixture vitals missing")?;
+        let (health, mana, _) = oteryn_gameplay_characters::vitals::maxima(
+            "sorcerer",
+            20,
+            oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL,
+            oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
+        )
+        .ok_or("house fixture has no source vitals")?;
+        if (level.max_health, level.max_mana) != (health, mana) {
+            return Err("step=fixture-admission observed=incorrect-level-20-vitals".into());
+        }
+        seed_auction(clients).await?;
+        request_fixture_control(
+            uuid_text(prepared.join_snapshot().game_session_id.as_bytes()),
+            "--profile",
+            "house-g01".to_owned(),
+        )
+        .await?;
+        catalogue(&mut prepared, &mut panel).await?;
+        if !panel
+            .page
+            .rows
+            .iter()
+            .any(|row| row.house == HOUSE && row.owned)
+        {
+            return Err(
+                "step=settlement observed=authored-house-not-owned-in-served-catalogue".into(),
+            );
+        }
+        client = prepared;
     }
     evidence(&format!(
         "G01_CHECK step=served-ownership status=PASS house={HOUSE}"
@@ -273,7 +291,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         characters: &characters,
         ..*clients
     };
-    prepare_owned_house(clients).await?;
+    seed_settled_house(clients).await?;
     let mut client = connect_character(clients, 0xc1, 0).await?;
     if !client.selected_capabilities().contains(&49) {
         return Err("step=admit observed=house-capability-not-selected".into());
@@ -325,7 +343,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     {
         return Err("step=set-guests observed=acl-revision-missing-from-catalogue".into());
     }
-    let (result, detail, _, _) = logout_retrying_busy(&mut client).await?;
+    let (result, detail, _, _) = harness_support::asserted_logout(&mut client, clients.url).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());
     }
@@ -341,7 +359,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
         .iter()
         .find(|row| row.house == HOUSE && row.owned)
         .map(|row| row.acl_revision);
-    let (result, detail, _, _) = logout_retrying_busy(&mut fresh).await?;
+    let (result, detail, _, _) = harness_support::asserted_logout(&mut fresh, clients.url).await?;
     if result != Some(oteryn_protocol_oteryn::logout::LogoutResult::Accepted) {
         return Err(format!("step=logout observed={detail}").into());
     }
@@ -359,4 +377,73 @@ mod tests {
     fn token_has_no_whitespace() {
         assert_eq!(token("step=a  observed=b\nc"), "step=a-observed=b-c");
     }
+}
+
+async fn g07_catalogue(client: &mut DevClientSession, panel: &mut panel_ui::Panel) -> TestResult {
+    let house = authored_house()?;
+    let town = house["town"]["key"].as_str().ok_or("house fixture town")?;
+    panel.town = town.into();
+    let reply = send(client, panel, None, false).await?;
+    if reply.status != CommandStatus::Accepted {
+        return Err(format!(
+            "step=query town={town} command_id={} sequence={} status={:?} payload={:02x?}",
+            reply.command_id, reply.server_sequence, reply.status, reply.payload
+        )
+        .into());
+    }
+    Ok(())
+}
+
+pub(super) async fn prepare_owned_house_live(
+    clients: &SeamClients<'_>,
+    tag: u8,
+) -> TestResult<DevClientSession> {
+    let world = WorldId::decode(&clients.world)?;
+    let mut client = character_prep::Seeded {
+        profile: "house-g01-build",
+        reason: "authored house requires level 20",
+    }
+    .connect(clients, tag, 0)
+    .await?;
+    evidence("FIXTURE row=G07 profile=house-g01-build level=20");
+    let level = client
+        .actor_vitals()
+        .ok_or("house fixture vitals missing")?;
+    let (health, mana, _) = oteryn_gameplay_characters::vitals::maxima(
+        "sorcerer",
+        20,
+        oteryn_protocol_oteryn::actor_spell::MAX_VITAL_POOL,
+        oteryn_protocol_oteryn::actor_spell::MAX_SOUL,
+    )
+    .ok_or("house fixture has no source vitals")?;
+    if (level.max_health, level.max_mana) != (health, mana) {
+        return Err("step=fixture-admission observed=incorrect-level-20-vitals".into());
+    }
+    seed_auction(clients).await?;
+    evidence(&format!(
+        "FIXTURE row=G07 house={HOUSE} ended_auction={AUCTION} bids=1"
+    ));
+    request_fixture_control(
+        uuid_text(client.join_snapshot().game_session_id.as_bytes()),
+        "--profile",
+        "house-g01".to_owned(),
+    )
+    .await?;
+    evidence("FIXTURE row=G07 profile=house-g01 settlement_requested=1");
+    let mut panel = panel_ui::Panel::default();
+    panel.admitted(*world.as_bytes(), client.selected_capabilities());
+    g07_catalogue(&mut client, &mut panel).await?;
+    let owners = panel
+        .page
+        .rows
+        .iter()
+        .filter(|row| row.house == HOUSE && row.owned)
+        .count();
+    if owners != 1 {
+        return Err(format!("step=settlement expected_owned_rows=1 observed={owners}").into());
+    }
+    evidence(&format!(
+        "G01_CHECK step=served-ownership status=PASS house={HOUSE}"
+    ));
+    Ok(client)
 }

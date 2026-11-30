@@ -10,7 +10,7 @@ mod claim;
 mod coin_history;
 use super::connection::AdmittedSession;
 use super::item_ref_admission::{generation_item_facts,generation_inbox_item_facts};
-use super::{ComposedFreshAdmission, FreshAdmissionStore};
+use super::ComposedFreshAdmission;
 use crate::durability::character_inbox::{RewardClaimInboxMintOutput, RewardClaimInboxMintRequest};
 use crate::durability::character_progression::CurrentCharacterGameplayFence;
 use crate::durability::item_mint::TypedDefinitionRef;
@@ -272,7 +272,7 @@ pub(super) async fn execute(
     let encoded = match command_type {
         wire::cosmetic_tokens::BALANCE => {
             if !payload.is_empty() || !admitted.continuity.selected_capabilities.contains(wire::cosmetic_tokens::CAPABILITY) { return REJECTED; }
-            let Some(fence) = gameplay_fence(owner, admitted).await else { return REJECTED; };
+            let Some(fence) = command_fence(owner, admitted).await else { return REJECTED; };
             let Ok(balance) = owner.root.read_cosmetic_token_balance(owner.character, owner.holder, fence).await else { return REJECTED; };
             Ok(balance.to_le_bytes().to_vec())
         }
@@ -844,7 +844,7 @@ async fn purchase_retained_or_new(
     );
     let hireling_purchase=hireling_action.as_ref().map(|action|HirelingStorePurchase {purchase_request_id:request.purchase_request_id,origin_channel:*admitted.channel_id.as_bytes(),action:action.clone()});
     let request_state=if let Some(action)=hireling_action {
-        let current=gameplay_fence(owner,admitted).await?;
+        let current=command_fence(owner,admitted).await?;
         let weights=if matches!(&action,HirelingStoreAction::Hire {..}) {
             owner.active_generation.and_then(|g|g.native_gameplay()).map(|native|super::item_ref_admission::NativeInboxItemWeights(native,owner.premium_coordinator))
         } else {None};
@@ -856,7 +856,7 @@ async fn purchase_retained_or_new(
         if let Some(answer) = owner.root.read_store_purchase_answer(journal.clone()).await.ok()? {
             PurchaseRequestState::Answered(answer)
         } else {
-            let current = gameplay_fence(owner, admitted).await?;
+            let current = command_fence(owner, admitted).await?;
             if !matches!(current.runtime_scope, crate::foundation::RuntimeScopeRefV1::Channel { .. }) {
                 return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
             }
@@ -879,18 +879,18 @@ async fn purchase_retained_or_new(
         PurchaseRequestState::Answered(saved) => saved,
         PurchaseRequestState::Sent => {
             let reserved = if cosmetic.is_some() {
-                let fence = gameplay_fence(owner, admitted).await?;
+                let fence = command_fence(owner, admitted).await?;
                 let content = owner.active_generation?.native_gameplay()?.cosmetics()?.clone();
                 pending.is_some() || owner.root.reserve_store_cosmetic(
                     owner.character, owner.holder, fence, journal.clone(), request.offer_key.clone(), content,
                 ).await.ok()?
             } else if prey_expansion {
-                let fence = gameplay_fence(owner, admitted).await?;
+                let fence = command_fence(owner, admitted).await?;
                 owner.root.reserve_prey_expansion_purchase(
                     owner.character, owner.holder, fence, journal.clone()
                 ).await.ok()?
             } else if charm_expansion {
-                let fence = gameplay_fence(owner, admitted).await?;
+                let fence = command_fence(owner, admitted).await?;
                 owner.root.reserve_charm_expansion_purchase(
                     owner.character, owner.holder, fence, journal.clone()
                 ).await.ok()?
@@ -987,7 +987,7 @@ async fn deliver(
         return None;
     }
     if let Some(purchase)=purchase.filter(|p|!matches!(p.action,HirelingStoreAction::Hire {..})) {
-        let fence=gameplay_fence(owner,admitted).await?;
+        let fence=command_fence(owner,admitted).await?;
         let plan=HirelingServiceDeliveryPlan {identity:DeliveryIdentity {account_id:account,character_id,world_id,fulfilment_unit_id:intent.entitlement_id.clone()},command,purchase:purchase.clone()};
         let receipt=owner.root.apply_store_hireling_service(owner.character,owner.holder,operation_id,plan,fence).await.ok()?;
         publish(owner,platform,operation_id,&intent,&receipt).await?;
@@ -1015,11 +1015,11 @@ async fn deliver(
                 fulfilment_unit_id: intent.entitlement_id.clone(),
             }).await?
         } else if unlock_key == catalogue::CHARM_EXPANSION_UNLOCK {
-            let fence = gameplay_fence(owner, admitted).await?;
+            let fence = command_fence(owner, admitted).await?;
             owner.root.grant_charm_expansion(owner.character, owner.holder, fence, operation_id,
                 DeliveryIdentity { account_id: account, character_id, world_id, fulfilment_unit_id: intent.entitlement_id.clone() }).await.ok()?
         } else if let Some(blessing_key) = catalogue::blessing_storage_key(unlock_key) {
-            let fence = gameplay_fence(owner, admitted).await?;
+            let fence = command_fence(owner, admitted).await?;
             owner.root.grant_store_blessing(
                 owner.character,
                 owner.holder,
@@ -1040,7 +1040,7 @@ async fn deliver(
             let offer = crate::content::store_cosmetics::offer(&binding.offer_key)?;
             let native = owner.active_generation?.native_gameplay()?.cosmetics()?;
             if !crate::content::store_cosmetics::compatible(native, offer) { return None; }
-            let fence = gameplay_fence(owner, admitted).await?;
+            let fence = command_fence(owner, admitted).await?;
             owner.root.grant_store_cosmetic(owner.character, owner.holder, fence, operation_id,
                 DeliveryIdentity { account_id: account, character_id, world_id, fulfilment_unit_id: intent.entitlement_id.clone() }, *binding.purchase_request_id.as_bytes(), binding.offer_key.clone()).await.ok()?
         };
@@ -1061,7 +1061,7 @@ async fn deliver(
     } else {
         generation_item_facts(native, &definition).ok()?
     };
-    let fence = gameplay_fence(owner, admitted).await?;
+    let fence = command_fence(owner, admitted).await?;
     let plan = DeliveryPlan {
         account_id: account,
         character_id,
@@ -1111,36 +1111,15 @@ async fn publish(owner:&ComposedFreshAdmission<'_, '_, '_>,platform:&StorePlatfo
     Some(())
 }
 
-/// The current gameplay fence of an Active session whose item fence is still current.
-async fn gameplay_fence(
+/// Re-prove the admitted Active session and its exact item fence.
+async fn command_fence(
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: AdmittedSession,
 ) -> Option<CurrentCharacterGameplayFence> {
-    let expected = admitted.item_fence?;
-    let (current, _) = FreshAdmissionStore::from_root(owner.root.clone())
-        .current_session_at(admitted.game_session_id)
-        .await
-        .ok()?;
-    if current.session_state() != super::GameSessionState::Active
-        || super::item_fence_of(current) != Some(expected)
-    {
-        return None;
-    }
-    let revision = owner
-        .root
-        .read_current_character(owner.character, expected.character_id)
-        .await
-        .ok()?
-        .revision;
-    Some(CurrentCharacterGameplayFence {
-        expected_character_revision: revision,
-        character_id: expected.character_id,
-        game_session_id: expected.game_session_id,
-        connection_generation: expected.connection_generation,
-        character_lease_generation: expected.character_lease_generation,
-        runtime_scope: expected.runtime_scope,
-        scope_ownership_generation: expected.scope_ownership_generation,
-    })
+    let fence = owner.root
+        .read_command_gameplay_fence(owner.character, admitted.game_session_id)
+        .await.ok()??;
+    (Some(fence.item_fence()) == admitted.item_fence).then_some(fence)
 }
 
 /// The delivered item's UUIDv7 identity, fixed by its operation so every retry mints the same item.

@@ -57,7 +57,8 @@ pub(in crate::durability) async fn mint_player_death_corpse(
     let corpse = if let Some(corpse) = corpse {
         *corpse.as_bytes()
     } else {
-        if corpse_cap_recount(tx, &cause.death).await? >= COMBAT01_CORPSES_PER_SCOPE_MAX {
+        let (live_corpses, _) = corpse_cap_recount(tx, &cause.death).await?;
+        if live_corpses >= COMBAT01_CORPSES_PER_SCOPE_MAX {
             return Err(PlayerDeathItemError::StaleState);
         }
         let request = ItemMintRequest {

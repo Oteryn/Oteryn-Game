@@ -565,6 +565,41 @@ fn console_display_checkboxes_edit_independent_options() -> TestResult {
 mod sound;
 
 #[test]
+fn action_bar_visibility_edits_take_effect_in_three_rows() -> TestResult {
+    for id in ["action_bars.bottom_1", "action_bars.bottom_all"] {
+        let fixture = tempfile::tempdir()?;
+        let path = fixture.path().join("settings.json");
+        let mut app = app(Page::ActionBars, Some(path.clone()))?;
+        app.world_mut()
+            .non_send_mut::<HostOwner>()
+            .edit_preferences(|p| p.action_bar.three_rows = true);
+        let checkbox = app
+            .world_mut()
+            .spawn(Control::Check(id))
+            .observe(toggle)
+            .id();
+        let apply = app.world_mut().spawn(Control::Apply).observe(activate).id();
+        let (link, _, _) = crate::play::play_channel();
+        for enabled in [false, true] {
+            app.world_mut().trigger(ValueChange {
+                source: checkbox,
+                value: enabled,
+                is_final: true,
+            });
+            app.world_mut().trigger(Activate { entity: apply });
+            let mut owner = app.world_mut().non_send_mut::<HostOwner>();
+            owner.settings.sync_bar_actions(&link);
+            owner.settings.sync_local_preferences(&link);
+            assert_eq!(link.bar_layout().rows[0].enabled, enabled, "{id}");
+            assert!(!link.bar_layout().rows[3].enabled, "{id}");
+            let reloaded = crate::play::SettingsState::new(Some(path.clone()));
+            assert_eq!(reloaded.preferences.bar_layout.rows[0].enabled, enabled);
+        }
+    }
+    Ok(())
+}
+
+#[test]
 fn side_lock_switches_update_the_live_rows_at_each_dock() -> TestResult {
     use crate::play::BarDock;
     for (id, dock) in [

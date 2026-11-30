@@ -427,18 +427,32 @@ fn corpse_take_facts_are_the_generation_item_profiles() {
         }),
         Err(ItemWeightRefused::DefinitionMismatch)
     );
+    for (key, weight) in [
+        ("oteryn:item.tibia.i283", 100),
+        ("oteryn:item.tibia.i284", 135),
+        ("oteryn:item.tibia.i285", 75),
+    ] {
+        assert_eq!(
+            NativeItemWeights(native).weight_of(&item(key)),
+            Ok(weight),
+            "{key}"
+        );
+    }
     let not_found = |definition: TypedDefinitionRef| {
         generation_item_facts(native, &definition) == Err(PickupContentError::DefinitionNotFound)
     };
     // Every coin of the closed D176 table resolves to its stack maximum and its Global client
-    // weight (gold, platinum and crystal 0.10 oz, in hundredths of an ounce).
+    // weight (gold 0.01 oz, platinum and crystal 0.10 oz).
     for coin in Coin::ALL {
         let definition = item(coin.production_key());
         assert_eq!(
             generation_item_facts(native, &definition).unwrap(),
             ItemDefinitionFacts {
                 definition: definition.clone(),
-                weight: Some(10),
+                weight: Some(match coin {
+                    Coin::Gold => 1,
+                    Coin::Platinum | Coin::Crystal => 10,
+                }),
                 stack: ItemStackClass::Stackable {
                     proven_maximum: Some(COIN_STACK_MAXIMUM)
                 },

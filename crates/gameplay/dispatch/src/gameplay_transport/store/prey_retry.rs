@@ -18,7 +18,7 @@ pub(super) async fn resume(
     if request.offer_key != OFFER_KEY || request.currency != "TIBIA_COIN" || request.price == 0 {
         return None;
     }
-    let fence = gameplay_fence(owner, admitted).await?;
+    let fence = command_fence(owner, admitted).await?;
     let account = admitted.controller?.account_id;
     let binding = rules::PurchaseStoreOffer {
         purchase_request_id: rules::PurchaseRequestId::from_bytes(request.purchase_request_id).ok()?,

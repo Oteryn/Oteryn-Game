@@ -228,6 +228,10 @@ fn refused_use_leaves_the_door_and_revision_alone() {
         (UseDisposition::TooFar, Notice::DoorTooFar),
         (UseDisposition::NothingToUse, Notice::DoorNothingToUse),
         (UseDisposition::Rejected, Notice::DoorRejected),
+        (
+            UseDisposition::TemporarilyUnavailable,
+            Notice::UseTemporarilyUnavailable,
+        ),
     ] {
         let after = start.apply_use(&use_outcome(disposition));
         assert_eq!(after.door, start.door);

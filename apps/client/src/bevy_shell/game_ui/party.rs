@@ -7,7 +7,12 @@ use super::{
     modal::ModalGuard,
 };
 use crate::play::feature_0042_party::view::PartyViewAction;
-use bevy::{prelude::*, ui_widgets::Activate};
+use bevy::{
+    picking::{events::PointerClick, pointer::PointerButton},
+    prelude::*,
+    ui::InteractionDisabled,
+    ui_widgets::Activate,
+};
 use oteryn_client_ui::party::{Intent, PartyPanel};
 use oteryn_client_ui_bevy as source;
 use oteryn_renderer::TileCoord;
@@ -89,6 +94,7 @@ struct State {
     generation: u64,
     serial: u64,
     snapshot: Option<PartyPanel>,
+    outgoing: Vec<(EntityRef, String)>,
     root: Option<Entity>,
     refresh_elapsed: std::time::Duration,
 }
@@ -107,6 +113,7 @@ enum Kind {
     Member(u64),
     Invitation(u64),
     Join,
+    Revoke(EntityRef),
     Leave,
     Pass,
     Kick,
@@ -147,7 +154,22 @@ fn project(
             }
         }
     }
-    if state.generation == owner.generation() && state.snapshot == panel {
+    let outgoing = match (&owner.play, &panel) {
+        (Some(play), Some(panel)) if panel.is_leader() => panel
+            .outgoing_invitations
+            .iter()
+            .filter_map(|entity| {
+                play.view
+                    .party_outgoing_name(*entity)
+                    .map(|name| (*entity, name.to_owned()))
+            })
+            .collect(),
+        _ => Vec::new(),
+    };
+    if state.generation == owner.generation()
+        && state.snapshot == panel
+        && state.outgoing == outgoing
+    {
         return;
     }
     if let Some(root) = state.root.take() {
@@ -156,6 +178,7 @@ fn project(
     state.generation = owner.generation();
     state.serial = state.serial.saturating_add(1);
     state.snapshot = panel;
+    state.outgoing = outgoing;
     let (Some(panel), Ok(dock)) = (&state.snapshot, docks.single()) else {
         return;
     };
@@ -164,12 +187,47 @@ fn project(
         &mut commands,
         &skins,
         dock,
-        owner.generation(),
-        state.serial,
+        (owner.generation(), state.serial),
         panel,
+        &state.outgoing,
         &portraits,
     );
     state.root = Some(root);
+}
+fn member_click(
+    mut event: On<PointerClick>,
+    controls: Query<(&Control, Has<InteractionDisabled>)>,
+    mut owner: NonSendMut<HostOwner>,
+    state: Res<State>,
+    guard: ModalGuard,
+    mut commands: Commands,
+) {
+    event.propagate(false);
+    let Ok((control, disabled)) = controls.get(event.entity) else {
+        return;
+    };
+    if !guard.allows(event.entity)
+        || !available(&owner)
+        || control.generation != owner.generation()
+        || control.serial != state.serial
+    {
+        return;
+    }
+    let (Kind::Member(_), Some(_), Some(play)) = (control.kind, &state.snapshot, &mut owner.play)
+    else {
+        return;
+    };
+    match event.button {
+        PointerButton::Secondary => {
+            play.view.secondary_click_cancels_targeting(&play.link);
+        }
+        PointerButton::Primary if !disabled => {
+            commands.trigger(Activate {
+                entity: event.entity,
+            });
+        }
+        _ => {}
+    }
 }
 fn activate(
     event: On<Activate>,
@@ -210,9 +268,20 @@ fn activate(
         }
         Kind::Close => return,
         Kind::Refresh => PartyViewAction::Request(Intent::Refresh),
-        Kind::Member(handle) => PartyViewAction::Member(handle),
+        Kind::Member(handle) => {
+            if play.view.party_member_use_with(&play.link, panel, handle) {
+                return;
+            }
+            PartyViewAction::Member(handle)
+        }
         Kind::Invitation(handle) => PartyViewAction::Invitation(handle),
         Kind::Join => PartyViewAction::Request(Intent::Join),
+        Kind::Revoke(entity) => {
+            if play.view.party_outgoing_name(entity).is_none() {
+                return;
+            }
+            PartyViewAction::Request(Intent::Revoke(entity))
+        }
         Kind::Leave => PartyViewAction::Request(Intent::Leave),
         Kind::Pass => PartyViewAction::Request(Intent::PassLeadership),
         Kind::Kick => PartyViewAction::Request(Intent::Kick),

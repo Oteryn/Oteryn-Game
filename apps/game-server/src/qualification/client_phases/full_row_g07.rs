@@ -360,7 +360,7 @@ async fn enter_house(
     for direction in path {
         let from = tile(client.world_spatial().actor_position)?;
         let expected = destination(world, from, direction).ok_or("G07 route landing")?;
-        harness_support::route_step(client, direction, expected).await?;
+        harness_support::route_step_expected(client, direction, expected).await?;
     }
     let request = transfer::encode_house_transfer_intent(&transfer::HouseTransferIntent {
         exit: false,
@@ -537,7 +537,7 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     let collateral = collateral_items(clients, &key).await?;
     // The setup inventory changes belong to the fixture, before the rotation under test.
     setup_events.extend(client.take_events());
-    let capacity = harness_support::CapacityAssertions::from_setup(setup_events);
+    let capacity = harness_support::RotationCollateral::from_setup(setup_events);
     let inventory = client.inventory().cloned();
     let container_domain = oteryn_protocol_oteryn::container_tree::STATE_DOMAIN_CONTAINER_VIEWS;
     let containers = client
@@ -629,7 +629,13 @@ async fn journey(clients: &SeamClients<'_>) -> TestResult {
     if fresh.join_snapshot().game_session_id == session {
         return Err("step=fresh observed=reused-session".into());
     }
-    enter_house(&mut fresh, clients).await?;
+    if fresh
+        .session_mut()
+        .gated_snapshot(oteryn_protocol_oteryn::house_transfer::STATE_DOMAIN_HOUSE_SCOPE)
+        .is_none()
+    {
+        enter_house(&mut fresh, clients).await?;
+    }
     let fresh_map = fresh
         .session_mut()
         .world_map_snapshot()

@@ -7,8 +7,7 @@ use crate::content::native_gameplay::{
     PinnedGameplayBytes, compile_native_gameplay, decode,
 };
 use crate::durability::character_build::DurableBuildState;
-use crate::durability::character_equipment::{CombatMode, EquipmentSnapshot, EquippedItem};
-use crate::durability::item_mint::TypedDefinitionRef;
+use crate::durability::character_equipment::EquipmentSnapshot;
 use crate::foundation::{ExactActorRef, GameSessionId};
 use crate::spell::cast::CharacterCastFacts;
 use crate::spell::chain::TilePosition;
@@ -17,7 +16,6 @@ use crate::spell::owned_cast_facts::{
 };
 use crate::spell::{OperationalCastFacts, Vocation};
 use oteryn_protocol_oteryn::{ChannelId, WorldId};
-use serde_json::{Value, json};
 use sha2::{Digest, Sha256};
 
 const NOW: u64 = 1_000;
@@ -34,10 +32,6 @@ fn id(last: u8) -> [u8; 16] {
 }
 
 fn content() -> Result<NativeGameplayState, String> {
-    content_with_item_profiles(br#"{"schema":"OTERYN_NATIVE_ITEM_PROFILES/v1","records":[]}"#)
-}
-
-fn content_with_item_profiles(item_profiles: &[u8]) -> Result<NativeGameplayState, String> {
     let pinned = |bytes: &[u8]| PinnedGameplayBytes {
         bytes: bytes.to_vec(),
         sha256: Sha256::digest(bytes)
@@ -61,7 +55,9 @@ fn content_with_item_profiles(item_profiles: &[u8]) -> Result<NativeGameplayStat
         source_selection: sample!("spell-authoring/samples/executable-spell-source-selection.json"),
         creature_profiles: sample!("native-gameplay/creature_profiles.json"),
         presentation_profiles: sample!("native-gameplay/presentation_profiles.json"),
-        item_profiles: Some(pinned(item_profiles)),
+        item_profiles: Some(pinned(
+            br#"{"schema":"OTERYN_NATIVE_ITEM_PROFILES/v1","records":[]}"#,
+        )),
         spell_appearances: Some(sample!("native-gameplay/spell_appearances.json")),
         build_training: Some(NativeTrainingInput {
             profile: sample!("native-gameplay/build-training.json"),
@@ -122,6 +118,9 @@ fn owner_with_equipment(
             (Vocation::Monk, "monk")
         }
         "Annihilation" => (Vocation::Knight, "knight"),
+        _ if spell.vocations.len() == 1 && spell.vocations.contains(&Vocation::Monk) => {
+            (Vocation::Monk, "monk")
+        }
         _ => (Vocation::Paladin, "paladin"),
     };
     let mut state = PlayerSpellState::new(
@@ -162,8 +161,8 @@ fn owner_with_equipment(
         content_digest: binding.content_digest,
         character_revision: binding.character_revision,
         revision: binding.equipment_revision,
-        combat_mode,
-        items,
+        combat_mode: None,
+        items: vec![],
     };
     let mut access = AccessProjections {
         loyalty_points: loyalty,

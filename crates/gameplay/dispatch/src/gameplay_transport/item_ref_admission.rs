@@ -17,11 +17,12 @@ use super::item_view::{
     inventory_from_backpack,
 };
 use super::world_spatial::{ActorPosition, ChannelEntity, VisibleKind};
-use super::{FreshAdmissionStore, GameSessionId, GameSessionState};
+use super::{AdmissionRetryBudget, FreshAdmissionStore, GameSessionId, GameSessionState};
 use crate::combat_pickup::GroundPickupError;
 use crate::content::ActiveGeneration;
 use crate::content::item_ref::ItemDefinitionIndex;
 use crate::content::native_gameplay::NativeGameplayState;
+use crate::durability::DurabilityError;
 use crate::durability::item_mint::TypedDefinitionRef;
 use crate::durability::item_transfer::{
     ItemStackClass, ItemTransferDestination, ItemTransferError, ItemTransferOutcome,
@@ -168,66 +169,137 @@ pub(super) fn visible_corpses(
         .collect()
 }
 
-/// MAP-ITEM-REF-1 Part B: `USE` on a domain-1 object (ITEM-MOVE-WIRE-0 §4.3). Only a bound corpse
-/// is an item target; an unbound or vanished one is `Gone`, so no corpse Item id is ever made up.
-/// Its contents are the durable corpse entries, each named by the pinned index; any it does not
-/// name, or a failed read, is `None` (`STALE`).
+const GROUND_PROJECTION_UNAVAILABLE: &str = "ground_projection_unavailable";
+
+/// A published map handle can outlive a Ground cache invalidation. Rebuild through the same
+/// owner that publishes the map before deciding whether the corpse is still on Ground.
+pub(super) async fn observe_corpse_use(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    target: ItemKey,
+) -> Result<Option<ItemTargetObservation>, &'static str> {
+    let observed = observe_item_target(admission, actor, target).await;
+    let (Err(GROUND_PROJECTION_UNAVAILABLE), Some(map)) = (&observed, admission.bundle_map())
+    else {
+        return observed;
+    };
+    {
+        let _permit = admission
+            .try_spell_lane_permit()
+            .await
+            .map_err(|_| "ground_owner_unavailable")?;
+        let index = {
+            let runtime = admission.runtime.lock().await;
+            pinned_index(&runtime, admission.active_generation).ok_or("ground_index_unavailable")?
+        };
+        super::loop_move::loop_ground(admission, map.overlay.base(), Some(index))
+            .await
+            .ok_or(GROUND_PROJECTION_UNAVAILABLE)?;
+    }
+    observe_item_target(admission, actor, target).await
+}
+
+/// A bound spatial corpse or a committed World Map corpse and its durable contents.
+/// Only an observation that proves the target absent reports it as gone.
 pub(super) async fn observe_item_target(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
     target: ItemKey,
-) -> Option<ItemTargetObservation> {
-    let (position, creature_corpse, index) = {
+) -> Result<Option<ItemTargetObservation>, &'static str> {
+    let (actor_position, corpse, index) = {
         let mut runtime = admission.runtime.lock().await;
-        let index = pinned_index(&runtime, admission.active_generation)?;
-        let position = runtime
-            .borrow_movement_position()
-            .read(actor)
-            .ok()?
-            .position();
-        let corpse = match target {
-            ItemKey::Entity(identity) => runtime.bound_corpse(identity),
-            _ => None,
+        let Some(index) = pinned_index(&runtime, admission.active_generation) else {
+            return Ok(None);
         };
-        (position, corpse, index)
-    };
-    let actor_position = ActorPosition {
-        x: position.x,
-        y: position.y,
-        floor: position.floor,
-    };
-    let corpse = match target {
-        ItemKey::Entity(_) => creature_corpse.map(|corpse| {
-            (
-                corpse.item.item_instance_id,
-                ActorPosition {
-                    x: corpse.position.x,
-                    y: corpse.position.y,
-                    floor: corpse.position.floor,
-                },
-            )
-        }),
-        ItemKey::Instance(item) => player_corpse_position(admission, actor, item)
-            .await
-            .map(|position| (item, position)),
-        _ => return None,
+        let Ok(snapshot) = runtime.borrow_movement_position().read(actor) else {
+            return Ok(None);
+        };
+        let position = snapshot.position();
+        let corpse = match target {
+            ItemKey::Entity(identity) => runtime.bound_corpse(identity).map(|corpse| {
+                (
+                    corpse.item.item_instance_id,
+                    ActorPosition {
+                        x: corpse.position.x,
+                        y: corpse.position.y,
+                        floor: corpse.position.floor,
+                    },
+                )
+            }),
+            ItemKey::Instance(item) => {
+                if snapshot.context() != runtime.pinned_movement_context() {
+                    return Ok(None);
+                }
+                let Some(map) = admission.bundle_map() else {
+                    return Ok(None);
+                };
+                let ground = admission
+                    .states
+                    .loop_ground
+                    .current_for(&runtime, map.overlay.base())
+                    .ok_or(GROUND_PROJECTION_UNAVAILABLE)?;
+                ground.corpse_tile(&item).map(|tile| {
+                    (
+                        item,
+                        ActorPosition {
+                            x: i32::from(tile.x),
+                            y: i32::from(tile.y),
+                            floor: admission.runtime_floor(i16::from(tile.floor)),
+                        },
+                    )
+                })
+            }
+            _ => return Ok(None),
+        };
+        (
+            ActorPosition {
+                x: position.x,
+                y: position.y,
+                floor: position.floor,
+            },
+            corpse,
+            index,
+        )
     };
     let Some((corpse, position)) = corpse else {
-        return Some(ItemTargetObservation {
+        return Ok(Some(ItemTargetObservation {
             actor: actor_position,
             target: UseItemTarget::Gone,
-        });
+        }));
     };
-    let Some(entries) = admission
-        .root
-        .read_corpse_contents(admission.character, corpse)
+    let entries = AdmissionRetryBudget::for_command(admission.root)
+        .retry_holder(
+            async || {
+                admission
+                    .root
+                    .read_corpse_contents(admission.character, corpse)
+                    .await
+            },
+            |error| {
+                matches!(
+                    error,
+                    ItemTransferError::Unavailable(
+                        DurabilityError::RootUnavailable
+                            | DurabilityError::RootPassDeadlineExceeded
+                    )
+                )
+            },
+        )
         .await
-        .ok()?
-    else {
-        return Some(ItemTargetObservation {
+        .map_err(|error| match error {
+            ItemTransferError::Unavailable(DurabilityError::RootUnavailable) => {
+                "contents_holder_busy"
+            }
+            ItemTransferError::Unavailable(DurabilityError::RootPassDeadlineExceeded) => {
+                "contents_read_deadline"
+            }
+            _ => "contents_read_failed",
+        })?;
+    let Some(entries) = entries else {
+        return Ok(Some(ItemTargetObservation {
             actor: actor_position,
             target: UseItemTarget::Gone,
-        });
+        }));
     };
     let contents = entries
         .iter()
@@ -240,31 +312,12 @@ pub(super) async fn observe_item_target(
                 sub_type: 0,
             })
         })
-        .collect::<Option<Vec<_>>>()?;
-    Some(ItemTargetObservation {
+        .collect::<Option<Vec<_>>>()
+        .ok_or("contents_projection_failed")?;
+    Ok(Some(ItemTargetObservation {
         actor: actor_position,
         target: UseItemTarget::Corpse { position, contents },
-    })
-}
-
-async fn player_corpse_position(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    actor: ExactActorRef,
-    corpse: [u8; 16],
-) -> Option<ActorPosition> {
-    let (base, index) = {
-        let mut runtime = admission.runtime.lock().await;
-        let index = pinned_index(&runtime, admission.active_generation)?;
-        let at = super::bundle_map_position(&mut runtime, admission.movement_cells(), actor)?;
-        (at.map.overlay.base().clone(), index)
-    };
-    let ground = super::loop_move::loop_ground(admission, &base, Some(index)).await?;
-    let cell = ground.player_corpse_cell(&corpse)?;
-    Some(ActorPosition {
-        x: cell.x,
-        y: cell.y,
-        floor: i16::try_from(cell.z).ok()?,
-    })
+    }))
 }
 
 /// D1211: resolve every locked carried definition from this exact admitted native generation.
@@ -364,22 +417,10 @@ pub(super) async fn take_corpse_entry(
     {
         return Err(rejected());
     }
-    let player_corpse = match corpse {
-        ItemKey::Instance(item) => {
-            player_corpse_position(admission, actor, item)
-                .await
-                .ok_or_else(rejected)?;
-            Some(item)
-        }
-        _ => None,
-    };
     let (corpse, entry_id, native) = {
         let runtime = admission.runtime.lock().await;
         let dead = admission.states.spell_states.lock().await.is_dead(actor);
-        let (corpse, entry_id) = match (player_corpse, entry) {
-            (Some(corpse), ItemKey::Instance(entry)) if !dead => (corpse, entry),
-            _ => corpse_for_take(&runtime, dead, corpse, entry)?,
-        };
+        let (corpse, entry_id) = corpse_for_take(&runtime, dead, corpse, entry)?;
         pinned_index(&runtime, admission.active_generation).ok_or_else(rejected)?;
         let native = admission
             .active_generation
@@ -453,7 +494,7 @@ pub(super) async fn observe_character_inventory(
     game_session_id: GameSessionId,
 ) -> Option<InventoryItems> {
     use super::connection::AdmissionRefusal::{Rejected, Unavailable};
-    use crate::durability::{DurabilityError, item_use::ItemUseError};
+    use crate::durability::item_use::ItemUseError;
     // These reads share the root's single holder with the node cadence. A busy
     // holder must not turn a valid join/resume into a missing inventory snapshot.
     let backpack = super::AdmissionRetryBudget::for_command(admission.root)
@@ -462,7 +503,7 @@ pub(super) async fn observe_character_inventory(
                 .current_session_at(game_session_id)
                 .await
                 .map_err(|error| match error {
-                    DurabilityError::RootUnavailable => Unavailable,
+                    error if super::transient_preparation(&error) => Unavailable,
                     _ => Rejected,
                 })?
                 .0;
@@ -493,7 +534,7 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        DurabilityError::RootUnavailable => Unavailable,
+                        error if super::transient_preparation(&error) => Unavailable,
                         _ => Rejected,
                     })
             } else {
@@ -505,7 +546,11 @@ pub(super) async fn observe_character_inventory(
                     .await
                     .map(crate::durability::item_use::ItemUseInventory::into_backpack)
                     .map_err(|error| match error {
-                        ItemUseError::Unavailable(DurabilityError::RootUnavailable) => Unavailable,
+                        ItemUseError::Unavailable(error)
+                            if super::transient_preparation(&error) =>
+                        {
+                            Unavailable
+                        }
                         _ => Rejected,
                     })
             }
