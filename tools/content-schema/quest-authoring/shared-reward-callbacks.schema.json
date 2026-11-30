@@ -806,6 +806,11 @@
         "repeatable": {
           "type": "boolean"
         },
+        "world_contribution": {
+          "type": "string",
+          "maxLength": 64,
+          "pattern": "^[a-z0-9_]+$"
+        },
         "world_claim": {
           "type": "object",
           "additionalProperties": false,

@@ -7,7 +7,8 @@ pub const CATALOGUE_JSON: &str =
 
 /// Resource bookkeeping only. A quest must fence and debit its resource in the same
 /// transaction; a tally alone never grants transport, rewards or activation.
-#[derive(Debug, Clone, Copy, PartialEq, Eq)]
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
 pub enum ContributionKind {
     Coal,
     Medicine,
@@ -28,6 +29,91 @@ pub fn add_contribution(tally: u64, amount: u32) -> Option<u64> {
     (amount > 0)
         .then(|| tally.checked_add(u64::from(amount)))
         .flatten()
+}
+
+/// Selects a saved-day phase from the retiring day's custody-backed tally.
+#[derive(Debug, Clone, Copy, PartialEq, Eq, serde::Serialize, serde::Deserialize)]
+#[serde(rename_all = "snake_case")]
+pub enum ContributionPhase {
+    BelowThreshold,
+    Funded,
+}
+
+#[derive(Debug, serde::Deserialize)]
+#[serde(deny_unknown_fields)]
+pub struct ContributionRule {
+    pub resource: ContributionKind,
+    pub item: String,
+    pub drop_creature: String,
+    pub threshold: std::num::NonZeroU64,
+}
+
+pub fn contribution_rule(key: &str) -> Option<&'static ContributionRule> {
+    static RULES: std::sync::OnceLock<std::collections::BTreeMap<String, ContributionRule>> =
+        std::sync::OnceLock::new();
+    RULES
+        .get_or_init(|| {
+            let Ok(catalogue) = serde_json::from_str::<serde_json::Value>(CATALOGUE_JSON) else {
+                return Default::default();
+            };
+            catalogue["entries"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .filter_map(|entry| {
+                    let key = entry["key"].as_str()?;
+                    if entry["status"] != "QUALIFIED" {
+                        return None;
+                    }
+                    let rule = serde_json::from_value(entry.get("contribution")?.clone()).ok()?;
+                    Some((key.to_owned(), rule))
+                })
+                .collect()
+        })
+        .get(key)
+}
+
+impl ContributionRule {
+    pub fn suppresses_loot(&self, phase: Option<ContributionPhase>) -> bool {
+        phase == Some(ContributionPhase::Funded)
+    }
+
+    pub fn phase(&self, tally: u64) -> ContributionPhase {
+        if tally >= self.threshold.get() {
+            ContributionPhase::Funded
+        } else {
+            ContributionPhase::BelowThreshold
+        }
+    }
+}
+
+#[cfg(test)]
+mod contribution_tests {
+    use super::*;
+
+    #[test]
+    fn swamp_fever_retires_at_threshold_and_returns_after_an_unfunded_day() -> Result<(), String> {
+        let rule = contribution_rule("swamp_fever").ok_or("missing swamp fever policy")?;
+        let mut day = DailyWorldChanges::roll(1, 6, 13, |_| 0);
+        assert!(!is_active(&day, "swamp_fever"));
+        let threshold = rule.threshold.get();
+        day.swamp_fever = Some(rule.phase(threshold - 1));
+        assert!(is_active(&day, "swamp_fever"));
+        assert!(!rule.suppresses_loot(day.swamp_fever));
+        let gates = crate::bindings::raid_requirements().map_err(|_| "invalid raid gates")?;
+        assert_eq!(
+            gates
+                .get("raid:venore.feverishcitizens")
+                .map(String::as_str),
+            Some("swamp_fever")
+        );
+        day.swamp_fever = Some(rule.phase(threshold));
+        assert!(!is_active(&day, "swamp_fever"));
+        assert!(rule.suppresses_loot(day.swamp_fever));
+        day.swamp_fever = Some(rule.phase(0));
+        assert!(is_active(&day, "swamp_fever"));
+        Ok(())
+    }
 }
 
 /// Annual UTC calendar window, inclusive start and exclusive end.
@@ -99,6 +185,7 @@ pub fn is_active(day: &DailyWorldChanges, key: &str) -> bool {
         "oriental_trader" => day.oriental_trader.is_some(),
         "grimvale" => day.grimvale_full_moon,
         "stampede" => day.stampede,
+        "swamp_fever" => day.swamp_fever == Some(ContributionPhase::BelowThreshold),
         "down_the_drain" => day.down_the_drain == Some(true),
         // Preserve main's independently admitted, epoch-bound static layers.
         "fury_gates" => day.fury_gates.is_some(),

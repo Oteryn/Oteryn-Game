@@ -118,6 +118,8 @@ pub struct PendingKillSettlement {
     pub facts: ProjectedCreatureDeathFacts,
     pub creature: String,
     pub row: Option<Arc<CreatureRewardRow>>,
+    // Retained at the same boundary as the row, including deferred type changes.
+    world_loot_exclusion: Option<&'static str>,
     /// Crystal player.cpp:6584-6607: Soulpit stack-40 XP has no ordinary loot binding.
     pub(super) soulpit_experience: Option<oteryn_simulation_determinism::ExactI64>,
     /// Source-qualified encounter XP retained without granting corpse/loot admission.
@@ -304,6 +306,7 @@ impl PendingKillSettlement {
             facts,
             creature,
             row: None,
+            world_loot_exclusion: None,
             soulpit_experience: None,
             encounter_experience: None,
             bosstiary_only,
@@ -715,8 +718,12 @@ impl KillSettlementQueue {
         if !begin.current_for(runtime) || native.source_digest() != begin.content_digest() {
             return Err(());
         }
-        let row = native.reward_table().row(begin.definition_key()).ok();
         let creature = begin.definition_key().to_owned();
+        let exclusion = runtime.world_loot_exclusion(&creature);
+        let row = native.reward_table().row(&creature).ok().map(|mut row| {
+            exclude_world_loot(&mut row, exclusion);
+            row
+        });
         let mut state = self.state();
         if state
             .in_flight
@@ -755,6 +762,7 @@ impl KillSettlementQueue {
             }
             entry.creature.clone_from(&creature);
             entry.row = row.clone();
+            entry.world_loot_exclusion = exclusion;
             if let (Some(boss), Some(reward)) = (&mut entry.boss_reward, &row) {
                 boss.reward = Arc::clone(reward);
                 // A later source form still has only the private reward route.
@@ -2003,6 +2011,15 @@ fn refuse(reason: &str, creature: &str) {
     ));
 }
 
+fn exclude_world_loot(row: &mut Arc<CreatureRewardRow>, excluded: Option<&str>) {
+    if let Some(item) = excluded {
+        Arc::make_mut(row)
+            .loot_table
+            .entries
+            .retain(|entry| entry.item.production_key != item);
+    }
+}
+
 /// The real lethal callback freezes the same contributors, equipment and party
 /// dependencies as ordinary XP. Only the source stack-40 non-summon is admitted.
 ///
@@ -2391,6 +2408,7 @@ pub fn record_creature_kill(
                             facts,
                             creature,
                             row: None,
+                            world_loot_exclusion: None,
                             soulpit_experience: None,
                             encounter_experience: None,
                             bosstiary_only: None,
@@ -2516,6 +2534,8 @@ pub fn record_creature_kill(
             return;
         }
     };
+    let world_loot_exclusion = runtime.world_loot_exclusion(&creature);
+    exclude_world_loot(&mut row, world_loot_exclusion);
     if let Some(choice) = daily_boost {
         let boosted_creature = creature == choice.creature;
         let boosted_boss = creature == choice.boss;
@@ -2821,6 +2841,7 @@ pub fn record_creature_kill(
         facts,
         creature,
         row: Some(row),
+        world_loot_exclusion,
         soulpit_experience: None,
         encounter_experience: None,
         bosstiary_only: None,
@@ -3933,6 +3954,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         for _ in 0..rolls {
             let mut extra: Vec<_> =
                 orc_sam_backpack::ordinary_entries(&entry.creature, &base.loot_table.entries)
+                    .filter(|loot| {
+                        Some(loot.item.production_key.as_str()) != entry.world_loot_exclusion
+                    })
                     .cloned()
                     .collect();
             apply_gut_to_loot(&mut extra, 0);

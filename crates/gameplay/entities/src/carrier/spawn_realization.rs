@@ -831,6 +831,23 @@ impl ChannelRuntimeV1 {
         self.world_change_cycles.as_ref()
     }
 
+    /// Install the saved day's loot exclusion before native deaths are admitted.
+    pub fn install_world_loot_exclusion(
+        &mut self,
+        creature: &'static str,
+        item: &'static str,
+    ) -> Result<(), CarrierError> {
+        self.owner_fence()?;
+        self.world_loot_exclusion = Some((creature, item));
+        Ok(())
+    }
+
+    pub fn world_loot_exclusion(&self, creature: &str) -> Option<&'static str> {
+        self.world_loot_exclusion
+            .filter(|(source, _)| *source == creature)
+            .map(|(_, item)| item)
+    }
+
     /// Install only the durable epoch choice; repeated installation never compounds rates.
     pub fn install_daily_boost(
         &mut self,
