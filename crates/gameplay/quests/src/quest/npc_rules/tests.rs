@@ -1994,3 +1994,47 @@ fn beginning_carlos_outfit_branch_completes_the_tutorial() -> Result<(), NpcRule
     );
     Ok(())
 }
+
+#[test]
+fn santiago_damage_lesson_requires_the_health_confirmation() -> Result<(), NpcRuleError> {
+    let loaded = super::super::loader::load_embedded_quest_state("content-1")
+        .map_err(|error| NpcRuleError::Invalid(format!("{error:?}")))?;
+    let native = loaded.catalogue();
+    let quest = "oteryn:quest.the_beginning_quest";
+    let old = [
+        0xe7, 0x26, 0x25, 0x52, 0x55, 0x8e, 0x41, 0xf8, 0x21, 0x3c, 0x5f, 0x4a, 0x8d, 0xd3, 0x8f,
+        0x9b, 0x97, 0x6f, 0x77, 0x26, 0x06, 0xb0, 0x6d, 0xf3, 0xba, 0x25, 0x8b, 0x3f, 0xd5, 0x45,
+        0xe0, 0xec,
+    ];
+    assert_ne!(native.definition_hash(quest), Some(old));
+    assert!(legacy_defaults(native, quest, &old).is_some_and(BTreeMap::is_empty));
+    let mut facts = Facts::empty();
+    let track = "oteryn:quest-progress/quest/u8_2/the_beginning_quest/santiago_npc_greet_storage";
+    let npc = "oteryn:npc.santiago";
+    let catalogue = NpcRuleCatalog::runtime()?
+        .admitted_for_npc(npc, native)?
+        .ok_or_else(|| NpcRuleError::Invalid("missing Santiago programme".into()))?;
+    facts.tracks.insert(track.into(), 9);
+    for answer in ["yes", "hurt"] {
+        let plan = catalogue
+            .plan_item_exchange(&facts.input(npc, answer, 6))?
+            .ok_or_else(|| NpcRuleError::Invalid("missing health lesson".into()))?;
+        assert!(plan.effects.contains(&NpcRuleEffect::DamagePlayer {
+            amount: 20,
+            tutorial_hint: Some(19),
+        }));
+        assert_eq!(plan.next_topic, 7);
+        assert!(
+            plan.reply
+                .iter()
+                .any(|line| line.contains("status bar again"))
+        );
+    }
+    facts.tracks.insert(track.into(), 10);
+    assert!(
+        catalogue
+            .plan_item_exchange(&facts.input(npc, "hurt", 6))?
+            .is_none()
+    );
+    Ok(())
+}

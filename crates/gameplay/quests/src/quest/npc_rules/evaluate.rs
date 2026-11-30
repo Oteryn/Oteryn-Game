@@ -233,7 +233,8 @@ impl<'a> Staged<'a> {
             | NpcRuleEffect::OutfitAddon { look_type, addon } => {
                 *self.outfits.entry(*look_type).or_default() |= *addon;
             }
-            NpcRuleEffect::Experience { .. }
+            NpcRuleEffect::DamagePlayer { .. }
+            | NpcRuleEffect::Experience { .. }
             | NpcRuleEffect::Achievement { .. }
             | NpcRuleEffect::Teleport { .. }
             | NpcRuleEffect::MagicEffect { .. }
@@ -396,6 +397,13 @@ fn plan_with_teleport(
                 continue;
             }
             for effect in &rule.effects {
+                // A receipt binds the first selected rule. The hit must come from
+                // that rule so a locked reevaluation binds the same damage.
+                if matches!(effect, NpcRuleEffect::DamagePlayer { .. })
+                    && (allow_teleport || !selected_rule_keys.is_empty())
+                {
+                    return Err(NpcRuleError::MissingNativeResolution(rule.key.clone()));
+                }
                 if storage_only
                     && !(allow_teleport
                         && matches!(
@@ -411,6 +419,7 @@ fn plan_with_teleport(
                             | NpcRuleEffect::SetTopic { .. }
                             | NpcRuleEffect::EndConversation { .. }
                             | NpcRuleEffect::Experience { .. }
+                            | NpcRuleEffect::DamagePlayer { .. }
                             | NpcRuleEffect::Achievement { .. }
                     )
                 {
@@ -480,6 +489,18 @@ fn plan_with_teleport(
                 before,
                 after,
             });
+        }
+        if effects
+            .iter()
+            .any(|effect| matches!(effect, NpcRuleEffect::DamagePlayer { .. }))
+            && !completes
+            && track_changes
+                .iter()
+                .all(|change| change.before == change.after)
+        {
+            return Err(NpcRuleError::MissingNativeResolution(
+                selected_rule_keys[0].clone(),
+            ));
         }
         return Ok(Some(NpcRulePlan {
             quest: program.document.quest.clone(),

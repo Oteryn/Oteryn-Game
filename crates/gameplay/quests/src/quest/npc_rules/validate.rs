@@ -356,6 +356,15 @@ pub(super) fn catalogue(catalogue: &NpcRuleCatalog) -> Result<(), NpcRuleError> 
                     }
                     NpcRuleEffect::TakeMoney { amount, .. }
                     | NpcRuleEffect::GiveMoney { amount, .. } => *amount > 0,
+                    NpcRuleEffect::DamagePlayer { amount, tutorial_hint } => {
+                        *amount > 0
+                            && *tutorial_hint != Some(0)
+                            && !rule.continue_matching
+                            && rule.effects.iter().filter(|effect| {
+                                matches!(effect, NpcRuleEffect::DamagePlayer { .. })
+                            }).count() == 1
+                            && !rule.effects.iter().any(|effect| matches!(effect, NpcRuleEffect::Teleport { .. }))
+                    }
                     NpcRuleEffect::Experience { amount } => *amount > 0 && *amount <= 100_000_000,
                     NpcRuleEffect::Achievement { name } => !name.is_empty() && name.len() <= 256,
                     NpcRuleEffect::Outfit { look_type, addon }

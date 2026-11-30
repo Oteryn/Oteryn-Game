@@ -243,6 +243,12 @@ pub enum NpcRuleEffect {
         #[serde(default)]
         include_bank: bool,
     },
+    /// A nonlethal physical hit to the speaker after a committed dialogue transition.
+    DamagePlayer {
+        amount: u32,
+        #[serde(default, skip_serializing_if = "Option::is_none")]
+        tutorial_hint: Option<u8>,
+    },
     Experience {
         amount: u64,
     },

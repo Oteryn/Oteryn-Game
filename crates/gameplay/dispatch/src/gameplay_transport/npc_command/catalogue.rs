@@ -12,6 +12,13 @@ use std::sync::Arc;
 
 pub(in crate::gameplay_transport) mod teleport;
 
+#[derive(Clone, Copy)]
+pub(super) struct DialogueDamage {
+    amount: u32,
+    tutorial_hint: Option<u8>,
+    fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+}
+
 type Context = (u64, u64, String);
 #[derive(Clone, PartialEq, Eq)]
 pub(super) struct Conversation {
@@ -28,9 +35,10 @@ pub(super) enum Pending {
         character: CharacterId,
         request: NpcProgramRequest,
         intent: NpcTalkIntent,
-        next: Conversation,
+        next: Box<Conversation>,
         fallback_lines: Vec<String>,
         teleport: bool,
+        damage: Option<DialogueDamage>,
         supersedes_topic: bool,
     },
 }
@@ -56,6 +64,7 @@ pub(super) struct CommitStep {
     fallback_lines: Vec<String>,
     teleport: Option<oteryn_gameplay_quests::quest::npc_rules::NpcRulePosition>,
     magic: usize,
+    damage: Option<DialogueDamage>,
     supersedes_topic: bool,
 }
 
@@ -472,6 +481,21 @@ pub(super) fn prepare(
             supersedes_topic,
         })));
     }
+    let damage = plan.effects.iter().find_map(|effect| match effect {
+        NpcRuleEffect::DamagePlayer {
+            amount,
+            tutorial_hint,
+        } => Some((*amount, *tutorial_hint)),
+        _ => None,
+    });
+    let damage = match damage {
+        Some((amount, tutorial_hint)) => Some(DialogueDamage {
+            amount,
+            tutorial_hint,
+            fence: command.item_fence?,
+        }),
+        None => None,
+    };
     request.transition_key = plan.selected_rule_keys.first()?.clone();
     let fallback_lines = if greeting && plan.reply.is_empty() {
         ordinary
@@ -489,6 +513,7 @@ pub(super) fn prepare(
         request,
         fallback_lines,
         supersedes_topic,
+        damage,
         magic: teleport.as_ref().map_or(0, |p| p.magic.len()),
         teleport: teleport.map(|p| p.destination),
     })))
@@ -590,6 +615,53 @@ fn install_success(
     true
 }
 
+// Consume the exact pending dialogue before applying its live effect. Both
+// fresh completion and receipt reconciliation share this publication path.
+async fn publish_success(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    command: UseCommand,
+    next: &Conversation,
+    topic: Option<Conversation>,
+    supersedes_topic: bool,
+    damage: Option<DialogueDamage>,
+) -> bool {
+    let install = || install_success(admission, command, &next.context, topic, supersedes_topic);
+    let Some(damage) = damage else {
+        return install();
+    };
+    let session = command.game_session_id;
+    let runtime = admission.runtime.lock().await;
+    if command.item_fence != Some(damage.fence)
+        || !runtime
+            .bound_attacker_lease(next.actor, session)
+            .is_ok_and(|lease| {
+                lease.character_id().as_bytes() == damage.fence.character_id.as_bytes()
+                    && lease.generation() == damage.fence.character_lease_generation
+            })
+    {
+        return install();
+    }
+    let Ok(mut states) = admission.states.spell_states.try_lock() else {
+        return false;
+    };
+    if !states.spell_idle(&runtime, next.actor, session) {
+        return false;
+    }
+    if !install() {
+        return false;
+    }
+    if !states.is_dead(next.actor) && states.get(&runtime, next.actor, session).is_some() {
+        states.apply_npc_dialogue_damage(&runtime, next.actor, session, damage.amount);
+        if let Some(hint) = damage.tutorial_hint {
+            admission.states.tutorial_sessions.notice(
+                session,
+                oteryn_protocol_oteryn::tutorial_notices::TutorialNotice::Hint(hint),
+            );
+        }
+    }
+    true
+}
+
 pub(super) async fn apply(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     actor: ExactActorRef,
@@ -610,6 +682,7 @@ pub(super) async fn apply(
         fallback_lines,
         teleport,
         magic,
+        damage,
         supersedes_topic,
     } = match step {
         Step::Reply(step) => {
@@ -700,6 +773,10 @@ pub(super) async fn apply(
             return rejected();
         };
         if states.is_dead(actor)
+            || (damage.is_some()
+                && states
+                    .get(&runtime, actor, command.game_session_id)
+                    .is_none())
             || !states.spell_idle(&runtime, actor, command.game_session_id)
             || admission.states.npc_conversations.current_npc(
                 &admission.states.chat,
@@ -741,9 +818,10 @@ pub(super) async fn apply(
             character: fence.character_id,
             request: request.clone(),
             intent: intent.clone(),
-            next: next.clone(),
+            next: Box::new(next.clone()),
             fallback_lines: fallback_lines.clone(),
             teleport: teleport.is_some(),
+            damage,
             supersedes_topic,
         });
     }
@@ -837,16 +915,19 @@ pub(super) async fn apply(
                     }
                 }
             }
-            if !install_success(
+            if !publish_success(
                 admission,
                 command,
-                &next.context,
+                &next,
                 (!commit.end_conversation).then_some(Conversation {
                     topic: commit.next_topic,
                     ..next.clone()
                 }),
                 supersedes_topic,
-            ) {
+                damage.filter(|_| !commit.read_only),
+            )
+            .await
+            {
                 return unknown();
             }
             admission
@@ -905,11 +986,13 @@ pub(in crate::gameplay_transport) async fn resume(
         next,
         fallback_lines,
         teleport,
+        damage,
         supersedes_topic,
     } = pending
     else {
         return None;
     };
+    let next = *next;
     if request.command
         != CommandRef::new(
             command.game_session_id,
@@ -959,16 +1042,19 @@ pub(in crate::gameplay_transport) async fn resume(
                 let engaged = !teleport
                     || admission.states.chat.engaged(command.game_session_id)
                         == Some(next.npc_actor);
-                if !install_success(
+                if !publish_success(
                     admission,
                     command,
-                    &next.context,
+                    &next,
                     (!commit.end_conversation && engaged).then_some(Conversation {
                         topic: commit.next_topic,
                         ..next.clone()
                     }),
                     supersedes_topic,
-                ) {
+                    damage.filter(|_| !commit.read_only),
+                )
+                .await
+                {
                     return Some(NpcTalkOutcome {
                         unknown: true,
                         ..NpcTalkOutcome::only(NpcIntentDisposition::Rejected)
