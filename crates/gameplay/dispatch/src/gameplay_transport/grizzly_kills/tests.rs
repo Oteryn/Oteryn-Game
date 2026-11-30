@@ -92,7 +92,8 @@ fn wrath_hunts_credit_each_active_shared_party_member_at_published_spawns() {
                 true,
                 &format!("oteryn:creature.{species}"),
                 Some(crate::foundation::MovementLocalPosition { x, y, floor }),
-                None,
+                // A Wrath hunt credits live hunters at the lethal instant.
+                Some(1_700_000_000_000_000),
                 &hunters,
             );
             let expected = if shared {
