@@ -17,13 +17,20 @@ use crate::durability::{
     spell_item_transaction as item_tx,
     spell_owner_commit::SpellLanePermit,
 };
-use crate::foundation::RuntimeScopeRefV1;
+use crate::foundation::{ExactActorRef, GameSessionId, RuntimeScopeRefV1};
 
 pub(super) struct SettledPartyXp {
     pub xp: Result<ExperienceCommitOutcome, CombatDeathRewardXpError>,
     pub slots: Vec<RevisionSlot>,
     /// LEVELUP-LIVE-1: every member whose award crossed a level boundary.
     pub leveled: Vec<crate::domain::CharacterId>,
+    pub shared_loot: Option<SharedLootRecipients>,
+}
+
+#[derive(Debug, Clone)]
+pub(super) struct SharedLootRecipients {
+    pub party_id: [u8; 16],
+    pub members: Vec<(ExactActorRef, GameSessionId)>,
 }
 
 fn rejected() -> CharacterProgressionError {
@@ -477,7 +484,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
                         super::quest_kill_objectives::publish(_attack.kills(), &objectives);
                         publish_stamina(states, runtime, previous, entry, &awards);
-                        return Ok(Ok(awards));
+                        return Ok(Ok((awards, None)));
                     }
                     let current = plan_shared_xp_in_transaction(
                         &mut tx, owner.root, &scope, runtime, states, entry,
@@ -642,7 +649,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                         party_kill_xp::commit_party_kill_transaction(tx, deadline).await?;
                     super::quest_kill_objectives::publish(_attack.kills(), &objectives);
                     publish_stamina(states, runtime, &current, entry, &awards);
-                    Ok(Ok(awards))
+                    Ok(Ok((awards, Some(current))))
                 })
             })
             .await;
@@ -652,8 +659,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         let result = result
             .map_err(CharacterProgressionError::from)
             .and_then(std::convert::identity);
-        let awards = match result {
-            Ok(awards) => awards,
+        let (awards, committed_plan) = match result {
+            Ok(committed) => committed,
             Err(error) => {
                 for slot in &mut slots {
                     slot.observe_party_experience(&Err(CharacterProgressionError::Unavailable(
@@ -663,6 +670,41 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 return Err(error);
             }
         };
+        let shared_loot = awards
+            .iter()
+            .find(|award| award.character.as_bytes() == entry.facts.principal.character.as_bytes())
+            .and_then(|award| award.shared_party)
+            .and_then(|party_id| {
+                let mut receipts = analyser_receipts.lock().ok()?;
+                if let Some(plan) = committed_plan {
+                    // A failed attempt can discover a different cohort. Freeze only the exact
+                    // actors from the plan that actually committed shared eligibility.
+                    let members = plan
+                        .members
+                        .into_iter()
+                        .filter(|member| member.shared && member.party_id == Some(party_id))
+                        .map(|member| (member.actor, member.session))
+                        .collect();
+                    receipts.shared_loot = Some(SharedLootRecipients { party_id, members });
+                }
+                if let Some(shared_loot) = &receipts.shared_loot {
+                    return Some(shared_loot.clone());
+                }
+                let members = receipts
+                    .recipients
+                    .as_ref()?
+                    .iter()
+                    .filter_map(|&(character, actor, session)| {
+                        awards
+                            .iter()
+                            .any(|award| {
+                                award.character == character && award.shared_party == Some(party_id)
+                            })
+                            .then_some((actor, session))
+                    })
+                    .collect();
+                Some(SharedLootRecipients { party_id, members })
+            });
         let mut principal = None;
         let mut leveled = Vec::new();
         for award in awards {
@@ -712,6 +754,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             xp: principal.ok_or(CombatDeathRewardXpError::NoExperienceAward),
             slots,
             leveled,
+            shared_loot,
         })
     }
 }

@@ -190,7 +190,7 @@ impl PlayerStatus {
 pub struct PartyLootNotice {
     pub text: String,
     pub tracker: Option<PartyLootTracker>,
-    /// Shared tracker fragments lost to a bounded delivery queue before this notice.
+    /// Local queue metadata. Capability 690 carries only text and the optional tracker.
     pub dropped_tracker_fragments: u64,
 }
 
@@ -211,7 +211,7 @@ pub struct PartyLootTracker {
 
 pub const MAX_PARTY_LOOT_TEXT_BYTES: usize = 4096;
 const MAX_PARTY_LOOT_NOTICE_BYTES: usize =
-    MAX_PARTY_LOOT_TEXT_BYTES + crate::analyser::MAX_ANALYSER_FACT_BYTES + 17;
+    MAX_PARTY_LOOT_TEXT_BYTES + crate::analyser::MAX_ANALYSER_FACT_BYTES + 6;
 
 pub fn encode_party_loot_notice(notice: &PartyLootNotice) -> WireResult<Vec<u8>> {
     use crate::analyser::{AnalyserFact, encode_analyser_fact};
@@ -227,9 +227,6 @@ pub fn encode_party_loot_notice(notice: &PartyLootNotice) -> WireResult<Vec<u8>>
             gold: 0,
         })?;
         push_message_field(&mut payload, 2, &encoded);
-    }
-    if notice.dropped_tracker_fragments != 0 {
-        push_varint_field(&mut payload, 3, notice.dropped_tracker_fragments);
     }
     Ok(payload)
 }
@@ -248,13 +245,12 @@ pub fn decode_party_loot_notice(payload: &[u8]) -> WireResult<PartyLootNotice> {
         return Err(ServerMessageError::Malformed);
     }
     let text = std::str::from_utf8(text).map_err(|_| ServerMessageError::Malformed)?;
-    let next_tag = |cursor: &mut usize| {
-        (*cursor != payload.len())
-            .then(|| read_varint(payload, cursor))
-            .transpose()
-    };
-    let mut tag = next_tag(&mut cursor)?;
-    let tracker = if tag == Some(0x12) {
+    let tracker = if cursor == payload.len() {
+        None
+    } else {
+        if read_varint(payload, &mut cursor)? != 0x12 {
+            return Err(ServerMessageError::Malformed);
+        }
         let AnalyserFact::KillLoot {
             race,
             corpse_items,
@@ -263,28 +259,17 @@ pub fn decode_party_loot_notice(payload: &[u8]) -> WireResult<PartyLootNotice> {
         else {
             return Err(ServerMessageError::Malformed);
         };
-        tag = next_tag(&mut cursor)?;
+        if cursor != payload.len() {
+            return Err(ServerMessageError::Malformed);
+        }
         Some(PartyLootTracker {
             race,
             items: corpse_items,
         })
-    } else {
-        None
-    };
-    let dropped_tracker_fragments = match tag {
-        None => 0,
-        Some(0x18) => {
-            let count = read_varint(payload, &mut cursor)?;
-            if count == 0 || cursor != payload.len() {
-                return Err(ServerMessageError::Malformed);
-            }
-            count
-        }
-        _ => return Err(ServerMessageError::Malformed),
     };
     Ok(PartyLootNotice {
         text: text.into(),
         tracker,
-        dropped_tracker_fragments,
+        dropped_tracker_fragments: 0,
     })
 }

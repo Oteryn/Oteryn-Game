@@ -2,6 +2,7 @@
 use super::*;
 use crate::combat::CapturedRewardPrincipal;
 use crate::durability::admission_journal::party_target_binding::observe_current_visible_actor_for_source_read;
+use crate::gameplay_transport::party_kill_settlement::SharedLootRecipients;
 use crate::gameplay_transport::{
     ComposedFreshAdmission, connection::AdmittedSession, raid_notices::ServerMessageHub,
 };
@@ -123,6 +124,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         entry: &crate::gameplay_transport::kill_reward::PendingKillSettlement,
         items: &[(AnalyserItemCount, String)],
         source_generation: Option<u64>,
+        shared_loot: Option<&SharedLootRecipients>,
     ) {
         if items.is_empty() {
             return;
@@ -196,6 +198,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             (party, &generations),
             (name, &entry.creature),
             items,
+            shared_loot,
         );
     }
 }
@@ -207,6 +210,7 @@ pub(in crate::gameplay_transport) fn publish_party_loot(
     roster: (&PartySnapshot, &HashMap<GameSessionId, u64>),
     creature: (&str, &str),
     items: &[(AnalyserItemCount, String)],
+    shared_loot: Option<&SharedLootRecipients>,
 ) {
     let (party, generations) = roster;
     if items.is_empty()
@@ -244,6 +248,8 @@ pub(in crate::gameplay_transport) fn publish_party_loot(
     {
         return;
     }
+    let shared_loot = shared_loot
+        .filter(|shared| party.shared_xp_enabled && party.party_id == Some(shared.party_id));
     let peers: Vec<_> = census
         .into_iter()
         .filter_map(|(actor, _, session)| {
@@ -265,7 +271,11 @@ pub(in crate::gameplay_transport) fn publish_party_loot(
                 .members
                 .iter()
                 .any(|member| &member.character == lease.character_id().as_bytes())
-                .then_some((session, generation))
+                .then(|| {
+                    let shares_loot = shared_loot
+                        .is_some_and(|shared| shared.members.contains(&(actor, session)));
+                    (session, generation, shares_loot)
+                })
         })
         .collect();
     if peers.is_empty() {
@@ -303,7 +313,7 @@ pub(in crate::gameplay_transport) fn publish_party_loot(
         notices.push(PartyLootNotice {
             dropped_tracker_fragments: 0,
             text,
-            tracker: party.shared_xp_enabled.then(|| PartyLootTracker {
+            tracker: shared_loot.map(|_| PartyLootTracker {
                 race: race(creature),
                 items: chunk.iter().map(|(item, _)| *item).collect(),
             }),

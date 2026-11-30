@@ -359,7 +359,7 @@ fn party_loot_backlog_cannot_block_staff_raid_or_personal_notices() -> TestResul
     for _ in 0..=MAX_ANNOUNCEMENTS {
         hub.send_party_loot(
             (busy, Some(1)),
-            &[(busy, 1)],
+            &[(busy, 1, false)],
             "",
             std::slice::from_ref(&loot),
         );
@@ -402,8 +402,8 @@ fn party_loot_backlog_cannot_block_staff_raid_or_personal_notices() -> TestResul
 #[test]
 fn party_loot_backlog_reports_evicted_tracker_fragments() -> TestResult {
     use oteryn_protocol_oteryn::{
-        analyser::AnalyserItemCount,
-        zones_nologout::{PartyLootTracker, decode_party_loot_notice, encode_party_loot_notice},
+        analyser::{AnalyserFact, AnalyserItemCount, decode_analyser_facts},
+        zones_nologout::PartyLootTracker,
     };
     use std::num::{NonZeroU16, NonZeroU32};
 
@@ -428,25 +428,136 @@ fn party_loot_backlog_reports_evicted_tracker_fragments() -> TestResult {
         }
         hub.send_party_loot(
             (source, Some(1)),
-            &[(source, 1), (peer, 1)],
+            &[(source, 1, true), (peer, 1, true)],
             "",
             std::slice::from_ref(&loot),
         );
     }
 
+    let analyser = super::super::analyser::AnalyserStreams::default();
+    let peer_connection = connected(2, 1)?;
+    let actor = peer_connection.runtime_actor.ok_or("peer actor")?;
+    assert_eq!(analyser.snapshot(actor, peer, 1, None), Some(false));
     for _ in 0..MAX_ANNOUNCEMENTS {
         assert_eq!(
             hub.take(source, 1),
             Some(ServerMessage::PartyLoot(loot.clone()))
         );
-        let Some(ServerMessage::PartyLoot(notice)) = hub.take(peer, 1) else {
+        let Some(ServerNotification {
+            message: ServerMessage::PartyLoot(notice),
+            ..
+        }) = hub.take_for_connection(peer_connection, &analyser)
+        else {
             return Err("missing surviving party loot notice".into());
         };
-        let payload = encode_party_loot_notice(&notice).map_err(|error| format!("{error:?}"))?;
-        let decoded = decode_party_loot_notice(&payload).map_err(|error| format!("{error:?}"))?;
-        assert_eq!(decoded.tracker, None);
-        assert_eq!(decoded.dropped_tracker_fragments, 2);
+        assert_eq!(notice.tracker, None);
+        assert_eq!(notice.dropped_tracker_fragments, 2);
     }
     assert!(hub.take(peer, 1).is_none());
+    let warning = analyser.next(actor, peer, 1).ok_or("analyser loss fact")?;
+    assert_eq!(
+        decode_analyser_facts(&warning).map_err(|error| format!("{error:?}"))?,
+        [AnalyserFact::Dropped(
+            NonZeroU32::new(u32::try_from(2 * MAX_ANNOUNCEMENTS)?).ok_or("loss count")?
+        )],
+    );
+    assert!(analyser.next(actor, peer, 1).is_none());
+    Ok(())
+}
+
+#[tokio::test]
+async fn party_loot_overflow_preserves_capability_690_wire_bytes() -> TestResult {
+    use crate::gameplay_transport::capabilities::{
+        PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities,
+    };
+    use oteryn_protocol_oteryn::{
+        analyser::{AnalyserFact, AnalyserItemCount, encode_analyser_fact},
+        zones_nologout::{
+            CAPABILITY_PARTY_LOOT_NOTICE_V1, DELTA_TYPE_PARTY_LOOT_NOTICE_V1, PartyLootTracker,
+        },
+    };
+    use std::num::{NonZeroU16, NonZeroU32};
+
+    let source = session(1)?;
+    let mut connection = connected(2, 1)?;
+    let peer = connection.game_session_id;
+    connection.continuity.selected_capabilities = SelectedCapabilities::select(
+        PRODUCTION_OFFERED_CAPABILITIES,
+        &[
+            CAPABILITY_ZONES_NOLOGOUT_V1,
+            CAPABILITY_PARTY_LOOT_NOTICE_V1,
+        ],
+    )
+    .ok_or("party loot capability selection")?;
+    for keep_tracker in [false, true] {
+        let hub = ServerMessageHub::default();
+        assert!(hub.join_selected(source, 1, false, false, true));
+        assert!(hub.join_selected(peer, 1, false, false, true));
+        let item = AnalyserItemCount {
+            item_type: NonZeroU32::MIN,
+            count: NonZeroU16::MIN,
+        };
+        let text = "Loot of Rat: 1 coin";
+        let mut loot = PartyLootNotice {
+            text: text.into(),
+            tracker: Some(PartyLootTracker {
+                race: None,
+                items: vec![item],
+            }),
+            dropped_tracker_fragments: 0,
+        };
+        for _ in 0..MAX_ANNOUNCEMENTS {
+            hub.send_party_loot(
+                (source, Some(1)),
+                &[(peer, 1, true)],
+                "",
+                std::slice::from_ref(&loot),
+            );
+        }
+        if !keep_tracker {
+            loot.tracker = None;
+        }
+        hub.send_party_loot((source, Some(1)), &[(peer, 1, true)], "", &[loot]);
+        for _ in 1..MAX_ANNOUNCEMENTS {
+            assert!(hub.take(peer, 1).is_some());
+        }
+        let notice = hub
+            .take_notification(peer, 1)
+            .ok_or("surviving party loot notice")?;
+        let (mut reader, mut writer) = tokio::io::duplex(8192);
+        let mut admitted = connection;
+        let mut sequence = 0;
+        super::super::connection::test_emit_server_notice(
+            &mut writer,
+            &mut admitted,
+            &mut sequence,
+            &notice,
+        )
+        .await
+        .ok_or("party loot wire emission")?;
+        drop(writer);
+        let frame = super::super::tcp_tls::read_frame(&mut reader).await?;
+        let envelope = oteryn_protocol_oteryn::decode_wire_envelope(&frame)?;
+        let delta = oteryn_protocol_oteryn::decode_state_delta(envelope.payload())?;
+        assert_eq!(delta.delta_type, DELTA_TYPE_PARTY_LOOT_NOTICE_V1);
+        // Capability 690 clients accept text (field 1) and optional loot (field 2).
+        let mut expected = vec![0x0a, u8::try_from(text.len())?];
+        expected.extend_from_slice(text.as_bytes());
+        if keep_tracker {
+            let tracker = encode_analyser_fact(&AnalyserFact::KillLoot {
+                race: None,
+                corpse_items: vec![item],
+                gold: 0,
+            })
+            .map_err(|error| format!("{error:?}"))?;
+            expected.extend_from_slice(&[0x12, u8::try_from(tracker.len())?]);
+            expected.extend_from_slice(&tracker);
+        }
+        assert_eq!(
+            delta.payload, expected,
+            "capability 690 with tracker={keep_tracker}"
+        );
+        assert_eq!(sequence, 1);
+    }
     Ok(())
 }

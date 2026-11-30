@@ -85,6 +85,7 @@ pub(super) enum Case {
     EventModifiers,
     PartyLoot,
     PartyLootShared,
+    PartyLootInactive,
     PartyLootLock,
     PartyLootReconnect,
     PartyLootModeChanged,
@@ -95,7 +96,7 @@ impl Case {
     fn party_loot(self) -> bool {
         matches!(
             self,
-            Self::PartyLoot | Self::PartyLootShared | Self::PartyLootLock
+            Self::PartyLoot | Self::PartyLootShared | Self::PartyLootInactive | Self::PartyLootLock
                 | Self::PartyLootReconnect | Self::PartyLootModeChanged | Self::PartyLootReceiptWait
         )
     }
@@ -360,7 +361,7 @@ async fn scenario(
         if y == 12
             && !matches!(
                 case,
-                Case::Concurrent | Case::OneHit | Case::Eqmod2 | Case::CharmSecondary
+                Case::Concurrent | Case::OneHit | Case::PartyLootShared | Case::Eqmod2 | Case::CharmSecondary
             )
             && !matches!(task_board_case, Case::TaskBoardTalisman)
         {
@@ -707,7 +708,7 @@ async fn scenario(
         return super::equipped_offence_fixtures::qualify(&mut owner, h, &players).await;
     }
     let shared_xp = !case.party_loot()
-        || matches!(case, Case::PartyLootShared | Case::PartyLootModeChanged);
+        || matches!(case, Case::PartyLootShared | Case::PartyLootInactive | Case::PartyLootModeChanged);
     owner
         .states
         .chat
@@ -1130,7 +1131,7 @@ async fn scenario(
             )
             .map_err(debug)?;
     }
-    if matches!(case, Case::OneHit) {
+    if matches!(case, Case::OneHit | Case::PartyLootShared) {
         // The ally earns real activity first; the killer's first hit is lethal.
         let (actor, session) = players[1];
         let target_actor = {
@@ -1206,7 +1207,7 @@ async fn scenario(
                 && (staged_ally
                     || matches!(
                         case,
-                        Case::Inactive | Case::OneHit | Case::ForgeIdle | Case::EliteNoShared
+                        Case::Inactive | Case::OneHit | Case::PartyLootShared | Case::PartyLootInactive | Case::ForgeIdle | Case::EliteNoShared
                     )))
         {
             continue;
@@ -1715,10 +1716,19 @@ async fn scenario(
             use std::num::{NonZeroU16, NonZeroU32};
 
             let mut peer = loot_peer.ok_or("loot peer")?;
-            if matches!(case, Case::PartyLootModeChanged) {
+            let sharing = if matches!(case, Case::PartyLootModeChanged) {
                 let (actor, session) = players[1];
                 assert!(owner.refresh_source_party_presence(actor, session).await);
-            }
+                let runtime = owner.runtime.lock().await;
+                let party_id = runtime.cached_world_party(actor, session).map_err(debug)?
+                    .and_then(|current| current.party_id).ok_or("peer party identity")?;
+                Some(crate::gameplay_transport::party_kill_settlement::SharedLootRecipients {
+                    party_id,
+                    members: vec![(actor, session)],
+                })
+            } else {
+                None
+            };
             let mut writer = h.pool.begin().await?;
             // Stall the actual roster statement, without locking a runtime or a spell lane.
             sqlx::query("LOCK TABLE game_party_members IN ACCESS EXCLUSIVE MODE")
@@ -1729,7 +1739,7 @@ async fn scenario(
                 item_type: NonZeroU32::MIN,
                 count: NonZeroU16::MIN,
             }, "gold coin".into())];
-            let mut publication = std::pin::pin!(owner.party_loot_notice(&entry, &items, None));
+            let mut publication = std::pin::pin!(owner.party_loot_notice(&entry, &items, None, sharing.as_ref()));
             assert_pending(publication.as_mut()).await;
             {
                 let mut runtime = owner.runtime.try_lock().map_err(|_| "roster read retained the runtime lock")?;
@@ -1760,7 +1770,7 @@ async fn scenario(
                 return Ok(());
             }
             assert!(owner.take_server_notice(peer).is_none(), "previous generation's roster reached the successor");
-            owner.party_loot_notice(&entry, &items, None).await;
+            owner.party_loot_notice(&entry, &items, None, sharing.as_ref()).await;
             assert!(owner.take_server_notice(peer).is_some(), "the current generation should receive loot");
         }
         return Ok(());
@@ -1825,6 +1835,11 @@ async fn scenario(
         assert_eq!(delta.delta_type, DELTA_TYPE_PARTY_LOOT_NOTICE_V1);
         let notice = decode_party_loot_notice(delta.payload).map_err(debug)?;
         assert!(notice.text.starts_with("Loot of Rat:"), "{notice:?}");
+        if matches!(case, Case::PartyLootShared | Case::PartyLootInactive) {
+            let shared: bool = sqlx::query_scalar("SELECT shared FROM game_party_kill_xp_receipts")
+                .fetch_one(&h.pool).await?;
+            assert_eq!(shared, matches!(case, Case::PartyLootShared));
+        }
         assert_eq!(notice.tracker.is_some(), matches!(case, Case::PartyLootShared));
         if let Some(tracker) = &notice.tracker {
             oteryn_client_ui::analyser::protocol::party_loot_tracker(

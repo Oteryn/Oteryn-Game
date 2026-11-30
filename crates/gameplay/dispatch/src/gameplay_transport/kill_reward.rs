@@ -4344,6 +4344,7 @@ impl DurableKillSettle<'_, '_, '_, '_> {
                         xp: Err(CombatDeathRewardXpError::Progression(error)),
                         slots: Vec::new(),
                         leveled: Vec::new(),
+                        shared_loot: None,
                     })
                 }
             }
@@ -4351,9 +4352,9 @@ impl DurableKillSettle<'_, '_, '_, '_> {
             None
         };
         let party_was_settled = party.is_some();
-        let (party_xp, mut other_slots, mut leveled) = party
-            .map_or((None, Vec::new(), Vec::new()), |p| {
-                (Some(p.xp), p.slots, p.leveled)
+        let (party_xp, mut other_slots, mut leveled, shared_loot) = party
+            .map_or((None, Vec::new(), Vec::new(), None), |p| {
+                (Some(p.xp), p.slots, p.leveled, p.shared_loot)
             });
         let mut slot = if let Some(index) = other_slots
             .iter()
@@ -4688,7 +4689,12 @@ impl DurableKillSettle<'_, '_, '_, '_> {
         drop(other_slots);
         drop(permit);
         admission
-            .party_loot_notice(&entry, &party_loot, loot_source_generation)
+            .party_loot_notice(
+                &entry,
+                &party_loot,
+                loot_source_generation,
+                shared_loot.as_ref(),
+            )
             .await;
         // Never complete the bounty while this death's Bestiary/loot receipt is unresolved.
         // Crystal creature.cpp:536-590 credits every contributor and enabled shared-XP party.
@@ -5047,20 +5053,30 @@ mod party_loot_tests {
 
     #[tokio::test]
     async fn party_kill_loot_notice_reaches_members() -> TestResult {
-        check_party_kill_loot(false, false).await
+        check_party_kill_loot(false, false, false).await
     }
 
     #[tokio::test]
     async fn party_kill_loot_does_not_change_a_peers_personal_totals() -> TestResult {
-        check_party_kill_loot(true, false).await
+        check_party_kill_loot(true, false, false).await
     }
 
     #[tokio::test]
     async fn party_loot_negotiation_preserves_the_legacy_wire_bytes() -> TestResult {
-        check_party_kill_loot(false, true).await
+        check_party_kill_loot(false, true, true).await
     }
 
-    async fn check_party_kill_loot(accounting: bool, negotiate: bool) -> TestResult {
+    #[tokio::test]
+    async fn party_loot_enabled_without_shared_xp_preserves_chat_without_tracker_credit()
+    -> TestResult {
+        check_party_kill_loot(false, true, false).await
+    }
+
+    async fn check_party_kill_loot(
+        accounting: bool,
+        negotiate: bool,
+        shared_xp_eligible: bool,
+    ) -> TestResult {
         use crate::gameplay_transport::capabilities::{
             PRODUCTION_OFFERED_CAPABILITIES, SelectedCapabilities,
         };
@@ -5158,6 +5174,13 @@ mod party_loot_tests {
             observed_database_micros: 1,
         };
         assert!(party.is_well_formed());
+        let shared_loot =
+            shared_xp_eligible.then(
+                || super::super::party_kill_settlement::SharedLootRecipients {
+                    party_id: id(35),
+                    members: vec![(member.0, member.1), (other_member.0, other_member.1)],
+                },
+            );
         let index = ItemDefinitionIndex::decode(include_bytes!(
             "../../../../../tools/content-schema/native-gameplay/item-keys.json"
         ))
@@ -5204,6 +5227,7 @@ mod party_loot_tests {
                 (&party, &generations),
                 (creature, creature),
                 &items,
+                shared_loot.as_ref(),
             );
         };
         let expected = vec![AnalyserFact::KillLoot {
@@ -5266,9 +5290,11 @@ mod party_loot_tests {
                 oteryn_protocol_oteryn::zones_nologout::decode_party_loot_notice(delta.payload)
                     .map_err(|error| format!("{error:?}"))?;
             assert_eq!(notice.text, format!("Loot of {creature}: 1 × {key}"));
-            let tracker = notice.tracker.ok_or("modern peer tracker credit")?;
-            assert_eq!(tracker.race, race(creature));
-            assert_eq!(tracker.items[0].count, NonZeroU16::MIN);
+            assert_eq!(notice.tracker.is_some(), shared_xp_eligible);
+            if let Some(tracker) = notice.tracker {
+                assert_eq!(tracker.race, race(creature));
+                assert_eq!(tracker.items[0].count, NonZeroU16::MIN);
+            }
             assert_eq!(messages.take(member.1, 1), Some(later_status));
             assert!(messages.take(member.1, 1).is_none());
             assert!(messages.take(other_member.1, 1).is_none());

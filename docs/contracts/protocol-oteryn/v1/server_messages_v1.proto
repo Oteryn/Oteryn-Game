@@ -41,6 +41,5 @@ message PartyLootNoticeV1 {
   // Uses the KillLoot fact encoding with gold zero. Only the loot tracker
   // consumes this field. It gives no personal analyser or screenshot credit.
   bytes tracker = 2;
-  // Loss from a bounded queue, including prior loss carried by an evicted notice.
-  uint64 dropped_tracker_fragments = 3; // omitted when zero
+  // Server-side tracker loss uses the existing analyser Dropped fact.
 }

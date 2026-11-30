@@ -174,7 +174,7 @@ impl ServerMessageHub {
     pub(super) fn send_party_loot(
         &self,
         source: (GameSessionId, Option<u64>),
-        recipients: &[(GameSessionId, u64)],
+        recipients: &[(GameSessionId, u64, bool)],
         legacy: &str,
         notices: &[PartyLootNotice],
     ) {
@@ -190,7 +190,7 @@ impl ServerMessageHub {
             return;
         }
         let mut queued = false;
-        for &(session, generation) in recipients {
+        for &(session, generation, shares_loot) in recipients {
             let Some(recipient) = state.recipients.get_mut(&session) else {
                 continue;
             };
@@ -200,7 +200,7 @@ impl ServerMessageHub {
             if recipient.party_loot {
                 for notice in notices {
                     let mut notice = notice.clone();
-                    if session == source.0 {
+                    if session == source.0 || !shares_loot {
                         notice.tracker = None;
                     }
                     if recipient.loot_queue.len() == MAX_ANNOUNCEMENTS
@@ -464,6 +464,25 @@ impl ServerMessageHub {
     pub(super) fn take(&self, session: GameSessionId, generation: u64) -> Option<ServerMessage> {
         self.take_notification(session, generation)
             .map(|notice| notice.message)
+    }
+
+    pub(super) fn take_for_connection(
+        &self,
+        admitted: AdmittedSession,
+        analyser: &super::analyser::AnalyserStreams,
+    ) -> Option<ServerNotification> {
+        let session = admitted.game_session_id;
+        let generation = admitted.continuity.connection_generation;
+        let notice = self.take_notification(session, generation)?;
+        if let ServerMessage::PartyLoot(loot) = &notice.message
+            && loot.dropped_tracker_fragments != 0
+            && let Some(actor) = admitted.runtime_actor
+        {
+            // Use the negotiated analyser stream's existing loss fact. Capability
+            // 690 clients require the original two-field loot notice payload.
+            analyser.record_dropped(actor, session, generation, loot.dropped_tracker_fragments);
+        }
+        Some(notice)
     }
 
     pub(super) fn take_notification(
