@@ -153,7 +153,7 @@ impl DurabilityRoot {
             None,
             None,
             None,
-            vec![callback],
+            std::slice::from_ref(&callback),
             &[],
         )
         .await
@@ -199,7 +199,7 @@ impl DurabilityRoot {
             None,
             None,
             None,
-            Vec::new(),
+            &[],
             std::slice::from_ref(&callback),
         )
         .await
@@ -242,7 +242,7 @@ impl DurabilityRoot {
             None,
             None,
             None,
-            Vec::new(),
+            &[],
             std::slice::from_ref(&callback),
         )
         .await
@@ -646,7 +646,7 @@ impl DurabilityRoot {
         source_action: Option<super::QuestSourceAction>,
     ) -> Result<QuestTransitionOutcome> {
         let reward_callbacks =
-            oteryn_gameplay_quests::quest::reward_callbacks::load_for(&catalogue)
+            oteryn_gameplay_quests::quest::reward_callbacks::resolved_callbacks(&catalogue)
                 .map_err(|_| CharacterProgressionError::InvalidInput)?;
         let world_callbacks = oteryn_gameplay_quests::quest::world_callbacks::resolved_callbacks(&catalogue)
             .map_err(|_| CharacterProgressionError::InvalidInput)?;
@@ -709,7 +709,7 @@ impl DurabilityRoot {
         essence: Option<super::rotten_essence::RottenEssenceUse>,
         flame: Option<super::rotten_flame::RottenFlameUse>,
         source_action: Option<super::QuestSourceAction>,
-        reward_callbacks: Vec<oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback>,
+        reward_callbacks: &[oteryn_gameplay_quests::quest::reward_callbacks::RewardCallback],
         world_callbacks: &[oteryn_gameplay_quests::quest::world_callbacks::Callback],
     ) -> Result<QuestTransitionOutcome> {
         use oteryn_gameplay_quests::quest::source_deaths::{HARD_INCREMENT, HARD_UNLOCK};
@@ -864,8 +864,9 @@ impl DurabilityRoot {
             })
             .cloned();
         let reward_callback = reward_callbacks
-            .into_iter()
-            .find(|c| c.key == request.transition_key);
+            .iter()
+            .find(|c| c.key == request.transition_key)
+            .cloned();
         if reward_callback
             .as_ref()
             .and_then(|c| c.map_mark.as_ref())

@@ -36,7 +36,7 @@ None,
 None,
 None,
 None,
-Vec::new(),
+&[],
 std::slice::from_ref(&callback),)
         .await
     }

@@ -5,6 +5,7 @@ use std::sync::OnceLock;
 
 mod resolved_world;
 mod shared_world;
+pub(super) use resolved_world::gated_world_operations;
 pub use resolved_world::validate_resolved_world;
 
 struct Owner {
@@ -174,7 +175,7 @@ pub fn validate_for_catalogue(
     if let Some(bindings) = &catalogue.authored_bindings {
         for quest in &bindings.source.quests {
             for stage in &quest.stages {
-                if stage.is_native_encounter() {
+                if stage.is_native_encounter() || !stage.owns_transition(&transition.key) {
                     continue;
                 }
                 if let Some(mut expected) = stage
