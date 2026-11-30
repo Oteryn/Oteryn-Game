@@ -155,6 +155,7 @@ pub(super) async fn active_cooldowns(
             oteryn_gameplay_quests::quest::world_callbacks::court_warlock::BOSS
         }
         SourceBossLever::Arbaziloth => "oteryn:boss.arbaziloth",
+        SourceBossLever::Drume => "oteryn:boss.drume",
     };
     Ok(sqlx::query_as(
         "SELECT uuid_send(character_id),uuid_send(admission),available_at

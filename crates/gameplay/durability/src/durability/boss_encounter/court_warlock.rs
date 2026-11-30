@@ -14,6 +14,7 @@ use sqlx::{Postgres, Transaction};
 #[derive(Clone, Copy)]
 pub enum SourceBossLever {
     CourtWarlock,
+    Drume,
     Arbaziloth,
 }
 
@@ -34,13 +35,14 @@ impl SourceBossLever {
     fn boss(self) -> &'static str {
         match self {
             Self::CourtWarlock => source::BOSS,
+            Self::Drume => "oteryn:boss.drume",
             Self::Arbaziloth => "oteryn:boss.arbaziloth",
         }
     }
 
     fn cooldown_seconds(self) -> u64 {
         match self {
-            Self::CourtWarlock => 72_000,
+            Self::CourtWarlock | Self::Drume => 72_000,
             // Crystal 201189f8 arbaziloth_lever.lua, timeToFightAgain.
             Self::Arbaziloth => 20 * 60 * 60,
         }
@@ -120,13 +122,21 @@ impl DurabilityRoot {
             }
 
             for fence in &party {
-                if matches!(lever, SourceBossLever::CourtWarlock) {
+                let quest_gate = match lever {
+                    SourceBossLever::CourtWarlock => Some((source::QUEST, source::TRACK, 11)),
+                    SourceBossLever::Drume => {
+                        use oteryn_gameplay_quests::quest::hero_of_bounac as lion;
+                        Some((lion::QUEST, lion::MISSION, 4))
+                    }
+                    SourceBossLever::Arbaziloth => None,
+                };
+                if let Some((quest, track, minimum)) = quest_gate {
                     let stage: Option<i64> = sqlx::query_scalar(
                         "SELECT value FROM game_character_quest_tracks
                           WHERE character_id=encode($1,'hex')::uuid AND quest_key=$2 AND track_key=$3",
-                    ).bind(fence.character_id.as_bytes().as_slice()).bind(source::QUEST)
-                        .bind(source::TRACK).fetch_optional(&mut *tx).await?;
-                    if stage.is_none_or(|stage| stage < 11) {
+                    ).bind(fence.character_id.as_bytes().as_slice()).bind(quest)
+                        .bind(track).fetch_optional(&mut *tx).await?;
+                    if stage.is_none_or(|stage| stage < minimum) {
                         return Ok(false);
                     }
                 }

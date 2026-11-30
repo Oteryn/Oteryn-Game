@@ -510,12 +510,28 @@ pub struct Encounter {
     /// Source phases run on the shared encounter owner after atomic party admission.
     #[serde(default, skip_serializing_if = "Option::is_none")]
     pub phase: Option<EncounterPhase>,
+    #[serde(default, skip_serializing_if = "Option::is_none")]
+    pub skirmish: Option<Skirmish>,
+}
+
+#[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
+#[serde(deny_unknown_fields)]
+pub struct Skirmish {
+    pub defenders: usize,
+    pub strike_period_ms: u32,
+    pub strike_max_damage: [u16; 2],
+    pub deadline_ms: u32,
+    pub exit: Position,
+    pub boss: EncounterMonster,
+    pub escort: EncounterMonster,
 }
 
 #[derive(Clone, Debug, Deserialize, Serialize, PartialEq, Eq)]
 pub enum EncounterPhase {
     #[serde(rename = "court_warlock")]
     CourtWarlock,
+    #[serde(rename = "opposed_forces")]
+    OpposedForces,
     #[serde(rename = "arbaziloth")]
     Arbaziloth,
     #[serde(rename = "cults_boss_phase_closures")]
@@ -1309,6 +1325,10 @@ pub(super) fn valid(callback: &Callback) -> bool {
                 && !super::personal_trial::admitted(callback)
                 && !super::court_warlock::exact(callback)
                 && !exact_arbaziloth
+                && !effects
+                    .encounter
+                    .as_ref()
+                    .is_some_and(|e| e.skirmish.is_some())
                 && !podzilla_room
                 && !callback.starts_merchant_wave()
                 && (!lever
@@ -1468,7 +1488,27 @@ pub(super) fn valid(callback: &Callback) -> bool {
                             != wave.monsters.len()
                 })
         });
-        if foreign_podzilla || invalid_wave_sequence
+        let opposed = encounter.phase == Some(EncounterPhase::OpposedForces);
+        if foreign_podzilla
+            || invalid_wave_sequence
+            || opposed != encounter.skirmish.is_some()
+            || encounter.skirmish.as_ref().is_some_and(|s| {
+                s.defenders == 0
+                    || s.defenders >= encounter.monsters.len()
+                    || s.strike_max_damage.contains(&0)
+                    || !(500..=10_000).contains(&s.strike_period_ms)
+                    || !(s.strike_period_ms..=3_600_000).contains(&s.deadline_ms)
+                    || !pos(s.exit)
+                    || in_room(s.exit)
+                    || s.boss.position == s.escort.position
+                    || [&s.boss, &s.escort].into_iter().any(|m| {
+                        !in_room(m.position) || !super::super::valid_quest_key(&m.creature)
+                    })
+                    || callback.trigger != Trigger::Use
+                    || callback.actor_kind != ActorKind::Player
+                    || callback.has_state()
+                    || encounter.players.len() > 5
+            })
             || (delayed && !super::court_warlock::exact(callback))
             || (encounter.phase == Some(EncounterPhase::Arbaziloth) && !exact_arbaziloth)
             || (encounter.minimum_level == 0 && !source_party && !callback.starts_merchant_wave())
@@ -1704,6 +1744,45 @@ mod unicode_speech_tests {
 
 #[cfg(test)]
 mod phase_tests {
+    #[test]
+    fn drume_source_registers_opposed_forces_and_fugue_entry() -> Result<(), String> {
+        let callbacks = super::super::load()?;
+        let drume = callbacks
+            .iter()
+            .find(|row| row.key.ends_with("lion-drume-entry"))
+            .ok_or("Drume entry")?;
+        let encounter = drume.effects.encounter.as_ref().ok_or("Drume room")?;
+        let battle = encounter.skirmish.as_ref().ok_or("opposed forces")?;
+        assert_eq!(encounter.phase, Some(super::EncounterPhase::OpposedForces));
+        assert!(
+            encounter
+                .monsters
+                .iter()
+                .all(|monster| monster.creature != battle.boss.creature)
+        );
+        assert!(drume.selector.native.is_some());
+        let mut invalid = drume.clone();
+        invalid
+            .effects
+            .encounter
+            .as_mut()
+            .ok_or("room")?
+            .skirmish
+            .as_mut()
+            .ok_or("battle")?
+            .defenders = encounter.monsters.len();
+        assert!(!super::valid(&invalid));
+        for row in callbacks
+            .iter()
+            .filter(|row| row.key.contains("lion-fugue-entry"))
+        {
+            assert!(super::super::personal_trial::admitted(row));
+        }
+        super::super::super::loader::load_embedded_quest_state("drume-test")
+            .map_err(|err| format!("{err:?}"))?;
+        Ok(())
+    }
+
     #[test]
     fn production_cults_callback_is_source_qualified() -> Result<(), String> {
         let callbacks = super::super::load()?;
