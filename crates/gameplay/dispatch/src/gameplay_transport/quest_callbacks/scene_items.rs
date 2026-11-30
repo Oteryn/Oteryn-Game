@@ -294,7 +294,9 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     &callback.key,
                     std::sync::Arc::clone(catalogue),
                     permit,
-                    context.clone()
+                    context.clone(),
+                    self.active_generation
+                        .and_then(|generation| generation.native_gameplay()),
                 )
                 .await,
             Ok(true)

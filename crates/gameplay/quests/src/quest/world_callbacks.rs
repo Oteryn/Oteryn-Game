@@ -44,7 +44,7 @@ mod admission_tests;
 mod arbaziloth;
 mod asura_authored;
 mod character_requirements;
-pub use character_requirements::{ActiveCondition, CharacterRequirements};
+pub use character_requirements::{ActiveCondition, CharacterRequirements, OutfitAddonRequirement};
 mod clear_area;
 pub use clear_area::ClearArea;
 mod clock;
@@ -647,6 +647,16 @@ impl Callback {
             && actor.y.abs_diff(target.y) <= u16::from(self.use_range)
     }
 
+    /// A guarded native door delegates its transform and entry to the door owner.
+    pub fn opens_quest_door(&self) -> bool {
+        self.is_read_only()
+            && self
+                .character_requirements
+                .as_ref()
+                .is_some_and(|gate| gate.outfit_addon.is_some())
+            && self.effects.transform.is_some()
+    }
+
     /// A pure quest-state predicate, with no Quest mutation or receipt.
     #[must_use]
     pub fn is_read_only(&self) -> bool {
@@ -794,6 +804,9 @@ fn load_embedded_callbacks() -> Result<Vec<Callback>, String> {
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/beginning.json"
+    ))?);
+    callbacks.extend(parse(include_str!(
+        "../../../../../content/quests/world-callbacks/calassa-comb-door.json"
     ))?);
     callbacks.extend(parse(include_str!(
         "../../../../../content/quests/world-callbacks/children-grease.json"
@@ -1470,10 +1483,31 @@ fn parse_with_provenance(text: &str, authored: bool) -> Result<Vec<Callback>, St
                         || if requirements.step_any.is_some() {
                             !character_requirements::step_any_admitted(callback)
                         } else {
-                            !callback.requires_world_admission
-                                || callback.actor_kind != ActorKind::Player
+                            requirements.outfit_addon.is_none() && !callback.requires_world_admission
                         }
+                        || callback.actor_kind != ActorKind::Player
+                        || (requirements.outfit_addon.is_some()
+                            && (!callback.is_read_only()
+                                || callback.trigger != Trigger::Use
+                                || (callback.selector.native.is_none()
+                                    && !(selector.position.is_some()
+                                        && selector.ordinal.is_some()
+                                        && selector.action.is_some()
+                                        && selector.appearance.is_some()))
+                                || requirements.premium
+                                || requirements.promoted
+                                || !requirements.blessings.is_empty()))
                 })
+            || (callback.opens_quest_door()
+                && (selector.position.is_none()
+                    || selector.action.is_none()
+                    || selector.ordinal.is_none()
+                    || selector.appearance.is_none()
+                    || callback.teleport != selector.position
+                    || *callback.effects != CallbackEffects {
+                        transform: callback.effects.transform,
+                        ..Default::default()
+                    }))
             || callback.present.len() > MAX_EFFECTS
             || callback
                 .present

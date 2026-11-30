@@ -54,6 +54,8 @@ fn scenario_case(
     lever_fixture: bool,
     stateless_destination: Option<Position>,
 ) -> TestResult {
+    use super::super::calassa_comb_door_fixtures as calassa_comb_door;
+    let calassa = name.starts_with(calassa_comb_door::PREFIX);
     use super::super::demon_helmet_access_fixtures as demon_helmet;
     let demon_access = demon_helmet::matches(name);
     let explorer = name == super::super::explorer_society_journey_fixtures::NAME;
@@ -231,6 +233,8 @@ fn scenario_case(
     let erayo = name == super::super::assassin_erayo_fixtures::NAME;
     let start = if demon_access {
         demon_helmet::start(name)?
+    } else if calassa {
+        Position { y: trigger.y - 1, ..trigger }
     } else if erayo {
         Position { x: trigger.x + 1, ..trigger }
     } else if vampire_coffin {
@@ -516,7 +520,9 @@ fn scenario_case(
     let sewer = name.starts_with("devil-helmet-sewer");
     let failure_landing = name.starts_with("conditional-failure-");
     let draconia_escape = name.starts_with("draconia-escape-");
-    let mut callback = if name == "authored-voodoo-south-first" {
+    let mut callback = if calassa {
+        callback("calassa-comb-door")?
+    } else if name == "authored-voodoo-south-first" {
         callback("authored-voodoo")?
     } else if alawars_vault {
         callback("alawars-vault-entrance")?
@@ -1241,7 +1247,9 @@ fn scenario_case(
                 "content-1",
             )?;
         let generation = controller.active().ok_or("generation")?;
-        let world = if demon_access {
+        let world = if calassa {
+            calassa_comb_door::world(generation.native_gameplay().ok_or("Calassa native policies")?, &callback, start)?
+        } else if demon_access {
             demon_helmet::world(
                 generation.native_gameplay().ok_or("Demon Helmet native content")?,
                 name,
@@ -1803,6 +1811,8 @@ fn scenario_case(
                 },
                 generation.native_gameplay().ok_or("Elvenbane policies")?,
             )?
+    } else if calassa {
+        Position { y: trigger.y - 1, ..trigger }
         } else if erayo {
             let landing = callback.teleport.ok_or("Erayo stair landing")?;
             let refusal = callback.failure_teleport.ok_or("Erayo refusal destination")?;
@@ -2549,6 +2559,8 @@ fn scenario_case(
                 name,
             )
             .await?;
+    } else if calassa {
+        Position { y: trigger.y - 1, ..trigger }
         } else if erayo {
             Box::pin(super::super::assassin_erayo_fixtures::exercise(
                 &mut owner, &mut admitted, &h, &deps, fence, &callback, variant,
@@ -3277,6 +3289,8 @@ fn scenario_case(
                 &mut owner, &mut admitted, &h, access,
             ))
             .await?;
+        } else if calassa {
+            Box::pin(calassa_comb_door::exercise(&mut owner, &mut admitted, &h, &callback, start, name)).await?;
         } else if qengine_reward || shared_rewards {
             Box::pin(super::super::qengine_rewards_fixtures::exercise(
                 &mut owner,
