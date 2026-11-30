@@ -8,6 +8,8 @@ mod effects;
 mod picker;
 #[path = "daily_reward/returner.rs"]
 mod returner;
+use super::targuna_tasks;
+use oteryn_gameplay_quests::quest::committed_actions::CommittedAction;
 
 use crate::gameplay_transport::ComposedFreshAdmission;
 use crate::gameplay_transport::capabilities::{
@@ -69,12 +71,24 @@ fn daily_reward_remote_dispatch_spends_one_token_and_replays() -> TestResult {
     extended_daily_scenario(4)
 }
 
+#[test]
+fn targuna_daily_reward_task_credits_only_committed_claim() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    extended_daily_scenario(5)
+}
+
 async fn remote_case(
     harness: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     admitted: &mut AdmittedSession,
+    targuna: bool,
 ) -> TestResult {
     use crate::foundation::CommandStatus;
+    if targuna {
+        targuna_tasks::start(&harness.pool, owner, admitted).await?;
+    }
     let selected = admitted.continuity.selected_capabilities;
     admitted.continuity.selected_capabilities = SelectedCapabilities::select(
         &crate::gameplay_transport::daily_reward::offered(PRODUCTION_OFFERED_CAPABILITIES, true),
@@ -122,6 +136,9 @@ async fn remote_case(
     let values = results(&output)?;
     assert_eq!(values[0].1, CommandStatus::Rejected);
     assert!(values[1].2.ends_with(&[56, 1, 64, 2]));
+    if targuna {
+        targuna_tasks::assert_task(&harness.pool, CommittedAction::DailyReward, None).await?;
+    }
     sqlx::raw_sql("DROP TRIGGER remote_claim_fail ON game_character_daily_reward_lines; DROP FUNCTION remote_claim_fail()")
         .execute(&harness.pool).await?;
     let (_, output) = serve(
@@ -140,6 +157,9 @@ async fn remote_case(
     let tokens: i64 = sqlx::query_scalar("SELECT tokens FROM game_character_daily_reward_access WHERE character_id=encode($1,'hex')::uuid")
         .bind(id(41).as_slice()).fetch_one(&harness.pool).await?;
     assert_eq!(tokens, 1);
+    if targuna {
+        targuna_tasks::assert_task(&harness.pool, CommittedAction::DailyReward, Some(values[1].0)).await?;
+    }
     Ok(())
 }
 
@@ -347,8 +367,20 @@ fn scenario_mode(premium: bool, mode: u8) -> TestResult {
             harness.cleanup().await?;
             return result;
         }
-        if mode == 4 {
-            let result = remote_case(&harness, &owner, &mut admitted).await;
+        if mode == 5 {
+            let (server, client, frame) = {
+                let runtime = owner.runtime.lock().await;
+                let pin = runtime.content_pin();
+                (pin.server_artifact_digest(), pin.client_artifact_digest(), pin.frame_binding_digest())
+            };
+            sqlx::query("INSERT INTO game_control_scope_grants VALUES (session_user, encode($1,'hex')::uuid, encode($2,'hex')::uuid, 4)")
+                .bind(id(42).as_slice()).bind(id(43).as_slice()).execute(&harness.pool).await?;
+            sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid, encode($2,'hex')::uuid, 1, NULL, $3, $4, $5)")
+                .bind(id(42).as_slice()).bind(id(43).as_slice()).bind(server.as_slice())
+                .bind(client.as_slice()).bind(frame.as_slice()).execute(&harness.pool).await?;
+        }
+        if matches!(mode, 4 | 5) {
+            let result = remote_case(&harness, &owner, &mut admitted, mode == 5).await;
             drop(owner);
             drop(authority);
             drop(seal);

@@ -15,6 +15,8 @@ mod manual_sort_cases;
 mod retrieve_cases;
 #[path = "depot_dispatch/stash_cases.rs"]
 mod stash_cases;
+use super::targuna_tasks;
+use oteryn_gameplay_quests::quest::committed_actions::CommittedAction;
 #[path = "depot_dispatch/write_text_depot_session.rs"]
 mod write_text_depot_session;
 #[path = "depot_dispatch/write_text_ground_movement.rs"]
@@ -255,6 +257,7 @@ enum Mode {
     CrossTown,
     CrossTownFull,
     StashEligibility,
+    TargunaTasks,
     ManagedContainerMove,
     ManagedArmor,
     StashContainer,
@@ -281,6 +284,19 @@ fn stash_bulk_matching_and_nested_contents_commit_on_wire() -> TestResult {
 #[test]
 fn stash_chosen_quantity_preserves_the_source_remainder_on_wire() -> TestResult {
     run_stash_actions(stash_cases::ActionCase::Quantity)
+}
+
+#[test]
+fn targuna_stash_tasks_credit_only_committed_deposit_and_withdrawal() -> TestResult {
+    if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
+        return Ok(());
+    }
+    std::thread::Builder::new()
+        .stack_size(256 << 20)
+        .spawn(|| scenario_with_premium(true, false, false, false, false, None, Mode::TargunaTasks).map_err(|error| error.to_string()))?
+        .join()
+        .map_err(|_| "Targuna stash PostgreSQL scenario panicked")?
+        .map_err(Into::into)
 }
 
 fn run_stash_actions(case: stash_cases::ActionCase) -> TestResult {
@@ -1087,7 +1103,10 @@ fn scenario_with_premium(
                         .ok_or("stack handle")
                 })
                 .collect::<Result<Vec<_>, _>>()?;
-            return stash_cases::exercise(
+            if mode == Mode::TargunaTasks {
+                targuna_tasks::start(&harness.pool, &owner, &mut admitted).await?;
+            }
+            let result = stash_cases::exercise(
                 &owner,
                 admitted,
                 handle,
@@ -1098,6 +1117,16 @@ fn scenario_with_premium(
                 fence,
             )
             .await;
+            if mode == Mode::TargunaTasks {
+                result?;
+                targuna_tasks::assert_task(&harness.pool, CommittedAction::StashDeposit, Some(2)).await?;
+                targuna_tasks::assert_task(&harness.pool, CommittedAction::StashWithdrawal, Some(5)).await?;
+                drop(owner);
+                drop(authority);
+                drop(seal);
+                return harness.cleanup().await;
+            }
+            return result;
         }
         if depot_session {
             let deposit = DepotIntent {
