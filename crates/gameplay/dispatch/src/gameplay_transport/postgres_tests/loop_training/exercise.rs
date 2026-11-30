@@ -38,6 +38,16 @@ fn loop_training_postgres_exercise_real_wire_atomic_stop_replay_fence_and_reload
 }
 
 #[test]
+fn loop_training_postgres_exercise_stop_banks_both_rates_at_server_save() -> TestResult {
+    std::thread::Builder::new()
+        .stack_size(64 << 20)
+        .spawn(|| scenario(ExerciseCase::SplitBoundary, None).map_err(|e| e.to_string()))?
+        .join()
+        .map_err(|_| "exercise boundary PG panic")??;
+    Ok(())
+}
+
+#[test]
 fn loop_training_postgres_exercise_terminal_readback_never_rebases_live_state() -> TestResult {
     std::thread::Builder::new()
         .stack_size(64 << 20)
@@ -487,6 +497,7 @@ enum ExerciseCase {
     AtomicStop,
     NodeBoot,
     SecondStart,
+    SplitBoundary,
     TerminalReadback,
 }
 
@@ -500,6 +511,7 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         let tag = match case {
             ExerciseCase::TerminalReadback => "loop_training_terminal_readback",
             ExerciseCase::SecondStart => "exercise_second_start",
+            ExerciseCase::SplitBoundary => "exercise_split_boundary",
             _ => "loop_training_exercise",
         };
         let h = Harness::create_with_admission_seed(admin, tag, !node_boot, false).await?;
@@ -889,7 +901,14 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             std::sync::atomic::Ordering::Relaxed,
         );
         let exercise_event = matches!(case, ExerciseCase::AtomicStop);
-        let exercise_clock = exercise_event.then(double_skill_event).transpose()?;
+        let boundary = match case {
+            ExerciseCase::AtomicStop | ExerciseCase::SplitBoundary => Some(1_788_494_400), // September opening
+            ExerciseCase::TerminalReadback => Some(1_795_410_000), // November closing
+            _ => None,
+        };
+        let schedule = oteryn_gameplay_foundation::scheduled_events::content_schedule();
+        let lead = if matches!(case, ExerciseCase::SplitBoundary) { 3 } else { 1 };
+        let exercise_clock = boundary.map(|edge| test_clock::set(schedule.clone(), edge - lead));
         let result = crate::gameplay_transport::loop_training::wire::dispatch(
             &owner,
             admitted,
@@ -903,6 +922,28 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
         assert_eq!(result.disposition, 1, "{result:?}");
         assert_eq!(result.charges, 500);
         drop(exercise_clock);
+        if matches!(case, ExerciseCase::SplitBoundary) {
+            let edge = boundary.ok_or("opening boundary")?;
+            let _clock = test_clock::set(schedule.clone(), edge + 1);
+            owner.states.test_owner_time.fetch_add(4_000_000, std::sync::atomic::Ordering::Relaxed);
+            let stopped = crate::gameplay_transport::loop_training::wire::dispatch(
+                &owner,
+                admitted,
+                UseCommand { command_id: 2, ..command },
+                COMMAND_TYPE_EXERCISE_TRAINING,
+                &[8, 3],
+                Some(&items),
+            ).await.ok_or("boundary stop")?;
+            assert_eq!((stopped.disposition, stopped.charges), (2, 498));
+            let receipts: Vec<(i32, i64)> = sqlx::query_as(
+                "SELECT charges_before - charges_after, gain FROM game_character_exercise_receipts ORDER BY committed_character_revision"
+            ).fetch_all(&h.pool).await?;
+            assert_eq!(receipts, [(1, 7), (1, 14)]);
+            drop(owner);
+            drop(authority);
+            drop(seal);
+            return h.cleanup().await;
+        }
         if second_start {
             let ItemKey::MapBase { bundle_digest, placement_key, .. } = dummy else {
                 return Err("house dummy placement key".into());
@@ -1026,12 +1067,16 @@ fn scenario(case: ExerciseCase, admin: Option<String>) -> TestResult {
             .states
             .test_owner_time
             .fetch_add(2_000_000, std::sync::atomic::Ordering::Relaxed);
+        let tick_clock = boundary.map(|edge| test_clock::set(schedule.clone(), edge + 1));
         assert!(
             owner
                 .training_before_save(deps.actor, admitted.game_session_id, false)
                 .await,
             "accrue one tick without checkpointing"
         );
+        drop(tick_clock);
+        // A later checkpoint or replay must retain the rate already earned.
+        let _checkpoint_clock = boundary.map(|edge| test_clock::set(schedule.clone(), edge - 1));
         let held = owner.root.try_issue_semantic_pass()?;
         assert!(
             !owner

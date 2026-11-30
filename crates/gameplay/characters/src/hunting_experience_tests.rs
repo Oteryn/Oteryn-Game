@@ -104,15 +104,23 @@ fn scheduled_experience_and_store_boost_are_additive() {
 #[test]
 fn store_boost_uses_the_rounded_event_neutral_party_share() {
     assert_eq!(
-        hunting_experience_for_shares(7, 4, 0, 50, 2000, false, 1),
-        Ok(16)
+        hunting_experience_for_shares(7, (4, 0), 0, 50, 2000, false, 1),
+        Ok(13)
     );
 }
 
 #[test]
 fn event_and_store_boost_add_before_stamina() {
     assert_eq!(
-        hunting_experience_for_shares(1400, 700, 0, 50, 2520, true, 50),
+        hunting_experience_for_shares(1400, (700, 0), 0, 50, 2520, true, 50),
         Ok(2_625)
+    );
+    assert_eq!(
+        hunting_experience_for_shares(1400, (700, 0), 40, 50, 2520, true, 50),
+        Ok(3_045)
+    );
+    assert_eq!(
+        hunting_experience_for_shares(1400, (700, 350), 40, 50, 2520, true, 50),
+        Ok(3_570)
     );
 }
