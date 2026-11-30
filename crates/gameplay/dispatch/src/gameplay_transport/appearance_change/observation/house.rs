@@ -99,11 +99,19 @@ pub(super) fn census(
             runtime.house_hireling_entities(observer, session).ok()?,
         ))
     } else {
+        use crate::movement::interest::{VisibilityPosition, VisibilitySettings};
+        let origin = runtime.read_actor_position(observer).ok()?.position();
+        let origin = VisibilityPosition::new(origin.x, origin.y, origin.floor).ok()?;
         Some((
             runtime
                 .positioned_melee_census()
                 .ok()?
                 .into_iter()
+                .filter(|(_, position, _)| {
+                    let position = position.position();
+                    VisibilityPosition::new(position.x, position.y, position.floor)
+                        .is_ok_and(|position| VisibilitySettings::REFERENCE.can_see(origin, position))
+                })
                 .map(|(actor, _, session)| (actor, session))
                 .collect(),
             Vec::new(),

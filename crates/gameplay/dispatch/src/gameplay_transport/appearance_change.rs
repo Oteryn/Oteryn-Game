@@ -100,19 +100,49 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         command: UseCommand,
         riding: bool,
     ) -> Option<bool> {
-        let fence =
-            super::character_gameplay_fence::current(self, command.game_session_id, false).await?;
-        if command.item_fence != Some(fence.item_fence()) {
-            return Some(false);
+        let retry = AdmissionRetryBudget::for_command(self.root);
+        loop {
+            match self.set_mount_once(actor, command, riding).await {
+                Ok(result) => return Some(result),
+                Err(error) if error.retryable() => {
+                    if !retry.retries_unavailable(AdmissionRefusal::Unavailable).await {
+                        return None;
+                    }
+                }
+                Err(_) => return None,
+            }
         }
-        let (_, content) = self.appearance_context()?;
-        let house = matches!(
-            fence.runtime_scope,
-            crate::foundation::RuntimeScopeRefV1::Instance { .. }
-        );
-        let state = observation::read_state(self, fence, content.earned_grant_keys(), house)
+    }
+
+    async fn set_mount_once(
+        &self,
+        actor: ExactActorRef,
+        command: UseCommand,
+        riding: bool,
+    ) -> Result<bool, observation::ReadFailure> {
+        let session = command.game_session_id;
+        let in_house = self.runtime.lock().await.house_actor_state(actor, session).is_ok();
+        let Some(fence) = super::character_gameplay_fence::observe(self, session, false)
             .await
-            .ok()??;
+            .map_err(observation::ReadFailure::Durable)?
+        else {
+            return Ok(false);
+        };
+        if command.item_fence != Some(fence.item_fence()) {
+            return Ok(false);
+        }
+        let Some((_, content)) = self.appearance_context() else {
+            return Ok(false);
+        };
+        let Some(state) = observation::read_state(self, fence, content.earned_grant_keys(), in_house)
+            .await?
+        else {
+            return Ok(false);
+        };
+        #[cfg(test)]
+        super::character_gameplay_fence::test_pause::after_read(
+            super::character_gameplay_fence::test_pause::Read::Mount,
+        ).await;
         let (base, _) = catalogue::base(&content, &state);
         let (mount, bonus) = if riding {
             let Some(mount) = base
@@ -120,29 +150,25 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 .as_deref()
                 .and_then(|key| content.mount_metadata(key))
             else {
-                return Some(false);
+                return Ok(false);
             };
             (mount.0, mount.1)
         } else {
             (0, 0)
         };
         let mut runtime = self.runtime.lock().await;
-        if !observation::current_runtime_for_read(
-            &runtime,
-            actor,
-            command.game_session_id,
-            &fence,
-            &content,
-        ) {
-            return Some(false);
+        if !observation::current_runtime_for_read(&runtime, actor, session, &fence, &content)
+            || runtime.house_actor_state(actor, session).is_ok() != in_house
+            || !super::character_gameplay_fence::current_activity_connection(self, actor, &fence.item_fence())
+        {
+            return Ok(false);
         }
-        let result = match fence.runtime_scope {
-            crate::foundation::RuntimeScopeRefV1::Instance { .. } =>
-                runtime.set_house_riding(actor, command.game_session_id, mount, bonus),
-            crate::foundation::RuntimeScopeRefV1::Channel { .. } =>
-                runtime.set_riding(actor, command.game_session_id, mount, bonus),
+        let result = if in_house {
+            runtime.set_house_riding(actor, session, mount, bonus)
+        } else {
+            runtime.set_riding(actor, session, mount, bonus)
         };
-        Some(result.is_ok())
+        Ok(result.is_ok())
     }
 
     pub(super) async fn refresh_riding(

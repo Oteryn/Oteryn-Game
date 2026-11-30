@@ -55,3 +55,73 @@ pub(super) async fn current_once(
         expected_character_revision: record.revision,
     }))
 }
+
+/// Compare a sampled durable connection with the activity owner's local successor.
+pub(super) fn current_activity_connection(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    actor: ExactActorRef,
+    fence: &crate::durability::item_transfer::CurrentCharacterItemFence,
+) -> bool {
+    !matches!(
+        actor.runtime_scope(),
+        crate::foundation::RuntimeScopeRefV1::Instance { .. }
+    ) || admission
+        .activity_runtimes
+        .connection(fence.game_session_id)
+        .is_some_and(|admitted| {
+            admitted.runtime_actor == Some(actor) && admitted.item_fence == Some(*fence)
+        })
+}
+pub(super) async fn observe(
+    admission: &ComposedFreshAdmission<'_, '_, '_>,
+    session: GameSessionId,
+    reconnectable: bool,
+) -> Result<
+    Option<crate::durability::character_progression::CurrentCharacterGameplayFence>,
+    crate::durability::DurabilityError,
+> {
+    use crate::durability::character_authority::CharacterAuthorityError;
+    match admission
+        .root
+        .observe_current_gameplay_fence(admission.character, session, reconnectable)
+        .await
+    {
+        Ok(fence) => Ok(fence),
+        Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
+        Err(_) => Ok(None),
+    }
+}
+
+#[cfg(test)]
+pub(in crate::gameplay_transport) mod test_pause {
+    use std::sync::Arc;
+
+    #[derive(Clone, Copy, Debug, Eq, PartialEq)]
+    pub enum Read {
+        Mount,
+        Appearance,
+        AppearanceReread,
+        Expert,
+        Companion,
+        CompanionReread,
+    }
+
+    #[derive(Default)]
+    pub struct Pause {
+        pub reached: tokio::sync::Notify,
+        pub resume: tokio::sync::Notify,
+    }
+
+    tokio::task_local! {
+        pub static READ_PAUSE: (Read, Arc<Pause>);
+    }
+
+    pub async fn after_read(read: Read) {
+        if let Ok(Some(pause)) =
+            READ_PAUSE.try_with(|(wanted, pause)| (*wanted == read).then(|| Arc::clone(pause)))
+        {
+            pause.reached.notify_one();
+            pause.resume.notified().await;
+        }
+    }
+}

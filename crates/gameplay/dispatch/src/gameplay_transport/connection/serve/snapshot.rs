@@ -526,7 +526,11 @@ pub(super) async fn sessions<A: FreshAdmissionAuthority>(
         .domain_selected(oteryn_protocol_oteryn::pvp_expert::STATE_DOMAIN_EXPERT_FIGHT_MODES)
     {
         let state = authority
-            .observe_expert_modes(actor, admitted.game_session_id)
+            .observe_expert_modes(
+                actor,
+                admitted.game_session_id,
+                admitted.continuity.connection_generation,
+            )
             .await
             .ok_or(ServeEnd::Disconnected)?;
         let combat = &mut admitted.continuity.combat;

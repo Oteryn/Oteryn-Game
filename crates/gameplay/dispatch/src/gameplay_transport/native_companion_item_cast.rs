@@ -3,6 +3,7 @@
 //! The root supplies independently current acquisition restrictions; absence
 //! of the actual skull/group producer is a refusal before physical allocation.
 use super::*;
+use crate::durability::DurabilityError;
 use crate::durability::spell_item_transaction as item_tx;
 use crate::durability::spell_items_abi::SpellItemOperation;
 use crate::spell::companion_lifecycle::{AcquisitionOwnerFacts, CompanionSpawnReservation};
@@ -811,10 +812,10 @@ pub(super) async fn prepare(
     training_occurrence: BuildOccurrence,
     now: SemanticTimeMicros,
     rune: Option<&ItemSpellCastIntent>,
-    _draw: &mut (dyn FnMut(i64, i64) -> i64 + Send),
+    durable_restrictions: Option<&CorpseRestrictionRead>,
 ) -> Result<PreparedNativeCombatCast, SpellCastDisposition> {
     let restrictions =
-        read_current_restrictions(tx, root, authority, runtime, states, owned, now).await?;
+        current_corpse_restrictions(runtime, states, owned, now, durable_restrictions)?;
     let PreparedCorpseCompanion {
         target,
         mut cast,
@@ -848,37 +849,57 @@ pub(super) async fn prepare(
     });
     Ok(cast)
 }
-pub(super) async fn read_current_restrictions(
+pub(super) struct CorpseRestrictionRead {
+    group: crate::durability::spell_familiar_group::FamiliarGroupSnapshot,
+    black: bool,
+}
+
+pub(super) async fn read_corpse_restrictions(
     tx: &mut Transaction<'_, Postgres>,
     root: &crate::durability::DurabilityRoot,
     authority: &SpellItemAuthority,
+) -> Result<Option<CorpseRestrictionRead>, DurabilityError> {
+    let result = async {
+        let group = crate::durability::spell_familiar_group::read_current_group_in_transaction(
+            tx,
+            authority,
+            &crate::durability::fresh_admission::FreshAdmissionStore::from_root(root.clone()),
+            authority.game_session_id(),
+        )
+        .await?;
+        let (_, black) = crate::durability::pvp_live::read_expert_pvp_context_in_transaction(
+            tx, root, authority,
+        )
+        .await?;
+        Ok(CorpseRestrictionRead { group, black })
+    }
+    .await;
+    use item_tx::SpellItemError;
+    match result {
+        Ok(restrictions) => Ok(Some(restrictions)),
+        Err(SpellItemError::Rejected(_)) => Ok(None),
+        Err(SpellItemError::Durability(error)) => Err(error),
+        Err(SpellItemError::Database(error)) => Err(error.into()),
+        Err(_) => Err(DurabilityError::Unavailable),
+    }
+}
+
+pub(super) fn current_corpse_restrictions(
     runtime: &ChannelRuntimeV1,
     states: &ChannelSpellStates,
     owned: &OwnedCastFacts,
     now: SemanticTimeMicros,
+    durable_restrictions: Option<&CorpseRestrictionRead>,
 ) -> Result<AcquisitionOwnerFacts, SpellCastDisposition> {
     let b = owned.binding();
     let before = states
         .get(runtime, b.actor, b.session)
         .ok_or(SpellCastDisposition::Rejected)?;
-    let group = crate::durability::spell_familiar_group::read_current_group_in_transaction(
-        tx,
-        authority,
-        &crate::durability::fresh_admission::FreshAdmissionStore::from_root(root.clone()),
-        b.session,
-    )
-    .await
-    .map_err(|_| SpellCastDisposition::NotAvailable)?;
+    let CorpseRestrictionRead { group, black } =
+        durable_restrictions.ok_or(SpellCastDisposition::NotAvailable)?;
     let black = match owned.current_black_skull(now.get()) {
         Some(projection) => qualify_current_black_skull(Some(projection), b, now.get())?,
-        // Admitted USE has no cached skull projection. Read the existing PvP
-        // owner under this same current session/scope/Character transaction.
-        None => {
-            crate::durability::pvp_live::read_expert_pvp_context_in_transaction(tx, root, authority)
-                .await
-                .map_err(|_| SpellCastDisposition::NotAvailable)?
-                .1
-        }
+        None => *black,
     };
     Ok(AcquisitionOwnerFacts {
         mana: u64::from(before.vitals().mana),

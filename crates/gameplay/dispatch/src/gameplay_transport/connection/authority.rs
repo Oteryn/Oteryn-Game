@@ -1801,7 +1801,7 @@ pub trait FreshAdmissionAuthority {
         &self,
         _actor: ExactActorRef,
         _game_session_id: GameSessionId,
-        _command_id: u64,
+        _connection_generation: u64,
         _modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
     ) -> impl Future<Output = AttackIntentDisposition> {
         async { AttackIntentDisposition::Rejected }
@@ -1811,6 +1811,7 @@ pub trait FreshAdmissionAuthority {
         &self,
         _actor: ExactActorRef,
         _game_session_id: GameSessionId,
+        _connection_generation: u64,
     ) -> impl Future<Output = Option<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes>> {
         async { None }
     }

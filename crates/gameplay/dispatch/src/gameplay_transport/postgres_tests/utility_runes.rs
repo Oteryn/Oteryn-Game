@@ -59,6 +59,8 @@ enum Case {
     SummonLimit,
     Animate,
     AnimateBlackSkull,
+    AnimateControlLoss,
+    AnimateControlLossOnReread,
     NonCorpse,
 }
 
@@ -88,6 +90,16 @@ fn utility_runes_animate_real_dispatch_refuses_black_skull() -> TestResult {
     scenario(Case::AnimateBlackSkull)
 }
 
+#[test]
+fn utility_runes_animate_rechecks_control_after_skull_read_postgres() -> TestResult {
+    scenario(Case::AnimateControlLoss)
+}
+
+#[test]
+fn utility_runes_animate_rechecks_control_after_skull_reread_postgres() -> TestResult {
+    scenario(Case::AnimateControlLossOnReread)
+}
+
 fn scenario(case: Case) -> TestResult {
     if std::env::var_os("OTERYN_TEST_POSTGRES_ADMIN_URL").is_none() {
         return Ok(());
@@ -105,7 +117,7 @@ fn scenario(case: Case) -> TestResult {
 async fn run_case(admin: String, case: Case) -> TestResult {
     let animate = matches!(
         case,
-        Case::Animate | Case::AnimateBlackSkull | Case::NonCorpse
+        Case::Animate | Case::AnimateBlackSkull | Case::AnimateControlLoss | Case::AnimateControlLossOnReread | Case::NonCorpse
     );
     let committed = matches!(case, Case::Convince | Case::Animate);
     let harness = Harness::create_with_admission_seed(admin, "utility_runes", true, false).await?;
@@ -512,7 +524,29 @@ async fn run_case(admin: String, case: Case) -> TestResult {
         Ok::<_, Box<dyn std::error::Error>>(())
     };
     tokio::time::timeout(std::time::Duration::from_secs(60), async {
-        let (served, cast) = join_two(serving, casting).await;
+        let (served, cast) = if matches!(case, Case::AnimateControlLoss | Case::AnimateControlLossOnReread) {
+            use crate::gameplay_transport::character_gameplay_fence::test_pause::{Pause, READ_PAUSE, Read};
+            let point = if case == Case::AnimateControlLoss { Read::Companion } else { Read::CompanionReread };
+            let pause = std::sync::Arc::new(Pause::default());
+            let changing = async {
+                pause.reached.notified().await;
+                let mut runtime = owner.runtime.try_lock().map_err(|_| "skull read held the runtime")?;
+                runtime.record_control_loss(actor, session, crate::foundation::ControlLossMark {
+                    epoch: 1,
+                    grace_deadline: i64::MAX,
+                }).map_err(debug)?;
+                pause.resume.notify_one();
+                Ok::<_, Box<dyn std::error::Error>>(())
+            };
+            let ((served, cast), ()) = tokio::try_join!(
+                async { Ok(join_two(READ_PAUSE.scope((point, pause.clone()), serving), casting).await) },
+                changing,
+            )?;
+            owner.runtime.lock().await.restore_control(actor, session, 1).map_err(debug)?;
+            (served, cast)
+        } else {
+            join_two(serving, casting).await
+        };
         served?;
         cast
     })

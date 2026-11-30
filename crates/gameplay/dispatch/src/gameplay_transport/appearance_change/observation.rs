@@ -31,6 +31,16 @@ pub(super) enum ReadFailure {
     RespawnPending,
 }
 
+impl ReadFailure {
+    pub(super) fn retryable(&self) -> bool {
+        use crate::durability::{DurabilityError, SqlxFailureClass};
+        matches!(self,
+            Self::HouseAccessBusy
+            | Self::Durable(DurabilityError::RootUnavailable
+                | DurabilityError::Database(SqlxFailureClass::RetryableStatement)))
+    }
+}
+
 pub(in crate::gameplay_transport) async fn observe(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     observer: ExactActorRef,
@@ -89,6 +99,7 @@ pub(in crate::gameplay_transport) async fn observe_result(
             // before retry_durability can wait for the holder. Its durable reads
             // acquire with try_issue_root/try_issue_semantic_pass, never a wait.
             match failure {
+                Some(error) if error.retryable() => Err(crate::durability::DurabilityError::RootUnavailable),
                 Some(ReadFailure::Durable(error)) => Err(error),
                 Some(ReadFailure::HouseAccessBusy) => Ok(Err(ObservationError::HolderBusy)),
                 Some(ReadFailure::RespawnPending) => Ok(Err(ObservationError::RespawnPending)),
@@ -153,19 +164,6 @@ fn skip_entity(skipped: &mut Vec<wire::EntityRef>, entity: wire::EntityRef, reas
     skipped.push(entity);
 }
 
-async fn observation_fence(
-    admission: &ComposedFreshAdmission<'_, '_, '_>,
-    session: GameSessionId,
-    reconnectable: bool,
-) -> Result<Option<crate::durability::character_progression::CurrentCharacterGameplayFence>, crate::durability::DurabilityError> {
-    use crate::durability::character_authority::CharacterAuthorityError;
-    match admission.root.observe_current_gameplay_fence(admission.character, session, reconnectable).await {
-        Ok(fence) => Ok(fence),
-        Err(CharacterAuthorityError::Unavailable(error)) => Err(error),
-        Err(_) => Ok(None),
-    }
-}
-
 async fn observe_once(
     admission: &ComposedFreshAdmission<'_, '_, '_>,
     observer: ExactActorRef,
@@ -175,12 +173,31 @@ async fn observe_once(
     failure: &mut Option<ReadFailure>,
 ) -> Option<Observation> {
     let (context, content) = note_none(admission.appearance_context(), "content")?;
+    let (in_house, captured) = {
+        let runtime = admission.runtime.lock().await;
+        let states = admission.states.spell_states.lock().await;
+        let in_house = runtime.house_actor_state(observer, session).is_ok();
+        let now = admission.owner_now();
+        let (census, _) = note_none(house::census(&runtime, observer, session), "visibility reason=census_unavailable")?;
+        let players: Vec<_> = census.into_iter().filter_map(|(actor, session)| {
+            let session = session?;
+            let entity = wire::EntityRef {
+                identity: actor.placement_identity(),
+                generation: actor.actor_local_generation(),
+            };
+            entities.binary_search(&entity).ok()?;
+            if states.player_hidden_from(&runtime, observer, actor, now) {
+                return None;
+            }
+            Some((entity, actor, session, runtime.house_actor_state(actor, session).is_ok()))
+        }).collect();
+        (in_house, players)
+    };
     let own_fence = read_result(
-        observation_fence(admission, session, false).await,
+        super::super::character_gameplay_fence::observe(admission, session, false).await,
         failure,
         "fence",
     )?;
-    let in_house = admission.runtime.lock().await.house_actor_state(observer, session).is_ok();
     let own = read_state_result(
         house::read_state(admission, own_fence, content.earned_grant_keys(), in_house).await,
         failure,
@@ -194,11 +211,54 @@ async fn observe_once(
         ),
         "content",
     )?;
+
+    let mut appearances = BTreeMap::new();
+    for (entity, actor, target, house_custody) in captured {
+        let resolved = super::super::character_gameplay_fence::observe(admission, target, true).await;
+        if target != session && matches!(resolved, Ok(None)) {
+            continue;
+        }
+        let fence = read_result(resolved, failure, "fence")?;
+        if target == session && fence != own_fence {
+            return note_none(None, "fence");
+        }
+        if fence.runtime_scope != own_fence.runtime_scope
+            || fence.scope_ownership_generation != own_fence.scope_ownership_generation
+        {
+            continue;
+        }
+        let read = house::read_state(admission, fence, content.earned_grant_keys(), house_custody).await;
+        #[cfg(test)]
+        super::super::character_gameplay_fence::test_pause::after_read(
+            super::super::character_gameplay_fence::test_pause::Read::Appearance,
+        ).await;
+        let current = match read {
+            Ok(None) | Err(ReadFailure::RespawnPending) if target != session => continue,
+            result => read_state_result(result, failure)?,
+        };
+        let reread = house::read_state(admission, fence, content.earned_grant_keys(), house_custody).await;
+        #[cfg(test)]
+        super::super::character_gameplay_fence::test_pause::after_read(
+            super::super::character_gameplay_fence::test_pause::Read::AppearanceReread,
+        ).await;
+        let reread = match reread {
+            Ok(None) | Err(ReadFailure::RespawnPending) if target != session => continue,
+            result => read_state_result(result, failure)?,
+        };
+        if reread != current || (target == session && reread != own) {
+            return note_none(None, "revision");
+        }
+        appearances.insert(entity, (actor, target, house_custody, fence, reread));
+    }
+
     let runtime = admission.runtime.lock().await;
-    if !house::current_runtime_for_read(&runtime, observer, session, &own_fence, &content) {
+    let states = admission.states.spell_states.lock().await;
+    if !house::current_runtime_for_read(&runtime, observer, session, &own_fence, &content)
+        || runtime.house_actor_state(observer, session).is_ok() != in_house
+        || !super::super::character_gameplay_fence::current_activity_connection(admission, observer, &own_fence.item_fence())
+    {
         return note_none(None, "fence");
     }
-    let states = admission.states.spell_states.lock().await;
     let (census, hirelings) = note_none(
         house::census(&runtime, observer, session),
         "visibility reason=census_unavailable",
@@ -249,6 +309,7 @@ async fn observe_once(
             *actor,
             oteryn_simulation_determinism::SemanticTimeMicros::from_micros(now),
         ) {
+            skip_entity(&mut skipped, entity, "player_no_longer_visible");
             continue;
         }
         let Some(target_session) = *target_session else {
@@ -302,32 +363,35 @@ async fn observe_once(
             });
             continue;
         };
-        let fence = read_result(
-            observation_fence(admission, target_session, true)
-                .await,
-            failure,
-            "fence",
-        )?;
-        if target_session == session && fence != own_fence {
-            return note_none(None, "revision");
-        }
-        if fence.runtime_scope != own_fence.runtime_scope
-            || fence.scope_ownership_generation != own_fence.scope_ownership_generation
-        {
-            return note_none(None, "fence");
-        }
-        let in_house = runtime.house_actor_state(*actor, target_session).is_ok();
-        let current = match house::read_state(admission, fence, content.earned_grant_keys(), in_house).await {
-            // Another player between its durable death and the respawn placement has no
-            // observable appearance yet: it gets no binding, as a hidden player does, and
-            // the observer's projection is not lost to it.
-            Err(ReadFailure::RespawnPending) if target_session != session => {
-                skipped.push(entity);
-                continue;
+        let Some((read_actor, read_session, in_house, fence, current)) = appearances.get(&entity) else {
+            if target_session == session {
+                return note_none(None, "fence reason=observer_missing_appearance");
             }
-            result => read_state_result(result, failure)?,
+            skip_entity(&mut skipped, entity, "player_appearance_unavailable");
+            continue;
         };
-        let player = if in_house {
+        let lease_current = if *in_house {
+            runtime.house_actor_state(*actor, target_session)
+                .is_ok_and(|state| state.scope == fence.runtime_scope
+                    && state.generation == fence.scope_ownership_generation
+                    && state.lease.generation() == fence.character_lease_generation
+                    && state.lease.character_id().as_bytes() == fence.character_id.as_bytes())
+        } else {
+            runtime.bound_attacker_lease(*actor, target_session)
+                .is_ok_and(|lease| lease.generation() == fence.character_lease_generation
+                    && lease.character_id().as_bytes() == fence.character_id.as_bytes())
+        };
+        if *read_actor != *actor || *read_session != target_session || !lease_current
+            || runtime.house_actor_state(*actor, target_session).is_ok() != *in_house
+            || !super::super::character_gameplay_fence::current_activity_connection(admission, *actor, &fence.item_fence())
+        {
+            if target_session == session {
+                return note_none(None, "fence reason=observer_custody_changed");
+            }
+            skip_entity(&mut skipped, entity, "player_custody_changed");
+            continue;
+        }
+        let player = if *in_house {
             note_none(
                 states
                     .actors
@@ -344,13 +408,13 @@ async fn observe_once(
                 "visibility reason=player_state_missing",
             )?
         };
-        let (base, selection_revision) = super::catalogue::base(&content, &current);
+        let (base, selection_revision) = super::catalogue::base(&content, current);
         let mut look = wire::Look::Outfit {
             look_type: note_none(content.look_type(&base.outfit_key, current.sex), "content")?,
             colours: base.colours,
             addons: base.addons,
         };
-        let owned = if in_house {
+        let owned = if *in_house {
             note_none(
                 runtime
                     .house_actor_conditions_at(*actor, target_session, now)
@@ -418,18 +482,6 @@ async fn observe_once(
             look = wire::Look::EmptyOutfit;
         } else if let Some(temporary) = spell_look.or(owned_look) {
             look = temporary;
-        }
-        // The selection and root are re-read after observer preparation. Runtime pin,
-        // incarnation and condition state stay locked through this bounded DB read.
-        let reread = match house::read_state(admission, fence, content.earned_grant_keys(), in_house).await {
-            Err(ReadFailure::RespawnPending) if target_session != session => {
-                skipped.push(entity);
-                continue;
-            }
-            result => read_state_result(result, failure)?,
-        };
-        if reread != current {
-            return note_none(None, "revision");
         }
         bindings.push(wire::Binding {
             context,

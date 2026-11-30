@@ -21,7 +21,11 @@ where
         return Ok(());
     }
     let Some(state) = authority
-        .observe_expert_modes(session.actor, session.admitted.game_session_id)
+        .observe_expert_modes(
+            session.actor,
+            session.admitted.game_session_id,
+            session.generation,
+        )
         .await
     else {
         return Ok(());

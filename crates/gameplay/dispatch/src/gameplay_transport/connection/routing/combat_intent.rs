@@ -22,7 +22,7 @@ pub(in super::super) async fn route_expert_modes<A: FreshAdmissionAuthority>(
     match oteryn_protocol_oteryn::pvp_expert::decode_expert_fight_modes(command.payload) {
         Ok(modes) if admitted_rate => Dispatch::Attack(
             authority
-                .expert_fight_modes(actor, admitted.game_session_id, command.command_id, modes)
+                .expert_fight_modes(actor, admitted.game_session_id, admitted.continuity.connection_generation, modes)
                 .await,
         ),
         _ => Dispatch::Unregistered,

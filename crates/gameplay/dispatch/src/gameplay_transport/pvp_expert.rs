@@ -1,7 +1,8 @@
 //! Session-owned expert fight modes. World and skull facts always come from fenced SQL reads.
-use super::ComposedFreshAdmission;
-use crate::durability::{DurabilityError, pvp_live, spell_item_transaction as item_tx};
-use crate::foundation::{ChannelRuntimeV1, CommandId, CommandRef, ExactActorRef, GameSessionId};
+use super::{AdmissionRefusal, AdmissionRetryBudget, ComposedFreshAdmission};
+use crate::durability::item_transfer::CurrentCharacterItemFence;
+use crate::durability::{DurabilityError, SqlxFailureClass, pvp_live};
+use crate::foundation::{ChannelRuntimeV1, ExactActorRef, GameSessionId};
 use oteryn_gameplay_combat_rules::pvp::{ExpertMode as RuleMode, WorldPvpType};
 use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
 use oteryn_protocol_oteryn::pvp_expert::{ExpertFightModes, ExpertMode};
@@ -19,84 +20,60 @@ pub(super) fn effective_mode(mode: ExpertMode, black: bool) -> RuleMode {
 impl ComposedFreshAdmission<'_, '_, '_> {
     async fn expert_context(
         &self,
-        runtime: &ChannelRuntimeV1,
-        actor: ExactActorRef,
         session: GameSessionId,
-        command_id: u64,
-        permit: &crate::durability::spell_owner_commit::SpellLanePermit,
-    ) -> Option<(WorldPvpType, bool)> {
-        runtime.player_control_facts(actor, session).ok()?;
-        let fence = self.current_quest_fence(session).await.ok()??;
-        let command = CommandRef::new(session, CommandId::new(command_id).ok()?);
-        let pass = self.root.try_issue_semantic_pass().ok()?;
-        let mut context = (self, runtime);
-        pass.run_with_context(&mut context, move |holder, deadline, ctx| {
-            Box::pin(async move {
-                let (owner, runtime) = ctx;
-                let mut tx = item_tx::begin_spell_owner_transaction(holder, deadline).await?;
-                let authority = item_tx::assert_spell_item_authority_in_transaction(
-                    &mut tx,
-                    permit,
-                    owner.root,
-                    owner.character,
-                    owner.holder,
-                    &fence.item_fence(),
-                    command,
-                    runtime.content_pin().server_artifact_digest(),
+        connection_generation: u64,
+    ) -> Option<(CurrentCharacterItemFence, WorldPvpType, bool)> {
+        let retry = AdmissionRetryBudget::for_command(self.root);
+        loop {
+            let result = async {
+                let Some(fence) =
+                    super::character_gameplay_fence::observe(self, session, false).await?
+                else {
+                    return Ok(None);
+                };
+                if fence.connection_generation.get() != connection_generation {
+                    return Ok(None);
+                }
+                let fence = fence.item_fence();
+                Ok(pvp_live::observe_expert_pvp_context(
+                    self.root,
+                    self.character,
+                    self.holder,
+                    fence,
                 )
-                .await
-                .map_err(|_| DurabilityError::Unavailable)?;
-                let facts = pvp_live::read_expert_pvp_context_in_transaction(
-                    &mut tx, owner.root, &authority,
-                )
-                .await
-                .map_err(|_| DurabilityError::Unavailable)?;
-                tx.rollback().await?;
-                Ok(facts)
-            })
-        })
-        .await
-        .ok()
+                .await?
+                .map(|(world, black)| (fence, world, black)))
+            }
+            .await;
+            match result {
+                Ok(value) => return value,
+                Err(
+                    DurabilityError::RootUnavailable
+                    | DurabilityError::Database(SqlxFailureClass::RetryableStatement),
+                ) => {
+                    if !retry
+                        .retries_unavailable(AdmissionRefusal::Unavailable)
+                        .await
+                    {
+                        return None;
+                    }
+                }
+                Err(_) => return None,
+            }
+        }
     }
 
     pub(super) async fn set_expert_fight_modes(
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
-        command_id: u64,
-        mut modes: ExpertFightModes,
+        connection_generation: u64,
+        modes: ExpertFightModes,
     ) -> AttackIntentDisposition {
-        let Some(permit) = self.spell_lane_permit().await else {
-            return AttackIntentDisposition::Rejected;
-        };
-        let runtime = self.runtime.lock().await;
-        let states = self.states.spell_states.lock().await;
-        if states.get(&runtime, actor, session).is_none() {
-            return AttackIntentDisposition::Rejected;
-        }
-        let Some((world, black)) = self
-            .expert_context(&runtime, actor, session, command_id, &permit)
-            .await
-        else {
-            return AttackIntentDisposition::Rejected;
-        };
-        // Global fixes Hardcore to Red Fist; ignore the requested expert choice there.
-        if world == WorldPvpType::Hardcore {
-            modes.expert = ExpertMode::RedFist;
-            modes.modes.secure = false;
-        } else if world == WorldPvpType::Optional {
-            // Expert controls are disabled outside Open PvP; ignore the requested choice.
-            modes.expert = ExpertMode::Dove;
-        } else if black && modes.expert == ExpertMode::RedFist {
-            return AttackIntentDisposition::Rejected;
-        }
-        // No combat/skull lock on switching to peaceful modes is supported by the references.
         if self
-            .states
-            .attack
-            .lock()
+            .apply_expert_fight_modes(actor, session, connection_generation, Some(modes))
             .await
-            .set_expert_modes(&runtime, actor, session, modes)
+            .is_some()
         {
             AttackIntentDisposition::Ok
         } else {
@@ -108,16 +85,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
+        connection_generation: u64,
     ) -> Option<ExpertFightModes> {
-        let permit = self.spell_lane_permit().await?;
+        self.apply_expert_fight_modes(actor, session, connection_generation, None)
+            .await
+    }
+
+    async fn apply_expert_fight_modes(
+        &self,
+        actor: ExactActorRef,
+        session: GameSessionId,
+        connection_generation: u64,
+        requested: Option<ExpertFightModes>,
+    ) -> Option<ExpertFightModes> {
+        let (fence, world, black) = self.expert_context(session, connection_generation).await?;
+        #[cfg(test)]
+        super::character_gameplay_fence::test_pause::after_read(
+            super::character_gameplay_fence::test_pause::Read::Expert,
+        )
+        .await;
+        // The observation can race a mode command. Read the flags and normalize
+        // them in the same runtime turn that publishes the result.
         let runtime = self.runtime.lock().await;
         let states = self.states.spell_states.lock().await;
+        let mut attack = self.states.attack.lock().await;
+        if !current_actor(&runtime, actor, &fence)
+            || !super::character_gameplay_fence::current_activity_connection(self, actor, &fence)
+        {
+            return None;
+        }
         states.get(&runtime, actor, session)?;
-        let mut modes = self.states.attack.lock().await.expert_modes(actor, session);
-        // Read the current World contract and skull together under the existing deadline.
-        let (world, black) = self
-            .expert_context(&runtime, actor, session, 1, &permit)
-            .await?;
+        let mut modes = requested.unwrap_or_else(|| attack.expert_modes(actor, session));
         match world {
             WorldPvpType::Hardcore => {
                 modes.expert = ExpertMode::RedFist;
@@ -125,17 +123,37 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             WorldPvpType::Optional => modes.expert = ExpertMode::Dove,
             WorldPvpType::Open if black && modes.expert == ExpertMode::RedFist => {
+                if requested.is_some() {
+                    return None;
+                }
                 modes.expert = ExpertMode::Dove;
             }
             WorldPvpType::Open => {}
         }
-        self.states
-            .attack
-            .lock()
-            .await
+        attack
             .set_expert_modes(&runtime, actor, session, modes)
             .then_some(modes)
     }
+}
+
+pub(super) fn current_actor(
+    runtime: &ChannelRuntimeV1,
+    actor: ExactActorRef,
+    fence: &CurrentCharacterItemFence,
+) -> bool {
+    let session = fence.game_session_id;
+    runtime.owner_fence().is_ok()
+        && runtime.binding().runtime_scope() == fence.runtime_scope
+        && runtime.binding().scope_generation() == fence.scope_ownership_generation
+        && runtime
+            .player_control_facts(actor, session)
+            .is_ok_and(|facts| facts.control_loss.is_none())
+        && runtime
+            .bound_attacker_lease(actor, session)
+            .is_ok_and(|lease| {
+                lease.generation() == fence.character_lease_generation
+                    && lease.character_id().as_bytes() == fence.character_id.as_bytes()
+            })
 }
 
 #[cfg(test)]

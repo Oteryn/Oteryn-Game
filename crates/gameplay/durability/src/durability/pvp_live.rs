@@ -7,7 +7,7 @@ use super::spell_field_policy::{
 };
 use super::spell_item_transaction::{SpellItemAuthority, SpellItemError, check_transaction};
 use super::{DurabilityError, DurabilityRoot};
-use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId};
+use crate::foundation::{ChannelRuntimeV1, CommandRef, ExactActorRef, GameSessionId, RuntimeScopeRefV1};
 use oteryn_gameplay_combat_rules::pvp::{PvpRelation, WorldPvpType};
 use sqlx::{Postgres, Row, Transaction};
 
@@ -26,21 +26,58 @@ pub async fn read_expert_pvp_context_in_transaction(
     authority: &SpellItemAuthority,
 ) -> Result<(WorldPvpType, bool)> {
     check_transaction(tx, authority).await?;
-    let policy = read_published_world_policy_in_transaction(
-        tx,
-        root,
-        authority.runtime_scope(),
-        authority.scope_generation(),
-    )
-    .await?
-    .ok_or_else(refused)?;
+    read_expert_pvp_context(
+        tx, root, authority.runtime_scope(), authority.scope_generation(), authority.character_id_bytes(),
+    ).await
+}
+
+/// An observation of policy and skull under one current gameplay snapshot.
+/// Fight modes are runtime state, so this read requires no spell writer lane.
+pub async fn observe_expert_pvp_context(
+    root: &DurabilityRoot,
+    recovery: &super::character_authority::ReconciledCharacterAuthority<'_, '_>,
+    node: &super::runtime_scope_assignment::NodeIncarnationProof,
+    fence: super::item_transfer::CurrentCharacterItemFence,
+) -> std::result::Result<Option<(WorldPvpType, bool)>, DurabilityError> {
+    let recovery = recovery.record_for(root).map_err(|_| DurabilityError::CommitRejected)?;
+    let root = root.clone();
+    let node = node.clone();
+    root.try_issue_semantic_pass()?.run(move |holder, deadline| Box::pin(async move {
+        let mut tx = super::db::begin_observation_transaction(holder, deadline).await?;
+        super::character_authority::observe_recovery_fence(&mut tx, &recovery).await?;
+        if super::character_progression::observe_item_only_fence(&mut tx, &fence, &node).await?.is_err() {
+            return Ok(None);
+        }
+        let result = read_expert_pvp_context(
+            &mut tx, &root, fence.runtime_scope, fence.scope_ownership_generation.get(),
+            *fence.character_id.as_bytes(),
+        ).await.map_err(|error| match error {
+            SpellItemError::Durability(error) => error,
+            SpellItemError::Database(error) => error.into(),
+            _ => DurabilityError::CommitRejected,
+        })?;
+        super::db::commit_semantic_transaction(tx, deadline).await?;
+        Ok(Some(result))
+    })).await
+}
+
+async fn read_expert_pvp_context(
+    tx: &mut Transaction<'_, Postgres>,
+    root: &DurabilityRoot,
+    scope: RuntimeScopeRefV1,
+    generation: u64,
+    character: [u8; 16],
+) -> Result<(WorldPvpType, bool)> {
+    let policy = read_published_world_policy_in_transaction(tx, root, scope, generation)
+        .await?
+        .ok_or_else(refused)?;
     let world = match policy.bind(tx).mode() {
         FieldWorldType::NoPvp => WorldPvpType::Optional,
         FieldWorldType::Pvp => WorldPvpType::Open,
         FieldWorldType::PvpEnforced => WorldPvpType::Hardcore,
     };
     let black = sqlx::query_scalar("SELECT EXISTS(SELECT 1 FROM game_character_pvp_state WHERE character_id=encode($1,'hex')::uuid AND skull=2 AND skull_until>clock_timestamp())")
-        .bind(authority.character_id_bytes().as_slice()).fetch_one(&mut **tx).await?;
+        .bind(character.as_slice()).fetch_one(&mut **tx).await?;
     Ok((world, black))
 }
 

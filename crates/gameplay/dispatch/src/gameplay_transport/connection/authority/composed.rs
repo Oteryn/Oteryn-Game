@@ -1848,10 +1848,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
-        command_id: u64,
+        connection_generation: u64,
         modes: oteryn_protocol_oteryn::pvp_expert::ExpertFightModes,
     ) -> oteryn_protocol_oteryn::attack::AttackIntentDisposition {
-        self.set_expert_fight_modes(actor, session, command_id, modes)
+        self.set_expert_fight_modes(actor, session, connection_generation, modes)
             .await
     }
 
@@ -1859,15 +1859,10 @@ impl FreshAdmissionAuthority for ComposedFreshAdmission<'_, '_, '_> {
         &self,
         actor: ExactActorRef,
         session: GameSessionId,
+        connection_generation: u64,
     ) -> Option<oteryn_protocol_oteryn::pvp_expert::ExpertFightModes> {
-        AdmissionRetryBudget::for_command(self.root)
-            .retry_unavailable(async || {
-                self.observe_expert_fight_modes(actor, session)
-                    .await
-                    .ok_or(AdmissionRefusal::Unavailable)
-            })
+        self.observe_expert_fight_modes(actor, session, connection_generation)
             .await
-            .ok()
     }
 
     async fn observe_combat_state(

@@ -8,6 +8,7 @@ use super::fixture::{Harness, debug, id, run};
 use super::{Dependencies, TestResult};
 use crate::content::bosses::activity_template::PinnedActivitySourceRoom;
 use crate::foundation::{ChannelContentPin, MovementLocalPosition};
+use crate::gameplay_transport::character_gameplay_fence::test_pause::{Pause, READ_PAUSE, Read};
 use crate::gameplay_transport::connection::{
     FirstEntryOutcome, FreshAdmissionAuthority, UseCommand,
 };
@@ -76,6 +77,8 @@ fn native_soulpit_scenario(
 #[derive(Clone, Copy)]
 enum G36Case {
     Entry,
+    Dismount,
+    Interleave(Read, bool),
     Constraint,
     FailedRead,
 }
@@ -90,6 +93,36 @@ fn g36_soulpit_first_wire_command_enters_instance_postgres() -> TestResult {
 }
 
 #[test]
+fn g36_soulpit_wire_dismount_uses_activity_custody_postgres() -> TestResult {
+    g36_soulpit_scenario(G36Case::Dismount)
+}
+
+#[test]
+fn g36_soulpit_mount_rechecks_control_after_appearance_read_postgres() -> TestResult {
+    g36_soulpit_scenario(G36Case::Interleave(Read::Mount, false))
+}
+
+#[test]
+fn g36_soulpit_appearance_rechecks_control_after_read_postgres() -> TestResult {
+    g36_soulpit_scenario(G36Case::Interleave(Read::Appearance, false))
+}
+
+#[test]
+fn g36_soulpit_appearance_rechecks_control_after_reread_postgres() -> TestResult {
+    g36_soulpit_scenario(G36Case::Interleave(Read::AppearanceReread, false))
+}
+
+#[test]
+fn g36_soulpit_expert_observation_rechecks_control_postgres() -> TestResult {
+    g36_soulpit_scenario(G36Case::Interleave(Read::Expert, false))
+}
+
+#[test]
+fn g36_soulpit_expert_command_rechecks_control_postgres() -> TestResult {
+    g36_soulpit_scenario(G36Case::Interleave(Read::Expert, true))
+}
+
+#[test]
 fn g36_soulpit_constraint_refusal_keeps_connection_postgres() -> TestResult {
     g36_soulpit_scenario(G36Case::Constraint)
 }
@@ -97,6 +130,70 @@ fn g36_soulpit_constraint_refusal_keeps_connection_postgres() -> TestResult {
 #[test]
 fn g36_soulpit_failed_read_is_retryable_postgres() -> TestResult {
     g36_soulpit_scenario(G36Case::FailedRead)
+}
+
+async fn g36_interleave_read(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    admitted: crate::gameplay_transport::connection::AdmittedSession,
+    point: Read,
+    setting_modes: bool,
+) -> TestResult {
+    use oteryn_protocol_oteryn::attack::AttackIntentDisposition;
+    let actor = admitted.runtime_actor.ok_or("activity actor")?;
+    let session = admitted.game_session_id;
+    let generation = admitted.continuity.connection_generation;
+    if point == Read::Expert {
+        let scope = admitted.item_fence.ok_or("scope fence")?.runtime_scope;
+        let store = crate::durability::admission_authority_guards::AdmissionGuardStore::from_root(h.root.clone());
+        use crate::foundation::admission_authority_publication::{AdmissionAuthorityGuardKeyV1, AdmissionAuthorityGuardStateV1};
+        let guard = store.load(&[AdmissionAuthorityGuardKeyV1::Runtime(scope)]).await?
+            .into_iter().next().flatten().ok_or("scope guard")?;
+        let AdmissionAuthorityGuardStateV1::Runtime { world_policy_revision, .. } = guard.state else {
+            return Err("scope guard must name the policy".into());
+        };
+        sqlx::query("INSERT INTO game_control_field_policy_grants VALUES(session_user,encode($1,'hex')::uuid,$2) ON CONFLICT DO NOTHING")
+            .bind(scope.world_id().as_bytes().as_slice()).bind(&world_policy_revision).execute(&h.pool).await?;
+        sqlx::query("INSERT INTO game_spell_field_world_policies(world_id,world_policy_revision,world_type,protection_level,in_fight_ms,source_pin,control_role,decision_identity) VALUES(encode($1,'hex')::uuid,$2,2,8,60000,'99902524e052f37574194466c2949c576e4ab269',session_user,'g36-expert-fixture') ON CONFLICT DO NOTHING")
+            .bind(scope.world_id().as_bytes().as_slice()).bind(&world_policy_revision).execute(&h.pool).await?;
+    }
+    let pause = std::sync::Arc::new(Pause::default());
+    let reading = READ_PAUSE.scope((point, pause.clone()), async {
+        match point {
+            Read::Mount => owner.mount(actor, UseCommand { game_session_id: session,
+                command_id: admitted.continuity.next_command_id, item_fence: admitted.item_fence }, false).await == Some(true),
+            Read::Appearance | Read::AppearanceReread => owner.appearance_observation_projected_result(
+                actor, session, false, vec![oteryn_protocol_oteryn::appearance::EntityRef {
+                    identity: actor.placement_identity(), generation: actor.actor_local_generation(),
+                }],
+            ).await.is_ok(),
+            Read::Expert if setting_modes => owner.expert_fight_modes(
+                actor, session, generation, oteryn_protocol_oteryn::pvp_expert::ExpertFightModes::default(),
+            ).await == AttackIntentDisposition::Ok,
+            Read::Expert => owner.observe_expert_modes(actor, session, generation).await.is_some(),
+            Read::Companion | Read::CompanionReread => false,
+        }
+    });
+    let mut reading = std::pin::pin!(reading);
+    let accepted = tokio::time::timeout(std::time::Duration::from_secs(10), async {
+        tokio::select! {
+            accepted = reading.as_mut() => {
+                return Err(format!("{point:?} finished before its read barrier (accepted={accepted})").into());
+            }
+            () = pause.reached.notified() => {}
+        }
+        {
+            let mut runtime = owner.runtime.try_lock().map_err(|_| "SQL held the activity runtime")?;
+            runtime.record_control_loss(actor, session, crate::foundation::ControlLossMark {
+                epoch: 1,
+                grace_deadline: i64::MAX,
+            }).map_err(debug)?;
+        }
+        pause.resume.notify_one();
+        Ok::<_, Box<dyn std::error::Error>>(reading.await)
+    }).await??;
+    assert!(!accepted, "{point:?} must re-prove player control before publishing");
+    Ok(())
 }
 
 async fn g36_refusal_then_next_command(
@@ -193,7 +290,8 @@ async fn g36_refusal_then_next_command(
     let expected = match case {
         G36Case::Constraint => UseDisposition::Rejected,
         G36Case::FailedRead => UseDisposition::Retryable,
-        G36Case::Entry => return Err("expected a refusal scenario".into()),
+        G36Case::Entry | G36Case::Dismount | G36Case::Interleave(..) =>
+            return Err("expected a refusal scenario".into()),
     };
     assert_eq!(replies?, [expected, UseDisposition::Committed]);
     let counts: (i64, i64) = sqlx::query_as(
@@ -253,8 +351,15 @@ fn run_native_soulpit_scenario(
                 )
                 .map_err(debug)?;
             // Issue all ready/session proofs after native catalogue parsing.
-            let h = Harness::create_with_admission_seed(admin, "srx3_soulpit_native", false, false)
-                .await?;
+            let needs_appearance = matches!(g36, Some(G36Case::Dismount | G36Case::Interleave(
+                Read::Mount | Read::Appearance | Read::AppearanceReread, _,
+            )));
+            // Appearance requires a sex-bearing Character creation receipt.
+            let h = if needs_appearance {
+                Harness::create_quest_reward(admin, "srx3_soulpit_native", true).await?
+            } else {
+                Harness::create_with_admission_seed(admin, "srx3_soulpit_native", false, false).await?
+            };
             let result: TestResult = async {
             super::reset();
             let evidence = super::house_transfer_fixtures::RecoverySource::start(&h).await?;
@@ -323,6 +428,14 @@ fn run_native_soulpit_scenario(
                 let runtime = owner.runtime.lock().await;
                 let offers = crate::gameplay_transport::world_required_capabilities::with_native_map_presentation_offer(
                     owner.offered_capabilities(),Some(active),Some(&room),runtime.content_pin());
+                let offers = if matches!(g36, Some(G36Case::Dismount)) {
+                    static MOTION_OFFERS: std::sync::OnceLock<Vec<crate::gameplay_transport::capabilities::OfferedCapability>> = std::sync::OnceLock::new();
+                    MOTION_OFFERS.get_or_init(|| {
+                        crate::gameplay_transport::appearance_change::offer::offered(offers, owner.appearance_available())
+                    }).as_slice()
+                } else {
+                    offers
+                };
                 owner.required_capabilities = crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(
                     &[11,18,30],runtime.binding().runtime_scope(),runtime.binding().scope_generation().get(),"policy-1",offers)
                     .map_err(debug)?;
@@ -347,7 +460,11 @@ fn run_native_soulpit_scenario(
             // This native scene exercises inventory, combat, map, presentation,
             // Source surfaces/icons and their dependencies. Unrelated feature
             // providers are not installed by this focused fixture.
-            let supported = [4,6,7,10,11,12,15,17,18,23,30,92,117,370,371,385];
+            let mut supported = vec![4,6,7,10,11,12,15,17,18,23,30,92,117,370,371,385];
+            if matches!(g36, Some(G36Case::Dismount)) {
+                supported.extend([13, 25, oteryn_protocol_oteryn::actor_motion::CAPABILITY_ACTOR_MOTION_V1]);
+                supported.sort_unstable();
+            }
             admitted.continuity.selected_capabilities =
                 crate::gameplay_transport::connection::fresh_capability_selection(&owner, &supported)
                     .await.ok_or("native selection")?;
@@ -598,6 +715,25 @@ fn run_native_soulpit_scenario(
                 let core: (i64, i16, bool) = sqlx::query_as("SELECT quantity, lifecycle, EXISTS(SELECT 1 FROM game_item_container_entries e WHERE e.item_instance_id=i.item_instance_id) FROM game_item_instances i WHERE item_instance_id=encode($1,'hex')::uuid")
                     .bind(id(71).as_slice()).fetch_one(&h.pool).await?;
                 assert_eq!(core, (0, 2, false));
+                if matches!(g36, Some(G36Case::Dismount | G36Case::Interleave(..))) {
+                    let fence = admitted.item_fence.ok_or("destination fence")?;
+                    let registered = owner.activity_runtimes
+                        .get(fence.runtime_scope, fence.scope_ownership_generation.get())
+                        .ok_or("native Instance")?;
+                    let destination = owner.runtime_view(&registered);
+                    if let Some(G36Case::Interleave(point, setting_modes)) = g36 {
+                        g36_interleave_read(&h, &destination, admitted, point, setting_modes).await?;
+                    } else {
+                        use oteryn_protocol_oteryn::actor_motion::{COMMAND_TYPE_MOUNT, encode_mount};
+                        assert!(admitted.continuity.selected_capabilities.command_selected(COMMAND_TYPE_MOUNT));
+                        let command = admitted.continuity.next_command_id;
+                        let (status, _, _, _) = super::guild_wire_fixtures::exchange_capture(
+                            &destination, &mut admitted, command, COMMAND_TYPE_MOUNT,
+                            |_| Ok(encode_mount(false)), false, &mut Vec::new(),
+                        ).await?;
+                        assert_eq!(status, oteryn_protocol_oteryn::CommandStatus::Accepted);
+                    }
+                }
                 return Ok(());
             }
             assert!(matches!(
