@@ -74,3 +74,10 @@ fn npc_shop_postgres_sell_all_can_include_equipped_items() -> TestResult {
         scenario_for(ShopScenario::EquippedSale)
     })
 }
+
+#[test]
+fn suspended_featherweight_refuses_npc_purchase() -> TestResult {
+    super::kill_reward_e2e_fixtures::scenario_thread::run("npc-buy-suspended", || {
+        scenario_for(ShopScenario::SuspendedCapacity)
+    })
+}

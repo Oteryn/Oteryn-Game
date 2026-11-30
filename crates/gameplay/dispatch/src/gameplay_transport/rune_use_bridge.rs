@@ -182,6 +182,26 @@ fn target(
     if position.is_some_and(|p| p.floor != caster.position().floor) {
         return Err(UseDisposition::TargetIllegal);
     }
+    // Crystal 201189f8 Actions::useItemEx checks reach before resolving its target.
+    let damage_to_player = selects_player_for_damage(spell);
+    if damage_to_player
+        && original.use_with.is_none()
+        && let (Some(target), Some(profile)) = (position, spell.authored.as_ref())
+    {
+        use oteryn_gameplay_spell_rules::dispatch_plans::cast_legality::{
+            PositionRefusal, reach_refusal,
+        };
+        let from = caster.position();
+        match reach_refusal(
+            profile,
+            (from.x, from.y, from.floor),
+            (target.x, target.y, target.floor),
+        ) {
+            Some(PositionRefusal::Range) => return Err(UseDisposition::TooFar),
+            Some(PositionRefusal::Spatial) => return Err(UseDisposition::TargetIllegal),
+            None => (),
+        }
+    }
     let entities = runtime.visible_entities();
     let census = runtime
         .positioned_actor_census()
@@ -191,7 +211,6 @@ fn target(
         crate::spell::Carrier::Rune { item: 3152, .. }
     );
     let heals_player = original.use_with.is_some() && player_support_rune(spell);
-    let damage_to_player = selects_player_for_damage(spell);
     let entity = |a: ExactActorRef| {
         entities
             .creatures
@@ -235,7 +254,7 @@ fn target(
                 return Err(UseDisposition::NoTarget);
             }
             runtime
-                .current_top_actor_on_cell_matching(at, |a| {
+                .current_bottom_actor_on_cell_matching(at, |a| {
                     visible_actor(a)
                         && (a == actor
                             || entity(a).is_some()
@@ -318,6 +337,65 @@ pub(super) fn spell_disposition(disposition: SpellCastDisposition) -> UseDisposi
 }
 
 impl ComposedFreshAdmission<'_, '_, '_> {
+    fn rune_target(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &super::actor_spell::ChannelSpellStates,
+        actor: ExactActorRef,
+        spell: &SpellDefinition,
+        intent: UseIntent,
+        fence: crate::durability::item_transfer::CurrentCharacterItemFence,
+    ) -> Result<(SpellTarget, LegacyRuneUse), UseDisposition> {
+        let frame = self
+            .wire_position_frame(runtime)
+            .ok_or(UseDisposition::Rejected)?;
+        let now = self.owner_now();
+        let staff_access = self.states.staff_world.group(actor) >= 4;
+        target(runtime, actor, spell, intent, fence, frame, |target| {
+            !states.player_hidden_from(runtime, actor, target, now)
+                && (target == actor
+                    || staff_access
+                    || (!runtime
+                        .actor_staff_visibility(target)
+                        .is_ok_and(|flags| flags.0)
+                        && states.native_actor_invisible(runtime, target, None, now) != Some(true)))
+        })
+    }
+
+    pub(in crate::gameplay_transport) fn reprove_offensive_rune_tile(
+        &self,
+        runtime: &ChannelRuntimeV1,
+        states: &super::actor_spell::ChannelSpellStates,
+        actor: ExactActorRef,
+        spell: &SpellDefinition,
+        legacy: &LegacyRuneUse,
+    ) -> Result<(), UseDisposition> {
+        if legacy.original.use_with.is_none()
+            && legacy.original.use_with_position.is_some()
+            && selects_player_for_damage(spell)
+        {
+            if !states.current_cooldown_transport(
+                actor,
+                legacy.fence.game_session_id,
+                legacy.fence.connection_generation.get(),
+            ) {
+                return Err(UseDisposition::Rejected);
+            }
+            let (_, current) = self.rune_target(
+                runtime,
+                states,
+                actor,
+                spell,
+                legacy.original.clone(),
+                legacy.fence,
+            )?;
+            if current.creature != legacy.creature {
+                return Err(UseDisposition::TargetIllegal);
+            }
+        }
+        Ok(())
+    }
+
     pub(super) async fn use_legacy_rune(
         &self,
         actor: ExactActorRef,
@@ -499,21 +577,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             if !visible {
                 return Some(outcome(UseDisposition::TargetIllegal));
             }
-            let Some(frame) = self.wire_position_frame(&runtime) else {
-                return Some(outcome(UseDisposition::Rejected));
-            };
-            let now = self.owner_now();
-            let show_ghosts = self.states.staff_world.group(actor) >= 4;
-            let visible_actor = |target| {
-                !states.player_hidden_from(&runtime, actor, target, now)
-                    && (target == actor
-                        || show_ghosts
-                        || !runtime
-                            .actor_staff_visibility(target)
-                            .is_ok_and(|flags| flags.0))
-            };
             let (mapped, legacy) =
-                match target(&runtime, actor, spell, intent, fence, frame, visible_actor) {
+                match self.rune_target(&runtime, &states, actor, spell, intent, fence) {
                     Ok(value) => value,
                     Err(reason) => return Some(outcome(reason)),
                 };

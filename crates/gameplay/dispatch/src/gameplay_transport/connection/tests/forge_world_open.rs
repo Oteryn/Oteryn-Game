@@ -3,6 +3,7 @@ use crate::durability::DurabilityError;
 use crate::gameplay_transport::capabilities::BUNDLE_WORLD_OFFERED_CAPABILITIES;
 use crate::gameplay_transport::forge_world_open::{inspect_tile, reachable_tile};
 use crate::gameplay_transport::item_view::ViewItem;
+use crate::gameplay_transport::session_ingress::SessionCommands;
 use crate::map::{
     overlay::TilePos,
     view::{ComposedEntry, ComposedTile, EntryFacts, EntrySource},
@@ -39,6 +40,8 @@ struct ForgeAuthority {
     at: ActorPosition,
     tiles: [ComposedTile; 3],
     holder_busy: bool,
+    commands: SessionCommands,
+    input_calls: Cell<usize>,
     calls: Cell<usize>,
     training_calls: Cell<usize>,
 }
@@ -49,6 +52,15 @@ impl FreshAdmissionAuthority for ForgeAuthority {
         _: FreshAdmissionAttempt<'_>,
     ) -> Result<AdmittedSession, AdmissionRefusal> {
         Err(AdmissionRefusal::Unavailable)
+    }
+
+    fn session_commands(&self) -> Option<&SessionCommands> {
+        Some(&self.commands)
+    }
+
+    async fn enter_input(&self, _: GameSessionId) -> Option<InputPermit<'_>> {
+        self.input_calls.set(self.input_calls.get() + 1);
+        Some(InputPermit::ungated())
     }
 
     async fn observe(&self, _: ExactActorRef) -> Option<WorldSpatialObservation> {
@@ -192,6 +204,8 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
                         },
                         tiles: [tile(FORGE_POS)?, tile(other_floor)?, tile(farther)?],
                         holder_busy: busy,
+                        commands: SessionCommands::default(),
+                        input_calls: Cell::new(0),
                         calls: Cell::new(0),
                         training_calls: Cell::new(0),
                     };
@@ -244,4 +258,112 @@ fn forge_world_open_real_dispatch() -> Result<(), Box<dyn Error + Send + Sync>> 
         .join()
         .map_err(|_| "forge dispatch thread")??;
     Ok(())
+}
+
+#[test]
+fn forge_world_open_resume_rejects_malformed_before_gameplay()
+-> Result<(), Box<dyn Error + Send + Sync>> {
+    resumed_malformed_forge(FULL, CommandStatus::Rejected, &[])
+}
+
+#[test]
+fn forge_world_open_resume_replies_unavailable_with_either_capability_missing()
+-> Result<(), Box<dyn Error + Send + Sync>> {
+    for supported in [&FULL[..5], &[4, 6, 12, 14, CAPABILITY_FORGE_WORLD_OPEN_V1]] {
+        resumed_malformed_forge(
+            supported,
+            CommandStatus::Accepted,
+            &Status::Unavailable.encode(),
+        )?;
+    }
+    Ok(())
+}
+
+fn resumed_malformed_forge(
+    supported: &'static [u32],
+    status: CommandStatus,
+    expected_payload: &[u8],
+) -> Result<(), Box<dyn Error + Send + Sync>> {
+    std::thread::scope(|scope| {
+        std::thread::Builder::new()
+            .stack_size(64 << 20)
+            .spawn_scoped(scope, || {
+                run(async {
+                    let authority = ForgeAuthority {
+                        at: ActorPosition {
+                            x: 100,
+                            y: 100,
+                            floor: 7,
+                        },
+                        tiles: [tile(FORGE_POS)?, tile(FORGE_POS)?, tile(FORGE_POS)?],
+                        holder_busy: false,
+                        commands: SessionCommands::default(),
+                        input_calls: Cell::new(0),
+                        calls: Cell::new(0),
+                        training_calls: Cell::new(0),
+                    };
+                    let mut admitted = resumed_positioned()?;
+                    admitted.continuity.selected_capabilities =
+                        SelectedCapabilities::select(BUNDLE_WORLD_OFFERED_CAPABILITIES, supported)
+                            .ok_or("forge capabilities")?;
+                    let generation = admitted.continuity.connection_generation;
+                    let command_id = admitted.continuity.next_command_id;
+                    let valid = payload(FORGE_POS, 1, FORGE)?;
+                    let command = |payload| {
+                        encode_client_command(
+                            generation,
+                            &ClientCommandValue {
+                                command_type: COMMAND_TYPE_FORGE_WORLD_OPEN,
+                                command_id,
+                                payload,
+                            },
+                        )
+                    };
+                    // Both retries must replay the refusal regardless of the replacement bytes.
+                    let (end, frames) = drive_session(
+                        &authority,
+                        admitted,
+                        &[command(&valid[..7])?, command(&[])?, command(&valid)?],
+                    )
+                    .await?;
+                    let mut results = frames
+                        .iter()
+                        .filter_map(|frame| decode_wire_envelope(frame).ok())
+                        .filter(|envelope| envelope.message_type() == MessageType::CommandResult);
+                    for expected_status in [
+                        status,
+                        CommandStatus::DuplicateReplay,
+                        CommandStatus::DuplicateReplay,
+                    ] {
+                        let result = decode_command_result(
+                            results
+                                .next()
+                                .ok_or_else(|| {
+                                    format!("missing {expected_status:?} result: {end:?}")
+                                })?
+                                .payload(),
+                        )?;
+                        assert_eq!(
+                            (result.command_id, result.status, result.payload),
+                            (command_id, expected_status, expected_payload),
+                        );
+                    }
+                    assert!(results.next().is_none());
+                    assert_eq!(authority.input_calls.get(), 0, "entered gameplay input");
+                    assert_eq!(authority.training_calls.get(), 0);
+                    assert_eq!(authority.calls.get(), 0);
+                    assert!(matches!(
+                        end,
+                        ConnectionEnd::AdmittedThenDisconnected(ended)
+                            if ended.continuity.next_command_id == command_id + 1
+                                && authority.commands.resumable(&ended)
+                    ));
+                    Ok(())
+                })
+                .map_err(|error| error.to_string())
+            })?
+            .join()
+            .map_err(|_| "resumed forge dispatch thread")?
+            .map_err(Into::into)
+    })
 }

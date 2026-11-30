@@ -100,7 +100,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         let permit = self.spell_lane_permit().await.ok_or(())?;
         let retry = AdmissionRetryBudget::for_command(self.root);
-        let weights = NativeItemWeights(native);
+        let weights = NativeItemWeights(native).with_suspended_imbuements(self, None);
         if let Some(result) = retry
             .retry_command_guard(async || {
                 self.root

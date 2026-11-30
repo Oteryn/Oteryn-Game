@@ -613,6 +613,8 @@
  "This object is too heavy for you to carry.": "Este objeto é pesado demais para você carregar.",
  "Too far away.": "Está longe demais.",
  "You cannot take this object.": "Você não pode pegar este objeto.",
+ "Deferred loot receipts omitted: {}\r\n": "Registros de saque pendentes omitidos: {}\r\n",
+ "Additional tracked drops: {count}": "Saques rastreados adicionais: {count}",
  "Tracked drop: {item} from {creature}": "Saque rastreado: {item} de {creature}",
  "Item #{item}": "Item #{item}",
  "No recent drops match the tracked item selection\r\n": "Nenhum saque recente corresponde à seleção de itens rastreados\r\n",

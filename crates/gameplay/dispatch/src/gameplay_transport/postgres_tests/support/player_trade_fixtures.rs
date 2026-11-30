@@ -38,11 +38,38 @@ pub(super) fn run_scenario_with_read_priority(
     contents: bool,
     check_capacity: bool,
 ) -> TestResult {
+    run_trade_case(inspection, offer_contention, read_priority, contents, check_capacity, None)
+}
+
+pub(super) fn run_suspended_capacity() -> TestResult {
+    run_trade_case(false, false, false, false, true, Some(CapacityCase::Suspended))
+}
+
+#[derive(Clone, Copy)]
+pub(super) enum CapacityCase {
+    Suspended,
+    ConcurrentPickup,
+    ConcurrentClockChange,
+}
+
+pub(super) fn run_capacity_interleaving(case: CapacityCase) -> TestResult {
+    run_trade_case(false, false, false, false, true, Some(case))
+}
+
+fn run_trade_case(
+    inspection: bool,
+    offer_contention: bool,
+    read_priority: bool,
+    contents: bool,
+    check_capacity: bool,
+    capacity_case: Option<CapacityCase>,
+) -> TestResult {
     let Some(admin) = fixture::configured_admin() else {
         return Ok(());
     };
+    let stack_mib = if capacity_case.is_some() { 64 } else { 256 };
     std::thread::Builder::new()
-        .stack_size(256 << 20)
+        .stack_size(stack_mib << 20)
         .spawn(move || {
             fixture::runtime().map_err(debug)?.block_on(async move {
                 let h = Harness::create(admin, "player_trade_wire", true)
@@ -55,6 +82,7 @@ pub(super) fn run_scenario_with_read_priority(
                     read_priority,
                     contents,
                     check_capacity,
+                    capacity_case,
                 )
                 .await
                 .map_err(|e| e.to_string());
@@ -102,6 +130,7 @@ async fn scenario(
     read_priority: bool,
     contents: bool,
     check_capacity: bool,
+    capacity_case: Option<CapacityCase>,
 ) -> TestResult {
     eprintln!("TRADE-WIRE-1: PostgreSQL harness started; two native Fresh admissions");
     let now: i64 =
@@ -249,7 +278,38 @@ async fn scenario(
     let active = controller.active().ok_or("active")?;
     let frame_digest = pin.frame_binding().digest();
     let room = pin.qualified_room().clone();
-    let (channel_pin, _, _, _) = pin.into_channel_parts();
+    let (mut channel_pin, _, _, _) = pin.into_channel_parts();
+    let bundle = if matches!(capacity_case, Some(CapacityCase::ConcurrentPickup)) {
+        use crate::map::boot::{BootPins, boot, tests as bundle_fixture};
+        let index = active.native_gameplay().and_then(|n| n.item_index()).ok_or("item index")?;
+        let bag = "oteryn:item.tibia.i2854";
+        let coin = "oteryn:item.tibia.i3031";
+        let reference = |key: &str| index.definition_ref("Item", key, "definition-r1");
+        let (bytes, pins) = bundle_fixture::bundle_with_item_ids(
+            (bag, reference(bag).ok_or("bag")?.get() - 1),
+            (coin, reference(coin).ok_or("coin")?.get() - 1),
+        );
+        let base = crate::map::load(&bytes, &pins).map_err(debug)?;
+        let map = boot(&bytes, &BootPins {
+            map_revision: crate::map::overlay::map_revision(&base),
+            bundle: pins,
+            start: crate::map::overlay::TilePos { x: 7, y: 0, floor: -7 },
+        }, world, channel, |key| Some(crate::map::facts::ItemDefinition {
+            reference: reference(key)?,
+            solid: Some(key == bag),
+            blocks_projectile: false,
+            pickupable: key == coin,
+            door: false,
+        })).map_err(debug)?;
+        channel_pin = crate::content::channel_content_pin::ChannelContentPin::from_activation(
+            world, 1, active.identity().server_artifact_digest(), active.identity().client_artifact_digest(),
+            frame_digest, map.map_revision_digest(), (7, 0, 7),
+        );
+        Some(map)
+    } else {
+        None
+    };
+    let cells = bundle.as_ref().map(|map| map.movement_cells(room.movement_cells())).transpose().map_err(debug)?;
     let deps = Dependencies::with_content(
         channel_pin.clone(),
         room,
@@ -306,7 +366,11 @@ async fn scenario(
         required_capabilities: crate::gameplay_transport::world_required_capabilities::BoundRequiredCapabilities::for_channel_boot(&[], currents[0].current_runtime_scope(), 1, "policy-1", crate::gameplay_transport::world_required_capabilities::offered_for_scope(false, Some(active))).map_err(debug)?,
         runtime: &runtime, room: &deps.room, door: &deps.door, spells: &deps.spells, achievements: &deps.achievements, imported_charms: &deps.charms }.build();
     owner.active_generation = Some(active);
-    owner.rooms = SeamRooms::new(Some(&deps.room), Some(&deps.room));
+    if let Some(cells) = &cells {
+        owner.movement_cells = cells.into();
+    } else {
+        owner.rooms = SeamRooms::new(Some(&deps.room), Some(&deps.room));
+    }
     sqlx::query("INSERT INTO game_control_scope_grants VALUES(session_user,encode($1,'hex')::uuid,encode($2,'hex')::uuid,4)").bind(id(WORLD).as_slice()).bind(id(CHANNEL).as_slice()).execute(&h.pool).await?;
     sqlx::query("SELECT game_content_record_activation(encode($1,'hex')::uuid,encode($2,'hex')::uuid,1,NULL,$3,$4,$5)")
         .bind(id(WORLD).as_slice()).bind(id(CHANNEL).as_slice()).bind(active.identity().server_artifact_digest().as_slice()).bind(active.identity().client_artifact_digest().as_slice()).bind(frame_digest.as_slice()).execute(&h.pool).await?;
@@ -372,6 +436,37 @@ async fn scenario(
         }
     }
 
+    if let Some(case @ (CapacityCase::ConcurrentPickup | CapacityCase::ConcurrentClockChange)) = capacity_case {
+        // Separate fixture holders isolate the Channel lock from the production
+        // root's single-holder admission policy.
+        let reader = crate::durability::DurabilityRoot::connect_test_runtime(&h.database.url)?;
+        reader.await_ready().await?;
+        let reader_authority = reader.open_character_authority(&seal).await.map_err(debug)?;
+        let mut observer = crate::gameplay_transport::composed_test_owner::ComposedTestOwner {
+            root: &reader,
+            character: &reader_authority,
+            holder: &h.node,
+            evidence: &deps.evidence,
+            world_id: world,
+            channel_id: channel,
+            required_capabilities: owner.required_capabilities.clone(),
+            runtime: &runtime,
+            room: &deps.room,
+            door: &deps.door,
+            spells: &deps.spells,
+            achievements: &deps.achievements,
+            imported_charms: &deps.charms,
+        }.build();
+        observer.active_generation = Some(active);
+        observer.states = owner.states.clone();
+        return super::capacity_refresh_fixture::interleave(h, &observer, &owner, &admitted, case).await;
+    }
+    let suspended = matches!(capacity_case, Some(CapacityCase::Suspended));
+    let checkpoint = if suspended {
+        Some(super::suspended_capacity_fixture::prepare(&h.pool, &owner, admitted[1], true).await?)
+    } else {
+        None
+    };
     if read_priority {
         return read_priority_case(h, &owner, &admitted, &targets).await;
     }
@@ -474,11 +569,19 @@ async fn scenario(
         assert!(state.own.is_some() && state.counter.is_some());
         let trade_id = state.trade_id.ok_or("trade id")?;
         if let Some((a_cap, b_cap, deadline)) = capacity {
-            assert!(b_cap.free > a_cap.free, "B starts with the lighter offer");
+            if !suspended {
+                assert!(b_cap.free > a_cap.free, "B starts with the lighter offer");
+            }
             let accepted_b = b.trade(Intent::Accept { trade_id }).await?;
             assert_eq!(accepted_b, ResultCode::Accepted.payload());
-            let accepted_a = a.trade(Intent::Accept { trade_id }).await?;
-            assert_eq!(accepted_a, ResultCode::Completed.payload());
+            if let Some(checkpoint) = checkpoint {
+                owner.seed_pending_imbuement_for_test(admitted[1].game_session_id, checkpoint);
+                assert_eq!(a.trade(Intent::Accept { trade_id }).await?, ResultCode::NoRoom.payload());
+                a.close().await?;
+                b.close().await?;
+                return Ok(());
+            }
+            assert_eq!(a.trade(Intent::Accept { trade_id }).await?, ResultCode::Completed.payload());
             let after = tokio::time::timeout_at(deadline, b.capacity())
                 .await
                 .map_err(|_| "peer B capacity after completed trade")??;

@@ -130,11 +130,7 @@ impl PlayLink {
             && panel.open
             && panel.tool == oteryn_client_ui::analyser::Tool::LootTracker
         {
-            panel.loot_tracked.clear();
-            panel.auto_tracked.clear();
-            panel.pending_drop_values.clear();
-            panel.pending_drop_groups.clear();
-            panel.feedback = None;
+            oteryn_client_ui::analyser::tracking::clear_selection(panel, false);
         }
     }
 

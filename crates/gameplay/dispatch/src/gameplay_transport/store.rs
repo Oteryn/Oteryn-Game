@@ -846,7 +846,7 @@ async fn purchase_retained_or_new(
     let request_state=if let Some(action)=hireling_action {
         let current=gameplay_fence(owner,admitted).await?;
         let weights=if matches!(&action,HirelingStoreAction::Hire {..}) {
-            owner.active_generation.and_then(|g|g.native_gameplay()).map(|native|super::item_ref_admission::NativeInboxItemWeights(native,owner.premium_coordinator))
+            owner.active_generation.and_then(|g|g.native_gameplay()).map(|native|super::item_ref_admission::NativeInboxItemWeights::new(native, owner))
         } else {None};
         let Some(state)=owner.root.reserve_hireling_store_purchase(owner.character,owner.holder,journal.clone(),action,current,*admitted.channel_id.as_bytes(),weights.as_ref().map(|w|w as &dyn crate::durability::item_transfer::ItemWeightLookup)).await.ok()? else {
             return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
@@ -861,7 +861,7 @@ async fn purchase_retained_or_new(
                 return Some(refusal(wire::StorePurchaseCode::OfferUnavailable));
             }
             let native = owner.active_generation?.native_gameplay()?;
-            let weights = super::item_ref_admission::NativeInboxItemWeights(native, owner.premium_coordinator);
+            let weights = super::item_ref_admission::NativeInboxItemWeights::new(native, owner);
             let definition = TypedDefinitionRef {
                 family: "Item".into(),
                 production_key: item_key.clone(),

@@ -1369,18 +1369,16 @@ async fn move_loop_item_attempt(
         (ring_target, seed_target, assembly_target)
     };
     let Some(mut permit) = permit.take() else {
-        let weights = NativeItemWeights(native)
-            .for_pickup(admission, fence.game_session_id)
-            .await;
+        let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
         let reprove = || {
             use crate::durability::DurabilityError;
             let Some(_permit) = admission.spell_lane.try_acquire_unparked() else {
                 return Err(DurabilityError::RootUnavailable);
             };
-            let (Ok(runtime), Ok(states), Ok(imbuements)) = (
+            let (Ok(runtime), Ok(states), Some(imbuements)) = (
                 admission.runtime.try_lock(),
                 admission.states.spell_states.try_lock(),
-                admission.states.timed_items.imbuements.try_lock(),
+                admission.states.timed_items.try_imbuement_clocks(),
             ) else {
                 return Err(DurabilityError::RootUnavailable);
             };
@@ -1437,7 +1435,7 @@ async fn move_loop_item_attempt(
                 admission.character,
                 admission.holder,
                 fence,
-                &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                &NativeItemWeights(native).for_admission(admission),
                 crate::durability::item_loop_move::SeedDropProbe {
                     command: command_ref,
                     item,
@@ -1477,7 +1475,7 @@ async fn move_loop_item_attempt(
                     admission.holder,
                     fence,
                     command_ref,
-                    &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                    &NativeItemWeights(native).for_admission(admission),
                     loop_request.clone(),
                     prepared.target.clone(),
                 )
@@ -1504,7 +1502,7 @@ async fn move_loop_item_attempt(
                             admission.holder,
                             fence,
                             CommandRef::new(command.game_session_id, command_id),
-                            &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                            &NativeItemWeights(native).for_admission(admission),
                             loop_request.clone(),
                             target,
                         )
@@ -1514,9 +1512,7 @@ async fn move_loop_item_attempt(
             },
         },
     };
-    let weights = NativeItemWeights(native)
-        .for_pickup(admission, fence.game_session_id)
-        .await;
+    let weights = NativeItemWeights(native).for_pickup(admission, fence.game_session_id);
     let committed = match seed_result {
         Ok(Some(result)) => Ok(result),
         Ok(None) if assembly_target.is_some() => {
@@ -1531,7 +1527,7 @@ async fn move_loop_item_attempt(
                     admission.holder,
                     fence,
                     command_ref,
-                    &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                    &NativeItemWeights(native).for_admission(admission),
                     native,
                     loop_request,
                     target,
@@ -2001,7 +1997,7 @@ pub(super) async fn relocate_source_item(
                 admission.holder,
                 &fence,
                 CommandRef::new(command.game_session_id, command_id),
-                &NativeItemWeights(native).with_wheel(admission.premium_coordinator),
+                &NativeItemWeights(native).for_admission(admission),
                 request.clone(),
                 None,
                 &[],

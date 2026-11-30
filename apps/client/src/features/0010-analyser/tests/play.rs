@@ -359,12 +359,7 @@ impl crate::play::Outbox {
     pub(crate) fn bevy_analyser_initialize(&self) {
         self.analyser_initialize(true);
     }
-    pub(crate) fn bevy_analyser_catalogue_result(
-        &self,
-        result: &oteryn_session::GatedCommandResult,
-    ) {
-        self.analyser_catalogue_result(result);
-    }
+
 }
 
 #[test]
@@ -666,3 +661,6 @@ impl crate::play::Outbox {
         });
     }
 }
+
+#[path = "deferred_receipts.rs"]
+mod deferred_receipts;
