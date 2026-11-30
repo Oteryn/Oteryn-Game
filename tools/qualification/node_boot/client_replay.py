@@ -154,6 +154,19 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
 
     environment = os.environ.copy()
     test_filter = [test, "--", "--nocapture"]
+    if row == "S13c":
+        if server != [("e2e_all", "CAPTURED")]:
+            return "server-failed"
+        recorded = [
+            line.split()[2:] for line in log.read_text(errors="replace").splitlines()
+            if line.startswith("SEAM_EVIDENCE S13C_REPLAY_HASHES ")
+        ]
+        observed = {
+            f"{name}={hashlib.sha256((captures / name).read_bytes()).hexdigest()}" for name in names
+        }
+        if len(recorded) != 1 or len(recorded[0]) != len(names) or set(recorded[0]) != observed:
+            return "capture-stale"
+        test_filter = [f"party_effects::e2e_s13c::{test}", "--", "--ignored", "--exact", "--nocapture"]
     if row == "C20b":
         if server not in ([("e2e_capture", "CAPTURED")], [("e2e_all", "CAPTURED")]):
             return "server-failed"
@@ -193,6 +206,11 @@ def replay_cause(row, package, test, names, captures, started_ns, server, log):
         if any(f"{name}={hashlib.sha256((captures / name).read_bytes()).hexdigest()}"
                not in observed for name in names):
             return "capture-stale"
+    if row == "S13c" and any(
+        f"{name}={hashlib.sha256((captures / name).read_bytes()).hexdigest()}" not in observed
+        for name in names
+    ):
+        return "capture-stale"
     if result.returncode:
         if re.search(r"^test result: FAILED\.", result.stdout, re.MULTILINE) and (
             "kind: NotFound" in result.stdout or "No such file or directory (os error 2)" in result.stdout

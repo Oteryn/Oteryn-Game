@@ -10,12 +10,24 @@ pub(super) fn selected(client: &DevClientSession) -> bool {
 }
 
 pub(super) fn validate(payload: &[u8], vocation_selected: bool) -> TestResult<Option<u8>> {
+    validate_negotiated(payload, vocation_selected, false)
+}
+
+pub(super) fn movement_speed_selected(client: &DevClientSession) -> bool {
+    client.selected_capabilities().contains(
+        &oteryn_protocol_oteryn::cyclopedia_character::CAPABILITY_CYCLOPEDIA_MOVEMENT_SPEED_V1,
+    )
+}
+
+pub(super) fn validate_negotiated(
+    payload: &[u8],
+    vocation_selected: bool,
+    movement_speed_selected: bool,
+) -> TestResult<Option<u8>> {
     use client_ui::cyclopedia_character::{CyclopediaCharacterPanel, Intent, TabExtensions};
-    if payload.len() != 42 + usize::from(vocation_selected) {
-        return Err("GeneralStats length does not match negotiated capability 487".into());
-    }
     let mut panel = CyclopediaCharacterPanel {
         selected: true,
+        movement_speed_selected,
         extensions: TabExtensions {
             vocation: vocation_selected,
             death_details: false,
@@ -81,6 +93,18 @@ mod tests {
             bytes[42] = invalid;
             assert!(validate(&bytes, true).is_err());
         }
+        let mut speed = selected.clone();
+        use oteryn_protocol_oteryn::cyclopedia_character::MovementSpeed;
+        MovementSpeed::encode_suffix(
+            Some(MovementSpeed {
+                current: 310,
+                base: 220,
+            }),
+            &mut speed,
+        );
+        assert_eq!(validate_negotiated(&speed, true, true)?, Some(none));
+        assert!(validate_negotiated(&speed, true, false).is_err());
+        assert!(validate_negotiated(&selected, true, true).is_err());
         let mut trailing = selected;
         trailing.push(1);
         assert!(validate(&trailing, true).is_err());

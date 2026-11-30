@@ -418,7 +418,6 @@ async fn flow(clients: &SeamClients<'_>, strict: bool) -> TestResult<Observed> {
                 saved_peer,
             )
             .await?;
-            replay_named(&root).await?;
             (caster_replay, member_replay)
         }
     };
@@ -538,54 +537,6 @@ fn verify_panel(slot: usize, caster: &[u8], member: &[u8]) -> TestResult {
     Ok(())
 }
 
-async fn replay_named(root: &Path) -> TestResult {
-    const TEST: &str =
-        "party_effects::e2e_s13c::e2e_s13c_party_spell_condition_shows_on_both_members";
-    // The outer qualification Cargo invocation can hold the main build lock.
-    let workspace = Path::new(env!("CARGO_MANIFEST_DIR")).join("../..");
-    let target = std::env::var_os("CARGO_TARGET_DIR")
-        .map(std::path::PathBuf::from)
-        .unwrap_or_else(|| workspace.join("target"));
-    let mut command = tokio::process::Command::new("cargo");
-    command
-        .kill_on_drop(true)
-        .env("CARGO_TARGET_DIR", target.join("s13c-client-replay"))
-        .current_dir(workspace)
-        .env("E2E_ALL_CAPTURE_DIR", root)
-        .args([
-            "test",
-            "--locked",
-            "-p",
-            "oteryn-client-ui",
-            "--lib",
-            TEST,
-            "--",
-            "--ignored",
-            "--exact",
-        ]);
-    let output = verdict::indexed_timeout(Duration::from_secs(600), command.output())
-        .await
-        .map_err(|_| "named S13c replay timed out")??;
-    let stdout = String::from_utf8(output.stdout)?;
-    let passed = output.status.success()
-        && stdout
-            .lines()
-            .any(|line| line == format!("test {TEST} ... ok"))
-        && stdout
-            .lines()
-            .any(|line| line.starts_with("test result: ok. 1 passed; 0 failed; 0 ignored;"));
-    evidence(&format!(
-        "S13C_NAMED_REPLAY capture={} status={} output={stdout:?} stderr={:?}",
-        root.display(),
-        if passed { "PASS" } else { "FAIL" },
-        String::from_utf8_lossy(&output.stderr)
-    ));
-    if !passed {
-        return Err("named S13c replay did not pass exactly one test".into());
-    }
-    Ok(())
-}
-
 pub(super) async fn run_packet(clients: &SeamClients<'_>) {
     let started = std::time::Instant::now();
     let result = async {
@@ -597,27 +548,39 @@ pub(super) async fn run_packet(clients: &SeamClients<'_>) {
             characters: &characters,
             ..*clients
         };
-        flow(&scope, true).await
+        let value = flow(&scope, true).await?;
+        let directory = std::env::var_os("E2E_ALL_CAPTURE_DIR")
+            .ok_or("S13c requires a fresh stage capture directory")?;
+        let directory = Path::new(&directory);
+        use sha2::{Digest, Sha256};
+        use std::io::Write;
+        let mut hashes = Vec::new();
+        for (name, bytes) in [
+            ("s13c-caster-effects.bin", value.caster_effects.as_slice()),
+            ("s13c-member-effects.bin", value.member_effects.as_slice()),
+        ] {
+            std::fs::OpenOptions::new()
+                .write(true)
+                .create_new(true)
+                .open(directory.join(name))?
+                .write_all(bytes)?;
+            hashes.push(format!(
+                "{name}={}",
+                client_row_p20::hex(&Sha256::digest(bytes))
+            ));
+        }
+        evidence(&format!("S13C_REPLAY_HASHES {}", hashes.join(" ")));
+        Ok::<_, Box<dyn std::error::Error>>(())
     }
     .await;
-    let value = match result {
-        Ok(value) => value,
-        Err(error) => {
-            evidence(&format!(
-                "e2e_all scenario=S13c.client status=FAIL seconds={:.3} evidence={error}",
-                started.elapsed().as_secs_f64()
-            ));
-            return;
-        }
-    };
-    capture("s13c-caster-effects.bin", &value.caster_effects);
-    capture("s13c-member-effects.bin", &value.member_effects);
-    capture(
-        "s13c-expected.txt",
-        format!("slot={}\nwords={}\n", value.slot, value.words).as_bytes(),
-    );
-    evidence(&format!(
-        "e2e_all scenario=S13c.client status=PASS seconds={:.3} evidence=replay:e2e_s13c_party_spell_condition_shows_on_both_members",
-        started.elapsed().as_secs_f64()
-    ));
+    match result {
+        Ok(()) => evidence(&format!(
+            "e2e_all scenario=S13c.client status=CAPTURED seconds={:.3} evidence=live-party-effects",
+            started.elapsed().as_secs_f64()
+        )),
+        Err(error) => evidence(&format!(
+            "e2e_all scenario=S13c.client status=FAIL seconds={:.3} evidence={error}",
+            started.elapsed().as_secs_f64()
+        )),
+    }
 }

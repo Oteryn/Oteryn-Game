@@ -150,9 +150,13 @@ fn own_binding(client: &mut DevClientSession) -> TestResult<Binding> {
 
 // GeneralStats wire has a fixed body (tab, xp, level, magic, seven skills,
 // stamina, offline training, known-vitals flag, health, mana). Validate before slicing.
-fn level_from_stats(payload: &[u8], vocation_selected: bool) -> TestResult<u32> {
+fn level_from_stats(
+    payload: &[u8],
+    vocation_selected: bool,
+    movement_speed_selected: bool,
+) -> TestResult<u32> {
     use oteryn_protocol_oteryn::cyclopedia_character::CharacterTab;
-    if general_stats::validate(payload, vocation_selected).is_err()
+    if general_stats::validate_negotiated(payload, vocation_selected, movement_speed_selected).is_err()
         || payload.first() != Some(&(CharacterTab::GeneralStats as u8))
         || payload[33] > 1
     {
@@ -175,14 +179,22 @@ async fn general_stats_payload(client: &mut DevClientSession) -> TestResult<Vec<
 
 pub(super) async fn level(client: &mut DevClientSession) -> TestResult<u32> {
     let payload = general_stats_payload(client).await?;
-    level_from_stats(&payload, general_stats::selected(client))
+    level_from_stats(
+        &payload,
+        general_stats::selected(client),
+        general_stats::movement_speed_selected(client),
+    )
 }
 
 pub(super) async fn current_vocation(client: &mut DevClientSession) -> TestResult<crate::spell::Vocation> {
     use crate::spell::Vocation;
     use oteryn_protocol_oteryn::cyclopedia_character::vocation_id;
     let payload = general_stats_payload(client).await?;
-    let id = general_stats::validate(&payload, general_stats::selected(client))?
+    let id = general_stats::validate_negotiated(
+        &payload,
+        general_stats::selected(client),
+        general_stats::movement_speed_selected(client),
+    )?
         .ok_or("spell eligibility requires the negotiated GeneralStats vocation field")?;
     for key in ["none", "druid", "elder_druid", "sorcerer", "master_sorcerer", "knight", "elite_knight", "paladin", "royal_paladin", "monk", "exalted_monk"] {
         if vocation_id(key) == Some(id) {
@@ -205,7 +217,11 @@ pub(super) async fn prepare_spell_access(
 ) -> TestResult<u32> {
     require_spell_vocation(spell, current_vocation(client).await?)?;
     let payload = general_stats_payload(client).await?;
-    let level = level_from_stats(&payload, general_stats::selected(client))?;
+    let level = level_from_stats(
+        &payload,
+        general_stats::selected(client),
+        general_stats::movement_speed_selected(client),
+    )?;
     let xp = u64::from_le_bytes(payload[1..9].try_into()?);
     require_spell_level(spell, level, xp)?;
     require_premium_spell_access(client, spell)?;
@@ -1026,9 +1042,9 @@ mod tests {
         })
         .encode()
         .map_err(|error| format!("stats encode: {error:?}"))?;
-        assert_eq!(level_from_stats(&bytes, false)?, 23);
-        assert!(level_from_stats(&bytes[..13], false).is_err());
-        assert!(level_from_stats(&[0; 42], false).is_err());
+        assert_eq!(level_from_stats(&bytes, false, false)?, 23);
+        assert!(level_from_stats(&bytes[..13], false, false).is_err());
+        assert!(level_from_stats(&[0; 42], false, false).is_err());
         Ok(())
     }
     #[test]
