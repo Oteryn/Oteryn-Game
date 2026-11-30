@@ -131,3 +131,88 @@ fn analyser_supply_usage_requests_npc_sell_quotes_through_play() -> Result<(), E
         Ok(())
     })
 }
+
+#[test]
+fn analyser_supply_quotes_stop_after_repeated_empty_refusals_through_play() -> Result<(), Error> {
+    scenario(async {
+        let caps = &[10, CAPABILITY_ANALYSER_NPC_PRICES_V1];
+        let (client, mut peer) = tokio::io::duplex(64 * 1024);
+        let (session, joined) = tokio::join!(admit(client, caps), join(&mut peer, caps));
+        joined?;
+        let facts = encode_analyser_facts(&[AnalyserFact::SupplyUsed(AnalyserItemCount {
+            item_type: std::num::NonZeroU32::MIN,
+            count: std::num::NonZeroU16::MIN,
+        })])
+        .map_err(|error| format!("{error:?}"))?;
+        write_frame(
+            &mut peer,
+            &wire::encode_state_delta(1, 1, 15, 1, 2, 1, &facts)?,
+        )
+        .await?;
+
+        let (link, commands, outbox) = play_channel();
+        let task = tokio::spawn(run_session(session?, commands, outbox));
+        while link.analyser_panel().supplies == 0 {
+            tokio::task::yield_now().await;
+        }
+        link.analyser_open();
+        let frame = read_frame(&mut peer).await?;
+        let query = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+        assert_eq!(query.command_type, COMMAND_TYPE_ANALYSER_ITEM_QUERY);
+        assert_eq!(decode_request(query.payload)?, vec![1]);
+        write_frame(
+            &mut peer,
+            &wire::encode_command_result(
+                1,
+                2,
+                query.command_id,
+                wire::CommandStatus::Accepted,
+                &encode_reply(&[ItemInfo {
+                    item_type: 1,
+                    name: "Health potion".into(),
+                    coin_worth: 0,
+                }])?,
+            )?,
+        )
+        .await?;
+        while !link.analyser_panel().item_info.contains_key(&1) {
+            tokio::task::yield_now().await;
+        }
+
+        for sequence in [3, 4] {
+            link.analyser_resolve_items();
+            let frame = read_frame(&mut peer).await?;
+            let query = wire::decode_wire_envelope(&frame)?.client_command(1)?;
+            assert_eq!(query.command_type, COMMAND_TYPE_ANALYSER_NPC_PRICES);
+            assert_eq!(decode_npc_price_request(query.payload)?, (vec![1], true));
+            // The legacy NPC-price route decodes this like an unflagged identity query.
+            assert!(decode_request(query.payload).is_err());
+            write_frame(
+                &mut peer,
+                &wire::encode_command_result(
+                    1,
+                    sequence,
+                    query.command_id,
+                    wire::CommandStatus::Rejected,
+                    &[],
+                )?,
+            )
+            .await?;
+            while !link.analyser_panel().supply_quote_pending.is_empty() {
+                tokio::task::yield_now().await;
+            }
+            if let Some(retry_at) = link.analyser_panel().supply_quote_retry_at {
+                tokio::time::sleep_until(retry_at.into()).await;
+            }
+        }
+
+        link.analyser_resolve_items();
+        assert!(
+            link.analyser_panel().supply_quote_pending.is_empty(),
+            "repeated empty refusals must stop automatic supply quote requests"
+        );
+        drop(link);
+        task.await?;
+        Ok(())
+    })
+}

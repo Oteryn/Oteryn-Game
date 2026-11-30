@@ -67,6 +67,7 @@ pub struct Panel {
     pub supply_quotes: std::collections::BTreeMap<u32, Option<u64>>,
     pub supply_quote_pending: Vec<u32>,
     pub supply_quote_retry_at: Option<std::time::Instant>,
+    pub supply_quote_refusals: u8,
     pub omitted_supplies: u64,
     pub item_info: std::collections::BTreeMap<u32, oteryn_client_runtime::analyser::ItemInfo>,
     pub catalogue_pending: Vec<u32>,

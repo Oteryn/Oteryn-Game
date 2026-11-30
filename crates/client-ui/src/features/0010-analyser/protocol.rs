@@ -192,6 +192,7 @@ pub fn reset(panel: &mut Panel) {
         npc_prices_pending: std::mem::take(&mut panel.npc_prices_pending),
         supply_quotes_selected: panel.supply_quotes_selected,
         supply_quote_retry_at: panel.supply_quote_retry_at,
+        supply_quote_refusals: panel.supply_quote_refusals,
         supply_quotes: std::mem::take(&mut panel.supply_quotes),
         supply_quote_pending: std::mem::take(&mut panel.supply_quote_pending),
         price_input: std::mem::take(&mut panel.price_input),
@@ -217,6 +218,7 @@ pub fn recover(panel: &mut Panel) {
         display: std::mem::take(&mut panel.display),
         supply_quotes_selected: panel.supply_quotes_selected,
         supply_quote_retry_at: panel.supply_quote_retry_at,
+        supply_quote_refusals: panel.supply_quote_refusals,
         feedback: Some(tr!(
             "Server state replaced; a fresh measurement interval and item settings were started"
         )),
@@ -401,9 +403,12 @@ fn unquoted_supplies(panel: &Panel) -> impl Iterator<Item = u32> + '_ {
         .copied()
 }
 
+const MAX_SUPPLY_QUOTE_REFUSALS: u8 = 2;
+
 pub fn needs_supply_quotes(panel: &Panel) -> bool {
     panel.selected
         && panel.supply_quotes_selected
+        && panel.supply_quote_refusals < MAX_SUPPLY_QUOTE_REFUSALS
         && panel.supply_quote_pending.is_empty()
         && panel
             .supply_quote_retry_at
@@ -455,9 +460,13 @@ pub fn supply_quote_result(
         && rows.iter().map(|row| row.0).eq(requested)
     {
         panel.supply_quotes.extend(rows);
+        panel.supply_quote_refusals = 0;
+        panel.supply_quote_retry_at = None;
     } else if result.status == CommandStatus::Rejected && result.payload.is_empty() {
-        // An empty refusal can be transient. Wait out the server's command window.
-        panel.supply_quote_retry_at = Some(Instant::now() + Duration::from_secs(1));
+        // An empty refusal can be transient, but older servers always refuse sell quotes.
+        panel.supply_quote_refusals += 1;
+        panel.supply_quote_retry_at = (panel.supply_quote_refusals < MAX_SUPPLY_QUOTE_REFUSALS)
+            .then(|| Instant::now() + Duration::from_secs(1));
     }
 }
 
