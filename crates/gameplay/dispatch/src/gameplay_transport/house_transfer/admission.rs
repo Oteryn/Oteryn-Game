@@ -22,8 +22,16 @@ mod source_progression;
 mod unpublished;
 
 #[cfg(test)]
+#[derive(Clone, Copy, PartialEq, Eq)]
+pub(in crate::gameplay_transport) enum SavedHouseJoinPause {
+    BeforeIssue,
+    AfterCommit,
+    AfterPlacement,
+}
+
+#[cfg(test)]
 pub(in crate::gameplay_transport) struct SavedHouseJoinBarrier {
-    pub after_commit: bool,
+    pub stage: SavedHouseJoinPause,
     pub reached: tokio::sync::Notify,
     pub release: tokio::sync::Notify,
 }
@@ -35,9 +43,9 @@ tokio::task_local! {
 }
 
 #[cfg(test)]
-async fn pause_saved_house_join(after_commit: bool) {
+async fn pause_saved_house_join(stage: SavedHouseJoinPause) {
     if let Ok(barrier) = SAVED_HOUSE_JOIN_BARRIER.try_with(Clone::clone)
-        && barrier.after_commit == after_commit
+        && barrier.stage == stage
     {
         barrier.reached.notify_one();
         barrier.release.notified().await;
@@ -279,7 +287,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         retain_house_join(pending_source, &request, &candidate);
         #[cfg(test)]
-        pause_saved_house_join(false).await;
+        pause_saved_house_join(SavedHouseJoinPause::BeforeIssue).await;
         let (ack, lane, mut house) = loop {
             retry
                 .retry_unavailable(async || self.reserve_precondition().await)
@@ -331,7 +339,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             match result {
                 Ok((ack, _)) => {
                     #[cfg(test)]
-                    pause_saved_house_join(true).await;
+                    pause_saved_house_join(SavedHouseJoinPause::AfterCommit).await;
                     let house = check.candidate;
                     break (ack, lane, house);
                 }
@@ -400,6 +408,8 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             return Err(Rejected);
         }
         drop(lane);
+        #[cfg(test)]
+        pause_saved_house_join(SavedHouseJoinPause::AfterPlacement).await;
         let (current, _) = retry
             .retry_unavailable(async || {
                 store

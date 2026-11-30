@@ -47,7 +47,7 @@ fn busy_holder_join_shared_deadline_postgres() -> TestResult {
                         let h =
                             Harness::create_with_admission_seed(admin.clone(), tag, true, false)
                                 .await?;
-                        let result = exercise(&h, expire, false, false).await;
+                        let result = exercise(&h, expire, false, false, false).await;
                         h.cleanup().await?;
                         result?;
                     }
@@ -68,7 +68,7 @@ fn busy_holder_fresh_commit_without_ack_retains_exact_reservation_postgres() -> 
     super::kill_reward_e2e_fixtures::scenario_thread::run("fresh-commit-without-ack", move || {
         crate::bestiary_postgres_harness::runtime()?.block_on(async move {
             let h = Harness::create_with_admission_seed(admin, "fresh_commit_no_ack", true, false).await?;
-            let result = exercise(&h, true, true, false).await;
+            let result = exercise(&h, true, true, false, false).await;
             h.cleanup().await?;
             result
         })
@@ -83,14 +83,88 @@ fn fresh_join_keeps_promotion_when_optional_stage_times_out_postgres() -> TestRe
     super::kill_reward_e2e_fixtures::scenario_thread::run("join-promotion", move || {
         crate::bestiary_postgres_harness::runtime()?.block_on(async move {
             let h = Harness::create_with_admission_seed(admin, "join_promotion", true, false).await?;
-            let result = exercise(&h, false, false, true).await;
+            let result = exercise(&h, false, false, true, false).await;
             h.cleanup().await?;
             result
         })
     })
 }
 
-async fn exercise(h: &Harness, expire: bool, ambiguous: bool, promoted: bool) -> TestResult {
+#[test]
+fn fresh_join_publishes_vip_online_when_title_refresh_times_out_postgres() -> TestResult {
+    let Ok(admin) = std::env::var("OTERYN_TEST_POSTGRES_ADMIN_URL") else {
+        return Ok(());
+    };
+    super::kill_reward_e2e_fixtures::scenario_thread::run("join-vip-presence", move || {
+        crate::bestiary_postgres_harness::runtime()?.block_on(async move {
+            let h = Harness::create_with_admission_seed(admin, "join_vip_presence", true, false).await?;
+            let result = exercise(&h, false, false, false, true).await;
+            h.cleanup().await?;
+            result
+        })
+    })
+}
+
+async fn vip_online_with_titles_blocked(
+    h: &Harness,
+    owner: &crate::gameplay_transport::ComposedFreshAdmission<'_, '_, '_>,
+    frame: &[u8],
+) -> TestResult {
+    use crate::chat::relay::{RelayDestination, RelayKey, RelayKeyRing, ReplayWindow, channel_name};
+    use crate::gameplay_transport::{canonical_uuid, chat_relay::ChatRelay};
+    let world = owner.world_id.as_bytes();
+    let channel = channel_name(&canonical_uuid(world))?;
+    let mut listener = sqlx::postgres::PgListener::connect_with(&h.pool).await?;
+    let ring = RelayKeyRing::new(vec![RelayKey::new(1, 0, [173; 32])])?;
+    let options = h.root.chat_relay_connect_options().ok_or("relay options")?;
+    let relay = Arc::new(ChatRelay::new(ring.clone(), *world, options).map_err(debug)?);
+    let micros: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
+        .fetch_one(&h.pool).await?;
+    let micros = u64::try_from(micros)?;
+    relay.force_ready(micros);
+    let target = oteryn_protocol_oteryn::CharacterId::decode(&id(41)).map_err(debug)?;
+    // Warm the real sender before starting the bounded join and observe only its online hint.
+    relay.send(
+        RelayDestination::Presence { target, online: false },
+        crate::domain::character_name::CharacterName::parse("Game").map_err(debug)?,
+        crate::chat::ChatText::parse("presence").map_err(debug)?,
+    ).await.map_err(debug)?;
+    listener.listen(&channel).await?;
+    owner.states.chat.install_relay(relay);
+
+    let mut blocker = h.pool.begin().await?;
+    sqlx::query("LOCK TABLE game_character_titles IN ACCESS EXCLUSIVE MODE")
+        .execute(&mut *blocker).await?;
+    let (mut server, _client) = tokio::io::duplex(1 << 20);
+    let deadline = tokio::time::Instant::now() + ROOT_RECOVERY_WINDOW;
+    let admitted = admit_frame_by(&mut server, frame, owner, &Identifiers, deadline).await.map_err(debug)?;
+    blocker.rollback().await?;
+    let character = admitted.item_fence.ok_or("admission fence")?.character_id;
+    assert!(owner.states.title_refresh.is_marked(character), "the title refresh must time out");
+    assert_eq!(character.as_bytes(), target.as_bytes());
+    let mut replay = ReplayWindow::starting_at(0);
+    tokio::time::timeout(DB_PASS_DEADLINE, async {
+        loop {
+            let notice = listener.recv().await?;
+            let now: i64 = sqlx::query_scalar("SELECT (extract(epoch FROM clock_timestamp()) * 1000000)::bigint")
+                .fetch_one(&h.pool).await?;
+            if let Ok(line) = replay.receive(&ring, &channel, notice.payload(), u64::try_from(now)?)
+                && line.destination == (RelayDestination::Presence { target, online: true })
+            {
+                return Ok::<_, Box<dyn std::error::Error>>(());
+            }
+        }
+    }).await??;
+    Ok(())
+}
+
+async fn exercise(
+    h: &Harness,
+    expire: bool,
+    ambiguous: bool,
+    promoted: bool,
+    vip_online: bool,
+) -> TestResult {
     let source = super::house_transfer_fixtures::RecoverySource::start(h).await?;
     let now = i64::try_from(
         std::time::SystemTime::now()
@@ -129,6 +203,9 @@ async fn exercise(h: &Harness, expire: bool, ambiguous: bool, promoted: bool) ->
         },
     )
     .map_err(debug)?;
+    if vip_online {
+        return vip_online_with_titles_blocked(h, &owner, &frame).await;
+    }
     if promoted {
         let mut tx = h.pool.begin().await?;
         sqlx::query("SET LOCAL session_replication_role=replica").execute(&mut *tx).await?;

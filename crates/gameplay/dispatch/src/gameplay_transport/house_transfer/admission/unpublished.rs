@@ -257,6 +257,17 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 recovered.ack.connection_generation = fence.connection_generation.get();
                 source.continuity.connection_generation = fence.connection_generation.get();
                 source.item_fence = Some(fence);
+                if let Some(actor) = source.runtime_actor {
+                    self.states
+                        .spell_states
+                        .lock()
+                        .await
+                        .replace_cooldown_transport(
+                            actor,
+                            source.game_session_id,
+                            fence.connection_generation.get(),
+                        );
+                }
                 self.reserve_precondition().await.map_err(|_| ())?;
                 self.install_recovered_house(recovered, source)
                     .await
@@ -382,26 +393,43 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .map_err(|_| ())?;
-        let present = self
+        let destination = fence.game_session_id;
+        let current = FreshAdmissionStore::from_root(self.root.clone())
+            .current_session(destination)
+            .await
+            .map_err(|_| ())?;
+        if current.session_state() == GameSessionState::Terminal {
+            // Placement can publish before its collision read is acknowledged. If
+            // access changed during recovery, retire the already-moved actor too.
+            self.retire_refused_house_actor(controller.account_id, destination, actor)
+                .await?;
+        }
+        self.retire_refused_house_actor(controller.account_id, source.game_session_id, actor)
+            .await?;
+        Ok(inactive)
+    }
+
+    async fn retire_refused_house_actor(
+        &self,
+        account: [u8; 16],
+        session: GameSessionId,
+        actor: ExactActorRef,
+    ) -> Result<(), ()> {
+        let absent = self
             .runtime
             .lock()
             .await
-            .prove_player_session_absent(source.game_session_id)
+            .prove_player_session_absent(session)
             .map_err(|_| ())?
-            .is_none();
-        if !present {
-            // A cancelled retirement can have removed the slot before it finished its local cleanup.
-            self.states.forget_session(source.game_session_id);
-            return Ok(inactive);
-        }
-        if self
-            .retire_reconciled(controller.account_id, source.game_session_id, actor)
-            .await
+            .is_some();
+        if absent {
+            self.states.forget_session(session);
+        } else if self.retire_reconciled(account, session, actor).await
             == crate::gameplay_transport::connection::GraceExpiryResult::Unknown
         {
             return Err(());
         }
-        Ok(inactive)
+        Ok(())
     }
 
     pub(super) async fn place_saved_house(

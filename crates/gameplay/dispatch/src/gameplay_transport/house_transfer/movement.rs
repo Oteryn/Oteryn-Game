@@ -8,8 +8,9 @@ use crate::foundation::{
     ChannelRuntimeV1, ExactActorRef, GameSessionId, GameSessionState, MovementFacing,
     MovementLocalPosition,
 };
+use crate::gameplay_transport::AdmissionRetryBudget;
 use crate::gameplay_transport::actor_spell::ChannelSpellStates;
-use crate::gameplay_transport::connection::StepOutcome;
+use crate::gameplay_transport::connection::{AdmissionRefusal, StepOutcome};
 use crate::gameplay_transport::world_spatial::{StepDirection, StepDisposition};
 use crate::map::floor::CellBlocker;
 use crate::movement::speed::{EngineeringGroundSpeed, QualifiedCellGroundSpeed};
@@ -102,72 +103,85 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             .continuity
             .selected_capabilities
             .contains(oteryn_protocol_oteryn::world_spatial::CAPABILITY_DIAGONAL_MOVEMENT_V1);
-        let mut context = (self, state, Approach::Unavailable);
-        self.root
-            .with_house_step_read(
-                self.character,
-                self.holder,
-                request,
-                &mut context,
-                move |read, (owner, state, route)| {
-                    let (Ok(runtime), Ok(doors)) =
-                        (owner.runtime.try_lock(), owner.door.try_lock())
-                    else {
-                        return false;
-                    };
-                    if !runtime
-                        .house_actor_state(actor, session)
-                        .is_ok_and(|current| current == *state)
-                    {
-                        return false;
-                    }
-                    let Some(items) = owner
-                        .active_generation
-                        .and_then(crate::content::ActiveGeneration::native_gameplay)
-                        .and_then(|content| item_cells(&read.interior.items, content))
-                    else {
-                        return false;
-                    };
-                    let cells = owner.movement_cells();
-                    let blocker = HouseBlocker {
-                        cells,
-                        bundle: owner.bundle_map(),
-                        house: &state.house,
-                        items: &items,
-                        doors: doors.blocking_cells(),
-                    };
-                    let tile_cost = |at| {
-                        let tile = cell(at);
-                        (!blocker.blocks(tile)
-                            && cells.index().lookup(cells.scope(), tile)
-                                == Ok(CollisionClass::Walkable)
-                            && !runtime
-                                .house_cell_occupied_except(
-                                    actor,
-                                    session,
-                                    LocalPosition {
-                                        x: at.x,
-                                        y: at.y,
-                                        floor: at.floor,
-                                    },
-                                )
-                                .unwrap_or(true))
-                        .then_some(0)
-                    };
-                    let path = if diagonal {
-                        route_next_to(start, target, CHASE_SEARCH_DISTANCE, tile_cost)
-                    } else {
-                        measured_creature_route(start, target, false, tile_cost).0
-                    };
-                    *route = path.map_or(Approach::NoPath, |steps| {
-                        Approach::Walk(steps.into_iter().map(step_direction).collect())
-                    });
-                    false
-                },
-            )
-            .await
-            .ok()?;
-        Some(context.2)
+        let retry = AdmissionRetryBudget::for_command(self.root);
+        let mut context = (self, state, Approach::Unavailable, false);
+        loop {
+            context.3 = false;
+            let result = self
+                .root
+                .with_house_step_read(
+                    self.character,
+                    self.holder,
+                    request.clone(),
+                    &mut context,
+                    move |read, (owner, state, route, busy)| {
+                        let (Ok(runtime), Ok(doors)) =
+                            (owner.runtime.try_lock(), owner.door.try_lock())
+                        else {
+                            *busy = true;
+                            return false;
+                        };
+                        if !runtime
+                            .house_actor_state(actor, session)
+                            .is_ok_and(|current| current == *state)
+                        {
+                            return false;
+                        }
+                        let Some(items) = owner
+                            .active_generation
+                            .and_then(crate::content::ActiveGeneration::native_gameplay)
+                            .and_then(|content| item_cells(&read.interior.items, content))
+                        else {
+                            return false;
+                        };
+                        let cells = owner.movement_cells();
+                        let blocker = HouseBlocker {
+                            cells,
+                            bundle: owner.bundle_map(),
+                            house: &state.house,
+                            items: &items,
+                            doors: doors.blocking_cells(),
+                        };
+                        let tile_cost = |at| {
+                            let tile = cell(at);
+                            (!blocker.blocks(tile)
+                                && cells.index().lookup(cells.scope(), tile)
+                                    == Ok(CollisionClass::Walkable)
+                                && !runtime
+                                    .house_cell_occupied_except(
+                                        actor,
+                                        session,
+                                        LocalPosition {
+                                            x: at.x,
+                                            y: at.y,
+                                            floor: at.floor,
+                                        },
+                                    )
+                                    .unwrap_or(true))
+                            .then_some(0)
+                        };
+                        let path = if diagonal {
+                            route_next_to(start, target, CHASE_SEARCH_DISTANCE, tile_cost)
+                        } else {
+                            measured_creature_route(start, target, false, tile_cost).0
+                        };
+                        *route = path.map_or(Approach::NoPath, |steps| {
+                            Approach::Walk(steps.into_iter().map(step_direction).collect())
+                        });
+                        false
+                    },
+                )
+                .await;
+            if !context.3 {
+                return result.ok().map(|()| context.2);
+            }
+            if !retry
+                .retries_unavailable(AdmissionRefusal::Unavailable)
+                .await
+            {
+                return None;
+            }
+        }
     }
 
     pub(in crate::gameplay_transport) async fn house_paced_step(
@@ -233,44 +247,55 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
         drop(states);
         drop(runtime);
-        let mut context = (self, expected, (StepOutcome::rejected(), None));
-        let _ = self
-            .root
-            .with_house_step_read(
-                self.character,
-                self.holder,
-                request,
-                &mut context,
-                move |read, (owner, expected, outcome)| {
-                    let (Ok(mut runtime), Ok(mut states), Ok(doors)) = (
-                        owner.runtime.try_lock(),
-                        owner.states.spell_states.try_lock(),
-                        owner.door.try_lock(),
-                    ) else {
-                        return false;
-                    };
-                    let mut turn = Turn {
-                        owner,
-                        runtime: &mut runtime,
-                        states: &mut states,
-                        actor,
-                        session,
-                        fence,
-                        expected: expected.clone(),
-                        direction,
-                        doors: doors.blocking_cells(),
-                        outcome: (StepOutcome::rejected(), None),
-                    };
-                    let moved = turn.apply(read);
-                    *outcome = turn.outcome;
-                    if moved {
-                        owner.states.chat.close_out_of_range(&runtime, session);
-                    }
-                    moved
-                },
-            )
-            .await;
-        context.2
+        let retry = AdmissionRetryBudget::for_command(self.root);
+        let mut context = (self, expected, (StepOutcome::rejected(), None), false);
+        loop {
+            context.3 = false;
+            let _ = self
+                .root
+                .with_house_step_read(
+                    self.character,
+                    self.holder,
+                    request.clone(),
+                    &mut context,
+                    move |read, (owner, expected, outcome, busy)| {
+                        let (Ok(mut runtime), Ok(mut states), Ok(doors)) = (
+                            owner.runtime.try_lock(),
+                            owner.states.spell_states.try_lock(),
+                            owner.door.try_lock(),
+                        ) else {
+                            *busy = true;
+                            return false;
+                        };
+                        let mut turn = Turn {
+                            owner,
+                            runtime: &mut runtime,
+                            states: &mut states,
+                            actor,
+                            session,
+                            fence,
+                            expected: expected.clone(),
+                            direction,
+                            doors: doors.blocking_cells(),
+                            outcome: (StepOutcome::rejected(), None),
+                        };
+                        let moved = turn.apply(read);
+                        *outcome = turn.outcome;
+                        if moved {
+                            owner.states.chat.close_out_of_range(&runtime, session);
+                        }
+                        moved
+                    },
+                )
+                .await;
+            if !context.3
+                || !retry
+                    .retries_unavailable(AdmissionRefusal::Unavailable)
+                    .await
+            {
+                return context.2;
+            }
+        }
     }
 }
 

@@ -20,11 +20,25 @@ use oteryn_protocol_oteryn::house_transfer::{
 #[path = "house_transfer/admission.rs"]
 mod admission;
 #[cfg(test)]
-pub(super) use admission::{SAVED_HOUSE_JOIN_BARRIER, SavedHouseJoinBarrier};
+pub(super) use admission::{SAVED_HOUSE_JOIN_BARRIER, SavedHouseJoinBarrier, SavedHouseJoinPause};
 #[path = "house_transfer/movement.rs"]
 mod movement;
 #[path = "house_transfer/session_views.rs"]
 mod session_views;
+
+#[cfg(test)]
+#[derive(Default)]
+pub(super) struct RecoveredHouseTestBarrier {
+    pub(super) committed: tokio::sync::Notify,
+    pub(super) read_current: tokio::sync::Notify,
+    pub(super) installing: tokio::sync::Notify,
+    pub(super) install: tokio::sync::Notify,
+}
+
+#[cfg(test)]
+tokio::task_local! {
+    pub(super) static RECOVERED_HOUSE_TEST_BARRIER: std::sync::Arc<RecoveredHouseTestBarrier>;
+}
 
 /// A refusal carries an empty payload. None requires recovery because the source
 /// or the outcome of the handoff can no longer be proved.
@@ -850,6 +864,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             pending,
             super::connection::join_recovery::JoinAction::NativeHouse(Box::new(candidate.clone())),
         );
+        // Serialize the generation change with the old transport's vitals checks.
+        let retained_views = match retained_actor {
+            Some(actor) => Some((actor, self.states.spell_states.lock().await)),
+            None => None,
+        };
         let recovered = self
             .root
             .recover_house_transfer(
@@ -864,6 +883,13 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             )
             .await
             .map_err(|_| Unavailable)?;
+        if let Some((actor, mut spells)) = retained_views {
+            spells.replace_cooldown_transport(
+                actor,
+                destination,
+                recovered.ack.connection_generation,
+            );
+        }
         pending.continuity.connection_generation = recovered.ack.connection_generation;
         pending.item_fence = Some(CurrentCharacterItemFence {
             connection_generation: crate::foundation::ConnectionGeneration::new(
@@ -874,6 +900,11 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         });
         super::connection::join_recovery::retain_committed_session(pending);
         drop(_lane);
+        #[cfg(test)]
+        if let Ok(barrier) = RECOVERED_HOUSE_TEST_BARRIER.try_with(Clone::clone) {
+            barrier.committed.notify_one();
+            barrier.read_current.notified().await;
+        }
         self.install_recovered_house(recovered, pending)
             .await
             .map(Some)
@@ -970,8 +1001,16 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                 )
             })
             .transpose()?;
-        let install = |read: Option<crate::durability::house_interior::HouseStepSnapshot>| {
-            let mut runtime = self.runtime.try_lock().map_err(|_| Unavailable)?;
+        let install = |read: Option<crate::durability::house_interior::HouseStepSnapshot>,
+                       busy: &mut bool| {
+            let (Ok(mut runtime), Ok(mut spells), Ok(mut attack)) = (
+                self.runtime.try_lock(),
+                self.states.spell_states.try_lock(),
+                self.states.attack.try_lock(),
+            ) else {
+                *busy = true;
+                return Err(Unavailable);
+            };
             if let Some(previous) = retained_actor {
                 let native = runtime
                     .house_player_for_session(destination)
@@ -995,7 +1034,10 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             }
             if let Some(read) = read {
                 let state = house.as_ref().ok_or(Unavailable)?;
-                let doors = self.door.try_lock().map_err(|_| Unavailable)?;
+                let Ok(doors) = self.door.try_lock() else {
+                    *busy = true;
+                    return Err(Unavailable);
+                };
                 let existing = runtime
                     .house_player_for_session(destination)
                     .map_err(|_| Unavailable)?;
@@ -1025,12 +1067,6 @@ impl ComposedFreshAdmission<'_, '_, '_> {
                     return Err(Rejected);
                 }
             }
-            let mut spells = self
-                .states
-                .spell_states
-                .try_lock()
-                .map_err(|_| Unavailable)?;
-            let mut attack = self.states.attack.try_lock().map_err(|_| Unavailable)?;
             let views = spells
                 .prepare_recovered_house_transfer_views(&runtime, &attack, &recovered)
                 .ok_or(Unavailable)?;
@@ -1082,37 +1118,51 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         };
 
         // A normal handoff keeps its reserved threshold until the first command.
-        let actor = if let Some(state) = &house
+        let request = if let Some(state) = &house
             && recovered.admission_restore
         {
-            let request = crate::durability::house_interior::HouseStepReadRequest {
+            Some(crate::durability::house_interior::HouseStepReadRequest {
                 fence,
                 origin_channel: *self.channel_id.as_bytes(),
                 house: HouseId::new(self.world_id, &state.house).ok_or(Rejected)?,
                 content_digest: stored.record.server_artifact_digest,
-            };
-            let mut context = (install, None);
-            let result = self
-                .root
-                .with_house_step_read(
-                    self.character,
-                    self.holder,
-                    request,
-                    &mut context,
-                    |read, (install, result)| {
-                        *result = Some(install(Some(read)));
-                        false
-                    },
-                )
-                .await;
-            // Once the callback places an actor, a read-transaction ACK cannot
-            // roll it back. Return the exact result already published.
-            context.1.unwrap_or(match result {
-                Err(crate::durability::DurabilityError::CommitRejected) => Err(Rejected),
-                _ => Err(Unavailable),
-            })?
+            })
         } else {
-            install(None)?
+            None
+        };
+        #[cfg(test)]
+        if let Ok(barrier) = RECOVERED_HOUSE_TEST_BARRIER.try_with(Clone::clone) {
+            barrier.installing.notify_one();
+            barrier.install.notified().await;
+        }
+        let actor = loop {
+            let mut busy = false;
+            let installed = if let Some(request) = &request {
+                let mut context = (&install, &mut busy, None);
+                let result = self
+                    .root
+                    .with_house_step_read(
+                        self.character,
+                        self.holder,
+                        request.clone(),
+                        &mut context,
+                        |read, (install, busy, result)| {
+                            *result = Some(install(Some(read), busy));
+                            false
+                        },
+                    )
+                    .await;
+                // SQL cleanup cannot undo a placement already published by the callback.
+                context.2.unwrap_or(match result {
+                    Err(crate::durability::DurabilityError::CommitRejected) => Err(Rejected),
+                    _ => Err(Unavailable),
+                })
+            } else {
+                install(None, &mut busy)
+            };
+            if !busy || !retry.retries_unavailable(Unavailable).await {
+                break installed?;
+            }
         };
         let retained_idle = self
             .states

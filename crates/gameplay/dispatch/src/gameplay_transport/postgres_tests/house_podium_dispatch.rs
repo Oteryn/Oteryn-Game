@@ -405,6 +405,12 @@ async fn scenario(h: &Harness, case: Case) -> TestResult {
     } else {
         &item[..]
     };
+    if matches!(case, Case::Walk) {
+        let approach = super::house_transfer_fixtures::with_contended_house_collision(
+            h, &owner, HOUSE, owner.plan_house_podium_approach(admitted, id(71)),
+        ).await?;
+        assert!(matches!(approach, crate::gameplay_transport::house_podium::Approach::Walk(steps) if !steps.is_empty()));
+    }
     let command = admitted.continuity.next_command_id;
     let result = conversation(
         &owner,

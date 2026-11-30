@@ -20,6 +20,7 @@ use tokio::io::{AsyncReadExt, AsyncWriteExt, DuplexStream};
 
 const MARKER_ONCE: &str = "house_input_marker_written_once_for_transfer_destination";
 const OLD_VIEWS: &str = "house_recovery_fences_old_vitals_and_cooldowns";
+const INSTALL_BUSY: &str = "house_recovery_retries_a_busy_runtime_installation";
 const OLD_TRANSPORT: &str = "house_input_old_transport_refused_after_replacement";
 
 #[test]
@@ -35,6 +36,11 @@ fn house_input_old_transport_refused_after_replacement() -> TestResult {
 #[test]
 fn house_recovery_fences_old_vitals_and_cooldowns() -> TestResult {
     scenario(OLD_VIEWS)
+}
+
+#[test]
+fn house_recovery_retries_a_busy_runtime_installation() -> TestResult {
+    scenario(INSTALL_BUSY)
 }
 
 fn scenario(name: &'static str) -> TestResult {
@@ -76,8 +82,8 @@ async fn exercise(h: &Harness, name: &str) -> TestResult {
     assert_ne!(source.game_session_id, destination.game_session_id);
     assert_eq!(marker_count(h, destination.game_session_id).await?, 0);
 
-    if name == OLD_VIEWS {
-        return check_replaced_views(h, &owner, destination).await;
+    if matches!(name, OLD_VIEWS | INSTALL_BUSY) {
+        return check_replaced_views(h, &owner, destination, name == INSTALL_BUSY).await;
     }
 
     let probe = Probe {
@@ -247,6 +253,7 @@ async fn check_replaced_views(
     h: &Harness,
     owner: &ComposedFreshAdmission<'_, '_, '_>,
     destination: AdmittedSession,
+    hold_runtime_during_install: bool,
 ) -> TestResult {
     use crate::gameplay_transport::capabilities::SelectedCapabilities;
     use oteryn_protocol_oteryn::presentation as wire;
@@ -309,16 +316,50 @@ async fn check_replaced_views(
     }
 
     let token = RecoverySource::token(7)?;
-    let mut replacement = owner
-        .resume(ResumeAttempt {
+    use crate::gameplay_transport::house_transfer::{
+        RECOVERED_HOUSE_TEST_BARRIER, RecoveredHouseTestBarrier,
+    };
+    let barrier = std::sync::Arc::new(RecoveredHouseTestBarrier::default());
+    let resume = RECOVERED_HOUSE_TEST_BARRIER.scope(
+        barrier.clone(),
+        owner.resume(ResumeAttempt {
             game_session_id: destination.game_session_id,
             recovery_material: token.as_bytes(),
             last_applied_server_sequence: 0,
             supported_capabilities: destination.continuity.selected_capabilities.as_slice(),
             transport: crate::foundation::AuthenticatedTransportRefV1::decode(&[8; 16])?,
-        })
-        .await
-        .map_err(debug)?;
+        }),
+    );
+    let mut resume = std::pin::pin!(resume);
+    let limit = crate::durability::ROOT_RECOVERY_WINDOW;
+    tokio::select! {
+        result = resume.as_mut() => return Err(format!("recovery ended before durable commit: {result:?}").into()),
+        result = tokio::time::timeout(limit, barrier.committed.notified()) => result?,
+    }
+    if !hold_runtime_during_install {
+        assert!(
+            feed.take(generation, None).is_none(),
+            "the old mailbox must be fenced before installation",
+        );
+        assert!(owner.tick_house_vitals(actor, old).await.is_none());
+    }
+    barrier.read_current.notify_one();
+    tokio::select! {
+        result = resume.as_mut() => return Err(format!("recovery ended before actor installation: {result:?}").into()),
+        result = tokio::time::timeout(limit, barrier.installing.notified()) => result?,
+    }
+    if hold_runtime_during_install {
+        let runtime = owner.runtime.try_lock().map_err(debug)?;
+        barrier.install.notify_one();
+        let pending = std::future::poll_fn(|cx| {
+            std::task::Poll::Ready(std::future::Future::poll(resume.as_mut(), cx).is_pending())
+        }).await;
+        assert!(pending, "the committed recovery must retry a busy actor installation");
+        drop(runtime);
+    } else {
+        barrier.install.notify_one();
+    }
+    let mut replacement = resume.await.map_err(debug)?;
     assert_eq!(replacement.runtime_actor, Some(actor));
     assert_eq!(replacement.continuity.connection_generation, generation + 1);
     let stale_drain = feed.take(generation, None).is_some();

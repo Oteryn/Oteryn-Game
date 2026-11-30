@@ -485,15 +485,18 @@ impl ComposedFreshAdmission<'_, '_, '_> {
             let admitted = self.finish_channel_entry(source, &request).await?;
             connection::join_recovery::retain_committed_session(admitted);
             self.admit_promotion(admitted.game_session_id).await?;
-            let refreshed = connection::join_optional_stage(async {
-                self.refresh_session_titles(admitted.game_session_id).await;
-                if let Ok(target) =
-                    oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
-                {
-                    self.vip_presence_publish_target(target, true).await;
-                }
-            })
-            .await;
+            let (refreshed, _) = tokio::join!(
+                connection::join_optional_stage(
+                    self.refresh_session_titles(admitted.game_session_id)
+                ),
+                connection::join_optional_stage(async {
+                    if let Ok(target) =
+                        oteryn_protocol_oteryn::CharacterId::decode(character_id.as_bytes())
+                    {
+                        self.vip_presence_publish_target(target, true).await;
+                    }
+                })
+            );
             if refreshed.is_none() {
                 self.states.title_refresh.mark([character_id]);
             }
