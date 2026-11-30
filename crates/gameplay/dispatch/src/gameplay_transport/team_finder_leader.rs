@@ -48,6 +48,14 @@ pub(super) async fn execute(
     {
         return Some(false);
     }
+    if listing.is_some()
+        && !owner
+            .session_premium_gate(admitted.game_session_id)
+            .await
+            .premium_current()
+    {
+        return Some(false);
+    }
     let fence = admitted.item_fence?;
     let content = owner.active_generation?.native_gameplay()?;
     let permit = owner.spell_lane_permit().await?;

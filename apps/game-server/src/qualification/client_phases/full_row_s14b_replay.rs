@@ -29,9 +29,46 @@ pub(super) fn assert_publisher_premium(reply: &ServerMechanicResponse) -> TestRe
         overview,
     )
 }
+pub(super) fn assert_free_member(reply: &ServerMechanicResponse) -> TestResult {
+    expect(
+        reply.status == super::CommandStatus::Accepted,
+        "member-entitlement-status",
+        reply,
+    )?;
+    let overview = premium_overview::Overview::decode(&reply.payload)
+        .ok_or("malformed S14b member Premium overview")?;
+    expect(
+        overview.state == premium_overview::State::None && overview.valid_for_us == 0,
+        "member-free-account",
+        overview,
+    )
+}
+
 use oteryn_protocol_oteryn::zones_nologout::ServerMessage;
 use sha2::{Digest, Sha256};
 use std::time::Duration;
+
+/// Publication must open the leader-owned private chat without a separate chat command.
+fn publication_chat(event: &SessionEvent, before: u64) -> TestResult<Option<u16>> {
+    let SessionEvent::ChatChannelList(delta) = event else {
+        return Ok(None);
+    };
+    expect(
+        delta.server_sequence > before,
+        "team-finder-chat-fresh",
+        delta,
+    )?;
+    let channel = delta
+        .value
+        .own_channel
+        .ok_or("publication did not open leader chat")?;
+    expect(
+        (100..=9999).contains(&channel),
+        "team-finder-chat-id",
+        channel,
+    )?;
+    Ok(Some(channel))
+}
 
 #[derive(serde::Deserialize, serde::Serialize)]
 pub(super) struct CaptureBinding {
@@ -113,6 +150,36 @@ impl Client {
                 return Ok(());
             }
         }
+    }
+
+    pub(super) async fn expect_publication(&mut self, before: u64) -> TestResult {
+        let until = tokio::time::Instant::now() + Duration::from_secs(5);
+        let mut opened = None;
+        let mut noticed = false;
+        while opened.is_none() || !noticed {
+            let remaining = until.saturating_duration_since(tokio::time::Instant::now());
+            let events = self
+                .wire
+                .session_mut()
+                .wait_for_events(remaining)
+                .await
+                .map_err(|error| format!("S14b publication chat or notice missing: {error}"))?;
+            for event in &events {
+                if let Some(channel) = publication_chat(event, before)? {
+                    expect(
+                        opened.replace(channel).is_none(),
+                        "duplicate-publication-chat",
+                        event,
+                    )?;
+                    super::evidence(&format!(
+                        "S14b_CHAT_OPEN session={:?} channel={channel} event={event:?}",
+                        self.wire.join_snapshot().game_session_id
+                    ));
+                }
+            }
+            noticed |= self.inspect_events(events, (!noticed).then_some(super::UPDATED))?;
+        }
+        Ok(())
     }
 
     pub(super) fn check_events(&mut self) -> TestResult {
@@ -226,6 +293,7 @@ impl Client {
 
 #[derive(Clone, Copy)]
 enum Step {
+    FreeMember,
     Browse(Option<tf::MemberStatus>),
     Applicants(Option<bool>),
     Publish,
@@ -250,13 +318,24 @@ const SESSIONS: [&[Step]; 5] = {
             Applicants(None),
         ],
         &[
+            FreeMember,
             Browse(None),
             Browse(Some(Available)),
             Request,
             Browse(Some(Pending)),
         ],
-        &[Browse(Some(Pending)), Cancel, Browse(Some(Available))],
-        &[Browse(Some(Available)), Browse(None), Browse(None)],
+        &[
+            FreeMember,
+            Browse(Some(Pending)),
+            Cancel,
+            Browse(Some(Available)),
+        ],
+        &[
+            FreeMember,
+            Browse(Some(Available)),
+            Browse(None),
+            Browse(None),
+        ],
         &[Applicants(None)],
     ]
 };
@@ -284,6 +363,12 @@ async fn drive(
     let mut received_notices = Vec::new();
     for &step in steps {
         let command = match step {
+            Step::FreeMember => {
+                let (capability, command, payload) = PUBLISHER_PREMIUM;
+                let proof = session.gated_command(capability, command, payload).await?;
+                assert_free_member(&proof)?;
+                continue;
+            }
             Step::Browse(_) => members::query(&mut members_panel, false, false),
             Step::Applicants(_) => members::query(&mut members_panel, true, false),
             Step::Request | Step::Cancel => {
@@ -303,6 +388,7 @@ async fn drive(
             Step::Remove => leader::protocol::request(&mut leader_panel, None),
         }
         .ok_or("production Team Finder panel did not dispatch")?;
+        let before = session.last_server_sequence();
         let reply = session
             .gated_command(command.capability, command.command_type, &command.payload)
             .await?;
@@ -312,6 +398,7 @@ async fn drive(
             &reply,
         )?;
         match step {
+            Step::FreeMember => return Err("free proof dispatched as a mechanic".into()),
             Step::Browse(status) => {
                 expect(
                     members::apply_result(&mut members_panel, &reply),
@@ -419,13 +506,28 @@ async fn drive(
                 )?;
             }
         }
-        received_notices.extend(session.take_events().into_iter().filter_map(|event| {
-            if let SessionEvent::ServerMessage(notice) = event {
-                Some(notice.value)
-            } else {
-                None
+        let mut events = session.take_events();
+        let mut opened = false;
+        let mut noticed = false;
+        let until = tokio::time::Instant::now() + Duration::from_secs(5);
+        loop {
+            for event in events {
+                if matches!(step, Step::Publish) && publication_chat(&event, before)?.is_some() {
+                    expect(!opened, "replay-duplicate-publication-chat", &event)?;
+                    opened = true;
+                }
+                if let SessionEvent::ServerMessage(notice) = event {
+                    noticed |= matches!(&notice.value, ServerMessage::StatusText(text) if text == super::UPDATED);
+                    received_notices.push(notice.value);
+                }
             }
-        }));
+            if !matches!(step, Step::Publish) || (opened && noticed) {
+                break;
+            }
+            events = session
+                .wait_for_events(until.saturating_duration_since(tokio::time::Instant::now()))
+                .await?;
+        }
     }
     let logout = session.logout().await?;
     session.drain_through_logout(logout).await?;

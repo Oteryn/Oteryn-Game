@@ -147,6 +147,12 @@ async fn member_action(client: &mut Client, action: tf::MemberAction) -> TestRes
     expect_action("member-action", reply)
 }
 
+async fn expect_free_member(member: &mut Client) -> TestResult {
+    let (capability, command, payload) = replay::PUBLISHER_PREMIUM;
+    let proof = member.record(capability, command, payload.to_vec()).await?;
+    replay::assert_free_member(&proof)
+}
+
 async fn upsert(client: &mut Client, listing: LeaderListing) -> TestResult {
     let payload = leader::encode_upsert(listing)
         .map_err(|error| format!("step=encode;observed={error:?}"))?;
@@ -499,6 +505,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     )?;
     let mut lead = Client::new(connect_character_recording(clients, 0xe2, 0).await?);
     let mut member = Client::new(connect_character_recording(clients, 0xe3, 1).await?);
+    expect_free_member(&mut member).await?;
     let baseline = [
         inventory_tree(&mut connection, leader_id).await?,
         inventory_tree(&mut connection, &clients.characters[1]).await?,
@@ -537,8 +544,9 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     let (capability, command, payload) = replay::PUBLISHER_PREMIUM;
     let proof = lead.record(capability, command, payload.to_vec()).await?;
     replay::assert_publisher_premium(&proof)?;
+    let before = lead.wire.last_server_sequence();
     upsert(&mut lead, want).await?;
-    lead.expect_notice(UPDATED).await?;
+    lead.expect_publication(before).await?;
     let leader_session = lead.wire.join_snapshot().game_session_id;
     durable_listing(
         &mut connection,
@@ -576,6 +584,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     logout(&mut member, clients.url, "request-member-logout").await?;
     let requested = member;
     let mut member = Client::new(connect_character_recording(clients, 0xe4, 1).await?);
+    expect_free_member(&mut member).await?;
     let stored = inventory_tree(&mut connection, &clients.characters[1]).await?;
     expect(stored == baseline[1], "relog-inventory-tree", stored)?;
     member.set_capacity_baseline(capacities[1])?;
@@ -620,6 +629,7 @@ async fn journey(scope: &SeamClients<'_>) -> TestResult<Verdict> {
     logout(&mut member, clients.url, "cancel-member-logout").await?;
     let canceled = member;
     let mut member = Client::new(connect_character_recording(clients, 0xe5, 1).await?);
+    expect_free_member(&mut member).await?;
     let stored = inventory_tree(&mut connection, &clients.characters[1]).await?;
     expect(stored == baseline[1], "relog-inventory-tree", stored)?;
     member.set_capacity_baseline(capacities[1])?;
