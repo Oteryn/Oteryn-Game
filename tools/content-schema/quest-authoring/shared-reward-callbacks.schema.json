@@ -358,6 +358,29 @@
           "type": "string",
           "maxLength": 128
         },
+        "weekday": {
+          "enum": ["Monday", "Tuesday", "Wednesday", "Thursday", "Friday", "Saturday", "Sunday"]
+        },
+        "mint_decay": {
+          "type": "object",
+          "additionalProperties": false,
+          "required": ["duration_millis", "target"],
+          "properties": {
+            "duration_millis": {
+              "type": "integer",
+              "minimum": 1,
+              "maximum": 4294967295
+            },
+            "target": {
+              "type": "string",
+              "pattern": "^oteryn:item\\.[a-z0-9_./-]+$",
+              "maxLength": 128
+            }
+          }
+        },
+        "fragile_on_drop": {
+          "type": "boolean"
+        },
         "keywords": {
           "type": "array",
           "minItems": 0,
@@ -434,6 +457,7 @@
             "maxLength": 1024
           }
         },
+        "achievement_requires_full_outfit": {"type": "boolean"},
         "achievement": {
           "oneOf": [
             {
@@ -529,6 +553,9 @@
           "items": {
             "$ref": "#/$defs/stateOperation"
           }
+        },
+        "addon_only": {
+          "type": "boolean"
         },
         "requires_premium": {
           "type": "boolean"
@@ -778,6 +805,11 @@
             "maxLength": 512
           }
         },
+        "failure_topic": {
+          "type": "integer",
+          "minimum": 0,
+          "maximum": 65535
+        },
         "experience": {
           "type": "integer",
           "minimum": 1,
@@ -871,6 +903,10 @@
             "pattern": "^oteryn:quest\\.[a-z0-9_]+(?:\\.[a-z0-9_]+)*$",
             "maxLength": 128
           }
+        },
+        "per_occurrence_mint": {
+          "type": "boolean",
+          "default": false
         },
         "counter": {
           "$ref": "#/$defs/rewardCounter"

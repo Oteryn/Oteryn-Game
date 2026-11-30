@@ -61,16 +61,11 @@ fn e2e_w04_replays_raid_schedule_state_and_refusal() -> Result<(), Error> {
     assert!(!panel.pending);
     assert_eq!(panel.feedback, "Raid schedule updated");
     let key = value(&expected, "key")?;
-    let confirmed = if key.is_empty() {
+    let confirmed = if key.is_empty() || value(&expected, "running")? != "true" {
         "No raid scheduled".to_owned()
     } else {
         format!(
-            "{key} | {}\r\nCommitted steps: {} | Active creatures: {}",
-            if value(&expected, "running")? == "true" {
-                "Running"
-            } else {
-                "Scheduled"
-            },
+            "{key} | Running\r\nCommitted steps: {} | Active creatures: {}",
             value(&expected, "steps")?,
             value(&expected, "creatures")?
         )

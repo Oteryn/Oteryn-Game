@@ -1064,6 +1064,116 @@ mod tests {
     }
 
     #[test]
+    fn weapon_proficiency_tables_follow_capture_then_tibiawiki() {
+        use serde_json::{Value, json};
+
+        let base: Value = serde_json::from_str(include_str!(
+            "../../../../../content/proficiencies/bindings.json"
+        ))
+        .expect("promoted bindings");
+        let rules = ruleset();
+        let weapons = [
+            // Global capture (ct-static-proficiency.md); TibiaWiki supplies the perk XP rows.
+            (
+                "oteryn:item.tibia.i50161",
+                include_str!("../../../../../content/proficiencies/proficiencies-00000-00149.json"),
+                &[1_750, 25_000, 100_000, 400_000, 2_000_000][..],
+                30_000_000,
+                json!([
+                    [{"kind": "life_leech", "value": 0.10}],
+                    [
+                        {"kind": "skill_scaled_spell_damage", "skill": "shielding", "value": 0.15},
+                        {"kind": "skill_scaled_healing", "skill": "shielding", "value": 0.15}
+                    ],
+                    [
+                        {"kind": "life_leech", "value": 0.04},
+                        {"kind": "spell_augment", "spell_client_id": 287, "augment": "critical_extra_damage", "value": 0.10},
+                        {"kind": "spell_augment", "spell_client_id": 287, "augment": "life_leech", "value": 0.05}
+                    ],
+                    [
+                        {"kind": "spell_augment", "spell_client_id": 287, "augment": "critical_hit_chance", "value": 0.01},
+                        {"kind": "bestiary_class_damage", "bestiary_class_id": 3, "bestiary_class_name": "Bird", "value": 0.05},
+                        {"kind": "skill_scaled_spell_damage", "skill": "shielding", "value": 0.20}
+                    ],
+                    [{"kind": "critical_extra_damage", "value": 0.05}]
+                ]),
+            ),
+            // TibiaWiki Brasil: Crossbow.
+            (
+                "oteryn:item.tibia.i3349",
+                include_str!("../../../../../content/proficiencies/proficiencies-00150-00299.json"),
+                &[600, 8_000, 30_000][..],
+                650_000,
+                json!([
+                    [{"kind": "damage_at_range", "range": 2, "value": 3}],
+                    [
+                        {"kind": "skill_scaled_auto_attack_damage", "skill": "distance", "value": 0.04},
+                        {"kind": "ranged_hit_chance", "value": 0.01}
+                    ],
+                    [
+                        {"kind": "auto_attack_critical_hit_chance", "value": 0.01},
+                        {"kind": "life_on_kill", "value": 5}
+                    ]
+                ]),
+            ),
+            // TibiaWiki Brasil: Ink Sword.
+            (
+                "oteryn:item.tibia.i51666",
+                include_str!("../../../../../content/proficiencies/proficiencies-00300-00442.json"),
+                &[1_750, 25_000, 100_000, 400_000][..],
+                8_000_000,
+                json!([
+                    [{"kind": "weapon_shield_defence", "value": 1}],
+                    [{"kind": "skill_scaled_auto_attack_damage", "skill": "sword", "value": 0.04}],
+                    [
+                        {"kind": "auto_attack_critical_hit_chance", "value": 0.02},
+                        {"kind": "mana_on_kill", "value": 8}
+                    ],
+                    [{"kind": "bestiary_class_damage", "bestiary_class_id": 21, "bestiary_class_name": "Inkborn", "value": 0.01}]
+                ]),
+            ),
+        ];
+
+        for (weapon, shard, xp, mastery, expected_perks) in weapons {
+            let binding = rules["weapon_bindings"]
+                .as_array()
+                .into_iter()
+                .flatten()
+                .chain(base["records"].as_array().expect("binding records"))
+                .find(|row| row["item"]["key"] == weapon)
+                .ok_or(weapon)
+                .expect("missing production binding");
+            let class = ProficiencyThresholdClass::ALL
+                .into_iter()
+                .find(|class| binding["threshold_class"] == class.as_str())
+                .expect("threshold class");
+            let shape = ProficiencyTrackShape::new(class, u8::try_from(xp.len()).expect("levels"))
+                .expect("published track shape");
+            assert_eq!(&class.thresholds()[..xp.len()], xp, "{weapon}");
+            assert_eq!(shape.final_progress(), mastery, "{weapon}");
+            let shard: Value = serde_json::from_str(shard).expect("proficiency shard");
+            let definition = shard["records"]
+                .as_array()
+                .expect("definition records")
+                .iter()
+                .map(|row| &row["definition"])
+                .find(|row| row["identity"]["key"] == binding["profile_binding"]["key"])
+                .expect("bound proficiency definition");
+            let levels = definition["levels"].as_array().expect("perk levels");
+            assert_eq!(levels.len(), xp.len(), "{weapon}");
+            for (index, row) in levels.iter().enumerate() {
+                assert_eq!(row["level"], json!(index + 1), "{weapon}");
+                assert_eq!(
+                    row["perks"],
+                    expected_perks[index],
+                    "{weapon} level {}",
+                    index + 1
+                );
+            }
+        }
+    }
+
+    #[test]
     fn ruleset_file_matches_the_implemented_rules() {
         let ruleset = ruleset();
         assert_eq!(
