@@ -348,8 +348,8 @@ fn utility_rune(rune_id: u32) -> TestResult {
             let (expected_disposition, expected_quantity) = if matches!(rune_id, 3153 | 3160) {
                 (UseDisposition::Committed, 1)
             } else {
-                // Tibia combat manual §5.3.11.h: default same-party damage is refused.
-                (UseDisposition::NothingToUse, 2)
+                // Sudden Death reaches PvP legality, which refuses default same-party damage.
+                (UseDisposition::TargetIllegal, 2)
             };
             assert_eq!(outcome.disposition, expected_disposition);
             let quantity: i64 = sqlx::query_scalar("SELECT quantity FROM game_item_instances WHERE item_instance_id=encode($1,'hex')::uuid")
