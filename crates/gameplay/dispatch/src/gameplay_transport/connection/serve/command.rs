@@ -7,17 +7,36 @@ use oteryn_protocol_oteryn::chat::{
 };
 use oteryn_protocol_oteryn::hotkey_equip::COMMAND_TYPE_HOTKEY_EQUIP;
 use std::cell::Cell;
+use tokio::time::Instant;
 
 tokio::task_local! {
-    static DISCONNECT_COMMAND: Cell<Option<u64>>;
+    static DISCONNECT_COMMAND: Cell<Option<(u64, Instant)>>;
 }
 
 pub(super) fn disconnected(stage: &'static str, error: impl std::fmt::Display) -> ServeEnd {
     let end = ServeEnd::failure(stage, format_args!("{error}"));
-    match DISCONNECT_COMMAND.try_with(Cell::get) {
-        Ok(Some(id)) => end.for_command(id),
-        _ => end,
-    }
+    log_disconnect(end, stage, error)
+}
+
+pub(super) fn log_disconnect(
+    end: ServeEnd,
+    stage: &'static str,
+    error: impl std::fmt::Display,
+) -> ServeEnd {
+    let Ok(Some((id, started))) = DISCONNECT_COMMAND.try_with(Cell::get) else {
+        return end;
+    };
+    let error = error.to_string();
+    let kind = error
+        .split(['(', '{', ' '])
+        .next()
+        .filter(|kind| !kind.is_empty())
+        .unwrap_or("error");
+    operator_event(&format!(
+        "event=serve_disconnect source={stage} command_id={id} elapsed_ms={} error={kind}",
+        started.elapsed().as_millis(),
+    ));
+    end.for_command(id)
 }
 
 pub(super) struct CommandOutcome {
@@ -53,6 +72,7 @@ where
     S: AsyncRead + AsyncWrite + Unpin,
     A: FreshAdmissionAuthority,
 {
+    let started = Instant::now();
     let inbound::Input {
         frame,
         arrived_while_buffered,
@@ -99,7 +119,7 @@ where
             Err(error) => return Err(close(stream, session.admitted, error).await),
         },
     };
-    DISCONNECT_COMMAND.with(|context| context.set(Some(command.command_id)));
+    DISCONNECT_COMMAND.with(|context| context.set(Some((command.command_id, started))));
     #[cfg(feature = "qualification-clock")]
     if command.command_type == COMMAND_TYPE_CHAT_INTENT {
         static ORIGIN: std::sync::OnceLock<tokio::time::Instant> = std::sync::OnceLock::new();
@@ -509,7 +529,11 @@ where
     .map_err(|end| end.for_command(command.command_id))?;
     session.sequence = session.admitted.continuity.server_sequence;
     let Some(result_sequence) = session.sequence.checked_add(1) else {
-        return Err(CommandFailure::new("command_result", "ServerSequenceExhausted").into());
+        return Err(log_disconnect(
+            CommandFailure::new("command_result", "ServerSequenceExhausted").into(),
+            "command.execute.result_sequence",
+            "none",
+        ));
     };
     session.sequence = result_sequence;
     session.admitted.continuity.server_sequence = session.sequence;

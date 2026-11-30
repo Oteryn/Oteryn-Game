@@ -120,9 +120,13 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
     };
     if frames.is_empty() {
         if let Some(frame) = result {
-            write_frame(stream, frame)
-                .await
-                .map_err(|error| ServeEnd::failure(source, error.kind()))?;
+            write_frame(stream, frame).await.map_err(|error| {
+                command::log_disconnect(
+                    ServeEnd::failure(source, error.kind()),
+                    "cooldowns.write_batch.write_frame",
+                    format_args!("{:?}", error.kind()),
+                )
+            })?;
         }
         return Ok(());
     }
@@ -148,7 +152,7 @@ pub(super) async fn write_batch<S: AsyncWrite + Unpin>(
     })
     .await
     .map_err(|_| ServeEnd::failure(source, std::io::ErrorKind::TimedOut))?
-    .map_err(|(stage, error)| ServeEnd::failure(stage, error.kind()))
+    .map_err(|(stage, error)| command::disconnected(stage, format_args!("{:?}", error.kind())))
 }
 
 pub(super) async fn refresh<S: AsyncWrite + Unpin, A: FreshAdmissionAuthority>(

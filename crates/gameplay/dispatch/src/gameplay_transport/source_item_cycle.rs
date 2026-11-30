@@ -446,7 +446,7 @@ impl ComposedFreshAdmission<'_, '_, '_> {
         true
     }
 
-    #[cfg(test)]
+    #[cfg(any(test, feature = "test-support"))]
     pub(super) async fn drain_source_item_deadlines(&self) {
         self.drain_source_item_deadline_pass(true).await;
     }
